@@ -8169,7 +8169,8 @@ if (!moment.IsNone)
 The clock is cut into slots. Each holds one moment or none, with `QuietSeconds` kept clear at both ends. A slot
 draws none at `EmptyShare`, but one after `MaxEmptySlots` empty draws holds a moment anyway. A family is drawn by
 weight, and a mirrored one plays `MomentSide.Left` or `Right` with even odds. The salt is XORed into the seed.
-Salt 0 over a glance and turn table reproduces the consumer game's original standing-player schedule to the bit. The overload with
+Salt 0 over a glance and turn table reproduces the consumer game's original standing-player schedule to the
+bit. The overload with
 `stoppedAt` skips a moment that began before the body last stopped. `At` allocates nothing. `Moment.None`, family
 -1, is the default value. The constructor refuses an empty table, a weight or length out of range, and options
 that are not finite or out of range with `MomentScheduleArgumentException`, derived from `ArgumentException`.

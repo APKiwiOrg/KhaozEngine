@@ -21,7 +21,7 @@ the consumer game adopts them after it.
 
 ## Why the budget matters
 
-On the Apple M2 Max, `MSAA 4x` took the consumer game from about 180 to about 120 frames per second, roughly 2.8 ms a
+On the development Mac, `MSAA 4x` took the consumer game from about 180 to about 120 frames per second, roughly 2.8 ms a
 frame, five times the offscreen estimate. It removed most of the shimmer and left a trace under camera motion.
 Temporal anti-aliasing replaces four samples per pixel with one resolve pass, and upscaling lowers the number of
 shaded pixels, so the default preset has to beat MSAA 4x on both stability and frame time. That is an acceptance
@@ -577,7 +577,8 @@ require settling no slower than the previous resolve. No storage, attachment or 
 The veto may raise hardware Quality textured-shadow grain by at most 0.3 percent over its previous
 bound. Metal measures `0.008050609225118865`, and its bound is `0.008051`, rounded upward to six decimals
 from the previous `0.008032`. The ceiling is `0.008056`. WARP and lavapipe take per-driver
-Quality grain allowances for this veto under the same 0.3 percent limit. WARP measures `0.008026231982708597` with a bound of `0.008027`,
+Quality grain allowances for this veto under the same 0.3 percent limit. WARP measures
+`0.008026231982708597` with a bound of `0.008027`,
 and lavapipe measures `0.00805979192662034` with a bound of `0.008060`. Each rounds its own measurement
 upward to six decimals, within the ceilings of `0.008038` for WARP and `0.008064` for lavapipe.
 Native's `0.0113` bound and every other design D bound stay unchanged. Balanced grain remains report-only.
@@ -632,7 +633,8 @@ preserves D's shading-release extent, and restores only the final clip plus its 
 constants. The pure frozen D oracle, source hashes and compiled counts remain unchanged.
 
 The precision-safe chroma floor removes the precision flash and costs these three measured Native
-moving-shadow comparisons. Their bounds rise to the measured cost. Only the named comparison changes. Original design D limits remain on every other comparison.
+moving-shadow comparisons. Their bounds rise to the measured cost. Only the named comparison changes.
+Original design D limits remain on every other comparison.
 
 | Metal comparison | Original enforced maximum | Current parameter | Current maximum |
 | --- | ---: | ---: | ---: |
@@ -763,7 +765,7 @@ paths.
    was lower than MSAA 4x in the same probe. For Fine, see the [cost capture](#cost-capture).
 10. **No steady allocation** with temporal active.
 
-The shipped still-detail source is pinned like any other shader edit, by the composed-source and emission
+The current still-detail source is pinned like any other shader edit, by the composed-source and emission
 tables [RENDER-PIPELINE.md](../RENDER-PIPELINE.md) describes. The pure D oracle and its pins are unchanged.
 
 `TemporalMotionClarityGpuTests` compares Display and Fine on the same moving blades and textured panel,
@@ -825,8 +827,8 @@ recorded limits under L. Those remain Diagnostic and define no new Fine limit.
 
 ## Consumer adoption
 
-The consumer game's adoption runs in that game on the released engine and has its own implementation plan. Its design is set
-here so the foundations and the resolve serve it.
+The consumer game's adoption runs in that game on the released engine and has its own implementation plan.
+Its design is set here so the foundations and the resolve serve it.
 
 1. **Motion keys** on everything that moves. The avatar's rigid parts derive keys with `MotionKey.Combine` from the
    body's session id and the part index, for the local player and every remote body. Monsters, held items and any
@@ -1845,7 +1847,8 @@ Implementation review established the contract amendments below.
     flat or lower.
 
 35. Key-shadow visibility releases held shadow-edge locks (21.11.0, [#1501](https://github.com/APKiwiOrg/KhaozEngine/issues/1501)).
-    Amendments 33 and 34 remain the independent colour-based shading rule. Their colour-only evidence is no longer the complete key-shadow policy. For the new
+    Amendments 33 and 34 remain the independent colour-based shading rule. Their colour-only evidence is no
+    longer the complete key-shadow policy. For the new
     key-shadow decision only, stored-lock preservation, ridge/ring eligibility, the Quality preset ceiling and a
     coupled accumulation/display reset are superseded by the visibility contract below. The old measurements and
     non-shadow decisions remain historical evidence and active regression guards respectively.

@@ -8,14 +8,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>
-/// THE FINE HISTORY STORES AND PRESENTS WHAT ITS FROZEN PROGRAMS DO. Two scenes on one device draw the same frames, one
-/// on the shipped Fine programs and one on the programs frozen at ee9b7037c (<see cref="TemporalDetailFrozenPrograms"/>),
-/// and after every frame R, state and the presented frame are held to the rules the suite keeps for two compiled
-/// programs on the running device (<see cref="TemporalStillHistoryComparison"/>), while the fine atlas, the four children,
-/// the validity classification, previous depth and the visibility history compare byte for byte on every device. A
-/// cost change to the fine programs or their passes must keep this green.
-/// </summary>
+/// <summary>THE FINE HISTORY STORES AND PRESENTS WHAT ITS FROZEN PROGRAMS DO, compared after every frame.</summary>
 public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixture fixture, ITestOutputHelper output)
     : IClassFixture<TemporalDetailExactCostFixture>
 {
@@ -23,7 +16,7 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
 
     public enum CameraPath { Moving, Still, SlowPan, ThirdPan }
 
-    [GpuTheory]
+    [TemporalProductionGateGpuTheory]
     [InlineData(TemporalUpscale.Native, false, CameraPath.Moving)]
     [InlineData(TemporalUpscale.Native, false, CameraPath.Still)]
     [InlineData(TemporalUpscale.Native, false, CameraPath.SlowPan)]
@@ -66,7 +59,8 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
             CompareStores(device, frame, frozen.Frame, shipped.Frame);
         }
         comparison.AssertComplete();
-        Assert.Equal(Enum.GetValues<TemporalDetailFrozenPrograms.Role>(), fixture.Rewrite!.Replaced);
+        Assert.Empty(fixture.Rewrite!.FinePassedThrough);
+        Assert.Equal(Enum.GetValues<TemporalDetailFrozenPrograms.Role>(), fixture.Rewrite.Replaced);
         if (shadowed)
             Assert.Contains(TemporalVisibilityHistoryGpuTests.Read(device, shipped.Frame.Scene.ResolvedVisibilityTarget!),
                 value => value < byte.MaxValue);

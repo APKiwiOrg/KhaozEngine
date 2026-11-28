@@ -57,13 +57,26 @@ internal static class TemporalDetailFrozenPrograms
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "taa-fine-frozen", name + ".glsl"));
 }
 
-/// <summary>A renderer rewrite that compiles the frozen program in place of each shipped fine program, recording each
-/// role it replaced so a comparison can show its frozen side ran frozen programs.</summary>
+/// <summary>A renderer rewrite that swaps in each frozen fine program, recording replacements and fine pass-throughs.</summary>
 internal sealed class TemporalDetailFrozenRewrite(TemporalResolvePrecision precision)
 {
+    // What a fine program is: it binds the fine store or its children, or writes the previous depth store.
+    static readonly string[] FineMarks =
+    [
+        "uniform texture2D DetailColor;", "uniform texture2D Child0;", "uniform texture2D Child1;",
+        "uniform texture2D Child2;", "uniform texture2D Child3;", "out vec4 oDepth;",
+    ];
+
     readonly HashSet<TemporalDetailFrozenPrograms.Role> _replaced = [];
+    readonly List<string> _passedThrough = [];
 
     internal TemporalDetailFrozenPrograms.Role[] Replaced => _replaced.Order().ToArray();
+
+    /// <summary>Each fine program compiled unreplaced over the rewrite's life, by its marks and SHA-256.</summary>
+    internal IReadOnlyList<string> FinePassedThrough => _passedThrough;
+
+    /// <summary>Forget the passes a row recompiles, keeping the depth store a renderer compiles once.</summary>
+    internal void BeginRow() => _replaced.RemoveWhere(role => role != TemporalDetailFrozenPrograms.Role.DepthStore);
 
     internal string Rewrite(string source)
     {
@@ -73,6 +86,9 @@ internal sealed class TemporalDetailFrozenRewrite(TemporalResolvePrecision preci
             _replaced.Add(role);
             return TemporalDetailFrozenPrograms.Program(role, precision);
         }
+        string[] marks = FineMarks.Where(mark => source.Contains(mark, StringComparison.Ordinal)).ToArray();
+        if (marks.Length > 0)
+            _passedThrough.Add($"{string.Join(" ", marks)} sha256 {TemporalDetailFrozenPrograms.Sha256(source)}");
         return source;
     }
 }

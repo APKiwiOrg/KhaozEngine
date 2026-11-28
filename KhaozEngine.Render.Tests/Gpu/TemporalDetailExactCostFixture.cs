@@ -7,8 +7,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>One device and two lazy Fine views of the moving field on it: one on the shipped programs, one on the frozen
-/// programs through the renderer's test rewrite.</summary>
+/// <summary>One device and two lazy Fine views of the moving field: one on the shipped programs, one on the frozen.</summary>
 public sealed class TemporalDetailExactCostFixture : IDisposable
 {
     internal const int Width = 192, Height = 108;
@@ -66,12 +65,11 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
     /// <summary>The frozen view's rewrite, null until that view exists.</summary>
     internal TemporalDetailFrozenRewrite? Rewrite { get; private set; }
 
-    /// <summary>Align both views' frame indices, drop their history with a frame without the resolve, and skip both to
-    /// the start of <paramref name="preset"/>'s jitter cycle, so a case's inputs do not depend on the cases before it
-    /// and a failure reproduces under a focused filter.</summary>
+    /// <summary>Start a row on both views at one frame index and jitter phase, with no history.</summary>
     internal void Reset(TemporalUpscale preset, bool shadowed)
     {
         View shipped = Shipped, frozen = Frozen;
+        Rewrite!.BeginRow();
         long delta = shipped.Frame.Scene.CurrentFrameView.FrameIndex - frozen.Frame.Scene.CurrentFrameView.FrameIndex;
         if (delta > 0) frozen.Frame.SkipFrames(checked((int)delta));
         if (delta < 0) shipped.Frame.SkipFrames(checked((int)-delta));

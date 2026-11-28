@@ -5,8 +5,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
-/// <summary>The frozen fine programs cannot drift: each composed program hashes to the pin taken from production at
-/// ee9b7037c, at both precisions, on every checkout. Device-free.</summary>
+/// <summary>Each frozen fine program hashes to its pin from ee9b7037c at both precisions, on every checkout.</summary>
 public sealed class TemporalDetailFrozenProgramsTests
 {
     /// <summary>Permanent. The oracle is the text the fine history compiled, whatever production becomes.</summary>

@@ -71,6 +71,8 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     { LayoutAttempts++; ColdAction?.Invoke("layout"); Attempt(); return new Layout((GpuResourceLayoutElement[])d.Elements.Clone()) { Owner = this }; }
     public IGpuShaderSet CreateShadersFromSpirv(string v, string f)
     { ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt(); return new Shaders(v, f) { Owner = this }; }
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program)
+    { ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt(); return new Shaders(program.Vertex.Msl, program.Fragment.Msl) { Owner = this }; }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source)
     { ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt(); return new ComputeShader(source) { Owner = this }; }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)

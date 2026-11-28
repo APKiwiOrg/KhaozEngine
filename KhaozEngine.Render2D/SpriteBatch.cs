@@ -15,61 +15,7 @@ namespace KhaozEngine.Render2D
     /// </summary>
     public sealed partial class SpriteBatch : IDisposable
     {
-        // internal (not private) so the engine's device-free ShaderValidation tests can validate this 2D pair
-        // without a GraphicsDevice, via the existing InternalsVisibleTo into KhaozEngine.Tests. Not public.
-        // LocalPos (location 0) is the quad corner in the batch's authoring space. The Vp UBO (set 1) carries the
-        // clip-corrected view-projection, applied here so the transform is a single per-vertex GPU multiply instead
-        // of four per-quad CPU transforms. Set 1 is a separate set from the fragment's texture/sampler set 0, so the
-        // per-(texture,sampler) set cache is untouched, and the UBO is bound with a per-Begin dynamic offset.
-        internal const string VertSrc = @"#version 450
-layout(set=1, binding=0) uniform Vp { mat4 ViewProj; };
-layout(location=0) in vec2 LocalPos;
-layout(location=1) in vec2 Uv;
-layout(location=2) in vec4 Color;
-layout(location=3) in vec2 Local;
-layout(location=4) in vec4 Shape;
-layout(location=5) in vec2 Mode;
-layout(location=0) out vec2 vUv;
-layout(location=1) out vec4 vColor;
-layout(location=2) out vec2 vLocal;
-layout(location=3) out vec4 vShape;
-layout(location=4) out vec2 vMode;
-void main() {
-    gl_Position = ViewProj * vec4(LocalPos, 0.0, 1.0);
-    vUv = Uv; vColor = Color; vLocal = Local; vShape = Shape; vMode = Mode;
-}";
-
-        internal const string FragSrc = @"#version 450
-layout(set=0, binding=0) uniform texture2D Tex;
-layout(set=0, binding=1) uniform sampler Samp;
-layout(location=0) in vec2 vUv;
-layout(location=1) in vec4 vColor;
-layout(location=2) in vec2 vLocal;
-layout(location=3) in vec4 vShape;
-layout(location=4) in vec2 vMode;
-layout(location=0) out vec4 oColor;
-void main() {
-    vec4 base = texture(sampler2D(Tex, Samp), vUv) * vColor;
-    // Compute the rounded-box SDF coverage UNCONDITIONALLY so fwidth() stays in uniform control flow
-    // (derivatives in a non-uniform branch are undefined per spec; Vulkan/lavapipe is strict). The
-    // plain-draw branch below still writes the literal `base`, so output is byte-identical for Mode.y=0.
-    vec2 b = vShape.xy;
-    float r = vShape.z;
-    float soft = vShape.w;
-    float stroke = vMode.x;
-    vec2 q = abs(vLocal) - b + r;
-    float d = min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;
-    float dStroke = abs(d) - stroke * 0.5;
-    d = stroke > 0.0 ? dStroke : d;
-    float aa = soft > 0.0 ? soft : max(fwidth(d), 1e-4);
-    float cov = clamp(0.5 - d / aa, 0.0, 1.0);
-    if (vMode.y < 0.5) {
-        oColor = base;
-    } else {
-        base.a *= cov;
-        oColor = base;
-    }
-}";
+        internal static readonly Lazy<GpuShaderBundle> ShaderBundle = new(() => GpuShaderBundle.FromAssembly(typeof(SpriteBatch).Assembly));
 
         struct V
         {
@@ -184,7 +130,7 @@ void main() {
             _vpCapacity = 8;
             _vpUbo = f.CreateBuffer(new GpuBufferDescription((uint)(_vpCapacity * VpSlotBytes), GpuBufferUsage.UniformBuffer));
             _vpSet = f.CreateResourceSet(new GpuResourceSetDescription(_vpLayout, new GpuBufferRange(_vpUbo, 0, VpPayloadBytes)));
-            _shaders = f.CreateShadersFromSpirv(VertSrc, FragSrc);
+            _shaders = f.CreateShaders(ShaderBundle.Value.Get("sprite"));
             var vl = new GpuVertexLayoutDescription(
                 new GpuVertexElement("LocalPos", GpuVertexElementFormat.Float2),
                 new GpuVertexElement("Uv", GpuVertexElementFormat.Float2),

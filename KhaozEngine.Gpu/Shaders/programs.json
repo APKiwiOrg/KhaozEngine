@@ -1,0 +1,5 @@
+{
+  "programs": [
+    { "id": "scaledCopy", "source": "scaledCopy.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

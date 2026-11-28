@@ -1,0 +1,6 @@
+{
+  "programs": [
+    { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "sprite.masked", "source": "spriteMasked.slang", "vertex": "vertexMain", "fragment": "maskedFragmentMain" }
+  ]
+}

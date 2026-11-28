@@ -4,7 +4,6 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
-using KhaozEngine.Render2D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -28,28 +27,26 @@ namespace KhaozEngine.Tests.Gpu
         static GpuShaderProgram SpriteProgram(string id = "sprite")
             => GpuShaderBundle.FromAssembly(typeof(CompiledShaderProgramGpuTests).Assembly).Get(id);
 
-        [GpuTheory]
-        [InlineData("sprite")]
-        [InlineData("sprite-precise")]
-        public void A_compiled_sprite_program_draws_the_same_pixels_as_the_glsl_pair(string id)
+        [GpuFact]
+        public void A_precise_compiled_program_draws_the_same_pixels_as_its_default_twin()
         {
             using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
             IGpuDevice dev = gpu.GpuDevice;
             IGpuResourceFactory f = dev.Factory;
-            GpuShaderProgram program = SpriteProgram(id);
+            GpuShaderProgram precise = SpriteProgram("sprite-precise");
+            Assert.True(precise.VertexPreciseMath);
 
-            if (program.VertexPreciseMath && dev.Backend == GpuBackendKind.VulkanNative && !dev.Capabilities.SupportsShaderFloatControls)
+            if (dev.Backend == GpuBackendKind.VulkanNative && !dev.Capabilities.SupportsShaderFloatControls)
             {
                 Assert.Equal(GpuShaderPolicyRefusal.FloatControlsUnavailable,
-                    Assert.Throws<GpuShaderPolicyUnsupportedException>(() => f.CreateShaders(program)).Reason);
+                    Assert.Throws<GpuShaderPolicyUnsupportedException>(() => f.CreateShaders(precise)).Reason);
                 return;
             }
-            using IGpuShaderSet glsl = f.CreateShadersFromSpirv(
-                SpriteBatch.VertSrc, SpriteBatch.FragSrc, new GpuShaderCompileOptions(program.VertexPreciseMath));
-            using IGpuShaderSet compiled = f.CreateShaders(program);
+            using IGpuShaderSet ordinary = f.CreateShaders(SpriteProgram());
+            using IGpuShaderSet compiled = f.CreateShaders(precise);
 
             using var scene = new SpriteScene(dev);
-            byte[] expected = scene.Draw(glsl);
+            byte[] expected = scene.Draw(ordinary);
             byte[] actual = scene.Draw(compiled);
 
             int centre = (Size / 2 * Size + Size / 2) * 4;

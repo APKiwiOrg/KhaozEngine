@@ -5,6 +5,46 @@ bundle carries SPIR-V, MSL and HLSL for every program plus its reflected binding
 with `GpuShaderBundle.FromAssembly`. Game repos and players need no shader tool: the bundle ships inside the
 engine assembly.
 
+## Engine programs
+
+| Assembly | Manifest | Programs | Owner |
+|---|---|---|---|
+| `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
+| `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
+
+Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
+set with `CreateShaders(bundle.Get(id))`. `sprite` and `sprite.masked` share the sprite vertex stage through the
+`khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Every other engine program is
+still GLSL and goes through `CreateShadersFromSpirv`.
+
+### Writing a program
+
+- Every resource carries `[[vk::binding(binding, set)]]` and every user varying `[[vk::location(n)]]`, so a
+  renderer's declared layouts mean the same set and binding on every backend.
+- slangc reflects every global of the compiled file into the program's bindings, used or not, and the build
+  step requires the vertex and fragment reflection to agree. So an entry file declares exactly the resources
+  its program binds, and two programs with different resources get two entry files. Code they share lives in
+  a module (`import khaoz.sprite;` reads `khaoz/sprite.slang` under the manifest folder) that declares types
+  and functions but no resources, because slangc numbers an imported module's globals after the entry file's
+  own, which would break the Direct3D 11 register rule.
+- Declare resources in set then binding order, which keeps every register file in the order that rule needs.
+- A vertex output is one flat struct of varyings. slangc 2026.23 crashes emitting Metal for a vertex output
+  that nests a struct of two or more varyings
+  ([shader-slang/slang#8183](https://github.com/shader-slang/slang/issues/8183)).
+- Slang lowers a scalar `?:` to a branch, so a derivative (`fwidth`, `ddx`, `ddy`) that feeds one is hoisted
+  out of the select into its own statement, keeping it in uniform control flow.
+- Write shifts and masks with unsigned literals (`1u`). A signed literal reaches the HLSL as a 64-bit `L`
+  literal.
+
+### Bundle hashes
+
+`ShaderBundleHashTests` records, per engine assembly, the SHA-256 of the whole embedded bundle and of every
+program, variant, stage and payload, in `KhaozEngine.Render.Tests/Gpu/shader-bundle-hashes/<assembly>.sha256.txt`.
+It runs on every CI host, so a pass on macOS, Linux and Windows proves the bundles are byte-identical across
+hosts. After a deliberate shader change, run the goldens on all three backends first, then
+`scripts/update-shader-bundle-hashes.sh`, and read the diff: a moved line names the program, stage and
+payload that changed.
+
 ## The build step
 
 ### Opting a project in
@@ -77,11 +117,14 @@ turns a missing validator into a refusal. A `SPIRV_VAL` that names a missing fil
 ### CI
 
 The Product CI Linux job and the `ci` workflow's build job run the tool tests, so both install the distro
-`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Those jobs and every building leg of
-`cross-platform-gpu.yml` call the
-[`slangc-cache`](../.github/actions/slangc-cache/action.yml) action. It points `KHAOZ_SLANGC_CACHE` at a folder
-under the runner's temp directory and caches it keyed on the runner OS, architecture and the hash of
-`build/slangc.pins.json`, so a pin change starts a fresh cache. In a sharded GPU leg only the primary shard
+`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Since `KhaozEngine.Gpu` and `KhaozEngine.Render2D`
+compile shaders, every job that builds a project referencing them calls the
+[`slangc-cache`](../.github/actions/slangc-cache/action.yml) action: those two jobs, every building leg of
+`cross-platform-gpu.yml`, and the shader-compiling jobs of `foliage-conformance.yml`, `gpu-hosted-bench.yml`
+and `tooling-validation.yml`. It points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and
+caches it keyed on the runner OS, architecture and the hash of the pin file, so a pin change starts a fresh
+cache. A job that checks the repository out below the workspace passes the pin file's path as `pins`, and a job
+that may check out a ref from before the shader build skips the action when the ref lacks it. In a sharded GPU leg only the primary shard
 saves the cache, so a leg's shards never race to write one key. The tool tests resolve the real slangc
 inside the default test filter, so those jobs need network on a cache miss.
 

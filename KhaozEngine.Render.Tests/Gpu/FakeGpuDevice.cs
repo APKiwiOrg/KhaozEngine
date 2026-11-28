@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 
@@ -268,6 +269,19 @@ namespace KhaozEngine.Tests.Gpu
             ShaderSets.Add(shaders);
             return shaders;
         }
+        public IGpuShaderSet CreateShaders(GpuShaderProgram program)
+        {
+            var request = new FakeShaderRequest(ProgramLabel(program, program.Vertex), ProgramLabel(program, program.Fragment), program);
+            ShaderRequests.Add(request);
+            if (ThrowOnShaderCreate == ShaderRequests.Count)
+                throw new InvalidOperationException("planned shader creation failure");
+            var shaders = new FakeShaderSet(request.VertexGlsl, request.FragmentGlsl) { Program = program };
+            ShaderSets.Add(shaders);
+            return shaders;
+        }
+
+        // A compiled program has no GLSL, so its request carries a label no GLSL source can equal.
+        static string ProgramLabel(GpuShaderProgram program, GpuShaderStageCode stage) => $"program {program.Id} {stage.EntryPoint}";
 
         /// <summary>Every shader set handed out, in request order, so a test can ask whether its owner freed it.</summary>
         internal List<FakeShaderSet> ShaderSets { get; } = new();
@@ -281,7 +295,10 @@ namespace KhaozEngine.Tests.Gpu
             if (PipelineCreationFailure?.Invoke(d) is { } failure) throw failure;
             if (d.Outputs.Colour.Length > _maxColorAttachments) throw new InvalidOperationException("Pipeline exceeds attachment capability.");
             if (d.ShaderSet is not FakeShaderSet shaders) return new FakePipeline();
-            var request = new FakeGraphicsPipelineRequest(shaders.VertexGlsl, shaders.FragmentGlsl, d);
+            // Every backend refuses a compiled program whose bindings and layouts differ, so the fake does too.
+            if (shaders.Program is { } program && d.ResourceLayouts.All(l => l is IFakeDescribedLayout))
+                GpuShaderBindingCheck.RequireMatches(program, d.ResourceLayouts.Select(l => ((IFakeDescribedLayout)l).Description).ToArray());
+            var request = new FakeGraphicsPipelineRequest(shaders.VertexGlsl, shaders.FragmentGlsl, d, shaders.Program);
             GraphicsPipelines.Add(request);
             if (ThrowOnPipelineCreate == GraphicsPipelines.Count)
                 throw new InvalidOperationException("planned pipeline creation failure");
@@ -419,9 +436,15 @@ namespace KhaozEngine.Tests.Gpu
         internal bool Disposed { get; private set; }
         public void Dispose() => Disposed = true;
     }
-    internal sealed class FakeResourceLayout(GpuResourceLayoutDescription description = default) : IGpuResourceLayout
+    /// <summary>A test layout that remembers the description it was created from.</summary>
+    internal interface IFakeDescribedLayout
     {
-        internal GpuResourceLayoutDescription Description { get; } = description;
+        GpuResourceLayoutDescription Description { get; }
+    }
+
+    internal sealed class FakeResourceLayout(GpuResourceLayoutDescription description = default) : IGpuResourceLayout, IFakeDescribedLayout
+    {
+        public GpuResourceLayoutDescription Description { get; } = description;
         internal bool Disposed { get; private set; }
         public void Dispose() => Disposed = true;
     }
@@ -471,6 +494,7 @@ namespace KhaozEngine.Tests.Gpu
 
         internal string VertexGlsl { get; }
         internal string FragmentGlsl { get; }
+        internal GpuShaderProgram? Program { get; init; }
 
         /// <summary>Whether the owner freed this program.</summary>
         internal bool Disposed { get; private set; }
@@ -479,9 +503,9 @@ namespace KhaozEngine.Tests.Gpu
         public void Dispose() { DisposeCount++; Disposed = true; }
     }
 
-    internal readonly record struct FakeShaderRequest(string VertexGlsl, string FragmentGlsl);
+    internal readonly record struct FakeShaderRequest(string VertexGlsl, string FragmentGlsl, GpuShaderProgram? Program = null);
     internal readonly record struct FakeGraphicsPipelineRequest(
-        string VertexGlsl, string FragmentGlsl, GpuPipelineDescription Description);
+        string VertexGlsl, string FragmentGlsl, GpuPipelineDescription Description, GpuShaderProgram? Program = null);
     internal sealed class FakePipeline : IGpuPipeline
     {
         internal FakePipeline(FakeGraphicsPipelineRequest? request = null) => Request = request;

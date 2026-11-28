@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -19,10 +20,10 @@ internal static class RendererPerfExecutable
     internal static SortedDictionary<string, string> ShaderSourcesByName()
     {
         var result = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var type in new[] { typeof(ShaderSources), typeof(SpriteBatch) })
-            foreach (var field in type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
-                .Where(f => f.FieldType == typeof(string) && (f.IsLiteral || f.IsInitOnly)))
-                result.Add(type.FullName + "." + field.Name, (string)field.GetValue(null)!);
+        foreach (var field in typeof(ShaderSources).GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(f => f.FieldType == typeof(string) && (f.IsLiteral || f.IsInitOnly)))
+            result.Add(typeof(ShaderSources).FullName + "." + field.Name, (string)field.GetValue(null)!);
+        result.Add("bundle.KhaozEngine.Render2D", EmbeddedBundle(typeof(SpriteBatch).Assembly));
         RendererPerfShaderVariants.AddTo(result);
         // The frozen outdoors recipe builds these two specialized FFT kernels at 256 points.
         result.Add("ocean.row/256", OceanComputeShaders.RowPass(256));
@@ -30,6 +31,14 @@ internal static class RendererPerfExecutable
         foreach (string name in new[] { "chain.comp", "stream.comp", "fma.comp", "dependent.comp", "fullscreen.vert", "fullscreen.frag", "depth-read.frag" })
             result.Add("control." + name, RendererPerfControlShaders.Source(name));
         return result;
+    }
+
+    static string EmbeddedBundle(Assembly assembly)
+    {
+        using var stream = assembly.GetManifestResourceStream(assembly.GetName().Name + ".khaoz.shaders.json")
+            ?? throw new InvalidOperationException(assembly.GetName().Name + " embeds no shader bundle.");
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     internal static RendererPerfPassDefinition[] Layout(RendererPerfRecipeIdentity identity)

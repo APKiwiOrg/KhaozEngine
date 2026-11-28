@@ -24,9 +24,6 @@ public sealed class RendererPerfIdentityCheckoutTests
             "KhaozEngine.Render3D/Internal/WaterColumnShaderSource.cs",
             "KhaozEngine.Render3D/Internal/WaterColumnShadowSource.cs",
             "KhaozEngine.Render3D/Internal/WaterRefractionShaderSource.cs",
-            "KhaozEngine.Render2D/SpriteBatch.cs",
-            "KhaozEngine.Render2D/MaskedSpriteShader.cs",
-            "KhaozEngine.Gpu/GpuScaledCopy.cs",
             // Test-side frozen copies and snippets compared byte for byte against the sources above.
             "KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenD.cs",
             "KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenDMask.cs",

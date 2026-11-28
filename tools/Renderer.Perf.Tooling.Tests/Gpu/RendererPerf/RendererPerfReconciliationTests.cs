@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Text;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 
@@ -56,6 +57,16 @@ public sealed class RendererPerfReconciliationTests
         Assert.NotEmpty(requests);
         foreach (var request in requests)
         {
+            if (request.Program is { } program)
+            {
+                // A compiled program is covered when the bundle it was read from is hashed whole.
+                Assert.Contains(program, SpriteBatch.ShaderBundle.Value.Programs);
+                using var bundle = typeof(SpriteBatch).Assembly.GetManifestResourceStream("KhaozEngine.Render2D.khaoz.shaders.json")!;
+                using var bytes = new System.IO.MemoryStream();
+                bundle.CopyTo(bytes);
+                Assert.Equal(RendererPerfRecipe.Hash(bytes.ToArray()), RendererPerfExecutable.ShaderHashes["bundle.KhaozEngine.Render2D"]);
+                continue;
+            }
             Assert.Contains(RendererPerfRecipe.Hash(Encoding.UTF8.GetBytes(request.VertexGlsl)), hashes);
             string hash = RendererPerfRecipe.Hash(Encoding.UTF8.GetBytes(request.FragmentGlsl));
             Assert.True(hashes.Contains(hash), "Missing recorded fragment " + hash + "\n" + request.FragmentGlsl);

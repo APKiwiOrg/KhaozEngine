@@ -72,8 +72,9 @@ counted inside the original unit and job caps. Later conditioning, warm-up, meas
 retain the steady limit. An older manifest missing the cold field refuses strict parsing. Existing
 authorizations are never rewritten to supply it, and another run requires fresh exact owner approval.
 
-The shader identity hashes an ordered map of exact literal and generated readonly Render3D and
-SpriteBatch GLSL source strings, specialized outdoors FFT kernels and control shader sources.
+The shader identity hashes an ordered map of exact literal and generated readonly Render3D GLSL
+source strings, the compiled shader bundle Render2D embeds for SpriteBatch, specialized outdoors FFT
+kernels and control shader sources.
 Recipe and control definitions, frozen pass layouts and compiler
 corpus hashes accompany the report. Native admission records a cold timestamp capability probe,
 with no scene frames. It never contributes a steady-state sample or a throughput reference.

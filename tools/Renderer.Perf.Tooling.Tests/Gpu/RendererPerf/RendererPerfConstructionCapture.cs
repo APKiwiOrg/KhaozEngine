@@ -125,6 +125,13 @@ internal sealed partial class RendererPerfConstructionCapture
             : [new("vertex", "main", vertex, 0, 0, 0), new(backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment", "main", fragment, 0, 0, 0)]));
         _shaderCount++; return id;
     });
+    internal int Program(GpuShaderProgram program, GpuBackendKind backend) => Start(RendererPerfFactoryKind.Shader, () =>
+    {
+        var stages = RendererPerfCompiledStages.For(program, backend);
+        int id = _shaderCount;
+        _shaders[id] = _content.Shader(new(id, [.. stages.Select(s => new RendererPerfStageSource(s.Stage, s.EntryPoint, _content.Source(s.Source), 0, 0, 0))]));
+        _shaderCount++; return id;
+    });
     internal int Layout(GpuResourceLayoutDescription d) => Start(RendererPerfFactoryKind.Layout, () =>
     {
         _ = RendererPerfConstructionAdmission.Layout(d);

@@ -72,7 +72,11 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     public IGpuShaderSet CreateShadersFromSpirv(string v, string f)
     { ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt(); return new Shaders(v, f) { Owner = this }; }
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
-    { ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt(); return new Shaders(program.Vertex.Msl, program.Fragment.Msl) { Owner = this }; }
+    {
+        ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt();
+        var stages = RendererPerfCompiledStages.For(program, GpuBackendKind.VulkanNative);
+        return new Shaders(stages[0].Source, stages[1].Source) { Owner = this, Encoding = RendererPerfCompiledStages.BundleSpirv };
+    }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source)
     { ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt(); return new ComputeShader(source) { Owner = this }; }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
@@ -141,7 +145,7 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     internal sealed record Layout(GpuResourceLayoutElement[] Elements) : IGpuResourceLayout
     { internal RendererPerfConstructionFixture? Owner { get; init; } public void Dispose() => Owner?.ColdAction?.Invoke("dispose.layout"); }
     sealed record Shaders(string Vertex, string Fragment) : IGpuShaderSet
-    { internal RendererPerfConstructionFixture? Owner { get; init; } public void Dispose() => Owner?.ColdAction?.Invoke("dispose.shader"); }
+    { internal RendererPerfConstructionFixture? Owner { get; init; } internal string Encoding { get; init; } = RendererPerfCompiledStages.Glsl; public void Dispose() => Owner?.ColdAction?.Invoke("dispose.shader"); }
     sealed class ComputeShader : IGpuComputeShader
     {
         internal RendererPerfConstructionFixture? Owner { get; init; }
@@ -182,8 +186,8 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     internal static GpuEffectiveDiagnosticConfiguration Production => RendererPerfCompilerFixture.Configuration;
     internal static GpuEffectiveDiagnosticConfiguration Diagnostic => Production with
     { Requested = new(true, false), CompilerMetadataEnabled = true, PipelineExecutableFeatureEnabled = true, PipelineCaptureFlags = 0x40 };
-    GpuPipelineStageIdentity Stage(string stage, string source) => new(stage, "main",
-        GpuDiagnosticIdentityEncoding.Text(source, "glsl.utf8/1"), null,
+    GpuPipelineStageIdentity Stage(string stage, string source, string encoding = RendererPerfCompiledStages.Glsl) => new(stage, "main",
+        RendererPerfCompiledStages.Digest(source, encoding)!, null,
         GpuDiagnosticIdentityEncoding.Text("synthetic compiled bytes " + ArtifactSalt + source, "spirv.bytes/1"));
     static string LayoutHash(IGpuResourceLayout[] layouts) => Hash(w =>
     {
@@ -208,7 +212,7 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     GpuPipelineConstructionIdentity Witness(in GpuPipelineDescription description)
     {
         var d = description; var s = (Shaders)d.ShaderSet;
-        var stages = ImmutableArray.Create(Stage("vertex", s.Vertex), Stage("fragment", s.Fragment));
+        var stages = ImmutableArray.Create(Stage("vertex", s.Vertex, s.Encoding), Stage("fragment", s.Fragment, s.Encoding));
         string layout = LayoutHash(d.ResourceLayouts);
         string pipeline = Hash(w =>
         {

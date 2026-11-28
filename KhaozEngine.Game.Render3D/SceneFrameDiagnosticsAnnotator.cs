@@ -74,6 +74,12 @@ internal sealed class SceneFrameDiagnosticsAnnotator(Scene3D scene) : IFrameDiag
             foreach (string axis in new[] { "x", "y", "z" }) names.Add(vector + "." + axis + ".bits");
         // GameApp3D follows the F1 overlay's visibility here, and it switches on per-pass CPU Stopwatch reads.
         names.Add("scene.EnableTiming");
+        names.Add("temporal.HistoryDetailRequested");
+        names.Add("temporal.HistoryDetailInEffect");
+        names.Add("temporal.HistoryDetailFallback");
+        names.Add("temporal.HistoryDetailPixelLimit");
+        names.Add("temporal.Upscale");
+        names.Add("quality.AntiAliasingMode");
         return names.ToArray();
     }
 
@@ -140,6 +146,12 @@ internal sealed class SceneFrameDiagnosticsAnnotator(Scene3D scene) : IFrameDiag
         Vector(values, ref i, camera.Forward);
         Vector(values, ref i, scene.Post.LightDirection);
         values[i++] = scene.EnableTiming ? 1 : 0;
+        values[i++] = (long)scene.Post.Temporal.HistoryDetail;
+        values[i++] = (long)scene.TemporalHistoryDetailInEffect;
+        values[i++] = (long)scene.TemporalHistoryDetailFallback;
+        values[i++] = scene.Post.Temporal.HistoryDetailPixelLimit;
+        values[i++] = (long)scene.Post.Temporal.Upscale;
+        values[i++] = (long)scene.Post.Quality.AntiAliasing.Mode;
     }
 
     static void Matrix(Span<long> values, ref int i, Matrix4x4 m)

@@ -21,6 +21,10 @@ public sealed class SceneFrameDiagnosticsAnnotatorTests
         scene.CameraOverride = camera;
         scene.Post.LightDirection = new Vector3(-0.0f, 0.25f, -1);
         scene.EnableTiming = true;
+        scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
+        scene.Post.Temporal.HistoryDetailPixelLimit = 12345;
+        scene.Post.Temporal.Upscale = TemporalUpscale.Quality;
+        scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
         var annotator = new SceneFrameDiagnosticsAnnotator(scene);
         var values = new long[annotator.Channels.Length];
         annotator.Sample(values);
@@ -32,6 +36,12 @@ public sealed class SceneFrameDiagnosticsAnnotatorTests
         Assert.Equal(BitConverter.SingleToInt32Bits(camera.Forward.Z), Value("camera.forward.z.bits"));
         Assert.Equal(BitConverter.SingleToInt32Bits(scene.Post.LightDirection.X), Value("light.direction.x.bits"));
         Assert.Equal(1, Value("scene.EnableTiming"));
+        Assert.Equal((long)TemporalHistoryDetail.Display, Value("temporal.HistoryDetailRequested"));
+        Assert.Equal((long)scene.TemporalHistoryDetailInEffect, Value("temporal.HistoryDetailInEffect"));
+        Assert.Equal((long)scene.TemporalHistoryDetailFallback, Value("temporal.HistoryDetailFallback"));
+        Assert.Equal(12345, Value("temporal.HistoryDetailPixelLimit"));
+        Assert.Equal((long)TemporalUpscale.Quality, Value("temporal.Upscale"));
+        Assert.Equal((long)AntiAliasingMode.Temporal, Value("quality.AntiAliasingMode"));
         var shadowProperties = typeof(ShadowPassDiagnostics).GetProperties()
             .Where(p => p.PropertyType == typeof(bool) || p.PropertyType == typeof(int)).ToArray();
         Assert.NotEmpty(shadowProperties);
@@ -58,6 +68,17 @@ public sealed class SceneFrameDiagnosticsAnnotatorTests
             return values[index];
         }
     }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(" Display ", TemporalHistoryDetail.Display)]
+    [InlineData("fine", TemporalHistoryDetail.Fine)]
+    public void Probe_history_switch_reads_display_or_fine(string? value, TemporalHistoryDetail? expected) =>
+        Assert.Equal(expected, GameApp3D.ProbeTemporalHistory(value));
+
+    [Fact]
+    public void Probe_history_switch_refuses_other_values() =>
+        Assert.Throws<InvalidOperationException>(() => GameApp3D.ProbeTemporalHistory("coarse"));
 
     sealed class Camera : IIsoCamera3D
     {

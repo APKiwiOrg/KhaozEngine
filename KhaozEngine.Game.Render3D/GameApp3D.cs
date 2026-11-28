@@ -24,6 +24,18 @@ namespace KhaozEngine.Game
         // statements nobody can assert on without a window.
         readonly Action<Scene3D> _drawWorld;
 
+        // Probe only, never merged: the Fine history cost captures compare both grids in one frozen client.
+        readonly TemporalHistoryDetail? _temporalHistoryOverride =
+            ProbeTemporalHistory(Environment.GetEnvironmentVariable("KE_PROBE_TEMPORAL_HISTORY"));
+
+        internal static TemporalHistoryDetail? ProbeTemporalHistory(string? value) => value?.Trim().ToLowerInvariant() switch
+        {
+            null or "" => null,
+            "display" => TemporalHistoryDetail.Display,
+            "fine" => TemporalHistoryDetail.Fine,
+            _ => throw new InvalidOperationException($"KE_PROBE_TEMPORAL_HISTORY must be display or fine, not '{value}'."),
+        };
+
         /// <summary>Stand up the app and its 3D surface. A 3D game passes <paramref name="initialShadows"/> to size the
         /// shadow atlas at construction (resolution / cascade count / step-blend provisioning are construction-time
         /// knobs, issue #27): e.g. <c>base(options, new ShadowSettings { Mode = ShadowMode.ShadowMap, ShadowCascadeCount
@@ -73,6 +85,7 @@ namespace KhaozEngine.Game
         {
             DiagnosticsHud? hud = Diagnostics;
             if (DesiredEnableTiming(hud) is { } enableTiming) _surface3D.Scene.EnableTiming = enableTiming;
+            if (_temporalHistoryOverride is { } history) _surface3D.Scene.Post.Temporal.HistoryDetail = history;
 
             PrepareScene(_surface3D.Scene, _drawWorld, frame.Width, frame.Height, frame.Submission);
         }

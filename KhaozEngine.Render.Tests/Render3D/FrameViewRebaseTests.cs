@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>
 /// <see cref="FrameView.RebasedTo"/> carries a previous frame's view across a render origin step as <c>T(d) * M</c>
-/// (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 2). The step is exact, rows 1 to 3 of every rebased
+/// (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 2). The step is exact, rows 1 to 3 of every rebased
 /// matrix are untouched, and a still scene read across a 128 m step (along either axis, across a corner, or backward)
 /// shows no motion beyond the float32 rounding of the translation row.
 /// </summary>

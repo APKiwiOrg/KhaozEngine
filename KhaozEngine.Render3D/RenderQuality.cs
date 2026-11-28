@@ -125,7 +125,7 @@ namespace KhaozEngine.Render3D
         /// <summary>
         /// As <see cref="ResolveFor(in GpuCapabilities)"/>, and while temporal rendering is active an MSAA request
         /// resolves to <see cref="Fxaa"/>, the fallback a device without MSAA takes, because temporal rendering is
-        /// single-sample (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 4).
+        /// single-sample (TEMPORAL-FOUNDATIONS-DESIGN section 4).
         /// </summary>
         internal AntiAliasing ResolveFor(in GpuCapabilities caps, bool temporalActive)
         {

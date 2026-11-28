@@ -7,7 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>Skinned motion on a real device through both skinning paths (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24,
+/// <summary>Skinned motion on a real device through both skinning paths (TEMPORAL-FOUNDATIONS-DESIGN,
 /// acceptance 2): a keyed body reports its pose and placement motion, an unkeyed one the camera's alone.</summary>
 public sealed class SkinnedMotionGpuTests
 {

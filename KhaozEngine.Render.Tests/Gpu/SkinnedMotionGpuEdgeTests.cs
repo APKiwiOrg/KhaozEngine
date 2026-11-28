@@ -7,7 +7,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu;
 
 /// <summary>Skinned motion on a real device through both skinning paths where the previous state is harder to reach
-/// (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24, acceptance 2): a render origin that steps between the frames, and a key
+/// (TEMPORAL-FOUNDATIONS-DESIGN, acceptance 2): a render origin that steps between the frames, and a key
 /// whose last palette has another bone count.</summary>
 public sealed class SkinnedMotionGpuEdgeTests
 {

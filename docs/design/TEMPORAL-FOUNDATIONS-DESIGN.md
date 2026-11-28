@@ -3,7 +3,7 @@
 Status: implemented for staged 20.16.0, with the temporal resolve.
 Date: 2026-09-24.
 Issue: [#1149](https://github.com/APKiwiOrg/KhaozEngine/issues/1149).
-Consumer: Grimhollow, through its adoption of the temporal resolve
+Consumer: a consumer game, through its adoption of the temporal resolve
 ([`TEMPORAL-RESOLVE.md`](TEMPORAL-RESOLVE.md)).
 
 ## Outcome
@@ -21,27 +21,25 @@ parts.
 
 ## Why now
 
-Grimhollow's distant grass shimmered as it swayed. The wind fade in 20.5.0
+A consumer game's distant grass shimmered as it swayed. The wind fade in 20.5.0
 ([#1146](https://github.com/APKiwiOrg/KhaozEngine/issues/1146)) and MSAA 4x removed the still-camera shimmer, and
-the owner reports a small remainder while the camera moves. Blades 30 m and more from the camera are 1.1 to 1.7 cm
+a small remainder stays while the camera moves. Blades 30 m and more from the camera are 1.1 to 1.7 cm
 across against 3.8 cm per internal pixel, so camera motion slides them across sample positions every frame. Only
-temporal accumulation removes that. The measurements are in Grimhollow's shimmer probe,
-[`summary.md`](https://github.com/APKiwiOrg/Grimhollow/blob/2f7a6063/tools/SnapshotTool/perf-results/grass-shimmer-fade/summary.md).
+temporal accumulation removes that. The measurements come from the consumer game's grass shimmer probe at its
+commit `2f7a6063`.
 
 Earlier roadmap items kept TAA out of scope until a game needed it
 ([#45](https://github.com/APKiwiOrg/KhaozEngine/issues/45)). This is that pull. The engine also removed a temporal
 shadow cross-fade in 14.0.0 ([#233](https://github.com/APKiwiOrg/KhaozEngine/issues/233)) because moving casters
 ghosted. Ghosting is the failure this program has to design out, and per-object motion is how.
 
-## Owner decisions
-
-Taken on 2026-09-24.
+## Design choices
 
 1. TAA with temporal upscaling, not TAA alone.
 2. Stability over crispness when they conflict, with a light sharpen to offset softness.
 3. A player quality setting that scales the internal resolution against the window.
 4. Moving draws report motion through an engine-tracked caller key (approach B below).
-5. Three parts in order: these foundations, the resolve and upscaler, then Grimhollow adoption.
+5. Three parts in order: these foundations, the resolve and upscaler, then adoption by a consumer game.
 6. Foundations at a AAA standard, reusable by later graphics work, with no time pressure.
 
 ## Approaches considered for object motion
@@ -61,7 +59,7 @@ identity across frames (`SceneInstances.Instance`), so the engine cannot know to
 A reprojects everything with the camera and relies on history rejection for anything that moved, so wind-swayed
 grass and walking characters smear or fall back to shimmer. C is correct but makes every consumer duplicate motion
 state. B keeps the motion state in the engine, costs a key only on draws that move, and is how production engines
-track previous local-to-world transforms. The owner chose B.
+track previous local-to-world transforms. The engine uses B.
 
 ## 1. Frame view snapshot and jitter
 
@@ -238,7 +236,7 @@ follow the dynamic-offset rules the slot already obeys.
 
 - The temporal resolve, upscaling, reactive mask, sharpening, texture LOD bias and render-scale presets (the
   temporal resolve design).
-- Grimhollow's keys and settings (its adoption).
+- A consumer game's keys and settings (its adoption).
 - Water motion vectors. Gerstner water is analytic and could write them, but water writes no depth and the temporal
   resolve decides whether it joins the reactive mask or the motion target.
 - Motion blur, screen-space reflections and temporal ambient occlusion. They reuse these parts later.
@@ -264,8 +262,8 @@ follow the dynamic-offset rules the slot already obeys.
    scene across a render origin step (zero).
 3. Jitter never reaches a CPU path, per risk 2.
 4. A steady frame with temporal active allocates nothing.
-5. The motion target and previous-transform work cost under 0.2 ms of GPU at 1600x900 on Apple silicon for the
-   Grimhollow town path, measured with Grimhollow's offscreen probe and temporal requested through the debug view.
+5. The motion target and previous-transform work cost under 0.2 ms of GPU at 1600x900 on Apple silicon for a
+   consumer game's town path, measured with that game's offscreen probe and temporal requested through the debug view.
 6. `docs/USING-KHAOZENGINE.md`, the Render3D README and the CHANGELOG describe keys, descriptors, the debug view,
    `Post.Temporal` and `CameraCut`.
 
@@ -302,7 +300,7 @@ Implementation review established the contract amendments below.
 17. The motion target and previous-state work add 0.119 ms of Submit-and-drain wall time per frame (GPU work and its
     submission, CPU preparation and recording excluded) at 1600x900 on Apple M2 Max, median of three runs, for a floor,
     400 keyed boxes, 8 keyed GPU-skinned bodies and 2500 wind-blown foliage blades under a panning camera
-    (`MotionTargetCostProbe`). The town-path reading of acceptance 5 is taken in Grimhollow's adoption.
+    (`MotionTargetCostProbe`). The town-path reading of acceptance 5 is taken in the consumer game's adoption.
 18. The opaque motion write has a w guard and a clamp. A last-frame clip w of 1e-6 or less puts the point on or behind
     last frame's camera plane, where the divide has no image position, and the write gives UV motion (2, 2) there.
     Every other motion is clamped to two screens, -2 to 2 UV on each axis, so a w just past the guard cannot reach the

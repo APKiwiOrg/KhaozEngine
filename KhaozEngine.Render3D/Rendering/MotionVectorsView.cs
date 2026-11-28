@@ -8,7 +8,7 @@ namespace KhaozEngine.Render3D.Rendering;
 
 /// <summary>
 /// The <see cref="SceneDebugView.MotionVectors"/> pass: one fullscreen triangle that replaces the final image with the
-/// motion target (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 5). Built the first time the view is drawn, so a scene
+/// motion target (TEMPORAL-FOUNDATIONS-DESIGN section 5). Built the first time the view is drawn, so a scene
 /// that never selects it creates nothing. Mirrors the fullscreen plumbing of <see cref="TransitionRenderer"/>.
 /// </summary>
 internal sealed class MotionVectorsView : IDisposable

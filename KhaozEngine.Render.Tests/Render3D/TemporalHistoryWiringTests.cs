@@ -12,7 +12,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>
-/// The scene's history advance (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 2): once per frame, on
+/// The scene's history advance (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 2): once per frame, on
 /// the frame's first render, with the previous view rebased to this frame's render origin, and nothing carried while
 /// temporal rendering is off.
 /// </summary>

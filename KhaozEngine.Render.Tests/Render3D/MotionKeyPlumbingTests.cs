@@ -7,7 +7,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>Every grouped rigid slot and every recorded skinned draw carries its submission's motion key, which is
-/// what the per-path motion work reads (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 3).</summary>
+/// what the per-path motion work reads (TEMPORAL-FOUNDATIONS-DESIGN section 3).</summary>
 public sealed class MotionKeyPlumbingTests
 {
     [Fact]

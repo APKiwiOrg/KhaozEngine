@@ -12,7 +12,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu;
 
 /// <summary>
-/// THE SEAM THE RIGID MOTION VARIANT STANDS ON (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 3). The
+/// THE SEAM THE RIGID MOTION VARIANT STANDS ON (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 3). The
 /// variant reads each keyed instance's previous transform from a read-only structured buffer in the VERTEX stage, at an
 /// index that arrives as an instance-rate attribute. No shipped program reads a structured buffer in the vertex stage,
 /// so this proves on each backend's own leg that the buffer binds to that stage, that an instance-rate attribute is

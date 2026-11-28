@@ -18,7 +18,7 @@ namespace KhaozEngine.Render3D
     /// reading history through that motion would smear. It never resolves and looks like a render without temporal
     /// anti-aliasing at the internal size: unjittered (<see cref="LatchFrameView"/>), through the internal post chain,
     /// bloom included, on a post chain of its own, so neither chain is rebound per frame. It leaves the history targets,
-    /// their pair and their contents alone (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 2: a second
+    /// their pair and their contents alone (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 2: a second
     /// render does not advance history).
     /// </para>
     /// <para>

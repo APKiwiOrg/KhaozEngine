@@ -2,7 +2,7 @@ namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>
 /// The temporal variants of the transparent passes that draw into the model framebuffer: textured billboards, beams,
-/// trails, overlay meshes and silhouettes (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 4). Each is its base fragment
+/// trails, overlay meshes and silhouettes (TEMPORAL-FOUNDATIONS-DESIGN section 4). Each is its base fragment
 /// byte for byte plus a fourth output written zero, which the pipeline's PreserveDestination blend discards, the pattern
 /// those passes already use for the normal and depth attachments. The motion of the opaque surface behind a transparent
 /// pass therefore survives it, and the temporal resolve's reactive estimate handles the transparent content itself.

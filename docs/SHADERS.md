@@ -127,10 +127,10 @@ compile shaders, every job that builds a project referencing them calls the
 `cross-platform-gpu.yml`, and the shader-compiling jobs of `foliage-conformance.yml`, `gpu-hosted-bench.yml`
 and `tooling-validation.yml`. It points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and
 caches it keyed on the runner OS, architecture and the hash of the pin file, so a pin change starts a fresh
-cache. A job that checks the repository out below the workspace passes the pin file's path as `pins`, and a job
-that may check out a ref from before the shader build skips the action when the ref lacks it. In a sharded GPU leg only the primary shard
-saves the cache, so a leg's shards never race to write one key. The tool tests resolve the real slangc
-inside the default test filter, so those jobs need network on a cache miss.
+cache. A job that checks the repository out below the workspace passes the pin file's path as `pins`, and a
+job that may check out a ref from before the shader build skips the action when the ref lacks it. In a sharded
+GPU leg only the primary shard saves the cache, so a leg's shards never race to write one key. The tool tests
+resolve the real slangc inside the default test filter, so those jobs need network on a cache miss.
 
 ## Loading a program
 

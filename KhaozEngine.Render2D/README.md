@@ -267,7 +267,8 @@ same-device render targets can be used as source or mask directly after their pr
 no copy or readback. Resolve MSAA inputs to a sampleable single-sample texture first. Sampling an attachment
 while rendering into it is unsupported feedback. The batch owns only its binding sets and pipelines.
 
-Masked pipelines are created lazily on first masked use. Ordinary draws keep their existing shader pair,
+Masked pipelines are created lazily on first masked use, from the `sprite.masked` program of the assembly's shader
+bundle ([docs/SHADERS.md](../docs/SHADERS.md#engine-programs)). Ordinary draws keep the `sprite` program,
 two-resource texture/sampler binding, 64-byte vertices and 384 uploaded bytes per quad. Masked draws reuse
 that vertex format, run builder, flush buffers and view-projection slots. Run dispatch and lazy-owner
 bookkeeping add CPU work without adding mask sampling or bindings to ordinary draws.

@@ -6,7 +6,7 @@ namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>
 /// Last frame's world positions of a CPU-skinned draw, one per deformed vertex, for the CPU-skinned temporal variant
-/// (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 3). A keyed draw with a usable last frame is re-skinned from the
+/// (TEMPORAL-FOUNDATIONS-DESIGN section 3). A keyed draw with a usable last frame is re-skinned from the
 /// palette <see cref="MotionHistory"/> kept for its key and placed with last frame's world, reduced against this
 /// frame's render origin. Anything else gets this frame's own positions, which is camera-only motion. The stream is
 /// parallel to the deformed vertices, so a draw's base vertex selects both.

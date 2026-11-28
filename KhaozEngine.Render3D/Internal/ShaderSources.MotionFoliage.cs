@@ -1,7 +1,7 @@
 namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>
-/// FoliageVert with motion (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 3): the same analytic placement, distance
+/// FoliageVert with motion (TEMPORAL-FOUNDATIONS-DESIGN section 3): the same analytic placement, distance
 /// fade, wind and interactor bend, evaluated twice, once with this frame's focus, clock, interactors and pixel scale and
 /// once with last frame's. Both programs call the shared foliage displacement function, so
 /// this frame's evaluation is the position FoliageVert would rasterise and last frame's is the one this program

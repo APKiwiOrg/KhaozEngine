@@ -5,7 +5,7 @@ namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>
 /// The sub-pixel camera jitter temporal rendering needs: which offset each frame takes and how it enters a
-/// projection. Pure arithmetic, no GPU. See docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 1.
+/// projection. Pure arithmetic, no GPU. See docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 1.
 /// <para>
 /// The offsets follow the Halton (2, 3) low-discrepancy sequence, shifted into the half-open range of minus half to
 /// plus half an internal pixel. The sequence runs for <see cref="PhaseCount"/> frames and repeats: 8 at native

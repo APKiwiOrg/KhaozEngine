@@ -3,9 +3,9 @@
 Status: implemented, including key-shadow visibility release and still-detail stabilization.
 Release and consumer adoption remain separate gates.
 Issue: [#1149](https://github.com/APKiwiOrg/KhaozEngine/issues/1149).
-Builds on: [`TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md`](TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md), the shared
-temporal foundations, approved.
-Consumer: Grimhollow. Its adoption is specified at the end of this document.
+Builds on: [`TEMPORAL-FOUNDATIONS-DESIGN.md`](TEMPORAL-FOUNDATIONS-DESIGN.md), the shared
+temporal foundations.
+Consumer: a consumer game. Its adoption is specified at the end of this document.
 
 ## Outcome
 
@@ -15,13 +15,13 @@ the jittered frames and their history. Thin, moving, sub-pixel detail such as di
 camera moves, edges are anti-aliased without MSAA's per-sample cost, and the output is sharper on high density
 displays than today's fixed 1600x900 stretched to the window.
 
-The owner's decisions recorded with the temporal foundations apply: upscaling included, stability over crispness with
+The design choices recorded with the temporal foundations apply: upscaling included, stability over crispness with
 a light sharpen, and a player quality setting. The foundations and the resolve ship as one engine release, and
-Grimhollow adopts them after it.
+the consumer game adopts them after it.
 
 ## Why the budget matters
 
-On the owner's Mac, `MSAA 4x` took Grimhollow from about 180 to about 120 frames per second, roughly 2.8 ms a
+On the development Mac, `MSAA 4x` took the consumer game from about 180 to about 120 frames per second, roughly 2.8 ms a
 frame, five times the offscreen estimate. It removed most of the shimmer and left a trace under camera motion.
 Temporal anti-aliasing replaces four samples per pixel with one resolve pass, and upscaling lowers the number of
 shaded pixels, so the default preset has to beat MSAA 4x on both stability and frame time. That is an acceptance
@@ -574,12 +574,13 @@ on a vetoed frame. There is no timeout promising a release on a real light step 
 pixel. Ordinary variance-clip convergence protects that case, and the Native and Quality light-step facts
 require settling no slower than the previous resolve. No storage, attachment or binding is added.
 
-The owner approved a hardware Quality textured-shadow grain exception of at most 0.3 percent for this
-veto. Metal measures `0.008050609225118865`, and its bound is `0.008051`, rounded upward to six decimals
-from the previous `0.008032`. The authorized ceiling is `0.008056`. The owner also approved per-driver
-Quality grain exceptions for this veto. WARP measures `0.008026231982708597` with a bound of `0.008027`,
+The veto may raise hardware Quality textured-shadow grain by at most 0.3 percent over its previous
+bound. Metal measures `0.008050609225118865`, and its bound is `0.008051`, rounded upward to six decimals
+from the previous `0.008032`. The ceiling is `0.008056`. WARP and lavapipe take per-driver
+Quality grain allowances for this veto under the same 0.3 percent limit. WARP measures
+`0.008026231982708597` with a bound of `0.008027`,
 and lavapipe measures `0.00805979192662034` with a bound of `0.008060`. Each rounds its own measurement
-upward to six decimals, within the authorized ceilings of `0.008038` for WARP and `0.008064` for lavapipe.
+upward to six decimals, within the ceilings of `0.008038` for WARP and `0.008064` for lavapipe.
 Native's `0.0113` bound and every other design D bound stay unchanged. Balanced grain remains report-only.
 The frozen D oracle undoes the whole veto and release-record change before its earlier rewrites, so D's
 program hashes, behaviour and precision-floor comparison retain their original contracts.
@@ -625,16 +626,17 @@ history cap, release gates and hold interpolation remain. The floor adds scalar 
 with no texture fetch, texture allocation or history memory. Its frozen-D undo restores the exact
 original clip and removes its tuning declaration before comparing shipped-D source and compiled pins.
 
-The random-frame visibility resolve A/B fact uses a separate D oracle with this approved still-pixel
+The random-frame visibility resolve A/B fact uses a separate D oracle with this still-pixel
 floor. Its still receivers reproduce the floorless precision flash, so colour equality requires both
-sides to use the approved clip. This oracle undoes every other post-D change,
+sides to use the floored clip. This oracle undoes every other post-D change,
 preserves D's shading-release extent, and restores only the final clip plus its floor and still-gate
 constants. The pure frozen D oracle, source hashes and compiled counts remain unchanged.
 
-The owner accepted these three measured Native moving-shadow costs for the precision-safe chroma
-floor. Only the named comparison changes. Original design D limits remain on every other comparison.
+The precision-safe chroma floor removes the precision flash and costs these three measured Native
+moving-shadow comparisons. Their bounds rise to the measured cost. Only the named comparison changes.
+Original design D limits remain on every other comparison.
 
-| Metal comparison | Original enforced maximum | Accepted parameter | Accepted maximum |
+| Metal comparison | Original enforced maximum | Current parameter | Current maximum |
 | --- | ---: | ---: | ---: |
 | S 8 px advancing textured tail / 1 px tail | 1.5 times slow tail | multiplier 1.610798383033032 | 0.004814773364463 at slow tail 0.0029890602170812297 |
 | S 8 px retreating absolute textured tail | 0.007221576276167364 | baseline 0.007580620435507 | 0.007581120435507 |
@@ -644,15 +646,15 @@ The absolute-tail allowance remains `0.0000005`. The rim uses `(baseline + 0.000
 with reference, temporal-error and other fields unchanged. The advancing multiplier applies only to
 Native S 8 px advancing. Backend-specific values may rise only to that backend's measured cost and
 only within 10 percent of its original design D bound. Any other failing design D comparison or any
-increase above that ceiling requires a new owner ruling. The approved limits are fixed independently
+increase above that ceiling requires owner approval. These limits are fixed independently
 of later milestones.
 
-WARP and lavapipe use their own measured costs under the same ruling. Only these software parameters
+WARP and lavapipe use their own measured costs under the same rule. Only these software parameters
 change. Lavapipe's Native MS 2 leading textured rim
 error `0.00352189149420995` stays below its original `0.00359095` maximum, so its baseline remains
 `0.003264`. All increases below are less than 10 percent of the corresponding original D maximum.
 
-| Software comparison | Original enforced maximum | Accepted parameter | Accepted maximum |
+| Software comparison | Original enforced maximum | Current parameter | Current maximum |
 | --- | ---: | ---: | ---: |
 | WARP S 8 px advancing textured tail / 1 px tail | 1.5 times slow tail | multiplier 1.605790596957714 | 0.004802969203942 at slow tail 0.0029910308436487004 |
 | WARP S 8 px retreating absolute textured tail | 0.007223297931709032 | baseline 0.007584627119477 | 0.007585127119477 |
@@ -749,7 +751,7 @@ paths.
 1. **Convergence.** A static scene of thin geometry converges to within tolerance of an 8x supersampled reference
    after 32 frames.
 2. **Stability.** A slow camera pan over thin geometry flickers less, by the grass probe's flip metric, than MSAA 4x
-   on the same path. This is the owner's complaint as a test.
+   on the same path. It turns the trace MSAA 4x leaves under camera motion into a test.
 3. **Ghosting.** A keyed object crossing the view leaves no trail longer than one display pixel two frames after it
    passes. A particle burst over a moving background does the same through the reactive estimate.
 4. **Disocclusion.** A revealed background shows no history from the object that covered it.
@@ -763,7 +765,7 @@ paths.
    was lower than MSAA 4x in the same probe. For Fine, see the [cost capture](#cost-capture).
 10. **No steady allocation** with temporal active.
 
-The accepted still-detail source is pinned like any other shader edit, by the composed-source and emission
+The current still-detail source is pinned like any other shader edit, by the composed-source and emission
 tables [RENDER-PIPELINE.md](../RENDER-PIPELINE.md) describes. The pure D oracle and its pins are unchanged.
 
 `TemporalMotionClarityGpuTests` compares Display and Fine on the same moving blades and textured panel,
@@ -823,10 +825,10 @@ make them admissible. The wider gate loses detail or RMS improvement in some rig
 observations are not admission rules. Some follow and diagonal-detail comparisons still cross their
 recorded limits under L. Those remain Diagnostic and define no new Fine limit.
 
-## Grimhollow adoption
+## Consumer adoption
 
-Grimhollow's adoption runs in Grimhollow on the released engine and has its own implementation plan. Its design is set
-here so the foundations and the resolve serve it.
+The consumer game's adoption runs in that game on the released engine and has its own implementation plan.
+Its design is set here so the foundations and the resolve serve it.
 
 1. **Motion keys** on everything that moves. The avatar's rigid parts derive keys with `MotionKey.Combine` from the
    body's session id and the part index, for the local player and every remote body. Monsters, held items and any
@@ -837,7 +839,8 @@ here so the foundations and the resolve serve it.
    choice, with its `TAA` value set by measurement.
 3. **Default.** A moving-camera version of the shimmer probe measures `FXAA`, `MSAA 4x` and `TAA` at each preset on
    the town, forest and meadow paths, for flicker and for frame time. The recommended default is the cheapest `TAA`
-   preset that beats `MSAA 4x` on flicker, and the owner's playtest confirms it before it ships.
+   preset that beats `MSAA 4x` on flicker, and a played check of that preset against `MSAA 4x` on the same paths
+   confirms it before it ships.
 4. **Ledger and changelog.** `docs/ENGINE-INTEGRATION.md` records the adoption and the measured table, and the staged
    player changelog entry describes the new options.
 
@@ -851,7 +854,8 @@ here so the foundations and the resolve serve it.
 ## Risks
 
 1. **Thin feature retention is the hardest part to tune.** Too strong and moving grass smears, too weak and it
-   shimmers. The stability test and the ghosting test pin both sides, and the owner's playtest is the last word.
+   shimmers. The stability test and the ghosting test pin both sides, and a played check of moving grass for smear and
+   shimmer is the last word.
 2. **History memory at high display resolution.** A 3456x2234 display holds two history colour targets and two
    confidence targets, plus internal-resolution previous depths, motion, opaque colour and visibility. The
    visibility attachment and history pair add three bytes per internal texel, excluding alignment and retirement
@@ -888,7 +892,7 @@ Implementation review established the contract amendments below.
 9. A screen-fixed starfield background takes zero motion instead of the sky's rotation reprojection.
 10. In temporal mode the toon edge outline runs on the internal images before the resolve, so its lines are
     accumulated rather than jittered. A non-black outline colour mixes before the tonemap there.
-11. Grimhollow's adoption keys carcasses, which move through their 0.9 s collapse.
+11. The consumer game's adoption keys carcasses, which move through their 0.9 s collapse.
 12. The release version is chosen at release time by the ride rule: an untagged staged minor is ridden.
 13. The distortion offset field keeps its internal-relative size. Only its apply pass moves to the display resolution,
     after the resolve.
@@ -1320,7 +1324,7 @@ Implementation review established the contract amendments below.
     it by the nearer surface's share of the reconstruction, or leave the nearer texels out of its current each moved
     some cells and cost others, and every combination traded against the fast edge's shimmer, the crossing box's flips
     or the damped stop. A history for the edge's coverage apart from the surface under it is the fix
-    ([#1191](https://github.com/APKiwiOrg/KhaozEngine/issues/1191)), deferred until a playtest shows whether the
+    ([#1191](https://github.com/APKiwiOrg/KhaozEngine/issues/1191)), deferred until a played check shows whether the
     remaining trail is visible. Until then the follow facts hold regression bounds from every phase run: acceptance 3
     where the worst over the phases meets it, else that worst and about a quarter more, at least 2, near the edge at
     every preset and past the reach at Quality, Performance and UltraPerformance, and on the whole avatar after a stop
@@ -1404,8 +1408,8 @@ Implementation review established the contract amendments below.
     pixels in the pixel counts and small shifts in the errors, and fails one bound: the still box over the textured
     wall under a sideways camera leaves a trail of 14 pixels of 3968 at Quality, against 10 at single float, with Y,
     Co and Cg rounded. Holding Y at single float leaves 13, so it does not help. Holding Co and Cg at single float
-    over a rounded Y leaves 9, at 28 bytes an internal texel, and is the measured way back if the playtest calls for
-    it ([#1202](https://github.com/APKiwiOrg/KhaozEngine/issues/1202)). Rounding the reactive difference alone
+    over a rounded Y leaves 9, at 28 bytes an internal texel, and is the measured way back if a played check finds
+    the trail visible ([#1202](https://github.com/APKiwiOrg/KhaozEngine/issues/1202)). Rounding the reactive difference alone
     leaves 10. The bound is 16. The emitted resolve is 43622 bytes of HLSL, the split's first pass 13304 and
     its second 32791.
 
@@ -1842,9 +1846,9 @@ Implementation review established the contract amendments below.
     +0.27 ms at 3456x2234 Quality, where the ring now runs on moving pixels. Both Vulkan legs measure the same case
     flat or lower.
 
-35. Key-shadow visibility releases held shadow-edge locks (21.11.0, [#1501](https://github.com/APKiwiOrg/KhaozEngine/issues/1501),
-    [Grimhollow #558](https://github.com/APKiwiOrg/Grimhollow/issues/558)). Amendments 33 and 34 remain the independent
-    colour-based shading rule. Their colour-only evidence is no longer the complete key-shadow policy. For the new
+35. Key-shadow visibility releases held shadow-edge locks (21.11.0, [#1501](https://github.com/APKiwiOrg/KhaozEngine/issues/1501)).
+    Amendments 33 and 34 remain the independent colour-based shading rule. Their colour-only evidence is no
+    longer the complete key-shadow policy. For the new
     key-shadow decision only, stored-lock preservation, ridge/ring eligibility, the Quality preset ceiling and a
     coupled accumulation/display reset are superseded by the visibility contract below. The old measurements and
     non-shadow decisions remain historical evidence and active regression guards respectively.
@@ -1880,7 +1884,7 @@ Implementation review established the contract amendments below.
     differences. Empty current count, zero history weight, invalid/unseeded history, offscreen reprojection and
     background make no visibility decision.
 
-    **Owner choice D, 2026-10-19.** Set `d = meanCurrent - meanPrevious`. Strict `abs(d) > 0.1` clears the stored
+    **Release rule D.** Set `d = meanCurrent - meanPrevious`. Strict `abs(d) > 0.1` clears the stored
     lock before hold is computed and makes clip hold zero, for either sign at any ridge status, speed or preset.
     The threshold applies to means of stored R8 values, not the unquantized lighting variable. R8 steps by `1/255`,
     with round-to-nearest conversion error at most `1/510`. Under round-to-nearest UNORM conversion, an exact
@@ -1891,8 +1895,8 @@ Implementation review established the contract amendments below.
     boundaries. There is no new public tuning API.
 
     Visibility release does not change accumulated weight or display reconstruction share, even for large changes.
-    The independent colour-based shading release can still reset them under its existing rule. The owner chose D
-    after real-scene clips because the response-enabled candidates added ground shimmer without removing more held
+    The independent colour-based shading release can still reset them under its existing rule. D ships
+    because in real-scene clips the response-enabled candidates added ground shimmer without removing more held
     white dots. In the four-candidate round, Native/Quality ground change fell from A's `0.006519368 / 0.007835931`
     to D's `0.003688205 / 0.003739381`, while back dots stayed `364 / 759` versus A's `364 / 760`.
     No rising-only reset, multiplier, experimental branch or tuning switch ships.
@@ -1904,7 +1908,7 @@ Implementation review established the contract amendments below.
     is not a measured transaction count or speedup.
 
     Cost optimization preserves the frozen release-only reference under the device comparison rules
-    below. Approximation requires a separate look decision. The owner cost target is at most 0.5 ms
+    below. Approximation requires a separate look decision. The cost target is at most 0.5 ms
     resolve growth at 2560x1440 on each T4 backend, relative to the pre-visibility benchmark reference.
     Correctness does not establish that timing target. Further billed measurement needs fresh approval.
 
@@ -1970,14 +1974,14 @@ Implementation review established the contract amendments below.
     | Both histories | 7.031250 | 3.125610 |
     | Signal plus history pair | 10.546875 | 4.688416 |
 
-    **Baseline and accepted costs.** The signal is judged against bilinear PCF with the frozen 21.4.0 resolve,
+    **Baseline and measured costs.** The signal is judged against bilinear PCF with the frozen 21.4.0 resolve,
     not against the changed point-PCF input or its own output. Re-captured spatial references and per-driver rim
     controls preserve `(baseline + 0.0000005) * 1.1`, reference tolerance `0.000001`, masks and case inventory.
     The [rim GPU test](../../KhaozEngine.Render.Tests/Gpu/TemporalMovingShadeRimGpuTests.cs#L37) applies that
     reference tolerance through [TemporalReviewBaseline.Check](../../KhaozEngine.Render.Tests/Gpu/TemporalReviewBaseline.cs#L283)
     as `2 * Rounding`, with `Rounding = 0.0000005`.
-    Historical point-PCF measurements remain history. The owner accepted these measured costs after D's clips.
-    WARP and lavapipe each received a separate acceptance after hosted run 39215298727 because they showed the
+    Historical point-PCF measurements remain history. The bounds below take D's measured costs.
+    WARP and lavapipe take their own bounds from hosted run 39215298727, where they showed the
     same lock-release costs. Each driver's own measurement sets its bound, never another driver's result.
 
     The previous enforced tail bounds already include the paired control plus `0.0000005`, as applied by
@@ -1988,7 +1992,7 @@ Implementation review established the contract amendments below.
     for WARP/lavapipe. Previous rim bounds also include their unchanged allowance and tolerance through
     `(baseline + 0.0000005) * 1.1`.
 
-    | Driver and accepted cost | Measured D | Previous enforced bound | Accepted bound |
+    | Driver and comparison | Measured D | Previous enforced bound | Current bound |
     | --- | ---: | ---: | ---: |
     | Hardware Native 8 px retreating textured tail | 0.007221076276167364 | 0.007138970657410495 | 0.007221576276167364 |
     | WARP Native 8 px retreating textured tail | 0.007222797931709032 | 0.007152903227222303 | 0.007223297931709032 |
@@ -2003,7 +2007,7 @@ Implementation review established the contract amendments below.
     | lavapipe Quality M 1.0 leading textured rim error | 0.0030749369871157866 | 0.00286275 | 0.00338305 |
     | lavapipe same rim temporal error | 0.0047599525602309255 | 0.00438845 | 0.00523655 |
 
-    The written reason is the owner's 2026-10-19 choice: visibility lock release removes held shadow sparkle,
+    The reason for these bounds: visibility lock release removes held shadow sparkle,
     and these synthetic values are its measured cost. No large-change response ships. Only the Native 8 px
     retreating textured tail per driver takes measured D plus the unchanged `0.0000005` allowance. Quality grain
     rounds each driver's exact value upward to six decimals. Native grain stays `0.0113` and Balanced remains
@@ -2012,12 +2016,13 @@ Implementation review established the contract amendments below.
 
     **Measured proof.** [Filter baseline](../../KhaozEngine.Render.Tests/Gpu/measurements/taa-shadow-visibility/filter-baseline.md)
     pins the unchanged resolve and driver-specific controls. [Reset tuning](../../KhaozEngine.Render.Tests/Gpu/measurements/taa-shadow-visibility/reset-tuning.md)
-    preserves the rejected eight-arm history. [Owner release-only costs](../../KhaozEngine.Render.Tests/Gpu/measurements/taa-shadow-visibility/owner-release-only.md)
-    records D, its full-precision rows and per-driver acceptance. [Real-scene acceptance](../../KhaozEngine.Render.Tests/Gpu/measurements/taa-shadow-visibility/real-scene.md)
-    records the owner clips and shipping-source confirmation: back15 character grain/dots improve from bilinear-only
+    preserves the rejected eight-arm history. [Release-only costs](../../KhaozEngine.Render.Tests/Gpu/measurements/taa-shadow-visibility/owner-release-only.md)
+    records D, its full-precision rows and per-driver bounds. [Real-scene acceptance](../../KhaozEngine.Render.Tests/Gpu/measurements/taa-shadow-visibility/real-scene.md)
+    records the real-scene clips and shipping-source confirmation: back15 character grain/dots improve from bilinear-only
     `0.008027197 / 851` to `0.005474607 / 364` at Native and from `0.011052578 / 1166` to `0.008704202 / 759` at Quality.
     [Entry identity](../../KhaozEngine.Render.Tests/Gpu/measurements/taa-shadow-visibility/entry-identity.md) preserves
     the precision repair. [Non-finite depths](../../KhaozEngine.Render.Tests/Gpu/measurements/taa-shadow-visibility/non-finite-depths.md)
     records optimized FXC behavior and explicit finite qualification. Earlier red results remain in those records
     with their original scope. Vulkan zero-message counts without a debug messenger do not prove validation coverage.
-    This batch's GPU timing and bandwidth cost remain unmeasured and need the separate owner-approved benchmark.
+    This batch's GPU timing and bandwidth cost remain unmeasured. Measuring them is a separate benchmark that needs
+    owner approval.

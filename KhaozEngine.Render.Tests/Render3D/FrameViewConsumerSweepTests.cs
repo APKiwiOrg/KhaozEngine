@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>
-/// THE FRAME VIEW IS THE ONLY CAMERA READ (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 1 and risk
+/// THE FRAME VIEW IS THE ONLY CAMERA READ (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 1 and risk
 /// 1). Every pass in KhaozEngine.Render3D reads its matrices from <c>Scene3D.CurrentFrameView</c>, which carries the
 /// jitter for everything rasterised into the internal target and the unjittered matrices for everything else. A pass
 /// that reads the camera instead draws unjittered, which the temporal resolve shows as one layer shimmering against the
@@ -55,7 +55,7 @@ public sealed class FrameViewConsumerSweepTests
         Assert.True(violations.Count == 0,
             "These read the camera's matrices instead of Scene3D.CurrentFrameView. A pass that rasterises into the "
             + "internal target takes the jittered side, CPU work and passes drawn at display size after post take the "
-            + "unjittered side (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 1):\n"
+            + "unjittered side (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 1):\n"
             + string.Join("\n", violations));
     }
 

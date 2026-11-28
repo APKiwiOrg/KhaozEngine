@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>
 /// <see cref="Scene3D.CameraCut"/> and the automatic cut from <see cref="TemporalSettings"/>
-/// (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 2), and the proof that the frame after a cut is the
+/// (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 2), and the proof that the frame after a cut is the
 /// frame a scene with no history at all would render.
 /// </summary>
 public sealed class TemporalCameraCutTests

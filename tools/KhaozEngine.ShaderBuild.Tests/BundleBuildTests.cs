@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.ShaderBuild;
 
 public sealed class BundleBuildTests : IDisposable
 {
-    private static readonly Lazy<string> PinnedSlangc = new(() => SlangcResolver.Resolve(
+    internal static readonly Lazy<string> PinnedSlangc = new(() => SlangcResolver.Resolve(
         SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json")),
         Environment.GetEnvironmentVariable(SlangcResolver.OverrideVariable),
         SlangcResolver.DefaultCacheRoot()));

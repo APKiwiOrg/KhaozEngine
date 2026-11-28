@@ -135,6 +135,28 @@ namespace KhaozEngine.Tests.Gpu
             Assert.NotEqual(vertex, debug);
         }
 
+        [Theory]
+        [InlineData("hlsl")]
+        [InlineData("entry point")]
+        [InlineData("precise vertex")]
+        [InlineData("flags")]
+        public void ABundledStageKey_ChangesWithEachInputItsDxbcDependsOn(string changed)
+        {
+            const string hlsl = "float4 vertexMain() : SV_Position { return 0; }";
+            string original = D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, default, "vertexMain", hlsl);
+            string variant = changed switch
+            {
+                "hlsl" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, default, "vertexMain", hlsl + "\n"),
+                "entry point" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, default, "otherMain", hlsl),
+                "precise vertex" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, new GpuShaderCompileOptions(true), "vertexMain", hlsl),
+                _ => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, D3D11ShaderDebug.DebugBuild, default, "vertexMain", hlsl),
+            };
+
+            Assert.Equal(original, D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, default, "vertexMain", hlsl));
+            Assert.NotEqual(original, variant);
+            Assert.NotEqual(original, D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0u, hlsl));
+        }
+
         /// <summary>
         /// Sources are LENGTH-PREFIXED into the key, so moving the boundary between two of them cannot produce
         /// the same digest. A plain separator would be forgeable by a source that contained the separator.

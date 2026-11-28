@@ -129,12 +129,42 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             return new D3D11CompiledCompute(dxbc, x, y, z);
         }
 
+        /// <summary>
+        /// Compile a bundled program's HLSL to DXBC from its own entry points, each stage through the cache under
+        /// its own key, and check the vertex input signature as <see cref="Pair"/> does.
+        /// </summary>
+        /// <exception cref="ShaderValidationException">FXC rejected a stage or the vertex input signature is holed.</exception>
+        internal static D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache)
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            var options = new GpuShaderCompileOptions(program.VertexPreciseMath);
+            string tag = program.Variant.Length == 0 ? program.Id : program.Id + "/" + program.Variant;
+            byte[] vertexDxbc = BundledStage(program.Vertex, D3D11ShaderStage.Vertex, flags, options, cache, tag);
+            byte[] fragmentDxbc = BundledStage(program.Fragment, D3D11ShaderStage.Fragment, flags, options, cache, tag);
+            D3D11ShaderSignature.RequireContiguousUserSemantics(D3D11Fxc.ReflectVertexInputs(vertexDxbc, tag), tag);
+            return new D3D11CompiledPair(vertexDxbc, fragmentDxbc);
+        }
+
+        static byte[] BundledStage(GpuShaderStageCode code, D3D11ShaderStage stage, uint flags,
+            GpuShaderCompileOptions options, D3D11DxbcCache? cache, string tag)
+        {
+            string key = D3D11ShaderKey.ForBundle(stage, flags, options, code.EntryPoint, code.Hlsl);
+            byte[]? cached = cache?.TryRead(key);
+            if (cached is not null)
+            {
+                D3D11ShaderCompileDiagnostics.RecordCacheHit(key, tag, stage);
+                return cached;
+            }
+            string label = tag + (stage == D3D11ShaderStage.Vertex ? " [vertex]" : " [fragment]");
+            return CompileAndCache(code.Hlsl, stage, D3D11ShaderCompileFlags.For(stage, flags, options), cache, key, label, code.EntryPoint);
+        }
+
         static byte[] CompileAndCache(string hlsl, D3D11ShaderStage stage, uint flags, D3D11DxbcCache? cache,
-            string key, string label)
+            string key, string label, string entryPoint = D3D11ShaderProfile.EntryPoint)
         {
             byte[] dxbc;
             using (D3D11ShaderCompileDiagnostics.MeasureCompile(key, label, stage, hlsl))
-                dxbc = D3D11Fxc.Compile(hlsl, D3D11ShaderProfile.For(stage), flags, label);
+                dxbc = D3D11Fxc.Compile(hlsl, D3D11ShaderProfile.For(stage), flags, label, entryPoint);
             cache?.TryWrite(key, dxbc);   // best effort by contract: a cache that cannot be written is a slower start
             return dxbc;
         }

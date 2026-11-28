@@ -143,7 +143,11 @@ pipeline names like any other.
   its Metal index, in the buffer, texture or sampler table its kind selects. The table's layout shape has one
   element per binding, which the binding rule below guarantees, so Metal's own layout-shape check always passes
   for a program that passed it.
-- Direct3D 11 does not load compiled programs yet and throws `NotSupportedException`.
+- Direct3D 11 compiles each stage's bundled HLSL at runtime with FXC (`vs_5_0` and `ps_5_0`), from its Slang
+  entry point name, under the same flags as the GLSL path. Each stage's DXBC goes through the disk cache under
+  its own key, which covers the stage's HLSL, entry point, profile and effective flags, so two programs with
+  the same stage share one entry. The vertex input signature gets the same contiguous `TEXCOORD` check as a
+  GLSL pair.
 
 A program's bindings and a pipeline's resource layouts match one to one on every backend. Layout element M of
 the layout at set N is binding M of set N, so:
@@ -163,6 +167,44 @@ the layout at set N is binding M of set N, so:
 The rule is exact so a program and layout pair that creates a pipeline on one backend creates it on every
 backend. Without it Vulkan would accept an unread element that Metal's layout-shape check refuses.
 
+Direct3D 11 binds by register, and a program's HLSL names the registers slangc assigned, so a pipeline also
+checks that they agree with the engine's register rule (`D3D11RegisterScheme`): each kind takes the next
+register of its file in layout order, and set N's registers start after every register the layouts before it
+use. After the binding check passes, any binding whose bundled HLSL register differs from the register its
+position gives throws `ShaderValidationException` with reason `D3D11RegisterMismatch`, the program id as
+`Label`, and the first such `Set` and `Binding` in set then binding order. Without the check the pipeline
+would bind the wrong resource with no error. Because the bindings match the layouts one to one, the rule gives
+each binding its rank in set then binding order among the bindings of its register file (`b` for uniform
+buffers, `t` for read-only textures, `s` for samplers). slangc numbers each register file in declaration
+order, so within each register file a program declares its parameters in set then binding order. Parameters
+of different files may interleave freely: the sprite program declares its set 1 buffer before its set 0
+texture and sampler. The build step checks the rule and refuses a program that breaks it with
+`ManifestInvalid` naming the parameter, so only a bundle the build step did not write can meet the runtime
+refusal.
+
+A `.slang` program also follows the Direct3D 11 varying rules, because FXC matches input layouts by semantic,
+assigns each stage's registers in declaration order, and Direct3D 11 links the stages by register. A user
+varying is a vertex input, vertex output or fragment input that is not a system value (`SV_`).
+
+- Every user varying carries the semantic `TEXCOORD<location>`, where the location is its Vulkan location.
+  The input layout names vertex location N `TEXCOORDN`, and slangc emits no semantic for a field that declares
+  none, which FXC rejects.
+- The vertex output and the fragment input declare their user varyings in ascending location order, so the
+  same location lands in the same register in both stages.
+- The vertex output and the fragment input declare `SV_Position` after their user varyings. With the position
+  first in one stage only, FXC places the first varying in a different register in each stage.
+- A vertex stage with user varying outputs declares every output, the position included, in its return value
+  (a struct with the position as its last field). FXC's register order for outputs split between `out`
+  parameters and the return value is unverified, so the build step refuses that shape, and a position `out`
+  parameter beside any user varying output, instead of guessing.
+
+FXC runs only on Windows, so the build step checks all four rules on every program and refuses one that breaks
+any of them with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that
+passes on macOS and Linux would fail only on Direct3D 11. The check reads the SPIR-V reflection, because
+slangc's HLSL reflection numbers varyings in declaration order and ignores `vk::location`. slangc gives a
+system-value parameter no binding, so a bindingless `SV_Position` parameter counts as the vertex output or the
+fragment input by stage.
+
 A manifest program with `"vertexPreciseMath": true` gets the same precise policy as a precise GLSL pair:
 
 - The build step compiles that program's vertex stage with `-fp-mode precise -O0` for every target, so no
@@ -177,8 +219,13 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
   reason `FloatControlsUnavailable`.
 - Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage. Every
   other stage keeps fast math on.
+- Direct3D 11 compiles the precise vertex stage with the FXC `IeeeStrictness` flag, as it does a precise GLSL
+  vertex stage. The flag is part of that stage's cache key.
 
 The construction identity of a pipeline built from a program records the bundled source in place of GLSL. On
 Metal each stage's source digest is its bundled MSL (`khaozengine.bundle-msl/1`), the code-generation options
 are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, and the stage artifact stays
-`Unsupported`, because the runtime compile retains no native artifact.
+`Unsupported`, because the runtime compile retains no native artifact. On Direct3D 11 each stage's source
+digest is its bundled HLSL (`khaozengine.bundle-hlsl/1`), its artifact digest is the DXBC handed to the
+device, its entry point is the Slang entry point name, and the code-generation options are the FXC flags,
+profile and entry point with `frontend=khaozengine.shader-bundle/1`.

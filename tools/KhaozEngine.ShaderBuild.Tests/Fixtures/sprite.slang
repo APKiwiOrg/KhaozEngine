@@ -10,35 +10,37 @@ struct ViewProjection
 [[vk::binding(0, 0)]] Texture2D<float4> Tex;
 [[vk::binding(1, 0)]] SamplerState Samp;
 
+// Direct3D 11 input layouts name vertex location N TEXCOORDN, so every location carries that semantic.
 struct VertexInput
 {
-    [[vk::location(0)]] float2 LocalPos;
-    [[vk::location(1)]] float2 Uv;
-    [[vk::location(2)]] float4 Color;
-    [[vk::location(3)]] float2 Local;
-    [[vk::location(4)]] float4 Shape;
-    [[vk::location(5)]] float2 Mode;
+    [[vk::location(0)]] float2 LocalPos : TEXCOORD0;
+    [[vk::location(1)]] float2 Uv : TEXCOORD1;
+    [[vk::location(2)]] float4 Color : TEXCOORD2;
+    [[vk::location(3)]] float2 Local : TEXCOORD3;
+    [[vk::location(4)]] float4 Shape : TEXCOORD4;
+    [[vk::location(5)]] float2 Mode : TEXCOORD5;
 };
 
 // The varyings are written out twice because slangc 2026.23 crashes emitting Metal for a vertex output that
-// nests a struct of two or more varyings, and the fragment input leaves out the position it does not read.
+// nests a struct of two or more varyings. The position comes last and the fragment input leaves it out, so the
+// fragment's TEXCOORD registers match the vertex output's, which Direct3D 11 requires to link the two stages.
 struct VertexOutput
 {
+    [[vk::location(0)]] float2 Uv : TEXCOORD0;
+    [[vk::location(1)]] float4 Color : TEXCOORD1;
+    [[vk::location(2)]] float2 Local : TEXCOORD2;
+    [[vk::location(3)]] float4 Shape : TEXCOORD3;
+    [[vk::location(4)]] float2 Mode : TEXCOORD4;
     float4 Position : SV_Position;
-    [[vk::location(0)]] float2 Uv;
-    [[vk::location(1)]] float4 Color;
-    [[vk::location(2)]] float2 Local;
-    [[vk::location(3)]] float4 Shape;
-    [[vk::location(4)]] float2 Mode;
 };
 
 struct FragmentInput
 {
-    [[vk::location(0)]] float2 Uv;
-    [[vk::location(1)]] float4 Color;
-    [[vk::location(2)]] float2 Local;
-    [[vk::location(3)]] float4 Shape;
-    [[vk::location(4)]] float2 Mode;
+    [[vk::location(0)]] float2 Uv : TEXCOORD0;
+    [[vk::location(1)]] float4 Color : TEXCOORD1;
+    [[vk::location(2)]] float2 Local : TEXCOORD2;
+    [[vk::location(3)]] float4 Shape : TEXCOORD3;
+    [[vk::location(4)]] float2 Mode : TEXCOORD4;
 };
 
 [shader("vertex")]

@@ -56,14 +56,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             Blob? errors = null;
             try
             {
-                // The ANSI marshalling inside this overload passes the string's CHAR count as the byte count,
-                // which is correct precisely while the source is ASCII. Everything SPIRV-Cross emits is, and a
-                // non-ASCII byte would be mangled by the marshalling before it ever reached the length.
-                // null defines and null include, which is what Vortice's own convenience overloads pass down for
-                // "none". They are annotated non-nullable there, hence the suppressions: an empty ShaderMacro
-                // array is NOT the same thing, since the marshalling would hand FXC a zero-length array rather
-                // than the null pointer its contract asks for. Emitted HLSL is self-contained: SPIRV-Cross
-                // resolves every include and every macro before it writes a line.
+                // The ANSI marshalling passes the char count as the byte count, which holds while emitted HLSL
+                // (SPIRV-Cross or slangc) stays ASCII. That HLSL is self-contained, and FXC wants null, not empty, defines.
                 SharpGen.Runtime.Result result = Compiler.Compile(
                     hlsl, null!, null!, entryPoint, label, profile,
                     (ShaderFlags)flags, out code, out errors);

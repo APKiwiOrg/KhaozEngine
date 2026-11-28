@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
@@ -18,6 +19,7 @@ public sealed class D3D11CompiledProgramPipelineTests
 
     [Theory]
     [InlineData("matching")]
+    [InlineData("sprite-precise")]
     [InlineData("swapped layout")]
     [InlineData("samp register")]
     public void A_compiled_program_is_checked_against_its_layouts_before_any_native_object(string shape)
@@ -26,7 +28,8 @@ public sealed class D3D11CompiledProgramPipelineTests
         var native = new ShaderApi();
         var compiler = new D3D11ShaderCompiler(liveness, native, null, 0,
             new(false, D3D11RecordMode.Deferred, false, false), null!);
-        GpuShaderProgram sprite = GpuShaderBundle.FromAssembly(typeof(D3D11CompiledProgramPipelineTests).Assembly).Get("sprite");
+        GpuShaderProgram sprite = GpuShaderBundle.FromAssembly(typeof(D3D11CompiledProgramPipelineTests).Assembly)
+            .Get(shape == "sprite-precise" ? "sprite-precise" : "sprite");
         GpuShaderProgram program = shape == "samp register"
             ? new GpuShaderProgram(sprite.Id, sprite.Variant, sprite.VertexPreciseMath, sprite.Vertex, sprite.Fragment,
                 sprite.Bindings.Select(b => b.Name == "Samp" ? b with { HlslRegister = b.HlslRegister + 1 } : b))
@@ -37,7 +40,7 @@ public sealed class D3D11CompiledProgramPipelineTests
             new D3D11ResourceLayout(new(Vp)));
         var pipelines = new PipelineApi();
 
-        if (shape != "matching")
+        if (shape is not ("matching" or "sprite-precise"))
         {
             var refusal = Assert.Throws<ShaderValidationException>(() => new D3D11GraphicsPipeline(liveness, description, pipelines));
             Assert.Equal(shape == "swapped layout" ? ShaderValidationRefusal.BundleLayoutMismatch : ShaderValidationRefusal.D3D11RegisterMismatch,
@@ -65,7 +68,14 @@ public sealed class D3D11CompiledProgramPipelineTests
             Assert.Matches("^[0-9a-f]{64}$", digest.Sha256);
         });
         Assert.NotEqual(GpuDiagnosticStatus.Invalid, pipeline.ReadCompilerReport().Status);
+        uint ieeeStrictness = (uint)Vortice.D3DCompiler.ShaderFlags.IeeeStrictness;
+        Assert.Equal(shape == "sprite-precise", (Flags1(shaders.VertexEvidence!) & ieeeStrictness) != 0);
+        Assert.Equal(0u, Flags1(shaders.PixelEvidence!) & ieeeStrictness);
     }
+
+    static uint Flags1(D3D11ShaderEvidence evidence)
+        => uint.Parse(evidence.CodeGenerationOptions.Single(option => option.Key == "d3d.flags1").Value,
+            NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 
     static GpuPipelineDescription Description(IGpuShaderSet shaders, params IGpuResourceLayout[] layouts) => new()
     {

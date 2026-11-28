@@ -200,11 +200,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             return total;
         }
 
-        /// <summary>
-        /// Refuses a bundled program whose HLSL register for a binding is not the one this rule gives the binding's
-        /// layout position. Runs after <see cref="GpuShaderBindingCheck.RequireMatches"/>, so every position exists
-        /// and its kind already selects the binding's register file.
-        /// </summary>
+        /// <summary>Refuses a bundled program whose HLSL register for a binding differs from the one its layout position gets.</summary>
         internal static void RequireBundleRegisters(GpuShaderProgram program, D3D11ResourceLayout[] pipelineLayouts)
         {
             ArgumentNullException.ThrowIfNull(program);
@@ -217,8 +213,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                 throw new ShaderValidationException(ShaderValidationRefusal.D3D11RegisterMismatch,
                     $"Shader program '{program.Id}' reads '{binding.Name}' at HLSL register {expected.Letter}{binding.HlslRegister}, "
                     + $"but set {binding.Set} binding {binding.Binding} is {expected} under this pipeline's layouts. Slang "
-                    + "numbers each register file in declaration order, so declare the program's parameters in set then "
-                    + "binding order.")
+                    + "numbers each register file in declaration order, so within each register file (b, t, s) declare the "
+                    + "parameters in set then binding order. The shader build step checks this rule.")
                 {
                     Label = program.Id,
                     Set = binding.Set,

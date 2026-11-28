@@ -1076,7 +1076,7 @@ plus a full-range RAW view.
 
 ## The shader path: GLSL to HLSL to our own FXC call
 
-**GLSL 450 stays the single source and the backend calls FXC itself.** `CreateShadersFromSpirv` and
+**GLSL 450 stays the single source for GLSL pairs, and the backend calls FXC itself.** `CreateShadersFromSpirv` and
 `CreateComputeShaderFromSpirv` cross-compile through the internal SPIRV-Cross helper in `KhaozEngine.Gpu`,
 whose signatures are engine types, then compile the emitted HLSL to `vs_5_0` / `ps_5_0` / `cs_5_0` with
 `Vortice.D3DCompiler` at optimization level 3. DXC is not an alternative and not a preference: DXC emits DXIL,

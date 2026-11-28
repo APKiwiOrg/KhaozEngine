@@ -86,6 +86,20 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal("test", ex.Label);
         }
 
+        [Theory]
+        [InlineData(2, 2)]
+        [InlineData(0, 0)]
+        public void Refuses_bindings_that_do_not_form_a_layout_as_corrupt(int sampBinding, int refusedBinding)
+        {
+            var json = ValidBundleJson.Replace(
+                "\"name\": \"Samp\", \"set\": 0, \"binding\": 1", $"\"name\": \"Samp\", \"set\": 0, \"binding\": {sampBinding}");
+            var ex = Assert.Throws<ShaderValidationException>(() => GpuShaderBundle.Load(Utf8(json), "test"));
+            Assert.Equal(ShaderValidationRefusal.BundleCorrupt, ex.Reason);
+            Assert.Equal("sprite", ex.Label);
+            Assert.Equal(0, ex.Set);
+            Assert.Equal(refusedBinding, ex.Binding);
+        }
+
         [Fact]
         public void Refuses_an_assembly_without_an_embedded_bundle_by_resource_name()
         {

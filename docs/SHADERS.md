@@ -98,15 +98,27 @@ pipeline names like any other.
   point name. There is no `.metallib`, because macOS caches compiled libraries across processes. The index
   table every bind resolves through comes from the bundle's bindings: each binding is visible to both stages at
   its Metal index, in the buffer, texture or sampler table its kind selects. The table's layout shape has one
-  element per binding, so a binding that leaves a gap in its set has no element position and `CreateShaders`
-  refuses it with `ShaderValidationException`, reason `MetalBindingIndexInvalid`, naming `Set` and `Binding`.
+  element per binding, which the binding rule below guarantees, so Metal's own layout-shape check always passes
+  for a program that passed it.
 - Direct3D 11 does not load compiled programs yet and throws `NotSupportedException`.
 
-Graphics pipeline creation checks the program's bindings against the pipeline's resource layouts before any
-native work. Every binding needs a layout at its set with an element of the same `GpuResourceKind` at its
-binding index. Otherwise creation throws `ShaderValidationException` with reason `BundleLayoutMismatch`, the
-program id as `Label`, and the offending `Set` and `Binding`. On Metal this check runs before the layout-shape
-check, so a program's own refusal is the one a caller sees.
+A program's bindings and a pipeline's resource layouts match one to one on every backend. Layout element M of
+the layout at set N is binding M of set N, so:
+
+- In each set a program uses, its bindings run from 0 with no gap, and no two parameters share a set and
+  binding. The build step refuses any other program with `ManifestInvalid` naming the parameter, and
+  `GpuShaderBundle.Load` refuses a bundle carrying one with reason `BundleCorrupt`, the program id as `Label`,
+  and the `Set` and `Binding` it stopped at.
+- Graphics pipeline creation, before any native work, requires every binding to have an element of its
+  `GpuResourceKind` at its set and binding, and every declared element to have exactly one binding. A set the
+  program does not read is declared as an empty layout, and trailing empty layouts are allowed. Any other
+  difference, such as an extra trailing element or a non-empty layout the program never reads, throws
+  `ShaderValidationException` with reason `BundleLayoutMismatch`, the program id as `Label`, and the first
+  unmatched `Set` and `Binding` in set then binding order. On Metal this check runs before the layout-shape
+  check, so a program's own refusal is the one a caller sees.
+
+The rule is exact so a program and layout pair that creates a pipeline on one backend creates it on every
+backend. Without it Vulkan would accept an unread element that Metal's layout-shape check refuses.
 
 A manifest program with `"vertexPreciseMath": true` gets the same precise policy as a precise GLSL pair:
 

@@ -58,6 +58,35 @@ public sealed class SlangReflectionTests
         Assert.Equal("Items", refusal.Parameter);
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(0)]
+    public void Refuses_bindings_in_a_set_that_are_not_contiguous_from_zero(int sampBinding)
+    {
+        Assert.Equal(1, JoinTextureAndSampler(1)[1].Binding);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => JoinTextureAndSampler(sampBinding));
+
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal("Samp", refusal.Parameter);
+    }
+
+    private static IReadOnlyList<BundleBinding> JoinTextureAndSampler(int sampBinding)
+    {
+        const string texture = """{ "kind": "resource", "baseShape": "texture2D" }""";
+        const string sampler = """{ "kind": "samplerState" }""";
+        static string Target(string textureBinding, string samplerBinding) => $$"""
+            { "parameters": [
+                { "name": "Tex", "binding": {{textureBinding}}, "type": {{texture}} },
+                { "name": "Samp", "binding": {{samplerBinding}}, "type": {{sampler}} } ] }
+            """;
+
+        return SlangReflection.Join(
+            Target("""{ "kind": "descriptorTableSlot", "index": 0 }""", $$"""{ "kind": "descriptorTableSlot", "index": {{sampBinding}} }"""),
+            Target("""{ "kind": "shaderResource", "index": 0 }""", """{ "kind": "samplerState", "index": 0 }"""),
+            Target("""{ "kind": "shaderResource", "index": 0 }""", """{ "kind": "samplerState", "index": 0 }"""));
+    }
+
     private static IReadOnlyList<BundleBinding> JoinShaderResource(string name, string type)
         => SlangReflection.Join(
             Reflection(name, """{ "kind": "descriptorTableSlot", "index": 0 }""", type),

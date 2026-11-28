@@ -109,8 +109,6 @@ namespace KhaozEngine.Gpu.Metal.Internal
         }
 
         /// <summary>Compile a compiled program's bundled MSL, with its index table from the bundled bindings.</summary>
-        /// <exception cref="ShaderValidationException">The bindings do not form a layout, or Metal rejected the
-        /// bundled MSL.</exception>
         [SupportedOSPlatform("macos")]
         internal MetalShaderSet CreateShaderSet(GpuShaderProgram program)
         {

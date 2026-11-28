@@ -74,20 +74,22 @@ namespace KhaozEngine.Tests.Gpu
             ], "hand-built");
         }
 
-        [Fact]
-        public void A_binding_past_a_gap_in_its_set_is_refused()
+        [Theory]
+        [InlineData(2, ShaderValidationRefusal.MetalBindingIndexInvalid)]
+        [InlineData(0, ShaderValidationRefusal.MetalResourceUseDuplicate)]
+        public void Bindings_that_do_not_form_a_layout_are_refused(int secondBinding, ShaderValidationRefusal reason)
         {
             ShaderValidationException refusal = Assert.Throws<ShaderValidationException>(
                 () => MetalShaderIndexTable.FromEntries(
                 [
                     new GpuShaderBinding("Tex", 0, 0, GpuResourceKind.TextureReadOnly, 0, 0),
-                    new GpuShaderBinding("Samp", 0, 2, GpuResourceKind.Sampler, 0, 0),
-                ], "gapped"));
+                    new GpuShaderBinding("Samp", 0, secondBinding, GpuResourceKind.Sampler, 0, 0),
+                ], "malformed"));
 
-            Assert.Equal(ShaderValidationRefusal.MetalBindingIndexInvalid, refusal.Reason);
-            Assert.Equal("gapped", refusal.Label);
+            Assert.Equal(reason, refusal.Reason);
+            Assert.Equal("malformed", refusal.Label);
             Assert.Equal(0, refusal.Set);
-            Assert.Equal(2, refusal.Binding);
+            Assert.Equal(secondBinding, refusal.Binding);
         }
     }
 }

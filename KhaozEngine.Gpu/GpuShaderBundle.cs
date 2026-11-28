@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 
@@ -106,10 +107,27 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
         foreach (var b in Field(element, "bindings", JsonValueKind.Array).EnumerateArray())
             bindings.Add(new GpuShaderBinding(Text(b, "name"), Index(b, "set"), Index(b, "binding"),
                 Kind(Text(b, "kind")), Index(b, "metal"), Index(b, "hlsl")));
+        var id = Text(element, "id");
+        RequireContiguous(id, bindings);
         var precise = Field(element, "vertexPreciseMath", JsonValueKind.True, JsonValueKind.False).GetBoolean();
-        return new GpuShaderProgram(Text(element, "id"), Text(element, "variant"), precise,
+        return new GpuShaderProgram(id, Text(element, "variant"), precise,
             ReadStage(Field(element, "vertex", JsonValueKind.Object)),
             ReadStage(Field(element, "fragment", JsonValueKind.Object)), bindings);
+    }
+
+    // A layout element's position is its binding on every backend, so a gap or a repeat has no layout to match.
+    static void RequireContiguous(string id, List<GpuShaderBinding> bindings)
+    {
+        var next = new Dictionary<int, int>();
+        foreach (var binding in bindings.OrderBy(b => b.Set).ThenBy(b => b.Binding))
+        {
+            int expected = next.GetValueOrDefault(binding.Set);
+            if (binding.Binding != expected)
+                throw new ShaderValidationException(ShaderValidationRefusal.BundleCorrupt,
+                    $"Shader program '{id}' declares set {binding.Set} binding {binding.Binding} where binding {expected} comes next, so its bindings do not form a layout.")
+                { Label = id, Set = binding.Set, Binding = binding.Binding };
+            next[binding.Set] = expected + 1;
+        }
     }
 
     static GpuShaderStageCode ReadStage(JsonElement element)

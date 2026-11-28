@@ -23,9 +23,45 @@ namespace KhaozEngine.Tests.Gpu
         static readonly GpuShaderBinding Samp = new("Samp", 0, 1, GpuResourceKind.Sampler, 0, 0);
         static readonly GpuShaderBinding Vp = new("Vp", 1, 0, GpuResourceKind.UniformBuffer, 0, 0);
 
-        [Fact]
-        public void Accepts_bindings_that_match_the_declared_layouts()
-            => GpuShaderBindingCheck.RequireMatches(Sprite(Tex, Samp, Vp), [SpriteTextureLayout, SpriteViewLayout]);
+        static readonly GpuResourceLayoutDescription Empty = new();
+
+        [Theory]
+        [InlineData("sprite")]
+        [InlineData("trailing empty layout")]
+        [InlineData("unread empty set")]
+        public void Accepts_bindings_that_match_the_declared_layouts_one_to_one(string shape)
+        {
+            var (program, layouts) = shape switch
+            {
+                "sprite" => (Sprite(Tex, Samp, Vp), new[] { SpriteTextureLayout, SpriteViewLayout }),
+                "trailing empty layout" => (Sprite(Tex, Samp, Vp), new[] { SpriteTextureLayout, SpriteViewLayout, Empty }),
+                _ => (Sprite(Vp), new[] { Empty, SpriteViewLayout }),
+            };
+            GpuShaderBindingCheck.RequireMatches(program, layouts);
+        }
+
+        [Theory]
+        [InlineData("trailing element", 0, 2)]
+        [InlineData("unread set", 1, 0)]
+        [InlineData("repeated binding", 0, 1)]
+        public void Refuses_a_declared_element_without_exactly_one_binding(string shape, int set, int binding)
+        {
+            var extra = new GpuResourceLayoutDescription(
+                new GpuResourceLayoutElement("Tex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
+                new GpuResourceLayoutElement("Extra", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
+            var (program, layouts) = shape switch
+            {
+                "trailing element" => (Sprite(Tex, Samp, Vp), new[] { extra, SpriteViewLayout }),
+                "unread set" => (Sprite(Tex, Samp), new[] { SpriteTextureLayout, SpriteViewLayout }),
+                _ => (Sprite(Tex, Samp, Samp with { Name = "Again" }, Vp), new[] { SpriteTextureLayout, SpriteViewLayout }),
+            };
+            var ex = Assert.Throws<ShaderValidationException>(() => GpuShaderBindingCheck.RequireMatches(program, layouts));
+            Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, ex.Reason);
+            Assert.Equal("sprite", ex.Label);
+            Assert.Equal(set, ex.Set);
+            Assert.Equal(binding, ex.Binding);
+        }
 
         [Fact]
         public void Refuses_a_kind_mismatch_naming_set_and_binding()

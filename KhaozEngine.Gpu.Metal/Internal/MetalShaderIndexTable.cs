@@ -252,8 +252,6 @@ namespace KhaozEngine.Gpu.Metal.Internal
         }
 
         /// <summary>Build the table for a compiled program from its bundled bindings, every binding visible to both stages.</summary>
-        /// <exception cref="ShaderValidationException">A binding leaves a gap in its set (MetalBindingIndexInvalid) or
-        /// repeats a set and binding (MetalResourceUseDuplicate), with Label, Set and Binding.</exception>
         internal static MetalShaderIndexTable FromEntries(IReadOnlyList<GpuShaderBinding> bindings, string label)
         {
             ArgumentNullException.ThrowIfNull(bindings);

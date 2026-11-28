@@ -40,11 +40,29 @@ public static class SlangReflection
             current = metalByName.Keys.Concat(hlslByName.Keys).FirstOrDefault();
             if (current is not null)
                 throw new FormatException("it is missing from the SPIR-V reflection");
-            return bindings.OrderBy(b => b.Set).ThenBy(b => b.Binding).ToList();
+            var sorted = bindings.OrderBy(b => b.Set).ThenBy(b => b.Binding).ToList();
+            RequireContiguous(sorted, ref current);
+            return sorted;
         }
         catch (Exception problem) when (problem is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
         {
             throw Refusal(ShaderBuildFailure.ManifestInvalid, current, problem.Message, problem);
+        }
+    }
+
+    // A pipeline layout element's position is its binding on every backend, so a gap or a repeat has no layout.
+    private static void RequireContiguous(IReadOnlyList<BundleBinding> sorted, ref string? current)
+    {
+        var next = new Dictionary<int, int>();
+        foreach (var binding in sorted)
+        {
+            current = binding.Name;
+            int expected = next.GetValueOrDefault(binding.Set);
+            if (binding.Binding < expected)
+                throw new FormatException($"it shares set {binding.Set} binding {binding.Binding} with another parameter");
+            if (binding.Binding > expected)
+                throw new FormatException($"it takes set {binding.Set} binding {binding.Binding} where binding {expected} comes next, so the set's bindings do not start at 0 without gaps");
+            next[binding.Set] = expected + 1;
         }
     }
 

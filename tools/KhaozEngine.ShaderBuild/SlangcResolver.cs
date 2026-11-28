@@ -1,6 +1,5 @@
 using System;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -42,9 +41,10 @@ public static class SlangcResolver
         HttpMessageHandler? handler,
         Func<string, string>? versionProbe,
         string? hostRid,
-        TimeSpan lockTimeout)
+        TimeSpan lockTimeout,
+        TimeSpan? probeTimeout = null)
     {
-        var probe = versionProbe ?? ProbeVersion;
+        var probe = versionProbe ?? (slangc => ProbeVersion(slangc, probeTimeout ?? ToolProcess.DefaultTimeout));
         if (!string.IsNullOrEmpty(slangcOverride))
         {
             RequireVersion(pins, slangcOverride, probe);
@@ -192,23 +192,12 @@ public static class SlangcResolver
                 overrideVariable: OverrideVariable);
     }
 
-    private static string ProbeVersion(string slangc)
+    private static string ProbeVersion(string slangc, TimeSpan timeout)
     {
-        var start = new ProcessStartInfo(slangc)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        start.ArgumentList.Add("-version");
         try
         {
-            using var process = Process.Start(start)!;
-            var error = process.StandardError.ReadToEndAsync();
-            var output = process.StandardOutput.ReadToEnd();
-            var errorText = error.GetAwaiter().GetResult();
-            process.WaitForExit();
-            return string.IsNullOrWhiteSpace(output) ? errorText : output;
+            var (_, output, error) = ToolProcess.Run(slangc, ["-version"], timeout: timeout);
+            return string.IsNullOrWhiteSpace(output) ? error : output;
         }
         catch (Win32Exception problem)
         {

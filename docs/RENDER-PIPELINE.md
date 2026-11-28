@@ -658,7 +658,10 @@ shimmer from frame to frame. The bands a river shows sit short of focus, where t
 The cascade shadow layout, point shadow atlas, material anisotropy sampler, fine temporal history,
 opaque AO and display colour grading follow this rule. AO validates its extended graphics pipelines
 before publication. If a covered mesh's first-use AO variant fails, its ordinary coverage path retries
-before the scene classifies the device. Each quality feature defines which request changes allow a retry.
+before the scene classifies the device. Fine can fall back while allocating its colour pair or binding
+the Fine resolve and update passes. See the
+[Fine colour store](design/TEMPORAL-RESOLVE.md#fine-colour-store) for the retry conditions. Each quality
+feature defines which request changes allow a retry.
 
 ## Where to look in the code
 

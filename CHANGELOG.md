@@ -49,6 +49,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Host coverage maps and regions keep immutable snapshots of their collections. Reading a collection's
   synchronization object can no longer change coverage data after the map computes its digest.
   [#1818](https://github.com/APKiwiOrg/KhaozEngine/issues/1818)
+- The fine temporal history seeds through its normal update pass after a reset. The separate seed blit and its
+  program, pipeline, sampler and parameter buffer are gone. The reset stores the same colour bits on Apple Metal
+  hardware and on the hosted Direct3D 11 and Vulkan software rasterizers. Fine has not run on Direct3D 11 or
+  Vulkan hardware. [#1838](https://github.com/APKiwiOrg/KhaozEngine/issues/1838)
 
 ## 24.11.0
 

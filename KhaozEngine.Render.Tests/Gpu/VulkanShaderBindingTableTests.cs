@@ -369,8 +369,7 @@ namespace KhaozEngine.Tests.Gpu
         [Theory, MemberData(nameof(BundledPrograms))]
         public void EveryBundledProgram_MatchesItsPipelineLayoutsExactly(string assembly, string program, string pipeline)
         {
-            GpuShaderBundle bundle = GpuShaderBundle.FromAssembly(assembly == "KhaozEngine.Gpu"
-                ? typeof(GpuScaledCopy).Assembly : typeof(KhaozEngine.Render2D.SpriteBatch).Assembly);
+            GpuShaderBundle bundle = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly));
             string[] slots = Assert.Single(VulkanDescriptorLimitTests.ShippedPipelines, p => p.Pipeline == pipeline).Slots;
 
             GpuShaderBindingCheck.RequireMatches(bundle.Get(program),

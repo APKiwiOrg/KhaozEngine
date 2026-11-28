@@ -296,8 +296,10 @@ namespace KhaozEngine.Tests.Gpu
             if (d.Outputs.Colour.Length > _maxColorAttachments) throw new InvalidOperationException("Pipeline exceeds attachment capability.");
             if (d.ShaderSet is not FakeShaderSet shaders) return new FakePipeline();
             // Every backend refuses a compiled program whose bindings and layouts differ, so the fake does too.
-            if (shaders.Program is { } program && d.ResourceLayouts.All(l => l is IFakeDescribedLayout))
-                GpuShaderBindingCheck.RequireMatches(program, d.ResourceLayouts.Select(l => ((IFakeDescribedLayout)l).Description).ToArray());
+            if (shaders.Program is { } program)
+                GpuShaderBindingCheck.RequireMatches(program, d.ResourceLayouts.Select(l => l is IFakeDescribedLayout described
+                    ? described.Description
+                    : throw new InvalidOperationException("A compiled program's pipeline needs layouts that remember their description.")).ToArray());
             var request = new FakeGraphicsPipelineRequest(shaders.VertexGlsl, shaders.FragmentGlsl, d, shaders.Program);
             GraphicsPipelines.Add(request);
             if (ThrowOnPipelineCreate == GraphicsPipelines.Count)

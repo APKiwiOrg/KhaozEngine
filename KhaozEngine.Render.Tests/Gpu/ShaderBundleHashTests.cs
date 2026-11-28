@@ -3,11 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using KhaozEngine.Gpu;
-using KhaozEngine.Render2D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -17,12 +18,33 @@ namespace KhaozEngine.Tests.Gpu
     {
         const string UpdateEnvVar = "KE_UPDATE_SHADER_BUNDLE_HASHES";
 
-        public static TheoryData<string> Bundles => new() { "KhaozEngine.Gpu", "KhaozEngine.Render2D" };
+        public static TheoryData<string> Bundles => new(ShippedShaderBundles.Names);
+
+        [Fact]
+        public void The_roster_names_every_engine_assembly_that_embeds_a_bundle()
+        {
+            string self = typeof(ShaderBundleHashTests).Assembly.GetName().Name!;
+            string[] embedding = Directory.EnumerateFiles(AppContext.BaseDirectory, "KhaozEngine.*.dll")
+                .Select(path => Path.GetFileNameWithoutExtension(path))
+                .Where(name => name != self && EmbedsBundle(Path.Combine(AppContext.BaseDirectory, name + ".dll")))
+                .Order(StringComparer.Ordinal).ToArray();
+
+            Assert.Equal(ShippedShaderBundles.Names.Order(StringComparer.Ordinal), embedding);
+        }
+
+        static bool EmbedsBundle(string path)
+        {
+            using var pe = new PEReader(File.OpenRead(path));
+            if (!pe.HasMetadata) return false;
+            MetadataReader metadata = pe.GetMetadataReader();
+            return metadata.ManifestResources.Any(handle =>
+                metadata.GetString(metadata.GetManifestResource(handle).Name).EndsWith(".khaoz.shaders.json", StringComparison.Ordinal));
+        }
 
         [Theory, MemberData(nameof(Bundles))]
         public void Every_shipped_bundle_matches_its_recorded_hashes(string assemblyName)
         {
-            string[] actual = Lines(ShippedAssembly(assemblyName));
+            string[] actual = Lines(ShippedShaderBundles.For(assemblyName));
             string path = TablePath(assemblyName);
 
             if (IsUpdating())
@@ -39,13 +61,6 @@ namespace KhaozEngine.Tests.Gpu
                 .ToArray();
             Assert.Equal(recorded, actual);
         }
-
-        static Assembly ShippedAssembly(string name) => name switch
-        {
-            "KhaozEngine.Gpu" => typeof(GpuScaledCopy).Assembly,
-            "KhaozEngine.Render2D" => typeof(SpriteBatch).Assembly,
-            _ => throw new ArgumentOutOfRangeException(nameof(name), name, "No shipped bundle has this assembly name."),
-        };
 
         static string[] Lines(Assembly assembly)
         {

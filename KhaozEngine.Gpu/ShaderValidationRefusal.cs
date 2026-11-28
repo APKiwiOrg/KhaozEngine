@@ -144,7 +144,7 @@ public enum ShaderValidationRefusal
     /// <summary>Refuses a shader bundle of another format name or version.</summary>
     BundleFormatUnsupported,
 
-    /// <summary>Refuses a shader bundle that is missing, unreadable or has a malformed field.</summary>
+    /// <summary>Refuses a shader bundle that is unreadable, has a malformed field, or has a program whose bindings do not form a layout.</summary>
     BundleCorrupt,
 
     /// <summary>Refuses a lookup of a program id the bundle does not contain.</summary>
@@ -153,7 +153,7 @@ public enum ShaderValidationRefusal
     /// <summary>Refuses a lookup of a variant the program does not have.</summary>
     BundleVariantUnknown,
 
-    /// <summary>Refuses a compiled program binding with no layout element of its kind at its set and position.</summary>
+    /// <summary>Refuses pipeline layouts that do not match a compiled program's bindings one to one by set, binding and kind.</summary>
     BundleLayoutMismatch,
 
     /// <summary>Refuses a compiled program whose HLSL register differs from the one its layout position gives.</summary>

@@ -45,7 +45,7 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
         return Load(stream, resource);
     }
 
-    /// <summary>Reads a UTF-8 JSON bundle, refusing another format or version and any malformed field.</summary>
+    /// <summary>Reads a UTF-8 JSON bundle, refusing another format or version, any malformed field and bindings that do not form a layout.</summary>
     public static GpuShaderBundle Load(Stream utf8Json, string origin)
     {
         ArgumentNullException.ThrowIfNull(utf8Json);

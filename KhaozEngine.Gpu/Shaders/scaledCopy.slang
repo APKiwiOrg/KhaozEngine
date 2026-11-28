@@ -16,10 +16,24 @@ struct FragmentInput
     [[vk::location(0)]] float2 Uv : TEXCOORD0;
 };
 
+// On SPIR-V slangc lowers SV_VertexID to VertexIndex minus BaseVertex, which needs the DrawParameters capability the
+// engine's Vulkan device does not enable, so SPIR-V reads VertexIndex directly, as every other target's vertex id does.
+uint vertexIndex(uint vertexId)
+{
+    __target_switch
+    {
+    case spirv:
+        return spirv_asm { result:$$uint = OpLoad builtin(VertexIndex:uint); };
+    default:
+        return vertexId;
+    }
+}
+
 [shader("vertex")]
 VertexOutput vertexMain(uint vertexId : SV_VertexID)
 {
-    float2 p = float2(float((vertexId << 1u) & 2u), float(vertexId & 2u));
+    uint i = vertexIndex(vertexId);
+    float2 p = float2(float((i << 1u) & 2u), float(i & 2u));
     VertexOutput output;
     output.Uv = p;
     output.Position = float4(p * 2.0 - 1.0, 0.0, 1.0);

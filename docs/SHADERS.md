@@ -35,6 +35,10 @@ still GLSL and goes through `CreateShadersFromSpirv`.
   out of the select into its own statement, keeping it in uniform control flow.
 - Write shifts and masks with unsigned literals (`1u`). A signed literal reaches the HLSL as a 64-bit `L`
   literal.
+- A vertex stage that reads its vertex index takes `SV_VertexID` and, on SPIR-V, reads the `VertexIndex`
+  built-in through a `__target_switch` (see `KhaozEngine.Gpu/Shaders/scaledCopy.slang`). On SPIR-V slangc lowers
+  `SV_VertexID` to `VertexIndex` minus `BaseVertex`, which declares the `DrawParameters` capability the engine's
+  Vulkan device does not enable, so Vulkan validation refuses the module.
 
 ### Bundle hashes
 

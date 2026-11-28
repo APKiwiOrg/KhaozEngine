@@ -40,15 +40,21 @@ public sealed class TemporalDetailStoreGpuTests(TemporalDetailSceneFixture fixtu
         const int Size = 2;
         float[] markers = [0.125f, 4f, 0.5f, 0f, 2f, 0.25f, 0.75f, 0.25f,
             8f, 0.5f, 0.125f, 0.5f, 16f, 0.25f, 1f, 1f];
+        const string ChildInput = "vec4 r = vec4(p.color, p.alpha + vUv.x * 1.0e-30);";
+        bool rewritten = false;
         // Supply exact stored markers at the input to the real coarse child writer. The normal resolve
         // determines its own alpha. The fixture leaves classification, retention and the fine copy intact.
         using var rig = new TemporalResolveRig(Size, Size, Size, Size, 0.5f,
-            fragmentSource: source => source.Replace(
-                "vec4 r = vec4(p.color, p.alpha + vUv.x * 1.0e-30);",
-                """
-                vec4 r = texelFetch(sampler2D(SceneColor, LinearClamp), ivec2(gl_FragCoord.xy), 0);
-                    if (vUv.x < 0.0) r = vec4(0.0);
-                """, StringComparison.Ordinal),
+            fragmentSource: source =>
+            {
+                rewritten |= source.Contains(ChildInput, StringComparison.Ordinal);
+                return source.Replace(
+                    ChildInput,
+                    """
+                    vec4 r = texelFetch(sampler2D(SceneColor, LinearClamp), ivec2(gl_FragCoord.xy), 0);
+                        if (vUv.x < 0.0) r = vec4(0.0);
+                    """, StringComparison.Ordinal);
+            },
             detail: TemporalHistoryDetail.Fine);
         var view = new TemporalViewInput(Matrix4x4.Identity,
             Matrix4x4.CreatePerspectiveFieldOfView(1f, 1f, 0.1f, 100f));
@@ -60,6 +66,7 @@ public sealed class TemporalDetailStoreGpuTests(TemporalDetailSceneFixture fixtu
         Assert.False(rig.History.IsValid);
         rig.Resolve(uniforms);
 
+        Assert.True(rewritten, "The fine resolve no longer holds the line this fact replaces with its markers.");
         Assert.Equal(markers, rig.ReadColor());
         AssertReplicated(rig.Device, rig.History);
     }

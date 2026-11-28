@@ -5,10 +5,7 @@ using static KhaozEngine.Render3D.Internal.FragmentPassResources;
 
 namespace KhaozEngine.Render3D.Internal;
 
-/// <summary>The additional colour pair at exactly twice the display on each axis. Owned by TemporalHistory and
-/// indexed by its pair, never independently advanced. Allocation, generation changes and retirement belong to that
-/// owner. The Fine resolve reads this pair and updates its write side from the four child targets before post,
-/// including on the first frame after a reset.</summary>
+/// <summary>The fine colour pair at twice the display size on each axis, owned and indexed by TemporalHistory.</summary>
 internal sealed class TemporalDetailStore(IGpuDevice gd)
 {
     readonly IGpuTexture?[] _color = new IGpuTexture?[2];
@@ -51,8 +48,7 @@ internal sealed class TemporalDetailStore(IGpuDevice gd)
                 TemporalFormats.HistoryColor, usage));
     }
 
-    /// <summary>The owner already drained or supplied its completion queue. Release the pass before the textures
-    /// it borrows. Each texture is recorded as it is allocated so partial creation can also be released.</summary>
+    /// <summary>Releases the pass before the colour textures it borrows.</summary>
     internal void Release(GpuRetireQueue? retired)
     {
         _resolve?.Release(retired);

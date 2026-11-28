@@ -17,7 +17,7 @@
                       PrivateAssets="all"
                       Private="false"
                       OutputItemType="KhaozShaderBuildTool" />
-    <KhaozShaderSource Include="$([System.IO.Path]::GetDirectoryName('$(KhaozShaderManifest)'))/**/*.slang" />
+    <KhaozShaderSource Include="$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$([System.IO.Path]::GetDirectoryName('$(KhaozShaderManifest)'))'))**/*.slang" />
   </ItemGroup>
 
   <Target Name="KhaozBuildShaders"

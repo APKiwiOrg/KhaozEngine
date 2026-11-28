@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Runtime.Loader;
+using System.Text.Json;
 using System.Xml.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.ShaderBuild;
@@ -62,6 +63,38 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         Assert.NotEqual(built, File.GetLastWriteTimeUtc(_project.Bundle));
     }
 
+    [Fact]
+    public void A_manifest_at_the_project_root_finds_sources_only_under_the_project_folder()
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "shader-targets-fixture", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var csproj = Path.Combine(folder, "RootManifest.csproj");
+            File.WriteAllText(Path.Combine(folder, "root.slang"), "");
+            File.WriteAllText(
+                csproj,
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <KhaozShaderManifest>programs.json</KhaozShaderManifest>
+                  </PropertyGroup>
+                </Project>
+                """);
+
+            var evaluation = ShaderOwnerProject.Dotnet(folder, "msbuild", csproj, "-getItem:KhaozShaderSource");
+
+            Assert.True(evaluation.Exit == 0, evaluation.Output);
+            var sources = JsonDocument.Parse(evaluation.Output).RootElement.GetProperty("Items").GetProperty("KhaozShaderSource")
+                .EnumerateArray().Select(item => item.GetProperty("FullPath").GetString());
+            Assert.Equal([Path.Combine(folder, "root.slang")], sources);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     /// <summary>A packable library inside the repository tree, so the repository's Directory.Build files apply to it.</summary>
     public sealed class ShaderOwnerProject : IDisposable
     {
@@ -117,7 +150,11 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
             };
             foreach (var arg in args)
                 start.ArgumentList.Add(arg);
-            start.ArgumentList.Add("--disable-build-servers");
+            // dotnet msbuild hands every switch to MSBuild, which has no --disable-build-servers.
+            if (args[0] != "msbuild")
+                start.ArgumentList.Add("--disable-build-servers");
+            // A drive-enumerating glob fails fast instead of walking the whole filesystem.
+            start.Environment["MSBUILDFAILONDRIVEENUMERATINGWILDCARD"] = "1";
             // The test host inherits these from the outer dotnet test, and they would pin the nested build to its MSBuild.
             foreach (var variable in new[] { "MSBuildExtensionsPath", "MSBuildSDKsPath", "MSBUILD_EXE_PATH", "MSBuildLoadMicrosoftTargetsReadOnly" })
                 start.Environment.Remove(variable);

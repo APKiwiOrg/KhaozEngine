@@ -139,21 +139,28 @@ texture and sampler. The build step checks the rule and refuses a program that b
 `ManifestInvalid` naming the parameter, so only a bundle the build step did not write can meet the runtime
 refusal.
 
-A `.slang` program also follows two varying rules, because FXC links stages and input layouts by semantic and
-by register. A user varying is a vertex input, vertex output or fragment input that is not a system value
-(`SV_`).
+A `.slang` program also follows the Direct3D 11 varying rules, because FXC matches input layouts by semantic,
+assigns each stage's registers in declaration order, and Direct3D 11 links the stages by register. A user
+varying is a vertex input, vertex output or fragment input that is not a system value (`SV_`).
 
 - Every user varying carries the semantic `TEXCOORD<location>`, where the location is its Vulkan location.
   The input layout names vertex location N `TEXCOORDN`, and slangc emits no semantic for a field that declares
   none, which FXC rejects.
-- The vertex output puts `SV_Position` after the varyings, and a fragment input that leaves the position out
-  then starts at the same registers. With the position first, FXC places the first varying in a different
-  register in each stage and Direct3D 11 cannot link them.
+- The vertex output and the fragment input declare their user varyings in ascending location order, so the
+  same location lands in the same register in both stages.
+- The vertex output and the fragment input declare `SV_Position` after their user varyings. With the position
+  first in one stage only, FXC places the first varying in a different register in each stage.
+- A vertex stage with user varying outputs declares every output, the position included, in its return value
+  (a struct with the position as its last field). FXC's register order for outputs split between `out`
+  parameters and the return value is unverified, so the build step refuses that shape, and a position `out`
+  parameter beside any user varying output, instead of guessing.
 
-FXC runs only on Windows, so the build step checks both rules on every program and refuses one that breaks
-either with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that
+FXC runs only on Windows, so the build step checks all four rules on every program and refuses one that breaks
+any of them with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that
 passes on macOS and Linux would fail only on Direct3D 11. The check reads the SPIR-V reflection, because
-slangc's HLSL reflection numbers varyings in declaration order and ignores `vk::location`.
+slangc's HLSL reflection numbers varyings in declaration order and ignores `vk::location`. slangc gives a
+system-value parameter no binding, so a bindingless `SV_Position` parameter counts as the vertex output or the
+fragment input by stage.
 
 A manifest program with `"vertexPreciseMath": true` gets the same precise policy as a precise GLSL pair:
 

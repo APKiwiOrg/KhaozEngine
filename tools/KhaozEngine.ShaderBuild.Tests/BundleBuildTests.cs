@@ -90,11 +90,12 @@ public sealed class BundleBuildTests : IDisposable
     [InlineData("pins-folder")]
     public void A_refusal_outside_slangc_and_spirv_val_exits_2(string pins)
     {
+        var folder = CopyFixture("exit-codes", crlf: false);
         Directory.CreateDirectory(Path.Combine(_folder, "pins-folder"));
 
         var exit = Program.Run(
             [
-                "--manifest", Path.Combine(_folder, "programs.json"),
+                "--manifest", Path.Combine(folder, "programs.json"),
                 "--out", Path.Combine(_folder, "out", "bundle.json"),
                 "--pins", Path.Combine(_folder, pins),
             ],
@@ -110,16 +111,25 @@ public sealed class BundleBuildTests : IDisposable
     public void A_work_folder_that_cannot_be_removed_leaves_the_build_result_in_place(Type cleanupFailure)
     {
         var folder = CopyFixture("cleanup", crlf: false);
+        string? staged = null;
 
-        var refusal = Assert.Throws<ShaderBuildException>(() => ShaderBundleBuilder.Build(
-            Path.Combine(folder, "programs.json"),
-            Path.Combine(folder, "no-such-slangc"),
-            "2026.23",
-            _ => null,
-            TextWriter.Null,
-            _ => throw (Exception)Activator.CreateInstance(cleanupFailure)!));
+        try
+        {
+            var refusal = Assert.Throws<ShaderBuildException>(() => ShaderBundleBuilder.Build(
+                Path.Combine(folder, "programs.json"),
+                Path.Combine(folder, "no-such-slangc"),
+                "2026.23",
+                _ => null,
+                TextWriter.Null,
+                dir => { staged = dir; throw (Exception)Activator.CreateInstance(cleanupFailure)!; }));
 
-        Assert.Equal(ShaderBuildFailure.ToolchainMissing, refusal.Failure);
+            Assert.Equal(ShaderBuildFailure.ToolchainMissing, refusal.Failure);
+        }
+        finally
+        {
+            if (staged is not null && Directory.Exists(staged))
+                Directory.Delete(staged, recursive: true);
+        }
     }
 
     private string CopyFixture(string name, bool crlf)

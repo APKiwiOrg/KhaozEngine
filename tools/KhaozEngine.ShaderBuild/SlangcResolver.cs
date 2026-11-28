@@ -15,6 +15,7 @@ public static class SlangcResolver
     public const string CacheVariable = "KHAOZ_SLANGC_CACHE";
 
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan VersionProbeTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>KHAOZ_SLANGC_CACHE when set, else LocalApplicationData/khaozengine/slangc.</summary>
     public static string DefaultCacheRoot(Func<string, string?>? environment = null)
@@ -44,7 +45,7 @@ public static class SlangcResolver
         TimeSpan lockTimeout,
         TimeSpan? probeTimeout = null)
     {
-        var probe = versionProbe ?? (slangc => ProbeVersion(slangc, probeTimeout ?? ToolProcess.DefaultTimeout));
+        var probe = versionProbe ?? (slangc => ProbeVersion(slangc, probeTimeout ?? VersionProbeTimeout));
         if (!string.IsNullOrEmpty(slangcOverride))
         {
             RequireVersion(pins, slangcOverride, probe);

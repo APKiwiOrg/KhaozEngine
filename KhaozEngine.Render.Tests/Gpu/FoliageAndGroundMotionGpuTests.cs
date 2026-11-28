@@ -8,7 +8,7 @@ using FoliageUniforms = KhaozEngine.Render3D.Rendering.ModelRenderer.FoliageUnif
 namespace KhaozEngine.Tests.Gpu;
 
 /// <summary>Foliage wind and interactor motion, and the ground passes' camera-only motion, on a real device
-/// (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24, acceptance 2 and section 3).</summary>
+/// (TEMPORAL-FOUNDATIONS-DESIGN, acceptance 2 and section 3).</summary>
 public sealed class FoliageAndGroundMotionGpuTests
 {
     const int W = 320, H = 180;

@@ -553,7 +553,7 @@ Render2D dependency).
 
 **Windows taskbar identity (AppUserModelID).** On Windows 10/11 the taskbar groups and pins a running app's button
 by the process's explicit AppUserModelID; a .NET apphost that never sets one gets an unstable process-derived
-identity. Set `GameAppOptions.AppUserModelId` (e.g. `"APKiwi.Nullwake"`, a dotted `CompanyName.ProductName`) and
+identity. Set `GameAppOptions.AppUserModelId` (e.g. `"MyStudio.MyGame"`, a dotted `CompanyName.ProductName`) and
 `GameApp` sets it (via `AppWindow.TrySetProcessAppUserModelId`, which forwards to `Platform.WindowsAppId`) before
 creating the window, stabilising grouping/pinning. This is taskbar *identity*, not the button's icon - the icon is
 fixed by the class-icon sync above; set both. A non-`GameApp` host calls `AppWindow.TrySetProcessAppUserModelId("...")`
@@ -6101,7 +6101,7 @@ trails are not depth-sorted against each other - keep alpha trails for cases whe
   - **Chroma preservation** (`Post.Hdr.ChromaPreservation`, a `float` `0..1`, **default `0.75`**): how much highlight
     hue survives the roll-off. At `0` the operator applies per channel (the pre-11.x look, hot cores desaturate
     toward white). At `1` only luminance is tonemapped and RGB is rescaled to keep hue, so a coloured glow stays
-    chromatic into its core, and values between blend. The `0.75` default is the reviewed, user-approved balance: preset
+    chromatic into its core, and values between blend. The `0.75` default is the balance where preset
     glow colours stay legible against the filmic roll-off while the hottest cores still read as hot, keeping
     additive telegraphs/decals/auras readable on bright grounds. Escape hatch: set `ChromaPreservation = 0` for the
     pre-11.x look exactly, byte-identical to the pre-chroma per-channel output. At full preservation, a
@@ -6295,9 +6295,9 @@ are reported by `scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. S
     binding replaced the scene targets after preparation.
     The [coefficient reference](../KhaozEngine.Render3D/README.md#water-column-coefficients) defines the
     reference sun and sky, engine light units, extinction spread and energy-conserving albedo inversion.
-    `TileWaterLooks.River` carries the owner-selected linear RGB `(0.28, 0.30, 0.18)` and `Clarity = 1.5f`,
+    `TileWaterLooks.River` carries the linear RGB `(0.28, 0.30, 0.18)` and `Clarity = 1.5f`,
     with `WaterColumnLight` left null. Set that nullable field on a consumer-owned look to opt in, preserving
-    the shared preset. Landing 1 is built and awaits the owner's measured-cost ruling before release.
+    the shared preset. Landing 1 is built. Its release needs owner approval of its measured cost.
     Landing 2's bent view, designed in the `water-optics` program, remains unbuilt.
   - **Independent optical bed** (`WaterPlane.Optics`, a `WaterOpticsBinding`, **default unbound = legacy scene
     depth**). An unbound plane grades its colour, shore foam and shore fade from the first opaque surface behind it,
@@ -8169,7 +8169,8 @@ if (!moment.IsNone)
 The clock is cut into slots. Each holds one moment or none, with `QuietSeconds` kept clear at both ends. A slot
 draws none at `EmptyShare`, but one after `MaxEmptySlots` empty draws holds a moment anyway. A family is drawn by
 weight, and a mirrored one plays `MomentSide.Left` or `Right` with even odds. The salt is XORed into the seed.
-Salt 0 over a glance and turn table reproduces Grimhollow's standing-player schedule to the bit. The overload with
+Salt 0 over a glance and turn table reproduces the consumer game's original standing-player schedule to the
+bit. The overload with
 `stoppedAt` skips a moment that began before the body last stopped. `At` allocates nothing. `Moment.None`, family
 -1, is the default value. The constructor refuses an empty table, a weight or length out of range, and options
 that are not finite or out of range with `MomentScheduleArgumentException`, derived from `ArgumentException`.
@@ -14692,7 +14693,7 @@ objects and named markers. GPU-free, in the `Foundation` umbrella, so the client
 read one document through one path.
 
 ```csharp
-var doc = new TileWorldDocument { Id = "grimhollow", DisplayName = "Grimhollow", PlaneCount = 4 };
+var doc = new TileWorldDocument { Id = "mygame", DisplayName = "MyGame", PlaneCount = 4 };
 doc.GetOrCreateRegion(new RegionCoord(0, 0));            // world tiles (0, 0) to (63, 63)
 TileWorldCatalogs catalogs = TileWorldCatalogs.Greybox(); // a game ships its own via TileWorldCatalogs.Load
 
@@ -14709,8 +14710,8 @@ bool canEnterTree = TileCollision.CanStep(map, 12, 7, 0, TileDirection.N);    //
 TilePath path = TilePathfinder.FindPath(map, 0, new TileCoord(2, 2, 0), new TileCoord(40, 30, 0));
 if (!path.Reached) { /* path.End is the nearest reachable tile, path.Tiles still walks there */ }
 
-TileWorldFile.Save(doc, "assets/worlds/grimhollow");     // world.json + regions/r_0_0.json, manifest LAST
-TileWorldDocument reloaded = TileWorldFile.Load("assets/worlds/grimhollow");
+TileWorldFile.Save(doc, "assets/worlds/mygame");         // world.json + regions/r_0_0.json, manifest LAST
+TileWorldDocument reloaded = TileWorldFile.Load("assets/worlds/mygame");
 string identity = TileWorldHash.OfWorld(reloaded);       // the world alone
 // The digest a connect gate compares, catalogs folded in: OfWorld cannot see archetype drift.
 string gate = TileWorldHash.OfWorldAndCatalogs(reloaded, catalogs);
@@ -14897,7 +14898,7 @@ it never read. It hands back a COPY, and `source.Markers` is every indexed name.
 carries no index and answers null, so fall back to the document lookup once regions are in.
 
 ```csharp
-TileWorldSource source = TileWorldSource.Open("assets/worlds/grimhollow");
+TileWorldSource source = TileWorldSource.Open("assets/worlds/mygame");
 TileMarker? spawn = source.FindMarker("spawn");                  // no region read
 if (spawn is TileMarker at) source.EnsureLoaded(RegionCoord.Of(at.X, at.Z));
 ```
@@ -18594,7 +18595,7 @@ that feels immediate and one that feels like a wait. Four things follow for a co
   needs to know whether a body is between tiles.
 - **Draw the true tile too.** The drawn body lags its committed tile, by half a tile on average, and that lag is
   BY DESIGN and is not smoothed away (see the glide section below for the two rounds that tried and why the
-  ruling went the other way). The engine's answer is to make it legible rather than small, and that overlay is
+  linear glide stays). The engine's answer is to make it legible rather than small, and that overlay is
   the game's to draw: a marker on `client.Prediction.PredictedState.Tile` and a highlight over the remaining
   `Route`, both placed with `presenter.PoseAt(tile)`. The reads are in the glide section.
 - **An interaction resolves as the LAST step starts.** `TileWorldServer.OnInteract` fires while the avatar is
@@ -18714,7 +18715,7 @@ var server = new TileWorldServer(
     config,
     map,
     new TileDocumentTargets(document, catalogs),
-    ConnectionGate.Wrap(tokenAuth, protocolVersion: "grimhollow-1", worldHash: worldHash, log: log.Info),
+    ConnectionGate.Wrap(tokenAuth, protocolVersion: "mygame-1", worldHash: worldHash, log: log.Info),
     registry);
 
 var persistence = new TileWorldPersistence(server, store, map, new TileWorldPersistenceConfig
@@ -18851,7 +18852,7 @@ var client = new TileWorldClient(
     },
     map,                                                   // baked from the SAME world files
     new TileDocumentTargets(document, catalogs),
-    TileProtocol.BuildConnectToken("grimhollow-1", worldHash, authToken),
+    TileProtocol.BuildConnectToken("mygame-1", worldHash, authToken),
     registry);                                             // the SAME registry the server was given
 
 client.RefusedAtDoor += reason => ShowRefusal(reason);     // a TOKEN, localized by the client
@@ -18928,9 +18929,9 @@ change how anything MOVES. `TilePose.Yaw` is the engine's model-yaw convention, 
 
 **The drawn body GLIDES its whole step, linearly.** Because the step commits its tile at the START, the body
 spends the rest of that step walking into a tile the rules already treat as the player's, at a constant speed,
-arriving exactly as the next step commits. That is the OSRS model, and it is a RULED behaviour rather than a
+arriving exactly as the next step commits. That is the OSRS model, and it is a FIXED behaviour rather than a
 tuning default: there is no knob, and there is deliberately none. Two tighter curves were built and shipped
-inside this same unreleased version and both were rejected at the owner's hand (a fixed-seconds glide window,
+inside this same unreleased version and both were rejected in played checks (a fixed-seconds glide window,
 which stutters, and a damped chase, which does not, and still felt wrong). The measured history is in
 `docs/design/TILE-WORLD-NETCODE-DESIGN-2026-08-22.md` section 5.2. Do not re-derive it.
 
@@ -20471,7 +20472,7 @@ A reusable **bounded send-with-retry** helper over a caller-supplied `HttpClient
 momentarily-stalled backend (a warming-up App Service, a transient 503 behind a load balancer) so the caller
 sees a real response instead of a client timeout, without retrying forever or retrying a definitive rejection.
 
-It started as a bounded retry Nullwake added to its sign-in client to absorb a free-tier App Service cold
+It started as a bounded retry a consumer game added to its sign-in client to absorb a free-tier App Service cold
 start, which surfaced client timeouts on roughly half of first-attempt sign-ins. Every game HTTP client wants
 the same policy (save, name-check, wallet clients, and more), so it moved here as a reusable helper. Pure
 .NET, zero dependencies, in the `Foundation` umbrella.
@@ -20959,7 +20960,7 @@ default value is its `AssemblyInformationalVersionAttribute`, with a `+` build m
 commit) dropped. A game that composes its own display version puts it there once at load:
 
 ```csharp
-Diagnostics?.SetBuildIdentity(BuildConfig.Product, BuildConfig.DisplayVersion);   // e.g. "Grimhollow", "Codex (0.10.2)"
+Diagnostics?.SetBuildIdentity(BuildConfig.Product, BuildConfig.DisplayVersion);   // e.g. "MyGame", "Codex (0.10.2)"
 ```
 
 The identity is read once, on the first refresh that shows it, and never per frame. The name and version are
@@ -21377,7 +21378,7 @@ the incumbent backend, so there is nothing to opt out to: the three engine-owned
 implementations the engine has, and `GpuBackendKind.Metal`, `.Vulkan`, `.Direct3D11` and `.OpenGL` are RETIRED
 tokens rather than live choices.
 
-The flip was taken by DECISION on 2026-08-22, ahead of the field-evidence gates the three native rollouts still
+The flip landed ahead of the field-evidence gates the three native rollouts still
 had open. Each design's rollout record in `docs/design/` carries a dated addendum naming what remains open.
 
 Four things a game has to know:
@@ -23408,7 +23409,7 @@ public sealed class GameSettings
 }
 ```
 
-With `KhaozEngine.Persistence` (how games like Hardpoint persist), the `StampInstall` extension wires the
+With `KhaozEngine.Persistence` (how consumer games persist), the `StampInstall` extension wires the
 resolver to a `SettingsManager<T>` - it resolves against the live settings and saves only when changed:
 
 ```csharp
@@ -23845,7 +23846,7 @@ objectives.Restore(savedSnapshot);
 objectives.Report("bars.copper", 3);      // accumulator (Sum): feeds AtLeast / AtMost
 objectives.Observe("depth.max", 120);     // peak (Max): feeds Reached
 
-// 4. Clear the Session scope at YOUR run boundary (Nullwake calls this in Wake()).
+// 4. Clear the Session scope at YOUR run boundary (a consumer game calls this in Wake()).
 objectives.EvaluateAll();                 // judges the constraint-only objectives, see below
 objectives.ResetScope(MetricScope.Session);
 
@@ -26876,7 +26877,7 @@ tripwire) has a hidden input most code forgets: the CPU's per-thread floating-po
 (ARM64 `FPCR`, x86 `MXCSR`). Its rounding mode and flush-to-zero / denormals-are-zero flags are NOT
 guaranteed to match across threads, machines, or even process runs, and a native library on the
 thread can change them behind your back. Different flags give different low bits, and over thousands
-of ticks that compounds into a visibly different result. (This was a real SpaceGame bug: the same
+of ticks that compounds into a visibly different result. (This was a real consumer game bug: the same
 seed + same input gave two different final states across runs on one machine.)
 
 `DeterministicFpScope` pins that register to the IEEE default - round-to-nearest-even, FTZ/DAZ off,
@@ -28364,7 +28365,7 @@ runner.Shot3D("boss", 1280, 720,
 runner.Done();                                          // prints "done -> /tmp/shots (2 shots)"
 ```
 
-The per-shot boilerplate this replaces (x14 in Hardpoint's tool):
+The per-shot boilerplate this replaces (x14 in one consumer game's tool):
 
 ```csharp
 // before                                            // after
@@ -28408,7 +28409,7 @@ byte[] heat = GoldenGrid.DiffHeatMap(got, want, 480, 320);         // per-cell h
   red at 2x tolerance with over-tolerance cells bordered (the evidence painters the test harness and diff tool use).
 
 **Packaging / which package to reference.** The 2D core (`KhaozEngine.Snapshot`) deliberately does **not** depend
-on Render3D, so a Game2D-only game (SpaceGame, Nullwake) can use `Shot2D` without dragging in the 3D renderer. The
+on Render3D, so a Game2D-only game can use `Shot2D` without dragging in the 3D renderer. The
 `Shot3D` method is an extension in **`KhaozEngine.Snapshot.Render3D`** (which adds the Render3D dependency). These
 are tooling packages and are **not** in the `Game2D`/`Game3D` umbrellas, so a snapshot tool project adds the ref(s)
 it needs directly: `KhaozEngine.Snapshot` for 2D, plus `KhaozEngine.Snapshot.Render3D` for 3D. A runnable example
@@ -29092,7 +29093,7 @@ without the opt-in all leave the session on reliable deltas, and `ReplicationSel
 var server = new ShardedWorldServer(transport, new ShardedWorldServerConfig
 {
     AllowUnreliableDeltaReplication = true,
-    ReplicationStream = new ReplicationStreamOptions(),     // approved defaults: 512-byte packets, 64 KiB keyframes
+    ReplicationStream = new ReplicationStreamOptions(),     // review defaults: 512-byte packets, 64 KiB keyframes
 } /* , the usual ground, tuning and registry arguments */);
 var client = new WorldClient(connect, groundHeight, tuning, new WorldClientConfig
 {
@@ -29113,7 +29114,7 @@ What an opted-in consumer owes:
   (a projection can never fit the limits) are terminal. The game decides how to present them and whether to sign in
   again. `ReplicationRestart` reconnects on the `Reconnect` backoff with a fresh world and view, even with
   `RetryOnReject` off.
-- **Capacity is a consumer constraint.** The limits are approved review defaults, not measured capacity. A projection
+- **Capacity is a consumer constraint.** The limits are review defaults, not measured capacity. A projection
   that exceeds them is a typed failure, never a reason to raise a limit silently. The bounded characterization in
   [DELTA-RELIABILITY-ACCEPTANCE.md](DELTA-RELIABILITY-ACCEPTANCE.md) shows that five moving entities fill a
   512-byte routine datagram and a sixth overflows it. A view with more movers turns most routine sends into reliable
@@ -29663,8 +29664,8 @@ An accepted `JournalSubmission` carries `AdmittedStreams` (the head version each
 `ChangedSections` (every section the operation replaced), which is what a consumer presents from on the submitting
 tick. The engine plays no sound and sends no packet. Presentation is entirely game-side.
 
-Set `presentAtCommit: true` on a commit whose outcome must not be shown before it is durable. The owner rule across
-the fleet is value moving between players: a trade and a contested loot claim. Such an operation still queues,
+Set `presentAtCommit: true` on a commit whose outcome must not be shown before it is durable. The rule across
+consumer games is value moving between players: a trade and a contested loot claim. Such an operation still queues,
 still reserves its streams and still blocks whatever is behind it. What changes is the consumer's reading of its
 own submission result.
 

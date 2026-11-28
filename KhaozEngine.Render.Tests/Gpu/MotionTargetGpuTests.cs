@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 /// <summary>
 /// The motion target on a real device against analytic motion, within 0.05 internal pixels at every pixel opaque
-/// geometry drew (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24, acceptance 2): a moving camera, a keyed rigid body, a 10 m
+/// geometry drew (TEMPORAL-FOUNDATIONS-DESIGN, acceptance 2): a moving camera, a keyed rigid body, a 10 m
 /// keyed teleport, an unkeyed mover, a render origin step and an orthographic zoom, plus the zero cases and the
 /// background sentinel under the transparent passes.
 /// </summary>

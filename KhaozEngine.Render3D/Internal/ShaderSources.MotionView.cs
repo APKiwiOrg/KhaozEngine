@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace KhaozEngine.Render3D.Internal;
 
-/// <summary>The MotionVectors debug view's fragment (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 5). Part of the
+/// <summary>The MotionVectors debug view's fragment (TEMPORAL-FOUNDATIONS-DESIGN section 5). Part of the
 /// <see cref="ShaderSources"/> partial. It pairs with <see cref="FullscreenVert"/>.</summary>
 internal static partial class ShaderSources
 {

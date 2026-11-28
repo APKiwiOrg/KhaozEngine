@@ -3,7 +3,7 @@ using System.Globalization;
 namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>
-/// The temporal variants of the model-pass fragments (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 4). Each is its base
+/// The temporal variants of the model-pass fragments (TEMPORAL-FOUNDATIONS-DESIGN section 4). Each is its base
 /// program byte for byte plus three things: the two clip-position interpolants its vertex stage adds, the fourth colour
 /// output, and one write at the end of main. Building them from the base text keeps a lighting edit single-place, and
 /// the byte-equality hash tables show every base program unchanged. Part of the <see cref="ShaderSources"/> partial.

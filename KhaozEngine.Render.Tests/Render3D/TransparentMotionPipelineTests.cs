@@ -9,7 +9,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>Every transparent pass that draws into the model framebuffer leaves the motion attachment exactly as the
-/// opaque surface behind it wrote it (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 4), and against the base target
+/// opaque surface behind it wrote it (TEMPORAL-FOUNDATIONS-DESIGN section 4), and against the base target
 /// builds exactly what it always did.</summary>
 public sealed class TransparentMotionPipelineTests
 {

@@ -8,7 +8,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>
-/// JITTER NEVER REACHES THE CPU (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, risk 2 and acceptance 3). Two
+/// JITTER NEVER REACHES THE CPU (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, risk 2 and acceptance 3). Two
 /// identical scenes render the same still frames, one with temporal rendering forced on, so its jitter moves every
 /// frame. Nothing the CPU derives from the view may move with it: the fitted cascades, the set of instances the main
 /// pass keeps, the water planes the water pass routes, and the shadow depth pass's decision to skip. A jittered cascade

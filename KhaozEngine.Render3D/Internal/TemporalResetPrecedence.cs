@@ -4,7 +4,7 @@ namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>
 /// Which reset reason is reported when several triggers fire in one frame
-/// (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 2). One reason is reported per frame, the root cause
+/// (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 2). One reason is reported per frame, the root cause
 /// over the effects it causes: a colour-format rebuild, then the anti-aliasing selection, then the render scale, then
 /// the internal size those settings may also have changed, then the history grid, then an explicit cut over a detected
 /// one. The rank is a

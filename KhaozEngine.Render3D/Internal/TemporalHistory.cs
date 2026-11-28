@@ -4,7 +4,7 @@ namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>
 /// The owner of everything a temporal technique carries from one frame to the next, and of whether that state can be
-/// trusted this frame (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 2). It holds the validity, and
+/// trusted this frame (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 2). It holds the validity, and
 /// the temporal resolve's history targets (TemporalHistory.Targets.cs). The targets are created while the resolve runs
 /// and kept across <see cref="Invalidate"/>, which only stops them being read for a frame. They are released when the
 /// resolve stops and recreated when a size changes.

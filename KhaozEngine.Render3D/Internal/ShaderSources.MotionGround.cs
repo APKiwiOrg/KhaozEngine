@@ -1,7 +1,7 @@
 namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>
-/// The temporal variants of the two ground passes (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 3). Ground never moves,
+/// The temporal variants of the two ground passes (TEMPORAL-FOUNDATIONS-DESIGN section 3). Ground never moves,
 /// so its previous clip position is its world position under last frame's view-projection: camera-only motion. The
 /// motion block sits at set 2, after the ground's frame and material sets. Part of the <see cref="ShaderSources"/> partial.
 /// </summary>

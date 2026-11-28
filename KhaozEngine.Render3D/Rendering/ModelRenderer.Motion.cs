@@ -7,7 +7,7 @@ using KhaozEngine.Render3D.Internal;
 namespace KhaozEngine.Render3D.Rendering;
 
 /// <summary>
-/// The model pass's temporal variants (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 4). While the model framebuffer
+/// The model pass's temporal variants (TEMPORAL-FOUNDATIONS-DESIGN section 4). While the model framebuffer
 /// carries the motion attachment, the pipelines this renderer builds also write screen-space motion, and what they read
 /// lives in <see cref="ModelMotionResources"/>. With temporal rendering off <see cref="_motion"/> stays null, so no
 /// variant, buffer or layout exists.

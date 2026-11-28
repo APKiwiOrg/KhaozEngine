@@ -7,7 +7,7 @@ namespace KhaozEngine.Render3D.Rendering;
 
 /// <summary>
 /// Last frame's world matrix and composed palette of each GPU-skinned caster, for the skinned temporal variant
-/// (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 3, skinned twice). One slot per caster at the slot index its
+/// (TEMPORAL-FOUNDATIONS-DESIGN section 3, skinned twice). One slot per caster at the slot index its
 /// <see cref="SkinnedBonePalette"/> slot uses, selected by a per-draw dynamic offset, uploaded once a frame as one
 /// whole-buffer write for the reason that palette gives. The set also carries the frame's <c>MotionFrame</c> block,
 /// because the skinned pipeline already uses sets 0 to 2 and Vulkan guarantees four.

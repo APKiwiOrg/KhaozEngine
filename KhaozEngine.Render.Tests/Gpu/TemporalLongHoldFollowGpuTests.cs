@@ -52,9 +52,11 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>Every orthographic follow walk after <see cref="LongHold"/> still frames, every speed and preset
         /// the follow camera fact covers, and the UltraPerformance trail past the reconstruction's reach.</summary>
         [Trait("Category", "Diagnostic")]
-        [GpuFact]
-        public void The_long_hold_follow_camera_table_prints_every_walk()
+        [GpuTheory, TemporalHistoryModeData]
+        public void The_long_hold_follow_camera_table_prints_every_walk(TemporalHistoryDetail detail)
         {
+            TemporalFollowCameraRuns runs = ortho.For(detail);
+            output.WriteLine($"history mode {detail}");
             output.WriteLine($"orthographic follow camera after {LongHold} still frames ({Issue}), report only");
             output.WriteLine("| Speed | Preset | Checked | Excess | Acceptance 3 allows | Fact's bound | Worst excess "
                 + "| Reach | Oldest | Result |");
@@ -63,10 +65,10 @@ namespace KhaozEngine.Tests.Gpu
             foreach (float speed in Speeds)
                 foreach (TemporalUpscale preset in Presets)
                 {
-                    CrossingTrail c = ortho.Run(preset, speed, LongHold);
+                    CrossingTrail c = runs.Run(preset, speed, LongHold);
                     TrailTally t = c.Total;
                     int allowed = TemporalFollowCameraGpuTests.Allowed(t.Checked);
-                    int? bound = TemporalFollowCameraGpuTests.Bound(preset, speed, t.Checked);
+                    int? bound = TemporalFollowCameraGpuTests.Bound(preset, speed, t.Checked, detail);
                     output.WriteLine($"| {speed} | {preset} | {t.Checked} | {t.Excess} | {allowed} | {Show(bound)} "
                         + $"| {t.WorstExcess:0.000} | {c.Reach} | {c.OldestAge} | {Over(t.Excess, allowed, bound)} |");
                     Assert.True(t.Checked > 0, $"{c.Name}: the trail region measured nothing");
@@ -79,17 +81,17 @@ namespace KhaozEngine.Tests.Gpu
             output.WriteLine("|" + string.Concat(Enumerable.Repeat(" --- |", 7)));
             foreach (float speed in Speeds)
             {
-                TrailTally b = ortho.BeyondSpill(TemporalUpscale.UltraPerformance, speed, LongHold).Total;
+                TrailTally b = runs.BeyondSpill(TemporalUpscale.UltraPerformance, speed, LongHold).Total;
                 int allowed = TemporalFollowCameraGpuTests.Allowed(b.Checked);
                 int? bound = TemporalFollowCameraGpuTests.SpillBound(TemporalUpscale.UltraPerformance, speed,
-                    b.Checked);
+                    b.Checked, detail);
                 int spill = TemporalFollowCameraRuns.SpillPixels(TemporalUpscale.UltraPerformance);
                 output.WriteLine($"| {speed} | {spill} | {b.Checked} | {b.Excess} | {allowed} | {Show(bound)} "
                     + $"| {Over(b.Excess, allowed, bound)} |");
             }
             output.WriteLine($"{cells - overAcceptance} of {cells} walks within acceptance 3, {cells - overBound} "
                 + $"within the short-hold fact's bounds ({Issue})");
-            output.WriteLine($"every run: {ortho.Seconds:0.0} s");
+            output.WriteLine($"every run: {runs.Seconds:0.0} s");
         }
 
         /// <summary>Every perspective follow walk after <see cref="LongHold"/> still frames, and the UltraPerformance
@@ -97,9 +99,11 @@ namespace KhaozEngine.Tests.Gpu
         /// frame, 1 and 2 at every preset, and with <c>KE_TEMPORAL_ACCEPTANCE_TABLE=1</c> both pitches, every
         /// heading, speed and preset.</summary>
         [Trait("Category", "Diagnostic")]
-        [GpuFact]
-        public void The_long_hold_perspective_follow_table_prints_every_walk()
+        [GpuTheory, TemporalHistoryModeData]
+        public void The_long_hold_perspective_follow_table_prints_every_walk(TemporalHistoryDetail detail)
         {
+            TemporalPerspectiveFollowRuns runs = perspective.For(detail);
+            output.WriteLine($"history mode {detail}");
             bool full = TemporalStabilityRuns.FullTable;
             output.WriteLine($"perspective follow after {LongHold} still frames ({Issue}), report only");
             output.WriteLine("| Pitch | Heading | Speed | Preset | Checked | Excess | Acceptance 3 allows "
@@ -113,7 +117,7 @@ namespace KhaozEngine.Tests.Gpu
                     foreach (float speed in full ? Speeds : new[] { 0.5f, 1f, 2f })
                         foreach (TemporalUpscale preset in Presets)
                         {
-                            CrossingTrail c = perspective.Run(preset, speed, pitch, heading, LongHold);
+                            CrossingTrail c = runs.Run(preset, speed, pitch, heading, LongHold);
                             TrailTally t = c.Total;
                             int allowed = TemporalPerspectiveFollowGpuTests.Allowed(t.Checked);
                             int bound = TemporalPerspectiveFollowGpuTests.Bound(pitch, heading, speed, preset,
@@ -126,7 +130,7 @@ namespace KhaozEngine.Tests.Gpu
                             if (t.Excess > allowed) overAcceptance++;
                             if (t.Excess > bound) overBound++;
                             if (preset != TemporalUpscale.UltraPerformance) continue;
-                            TrailTally b = perspective.BeyondSpill(preset, speed, pitch, heading, LongHold).Total;
+                            TrailTally b = runs.BeyondSpill(preset, speed, pitch, heading, LongHold).Total;
                             if (b.Checked == 0) continue;
                             int reachAllowed = TemporalPerspectiveFollowGpuTests.Allowed(b.Checked);
                             int? reachBound = TemporalPerspectiveFollowGpuTests.ReachBound(pitch, heading, speed,
@@ -142,7 +146,7 @@ namespace KhaozEngine.Tests.Gpu
                 + $"within the short-hold fact's bounds ({Issue})");
             output.WriteLine(full ? "the full table"
                 : $"the boot pitch walking away only. Set {TemporalStabilityRuns.TableVariable}=1 for the full table");
-            output.WriteLine($"every run: {perspective.Seconds:0.0} s");
+            output.WriteLine($"every run: {runs.Seconds:0.0} s");
         }
     }
 }

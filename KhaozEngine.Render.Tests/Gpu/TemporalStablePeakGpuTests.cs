@@ -65,9 +65,14 @@ namespace KhaozEngine.Tests.Gpu
         static Dictionary<Case, (double Change, double Error)> Baseline =>
             TemporalDeviceClass.Warp ? Warp : TemporalDeviceClass.Lavapipe ? Lavapipe : Hardware;
 
-        [GpuFact]
-        public void Isolated_stable_peaks_keep_their_history_under_a_still_camera_and_light()
+        TemporalHistoryDetail _detail;
+
+        void Detail(Scene3D scene) => scene.Post.Temporal.HistoryDetail = _detail;
+
+        [GpuTheory, TemporalHistoryModeData]
+        public void Isolated_stable_peaks_keep_their_history_under_a_still_camera_and_light(TemporalHistoryDetail detail)
         {
+            _detail = detail;
             var failures = new List<string>();
             foreach (Case c in Baseline.Keys)
             {
@@ -97,18 +102,19 @@ namespace KhaozEngine.Tests.Gpu
 
                 (double change, double referenceChange, double error, double contrast) =
                     Measure(stage, peaks, frames, reference);
-                _reported[c] = (change, error);
                 (double baseChange, double baseError) = Baseline[c];
+                TemporalModeReport.Cell(output, "stable peak", c.Name + "/change", detail, change,
+                    baseChange * (1 + Tolerance));
+                TemporalModeReport.Cell(output, "stable peak", c.Name + "/error", detail, error,
+                    baseError * (1 + Tolerance));
                 output.WriteLine($"{TemporalDeviceClass.Name} {c.Name}: {peaks.Count} peaks, frame-to-frame change {change:0.00000} (reference "
                     + $"{referenceChange:0.00000}), error {error:0.00000}, reference peak contrast {contrast:0.000}");
-                if (!_reportOnly)
                 Assert.True(contrast > 0.1, $"{c.Name}: the reference shows no peaks, contrast {contrast:0.000}");
                 if (change > baseChange * (1 + Tolerance))
                     failures.Add($"{c.Name}: change {change:0.00000} above {baseChange:0.00000} plus a tenth");
                 if (error > baseError * (1 + Tolerance))
                     failures.Add($"{c.Name}: error {error:0.00000} above {baseError:0.00000} plus a tenth");
             }
-            if (!_reportOnly)
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
         }
 

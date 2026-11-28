@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -263,18 +264,18 @@ namespace KhaozEngine.Tests.Gpu
             [("lavapipe", "rim", "Quality MS 2.0 trailing textured")] = new(0.024044, 0.057743, 0.023192, 0.058566),
         };
 
-        public static void Check(string kind, string name, TemporalReviewFigures figures, List<string> failures)
-            => Check(TemporalDeviceClass.Name, kind, name, figures, failures);
+        public static void Check(string kind, string name, TemporalHistoryDetail detail, TemporalReviewFigures figures,
+            List<string> failures) => Check(TemporalDeviceClass.Name, kind, name, detail, figures, failures);
 
         internal static void Check(string device, string kind, string name, TemporalReviewFigures figures,
-            List<string> failures)
+            List<string> failures) => Check(device, kind, name, TemporalHistoryDetail.Display, figures, failures);
+
+        static void Check(string device, string kind, string name, TemporalHistoryDetail detail,
+            TemporalReviewFigures figures, List<string> failures)
         {
-            string source = kind == "rim" ? "recorded bilinear-input baseline" : "v21.2.0";
-            TemporalReviewFigures before;
-            bool found = kind == "rim"
-                ? TemporalShadowFilterBaseline.TryGetValue(device, name, out before)
-                : Before.TryGetValue((device, kind, name), out before);
-            if (!found)
+            bool fine = detail == TemporalHistoryDetail.Fine && FineBefore.ContainsKey((device, kind, name));
+            string source = fine ? "recorded Fine baseline" : kind == "rim" ? "recorded bilinear-input baseline" : "v21.2.0";
+            if (!TryGetBaseline(device, kind, name, detail, out TemporalReviewFigures before))
             {
                 failures.Add($"Missing {source} baseline for {device} {kind} {name}");
                 return;

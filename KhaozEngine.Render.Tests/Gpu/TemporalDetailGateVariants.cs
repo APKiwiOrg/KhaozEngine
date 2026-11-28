@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
-using Xunit.Sdk;
 using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -47,15 +45,5 @@ internal static class TemporalDetailGateVariants
             _ => throw new ArgumentOutOfRangeException(nameof(gate)),
         };
         return source.Replace(TemporalDetailMath.GateGlsl, replacement, StringComparison.Ordinal);
-    }
-}
-
-/// <summary>Gate rows can be selected for a single measurement pass without rerunning previous captures.</summary>
-[AttributeUsage(AttributeTargets.Method)]
-public sealed class TemporalDetailReportGatesAttribute : DataAttribute
-{
-    public override IEnumerable<object[]> GetData(MethodInfo testMethod)
-    {
-        foreach (var gate in TemporalDetailGateVariants.ReportGates) yield return [gate];
     }
 }

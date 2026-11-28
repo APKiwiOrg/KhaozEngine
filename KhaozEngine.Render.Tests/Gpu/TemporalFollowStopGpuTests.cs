@@ -54,6 +54,10 @@ namespace KhaozEngine.Tests.Gpu
         /// </summary>
         const double WarpRoundingSteps = 2;
 
+        TemporalHistoryDetail _detail = TemporalHistoryDetail.Display;
+
+        TemporalFollowStopRuns Runs => runs.For(_detail);
+
         // The walks: the boot pitch away and sideways and the orthographic walk at 1 display pixel a frame, and with
         // the table switch both pitches, every heading and 0.5 and 2 display pixels a frame too.
         IEnumerable<StopRun> Walks() => Walks(TemporalStabilityRuns.FullTable);
@@ -71,11 +75,11 @@ namespace KhaozEngine.Tests.Gpu
                 foreach (TemporalUpscale preset in Presets)
                 {
                     foreach (float speed in speeds)
-                        yield return runs.Orthographic(ending, preset, speed);
+                        yield return Runs.Orthographic(ending, preset, speed);
                     foreach (float pitch in pitches)
                         foreach (FollowHeading heading in headings)
                             foreach (float speed in speeds)
-                                yield return runs.Perspective(ending, preset, speed, pitch, heading);
+                                yield return Runs.Perspective(ending, preset, speed, pitch, heading);
                 }
         }
 
@@ -100,9 +104,10 @@ namespace KhaozEngine.Tests.Gpu
         /// every pixel showing the avatar on the orthographic walk at Quality reads up to 0.061 of its control's error
         /// over it past the frames before the turn.
         /// </summary>
-        [GpuFact]
-        public void A_followed_avatar_keeps_its_own_history_when_it_stops_or_turns_back()
+        [GpuTheory, TemporalHistoryModeData]
+        public void A_followed_avatar_keeps_its_own_history_when_it_stops_or_turns_back(TemporalHistoryDetail detail)
         {
+            _detail = detail;
             var over = new List<string>();
             int walks = 0;
             Dictionary<string, StopRun> plain = Walks(false).ToDictionary(r => r.Name);
@@ -110,14 +115,14 @@ namespace KhaozEngine.Tests.Gpu
                 .Where(r => !(r.Surround == StopSurround.Passer && r.Ending == FollowEnding.DampedStop))))
             {
                 Assert.True(r.Phases <= TemporalFollowStopRuns.Lead, $"{r.Name}: the jitter sequence outruns the lead");
-                StopRun control = runs.Control(r);
+                StopRun control = Runs.Control(r);
                 StopRun? without = r.Surround == StopSurround.Passer
                     ? plain[r.Name.Replace(TemporalFollowStopRuns.PasserSuffix, "", StringComparison.Ordinal)]
                     : null;
                 Hold(r, "whole", r.Whole, control.Whole, Lead(r.Whole, control.Whole, without?.Whole,
-                    without is null ? null : runs.Control(without).Whole), over);
+                    without is null ? null : Runs.Control(without).Whole), over);
                 Hold(r, "inner", r.Inner, control.Inner, Lead(r.Inner, control.Inner, without?.Inner,
-                    without is null ? null : runs.Control(without).Inner), over);
+                    without is null ? null : Runs.Control(without).Inner), over);
                 walks++;
             }
             foreach (string line in over) output.WriteLine(line);
@@ -142,6 +147,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             double share = Share(r, set);
             double worst = Worst(r, set, m, control, lead, over);
+            TemporalModeReport.Cell(output, "follow stop", $"{r.Name}/{set}", _detail, worst, share);
             output.WriteLine($"{r.Name}, {set}: {worst:+0.0000;-0.0000} of the kept error over it and the lead's "
                 + $"{lead:0.00000}, allowed {share:0.00}");
         }
@@ -216,10 +222,10 @@ namespace KhaozEngine.Tests.Gpu
                     foreach (TemporalUpscale preset in Presets)
                     {
                         foreach (float speed in speeds)
-                            yield return runs.Orthographic(ending, preset, speed, surround);
+                            yield return Runs.Orthographic(ending, preset, speed, surround);
                         foreach (FollowHeading heading in headings)
                             foreach (float speed in speeds)
-                                yield return runs.Perspective(ending, preset, speed, BootPitch, heading, surround);
+                                yield return Runs.Perspective(ending, preset, speed, BootPitch, heading, surround);
                     }
         }
 

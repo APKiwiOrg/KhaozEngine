@@ -218,20 +218,21 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
+        sealed record Measurements(Dictionary<Case, Dictionary<string, ShadowEdgeRegion>> Values,
+            Dictionary<Case, double> Contrasts);
+
         [GpuTheory, TemporalHistoryModeData]
         public void Shadow_edge_lag_metrics_under_a_turning_key_light_at_each_travel_rate(TemporalHistoryDetail detail)
         {
-            _detail = detail;
-            if (!_reportOnly) PrintGeometry();
-            string key = $"ShadowEdge/{detail}/{_gate}";
+            PrintGeometry();
+            string key = $"ShadowEdge/{detail}";
             if (scene.TryGet<Measurements>(key, out var cached))
             {
-                _reported = cached!.Values;
-                _contrasts = cached.Contrasts;
-                if (!_reportOnly) AssertCaptureValidity();
-                if (!_reportOnly) AssertReleased(_reported, liveOnly: detail == TemporalHistoryDetail.Fine);
+                AssertCaptureValidity(cached!);
+                AssertReleased(cached!.Values, detail);
                 return;
             }
+            var contrasts = new Dictionary<Case, double>();
             var references = new Dictionary<float, byte[][]>();
             var measured = new Dictionary<Case, Dictionary<string, ShadowEdgeRegion>>();
             foreach (Case c in Cases())
@@ -247,7 +248,7 @@ namespace KhaozEngine.Tests.Gpu
 
                 byte[][] frames = scene.Capture(
                     s => stage.Setup(s, AntiAliasing.Temporal, c.Preset, c.Hold), stage.Draw,
-                    FirstMeasured, Measured, c.Preset, _detail, _gate);
+                    FirstMeasured, Measured, c.Preset, detail);
                 int refits = scene.Refits;
 
                 var m = new ShadowEdgeMeasure(W, H, Receiver(stage), stage.PixelsPerFrame < 0f ? -1f : 1f, frames,
@@ -258,32 +259,39 @@ namespace KhaozEngine.Tests.Gpu
                     + $"{m.EdgeOffset:0.00} px off the analytic line");
                 output.WriteLine("  region          pixels   mean     p95      bias     grain out  grain ref  "
                     + "err grain");
-                _contrasts[c] = m.ReferenceContrast;
+                contrasts[c] = m.ReferenceContrast;
                 foreach ((string name, ShadowEdgeRegion r) in m.Regions)
                 {
                     output.WriteLine($"  {name,-15} {r.Count,6}   {r.Mean:0.0000}   {r.P95:0.0000}   {r.Bias,7:0.0000}  "
                         + $"{r.GrainOut:0.0000}     {r.GrainRef:0.0000}     {r.ErrorGrain:0.0000}");
-                    if (!_reportOnly)
-                    Assert.True(r.Count > 0, $"{c.Name}: the {name} region holds no pixels");
                 }
                 string bins = $"{ProfileBin} px bins of travel from {ProfileAhead - ProfileBins * ProfileBin} (behind) to "
                     + $"{ProfileAhead} (ahead)";
                 output.WriteLine($"  textured signed error x1000, {bins}: {m.Profile(flat: false)}");
                 output.WriteLine($"  flat signed error x1000, {bins}: {m.Profile(flat: true)}");
-                if (!_reportOnly)
-                Assert.True(m.ReferenceContrast > 0.05,
-                    $"{c.Name}: the reference shows no shadow edge, contrast {m.ReferenceContrast:0.000}");
                 measured[c] = new Dictionary<string, ShadowEdgeRegion>();
                 foreach ((string name, ShadowEdgeRegion r) in m.Regions) measured[c][name] = r;
             }
             output.WriteLine($"device class {TemporalDeviceClass.Name}");
-            _reported = measured;
-            scene.Remember(key, new Measurements(measured, _contrasts));
-            if (!_reportOnly) AssertReleased(measured, liveOnly: detail == TemporalHistoryDetail.Fine);
+            var measurements = new Measurements(measured, contrasts);
+            scene.Remember(key, measurements);
+            AssertCaptureValidity(measurements);
+            AssertReleased(measured, detail);
+        }
+
+        static void AssertCaptureValidity(Measurements m)
+        {
+            foreach (var (c, regions) in m.Values)
+            {
+                foreach (var (name, region) in regions)
+                    Assert.True(region.Count > 0, $"{c.Name}: the {name} region holds no pixels");
+                Assert.True(m.Contrasts[c] > 0.05,
+                    $"{c.Name}: the reference shows no shadow edge, contrast {m.Contrasts[c]:0.000}");
+            }
         }
 
         // The acceptance bounds, checked after every case has printed, so a failure still shows the whole table.
-        static void AssertReleased(Dictionary<Case, Dictionary<string, ShadowEdgeRegion>> measured, bool liveOnly = false)
+        void AssertReleased(Dictionary<Case, Dictionary<string, ShadowEdgeRegion>> measured, TemporalHistoryDetail detail)
         {
             var failures = new List<string>();
             foreach ((Case c, Dictionary<string, ShadowEdgeRegion> r) in measured)
@@ -291,15 +299,15 @@ namespace KhaozEngine.Tests.Gpu
                 if (c.Hold != 1f) continue;
                 if (c.PixelsPerFrame == 0f)
                 {
-                    if (!liveOnly)
-                    {
-                        Check(r["band textured"].Mean <= StillBand(c.Preset),
-                            $"{c.Name}: textured band {r["band textured"].Mean:0.0000} above {StillBand(c.Preset):0.0000}");
-                        Check(r["far textured"].Mean <= StillFar(c.Preset),
-                            $"{c.Name}: textured control {r["far textured"].Mean:0.0000} above {StillFar(c.Preset):0.0000}");
-                    }
+                    Check(c, "band recorded", r["band textured"].Mean, StillBand(c.Preset),
+                        r["band textured"].Mean <= StillBand(c.Preset),
+                        $"{c.Name}: textured band {r["band textured"].Mean:0.0000} above {StillBand(c.Preset):0.0000}");
+                    Check(c, "far recorded", r["far textured"].Mean, StillFar(c.Preset),
+                        r["far textured"].Mean <= StillFar(c.Preset),
+                        $"{c.Name}: textured control {r["far textured"].Mean:0.0000} above {StillFar(c.Preset):0.0000}");
                     foreach (string region in new[] { "band textured", "far textured" })
-                        Check(r[region].GrainOut >= StillGrainShare * r[region].GrainRef,
+                        Check(c, region + "/grain", r[region].GrainOut / r[region].GrainRef, StillGrainShare,
+                            r[region].GrainOut >= StillGrainShare * r[region].GrainRef,
                             $"{c.Name}: {region} grain {r[region].GrainOut:0.0000} below {StillGrainShare} of the "
                             + $"reference's {r[region].GrainRef:0.0000}");
                     continue;
@@ -307,16 +315,18 @@ namespace KhaozEngine.Tests.Gpu
                 if (MathF.Abs(c.PixelsPerFrame) != 1f) continue;
                 Case slow = c with { Name = c.Name.Replace("1.00", "0.25"), PixelsPerFrame = c.PixelsPerFrame / 4f };
                 double tail = r["tail textured"].Mean, slowTail = measured[slow]["tail textured"].Mean;
-                Check(tail <= TravelTailRatio * slowTail,
+                Check(c, "tail/slow", tail / slowTail, TravelTailRatio, tail <= TravelTailRatio * slowTail,
                     $"{c.Name}: textured tail {tail:0.0000} above {TravelTailRatio} times the 0.25 px tail {slowTail:0.0000}");
-                if (!liveOnly && c.Preset == TemporalUpscale.Quality)
-                    Check(r["band textured"].Mean <= QualityBandLimit,
+                if (c.Preset == TemporalUpscale.Quality)
+                    Check(c, "band", r["band textured"].Mean, QualityBandLimit,
+                        r["band textured"].Mean <= QualityBandLimit,
                         $"{c.Name}: textured band {r["band textured"].Mean:0.0000} above {QualityBandLimit}");
             }
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
 
-            void Check(bool ok, string failure)
+            void Check(Case c, string metric, double value, double bound, bool ok, string failure)
             {
+                TemporalModeReport.Cell(output, "shadow edge lag", $"{c.Name}/{metric}", detail, value, bound);
                 if (!ok) failures.Add(failure);
             }
         }

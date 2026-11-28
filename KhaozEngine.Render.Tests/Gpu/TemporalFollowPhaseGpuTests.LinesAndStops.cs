@@ -16,10 +16,11 @@ namespace KhaozEngine.Tests.Gpu
         /// Every phase for the lines a quarter texel wide at 1 to 2 display pixels a frame on Quality, and four phases
         /// for the rest. By default the walk at 1.5 on Quality a quarter texel wide and at 2 three eighths
         /// wide.</summary>
-        [GpuFact]
-        public void The_follow_lines_hold_their_share_from_every_start_phase()
+        [GpuTheory, TemporalHistoryModeData]
+        public void The_follow_lines_hold_their_share_from_every_start_phase(TemporalHistoryDetail detail)
         {
-            double before = lines.Seconds;
+            _detail = detail;
+            double before = Lines.Seconds;
             Header(output, "still lines beside the orthographic follow walk over jitter start phases (#1207), worst "
                 + "share in thousandths");
             var sweeps = new List<PhaseSweep>();
@@ -31,7 +32,7 @@ namespace KhaozEngine.Tests.Gpu
                             && !(preset == Q && (speed == 1.5f && texels == OneQuarter
                                 || speed == 2f && texels == ThreeEighths))) continue;
                         int[] phases = Phases(preset, preset == Q && texels == OneQuarter && speed is >= 1f and <= 2f);
-                        var measures = phases.Select(p => TemporalFollowLinesGpuTests.Run(lines, false, preset, speed,
+                        var measures = phases.Select(p => TemporalFollowLinesGpuTests.Run(Lines, false, preset, speed,
                             texels, p)).ToArray();
                         foreach (var (name, pick) in new (string, Func<(LineMeasure, LineMeasure), LineMeasure>)[]
                             { ("across", m => m.Item1), ("along", m => m.Item2) })
@@ -39,7 +40,6 @@ namespace KhaozEngine.Tests.Gpu
                             int[] shares = measures.Select(m =>
                             {
                                 double worst = pick(m).Worst;
-                                if (!_reportOnly)
                                 Assert.False(double.IsNaN(worst), $"{preset} {speed} {texels} {name}: no line pixels");
                                 return (int)Math.Floor(worst * 1000);
                             }).ToArray();
@@ -49,7 +49,7 @@ namespace KhaozEngine.Tests.Gpu
                             output.WriteLine(sweeps[^1].Row("lines"));
                         }
                     }
-            Footer(output, sweeps, lines.Seconds - before);
+            Footer(output, sweeps, Lines.Seconds - before);
             Hold(sweeps, "the follow lines");
         }
 
@@ -58,10 +58,11 @@ namespace KhaozEngine.Tests.Gpu
         /// as a share of the control's error in thousandths, against the share the fact allows. Every phase for the
         /// orthographic walk and the boot pitch away on Quality when they stop, and four phases for the rest. By
         /// default the orthographic stop and reversal on Quality.</summary>
-        [GpuFact]
-        public void The_follow_stop_holds_its_bounds_from_every_start_phase()
+        [GpuTheory, TemporalHistoryModeData]
+        public void The_follow_stop_holds_its_bounds_from_every_start_phase(TemporalHistoryDetail detail)
         {
-            double before = stops.Seconds;
+            _detail = detail;
+            double before = Stops.Seconds;
             Header(output, "the followed avatar's stop over jitter start phases (#1207), regression bounds, worst "
                 + "margin over the control in thousandths of its error");
             var sweeps = new List<PhaseSweep>();
@@ -79,13 +80,13 @@ namespace KhaozEngine.Tests.Gpu
                     for (int i = 0; i < phases.Length; i++)
                     {
                         StopRun r = walk(phases[i]);
-                        StopRun control = stops.Control(r);
+                        StopRun control = Stops.Control(r);
                         StopRun? without = r.Surround == StopSurround.Passer ? Without(label, phases[i]) : null;
                         StopMeasure m = set == "whole" ? r.Whole : r.Inner, c = set == "whole" ? control.Whole
                             : control.Inner;
                         StopMeasure? w = without is null ? null : set == "whole" ? without.Whole : without.Inner;
                         StopMeasure? wc = without is null ? null
-                            : set == "whole" ? stops.Control(without).Whole : stops.Control(without).Inner;
+                            : set == "whole" ? Stops.Control(without).Whole : Stops.Control(without).Inner;
                         double lead = TemporalFollowStopGpuTests.Lead(m, c, w, wc);
                         values[i] = (int)Math.Ceiling(1000 * TemporalFollowStopGpuTests.Worst(r, set, m, c, lead,
                             new List<string>()));
@@ -95,7 +96,7 @@ namespace KhaozEngine.Tests.Gpu
                     output.WriteLine(sweeps[^1].Row("stop"));
                 }
             }
-            Footer(output, sweeps, stops.Seconds - before);
+            Footer(output, sweeps, Stops.Seconds - before);
             Hold(sweeps, "the follow stop");
         }
 
@@ -128,12 +129,12 @@ namespace KhaozEngine.Tests.Gpu
                             _ => "",
                         };
                         yield return ($"ortho {ending} {preset}{suffix}", preset,
-                            p => stops.Orthographic(ending, preset, 1f, surround, p));
+                            p => Stops.Orthographic(ending, preset, 1f, surround, p));
                         yield return ($"boot Away {ending} {preset}{suffix}", preset,
-                            p => stops.Perspective(ending, preset, 1f, B, A, surround, p));
+                            p => Stops.Perspective(ending, preset, 1f, B, A, surround, p));
                         if (surround == StopSurround.Ground)
                             yield return ($"boot Sideways {ending} {preset}", preset,
-                                p => stops.Perspective(ending, preset, 1f, B, S, surround, p));
+                                p => Stops.Perspective(ending, preset, 1f, B, S, surround, p));
                     }
         }
     }

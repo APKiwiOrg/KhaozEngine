@@ -24,9 +24,14 @@ namespace KhaozEngine.Tests.Gpu
         const float GroundMean = 0.12f, TextureAmplitude = 0.025f, Spacing = 13.7f;
         static readonly byte[] Texture = FrontStage.NoiseTexture();
 
-        [GpuFact]
-        public void Diagonal_sub_texel_lines_on_texture_keep_their_history_still_and_under_a_slow_pan()
+        TemporalHistoryDetail _detail;
+        TemporalDetailGate _gate;
+
+        [GpuTheory, TemporalHistoryModeData]
+        public void Diagonal_sub_texel_lines_on_texture_keep_their_history_still_and_under_a_slow_pan(
+            TemporalHistoryDetail detail)
         {
+            _detail = detail;
             var failures = new List<string>();
             foreach (TemporalUpscale preset in new[] { TemporalUpscale.Quality, TemporalUpscale.Native })
                 foreach (int angle in new[] { 45, 30 })
@@ -36,10 +41,12 @@ namespace KhaozEngine.Tests.Gpu
                             string name = $"{preset} {angle}deg {contrast}h pan{pan:0.0}";
                             TemporalReviewFigures figures = Run(preset, angle, contrast, pan);
                             output.WriteLine($"DIAGONAL {TemporalDeviceClass.Name}|{name}|{figures}");
-                            _reported[name] = figures;
-                            if (!_reportOnly) TemporalReviewBaseline.Check("diagonal", name, figures, failures);
+                            var limits = TemporalReviewBaseline.ReportLimits("diagonal", name, detail);
+                            TemporalModeReport.Cell(output, "diagonal", name + "/error", detail, figures.Error, limits.Error);
+                            TemporalModeReport.Cell(output, "diagonal", name + "/change", detail, figures.Change, limits.Change);
+                            TemporalModeReport.Cell(output, "diagonal", name + "/temporal", detail, figures.Temporal, limits.Temporal);
+                            TemporalReviewBaseline.Check("diagonal", name, detail, figures, failures);
                         }
-            if (!_reportOnly)
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
         }
 
@@ -52,11 +59,8 @@ namespace KhaozEngine.Tests.Gpu
             });
             int missed = measured.Missed;
             float halfWidth = measured.HalfWidth;
-            if (!_reportOnly)
-            {
-                Assert.True(missed > 100, $"{preset} {angle} {contrast} {pan}: no carried, missed line samples");
-                Assert.True(halfWidth > 0.005f, "the textured ground must pass the carried-lock flat exemption");
-            }
+            Assert.True(missed > 100, $"{preset} {angle} {contrast} {pan}: no carried, missed line samples");
+            Assert.True(halfWidth > 0.005f, "the textured ground must pass the carried-lock flat exemption");
             return measured.Figures;
         }
 

@@ -48,9 +48,9 @@ public sealed partial class TemporalGameShadowGrainGpuTests(GameShadowGrainScene
         }
     }
 
-    [GpuFact]
-    public void Texture_ridges_under_a_coarse_moving_shadow_do_not_hold_bright_grain()
-        => TexturedShadowGrainCase.AssertGrain(scene, output);
+    [GpuTheory, TemporalHistoryModeData]
+    public void Texture_ridges_under_a_coarse_moving_shadow_do_not_hold_bright_grain(TemporalHistoryDetail detail)
+        => TexturedShadowGrainCase.AssertGrain(scene, output, detail);
 
     void Print(float rate, float hold, string name, GameShadowGrainMeasure m, GameShadowGrainMeasure fxaa, bool[] refits)
     {

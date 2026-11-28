@@ -70,6 +70,18 @@ namespace KhaozEngine.Tests.Gpu
         static readonly float[] Speeds = { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f };
         static readonly FollowHeading[] Headings = { A, S, T };
 
+        static bool FullTable => TemporalStabilityRuns.FullTable;
+
+        TemporalHistoryDetail _detail;
+
+        TemporalFollowCameraRuns Ortho => ortho.For(_detail);
+
+        TemporalPerspectiveFollowRuns Perspective => perspective.For(_detail);
+
+        TemporalFollowLinesRuns Lines => lines.For(_detail);
+
+        TemporalFollowStopRuns Stops => stops.For(_detail);
+
         /// <summary>The length of <paramref name="preset"/>'s jitter sequence at 320 x 180: 8 at Native, 18 at Quality,
         /// 32 at Performance and 72 at UltraPerformance.</summary>
         internal static int PhaseCount(TemporalUpscale preset) =>
@@ -144,30 +156,34 @@ namespace KhaozEngine.Tests.Gpu
         /// phases, the trail near the edge against the bound of <see cref="TemporalFollowCameraGpuTests.Walks"/>.
         /// By default the walk at 1 display pixel a frame. Split from Quality so the GPU matrix can schedule the
         /// presets on different shards (#1458).</summary>
-        [GpuFact]
-        public void The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native() =>
-            OrthographicTable(N);
+        [GpuTheory, TemporalHistoryModeData]
+        public void The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native(
+            TemporalHistoryDetail detail) =>
+            OrthographicTable(detail, N);
 
         /// <summary>Every orthographic follow walk at Quality over its start phases, the trail near the edge against
         /// the bound of <see cref="TemporalFollowCameraGpuTests.Walks"/>, and beside it the trail past the
         /// reconstruction's reach against acceptance 3 of its region. By default the walks at half a display pixel
         /// and 1 display pixel a frame. Each preset's table holds its own cells within their bounds (#1458).</summary>
-        [GpuFact]
-        public void The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality() =>
-            OrthographicTable(Q);
+        [GpuTheory, TemporalHistoryModeData]
+        public void The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality(
+            TemporalHistoryDetail detail) =>
+            OrthographicTable(detail, Q);
 
         /// <summary>The same at Performance and UltraPerformance, the trail past the reconstruction's reach against
         /// acceptance 3 of its region on Performance and against <see cref="TemporalFollowCameraGpuTests.SpillWalks"/>
         /// on UltraPerformance. By default the walk at 1 display pixel a frame on Performance. Split from the Native
         /// and Quality presets so the whole sweep is not one test (#1438), allowing the GPU matrix to schedule the
         /// preset groups on different shards.</summary>
-        [GpuFact]
-        public void The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra() =>
-            OrthographicTable(P, U);
+        [GpuTheory, TemporalHistoryModeData]
+        public void The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra(
+            TemporalHistoryDetail detail) =>
+            OrthographicTable(detail, P, U);
 
-        void OrthographicTable(params TemporalUpscale[] presets)
+        void OrthographicTable(TemporalHistoryDetail detail, params TemporalUpscale[] presets)
         {
-            double before = ortho.Seconds;
+            _detail = detail;
+            double before = Ortho.Seconds;
             Header(output, $"orthographic follow at {string.Join(" and ", presets)} over jitter start phases (#1207), "
                 + "regression bounds");
             var sweeps = new List<PhaseSweep>();
@@ -178,22 +194,21 @@ namespace KhaozEngine.Tests.Gpu
                     bool asserted = speed == 1f && preset != U || preset == Q && speed == 0.5f;
                     if (!FullTable && !asserted) continue;
                     int[] phases = Phases(preset, every);
-                    CrossingTrail[] runs = phases.Select(p => ortho.Run(preset, speed, phase: p)).ToArray();
+                    CrossingTrail[] runs = phases.Select(p => Ortho.Run(preset, speed, phase: p)).ToArray();
                     foreach (CrossingTrail c in runs)
-                        if (!_reportOnly)
                         Assert.True(c.Total.Checked > 0, $"{c.Name}: the trail region measured nothing");
                     sweeps.Add(new PhaseSweep($"{preset} {speed}", phases, runs.Select(c => c.Total.Excess).ToArray(),
-                        runs.Select(c => TemporalFollowCameraGpuTests.Bound(preset, speed, c.Total.Checked)!.Value)
+                        runs.Select(c => TemporalFollowCameraGpuTests.Bound(preset, speed, c.Total.Checked, _detail)!.Value)
                             .ToArray()));
                     output.WriteLine(sweeps[^1].Row("ortho"));
                     if (PastTheReach($"{preset} {speed}", preset, phases,
-                        p => ortho.BeyondSpill(preset, speed, phase: p),
-                        count => TemporalFollowCameraGpuTests.SpillBound(preset, speed, count)) is not { } past)
+                        p => Ortho.BeyondSpill(preset, speed, phase: p),
+                        count => TemporalFollowCameraGpuTests.SpillBound(preset, speed, count, _detail)) is not { } past)
                         continue;
                     sweeps.Add(past);
                     output.WriteLine(past.Row("ortho"));
                 }
-            Footer(output, sweeps, ortho.Seconds - before);
+            Footer(output, sweeps, Ortho.Seconds - before);
             Hold(sweeps, "the orthographic follow");
         }
 
@@ -202,22 +217,25 @@ namespace KhaozEngine.Tests.Gpu
         /// it on Quality the trail past the reconstruction's reach against acceptance 3 of its region. By default the
         /// low pitch walking away at 1 display pixel a frame on Quality and the boot pitch walking away at 1 on
         /// Native.</summary>
-        [GpuFact]
-        public void The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Native_and_Quality() =>
-            PerspectiveTable(new[] { N, Q }, (B, A, 1f, N), (L, A, 1f, Q));
+        [GpuTheory, TemporalHistoryModeData]
+        public void The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Native_and_Quality(
+            TemporalHistoryDetail detail) =>
+            PerspectiveTable(detail, new[] { N, Q }, (B, A, 1f, N), (L, A, 1f, Q));
 
         /// <summary>The same at Performance and UltraPerformance, the trail past the reconstruction's reach against
         /// acceptance 3 of its region on Performance and against the past-the-reach fact's bound on UltraPerformance.
         /// By default the boot pitch walking towards the camera at 2 display pixels a frame on Performance, and
         /// walking away at 2 on UltraPerformance from four phases.</summary>
-        [GpuFact]
-        public void The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra() =>
-            PerspectiveTable(new[] { P, U }, (B, T, 2f, P), (B, A, 2f, U));
+        [GpuTheory, TemporalHistoryModeData]
+        public void The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra(
+            TemporalHistoryDetail detail) =>
+            PerspectiveTable(detail, new[] { P, U }, (B, T, 2f, P), (B, A, 2f, U));
 
-        void PerspectiveTable(TemporalUpscale[] presets,
+        void PerspectiveTable(TemporalHistoryDetail detail, TemporalUpscale[] presets,
             params (float Pitch, FollowHeading Heading, float Speed, TemporalUpscale Preset)[] defaults)
         {
-            double before = perspective.Seconds;
+            _detail = detail;
+            double before = Perspective.Seconds;
             Header(output, $"perspective follow at {string.Join(" and ", presets)} over jitter start phases (#1207), "
                 + "regression bounds");
             var sweeps = new List<PhaseSweep>();
@@ -231,9 +249,8 @@ namespace KhaozEngine.Tests.Gpu
                             int[] phases = Phases(preset, PerspectiveEvery.Contains(cell)
                                 && (FullTable || preset != U));
                             CrossingTrail[] runs = phases
-                                .Select(p => perspective.Run(preset, speed, pitch, heading, phase: p)).ToArray();
+                                .Select(p => Perspective.Run(preset, speed, pitch, heading, phase: p)).ToArray();
                             foreach (CrossingTrail c in runs)
-                                if (!_reportOnly)
                                 Assert.True(c.Total.Checked > 0, $"{c.Name}: the trail region measured nothing");
                             string name = $"{(pitch == B ? "boot" : "low")} {heading} {speed} {preset}";
                             sweeps.Add(new PhaseSweep(name, phases, runs.Select(c => c.Total.Excess).ToArray(),
@@ -241,13 +258,13 @@ namespace KhaozEngine.Tests.Gpu
                                     preset, c.Total.Checked)).ToArray()));
                             output.WriteLine(sweeps[^1].Row("perspective"));
                             if (PastTheReach(name, preset, phases,
-                                p => perspective.BeyondSpill(preset, speed, pitch, heading, phase: p),
+                                p => Perspective.BeyondSpill(preset, speed, pitch, heading, phase: p),
                                 count => TemporalPerspectiveFollowGpuTests.ReachBound(pitch, heading, speed, preset,
                                     count)) is not { } past) continue;
                             sweeps.Add(past);
                             output.WriteLine(past.Row("perspective"));
                         }
-            Footer(output, sweeps, perspective.Seconds - before);
+            Footer(output, sweeps, Perspective.Seconds - before);
             Hold(sweeps, "the perspective follow");
         }
     }

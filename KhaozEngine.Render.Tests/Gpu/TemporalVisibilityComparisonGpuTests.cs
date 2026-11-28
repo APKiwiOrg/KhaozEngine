@@ -15,7 +15,8 @@ public sealed class TemporalVisibilityComparisonGpuTests(GameShadowGrainScene gr
     : TemporalResolveGpuFacts, IClassFixture<GameShadowGrainScene>
 {
     [GpuFact]
-    public void TexturedRidgesMeetTaskOneGrainGuard() => TexturedShadowGrainCase.AssertGrain(grainScene, output);
+    public void TexturedRidgesMeetTaskOneGrainGuard() => TexturedShadowGrainCase.AssertGrain(grainScene, output,
+        TemporalHistoryDetail.Display);
 
     [GpuFact]
     public void SharedHelperMatchesScalarFootprintsAndStrictReleaseBoundaries()

@@ -14,6 +14,7 @@ public sealed class ShaderManifestTests : IDisposable
     {
         Directory.CreateDirectory(_folder);
         File.WriteAllText(Path.Combine(_folder, "sprite.slang"), "");
+        File.WriteAllText(Path.Combine(_folder, "sprite.hlsl"), "");
     }
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
@@ -46,6 +47,7 @@ public sealed class ShaderManifestTests : IDisposable
     [Theory]
     [InlineData("""{ "programs": [ { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain" } ] }""")]
     [InlineData("""{ "programs": [ { "id": "sprite", "source": "../sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" } ] }""")]
+    [InlineData("""{ "programs": [ { "id": "sprite", "source": "sprite.hlsl", "vertex": "vertexMain", "fragment": "fragmentMain" } ] }""")]
     [InlineData("""{ "programs": [ { "id": "sprite", "source": "missing.slang", "vertex": "vertexMain", "fragment": "fragmentMain" } ] }""")]
     [InlineData("""{ "programs": [ { "id": "sprite", "source": "sprite.slang", "vertex": "-o", "fragment": "fragmentMain" } ] }""")]
     [InlineData("""{ "programs": [ { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [ { "name": "a", "defines": {} }, { "name": "a", "defines": {} } ] } ] }""")]

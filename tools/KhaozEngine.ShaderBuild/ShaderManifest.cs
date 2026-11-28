@@ -45,6 +45,8 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
         var source = RequiredString(element, "source");
         if (Path.IsPathRooted(source) || source.Split('/', '\\').AsSpan().Contains(".."))
             throw new FormatException("'source' must be a path inside the manifest folder");
+        if (!source.EndsWith(".slang", StringComparison.Ordinal))
+            throw new FormatException($"'source' {source} must be a .slang file");
         if (!File.Exists(Path.Combine(folder, source)))
             throw new FormatException($"'source' {source} does not exist");
         var vertex = RequiredIdentifier(element, "vertex");

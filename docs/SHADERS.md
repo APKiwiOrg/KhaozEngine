@@ -38,7 +38,7 @@ A project lists its programs in a `programs.json` beside its sources:
 ```
 
 - `id` names the program in the bundle and is unique in the manifest.
-- `source` is the program's entry file, a relative path inside the manifest folder.
+- `source` is the program's entry file, a `.slang` file at a relative path inside the manifest folder.
 - `vertex` and `fragment` name the Slang entry points, and each is an identifier.
 - `vertexPreciseMath` is optional and defaults to false. [Precise vertex math](#precise-vertex-math) describes
   what it changes.

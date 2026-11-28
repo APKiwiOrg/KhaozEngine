@@ -6,7 +6,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>
-/// Every non-camera reset trigger (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 2), each reported by
+/// Every non-camera reset trigger (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 2), each reported by
 /// its root cause and each dropping history for exactly one frame, plus the rebuilds that must keep history.
 /// </summary>
 public sealed class TemporalResetTriggerTests

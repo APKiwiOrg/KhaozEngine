@@ -1,7 +1,7 @@
 namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>
-/// The blocks every temporal variant shares (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 4). Part of the
+/// The blocks every temporal variant shares (TEMPORAL-FOUNDATIONS-DESIGN section 4). Part of the
 /// <see cref="ShaderSources"/> partial, see ShaderSources.cs for the shared contract.
 /// </summary>
 internal static partial class ShaderSources

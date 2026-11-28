@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Gpu;
 /// <summary>
 /// The motion target on a real device under a perspective <see cref="FlyCamera3D"/>, against
 /// <see cref="PerspectiveExpectation"/> at every pixel opaque geometry drew, within 0.05 internal pixels
-/// (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24, acceptance 2). The orthographic readbacks see a clip w of 1 everywhere. These
+/// (TEMPORAL-FOUNDATIONS-DESIGN, acceptance 2). The orthographic readbacks see a clip w of 1 everywhere. These
 /// prove what only a perspective camera exercises: last frame's clip position interpolated against a varying w, the
 /// foliage wind fade's clip w, the write's guard for a last-frame w at or below zero, and its clamp to two screens for a
 /// last-frame w just past the guard.

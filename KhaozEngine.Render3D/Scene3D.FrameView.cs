@@ -4,7 +4,7 @@ using KhaozEngine.Render3D.Internal;
 namespace KhaozEngine.Render3D
 {
     /// <summary>
-    /// The frame view snapshot (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 1): the one place a
+    /// The frame view snapshot (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 1): the one place a
     /// render reads the camera's matrices. <see cref="LatchFrameView"/> runs immediately after <c>EnsureSize</c> in
     /// <c>RenderInternal</c>, when the camera override, the render origin and the internal size are all final, and
     /// every pass after it reads <see cref="CurrentFrameView"/> instead of the camera.

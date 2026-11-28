@@ -3,7 +3,7 @@
 Status: implemented, including key-shadow visibility release and still-detail stabilization.
 Release and consumer adoption remain separate gates.
 Issue: [#1149](https://github.com/APKiwiOrg/KhaozEngine/issues/1149).
-Builds on: [`TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md`](TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md), the shared
+Builds on: [`TEMPORAL-FOUNDATIONS-DESIGN.md`](TEMPORAL-FOUNDATIONS-DESIGN.md), the shared
 temporal foundations.
 Consumer: a consumer game. Its adoption is specified at the end of this document.
 

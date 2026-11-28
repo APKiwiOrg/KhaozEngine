@@ -11,7 +11,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Render3D;
 
 /// <summary>The motion target is the model framebuffer's fourth attachment exactly while it is asked for, and nothing
-/// of it exists otherwise (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 4).</summary>
+/// of it exists otherwise (TEMPORAL-FOUNDATIONS-DESIGN section 4).</summary>
 public sealed class MotionTargetResourcesTests
 {
     [Fact]

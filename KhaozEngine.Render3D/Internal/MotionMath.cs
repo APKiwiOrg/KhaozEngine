@@ -6,7 +6,7 @@ using KhaozEngine.Primitives;
 namespace KhaozEngine.Render3D.Internal;
 
 /// <summary>
-/// The fixed facts of the screen-space motion target (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 4) and the
+/// The fixed facts of the screen-space motion target (TEMPORAL-FOUNDATIONS-DESIGN section 4) and the
 /// arithmetic its writers and readers share. The target is the model framebuffer's fourth colour attachment while
 /// temporal rendering is active. For the surface under each pixel it holds this frame's UV minus last frame's, from
 /// unjittered clip positions, and a sentinel where no opaque geometry drew.

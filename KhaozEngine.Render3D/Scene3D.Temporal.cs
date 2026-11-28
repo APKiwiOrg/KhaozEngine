@@ -6,7 +6,7 @@ using KhaozEngine.Render3D.Internal;
 namespace KhaozEngine.Render3D
 {
     /// <summary>
-    /// Temporal state carried from one rendered frame to the next (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md,
+    /// Temporal state carried from one rendered frame to the next (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md,
     /// section 2): the previous frame's view rebased to this frame's render origin, and whether the history can be
     /// trusted this frame, with the reason it was last reset. <see cref="LatchFrameView"/> advances it on a frame's
     /// first render only, so a second render inside the same frame reads the same state and moves nothing.

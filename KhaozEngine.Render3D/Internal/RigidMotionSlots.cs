@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Render3D.Internal;
 
-/// <summary>The rigid motion variant's per-frame input (TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24 section 3): one motion
+/// <summary>The rigid motion variant's per-frame input (TEMPORAL-FOUNDATIONS-DESIGN section 3): one motion
 /// slot per grouped instance, parallel to the instance stream, and the compact previous transforms the slots
 /// index.</summary>
 internal static class RigidMotionSlots

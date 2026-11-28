@@ -4,7 +4,7 @@ using KhaozEngine.Render3D.Rendering;
 
 namespace KhaozEngine.Render3D
 {
-    /// <summary>The debug view (docs/design/TEMPORAL-FOUNDATIONS-DESIGN-2026-09-24.md, section 5): the selection, whose
+    /// <summary>The debug view (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 5): the selection, whose
     /// MotionVectors view turns temporal rendering on, and the dispatch that draws the frame's view after the post
     /// chain. Each view's pass lives with the data it shows.</summary>
     public sealed partial class Scene3D

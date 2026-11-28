@@ -41,15 +41,25 @@ public sealed partial class Scene3D
         if (TemporalHistory.DetailStore is not null)
         {
             var failure = resolve.TryBindDetail(TemporalHistory);
-            if (failure is null)
-            {
-                _temporalDetailAdmission.ConfirmFine();
-                return created;
-            }
+            if (failure is null) return created;
             TemporalHistory.DropDetail(failure, _retired);
         }
         if (TemporalHistoryDetailInEffect == TemporalHistoryDetail.Fine) FallBackToDisplayHistory();
         return created;
+    }
+
+    // The folded stores name the visibility history, which binding allocates, so their refusal arrives after the seam.
+    void ConfirmTemporalDetailStores(TemporalResolveRenderer resolve, in TemporalResolveInputs inputs)
+    {
+        if (TemporalHistory.DetailStore is null) return;
+        if (resolve.TakeDetailStoreFailure() is not { } failure)
+        {
+            _temporalDetailAdmission.ConfirmFine();
+            return;
+        }
+        TemporalHistory.DropDetail(failure, _retired);
+        FallBackToDisplayHistory();
+        resolve.BindInputs(inputs, TemporalHistory, _retired);
     }
 
     void FallBackToDisplayHistory()

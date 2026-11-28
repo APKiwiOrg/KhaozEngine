@@ -176,8 +176,10 @@ namespace KhaozEngine.Render3D
             // sets on the input textures, so turning the outline on or off rebinds them.
             bool outline = PixelPostProcess.TemporalOutlineRuns(Post);
             if (!outline) _post.ReleaseTemporalOutline(_retired);   // the outline turned off: let the pass go
-            _temporalResolve.BindInputs(new TemporalResolveInputs(outline ? _res.PingA : _res.ColorTex,
-                outline ? _res.PingB : _temporalPost.OpaqueColor, _res.DepthColorTex, motion, _res.LitVisibilityTex), TemporalHistory, _retired);
+            var inputs = new TemporalResolveInputs(outline ? _res.PingA : _res.ColorTex,
+                outline ? _res.PingB : _temporalPost.OpaqueColor, _res.DepthColorTex, motion, _res.LitVisibilityTex);
+            _temporalResolve.BindInputs(inputs, TemporalHistory, _retired);
+            ConfirmTemporalDetailStores(_temporalResolve, inputs);
 
             // The previous view is the one the motion target reprojects with (Scene3D.MotionTarget.cs): the last frame's
             // first render rebased to this frame's origin, or null without history. The starfield places its stars by

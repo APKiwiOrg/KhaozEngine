@@ -34,5 +34,6 @@ internal sealed partial class TemporalResolveRenderer
             candidate?.Dispose();
             throw;
         }
+        if (FoldsDetailStores(history) && !detail.WritesStores) EnsureVisibilityStore();
     }
 }

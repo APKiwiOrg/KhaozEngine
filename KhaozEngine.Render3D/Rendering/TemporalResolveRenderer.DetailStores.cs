@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 using static KhaozEngine.Render3D.Internal.FragmentPassResources;
@@ -23,6 +24,7 @@ internal sealed partial class TemporalResolveRenderer
     IGpuShaderSet? _visibilityStoreShaders;
     IGpuPipeline? _visibilityStorePipeline;
     IGpuResourceSet? _visibilityStoreSet;
+    Exception? _detailStoreFailure;
 
     /// <summary>Whether the last <see cref="Run"/> stored previous depth from the validity pass instead of a depth draw.</summary>
     internal bool LastRunFoldedDepthStore { get; private set; }
@@ -34,6 +36,30 @@ internal sealed partial class TemporalResolveRenderer
     bool ValidityWritesStores(TemporalHistory history) => FoldsDetailStores(history)
         && history.InternalWidth == history.DisplayWidth && history.InternalHeight == history.DisplayHeight;
 
+    /// <summary>The optional store creation failure of the last BindInputs, cleared on read. The scene drops Fine for it.</summary>
+    internal Exception? TakeDetailStoreFailure()
+    {
+        Exception? failure = _detailStoreFailure;
+        _detailStoreFailure = null;
+        return failure;
+    }
+
+    // The targets name the visibility history, which BindInputs allocates after the Fine seam, so a refusal is returned.
+    Exception? TryBindDetailStores(in TemporalResolveInputs inputs, TemporalHistory history, IGpuTexture visibility,
+        GpuRetireQueue? retired)
+    {
+        try
+        {
+            BindDetailStores(inputs, history, visibility);
+            return null;
+        }
+        catch (Exception failure) when (TemporalDetailStore.CanFallbackFromCreationFailure(failure))
+        {
+            FreeDetailStores(retired);
+            return failure;
+        }
+    }
+
     // Built with the resolve sets and freed with them, since the targets name the visibility history.
     void BindDetailStores(in TemporalResolveInputs inputs, TemporalHistory history, IGpuTexture visibility)
     {
@@ -41,11 +67,8 @@ internal sealed partial class TemporalResolveRenderer
         IGpuResourceFactory f = _gd.Factory;
         TemporalDetailStore detail = history.DetailStore!;
         if (!detail.WritesStores)
-        {
-            EnsureVisibilityStore();
             _visibilityStoreSet = f.CreateResourceSet(new GpuResourceSetDescription(_visibilityStoreLayout!,
                 inputs.SceneDepth, inputs.Motion, _clampSampler, _storeBuffer, visibility));
-        }
         for (int write = 0; write < 2; write++)
             _detailStoreTargets[write] = detail.WritesStores
                 ? detail.CreateStoringTarget(history.PreviousDepth(write), VisibilityHistory.Texture(write))
@@ -68,7 +91,7 @@ internal sealed partial class TemporalResolveRenderer
     {
         int write = history.WriteIndex;
         IGpuFramebuffer target = _detailStoreTargets[write]
-            ?? throw new System.InvalidOperationException("TemporalResolveRenderer.Run was called before BindInputs.");
+            ?? throw new InvalidOperationException("TemporalResolveRenderer.Run was called before BindInputs.");
         LastRunFoldedDepthStore = detail.WritesStores;
         detail.Resolve(cl, set, write, Profiling, detail.WritesStores ? target : null);
         using (Profiling?.Pass(cl, "temporal.depth-store", 0, executed: !detail.WritesStores) ?? default)

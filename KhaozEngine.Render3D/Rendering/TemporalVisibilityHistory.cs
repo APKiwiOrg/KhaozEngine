@@ -71,7 +71,7 @@ internal sealed class TemporalVisibilityHistory
         Publish(writeIndex, fullyLit);
     }
 
-    /// <summary>Publish this frame's store after a draw wrote the write index's texture, exactly as Store does.</summary>
+    /// <summary>Publish this frame's store, as Store does after its copy, once a draw has written the write index's texture.</summary>
     internal void StoreDrawn(int writeIndex, bool fullyLit)
     {
         if (StoredThisFrame) return;

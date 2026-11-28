@@ -127,6 +127,7 @@ namespace KhaozEngine.Tests.Gpu
         internal Func<GpuTextureDescription, Exception?>? TextureCreationFailure { get; set; }
         internal Func<GpuPipelineDescription, Exception?>? PipelineCreationFailure { get; set; }
         internal Func<GpuResourceSetDescription, Exception?>? ResourceSetCreationFailure { get; set; }
+        internal Func<IGpuTexture[], Exception?>? FramebufferCreationFailure { get; set; }
         internal int ThrowOnFramebufferCreate { get; set; }
         internal int ThrowOnResourceSetCreate { get; set; }
         /// <summary>Absolute 1-based buffer creation to fail, or zero for no injected failure.</summary>
@@ -227,6 +228,7 @@ namespace KhaozEngine.Tests.Gpu
             if (colour.Length > _maxColorAttachments) throw new InvalidOperationException("Framebuffer exceeds attachment capability.");
             if (ThrowOnFramebufferCreate == Framebuffers.Count + 1)
                 throw new InvalidOperationException("the fake refused framebuffer creation");
+            if (FramebufferCreationFailure?.Invoke(colour) is { } failure) throw failure;
             var formats = new GpuPixelFormat[colour.Length];
             for (int i = 0; i < colour.Length; i++) formats[i] = colour[i].Format;
             var outputs = new GpuOutputDescription(depth?.Format, formats);

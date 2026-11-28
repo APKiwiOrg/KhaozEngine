@@ -2,9 +2,8 @@ namespace KhaozEngine.Render3D.Internal;
 
 internal static partial class ShaderSources
 {
-    // Only validity crosses the production boundary, so unreadable history leaves before any read, and a refused state
-    // or record skips the colour fetch. A strict finite-colour check still needs its candidate fetch, including at the
-    // format maximum. Diagnostic masks retain the full observation replay.
+    // Only validity crosses the pass boundary, so unreadable history or a refused state or record skips the colour fetch.
+    // The strict finite-colour check still needs its candidate fetch. Diagnostic masks keep the full observation replay.
     internal const string TemporalDetailValidityGlsl = @"
 void temporalDetailClassifyPixel(ivec2 pixel) {
     if (detailDistrust(31u) != 1u) { temporalResolvePixel(pixel); return; }

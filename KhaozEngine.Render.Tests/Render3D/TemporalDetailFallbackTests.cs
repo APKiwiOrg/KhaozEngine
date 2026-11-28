@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -9,7 +10,7 @@ namespace KhaozEngine.Tests.Render3D;
 // #1839: an optional Fine creation failure must leave a working Display resolve.
 public sealed class TemporalDetailFallbackTests
 {
-    public enum CreationPoint { Pair, Scratch, ResolvePipeline, ReadSet }
+    public enum CreationPoint { Pair, Scratch, ResolvePipeline, ReadSet, StorePipeline, StoreTarget }
     public enum RetryPoint { Resize, DisplayRequested, ResolveStopped }
 
     [Theory]
@@ -17,6 +18,8 @@ public sealed class TemporalDetailFallbackTests
     [InlineData(CreationPoint.Scratch)]
     [InlineData(CreationPoint.ResolvePipeline)]
     [InlineData(CreationPoint.ReadSet)]   // after the pass's pipelines and its first set exist
+    [InlineData(CreationPoint.StorePipeline)]   // Quality's depth draw that also stores visibility
+    [InlineData(CreationPoint.StoreTarget)]   // the second write index's store target, after the first exists
     public void A_refusal_renders_with_display_history_and_holds_the_generation(CreationPoint point)
     {
         using var rig = FineRig();
@@ -29,10 +32,19 @@ public sealed class TemporalDetailFallbackTests
             CreationPoint.Scratch when IsDisplayTexture(d, TemporalFormats.DetailClassification) => failure,
             _ => null,
         };
-        rig.Factory.PipelineCreationFailure = d =>
-            point == CreationPoint.ResolvePipeline && d.Outputs.Colour.Length == TemporalDetailMath.ResolveAttachments
-                ? failure : null;
         rig.Factory.ResourceSetCreationFailure = d => point == CreationPoint.ReadSet && IsFineReadSet(d) ? failure : null;
+        int storeAttempts = 0, storeTargets = 0;
+        bool refusing = true;
+        Exception? Store(bool refuse)
+        {
+            storeAttempts++;
+            return refuse && refusing ? failure : null;
+        }
+        rig.Factory.PipelineCreationFailure = d => IsStore(d.Outputs.Colour) ? Store(point == CreationPoint.StorePipeline)
+            : refusing && point == CreationPoint.ResolvePipeline
+                && d.Outputs.Colour.Length == TemporalDetailMath.ResolveAttachments ? failure : null;
+        rig.Factory.FramebufferCreationFailure = colour => IsStore(Formats(colour))
+            ? Store(point == CreationPoint.StoreTarget && ++storeTargets == 2) : null;
 
         rig.Frame();
         AssertFallback(rig.Scene);
@@ -41,8 +53,9 @@ public sealed class TemporalDetailFallbackTests
         int generation = history.TargetGeneration;
 
         rig.Factory.TextureCreationFailure = null;
-        rig.Factory.PipelineCreationFailure = null;
         rig.Factory.ResourceSetCreationFailure = null;
+        refusing = false;
+        int attempts = storeAttempts;
         for (int frame = 0; frame < 2; frame++)
         {
             rig.Frame();
@@ -60,6 +73,9 @@ public sealed class TemporalDetailFallbackTests
         rig.Frame();
         AssertFallback(rig.Scene);
         Assert.Equal(generation, history.TargetGeneration);
+        Assert.Equal(attempts, storeAttempts);
+        Assert.DoesNotContain(rig.Factory.Framebuffers, f => !f.Disposed && IsStore(Formats(f.Colour)));
+        Assert.Equal(0, rig.Factory.LiveSetsNamingAFreedTexture);
     }
 
     [Theory]
@@ -138,6 +154,13 @@ public sealed class TemporalDetailFallbackTests
         d.Resources is [IGpuTexture pair, IGpuTexture classification]
         && pair.Width == 2 * HeadlessSceneRig.Width && pair.Height == 2 * HeadlessSceneRig.Height
         && classification.Format == TemporalFormats.DetailClassification;
+
+    static GpuPixelFormat[] Formats(IGpuTexture[] colour) => colour.Select(t => t.Format).ToArray();
+
+    // Quality's folded store target and pipeline: previous depth with the visibility history.
+    static bool IsStore(GpuPixelFormat[] colour) =>
+        colour is [var depth, var visibility] && depth == TemporalFormats.PreviousDepth
+        && visibility == ShadowVisibilityTargets.Format;
 
     static bool IsDisplayTexture(GpuTextureDescription d, GpuPixelFormat format) =>
         d.Width == HeadlessSceneRig.Width && d.Height == HeadlessSceneRig.Height && d.Format == format;

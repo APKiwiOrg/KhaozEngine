@@ -37,8 +37,7 @@ namespace KhaozEngine.Render3D.Rendering
     {
         internal RenderPassProfiling? Profiling { get; set; }
 
-        /// <summary>The draws <see cref="Run"/> records: the fused resolve and the depth store, or the split's two
-        /// passes. A Fine frame whose validity pass stores depth records one fewer.</summary>
+        /// <summary>The draws <see cref="Run"/> records, one fewer on a Fine frame whose validity pass stores depth.</summary>
         internal const int DrawCallsPerFrame = 2;
 
         readonly IGpuDevice _gd;
@@ -57,10 +56,7 @@ namespace KhaozEngine.Render3D.Rendering
         TemporalHistory? _boundHistory;
         readonly Func<string, string>? _fragmentSourceForTests;
 
-        /// <summary>A renderer on <paramref name="gd"/>. <paramref name="fragmentSourceForTests"/> is for tests alone:
-        /// it rewrites the text of every fragment program this renderer and its split compile, so an oracle can run a
-        /// frozen copy of the rules through the same objects. Null everywhere else, as <paramref name="detailStores"/>
-        /// is Folded everywhere else.</summary>
+        /// <summary>A renderer on <paramref name="gd"/>. The source rewrite and the separate Fine stores are for tests alone.</summary>
         public TemporalResolveRenderer(IGpuDevice gd, Func<string, string>? fragmentSourceForTests = null,
             TemporalDetailStores detailStores = TemporalDetailStores.Folded)
         {
@@ -172,7 +168,7 @@ namespace KhaozEngine.Render3D.Rendering
             try
             {
                 BindDetail(history);
-                BindDetailStores(inputs, history, effective.KeyShadowVisibility!);
+                _detailStoreFailure = TryBindDetailStores(inputs, history, effective.KeyShadowVisibility!, retired);
             }
             catch { FreeSets(retired); throw; }
             _boundInputs = inputs;
@@ -196,8 +192,7 @@ namespace KhaozEngine.Render3D.Rendering
             ReleaseVisibility(retired);
         }
 
-        /// <summary>Upload this frame's uniforms. Call before any framebuffer is bound this frame, as the post chain's
-        /// <c>PrepareUniforms</c> is.</summary>
+        /// <summary>Upload before any framebuffer binds. Fine at matching grids stores depth from the resolve's CurrentDepth, not <paramref name="store"/>.</summary>
         public void PrepareUniforms(IGpuCommandList cl, in TemporalResolveUniforms resolve, in TemporalDepthStoreUniforms store)
         {
             using var profile = Profiling?.Pass(cl, "temporal.uniforms") ?? default;

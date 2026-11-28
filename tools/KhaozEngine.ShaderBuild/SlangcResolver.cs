@@ -59,7 +59,7 @@ public static class SlangcResolver
                 overrideVariable: OverrideVariable);
 
         var folder = Path.Combine(cacheRoot, pins.Version, hostRid);
-        var executable = Path.Combine(folder, asset.Executable);
+        var executable = ExecutablePath(folder, asset);
         // Only the lock holder moves a cache folder, and only after finding no executable, so a seen one stays put.
         if (File.Exists(executable))
             return executable;
@@ -88,7 +88,7 @@ public static class SlangcResolver
             RequireDigest(asset, archive);
             Unpack(pins, asset, archive, extracted);
 
-            var stagedExecutable = Path.Combine(extracted, asset.Executable);
+            var stagedExecutable = ExecutablePath(extracted, asset);
             if (!File.Exists(stagedExecutable))
                 throw new ShaderBuildException(
                     ShaderBuildFailure.ToolchainMissing,
@@ -101,7 +101,7 @@ public static class SlangcResolver
                     stagedExecutable,
                     File.GetUnixFileMode(stagedExecutable) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
             RequireVersion(pins, stagedExecutable, probe);
-            Publish(cacheRoot, extracted, folder, asset.Executable, Path.Combine(staging, "stale"), lockTimeout);
+            Publish(cacheRoot, extracted, folder, asset, Path.Combine(staging, "stale"), lockTimeout);
         }
         finally
         {
@@ -165,11 +165,15 @@ public static class SlangcResolver
                 asset.Url);
     }
 
+    // The pin names the executable by its archive path, which always uses '/', so Windows needs its own separator.
+    private static string ExecutablePath(string folder, SlangcAsset asset)
+        => Path.Combine(folder, asset.Executable.Replace('/', Path.DirectorySeparatorChar));
+
     // Directory.Move is a rename on one volume, so a reader only ever sees a missing folder or a complete one.
-    private static void Publish(string cacheRoot, string extracted, string folder, string executable, string stale, TimeSpan lockTimeout)
+    private static void Publish(string cacheRoot, string extracted, string folder, SlangcAsset asset, string stale, TimeSpan lockTimeout)
     {
         using var publishLock = SlangcCacheLock.Acquire(cacheRoot, lockTimeout);
-        if (File.Exists(Path.Combine(folder, executable)))
+        if (File.Exists(ExecutablePath(folder, asset)))
             return;
         if (Directory.Exists(folder))
             Directory.Move(folder, stale);

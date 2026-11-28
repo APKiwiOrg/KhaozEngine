@@ -166,7 +166,10 @@ from USD 18 after the locked
 attempts count against it. A second v1 campaign on workload `faccc53b8` with a USD 9 envelope certified its Windows
 pilot and full unit, but both Linux full attempts on 16 GB machine.dev runners ran out of memory as the test process
 grew to about 14.6 GB ([#1912](https://github.com/APKiwiOrg/KhaozEngine/issues/1912)), so it published no pair. Linux paid units run on
-`gpu-t4-linux` again, and a new pair needs its own workload and campaign approval. Implementation approval never authorizes a dispatch, pilot, retry, profiler capture or follow-up
+`gpu-t4-linux` again. A third v1 campaign on workload `4b72a73f9` with a USD 9 envelope published the
+[current pair](performance/renderer/index-full-linux-t4-baseline-full-windows-t4-baseline.md) for USD 2.36 of GitHub billing:
+a 4-minute Linux pilot and 10- and 16-minute Linux and Windows full units, reusing the Windows pilot from `faccc53b8`, whose
+renderer code is identical. Implementation approval never authorizes a dispatch, pilot, retry, profiler capture or follow-up
 measurement. Software Vulkan and WARP can establish
 correctness only. They cannot establish a hardware floor or a T4 result.
 
@@ -289,6 +292,16 @@ controls with 64 warm-up and 128 measured frames each. That is 16,944 retained f
 pilot has its own frozen schedule and 1,260 frames. Warm-up and conditioning remain separate from
 measured distributions. A three-frame batch has one completion drain and one harvest, including
 the final short batch. No frame trimming, fastest-iteration selection or adaptive warm-up is allowed.
+
+The measurement process holds every frame until the unit's report is written, so each frame keeps its named
+metrics in the in-memory form of `metric-vectors/2` (`RendererPerfFrameMetrics`). Frames with one key and
+descriptor set share one interned layout, and a frame stores only a presence bitmap and its nonzero values.
+Reads materialize metrics from a shared cache, so equal values return one instance. A dictionary per frame
+grew a Windows full unit to 14.34 GB of managed memory (`memory.peaks.managed.live.bytes`, run 46086585552),
+more than a 16 GB Linux runner can hold. `RendererPerfFrameMetricRetentionTests` bounds the retained bytes of a
+held per-pass frame by the 2 GiB unit budget divided by 16,944 frames.
+The recorder builds its metric keys once per recorder, and the codec encodes each layout's sorted order once,
+so report bytes are identical to encoding the same metrics as a map.
 
 Shader identities hash exact UTF-8 source bytes, including composed programs and shared fragments.
 Multiline C# literals retain their source file's checkout line endings when compiled. The shader
@@ -1000,9 +1013,11 @@ which remains evidence of that failed publication rather than permission to over
 
 Store reviewed summaries under `docs/performance/renderer/`, and profile publications under
 `docs/performance/water-optics/`, with the original received artifacts retained in their workflow run. The publisher does not commit files or dispatch follow-up work.
-The first eligible pair is published in [docs/performance/renderer/](performance/renderer/index-full-linux-full-windows.md):
-Tesla T4 Linux Vulkan and Windows D3D11 full units at workload `2243d40a7`, with the graphics clock locked at 1,095 MHz.
-The [verification record](verification/2026-10-21-renderer-performance-baseline.md) lists every attempt that led to it.
+The current pair is [index-full-linux-t4-baseline-full-windows-t4-baseline](performance/renderer/index-full-linux-t4-baseline-full-windows-t4-baseline.md):
+Tesla T4 Linux Vulkan and Windows D3D11 full units at workload `4b72a73f9` on `gpu-t4-linux` and `gpu-t4-windows`, with the
+graphics clock locked at 1,095 MHz. The first pair, at workload `2243d40a7`, stays in
+[docs/performance/renderer/](performance/renderer/index-full-linux-full-windows.md), and its
+[verification record](verification/2026-10-21-renderer-performance-baseline.md) lists every attempt that led to it.
 
 For a received `water-optics-v2` or `water-optics-v3` pair, use the same offline verifier with the profile request schema
 `khaozengine.renderer-profile-request/1` and the same request fields:

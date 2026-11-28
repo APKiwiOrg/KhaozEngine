@@ -109,7 +109,7 @@ internal sealed partial class TemporalHistory
         if (detail == TemporalHistoryDetail.Fine)
         {
             DetailStore = new TemporalDetailStore(gd);
-            try { DetailStore.Allocate(this, dw, dh); }
+            try { DetailStore.Allocate(dw, dh); }
             catch (Exception failure) when (TemporalDetailStore.CanFallbackFromCreationFailure(failure))
             {
                 ReleaseDetail(retired);

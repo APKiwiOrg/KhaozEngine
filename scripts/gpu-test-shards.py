@@ -75,11 +75,15 @@ The shapes differ by backend:
     methods are spread over two slices so that class is no longer a 16-minute serial chain. With the default history
     mode's rows, run 46163068231 measured render-2 at 33, render-3 at 31 and render-4 at 21 minutes of wall time,
     under that run's 39-minute rest job, so the table is unchanged.
-  * metal-native has the same parallel shape on a real (paravirtual) GPU at about a third of the cost.
-    Render.Tests summed 113 minutes in run 46163068231, with the default history mode's rows, and
-    TemporalFollowPhaseGpuTests alone ran a 34-minute serial chain on render-1. Its methods are split between
-    the two slices, and render-1 also takes four Temporal prefixes to fill the parallel capacity beside its
-    half, for an estimated 22 and 23 minutes of wall time from that run's durations.
+  * metal-native runs on a real (paravirtual) GPU at about a third of the cost. Its runner has 3 cores, so
+    xUnit runs three classes at once, starting each as a worker frees in its collection order, and runs every
+    class in a named collection (each disables parallelization) one at a time after them. Render.Tests summed
+    108 minutes in run 46189832028, with the default history mode's rows, 29 of them the serial chain of
+    TemporalFollowPhaseGpuTests. That run measured render-1 at 15.7 and render-2 at 33.7 minutes of wall time:
+    render-2's 19.5-minute half of the chain started 10 minutes in, and its 3.9 minutes of named collections
+    waited for it. Replaying the run's class order reproduces both within 0.2 minutes. The chain's methods are
+    now split 15 and 14.5 minutes, and render-1 also takes the TemporalD and TemporalE classes, for an
+    estimated 22 and 23 minutes of wall time at the median over random class orders, 27 and 28 at the 90th.
 Every run uploads each shard's TRX files as `shard-trx-<backend>-<shard>`, which carry the per-test durations
 to re-balance from. Re-balance by moving rules between slices. Coverage cannot drift whatever the rules say.
 """
@@ -131,9 +135,10 @@ NATIVE_RESOURCE_UPLOAD = [("~", "KhaozEngine.Tests.MapDoc.NativeResourceUploadGp
 
 RENDER_SLICES = {
     "metal-native": [
-        ("render-1", [("=", ORTHO_N), ("=", ORTHO_PU), ("=", PERSPECTIVE_PU), ("=", STOP)]
+        ("render-1", [("=", ORTHO_N), ("=", ORTHO_Q), ("=", PERSPECTIVE_PU), ("=", STOP)]
          + gpu("TemporalFollowCameraGpuTests.", "TemporalFollowLinesGpuTests.", "TemporalFollowStopGpuTests.",
-               "TemporalLongHoldFollowGpuTests.", "TemporalM", "TemporalP", "TemporalR", "TemporalV")
+               "TemporalLongHoldFollowGpuTests.", "TemporalM", "TemporalP", "TemporalR", "TemporalV", "TemporalD",
+               "TemporalE")
          + NATIVE_RESOURCE_UPLOAD),
         ("render-2", []),
     ],

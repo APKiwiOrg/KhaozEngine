@@ -617,7 +617,11 @@ below). Each sharded leg runs as jobs named `<os> / <backend> / <shard>`:
   45 to 66 on Metal, between runs `46161349141` and `46163068231`. The slices are re-balanced from the second
   run's per-test durations, which put every Vulkan slice at an estimated 25 to 31 test minutes. Metal splits
   `TemporalFollowPhaseGpuTests` by method across its two slices, because that class had become a 34-minute
-  serial chain on `render-1`. The Direct3D 11 slices stayed under that run's `rest` job and are unchanged.
+  serial chain on `render-1`. Run `46189832028` then measured Metal's slices at 16 and 34 test minutes: xUnit
+  starts a class only as one of the runner's 3 workers frees, the longer half of the chain started 10 minutes
+  in, and the named collections run one at a time after every parallel class. The halves are now 15 and 14.5
+  minutes and `render-1` also takes the `TemporalD` and `TemporalE` classes, for an estimated 22 and 23 test
+  minutes at the median class order. The Direct3D 11 slices stayed under that run's `rest` job and are unchanged.
   `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` now uses a
   small near/far fixture and fixed draw-count observations. It runs in Windows' catch-all `render-4` and
   Vulkan's S-prefix `render-9`. Its dedicated Windows `render-1` and Vulkan `render-2` slices are removed,

@@ -222,6 +222,9 @@ namespace KhaozEngine.Tests.Gpu
                 // The detail history's programs, both precisions binding alike.
                 ["TemporalDetailClassify"] = "TemporalDetailPass classify",
                 ["TemporalDetailClassifyHalf"] = "TemporalDetailPass classify",
+                ["TemporalDetailClassifyStore"] = "TemporalDetailPass classify",
+                ["TemporalDetailClassifyStoreHalf"] = "TemporalDetailPass classify",
+                ["TemporalDepthVisibilityStore"] = "TemporalResolveRenderer depth visibility store",
                 ["TemporalDetailResolve"] = "TemporalDetailPass resolve",
                 ["TemporalDetailResolveHalf"] = "TemporalDetailPass resolve",
                 ["TemporalDetailUpdate"] = "TemporalDetailPass update",

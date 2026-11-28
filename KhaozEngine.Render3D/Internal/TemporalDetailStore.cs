@@ -15,8 +15,14 @@ internal sealed class TemporalDetailStore(IGpuDevice gd)
     internal static bool CanFallbackFromCreationFailure(Exception failure) => failure is not OutOfMemoryException;
 
     internal void BindResolve(TemporalHistory history, IGpuResourceLayout layout, IGpuResourceLayout fineLayout,
-        Func<string, string>? fragmentSourceForTests = null) =>
-        _resolve ??= new TemporalDetailPass(gd, history, this, layout, fineLayout, fragmentSourceForTests);
+        Func<string, string>? fragmentSourceForTests = null, bool writesStores = false) =>
+        _resolve ??= new TemporalDetailPass(gd, history, this, layout, fineLayout, fragmentSourceForTests, writesStores);
+
+    /// <summary>Whether the bound validity pass also writes previous depth and the visibility history.</summary>
+    internal bool WritesStores => _resolve!.WritesStores;
+
+    internal IGpuFramebuffer CreateStoringTarget(IGpuTexture previousDepth, IGpuTexture visibility) =>
+        _resolve!.CreateStoringTarget(previousDepth, visibility);
 
     /// <summary>Borrowed live resolve transport for the path-count parity test. Never dispose or mutate.</summary>
     internal IGpuTexture TransportForTests => _resolve!.TransportForTests;
@@ -29,8 +35,9 @@ internal sealed class TemporalDetailStore(IGpuDevice gd)
 
     internal IGpuResourceSet ReadSet(int write) => _resolve!.ReadSet(write);
 
-    internal void Resolve(IGpuCommandList cl, IGpuResourceSet inputs, int write, RenderPassProfiling? profiling) =>
-        _resolve!.Resolve(cl, inputs, write, profiling);
+    internal void Resolve(IGpuCommandList cl, IGpuResourceSet inputs, int write, RenderPassProfiling? profiling,
+        IGpuFramebuffer? storingTarget = null) =>
+        _resolve!.Resolve(cl, inputs, write, profiling, storingTarget);
 
     internal void Update(IGpuCommandList cl, int write) => _resolve!.Update(cl, write);
 

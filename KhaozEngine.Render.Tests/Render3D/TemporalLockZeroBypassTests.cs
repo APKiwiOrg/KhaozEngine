@@ -89,8 +89,10 @@ public sealed class TemporalLockZeroBypassTests
         Assert.StartsWith("#version 450\n#extension GL_EXT_control_flow_attributes : require\n", program.FragmentGlsl,
             StringComparison.Ordinal);
         string hlsl = SpirvCrossCompile.GlslPairToHlsl(program.VertexGlsl, program.FragmentGlsl, program.Name).FragmentSource;
-        MatchCollection branches = Regex.Matches(hlsl, @"\[branch\]\s+if\s*\([^{}]*\)\s*\{(?<release>[^{}]*)\}");
-        Assert.Equal(TemporalLockReleaseSpirv.Releases(program.Name), branches.Count);
+        // The fine still gate's early return is hinted too, so a release's branch is one that holds barrier ORs.
+        Match[] branches = Regex.Matches(hlsl, @"\[branch\]\s+if\s*\([^{}]*\)\s*\{(?<release>[^{}]*)\}")
+            .Where(branch => Regex.IsMatch(branch.Groups["release"].Value, @"(?<!\|)\|(?!\|)")).ToArray();
+        Assert.Equal(TemporalLockReleaseSpirv.Releases(program.Name), branches.Length);
         foreach (Match branch in branches)
             Assert.Equal(12, Regex.Matches(branch.Groups["release"].Value, @"(?<!\|)\|(?!\|)").Count);
         string unhinted = program.FragmentGlsl.Replace("[[dont_flatten]] ", "", StringComparison.Ordinal);

@@ -27789,8 +27789,8 @@ The effect, copy and display owners add these keys. Every occurrence is zero unl
 | `copy.opaque-temporal`, `copy.transition-snapshot` | Opaque temporal copy and its existing target restores, previous resolved frame snapshot on transition activation |
 | `effects.textured-billboards`, `.beams`, `.trails`, `.overlay-meshes`, `.silhouettes` | Transparent model-target routes and their uploads |
 | `effects.blob-decals`, `.decals`, `.particles`, `.depth-lines`, `.distortion` | Blob and ground decals, particles, depth-tested lines and offset field |
-| `temporal.uniforms`, `.outline-inputs`, `.resolve`, `.depth-store` | Resolve UBOs, the one MRT outline-input draw, fused-entry resolve and separate depth store |
-| `temporal.visibility-store` | Existing once-per-resolved-frame R8 visibility history copy after either entry point, separate from depth storage |
+| `temporal.uniforms`, `.outline-inputs`, `.resolve`, `.depth-store` | Resolve UBOs, the one MRT outline-input draw, fused-entry resolve and separate depth store. A Fine frame at matching internal and display grids skips the depth store, because its validity pass writes previous depth |
+| `temporal.visibility-store` | Existing once-per-resolved-frame R8 visibility history copy after either entry point, separate from depth storage. A Fine frame skips it, because its validity pass or depth draw writes the same bytes |
 | `temporal.prepare`, `.accumulate` | Split-entry draws instead of fused resolve and depth store. The prepare draw also stores depth, so there is no independent depth-store duration |
 | `post.uniforms`, `.distortion-apply`, `.tonemap`, `.tonemap-grade`, `.sharpen`, `.quantize`, `.edge`, `.fxaa` | Shared post UBOs and individual fullscreen draws, inactive draws are skipped |
 | `post.bloom.bright`, `.horizontal`, `.vertical`, `.composite` | Each of the four existing bloom draws, including both blur directions |

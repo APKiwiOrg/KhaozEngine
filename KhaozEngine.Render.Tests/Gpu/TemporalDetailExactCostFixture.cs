@@ -4,10 +4,11 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>One device and two lazy Fine views of the moving field: one on the shipped programs, one on the frozen.</summary>
+/// <summary>One device and two lazy Fine views of the moving field: one shipped, one on the frozen programs and stores.</summary>
 public sealed class TemporalDetailExactCostFixture : IDisposable
 {
     internal const int Width = 192, Height = 108;
@@ -17,18 +18,23 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
     {
         internal readonly FrontStage Stage = new(Width, Height, OrthoSize);
         internal readonly TemporalFixture Frame;
+        internal readonly TemporalDetailStores Stores;
+        internal readonly RecordingGpuCommandList Recorder;
         readonly ShadowMode _shadows;
         readonly Vector3 _light;
         readonly Color _ambient;
 
-        internal View(IGpuDevice device, Func<string, string>? rewrite)
+        internal View(IGpuDevice device, Func<string, string>? rewrite,
+            TemporalDetailStores stores = TemporalDetailStores.Folded)
         {
             Frame = new TemporalFixture(Width, Height, s => Stage.Setup(s, AntiAliasing.Temporal), device);
+            Stores = stores;
+            Recorder = Frame.RecordSteps();
             Frame.Scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Fine;
             _shadows = Frame.Scene.Post.Quality.Shadows.Mode;
             _light = Frame.Scene.Post.LightDirection;
             _ambient = Frame.Scene.Post.AmbientColor;
-            if (rewrite is not null) TemporalTestResolve.Install(Frame, rewrite);
+            if (rewrite is not null) TemporalTestResolve.Install(Frame, rewrite, stores);
         }
 
         /// <summary>The key shadow the Fine cost capture uses, or the stage's own fully lit setup.</summary>
@@ -54,7 +60,7 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
         _frozen = new(() =>
         {
             Rewrite = new TemporalDetailFrozenRewrite(TemporalResolvePrecisionPolicy.For(Device));
-            return new View(Device, Rewrite.Rewrite);
+            return new View(Device, Rewrite.Rewrite, TemporalDetailStores.SeparateForTests);
         });
     }
 

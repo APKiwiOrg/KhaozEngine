@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -57,6 +58,7 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
             comparison.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
                 TemporalStillHistoryComparison.Side.Of(shipped.Frame), expected, actual);
             CompareStores(device, frame, frozen.Frame, shipped.Frame);
+            CheckStructure(preset, frame, frozen, shipped, device);
         }
         comparison.AssertComplete();
         Assert.Empty(fixture.Rewrite!.FinePassedThrough);
@@ -98,6 +100,25 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
             field(scene, 0);
             scene.Camera.Target = new Vector3(pixels * stage.PixelWorld * frame, 0f, 0f);
         };
+    }
+
+    // The frozen programs run today's separate depth draw and visibility copy, the shipped ones the folded stores.
+    static void CheckStructure(TemporalUpscale preset, int frame, TemporalDetailExactCostFixture.View frozen,
+        TemporalDetailExactCostFixture.View shipped, IGpuDevice device)
+    {
+        TemporalHistory history = shipped.Frame.Scene.TemporalHistory;
+        bool matching = history.InternalWidth == history.DisplayWidth && history.InternalHeight == history.DisplayHeight;
+        Assert.Equal(preset == TemporalUpscale.Native, matching);
+        foreach (TemporalDetailExactCostFixture.View view in new[] { frozen, shipped })
+        {
+            Scene3D scene = view.Frame.Scene;
+            Assert.Equal(TemporalDetailStoreStructure.Expected(view.Stores, matching),
+                TemporalDetailStoreStructure.Recorded(view.Recorder, scene));
+            Assert.Equal(TemporalDetailStoreStructure.ExpectedFragments(view.Stores, matching, device),
+                scene.TemporalResolveRendererForTests!.LastEntryFragmentsForTests());
+        }
+        Assert.True(frozen.Frame.Scene.LastFrameStats.DrawCalls - shipped.Frame.Scene.LastFrameStats.DrawCalls
+            == (matching ? 1 : 0), $"frame {frame}: the folded depth store draws once fewer only at matching grids");
     }
 
     static void CheckFrame(TemporalFixture fx, int frame, bool shadowed)

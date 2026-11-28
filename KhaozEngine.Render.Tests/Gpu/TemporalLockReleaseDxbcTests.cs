@@ -46,9 +46,9 @@ public sealed class TemporalLockReleaseDxbcTests(ITestOutputHelper output)
     [Fact]
     public void DxbcCoverageIncludesEveryCheckedAndCertifiedRelease()
     {
-        // The detail history adds eight release programs and no certified one.
-        Assert.Equal(28, TemporalLockReleaseDxbcPrograms.All.Length);
-        Assert.Equal(22, TemporalLockReleaseDxbcPrograms.Additional.Length);
+        // The detail history adds ten release programs and no certified one.
+        Assert.Equal(30, TemporalLockReleaseDxbcPrograms.All.Length);
+        Assert.Equal(24, TemporalLockReleaseDxbcPrograms.Additional.Length);
         Assert.Equal(10, TemporalLockReleaseDxbcPrograms.All.Count(p => p.Name.Contains("FullyLit", StringComparison.Ordinal)));
         Assert.All(TemporalLockReleaseDxbcPrograms.All,
             p => Assert.Contains("[[dont_flatten]] if", p.Source, StringComparison.Ordinal));

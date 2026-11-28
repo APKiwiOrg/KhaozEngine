@@ -216,6 +216,9 @@ namespace KhaozEngine.Tests.Gpu
                 ["Temporal.detailClassify"] = L(T("DetailColor")),
                 ["Temporal.detail"] = L(T("DetailColor"), T("DetailClassification")),
                 ["Temporal.detailUpdate"] = L(T("Child0"), T("Child1"), T("Child2"), T("Child3"), S("LinearClamp")),
+                // Render3D/Rendering/TemporalResolveRenderer.DetailStores.cs, the depth store that also writes visibility.
+                ["Temporal.depthVisibilityStore"] = L(T("SceneDepth"), T("MotionTex"), S("Samp"), U("DepthStore", F),
+                    T("KeyShadowVisibility")),
 
                 // The face layout behind all seven point-shadow pipelines. Both stages read it: the vertex takes
                 // the face matrix and the fragment takes the light position and radius for stored distance.
@@ -371,6 +374,7 @@ namespace KhaozEngine.Tests.Gpu
             ("TemporalDetailPass classify", ["Temporal.resolve", "Temporal.detailClassify"]),
             ("TemporalDetailPass resolve", ["Temporal.resolve", "Temporal.detail"]),
             ("TemporalDetailPass update", ["Temporal.detailUpdate"]),
+            ("TemporalResolveRenderer depth visibility store", ["Temporal.depthVisibilityStore"]),
             ("TemporalResolveRenderer detail debug view", ["Temporal.resolve", "Temporal.debugMode", "Temporal.detail"]),
             ("TemporalResolveRenderer detail count probe", ["Temporal.resolve", "Temporal.detail"]),
             // Rigid dissolve pipelines add the shared interior image and sampler, with no extra uniform buffer.
@@ -417,9 +421,9 @@ namespace KhaozEngine.Tests.Gpu
             // The three caustic programs each add one dense layout and pipeline row.
             // T8-R1 keeps completeness independent of the catalogs themselves.
             // The tile-ground relief variants add their material layout and their plain and motion pipelines, two each.
-            // The detail history adds three layouts and five pipelines.
-            Assert.Equal(79, ShippedLayouts.Count);
-            Assert.Equal(97, ShippedPipelines.Count);
+            // The detail history adds four layouts and six pipelines.
+            Assert.Equal(80, ShippedLayouts.Count);
+            Assert.Equal(98, ShippedPipelines.Count);
             Assert.Equal(ShippedPipelines.Count,
                 ShippedPipelines.Select(p => p.Pipeline).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(ShippedLayouts.Keys.Order(StringComparer.Ordinal),

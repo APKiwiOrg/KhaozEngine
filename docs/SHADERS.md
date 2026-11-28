@@ -93,12 +93,20 @@ pipeline names like any other.
 - Vulkan hands each stage's SPIR-V to `vkCreateShaderModule` through the device's shared module cache, so two
   programs with the same stage bytes share one module. The entry point is `main` because slangc names every
   SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build step never passes it.
-- Metal and Direct3D 11 do not load compiled programs yet and throw `NotSupportedException`.
+- Metal compiles each stage's bundled MSL at runtime with `newLibraryWithSource`, under the same pinned options
+  as the GLSL path (language 3.2, fast math, preserve invariance off), and takes each function by its Slang entry
+  point name. There is no `.metallib`, because macOS caches compiled libraries across processes. The index
+  table every bind resolves through comes from the bundle's bindings: each binding is visible to both stages at
+  its Metal index, in the buffer, texture or sampler table its kind selects. The table's layout shape has one
+  element per binding, so a binding that leaves a gap in its set has no element position and `CreateShaders`
+  refuses it with `ShaderValidationException`, reason `MetalBindingIndexInvalid`, naming `Set` and `Binding`.
+- Direct3D 11 does not load compiled programs yet and throws `NotSupportedException`.
 
 Graphics pipeline creation checks the program's bindings against the pipeline's resource layouts before any
 native work. Every binding needs a layout at its set with an element of the same `GpuResourceKind` at its
 binding index. Otherwise creation throws `ShaderValidationException` with reason `BundleLayoutMismatch`, the
-program id as `Label`, and the offending `Set` and `Binding`.
+program id as `Label`, and the offending `Set` and `Binding`. On Metal this check runs before the layout-shape
+check, so a program's own refusal is the one a caller sees.
 
 A manifest program with `"vertexPreciseMath": true` gets the same precise policy as a precise GLSL pair:
 
@@ -112,3 +120,10 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
   compiles, and keeps the bundled bytes as the stage source.
 - A Vulkan device without float controls refuses the program with `GpuShaderPolicyUnsupportedException` and
   reason `FloatControlsUnavailable`.
+- Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage. Every
+  other stage keeps fast math on.
+
+The construction identity of a pipeline built from a program records the bundled source in place of GLSL. On
+Metal each stage's source digest is its bundled MSL (`khaozengine.bundle-msl/1`), the code-generation options
+are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, and the stage artifact stays
+`Unsupported`, because the runtime compile retains no native artifact.

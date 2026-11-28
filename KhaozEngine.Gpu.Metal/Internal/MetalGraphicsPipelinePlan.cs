@@ -153,6 +153,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
             // mechanism exists to close, arriving through the one door the id join leaves open.
             var declared = new GpuResourceLayoutDescription[layouts.Length];
             for (int i = 0; i < layouts.Length; i++) declared[i] = layouts[i].Description;
+            if (shaders.Program is { } program)
+                GpuShaderBindingCheck.RequireMatches(program, declared);
             shaders.Table.RequireLayoutShape(declared, Label);
 
             // M-B2'S NO-COLLISION ASSERTION, TAKEN BEFORE THE PLAN IS BUILT, which is the whole reason it reads

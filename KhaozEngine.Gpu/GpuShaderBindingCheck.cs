@@ -13,12 +13,12 @@ public static class GpuShaderBindingCheck
         ArgumentNullException.ThrowIfNull(layouts);
 
         var byPosition = new Dictionary<(int Set, int Binding), GpuShaderBinding>();
+        var repeated = new HashSet<(int Set, int Binding)>();
         var bindingCount = new Dictionary<int, int>();
         foreach (var binding in program.Bindings)
         {
             if (!byPosition.TryAdd((binding.Set, binding.Binding), binding))
-                throw Mismatch(program, binding.Set, binding.Binding,
-                    $"declares two bindings at set {binding.Set} binding {binding.Binding}, so one layout element would answer for both");
+                repeated.Add((binding.Set, binding.Binding));
             bindingCount[binding.Set] = Math.Max(bindingCount.GetValueOrDefault(binding.Set), binding.Binding + 1);
         }
 
@@ -30,6 +30,9 @@ public static class GpuShaderBindingCheck
             int count = Math.Max(elements.Length, bindingCount.GetValueOrDefault(set));
             for (int index = 0; index < count; index++)
             {
+                if (repeated.Contains((set, index)))
+                    throw Mismatch(program, set, index,
+                        $"declares two bindings at set {set} binding {index}, so one layout element would answer for both");
                 GpuResourceKind? declared = index < elements.Length ? elements[index].Kind : null;
                 bool read = byPosition.TryGetValue((set, index), out var binding);
                 if (read ? declared == binding.Kind : declared is null)

@@ -44,6 +44,7 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData("trailing element", 0, 2)]
         [InlineData("unread set", 1, 0)]
         [InlineData("repeated binding", 0, 1)]
+        [InlineData("mismatch before a later repeat", 0, 0)]
         public void Refuses_a_declared_element_without_exactly_one_binding(string shape, int set, int binding)
         {
             var extra = new GpuResourceLayoutDescription(
@@ -54,6 +55,8 @@ namespace KhaozEngine.Tests.Gpu
             {
                 "trailing element" => (Sprite(Tex, Samp, Vp), new[] { extra, SpriteViewLayout }),
                 "unread set" => (Sprite(Tex, Samp), new[] { SpriteTextureLayout, SpriteViewLayout }),
+                "mismatch before a later repeat" => (Sprite(Tex with { Kind = GpuResourceKind.Sampler }, Samp, Vp, Vp with { Name = "Again" }),
+                    new[] { SpriteTextureLayout, SpriteViewLayout }),
                 _ => (Sprite(Tex, Samp, Samp with { Name = "Again" }, Vp), new[] { SpriteTextureLayout, SpriteViewLayout }),
             };
             var ex = Assert.Throws<ShaderValidationException>(() => GpuShaderBindingCheck.RequireMatches(program, layouts));

@@ -11,9 +11,11 @@ namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
 internal static class RendererPerfExecutable
 {
+    internal const string Render2DBundleKey = "bundle.KhaozEngine.Render2D";
+    static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     static readonly Lazy<SortedDictionary<string, string>> Sources = new(() =>
         new SortedDictionary<string, string>(ShaderSourcesByName().ToDictionary(p => p.Key,
-            p => RendererPerfRecipe.Hash(Encoding.UTF8.GetBytes(p.Value))), StringComparer.Ordinal));
+            p => RendererPerfRecipe.Hash(p.Key == Render2DBundleKey ? Render2DBundle() : Encoding.UTF8.GetBytes(p.Value))), StringComparer.Ordinal));
     internal static string ShaderSha256 => RendererPerfRecipe.Digest(Sources.Value);
     internal static IReadOnlyDictionary<string, string> ShaderHashes => Sources.Value;
 
@@ -23,7 +25,7 @@ internal static class RendererPerfExecutable
         foreach (var field in typeof(ShaderSources).GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             .Where(f => f.FieldType == typeof(string) && (f.IsLiteral || f.IsInitOnly)))
             result.Add(typeof(ShaderSources).FullName + "." + field.Name, (string)field.GetValue(null)!);
-        result.Add("bundle.KhaozEngine.Render2D", EmbeddedBundle(typeof(SpriteBatch).Assembly));
+        result.Add(Render2DBundleKey, StrictUtf8.GetString(Render2DBundle()));
         RendererPerfShaderVariants.AddTo(result);
         // The frozen outdoors recipe builds these two specialized FFT kernels at 256 points.
         result.Add("ocean.row/256", OceanComputeShaders.RowPass(256));
@@ -33,12 +35,15 @@ internal static class RendererPerfExecutable
         return result;
     }
 
-    static string EmbeddedBundle(Assembly assembly)
+    /// <summary>The exact bytes of the shader bundle Render2D embeds, which the identity hashes as they are.</summary>
+    internal static byte[] Render2DBundle()
     {
+        Assembly assembly = typeof(SpriteBatch).Assembly;
         using var stream = assembly.GetManifestResourceStream(assembly.GetName().Name + ".khaoz.shaders.json")
             ?? throw new InvalidOperationException(assembly.GetName().Name + " embeds no shader bundle.");
-        using var reader = new StreamReader(stream, Encoding.UTF8);
-        return reader.ReadToEnd();
+        using var bytes = new MemoryStream();
+        stream.CopyTo(bytes);
+        return bytes.ToArray();
     }
 
     internal static RendererPerfPassDefinition[] Layout(RendererPerfRecipeIdentity identity)

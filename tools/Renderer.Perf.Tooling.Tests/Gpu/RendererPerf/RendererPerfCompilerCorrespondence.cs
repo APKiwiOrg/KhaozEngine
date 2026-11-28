@@ -144,6 +144,35 @@ internal static class RendererPerfCompilerCorrespondence
         && a.LayoutSha256 == b.LayoutSha256 && a.CodeGenerationSha256 == b.CodeGenerationSha256
         && a.LocalSizeX == b.LocalSizeX && a.LocalSizeY == b.LocalSizeY && a.LocalSizeZ == b.LocalSizeZ && a.Stages.SequenceEqual(b.Stages);
 
+    /// <summary>Why captured stages disagree with a witness's stages, empty when every stage matches.</summary>
+    internal static ImmutableArray<string> StageReasons(ImmutableArray<RendererPerfStageSource> stages,
+        ImmutableArray<GpuPipelineStageIdentity> actual, GpuBackendKind backend, RendererPerfPipelineKind kind)
+    {
+        var reasons = ImmutableArray.CreateBuilder<string>();
+        void Require(bool condition, string reason) { if (!condition) reasons.Add(reason); }
+        Require(stages.Length == (kind == RendererPerfPipelineKind.Compute ? 1 : 2) && stages.Length == actual.Length,
+            "Recipe stage membership disagrees.");
+        // Every stage of one program shares one source encoding, GLSL or the bundle form of this backend.
+        string? encoding = kind == RendererPerfPipelineKind.Compute ? RendererPerfCompiledStages.Glsl
+            : actual.Select(a => a.SourceSha256.Source).Distinct(StringComparer.Ordinal).Count() == 1 ? actual[0].SourceSha256.Source : null;
+        Require(encoding == RendererPerfCompiledStages.Glsl || (encoding is not null && encoding == RendererPerfCompiledStages.BundleEncoding(backend)),
+            "Witness stage source encoding is mixed or foreign to the backend.");
+        for (int n = 0; n < Math.Min(stages.Length, actual.Length); n++)
+        {
+            var s = stages[n]; var a = actual[n];
+            // A compiled program's Direct3D 11 stage keeps its Slang entry point name, and every other stage is main.
+            bool slangEntry = backend == GpuBackendKind.Direct3D11Native && encoding == RendererPerfCompiledStages.BundleHlsl;
+            if (backend is GpuBackendKind.VulkanNative or GpuBackendKind.Direct3D11Native)
+                Require((slangEntry ? s.EntryPoint.Length > 0 : s.EntryPoint == "main") && s.Stage == (kind == RendererPerfPipelineKind.Compute ? "compute"
+                    : n == 0 ? "vertex" : backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment"),
+                    "Primary backend stage or entry point is foreign.");
+            Require(s.Stage == a.Stage && s.EntryPoint == a.EntryPoint && encoding is not null
+                && a.SourceSha256 == RendererPerfCompiledStages.Digest(s.Source, encoding),
+                "Captured final stage source or entry point disagrees.");
+        }
+        return reasons.ToImmutable();
+    }
+
     static void Witness(RendererPerfPipelineRecipe r, RendererPerfCompilerInventory i, GpuPipelineConstructionIdentity w,
         GpuEffectiveDiagnosticConfiguration configuration, ImmutableArray<string>.Builder reasons)
     {
@@ -154,21 +183,10 @@ internal static class RendererPerfCompilerCorrespondence
         Require(w.CodeGenerationSha256.Source == "khaozengine.pipeline-code-generation/1", "Unknown code-generation encoding provenance.");
         Require(w.CodeGenerationSha256 == r.CodeGenerationSha256, "Recipe code-generation identity disagrees.");
         var stages = i.Shaders[r.ShaderId].Stages;
-        Require(stages.Length == (r.Kind == RendererPerfPipelineKind.Compute ? 1 : 2) && stages.Length == w.Stages.Length,
-            "Recipe stage membership disagrees.");
+        reasons.AddRange(StageReasons(stages, w.Stages, configuration.Backend, r.Kind));
         for (int n = 0; n < Math.Min(stages.Length, w.Stages.Length); n++)
         {
-            var s = stages[n]; var actual = w.Stages[n];
-            // A compiled program's Direct3D 11 stage keeps its Slang entry point name, and every other stage is main.
-            bool slangEntry = configuration.Backend == GpuBackendKind.Direct3D11Native && actual.SourceSha256.Source == RendererPerfCompiledStages.BundleHlsl;
-            if (configuration.Backend is GpuBackendKind.VulkanNative or GpuBackendKind.Direct3D11Native)
-                Require((slangEntry ? s.EntryPoint.Length > 0 : s.EntryPoint == "main") && s.Stage == (r.Kind == RendererPerfPipelineKind.Compute ? "compute"
-                    : n == 0 ? "vertex" : configuration.Backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment"),
-                    "Primary backend stage or entry point is foreign.");
-            string encoding = r.Kind == RendererPerfPipelineKind.Compute ? RendererPerfCompiledStages.Glsl : actual.SourceSha256.Source;
-            Require(s.Stage == actual.Stage && s.EntryPoint == actual.EntryPoint
-                && actual.SourceSha256 == RendererPerfCompiledStages.Digest(s.Source, encoding),
-                "Captured final stage source or entry point disagrees.");
+            var s = stages[n];
             if (r.Kind == RendererPerfPipelineKind.Graphics)
                 Require(s.LocalX == 0 && s.LocalY == 0 && s.LocalZ == 0, "Graphics source carries compute local sizes.");
             if (r.Kind == RendererPerfPipelineKind.Compute)

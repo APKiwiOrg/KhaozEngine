@@ -24,6 +24,15 @@ internal static class RendererPerfCompiledStages
         _ => throw new NotSupportedException($"No compiled-program capture for {backend}."),
     };
 
+    /// <summary>The source encoding a backend's identity gives a compiled program's stages, or null for a backend without compiled programs.</summary>
+    internal static string? BundleEncoding(GpuBackendKind backend) => backend switch
+    {
+        GpuBackendKind.VulkanNative => BundleSpirv,
+        GpuBackendKind.MetalNative => BundleMsl,
+        GpuBackendKind.Direct3D11Native => BundleHlsl,
+        _ => null,
+    };
+
     /// <summary>The digest of a captured source under an identity's source encoding, or null for an encoding no backend uses.</summary>
     internal static GpuDiagnosticDigest? Digest(string source, string encoding)
     {

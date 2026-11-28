@@ -1,7 +1,7 @@
 // A raw string spanning lines is hashed with its line breaks, so this program's code changes if CRLF reaches slangc.
 
 [shader("vertex")]
-float4 vertexMain(float2 position : POSITION) : SV_Position
+float4 vertexMain(float2 position : TEXCOORD0) : SV_Position
 {
     return float4(position, 0.0, 1.0);
 }

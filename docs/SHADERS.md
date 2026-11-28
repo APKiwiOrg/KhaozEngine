@@ -130,17 +130,30 @@ register of its file in layout order, and set N's registers start after every re
 use. After the binding check passes, any binding whose bundled HLSL register differs from the register its
 position gives throws `ShaderValidationException` with reason `D3D11RegisterMismatch`, the program id as
 `Label`, and the first such `Set` and `Binding` in set then binding order. Without the check the pipeline
-would bind the wrong resource with no error. slangc numbers each register file in declaration order, so a
-program that declares its parameters in set then binding order passes.
+would bind the wrong resource with no error. Because the bindings match the layouts one to one, the rule gives
+each binding its rank in set then binding order among the bindings of its register file (`b` for uniform
+buffers, `t` for read-only textures, `s` for samplers). slangc numbers each register file in declaration
+order, so within each register file a program declares its parameters in set then binding order. Parameters
+of different files may interleave freely: the sprite program declares its set 1 buffer before its set 0
+texture and sampler. The build step checks the rule and refuses a program that breaks it with
+`ManifestInvalid` naming the parameter, so only a bundle the build step did not write can meet the runtime
+refusal.
 
-A `.slang` program that runs on Direct3D 11 also follows two input rules, because FXC links stages and input
-layouts by semantic:
+A `.slang` program also follows two varying rules, because FXC links stages and input layouts by semantic and
+by register. A user varying is a vertex input, vertex output or fragment input that is not a system value
+(`SV_`).
 
-- Every vertex input and varying carries the semantic `TEXCOORD<location>`. The input layout names vertex
-  location N `TEXCOORDN`, and slangc emits no semantic for a field that declares none, which FXC rejects.
+- Every user varying carries the semantic `TEXCOORD<location>`, where the location is its Vulkan location.
+  The input layout names vertex location N `TEXCOORDN`, and slangc emits no semantic for a field that declares
+  none, which FXC rejects.
 - The vertex output puts `SV_Position` after the varyings, and a fragment input that leaves the position out
   then starts at the same registers. With the position first, FXC places the first varying in a different
   register in each stage and Direct3D 11 cannot link them.
+
+FXC runs only on Windows, so the build step checks both rules on every program and refuses one that breaks
+either with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that
+passes on macOS and Linux would fail only on Direct3D 11. The check reads the SPIR-V reflection, because
+slangc's HLSL reflection numbers varyings in declaration order and ignores `vk::location`.
 
 A manifest program with `"vertexPreciseMath": true` gets the same precise policy as a precise GLSL pair:
 

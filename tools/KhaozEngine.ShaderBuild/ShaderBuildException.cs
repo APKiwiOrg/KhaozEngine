@@ -44,4 +44,10 @@ public sealed class ShaderBuildException : Exception
 
     /// <summary>The shader parameter the refusal concerns, when there is one.</summary>
     public string? Parameter { get; init; }
+
+    /// <summary>The entry point the refusal concerns, when there is one.</summary>
+    public string? EntryPoint { get; init; }
+
+    /// <summary>The entry point varying the refusal concerns, when there is one.</summary>
+    public string? Varying { get; init; }
 }

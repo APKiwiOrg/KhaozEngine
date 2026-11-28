@@ -40,6 +40,7 @@ public static class ShaderBundleBuilder
             if (!bindings.SequenceEqual(fragmentBindings))
                 throw new ShaderBuildException(
                     ShaderBuildFailure.ManifestInvalid, "The vertex and fragment reflection give different bindings.");
+            D3D11LinkageRules.RequireRegisters(bindings);
             return new BundleProgram(program.Id, variant.Name, program.VertexPreciseMath, bindings, vertex, fragment);
         }
         catch (ShaderBuildException refusal) when (refusal.ProgramId is null)
@@ -50,7 +51,7 @@ public static class ShaderBundleBuilder
                 refusal.AssetUrl,
                 refusal.OverrideVariable,
                 refusal)
-            { ProgramId = program.Id, Parameter = refusal.Parameter };
+            { ProgramId = program.Id, Parameter = refusal.Parameter, EntryPoint = refusal.EntryPoint, Varying = refusal.Varying };
         }
     }
 
@@ -62,6 +63,7 @@ public static class ShaderBundleBuilder
             SpirvValidator.Validate(validator, spirv.OutputPath);
         var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant.Defines, preciseMath);
         var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant.Defines, preciseMath);
+        D3D11LinkageRules.RequireVaryings(entryPoint, stage, spirv.Reflection);
         var msl = RequireEntryPoint(entryPoint, SlangTarget.Metal, metal.Text);
         var hlslText = RequireEntryPoint(entryPoint, SlangTarget.Hlsl, hlsl.Text);
         return (new BundleStage(entryPoint, spirv.Code, msl, hlslText), SlangReflection.Join(spirv.Reflection, metal.Reflection, hlsl.Reflection));

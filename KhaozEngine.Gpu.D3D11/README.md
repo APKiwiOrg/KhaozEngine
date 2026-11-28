@@ -1084,6 +1084,10 @@ Direct3D 11 consumes DXBC, and there is no supported DXC path to DXBC, so Shader
 this backend at all. `SpirvLocalSize` still hand-parses the workgroup size out of the module, because D3D11
 takes it from the module while the seam's `IGpuComputeShader.ThreadGroupSize*` has to report it.
 
+A bundled program (`CreateShaders(GpuShaderProgram)`) skips the cross-compile: its build-time HLSL goes straight
+to the same FXC call from its Slang entry points, and a pipeline built from it checks its HLSL registers
+against the layout rule. [docs/SHADERS.md](../docs/SHADERS.md#loading-a-program) describes that path.
+
 Owning the FXC call is what buys the three things below.
 
 **Independent programs compile concurrently.** Creating a graphics or compute shader queues its unchanged

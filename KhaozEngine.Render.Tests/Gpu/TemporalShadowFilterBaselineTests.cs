@@ -65,7 +65,7 @@ public sealed class TemporalShadowFilterBaselineTests
     [InlineData("hardware")]
     [InlineData("WARP")]
     [InlineData("lavapipe")]
-    public void Fine_reads_its_own_panning_diagonal_row_on_each_device_class(string device)
+    public void Fine_reads_its_own_diagonal_row_and_Displays_where_it_has_none_on_each_device_class(string device)
     {
         // Above Display's raw change bound for this cell on every class and inside Fine's.
         var figures = new TemporalReviewFigures(0, 0.0015, 0, 0.003729);
@@ -76,6 +76,14 @@ public sealed class TemporalShadowFilterBaselineTests
         TemporalReviewBaseline.Check(device, "diagonal", "Quality 45deg 2h pan0.3", TemporalHistoryDetail.Display, figures,
             display);
         Assert.Single(display);
+        // The still cell has no Fine row, so Fine passes inside Display's change bound and fails above it.
+        var fallback = new List<string>();
+        TemporalReviewBaseline.Check(device, "diagonal", "Quality 45deg 2h pan0.0", TemporalHistoryDetail.Fine,
+            new TemporalReviewFigures(0, 0.0003, 0, 0), fallback);
+        Assert.Empty(fallback);
+        TemporalReviewBaseline.Check(device, "diagonal", "Quality 45deg 2h pan0.0", TemporalHistoryDetail.Fine,
+            new TemporalReviewFigures(0, 0.0005, 0, 0), fallback);
+        Assert.Single(fallback);
     }
 
     static string ControlPath(string file, [CallerFilePath] string source = "") =>

@@ -111,7 +111,7 @@ namespace KhaozEngine.Tests.Gpu
             { U, 3f, 30 },              // worst 24 of 510 over 4 phases, phase 0 11
         };
 
-        /// <summary>Fine's own rows of <see cref="Walks"/>, set as it sets its bounds, where Fine is outside them.</summary>
+        /// <summary>Fine's hardware rows of <see cref="Walks"/> where Fine is outside them, set the same way.</summary>
         static TheoryData<TemporalUpscale, float, int> FineWalks => new()
         {
             { Q, 2.5f, 6 },             // worst 4 of 510 over 4 phases, phase 0 4
@@ -123,21 +123,20 @@ namespace KhaozEngine.Tests.Gpu
             { Q, 2.5f, 6 },             // worst 4 of 480 over 4 phases, phase 0 4
         };
 
-        public static TheoryData<TemporalUpscale, float, int, TemporalHistoryDetail> WalksInBothModes =>
-            InBothModes(Walks, FineWalks);
+        public static TheoryData<TemporalUpscale, float, TemporalHistoryDetail> WalksInBothModes =>
+            InBothModes(Walks);
 
-        public static TheoryData<TemporalUpscale, float, int, TemporalHistoryDetail> SpillWalksInBothModes =>
-            InBothModes(SpillWalks, FineSpillWalks);
+        public static TheoryData<TemporalUpscale, float, TemporalHistoryDetail> SpillWalksInBothModes =>
+            InBothModes(SpillWalks);
 
-        static TheoryData<TemporalUpscale, float, int, TemporalHistoryDetail> InBothModes(
-            TheoryData<TemporalUpscale, float, int> walks, TheoryData<TemporalUpscale, float, int> fine)
+        static TheoryData<TemporalUpscale, float, TemporalHistoryDetail> InBothModes(
+            TheoryData<TemporalUpscale, float, int> walks)
         {
-            var rows = new TheoryData<TemporalUpscale, float, int, TemporalHistoryDetail>();
+            var rows = new TheoryData<TemporalUpscale, float, TemporalHistoryDetail>();
             foreach (object[] walk in walks)
             {
-                var (preset, speed) = ((TemporalUpscale)walk[0], (float)walk[1]);
-                rows.Add(preset, speed, (int)walk[2], TemporalHistoryDetail.Display);
-                rows.Add(preset, speed, Row(fine, preset, speed) ?? (int)walk[2], TemporalHistoryDetail.Fine);
+                rows.Add((TemporalUpscale)walk[0], (float)walk[1], TemporalHistoryDetail.Display);
+                rows.Add((TemporalUpscale)walk[0], (float)walk[1], TemporalHistoryDetail.Fine);
             }
             return rows;
         }
@@ -153,13 +152,18 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>The trail fact's bound for a walk in a history mode over a region of count pixels, or null.</summary>
         internal static int? Bound(TemporalUpscale preset, float speed, int count, TemporalHistoryDetail detail) =>
-            Resolve((detail == TemporalHistoryDetail.Fine ? Row(FineWalks, preset, speed) : null)
-                ?? Row(Walks, preset, speed), count);
+            Resolve(FineRow(FineWalks, preset, speed, detail) ?? Row(Walks, preset, speed), count);
 
         /// <summary>The past-the-reach fact's bound, as <see cref="Bound"/> reads it.</summary>
         internal static int? SpillBound(TemporalUpscale preset, float speed, int count, TemporalHistoryDetail detail) =>
-            Resolve((detail == TemporalHistoryDetail.Fine ? Row(FineSpillWalks, preset, speed) : null)
-                ?? Row(SpillWalks, preset, speed), count);
+            Resolve(FineRow(FineSpillWalks, preset, speed, detail) ?? Row(SpillWalks, preset, speed), count);
+
+        // Hosted run 46189832028 measured Fine at 2 on WARP and lavapipe, inside Display's acceptance 3, so there Fine
+        // takes Display's row.
+        static int? FineRow(TheoryData<TemporalUpscale, float, int> fine, TemporalUpscale preset, float speed,
+            TemporalHistoryDetail detail) =>
+            detail == TemporalHistoryDetail.Fine && !TemporalDeviceClass.Warp && !TemporalDeviceClass.Lavapipe
+                ? Row(fine, preset, speed) : null;
 
         static int? Resolve(int? row, int count) => row == Acceptance3 ? Allowed(count) : row;
 
@@ -181,10 +185,10 @@ namespace KhaozEngine.Tests.Gpu
         [GpuTheory]
         [MemberData(nameof(WalksInBothModes))]
         public void A_followed_keyed_box_leaves_no_trail_on_the_wall_it_uncovers(TemporalUpscale preset, float speed,
-            int maxExcess, TemporalHistoryDetail detail)
+            TemporalHistoryDetail detail)
         {
             CrossingTrail t = runs.For(detail).Run(preset, speed);
-            int bound = maxExcess == Acceptance3 ? Allowed(t.Total.Checked) : maxExcess;
+            int bound = Bound(preset, speed, t.Total.Checked, detail)!.Value;
             string ctx = $"{Describe(t)}, bound {bound}";
             output.WriteLine(ctx);
             TemporalModeReport.Cell(output, "follow camera", $"{preset}/{speed:R}/near", detail, t.Total.Excess, bound);
@@ -204,10 +208,10 @@ namespace KhaozEngine.Tests.Gpu
         [GpuTheory]
         [MemberData(nameof(SpillWalksInBothModes))]
         public void A_followed_keyed_box_leaves_no_trail_past_the_reconstructions_reach(TemporalUpscale preset,
-            float speed, int maxExcess, TemporalHistoryDetail detail)
+            float speed, TemporalHistoryDetail detail)
         {
             CrossingTrail t = runs.For(detail).BeyondSpill(preset, speed);
-            int bound = maxExcess == Acceptance3 ? Allowed(t.Total.Checked) : maxExcess;
+            int bound = SpillBound(preset, speed, t.Total.Checked, detail)!.Value;
             string ctx = $"{Describe(t)}, bound {bound}";
             output.WriteLine(ctx);
             TemporalModeReport.Cell(output, "follow camera", $"{preset}/{speed:R}/past reach", detail, t.Total.Excess,

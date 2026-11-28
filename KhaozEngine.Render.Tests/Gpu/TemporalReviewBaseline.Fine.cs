@@ -5,9 +5,8 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal static partial class TemporalReviewBaseline
 {
-    // Fine's rows where it measures outside Display's control for the device class: Display's figures for each metric
-    // Fine meets, Fine's own value for the rest. On the panning diagonals Fine's raw change follows the reference's
-    // change closer.
+    // Fine's rows outside Display's control: Display's figures where Fine meets them, Fine's own elsewhere. On the
+    // panning diagonals Fine's raw change follows the reference's change closer.
     static readonly Dictionary<(string Device, string Kind, string Name), TemporalReviewFigures> FineBefore = new()
     {
         [("hardware", "diagonal", "Native 30deg 10h pan0.3")] = new(0.009083, 0.004690, 0.004849, 0.007189),

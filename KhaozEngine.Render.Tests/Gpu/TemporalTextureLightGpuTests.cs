@@ -27,7 +27,7 @@ public sealed partial class TemporalTextureLightGpuTests(GameShadowGrainScene sc
     [GpuTheory, TemporalHistoryModeData]
     public void Dark_texture_and_animated_local_light_keep_detail_stable(TemporalHistoryDetail detail)
     {
-        GameShadowGrainScene active = scene.For(detail, TemporalDetailGate.Production);
+        GameShadowGrainScene active = scene.For(detail);
         bool hasPairedControls = !TemporalDeviceClass.Warp && !TemporalDeviceClass.Lavapipe;
         if (!hasPairedControls)
             output.WriteLine("Local-light metrics are report-only on software devices until unchanged-resolve controls are recorded.");

@@ -4978,8 +4978,8 @@ TemporalDiagnostics diagnostics = scene.LastTemporalDiagnostics;
   measured gap exceeds the report-only 3 ms target at Native. The suite asserts its moving-detail protocols
   in both modes. Fine takes Display's bounds except on the few cells it measures outside them, which carry
   [limits of Fine's own](design/TEMPORAL-RESOLVE.md#fine-limits-on-the-moving-protocols). Those
-  limits are proven on Apple Metal hardware and the hosted software rasterizers only. The passes, their measured times and the precision reasons for their
-  structure are in the
+  limits are proven on Apple Metal hardware and the hosted software rasterizers only. The passes, their
+  measured times and the precision reasons for their structure are in the
   [resolve design](design/TEMPORAL-RESOLVE.md#cost-capture).
 - **Sharpening.** A contrast adaptive sharpen runs after the tonemap at display resolution.
   `Post.Temporal.Sharpness` runs from 0 (the pass does not run) to 1, default 0.25, and a value outside that range is

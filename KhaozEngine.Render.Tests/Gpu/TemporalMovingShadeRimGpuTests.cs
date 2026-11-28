@@ -30,8 +30,7 @@ namespace KhaozEngine.Tests.Gpu
                     foreach (float motion in shadow == 0f ? new[] { 0.5f, 1f, 2f, 4f, 8f } : new[] { 1f, 2f })
                     {
                         string name = $"{preset} {(shadow == 0f ? "M" : "MS")} {motion:0.0}";
-                        byte[][] frames = scene.For(detail, TemporalDetailGate.Production)
-                            .Capture(preset, shadow, motion, reference: false);
+                        byte[][] frames = scene.For(detail).Capture(preset, shadow, motion, reference: false);
                         byte[][] reference = scene.Capture(preset, shadow, motion, reference: true);
                         foreach ((string rim, TemporalReviewFigures figures) in Measure(frames, reference, motion))
                         {
@@ -105,17 +104,15 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class TemporalMovingShadeRimScene : IDisposable
     {
         readonly TemporalHistoryDetail _detail;
-        readonly TemporalDetailGate _gate;
-        readonly Dictionary<(TemporalHistoryDetail, TemporalDetailGate), TemporalMovingShadeRimScene> _variants = new();
+        readonly Dictionary<TemporalHistoryDetail, TemporalMovingShadeRimScene> _variants = new();
 
-        public TemporalMovingShadeRimScene() : this(TemporalHistoryDetail.Display, TemporalDetailGate.Production) { }
-        TemporalMovingShadeRimScene(TemporalHistoryDetail detail, TemporalDetailGate gate) { _detail = detail; _gate = gate; }
+        public TemporalMovingShadeRimScene() : this(TemporalHistoryDetail.Display) { }
+        TemporalMovingShadeRimScene(TemporalHistoryDetail detail) => _detail = detail;
 
-        internal TemporalMovingShadeRimScene For(TemporalHistoryDetail detail, TemporalDetailGate gate)
+        internal TemporalMovingShadeRimScene For(TemporalHistoryDetail detail)
         {
-            if (detail == _detail && gate == _gate) return this;
-            var key = (detail, gate);
-            if (!_variants.TryGetValue(key, out var scene)) _variants.Add(key, scene = new(detail, gate));
+            if (detail == _detail) return this;
+            if (!_variants.TryGetValue(detail, out var scene)) _variants.Add(detail, scene = new(detail));
             return scene;
         }
 
@@ -131,13 +128,7 @@ namespace KhaozEngine.Tests.Gpu
             if (reference) fx = _reference ??= new TemporalFixture(W * Factor, H * Factor);
             else
             {
-                if (_temporal is null)
-                {
-                    _temporal = new TemporalFixture(W, H);
-                    if (_detail == TemporalHistoryDetail.Fine && _gate != TemporalDetailGate.Production)
-                        TemporalTestResolve.Install(_temporal, source => TemporalDetailGateVariants.Rewrite(source, _gate));
-                }
-                fx = _temporal;
+                fx = _temporal ??= new TemporalFixture(W, H);
                 int pad = (144 - _issued % 144) % 144;
                 fx.SkipFrames(pad);
                 _issued += pad;

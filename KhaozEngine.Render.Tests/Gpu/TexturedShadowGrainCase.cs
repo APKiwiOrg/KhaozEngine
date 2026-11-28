@@ -24,7 +24,7 @@ internal static class TexturedShadowGrainCase
 
     internal static void AssertGrain(GameShadowGrainScene scene, ITestOutputHelper output, TemporalHistoryDetail detail)
     {
-        GameShadowGrainScene active = scene.For(detail, TemporalDetailGate.Production);
+        GameShadowGrainScene active = scene.For(detail);
         byte[][] reference = scene.Run(4f, 0f, AntiAliasing.Off, TemporalUpscale.Native, false,
             reference: true, textured: true).Frames;
         var failures = new List<string>();

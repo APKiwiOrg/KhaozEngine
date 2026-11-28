@@ -801,13 +801,13 @@ are an open finding, not a regression guard. Every asserted cell prints one
 cell still shows its value.
 
 Fine's limit in a cell is Display's own bound for that cell and device class wherever Fine is inside it. A
-cell Fine measures outside it takes a baseline of Fine's own in the same owner and shape, with the owner's
-unchanged tolerance rule, and Display's rows keep their bytes:
+cell Fine measures outside it takes a baseline of Fine's own beside Display's, in the same test type and row
+shape, with that table's unchanged tolerance rule, and Display's rows keep their bytes:
 
 | Family | Cells | Device classes | Source |
 | --- | --- | --- | --- |
 | Diagonal detail, raw change | the twelve `pan0.3` cells | hardware, WARP, lavapipe | Metal on the measuring machine (2026-11-29), hosted run 46163068231 |
-| Follow camera, trail pixels | Quality 2.5 px, near and past the reach | every class | Metal on the measuring machine (2026-11-29) |
+| Follow camera, trail pixels | Quality 2.5 px, near and past the reach | hardware | Metal on the measuring machine (2026-11-29) |
 | Moving shade lag, absolute textured tail | Native S 8.0 px retreating | lavapipe | hosted run 46163068231 |
 
 The diagonal rows keep Display's error, temporal error and reference for their class and take Fine's
@@ -815,12 +815,14 @@ measured raw change. Closer tracking of a panning line raises raw change while e
 Quality 45deg 2h pan0.3, Display's baseline change is 0.001024 and error 0.005485, Fine measures change 0.001647
 and error 0.003946, and the reference's own change is 0.003729. The follow camera rows apply the protocol's
 own rule (acceptance 3 where the worst over the phases meets it, else that worst and about a quarter more, at
-least 2) to Fine's worst of 4 pixels at phase 0. The lavapipe tail measured 0.007607868416811184, 6e-9 above
-Display's recorded lavapipe baseline plus its allowance.
+least 2) to Fine's worst of 4 pixels at phase 0. They hold on hardware only. Hosted run 46189832028 measured
+Fine at 2 pixels in both cells on WARP and on lavapipe, inside Display's acceptance 3 (2 pixels of 510 near
+and of 480 past the reach), so those classes hold Fine to Display's bound. The lavapipe tail measured
+0.007607868416811184, 6e-9 above Display's recorded lavapipe baseline plus its allowance.
 
 The fine history has run only on Apple Metal hardware and on the hosted software rasterizers, never on
-Direct3D 11 or Vulkan hardware, so its limits are proven on those devices only. Each software class row
-rests on one hosted run.
+Direct3D 11 or Vulkan hardware, so its limits are proven on those devices only. The software class rows were
+recorded from hosted run 46163068231 and held again in run 46189832028.
 
 ### Gate study
 

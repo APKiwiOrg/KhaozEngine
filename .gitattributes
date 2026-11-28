@@ -6,6 +6,7 @@ KhaozEngine.TileWorld.Physics.Tests/Fixtures/FrozenWater/FrozenTile*.cs text eol
 KhaozEngine.Render.Tests/Gpu/goldens/*.txt text eol=lf
 # Synthetic renderer profile publication goldens preserve exact UTF-8 output bytes.
 tools/Renderer.Perf.Tooling.Tests/Fixtures/renderer-profiles/*.expected.txt text eol=lf
+tools/KhaozEngine.ShaderBuild.Tests/Fixtures/hanging-slangc.sh text eol=lf
 KhaozEngine.MapDoc.Tests/Fixtures/FormatFour/** text eol=lf
 # Support certification fixtures are pinned by SHA-256 over their bytes, so a CRLF checkout breaks them.
 KhaozEngine.Game.Tests/Locomotion/Contacts/Fixtures/*.json text eol=lf

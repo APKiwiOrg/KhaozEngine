@@ -138,14 +138,9 @@ public sealed class SlangcResolverTests : IDisposable
     public void An_override_whose_version_probe_hangs_is_stopped_and_refused()
     {
         Directory.CreateDirectory(_cacheRoot);
-        var stub = Path.Combine(_cacheRoot, OperatingSystem.IsWindows() ? "slangc.cmd" : "slangc");
-        if (OperatingSystem.IsWindows())
-            File.WriteAllText(stub, "@ping -n 600 127.0.0.1 > nul\r\n");
-        else
-        {
-            File.WriteAllText(stub, "#!/bin/sh\nexec sleep 600\n");
+        var stub = Path.Combine(AppContext.BaseDirectory, "Fixtures", OperatingSystem.IsWindows() ? "hanging-slangc.cmd" : "hanging-slangc.sh");
+        if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(stub, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
 
         var refusal = Assert.Throws<ShaderBuildException>(() => SlangcResolver.Resolve(
             Pins(Archive()), stub, _cacheRoot, new FailingHandler(), null, Rid, SlangcCacheLock.DefaultTimeout, TimeSpan.FromMilliseconds(100)));

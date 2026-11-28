@@ -85,6 +85,43 @@ public sealed class BundleBuildTests : IDisposable
         Assert.Contains(source + "(2,", error);
     }
 
+    [Theory]
+    [InlineData("missing.pins.json")]
+    [InlineData("pins-folder")]
+    public void A_refusal_outside_slangc_and_spirv_val_exits_2(string pins)
+    {
+        Directory.CreateDirectory(Path.Combine(_folder, "pins-folder"));
+
+        var exit = Program.Run(
+            [
+                "--manifest", Path.Combine(_folder, "programs.json"),
+                "--out", Path.Combine(_folder, "out", "bundle.json"),
+                "--pins", Path.Combine(_folder, pins),
+            ],
+            TextWriter.Null,
+            TextWriter.Null);
+
+        Assert.Equal(2, exit);
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void A_work_folder_that_cannot_be_removed_leaves_the_build_result_in_place(Type cleanupFailure)
+    {
+        var folder = CopyFixture("cleanup", crlf: false);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => ShaderBundleBuilder.Build(
+            Path.Combine(folder, "programs.json"),
+            Path.Combine(folder, "no-such-slangc"),
+            "2026.23",
+            _ => null,
+            TextWriter.Null,
+            _ => throw (Exception)Activator.CreateInstance(cleanupFailure)!));
+
+        Assert.Equal(ShaderBuildFailure.ToolchainMissing, refusal.Failure);
+    }
+
     private string CopyFixture(string name, bool crlf)
     {
         var folder = Path.Combine(_folder, name);

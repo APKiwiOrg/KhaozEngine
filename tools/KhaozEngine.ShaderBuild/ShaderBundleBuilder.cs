@@ -11,6 +11,11 @@ public static class ShaderBundleBuilder
 {
     /// <summary>Builds in a work folder of its own, so concurrent builds of several projects never share files.</summary>
     public static byte[] Build(string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics)
+        => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder);
+
+    internal static byte[] Build(
+        string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
+        Action<string> removeWorkFolder)
     {
         var manifest = ShaderManifest.Load(manifestPath);
         var validator = SpirvValidator.Find(environment);
@@ -26,9 +31,21 @@ public static class ShaderBundleBuilder
         }
         finally
         {
-            if (Directory.Exists(work))
-                Directory.Delete(work, recursive: true);
+            try
+            {
+                removeWorkFolder(work);
+            }
+            catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+            {
+                // A scanner holding a file in the work folder must not replace the build's own result.
+            }
         }
+    }
+
+    private static void RemoveWorkFolder(string work)
+    {
+        if (Directory.Exists(work))
+            Directory.Delete(work, recursive: true);
     }
 
     private static BundleProgram BuildVariant(SlangCompiler compiler, string? validator, ManifestProgram program, ManifestVariant variant)

@@ -40,6 +40,11 @@ internal static class Program
             error.WriteLine($"error {refusal.Failure}: {refusal.Message}");
             return refusal.Failure == ShaderBuildFailure.CompileFailed ? 1 : 2;
         }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or InvalidOperationException or KeyNotFoundException)
+        {
+            error.WriteLine($"error {problem.GetType().Name}: {problem.Message}");
+            return 2;
+        }
     }
 
     private static Dictionary<string, string>? ParseOptions(string[] args)

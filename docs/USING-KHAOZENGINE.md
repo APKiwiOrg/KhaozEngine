@@ -27216,7 +27216,8 @@ using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
 - A missing, stale or malformed bundle refuses at load with `BundleMissing`, `BundleFormatUnsupported` (with
   `FormatVersion`) or `BundleCorrupt`, and an unknown id or variant with `BundleProgramUnknown` or
   `BundleVariantUnknown`. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the identifiers.
-- A wrapping factory forwards `CreateShaders` to its inner factory. The interface default throws
+- `SpriteBatch` and `GpuScaledCopy` send every factory a compiled program, so a game's fake or wrapping factory
+  that serves them must implement or forward `CreateShaders`. The interface default throws
   `NotSupportedException`, so a factory that never sees a compiled program needs no change.
 - A game's own GLSL keeps going through `CreateShadersFromSpirv`, unchanged. Authoring Slang bundles is an
   engine build step today, not a consumer one.

@@ -55,8 +55,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Vulkan hardware. [#1838](https://github.com/APKiwiOrg/KhaozEngine/issues/1838)
 - The 2D shaders are Slang, compiled at build time into a bundle the owning assembly embeds. `SpriteBatch`,
   masked sprite draws and `GpuScaledCopy` load their programs through `GpuShaderBundle` and
-  `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` and no longer compile GLSL at load. Their pixels match
-  the committed goldens on all three backends. Games and players need no new tool. Building the engine fetches
+  `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` and no longer compile GLSL at load. Every factory they
+  draw through now receives a compiled program, so a fake or wrapping factory that serves them must implement or
+  forward `CreateShaders`. Their pixels match the committed goldens on all three backends. Games and players need no new tool. Building the engine fetches
   the pinned slangc 2026.23, checks its SHA-256 and caches it under `KHAOZ_SLANGC_CACHE`, and `SLANGC` names a
   local copy instead. [Shaders](docs/SHADERS.md)
 - A pipeline built from a compiled program refuses resource layouts that do not match its bindings one to one

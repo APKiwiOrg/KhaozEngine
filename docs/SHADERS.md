@@ -180,7 +180,7 @@ SHA-256 and the executable's path inside the archive. Every bundle records the s
   `--slangc`. The tool refuses an executable that does not report the pinned version, so an override can
   never build a bundle that another machine could not reproduce.
 - Without `SLANGC`, the tool downloads the pinned archive, verifies its digest, and extracts it into the cache.
-  A first build with no network fails once with a message that names `SLANGC` and the pinned version, and
+  A first build with no network fails with a message that names `SLANGC` and the pinned version, and
   leaves no partial cache behind.
 - `KHAOZ_SLANGC_CACHE` sets the cache root. The default is `khaozengine/slangc` under the user's local
   application data folder: `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS and
@@ -269,10 +269,11 @@ would bind the wrong resource with no error. Because the bindings match the layo
 each binding its rank in set then binding order among the bindings of its register file (`b` for uniform
 buffers, `t` for read-only textures, `s` for samplers). slangc numbers each register file in declaration
 order, so within each register file a program declares its parameters in set then binding order. Parameters
-of different files may interleave freely: the sprite program declares its set 1 buffer before its set 0
-texture and sampler. The build step checks the rule and refuses a program that breaks it with
-`ManifestInvalid` naming the parameter, so only a bundle the build step did not write can meet the runtime
-refusal.
+of different files may interleave freely: the test fixture
+[`tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang`](../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang)
+declares its set 1 buffer before its set 0 texture and sampler. The build step checks the rule and refuses a
+program that breaks it with `ManifestInvalid` naming the parameter, so only a bundle the build step did not
+write can meet the runtime refusal.
 
 ### Direct3D 11 varyings
 
@@ -283,8 +284,11 @@ varying is a vertex input, vertex output or fragment input that is not a system 
 - Every user varying carries the semantic `TEXCOORD<location>`, where the location is its Vulkan location.
   The input layout names vertex location N `TEXCOORDN`, and slangc emits no semantic for a field that declares
   none, which FXC rejects.
-- The vertex output and the fragment input declare their user varyings in ascending location order, so the
-  same location lands in the same register in both stages.
+- The vertex output and the fragment input declare their user varyings in ascending location order. The same
+  location then lands in the same register in both stages only when the fragment input declares all of the
+  vertex output's user varyings, or a leading run of them. A fragment input that skips an earlier varying
+  shifts every later one into a different register
+  ([#1917](https://github.com/APKiwiOrg/KhaozEngine/issues/1917)).
 - The vertex output and the fragment input declare `SV_Position` after their user varyings. With the position
   first in one stage only, FXC places the first varying in a different register in each stage.
 - A vertex stage with user varying outputs declares every output, the position included, in its return value
@@ -307,10 +311,10 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
   optimizer pass reorders or folds its arithmetic. Every other stage and program compiles without those flags,
   so adding a precise program leaves every other program's bytes unchanged.
 - `-fp-mode precise` alone changes nothing in slangc 2026.23 output and emits no float-controls execution
-  mode, so only `-O0` changes the compiled bytes. Vulkan therefore declares `SignedZeroInfNanPreserve 32` on the vertex entry point
-  before module creation, through the same `SpirvPreciseMath.Declare` the GLSL path uses. The pipeline's
-  construction identity digests those declared bytes as the stage artifact, since they are what the driver
-  compiles, and keeps the bundled bytes as the stage source.
+  mode, so only `-O0` changes the compiled bytes. Vulkan therefore declares `SignedZeroInfNanPreserve 32` on
+  the vertex entry point before module creation, through the same `SpirvPreciseMath.Declare` the GLSL path
+  uses. The pipeline's construction identity digests those declared bytes as the stage artifact, since they
+  are what the driver compiles, and keeps the bundled bytes as the stage source.
 - A Vulkan device without float controls refuses the program with `GpuShaderPolicyUnsupportedException` and
   reason `FloatControlsUnavailable`.
 - Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage. Every

@@ -613,6 +613,11 @@ below). Each sharded leg runs as jobs named `<os> / <backend> / <shard>`:
   perspective sweep beside it. Native and Quality now have separate methods and Vulkan slices (#1458), with
   Performance and UltraPerformance together in a third method. Before the renderer probe reductions, the
   twelve Vulkan slices were balanced at 10.2 to 10.5 normalized test minutes in the source runs above.
+  The default history mode's asserted rows took the summed render job minutes from 229 to 349 on Vulkan and from
+  45 to 66 on Metal, between runs `46161349141` and `46163068231`. The slices are re-balanced from the second
+  run's per-test durations, which put every Vulkan slice at an estimated 25 to 31 test minutes. Metal splits
+  `TemporalFollowPhaseGpuTests` by method across its two slices, because that class had become a 34-minute
+  serial chain on `render-1`. The Direct3D 11 slices stayed under that run's `rest` job and are unchanged.
   `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` now uses a
   small near/far fixture and fixed draw-count observations. It runs in Windows' catch-all `render-4` and
   Vulkan's S-prefix `render-9`. Its dedicated Windows `render-1` and Vulkan `render-2` slices are removed,

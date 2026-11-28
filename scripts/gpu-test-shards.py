@@ -57,7 +57,11 @@ The shapes differ by backend:
     The cascade-cull method is now bounded, so its dedicated render-2 slice is removed and it joins
     the S-prefix slice. The remaining eleven slice names stay unchanged. The non-Render assemblies
     totalled 15.25 and 14.99 minutes and the rest jobs reached 20m03s and 20m00s. Its three named projects move 8.55 and 8.03 minutes to projects-1,
-    leaving 6.70 and 6.96 on rest plus its once-per-leg steps.
+    leaving 6.70 and 6.96 on rest plus its once-per-leg steps. The default history mode's rows (#1840) took
+    render-12 to 52 and render-6 to 48 test-minutes in run 46163068231, so the moving shade classes, the Native
+    orthographic sweep and perspective follow move to render-5, the fully lit visibility class to render-8,
+    follow stop to render-9 and the phase stop sweep to render-11. By that run's durations every slice then sums
+    25 to 31 minutes, the longest being the unchanged render-1, render-3, render-4 and render-7.
   * direct3d11-native runs classes in parallel on WARP but the methods of one class in series, so a slice
     costs its slowest class or about a third of its summed time, whichever is more. The original
     ShadowCascadeCullPerfGpuTests timing sweep took about 15 minutes there against 1 on Metal.
@@ -68,10 +72,14 @@ The shapes differ by backend:
     because four test hosts at once on the 4 vCPU runner starved a loopback Kestrel host past its 20 s
     HttpClient timeout. Serial, rest took 20.0 test-minutes in 39085526893, MapEditor.Tests 5.68 and
     Server.Tests 5.32 of them, so those two move to projects-2 and leave about 9 on rest. TemporalFollowPhaseGpuTests'
-    methods are spread over two slices so that class is no longer a 16-minute serial chain. The other three slices sum 29 to
-    35 minutes each.
+    methods are spread over two slices so that class is no longer a 16-minute serial chain. With the default history
+    mode's rows, run 46163068231 measured render-2 at 33, render-3 at 31 and render-4 at 21 minutes of wall time,
+    under that run's 39-minute rest job, so the table is unchanged.
   * metal-native has the same parallel shape on a real (paravirtual) GPU at about a third of the cost.
-    Render.Tests is about 32 summed minutes in two slices of 7 to 9 minutes of wall time each.
+    Render.Tests summed 113 minutes in run 46163068231, with the default history mode's rows, and
+    TemporalFollowPhaseGpuTests alone ran a 34-minute serial chain on render-1. Its methods are split between
+    the two slices, and render-1 also takes four Temporal prefixes to fill the parallel capacity beside its
+    half, for an estimated 22 and 23 minutes of wall time from that run's durations.
 Every run uploads each shard's TRX files as `shard-trx-<backend>-<shard>`, which carry the per-test durations
 to re-balance from. Re-balance by moving rules between slices. Coverage cannot drift whatever the rules say.
 """
@@ -123,7 +131,10 @@ NATIVE_RESOURCE_UPLOAD = [("~", "KhaozEngine.Tests.MapDoc.NativeResourceUploadGp
 
 RENDER_SLICES = {
     "metal-native": [
-        ("render-1", gpu("TemporalFollow", "TemporalLongHoldFollowGpuTests.") + NATIVE_RESOURCE_UPLOAD),
+        ("render-1", [("=", ORTHO_N), ("=", ORTHO_PU), ("=", PERSPECTIVE_PU), ("=", STOP)]
+         + gpu("TemporalFollowCameraGpuTests.", "TemporalFollowLinesGpuTests.", "TemporalFollowStopGpuTests.",
+               "TemporalLongHoldFollowGpuTests.", "TemporalM", "TemporalP", "TemporalR", "TemporalV")
+         + NATIVE_RESOURCE_UPLOAD),
         ("render-2", []),
     ],
     "direct3d11-native": [
@@ -137,15 +148,17 @@ RENDER_SLICES = {
         ("render-1", [("=", ORTHO_Q)] + gpu("I")),
         ("render-3", [("=", PERSPECTIVE_PU)] + gpu("B")),
         ("render-4", [("=", ORTHO_PU)] + gpu("G", "D")),
-        ("render-5", gpu("TemporalLongHoldFollowGpuTests.", "R", "TemporalC", "C")),
-        ("render-6", [("=", LINES), ("=", ORTHO_N)] + gpu("A", "TemporalM")),
+        ("render-5", [("=", ORTHO_N)] + gpu("TemporalLongHoldFollowGpuTests.", "R", "TemporalC", "C",
+                                            "TemporalMovingShade", "TemporalPerspectiveFollowGpuTests.")),
+        ("render-6", [("=", LINES)] + gpu("A", "TemporalM")),
         ("render-7", [("=", PERSPECTIVE_NQ)] + gpu("TemporalFastEdge", "TemporalFollowedHistory", "P",
                                                    "TemporalE", "TemporalU")),
-        ("render-8", gpu("TemporalS", "TemporalR", "M", "TemporalH")),
-        ("render-9", [("=", STOP)] + gpu("S", "Tab", "Target", "Telegraph", "Terrain", "Text", "Tile",
-                                       "Tool", "H", "L", "N")),
+        ("render-8", gpu("TemporalS", "TemporalR", "M", "TemporalH", "TemporalVisibilityFullyLitGpuTests.")),
+        ("render-9", gpu("TemporalFollowStopGpuTests.", "S", "Tab", "Target", "Telegraph", "Terrain", "Text",
+                         "Tile", "Tool", "H", "L", "N")),
         ("render-10", gpu("TemporalFollowCameraGpuTests.", "TemporalP", "O", "W", "V")),
-        ("render-11", gpu("TemporalG", "TemporalFollowLinesGpuTests.", "F", "TemporalN", "TemporalO") + NATIVE_RESOURCE_UPLOAD),
+        ("render-11", [("=", STOP)] + gpu("TemporalG", "TemporalFollowLinesGpuTests.", "F", "TemporalN", "TemporalO")
+         + NATIVE_RESOURCE_UPLOAD),
         ("render-12", []),
     ],
 }

@@ -32,6 +32,7 @@ KhaozEngine.Gpu/GpuScaledCopy.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenD.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenDMask.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenDLaterChanges.cs text eol=lf
+KhaozEngine.Render.Tests/Fixtures/taa-fine-frozen/*.glsl text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalLockReleaseProbe.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalDetailGateReadback.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalDetailResultGpuTests.cs text eol=lf

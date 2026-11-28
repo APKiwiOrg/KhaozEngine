@@ -112,6 +112,12 @@ internal sealed class TemporalDetailPass
     /// <summary>Borrowed transport export for test readback. Never dispose or write it.</summary>
     internal IGpuTexture TransportForTests => _transport!;
 
+    /// <summary>Borrowed validity classification for test readback. Never dispose or write it.</summary>
+    internal IGpuTexture ClassificationForTests => _classification!;
+
+    /// <summary>Borrowed resolve child target for test readback. Never dispose or write it.</summary>
+    internal IGpuTexture ChildForTests(int child) => _children[child]!;
+
     internal IGpuResourceSet ReadSet(int write) => _fineSets[write]!;
 
     internal void Release(GpuRetireQueue? retired)

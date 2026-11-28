@@ -1,0 +1,146 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using KhaozEngine.Gpu;
+using KhaozEngine.Render3D;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace KhaozEngine.Tests.Gpu;
+
+/// <summary>
+/// THE FINE HISTORY STORES AND PRESENTS WHAT ITS FROZEN PROGRAMS DO. Two scenes on one device draw the same frames, one
+/// on the shipped Fine programs and one on the programs frozen at ee9b7037c (<see cref="TemporalDetailFrozenPrograms"/>),
+/// and after every frame R, state and the presented frame are held to the rules the suite keeps for two compiled
+/// programs on the running device (<see cref="TemporalStillHistoryComparison"/>), while the fine atlas, the four children,
+/// the validity classification, previous depth and the visibility history compare byte for byte on every device. A
+/// cost change to the fine programs or their passes must keep this green.
+/// </summary>
+public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixture fixture, ITestOutputHelper output)
+    : IClassFixture<TemporalDetailExactCostFixture>
+{
+    const int Frames = 12, CutFrame = 8;
+
+    public enum CameraPath { Moving, Still, SlowPan, ThirdPan }
+
+    [GpuTheory]
+    [InlineData(TemporalUpscale.Native, false, CameraPath.Moving)]
+    [InlineData(TemporalUpscale.Native, false, CameraPath.Still)]
+    [InlineData(TemporalUpscale.Native, false, CameraPath.SlowPan)]
+    [InlineData(TemporalUpscale.Native, false, CameraPath.ThirdPan)]
+    [InlineData(TemporalUpscale.Native, true, CameraPath.Moving)]
+    [InlineData(TemporalUpscale.Native, true, CameraPath.Still)]
+    [InlineData(TemporalUpscale.Native, true, CameraPath.SlowPan)]
+    [InlineData(TemporalUpscale.Native, true, CameraPath.ThirdPan)]
+    [InlineData(TemporalUpscale.Quality, false, CameraPath.Moving)]
+    [InlineData(TemporalUpscale.Quality, false, CameraPath.Still)]
+    [InlineData(TemporalUpscale.Quality, false, CameraPath.SlowPan)]
+    [InlineData(TemporalUpscale.Quality, false, CameraPath.ThirdPan)]
+    [InlineData(TemporalUpscale.Quality, true, CameraPath.Moving)]
+    [InlineData(TemporalUpscale.Quality, true, CameraPath.Still)]
+    [InlineData(TemporalUpscale.Quality, true, CameraPath.SlowPan)]
+    [InlineData(TemporalUpscale.Quality, true, CameraPath.ThirdPan)]
+    public void Shipped_fine_programs_store_and_present_what_the_frozen_programs_do(
+        TemporalUpscale preset, bool shadowed, CameraPath path)
+    {
+        fixture.Reset(preset, shadowed);
+        TemporalDetailExactCostFixture.View shipped = fixture.Shipped, frozen = fixture.Frozen;
+        IGpuDevice device = fixture.Device;
+        string label = $"{preset} {(shadowed ? "shadowed" : "fully lit")} {path}";
+        output.WriteLine($"{device.Backend} on {device.Capabilities.DeviceName}, {label}, {TemporalDetailExactCostFixture.Width}x"
+            + $"{TemporalDetailExactCostFixture.Height}, {Frames} frames, cut at {CutFrame}");
+        var comparison = new TemporalStillHistoryComparison(output, device, $"{label} frozen vs shipped");
+        Action<Scene3D, int> shippedPath = Path(shipped.Stage, path), frozenPath = Path(frozen.Stage, path);
+        for (int frame = 0; frame < Frames; frame++)
+        {
+            if (frame == CutFrame)
+            {
+                frozen.Frame.Scene.CameraCut();
+                shipped.Frame.Scene.CameraCut();
+            }
+            byte[] expected = frozen.Draw(frozenPath, frame), actual = shipped.Draw(shippedPath, frame);
+            CheckFrame(frozen.Frame, frame, shadowed);
+            CheckFrame(shipped.Frame, frame, shadowed);
+            comparison.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
+                TemporalStillHistoryComparison.Side.Of(shipped.Frame), expected, actual);
+            CompareStores(device, frame, frozen.Frame, shipped.Frame);
+        }
+        comparison.AssertComplete();
+        Assert.Equal(Enum.GetValues<TemporalDetailFrozenPrograms.Role>(), fixture.Rewrite!.Replaced);
+        if (shadowed)
+            Assert.Contains(TemporalVisibilityHistoryGpuTests.Read(device, shipped.Frame.Scene.ResolvedVisibilityTarget!),
+                value => value < byte.MaxValue);
+    }
+
+    /// <summary>The shared views aged through other cases draw what a fresh view draws from the same phase.</summary>
+    [GpuFact]
+    public void The_aged_shared_view_matches_a_fresh_view_at_the_same_phase_after_a_reset()
+    {
+        fixture.Reset(TemporalUpscale.Quality, shadowed: true);
+        for (int frame = 0; frame < 3; frame++)
+            fixture.Shipped.Draw(Path(fixture.Shipped.Stage, CameraPath.ThirdPan), frame);
+        fixture.Reset(TemporalUpscale.Native, shadowed: false);
+        using var fresh = new TemporalDetailExactCostFixture.View(fixture.Device, null);
+        fresh.Frame.SkipFrames(checked((int)fixture.Shipped.Frame.Scene.CurrentFrameView.FrameIndex));
+        Action<Scene3D, int> shared = Path(fixture.Shipped.Stage, CameraPath.Moving), own = Path(fresh.Stage, CameraPath.Moving);
+        for (int frame = 0; frame < Frames; frame++)
+            Assert.Equal(fresh.Draw(own, frame), fixture.Shipped.Draw(shared, frame));
+    }
+
+    /// <summary>The Fine cost capture's moving field, or its first frame under a still camera or a steady pan.</summary>
+    internal static Action<Scene3D, int> Path(FrontStage stage, CameraPath path)
+    {
+        Action<Scene3D, int> field = TemporalResolveCostPerfGpuTests.FieldScene(stage);
+        if (path == CameraPath.Moving) return field;
+        float pixels = path switch
+        {
+            CameraPath.Still => 0f,
+            CameraPath.SlowPan => 0.08f,
+            CameraPath.ThirdPan => 1f / 3f,
+            _ => throw new ArgumentOutOfRangeException(nameof(path)),
+        };
+        return (scene, frame) =>
+        {
+            field(scene, 0);
+            scene.Camera.Target = new Vector3(pixels * stage.PixelWorld * frame, 0f, 0f);
+        };
+    }
+
+    static void CheckFrame(TemporalFixture fx, int frame, bool shadowed)
+    {
+        Scene3D scene = fx.Scene;
+        Assert.True(scene.ResolvedLastRenderForTests, $"frame {frame}: the scene did not resolve");
+        Assert.Equal(TemporalHistoryDetail.Fine, scene.TemporalHistoryDetailInEffect);
+        Assert.Equal(!shadowed, scene.TemporalResolveRendererForTests!.LastCurrentVisibilityFullyLit);
+        if (frame == CutFrame) Assert.Equal(TemporalResetReason.CameraCutRequested, scene.TemporalHistory.LastReset);
+    }
+
+    static readonly (string Name, Func<TemporalFixture, IGpuTexture> Target)[] Stores =
+    [
+        ("fine atlas", static fx => fx.Scene.TemporalHistory.DetailStore!.Color(fx.Scene.TemporalHistory.WriteIndex)),
+        ("child 0", static fx => fx.Scene.TemporalHistory.DetailStore!.ChildForTests(0)),
+        ("child 1", static fx => fx.Scene.TemporalHistory.DetailStore!.ChildForTests(1)),
+        ("child 2", static fx => fx.Scene.TemporalHistory.DetailStore!.ChildForTests(2)),
+        ("child 3", static fx => fx.Scene.TemporalHistory.DetailStore!.ChildForTests(3)),
+        ("classification", static fx => fx.Scene.TemporalHistory.DetailStore!.ClassificationForTests),
+        ("previous depth", static fx => fx.Scene.TemporalHistory.PreviousDepth(fx.Scene.TemporalHistory.WriteIndex)),
+        ("visibility history", static fx => fx.Scene.TemporalResolveRendererForTests!.VisibilityHistory
+            .Texture(fx.Scene.TemporalHistory.WriteIndex)),
+    ];
+
+    // The entry pairs keep R8 and depth exact on every device. No owner limits the fine stores or the classification.
+    static void CompareStores(IGpuDevice device, int frame, TemporalFixture frozen, TemporalFixture shipped)
+    {
+        foreach ((string name, Func<TemporalFixture, IGpuTexture> target) in Stores)
+        {
+            IGpuTexture left = target(frozen), right = target(shipped);
+            Assert.Equal((left.Width, left.Height, left.Format), (right.Width, right.Height, right.Format));
+            byte[] a = TemporalVisibilityFullyLitGpuTests.Bytes(device, left), b = TemporalVisibilityFullyLitGpuTests.Bytes(device, right);
+            if (a.AsSpan().SequenceEqual(b)) continue;
+            int stride = a.Length / checked((int)(left.Width * left.Height));
+            int texel = Enumerable.Range(0, a.Length).First(i => a[i] != b[i]) / stride;
+            Assert.Fail($"frame {frame}: {name} differs first at ({texel % left.Width},{texel / left.Width}): frozen "
+                + $"{Convert.ToHexString(a, texel * stride, stride)}, shipped {Convert.ToHexString(b, texel * stride, stride)}");
+        }
+    }
+}

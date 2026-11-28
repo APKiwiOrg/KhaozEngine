@@ -24,6 +24,12 @@ internal sealed class TemporalDetailStore(IGpuDevice gd)
     /// <summary>Borrowed live resolve transport for the path-count parity test. Never dispose or mutate.</summary>
     internal IGpuTexture TransportForTests => _resolve!.TransportForTests;
 
+    /// <summary>Borrowed live validity classification for the exactness oracle. Never dispose or mutate.</summary>
+    internal IGpuTexture ClassificationForTests => _resolve!.ClassificationForTests;
+
+    /// <summary>Borrowed live resolve child target for the exactness oracle. Never dispose or mutate.</summary>
+    internal IGpuTexture ChildForTests(int child) => _resolve!.ChildForTests(child);
+
     internal IGpuResourceSet ReadSet(int write) => _resolve!.ReadSet(write);
 
     internal void Resolve(IGpuCommandList cl, IGpuResourceSet inputs, int write, RenderPassProfiling? profiling) =>

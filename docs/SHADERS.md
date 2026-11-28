@@ -105,8 +105,8 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
 - The build step compiles that program's vertex stage with `-fp-mode precise -O0` for every target, so no
   optimizer pass reorders or folds its arithmetic. Every other stage and program compiles without those flags,
   so adding a precise program leaves every other program's bytes unchanged.
-- slangc 2026.23 emits no float-controls execution mode for `-fp-mode precise`, and its SPIR-V is otherwise
-  identical to the default. Vulkan therefore declares `SignedZeroInfNanPreserve 32` on the vertex entry point
+- `-fp-mode precise` alone changes nothing in slangc 2026.23 output and emits no float-controls execution
+  mode, so only `-O0` changes the compiled bytes. Vulkan therefore declares `SignedZeroInfNanPreserve 32` on the vertex entry point
   before module creation, through the same `SpirvPreciseMath.Declare` the GLSL path uses. The pipeline's
   construction identity digests those declared bytes as the stage artifact, since they are what the driver
   compiles, and keeps the bundled bytes as the stage source.

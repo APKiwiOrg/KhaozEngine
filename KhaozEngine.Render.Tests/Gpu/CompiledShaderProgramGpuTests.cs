@@ -52,7 +52,9 @@ namespace KhaozEngine.Tests.Gpu
             byte[] expected = scene.Draw(glsl);
             byte[] actual = scene.Draw(compiled);
 
-            Assert.Contains(expected, channel => channel != 0);
+            int centre = (Size / 2 * Size + Size / 2) * 4;
+            Assert.True(expected[centre] + expected[centre + 1] + expected[centre + 2] > 0, $"{dev.Backend}: the quad did not draw.");
+            Assert.Equal(new byte[] { 0, 0, 0, 255 }, expected[..4]);
             int differing = 0, largest = 0;
             for (int i = 0; i < expected.Length; i++)
             {

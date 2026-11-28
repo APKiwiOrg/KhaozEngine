@@ -27195,6 +27195,34 @@ overload `AssertComplete(IEnumerable<string> keys, rm, cultures...)` takes an ex
 
 ---
 
+## Compiled shader bundles (`GpuShaderBundle`, `CreateShaders`, 24.12.0)
+
+The engine's 2D shaders (the `SpriteBatch` programs and `GpuScaledCopy`) are Slang, compiled when the engine
+builds into a bundle its assembly embeds. A game needs no shader tool and calls nothing new: `SpriteBatch` and
+`GpuScaledCopy` read their bundles themselves. The API is public for a renderer that wants an engine program
+directly, or that wraps a factory:
+
+```csharp
+var bundle = GpuShaderBundle.FromAssembly(typeof(SpriteBatch).Assembly);
+GpuShaderProgram program = bundle.Get("sprite");            // Get(id, variant), "" is the default variant
+using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
+// Name `shaders` in a GpuPipelineDescription like any GLSL shader set.
+```
+
+- The pipeline's resource layouts must match `program.Bindings` one to one: element M of the layout at set N is
+  binding M of set N, of the binding's `GpuResourceKind`, with nothing extra. Anything else throws
+  `ShaderValidationException` with `BundleLayoutMismatch` and the first unmatched `Set` and `Binding`. Direct3D 11
+  also refuses a program whose HLSL registers differ from its layout rule with `D3D11RegisterMismatch`.
+- A missing, stale or malformed bundle refuses at load with `BundleMissing`, `BundleFormatUnsupported` (with
+  `FormatVersion`) or `BundleCorrupt`, and an unknown id or variant with `BundleProgramUnknown` or
+  `BundleVariantUnknown`. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the identifiers.
+- A wrapping factory forwards `CreateShaders` to its inner factory. The interface default throws
+  `NotSupportedException`, so a factory that never sees a compiled program needs no change.
+- A game's own GLSL keeps going through `CreateShadersFromSpirv`, unchanged. Authoring Slang bundles is an
+  engine build step today, not a consumer one.
+
+[docs/SHADERS.md](SHADERS.md) covers authoring, the manifest, the build step and per-backend loading.
+
 ## Device-free shader validation (`KhaozEngine.Gpu.ShaderValidation`)
 
 A custom GLSL shader that has a syntax error or miscompiles on one backend normally only blows up at first run on

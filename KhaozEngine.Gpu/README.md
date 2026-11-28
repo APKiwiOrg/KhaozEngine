@@ -540,6 +540,12 @@ What it owns today:
     about the GPU, so those members reported FALSE. Keep the gate: `CreateFence()` throws on a backend that
     answers false rather than return a fence that lies, and a caller that cannot get one keeps whatever it did
     before.
+- **Compiled shader programs.** `GpuShaderBundle.FromAssembly(assembly)` reads the Slang bundle an engine
+  assembly embeds, `Get(id, variant)` returns a `GpuShaderProgram` (its stages and binding table), and
+  `IGpuResourceFactory.CreateShaders(program)` turns it into a shader set any graphics pipeline can name. The
+  interface default throws `NotSupportedException`, so an external factory keeps compiling until it opts in.
+  Pipeline creation requires the program's bindings and the pipeline's layouts to match one to one, refused with
+  `BundleLayoutMismatch`. [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
 - **A shader source is compiled to SPIR-V once per process** (since 17.37.0,
   [#640](https://github.com/APKiwiOrg/KhaozEngine/issues/640)) - `CreateShadersFromSpirv` and
   `CreateComputeShaderFromSpirv` go through a process-wide memo in front of glslang, keyed on the source, the stage
@@ -946,8 +952,9 @@ to capture size before readback.
   has finished every submission that used it. A frame capture tap passes `FrameCaptureContext.Retire`. With no
   `retire` it stays alive until `Dispose`.
 
-The vertex stage is Render3D's fullscreen triangle copied verbatim, since this package does not reference
-Render3D. Every fullscreen pass over it renders vertically flipped on every backend, and the post chain undoes
+The pass is the `scaledCopy` program of this package's shader bundle ([docs/SHADERS.md](../docs/SHADERS.md)),
+created once through `CreateShaders`. Its vertex stage is Render3D's fullscreen triangle ported to Slang, since
+this package does not reference Render3D. Every fullscreen pass over it renders vertically flipped on every backend, and the post chain undoes
 that with a parity flip in its final blit. No blit follows this pass, so the fragment flips V itself.
 `GpuScaledCopyGpuTests` pins the orientation and channel order with a four quadrant source.
 

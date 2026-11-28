@@ -2,8 +2,8 @@
 
 A high-level (container / "Level 2") map of the path from a C# draw call to pixels on screen. Not line-by-line:
 the boxes name the real types so you can jump into the code, but the detail stops at the layer boundaries. For
-the GPU strategy rationale (the engine-owned backends, author-once GLSL) see
-[CROSS-PLATFORM.md](CROSS-PLATFORM.md).
+the GPU strategy rationale (the engine-owned backends, author-once shaders) see
+[CROSS-PLATFORM.md](CROSS-PLATFORM.md), and for the Slang build step see [SHADERS.md](SHADERS.md).
 
 ## The flow
 
@@ -73,15 +73,21 @@ flowchart LR
     GM --> LM["Scene3D.LoadMesh"] --> VB["GPU vertex + index buffers<br/>handle = MeshHandle"]
 ```
 
-**Shaders are authored once in GLSL and cross-compiled at load** (the reason there is no per-platform shader
-build step). Source lives inline in `Render3D/Internal/ShaderSources.cs` and `Render2D/SpriteBatch.cs`:
+**Shaders are authored once and every backend gets its own form from that one source.** The 2D programs are
+Slang, compiled at build time by slangc into a bundle the owning assembly embeds
+(`Render2D/Shaders/`, `Gpu/Shaders/`, [SHADERS.md](SHADERS.md)). The 3D families are still GLSL, inline in
+`Render3D/Internal/ShaderSources.cs`, and cross-compiled at load:
 
 ```mermaid
 flowchart LR
-    GLSL["GLSL #version 450<br/>(authored once)"] --> SPV["SPIR-V<br/>via Silk.NET.Shaderc"]
+    SLANG["Slang<br/>(authored once)"] -->|slangc at build time| BUNDLE["Embedded bundle<br/>SPIR-V + MSL + HLSL + bindings"]
+    BUNDLE --> BSPV["SPIR-V (Vulkan)"]
+    BUNDLE -->|newLibraryWithSource| BMSL["MSL (Metal)"]
+    BUNDLE -->|FXC| BHLSL["HLSL (D3D11)"]
+    GLSL["GLSL #version 450<br/>(3D families)"] --> SPV["SPIR-V at load<br/>via Silk.NET.Shaderc"]
     SPV -->|Silk.NET.SPIRV.Cross| MSL["MSL (Metal)"]
     SPV -->|Silk.NET.SPIRV.Cross| HLSL["HLSL (D3D11)"]
-    SPV --> GLO["GLSL (Vulkan / GL)"]
+    SPV --> VSPV["SPIR-V (Vulkan)"]
 ```
 
 ## The same path in words
@@ -118,8 +124,9 @@ flowchart LR
 5. `GpuBackendSelector` picked the backend at startup (`KE_GRAPHICS_BACKEND` override, then the game's stored
    user preference, then the OS probe, with a fallback if that backend cannot create a device), and `GpuCapabilities`
    /`GpuClip` fold per-backend clip-Y and depth-range differences in so the renderers stay backend-agnostic.
-6. The seam drives the chosen engine-owned backend (`KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`). Shaders were
-   cross-compiled from one SPIR-V blob at load, so the same GLSL runs everywhere.
+6. The seam drives the chosen engine-owned backend (`KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`). Each shader
+   came from one source: a 2D program from its build-time bundle, a 3D shader cross-compiled from one SPIR-V
+   blob at load.
 7. The GPU runs the vertex shader (world x view x proj), rasterizes to triangles + fragments, runs the fragment
    shader (lit / cel / textured), and writes the framebuffer. `AppWindow` calls `Present()` to put the
    swapchain image on screen.
@@ -677,5 +684,5 @@ feature defines which request changes allow a retry.
 | 2D batching | `KhaozEngine.Render2D/SpriteBatch.cs` + `Render2DSurface.cs` |
 | The backend seam | `KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuBackendSelector.cs`, `GpuCapabilities.cs`, `GpuClip.cs` |
 | Backend implementations | `KhaozEngine.Gpu.Metal/`, `KhaozEngine.Gpu.D3D11/`, `KhaozEngine.Gpu.Vulkan/` |
-| Shader source | `KhaozEngine.Render3D/Internal/ShaderSources.cs`, `KhaozEngine.Render2D/SpriteBatch.cs` |
+| Shader source | `KhaozEngine.Render3D/Internal/ShaderSources.cs` (GLSL), `KhaozEngine.Render2D/Shaders/` and `KhaozEngine.Gpu/Shaders/` (Slang) |
 | Geometry sources | `KhaozEngine.Render3D/MeshPrimitives.cs`, `MeshBuilder.cs`, `GltfLoader` |

@@ -1,5 +1,5 @@
-// Slang port of SpriteBatch.VertSrc and SpriteBatch.FragSrc (KhaozEngine.Render2D/SpriteBatch.cs), with the
-// same math, vertex input locations and set and binding numbers.
+// Test copy of the sprite program (KhaozEngine.Render2D/Shaders/sprite.slang), with the same math, vertex input
+// locations and set and binding numbers.
 
 struct ViewProjection
 {

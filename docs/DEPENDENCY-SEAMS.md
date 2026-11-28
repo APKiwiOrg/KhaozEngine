@@ -2065,6 +2065,17 @@ The same `InternalsVisibleTo` carries the other internal the backend needs, `IGp
 created device implements it to get the disposal latch the deleted Veldrid wrapper introduced in 2025, so a
 resource wrapper disposed after the device no-ops instead of calling into freed driver objects.
 
+**THE RUNTIME TOOLCHAIN IS LEAVING, and P2 is what makes that a contained change.** Engine programs move to Slang
+compiled at build time ([SHADERS.md](SHADERS.md)), one family at a time. A program read from a bundle reaches its
+backend through `CreateShaders(GpuShaderProgram)` and never touches glslang or SPIRV-Cross: Vulkan takes the
+bundled SPIR-V, Metal compiles the bundled MSL, and Direct3D 11 hands the bundled HLSL to its own FXC call. The
+backends read the bundle's binding table instead of `HlslRegisterRemap` and `MslIndexRemap`. The 2D programs
+(`sprite`, `sprite.masked`, `scaledCopy`) already take that path, and every other program still goes through the
+toolchain described above. When the last family moves, `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` leave
+`KhaozEngine.Gpu` and no backend changes, because none of them ever referenced the toolchain. The build-time
+compiler is not a package edge at all: it is slangc behind the
+[build-only tool edge](#shader-build-tool-a-build-only-edge).
+
 ### The shared-internal seam: four types all three backends now sit on
 
 The shader toolchain above was the FIRST thing the backends shared. It is not the only thing any more.

@@ -136,6 +136,25 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
         }
 
+        /// <summary>The key for one stage of a bundled program, over that stage's own HLSL, entry point and effective flags.</summary>
+        internal static string ForBundle(D3D11ShaderStage stage, uint flags, GpuShaderCompileOptions options,
+            string entryPoint, string hlsl)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(entryPoint);
+            ArgumentNullException.ThrowIfNull(hlsl);
+            var text = new StringBuilder(hlsl.Length + 256);
+            text.Append(BundleSchema).Append('\n')
+                .Append(EngineVersion).Append('\n')
+                .Append(D3D11ShaderProfile.For(stage)).Append('\n')
+                .Append(D3D11ShaderCompileFlags.For(stage, flags, options).ToString("x8", CultureInfo.InvariantCulture)).Append('\n')
+                .Append(entryPoint.Length.ToString(CultureInfo.InvariantCulture)).Append('\n').Append(entryPoint).Append('\n')
+                .Append(hlsl.Length.ToString(CultureInfo.InvariantCulture)).Append('\n').Append(hlsl);
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
+        }
+
+        /// <summary>The bundled-HLSL key format's own version, distinct from <see cref="Schema"/> so a bundled key never equals a GLSL one.</summary>
+        internal const string BundleSchema = "khaozengine-d3d11-bundle-dxbc-v1";
+
         /// <summary>
         /// A short human-readable tag for <paramref name="key"/>, used in ShaderValidationException.Label when
         /// the caller never labelled the shader. The seam's <c>CreateShadersFromSpirv</c> takes two GLSL strings

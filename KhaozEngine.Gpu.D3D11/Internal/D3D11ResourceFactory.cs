@@ -226,6 +226,13 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             => _shaders.CreateShaderSet(vertGlsl, fragGlsl, vertexOptions);
 
         /// <inheritdoc/>
+        public IGpuShaderSet CreateShaders(GpuShaderProgram program)
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            return _shaders.CreateShaderSet(program);
+        }
+
+        /// <inheritdoc/>
         public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
             => CreateComputeShaderFromSpirv(computeGlsl, default);
 

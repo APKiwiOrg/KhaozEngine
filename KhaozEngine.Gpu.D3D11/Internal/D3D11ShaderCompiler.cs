@@ -93,6 +93,28 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             return new D3D11ShaderSet(_liveness, prepared, CreateNativeGraphics);
         }
 
+        /// <summary>Queue a bundled program's HLSL. Its first bytecode, diagnostic or native consumer joins compilation.</summary>
+        internal ID3D11ShaderSet CreateShaderSet(GpuShaderProgram program)
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            var build = _native.Compilation;
+            var cache = _cache;
+            uint flags = _flags;
+            var diagnostics = _diagnostics;
+            var reflection = _reflection;
+            var options = new GpuShaderCompileOptions(program.VertexPreciseMath);
+            string? key = cache is null ? null : cache.Directory + "\0"
+                + D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, flags, options, program.Vertex.EntryPoint, program.Vertex.Hlsl) + "\0"
+                + D3D11ShaderKey.ForBundle(D3D11ShaderStage.Fragment, flags, options, program.Fragment.EntryPoint, program.Fragment.Hlsl);
+            var compilation = D3D11ShaderCompilation<D3D11CompiledPair>.Start(() => build.Program(program, flags, cache), key);
+            var prepared = compilation.Select(compiled => new D3D11PreparedGraphics(compiled,
+                D3D11ShaderEvidence.Bundled(program, program.Vertex, compiled.VertexDxbc, "vertex",
+                    D3D11ShaderCompileFlags.For(D3D11ShaderStage.Vertex, flags, options), diagnostics, reflection),
+                D3D11ShaderEvidence.Bundled(program, program.Fragment, compiled.FragmentDxbc, "pixel",
+                    D3D11ShaderCompileFlags.For(D3D11ShaderStage.Fragment, flags, options), diagnostics, reflection)));
+            return new D3D11ShaderSet(_liveness, prepared, CreateNativeGraphics) { Program = program };
+        }
+
         /// <summary>Queue a compute source. Its first bytecode, metadata or native consumer joins it.</summary>
         internal IGpuComputeShader CreateComputeShader(string computeGlsl, GpuShaderCompileOptions options = default)
         {

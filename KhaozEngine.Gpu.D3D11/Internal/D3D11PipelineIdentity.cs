@@ -55,7 +55,8 @@ internal static class D3D11PipelineIdentity
         string layout = Layout(layouts);
         string pipeline = Digest(w =>
         {
-            w.Write("graphics,vertex=main,pixel=main,no-specialization,dynamic=viewport+scissor,stencil=disabled");
+            w.Write($"graphics,vertex={vertex?.StageIdentity?.EntryPoint ?? "main"},pixel={pixel?.StageIdentity?.EntryPoint ?? "main"},"
+                + "no-specialization,dynamic=viewport+scissor,stencil=disabled");
             w.Write(vertex?.Artifact ?? ""); w.Write(pixel?.Artifact ?? ""); w.Write(layout);
             w.Write((int)d.Topology);
             var elements = D3D11InputLayoutPlan.Build(d.VertexLayouts, out uint[] strides);

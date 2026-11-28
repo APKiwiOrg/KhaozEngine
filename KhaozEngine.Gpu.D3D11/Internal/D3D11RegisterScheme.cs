@@ -200,6 +200,33 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             return total;
         }
 
+        /// <summary>
+        /// Refuses a bundled program whose HLSL register for a binding is not the one this rule gives the binding's
+        /// layout position. Runs after <see cref="GpuShaderBindingCheck.RequireMatches"/>, so every position exists
+        /// and its kind already selects the binding's register file.
+        /// </summary>
+        internal static void RequireBundleRegisters(GpuShaderProgram program, D3D11ResourceLayout[] pipelineLayouts)
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            ArgumentNullException.ThrowIfNull(pipelineLayouts);
+            foreach (GpuShaderBinding binding in program.Bindings)
+            {
+                D3D11RegisterSlot expected = Absolute(BaseFor(pipelineLayouts, (uint)binding.Set),
+                    pipelineLayouts[binding.Set].SlotAt(binding.Binding));
+                if (binding.HlslRegister >= 0 && expected.Index == (uint)binding.HlslRegister) continue;
+                throw new ShaderValidationException(ShaderValidationRefusal.D3D11RegisterMismatch,
+                    $"Shader program '{program.Id}' reads '{binding.Name}' at HLSL register {expected.Letter}{binding.HlslRegister}, "
+                    + $"but set {binding.Set} binding {binding.Binding} is {expected} under this pipeline's layouts. Slang "
+                    + "numbers each register file in declaration order, so declare the program's parameters in set then "
+                    + "binding order.")
+                {
+                    Label = program.Id,
+                    Set = binding.Set,
+                    Binding = binding.Binding,
+                };
+            }
+        }
+
         /// <summary>The absolute register for a layout-relative <paramref name="slot"/> under
         /// <paramref name="baseCounts"/>, which is what a bind call actually names.</summary>
         internal static D3D11RegisterSlot Absolute(in D3D11RegisterCounts baseCounts, in D3D11RegisterSlot slot)

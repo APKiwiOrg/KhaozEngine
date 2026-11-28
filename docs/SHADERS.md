@@ -100,7 +100,11 @@ pipeline names like any other.
   its Metal index, in the buffer, texture or sampler table its kind selects. The table's layout shape has one
   element per binding, which the binding rule below guarantees, so Metal's own layout-shape check always passes
   for a program that passed it.
-- Direct3D 11 does not load compiled programs yet and throws `NotSupportedException`.
+- Direct3D 11 compiles each stage's bundled HLSL at runtime with FXC (`vs_5_0` and `ps_5_0`), from its Slang
+  entry point name, under the same flags as the GLSL path. Each stage's DXBC goes through the disk cache under
+  its own key, which covers the stage's HLSL, entry point, profile and effective flags, so two programs with
+  the same stage share one entry. The vertex input signature gets the same contiguous `TEXCOORD` check as a
+  GLSL pair.
 
 A program's bindings and a pipeline's resource layouts match one to one on every backend. Layout element M of
 the layout at set N is binding M of set N, so:
@@ -120,6 +124,24 @@ the layout at set N is binding M of set N, so:
 The rule is exact so a program and layout pair that creates a pipeline on one backend creates it on every
 backend. Without it Vulkan would accept an unread element that Metal's layout-shape check refuses.
 
+Direct3D 11 binds by register, and a program's HLSL names the registers slangc assigned, so a pipeline also
+checks that they agree with the engine's register rule (`D3D11RegisterScheme`): each kind takes the next
+register of its file in layout order, and set N's registers start after every register the layouts before it
+use. After the binding check passes, any binding whose bundled HLSL register differs from the register its
+position gives throws `ShaderValidationException` with reason `D3D11RegisterMismatch`, the program id as
+`Label`, and the first such `Set` and `Binding` in set then binding order. Without the check the pipeline
+would bind the wrong resource with no error. slangc numbers each register file in declaration order, so a
+program that declares its parameters in set then binding order passes.
+
+A `.slang` program that runs on Direct3D 11 also follows two input rules, because FXC links stages and input
+layouts by semantic:
+
+- Every vertex input and varying carries the semantic `TEXCOORD<location>`. The input layout names vertex
+  location N `TEXCOORDN`, and slangc emits no semantic for a field that declares none, which FXC rejects.
+- The vertex output puts `SV_Position` after the varyings, and a fragment input that leaves the position out
+  then starts at the same registers. With the position first, FXC places the first varying in a different
+  register in each stage and Direct3D 11 cannot link them.
+
 A manifest program with `"vertexPreciseMath": true` gets the same precise policy as a precise GLSL pair:
 
 - The build step compiles that program's vertex stage with `-fp-mode precise -O0` for every target, so no
@@ -134,8 +156,13 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
   reason `FloatControlsUnavailable`.
 - Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage. Every
   other stage keeps fast math on.
+- Direct3D 11 compiles the precise vertex stage with the FXC `IeeeStrictness` flag, as it does a precise GLSL
+  vertex stage. The flag is part of that stage's cache key.
 
 The construction identity of a pipeline built from a program records the bundled source in place of GLSL. On
 Metal each stage's source digest is its bundled MSL (`khaozengine.bundle-msl/1`), the code-generation options
 are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, and the stage artifact stays
-`Unsupported`, because the runtime compile retains no native artifact.
+`Unsupported`, because the runtime compile retains no native artifact. On Direct3D 11 each stage's source
+digest is its bundled HLSL (`khaozengine.bundle-hlsl/1`), its artifact digest is the DXBC handed to the
+device, its entry point is the Slang entry point name, and the code-generation options are the FXC flags,
+profile and entry point with `frontend=khaozengine.shader-bundle/1`.

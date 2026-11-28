@@ -41,11 +41,10 @@
 # too. A leg is sharded when it runs its full suite on the schedule or a workflow_dispatch and the run neither
 # bakes nor sets renderTestFilter. metal-native also runs its full suite on push and pull_request, as one job
 # there (#1460, CONCURRENCY below). Each sharded leg runs as `rest` plus `render-1` to `render-N`
-# (Render.Tests in slices). The software legs also move named non-Render projects to `projects-N` shards
-# (#1458, #1471):
-#   metal-native        rest + 2 render slices = 3 jobs
-#   direct3d11-native   rest + projects-1 + projects-2 + 4 render slices = 7 jobs
-#   vulkan-native       rest + projects-1 + 12 render slices = 14 jobs
+# (Render.Tests in slices). Named non-Render projects use `projects-N` shards (#1458, #1471, #1897):
+#   metal-native        rest + MapEditor.Tests + 2 render slices = 4 jobs
+#   direct3d11-native   rest + projects-1 + projects-2 + 3 render slices = 6 jobs
+#   vulkan-native       rest + projects-1 + 11 render slices = 13 jobs
 # Each backend has its own slice table, balanced from that backend's measured per-test times. The split lives
 # in scripts/gpu-test-shards.py, which is also the coverage guard: every render shard checks that its
 # backend's slices partition the listed Render.Tests methods exactly once before it runs, and the per-backend
@@ -60,17 +59,17 @@
 # and reject Debug output. The build selection does not change test selection or coverage guards.
 #
 # CONCURRENCY. The org is on the Team plan: 60 concurrent GitHub-hosted standard jobs and 5 concurrent macOS
-# jobs (https://docs.github.com/en/actions/reference/limits). A default-input dispatch peaks at 25 jobs here
-# (3 Metal, 7 Windows, 14 Linux, the sync job), 29 with the `ci` dispatch the pre-tag gate runs beside it.
-# Metal takes no more than 3 because its slowest shard is already well under the Vulkan floor, so a fourth
-# macOS job would only spend the shared macOS allowance. That allowance is the one that binds in practice:
-# every push and pull_request runs Metal's full suite too, so overlapping runs share 5 macOS slots. While
+# jobs (https://docs.github.com/en/actions/reference/limits). A default-input dispatch starts 23 backend jobs
+# (4 Metal, 6 Windows, 13 Linux) plus sync. Three backend summaries follow their shards.
+# Metal isolates MapEditor.Tests so cold shader compilation cannot compete with other test assemblies (#1897).
+# The macOS allowance is the one that binds in practice:
+# every selected push and pull_request runs Metal's full suite too, so overlapping runs share 5 macOS slots. While
 # Metal was sharded on every trigger, two overlapping runs needed 6. A push run on main that started 18 s
 # before the gate dispatch (run 39041774821) held 3 slots, and the dispatch's render-1 shard queued 13 minutes
 # (run 39041795759 took 27.3 minutes against 21.3 uncontended at the same commit). So push and pull_request
 # run Metal's full suite as one job, about half an hour that nothing waits on, and a push run beside the gate
-# needs 4 macOS slots (#1460). On the Free plan's 20 total the gate would also queue three Linux or Windows
-# jobs until the first shards finish.
+# needs 5 macOS slots (#1460). Main pushes keep distinct groups. Multiple overlapping automatic Metal jobs
+# queue when a four-shard dispatch holds the other slots.
 #
 # What this does (suite split by leg + trigger, decided from measured cost + lavapipe stability):
 #   * The Metal NATIVE leg runs the engine's own KhaozEngine.Gpu.Metal backend
@@ -238,101 +237,27 @@
 # NOT required here (only the Vulkan/D3D11/Metal runtime plus a (software) rasterizer where there is no real
 # GPU). A shipped windowed game still needs SDL2 bundled per-RID; see docs/CROSS-PLATFORM.md.
 #
-# The fast inner-loop CI (build/test/pack/publish, GPU tests skipped) stays in ci.yml, untouched.
+# Product CI gives ordinary headless feedback independently of this workflow.
 
 name: cross-platform-gpu
 
-# The push path filter below was written as cost control, when every leg but Metal billed. On a public repo
-# it costs nothing, and it stays because it is also the right behaviour: a matrix that fires on every push
-# buries a real golden break in noise, and a docs push has no way to move a rendered pixel. On push it runs
-# only when something that can change a GPU golden is touched (rendering stack, the GPU seam, the GPU
-# test dir, or this workflow). Docs/netcode/etc. pushes skip it. PRs + manual bake still run as before.
 concurrency:
-  # Event name folded into the group so a gated push near the weekly cron cannot cancel the
-  # weekly full-suite sweep (or vice versa): push and schedule now get separate groups.
-  group: cross-platform-gpu-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A rerun keeps its old commit, so keep it out of the group for the current PR head.
+  group: >-
+    ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+        format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
+        (github.event_name == 'pull_request' && github.run_attempt == 1 &&
+        format('cross-platform-gpu-pr-{0}', github.event.pull_request.number) ||
+        format('cross-platform-gpu-{0}-{1}', github.event_name, github.run_id)) }}
+  cancel-in-progress: >-
+    ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' && github.run_attempt == 1) }}
 
 on:
   push:
-    branches: [ main ]
-    paths:
-      - 'KhaozEngine.Render3D/**'
-      # The Render3D ECS arm (Scene3DBinder, Transform3D, MeshInstance), split out of Render3D in 20.0.0.
-      - 'KhaozEngine.Render3D.Ecs/**'
-      - 'KhaozEngine.Render2D/**'
-      - 'KhaozEngine.Gpu/**'
-      # The native Direct3D 11 backend. Its shader path owns the FXC call, so a change here can reject HLSL
-      # that SPIRV-Cross emits, or hole a vertex input signature, and the Windows leg's FXC step
-      # below is the only thing that runs a compiler over the shipped programs (decision S5).
-      - 'KhaozEngine.Gpu.D3D11/**'
-      # The native Vulkan backend, watched for the same reason as its D3D11 sibling above and missed when
-      # the package landed after the #198 sweep (#546). A sibling package does NOT ride 'KhaozEngine.Gpu/**':
-      # that pattern needs the literal 'KhaozEngine.Gpu/' prefix, which is why D3D11 carries its own entry
-      # too. Until this line existed, a push touching only Vulkan sources got no matrix run, and the gap
-      # stayed invisible because branch merges bundle Render.Tests changes into the same push.
-      - 'KhaozEngine.Gpu.Vulkan/**'
-      # The native Metal backend, watched for the same reason as both siblings above and needing its own entry
-      # for the same reason vulkan-native did: 'KhaozEngine.Gpu/**' needs the literal prefix and does not match a
-      # sibling package. Without this line a push touching only Metal sources would get no matrix run, on the one
-      # backend whose leg is the strongest net in the program.
-      - 'KhaozEngine.Gpu.Metal/**'
-      - 'KhaozEngine.Gui/**'
-      - 'KhaozEngine.Primitives/**'
-      # Render/runtime stack layer between Gpu and Render2D/Render3D (AppWindow, GLFW). Was never watched (#198).
-      - 'KhaozEngine.Windowing/**'
-      # 2D game-loop facade (BootScreenRenderer is drawn and captured by KhaozEngine.Render.Tests/Gpu/
-      # BootScreenVisualTests.cs) plus its 3D scene adapter. Neither was watched (#198).
-      - 'KhaozEngine.Game/**'
-      - 'KhaozEngine.Game.Render3D/**'
-      # Render-free terrain field (height/biome/noise) and its Render3D mesher. Neither was watched (#198).
-      - 'KhaozEngine.Terrain/**'
-      - 'KhaozEngine.Terrain.Render3D/**'
-      # Render-free tile world document and its Render3D ground mesher, view and capture, watched for the same
-      # reason as the Terrain pair above. The four tileworld goldens (greybox, topdown, textured, river) render through
-      # both, and the document package owns TileWorldSpace and the shared triangulation the mesher reads, so a
-      # change confined to it moves those images without touching anything already on this list (#629).
-      - 'KhaozEngine.TileWorld/**'
-      - 'KhaozEngine.TileWorld.Render3D/**'
-      # Render-free deterministic particle sim and its Render3D billboard adapter. Neither was watched (#198).
-      - 'KhaozEngine.Particles/**'
-      - 'KhaozEngine.Particles.Render3D/**'
-      # Render-free telegraph style/resolve core (also draws the 2D path itself) and its Render3D ground
-      # path. Neither was watched (#198).
-      - 'KhaozEngine.Telegraphs/**'
-      - 'KhaozEngine.Telegraphs.Render3D/**'
-      # Headless snapshot runner (Shot2D) and its Shot3D extension, both driven end to end by
-      # KhaozEngine.Render.Tests/Gpu/SnapshotHarnessGpuTests.cs. Neither was watched (#198).
-      - 'KhaozEngine.Snapshot/**'
-      - 'KhaozEngine.Snapshot.Render3D/**'
-      # Map editor viewport and render tool carry their own [GpuFact] renders, and MapDoc is the document
-      # model those renders load. None were watched (#198).
-      - 'KhaozEngine.MapEditor/**'
-      - 'KhaozEngine.MapEdit.Tool/**'
-      - 'KhaozEngine.MapDoc/**'
-      # GoldenCompare delegates Downsample/Compare/Serialize entirely to this package, so a bug here can
-      # silently flip any golden's pass or fail. Wasn't watched (#198).
-      - 'KhaozEngine.Imaging/**'
-      # The GPU golden tests, the Imaging GoldenGridTests, and the Render3D/Terrain/ParticlesRender3D
-      # [GpuFact] suites all live in Render.Tests now (13.0.3 monolith split), and the committed goldens
-      # live under it too, so one whole-project gate covers what used to be five KhaozEngine.Tests/*
-      # subdirs (the 10.18.1 LF fix shipped without a matrix run because only Tests/Gpu was watched,
-      # hence whole-project gates rather than per-subdir lists).
-      - 'KhaozEngine.Render.Tests/**'
-      # MapEditor/MapEditTool/MapDoc tests moved here (13.0.3 split) and carry [GpuFact] renders plus the
-      # sample document RenderServiceTests and ViewportWorldDisposeOrderGpuTests render (#198).
-      - 'KhaozEngine.MapEditor.Tests/**'
-      - '.github/workflows/cross-platform-gpu.yml'
-      # Every graphics package version lives here (Vortice, Silk, SPIRV-Cross), and a bump can change a struct
-      # the backends hand to a driver by address (#1192), so a push that only moves a pin still runs the legs.
-      - 'Directory.Packages.props'
-  # No paths filter here (deliberate): pull_request already runs on every path unconditionally, a strict
-  # superset of the push list above, so it already "agrees" with push and needs no separate #198 fix.
+    branches: [main]
   pull_request:
-    branches: [ main ]
-  # Weekly full-suite pass on the four scheduled-tier legs, both D3D11 legs and both Vulkan legs (Metal runs the
-  # full suite on every trigger anyway). Sunday 18:00 UTC: a quiet slot, and any breakage surfaces before the
-  # working week. It is also the trigger that arms both validation tiers.
+  # Weekly full suite on all backends, including both Vulkan validation tiers.
   schedule:
     - cron: '0 18 * * 0'
   workflow_dispatch:
@@ -469,21 +394,18 @@ env:
   GPU_DISK_CACHE: ${{ (github.event_name == 'workflow_dispatch' && inputs.disableGpuDiskCache) && 'off' || '' }}
 
 jobs:
-  # Which legs this run uses. This exists as a JOB rather than as a condition because a matrix cannot be
-  # filtered by an input any other way: `strategy` is expanded before a job-level `if` is evaluated, and an
-  # `if` on the steps would still boot the runner and bill for it. The selection therefore has to arrive as
-  # data, which means a job that produces it.
-  #
-  # The leg table lives here for the same reason. Its per-leg rationale is directly above it, unchanged from
-  # when it sat in `strategy.matrix.include`.
-  #
-  # Cost: one billed Ubuntu minute on every run of this workflow, about $1.30 a month at the August 2026
-  # rate, against $5 to $25 a month saved on targeted dispatches. It is the cheapest job in the file by an
-  # order of magnitude, and it is what stops the expensive legs from starting at all.
+  # The leg table supplies the backend and shard combinations. The Scope step on push and pull_request
+  # publishes whether the matrix should run. GitHub evaluates the job condition before expanding the matrix.
   legs:
     name: select legs
     runs-on: ubuntu-26.04
+    # Takes seconds. Five minutes is the floor for a job this short.
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      selected: ${{ steps.scope.outputs.selected || 'true' }}
       matrix: ${{ steps.pick.outputs.matrix }}
       # Whether this run's selection includes the native Vulkan leg. The sync-validation job below is a
       # SEPARATE job, so it cannot read the matrix the way a matrix leg does, and gating it on the raw
@@ -494,8 +416,27 @@ jobs:
       # job. `[]` on every run that shards nothing (push, pull_request, bake, renderTestFilter).
       sharded: ${{ steps.pick.outputs.sharded }}
     steps:
-      # Only the shard plan is needed here, so the checkout is one file.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: github.event_name == 'push' || github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/actions/native-ci-scope/
+            /.github/ci-scope.txt
+            /scripts/gpu-test-shards.py
+          sparse-checkout-cone-mode: false
+      - name: Scope
+        id: scope
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        uses: ./.github/actions/native-ci-scope
+        with:
+          segments: '["map-editor", "render", "tile-edit", "world-map-gui"]'
+          base-events: push schedule
+
+      # Only the shard plan is needed on the full schedule and dispatch paths.
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: scripts/gpu-test-shards.py
           sparse-checkout-cone-mode: false
@@ -515,11 +456,9 @@ jobs:
           # `fullSuite` picks when a leg runs the whole suite vs the golden subset (see the test step's
           # filter expression, plus the cost + lavapipe-stability rationale in the header):
           #   always    - every trigger (Metal alone, on hosted macos-26)
-          #   scheduled - weekly schedule + workflow_dispatch only, which is the other four legs (both D3D11
-          #               legs billed 2x and both Vulkan legs 1x while the repo was private, golden subset
-          #               only on push/pull_request). Both Vulkan legs' full-suite runs additionally
-          #               serialize projects and collections (KE_TEST_BUILD_ARGS/KE_TEST_EXTRA_ARGS, header). Every leg is hosted and
-          #               free now, so these tiers are kept for feedback speed rather than for money.
+          #   scheduled - weekly schedule and manual dispatch run full on Direct3D 11 and Vulkan. Pushes and
+          #               pull requests run their golden subset for fast feedback. Vulkan's full suite also
+          #               serializes projects and collections (KE_TEST_BUILD_ARGS/KE_TEST_EXTRA_ARGS, header).
           #
           # `d3d11Adapter` is the leg's KE_D3D11_ADAPTER value, pinned to warp (decision G2). The leg pins it
           # rather than inheriting an accident of the runner image: unpinned, the selection resolves
@@ -601,13 +540,14 @@ jobs:
 
   gpu-golden:
     needs: legs
+    if: needs.legs.outputs.selected == 'true'
     # An unsharded leg keeps its historical name, so every push-path check reads as it did before #1438, Metal's
-    # `macos-26 / metal-native` included (#1460). A shard appends its own name, for example
-    # `ubuntu-latest / vulkan-native / render-3`. On the schedule and a dispatch Metal's checks are
-    # `macos-26 / metal-native / rest`, `/ render-1`, `/ render-2` and the `macos-26 / metal-native / full suite`
-    # job that answers for them.
+    # `macos-26 / metal-native` included (#1460). A shard appends its own name. The
+    # `macos-26 / metal-native / full suite` job combines the shard results.
     name: ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.shard != '' && format(' / {0}', matrix.shard) || '' }}
     runs-on: ${{ matrix.runner }}
+    # Twice the slowest completed job in the newest 100 runs, read 2026-11-19 (163 minutes, an unsharded Vulkan dispatch).
+    timeout-minutes: 330
     # All three legs are blocking, with no continue-on-error on any of them. Each verifies its OWN golden
     # family since 17.41.0, on the rasterizer its deleted incumbent used to share (macOS paravirtual Metal,
     # Windows WARP, Linux Mesa lavapipe), and each blocks by design rather than by record: a native
@@ -1057,9 +997,8 @@ jobs:
       # size of every Vortice struct the backend passes to the driver by address. Naming a Vortice type loads the
       # interop, which the suite forbids off Windows, so it early-returns PASSED on every other leg and the
       # "Golden" push filter does not select it. Here a Vortice upgrade that changes one of those sizes fails on
-      # every trigger instead of reaching a driver. A push reaches this workflow only through the paths above,
-      # and Directory.Packages.props, where Vortice is pinned, is not one of them. A bare version bump pushed
-      # alone is therefore caught on a pull request, a dispatch or the weekly run.
+      # every trigger instead of reaching a driver. Directory.Packages.props pins Vortice and selects this
+      # check on pushes and pull requests.
       #
       # No KE_GPU_TESTS and no backend selection: nothing here creates a device. Cheap enough (seconds) that it
       # runs before the suite, so a rejected shader fails fast instead of after a full golden pass.
@@ -1407,14 +1346,16 @@ jobs:
           run_suite() {
             dotnet test "$@" -c Release --no-build "${build_args[@]}" --filter "$suite_filter" --blame --results-directory "$PWD/TestResults" "${logger_args[@]}" "${extra_args[@]}" 2>&1 | tee -a TestResults/suite-output.log
           }
-          write_non_render_solution() {
+          write_project_solution() {
             # The root keeps exactly one solution. Rebase project paths into the generated solution's directory.
-            python3 scripts/gpu-test-shards.py solution "$KE_GRAPHICS_BACKEND" "$KE_TEST_SHARD" \
-              KhaozEngine.slnx TestResults/KhaozEngine.NonRender.slnx
+            local shard=$1 destination=$2
+            shift 2
+            python3 scripts/gpu-test-shards.py solution "$KE_GRAPHICS_BACKEND" "$shard" \
+              KhaozEngine.slnx "$destination" "$@"
           }
           status=0
           if [ "$KE_TEST_SHARD" = "rest" ] || [ "${KE_TEST_SHARD#projects-}" != "$KE_TEST_SHARD" ]; then
-            write_non_render_solution
+            write_project_solution "$KE_TEST_SHARD" TestResults/KhaozEngine.NonRender.slnx
             run_suite TestResults/KhaozEngine.NonRender.slnx "${non_render_args[@]}" || status=$?
             rm TestResults/KhaozEngine.NonRender.slnx
           elif [ -n "$KE_TEST_SHARD" ]; then
@@ -1427,11 +1368,18 @@ jobs:
             echo "shard $KE_TEST_SHARD filter: $suite_filter"
             run_suite "$render" || status=$?
           elif [ "$KE_TEST_ISOLATE_RENDER" = "1" ]; then
-            write_non_render_solution
+            write_project_solution "" TestResults/KhaozEngine.NonRender.slnx
             # Run both passes even after a test failure, and retain either failure as the step's exit status.
             run_suite TestResults/KhaozEngine.NonRender.slnx "${non_render_args[@]}" || status=$?
             run_suite KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj || status=$?
             rm TestResults/KhaozEngine.NonRender.slnx
+          elif [ "$KE_GRAPHICS_BACKEND" = "metal-native" ] && [ -z "$KE_RENDER_TEST_FILTER" ]; then
+            # Keep the cold native MCP capture clear of the other assemblies in single-job runs too (#1897).
+            write_project_solution projects-1 TestResults/KhaozEngine.MapEditor.slnx
+            write_project_solution rest TestResults/KhaozEngine.Remaining.slnx --include-render
+            run_suite TestResults/KhaozEngine.MapEditor.slnx || status=$?
+            run_suite TestResults/KhaozEngine.Remaining.slnx || status=$?
+            rm TestResults/KhaozEngine.MapEditor.slnx TestResults/KhaozEngine.Remaining.slnx
           else
             test_target=()
             if [ -n "$KE_RENDER_TEST_FILTER" ]; then
@@ -1808,6 +1756,8 @@ jobs:
     if: always() && needs.legs.result == 'success' && needs.legs.outputs.sharded != '[]'
     name: ${{ matrix.os }} / ${{ matrix.backend }} / full suite
     runs-on: ubuntu-26.04
+    # Takes seconds. Five minutes is the floor for a job this short.
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -1876,6 +1826,8 @@ jobs:
     # llvmpipe IS the device under test here. Promoting it is a golden re-bake, not a runner bump, and
     # it gets its own change. Same reasoning as the macos-26 pin above.
     runs-on: ubuntu-24.04
+    # Twice the slowest completed job in the newest 100 runs, read 2026-11-19 (20 minutes).
+    timeout-minutes: 45
     if: |
       needs.legs.outputs.vulkan_native == 'true'
       && (github.event_name == 'schedule'

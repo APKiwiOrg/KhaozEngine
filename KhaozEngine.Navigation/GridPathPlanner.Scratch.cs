@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using KhaozEngine.Collision;
 
@@ -37,7 +38,7 @@ public sealed partial class GridPathPlanner
     /// by two, so nothing is cleared between queries. When the counter would overflow, the stamps are
     /// cleared once and counting restarts.
     /// </summary>
-    sealed class SearchScratch
+    internal class SearchScratch
     {
         readonly double[] _gScore;
         readonly int[] _cameFrom;
@@ -46,37 +47,49 @@ public sealed partial class GridPathPlanner
         int _generation;
 
         readonly MemberBox[] _memberBoxes;
-        bool[] _memberFlags = Array.Empty<bool>();
-        (int Layer, int Cx, int Cz)[] _cells = Array.Empty<(int, int, int)>();
+        bool[] _memberFlags;
+        (int Layer, int Cx, int Cz)[] _cells;
 
         NavGrid? _rayGrid;
         float _rayRadius;
         readonly Func<int, int, bool> _rayBlocks;
 
         public SearchScratch(int totalNodes, int layerCount)
+            : this(totalNodes, layerCount, memberCapacity: 0, frontierCapacity: 0, chainCapacity: 0)
+        {
+        }
+
+        protected SearchScratch(int totalNodes, int layerCount, int memberCapacity, int frontierCapacity, int chainCapacity)
         {
             _gScore = new double[totalNodes];
             _cameFrom = new int[totalNodes];
             _incoming = new NavLinkKind?[totalNodes];
             _stamp = new int[totalNodes];
             _memberBoxes = new MemberBox[layerCount];
-            MemberLayers = new bool[layerCount];
+            MemberLayers = frontierCapacity == 0 ? new bool[layerCount] : Array.Empty<bool>();
+            _memberFlags = memberCapacity == 0 ? Array.Empty<bool>() : new bool[memberCapacity];
+            _cells = chainCapacity == 0 ? Array.Empty<(int, int, int)>() : new (int, int, int)[chainCapacity];
+            Open = frontierCapacity == 0 ? new() : new(frontierCapacity);
+            Chain = new(chainCapacity);
+            Waypoints = new(chainCapacity);
+            Members = new(memberCapacity);
+            MemberNodeIds = new(memberCapacity);
             _rayBlocks = (x, z) => Blocks(_rayGrid!, _rayRadius, x, z);
         }
 
         /// <summary>The search's open set, cleared by <see cref="BeginSearch"/>.</summary>
-        public PriorityQueue<int, (double F, int Seq)> Open { get; } = new();
+        public PriorityQueue<int, (double F, int Seq)> Open { get; }
 
         /// <summary>Reconstruction's node chain, start first.</summary>
-        public List<int> Chain { get; } = new();
+        public List<int> Chain { get; }
 
         /// <summary>Reconstruction's waypoints, copied into each returned path.</summary>
-        public List<NavWaypoint> Waypoints { get; } = new();
+        public List<NavWaypoint> Waypoints { get; }
 
         /// <summary>A region query's member feet positions, in grid scan order.</summary>
-        public List<Vector3> Members { get; } = new();
+        public List<Vector3> Members { get; }
 
-        public List<int> MemberNodeIds { get; } = new();
+        public List<int> MemberNodeIds { get; }
 
         public PlannerRegionBounds MemberBounds { get; private set; }
 
@@ -87,16 +100,33 @@ public sealed partial class GridPathPlanner
             MemberBounds = MemberBounds.Include(x, z);
         }
 
-        /// <summary>Per layer, whether a region query found any member on it.</summary>
-        public bool[] MemberLayers { get; }
-
-        public void BeginSearch()
+        /// <summary>Clears the entire stamp array at once when a synchronous search wraps.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal void BeginSynchronousSearch()
         {
             if (_generation >= int.MaxValue - 2)
             {
                 Array.Clear(_stamp);
                 _generation = 0;
             }
+            BeginSearch();
+        }
+
+        public bool NeedsWrap => _generation >= int.MaxValue - 2;
+
+        public int ClearStampBlock(int offset)
+        {
+            int count = Math.Min(256, _stamp.Length - offset);
+            Array.Clear(_stamp, offset, count);
+            int end = offset + count;
+            // Keep a wrapping generation until the last block. A cancelled wrap starts over on reuse.
+            if (end == _stamp.Length) _generation = 0;
+            return end;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void BeginSearch()
+        {
             _generation += 2;
             Open.Clear();
         }
@@ -130,14 +160,24 @@ public sealed partial class GridPathPlanner
             return _cells;
         }
 
-        /// <summary>Starts a region's membership: no members, no member layers, empty boxes.</summary>
+        /// <summary>Per layer, whether a synchronous region query found any member on it.</summary>
+        public bool[] MemberLayers { get; }
+
+        /// <summary>Clears the member lists and boxes before synchronous membership.</summary>
         public void ResetMembers()
+        {
+            ClearMemberLists();
+            Array.Clear(MemberLayers);
+            Array.Clear(_memberBoxes);
+        }
+
+        /// <summary>Clears member data shared by both drivers. The stepper replaces each candidate box.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        protected void ClearMemberLists()
         {
             Members.Clear();
             MemberNodeIds.Clear();
             MemberBounds = PlannerRegionBounds.Empty;
-            Array.Clear(MemberLayers);
-            Array.Clear(_memberBoxes);
         }
 
         /// <summary>Sets <paramref name="layer"/>'s candidate box and returns the flag offset after it.</summary>
@@ -147,7 +187,7 @@ public sealed partial class GridPathPlanner
             return offset + width * height;
         }
 
-        /// <summary>Sizes the flag storage for boxes covering <paramref name="cells"/> cells in total.</summary>
+        /// <summary>Ensures flags fit the candidate boxes. Only synchronous scratch can need to grow here.</summary>
         public void EnsureMemberFlags(int cells)
         {
             if (_memberFlags.Length < cells) _memberFlags = new bool[cells];
@@ -160,6 +200,8 @@ public sealed partial class GridPathPlanner
             MemberBox box = _memberBoxes[layer];
             _memberFlags[box.Offset + (z - box.Z0) * box.Width + (x - box.X0)] = member;
         }
+
+        public MemberBox CandidateBox(int layer) => _memberBoxes[layer];
 
         public bool IsMember(int layer, int x, int z)
         {
@@ -189,6 +231,6 @@ public sealed partial class GridPathPlanner
 
         /// <summary>One layer's region candidate cells: a <c>Width</c> by <c>Height</c> box at
         /// (<c>X0</c>, <c>Z0</c>), its flags starting at <c>Offset</c>. A zero width holds no cells.</summary>
-        readonly record struct MemberBox(int X0, int Z0, int Width, int Height, int Offset);
+        public readonly record struct MemberBox(int X0, int Z0, int Width, int Height, int Offset);
     }
 }

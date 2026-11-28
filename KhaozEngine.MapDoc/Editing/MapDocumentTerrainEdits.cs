@@ -2,15 +2,16 @@ using System;
 using System.Linq;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
 
 namespace KhaozEngine.MapDoc.Editing;
 
 /// <summary>A terrain edit as one complete document transaction, and the one home of the terrain transaction the editor
-/// runs. <see cref="MapTerrainEdits.Prepare"/> remains the low-level surface operation, which neither validates the
+/// runs. <see cref="MapTerrainEdits.Prepare"/> is the low-level surface operation, which neither validates the
 /// document nor reports what the surfaces support. This joins its surface candidate to a detached document copy,
 /// refreshes attachment descriptors, re-seats Y-null resolver-2 placements, names the water bodies the edit touches,
-/// validates the complete candidate and finalizes it, so the result carries its dependent foliage effects.</summary>
+/// validates and finalizes the candidate, and reports dependent foliage and placement changes.</summary>
 public static class MapDocumentTerrainEdits
 {
     public static MapPrefabEditResult Prepare(MapDocument document, MapAssetClosure assets, MapTerrainEdit edit)
@@ -21,7 +22,8 @@ public static class MapDocumentTerrainEdits
         MapDocumentEditFinalizer.Preflight(document, assets);
         MapDocument candidate = MapPrefabEditPreparation.Copy(document);
         var (writes, effects, _) = Apply(candidate, assets, edit);
-        return MapDocumentEditFinalizer.Finalize(document, new(candidate, writes, Name(candidate, effects)), assets);
+        var prepared = MapDocumentEditFinalizer.Finalize(document, new(candidate, writes, Name(candidate, effects)), assets);
+        return MapTerrainPlacementChanges.Include(document, prepared, assets);
     }
 
     /// <summary>Applies the terrain transaction to a detached <paramref name="candidate"/> in place and returns its write
@@ -32,7 +34,10 @@ public static class MapDocumentTerrainEdits
     {
         string? prefabs = candidate.Prefabs?.Digest();
         var transforms = candidate.NativeResourceTransforms?.ToArray() ?? [];
-        MapTerrainEditResult prepared = MapTerrainEdits.Prepare(candidate.Surfaces, edit);
+        MapSurfaceSet before = candidate.Surfaces;
+        // Reseating can update an attached surface's pose, so transformed bounds use the final candidate.
+        bool transformedSurfaces = transforms.Any(pose => pose.Kind == MapPrefabChildKind.Surface);
+        MapTerrainEditResult prepared = MapTerrainEdits.PrepareCore(before, edit, includeBounds: !transformedSurfaces, out var geometry);
         candidate.Surfaces = prepared.Candidate;
         MapPrefabAttachmentDescriptors.Refresh(candidate);
         MapNativeWriteSet reseat = assets is null ? MapPlacementSeats.Empty : MapPlacementSeats.Reseat(candidate, assets);
@@ -42,6 +47,26 @@ public static class MapDocumentTerrainEdits
             Prefabs = reseat.Prefabs || prefabs != candidate.Prefabs?.Digest(),
             NativeResourceTransforms = reseat.NativeResourceTransforms || !transforms.SequenceEqual(candidate.NativeResourceTransforms ?? []),
         };
+        if (prepared.Effects.Patches.Count != 0 &&
+            (transformedSurfaces || candidate.NativeResourceTransforms?.Any(pose => pose.Kind == MapPrefabChildKind.Surface) == true))
+        {
+            try
+            {
+                prepared = prepared with
+                {
+                    Effects = prepared.Effects with
+                    {
+                        OldBounds = geometry.Before.Bounds(before, transforms),
+                        NewBounds = geometry.After.Bounds(candidate.Surfaces, candidate.NativeResourceTransforms),
+                    },
+                };
+            }
+            catch (Exception error) when (error is MapExactOverflowException or OverflowException)
+            {
+                throw new MapDocumentException(MapDocumentRefusal.GeometryNotRepresentable, "terrain edit is not representable", error)
+                { Operation = edit.GetType().Name };
+            }
+        }
         return (writes, prepared.Effects, prepared);
     }
 

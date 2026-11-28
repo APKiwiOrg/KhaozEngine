@@ -31,6 +31,43 @@ namespace KhaozEngine.Render3D
             return TranslateModelErrors(identity, () => BuildSkinnedParts(LoadModel(glb, identity), identity, assetDirectory: null));
         }
 
+        /// <summary>The geometry of each skinned material part, in the same order and with the same geometry as
+        /// <see cref="LoadSkinnedPartsWithMaterials(ReadOnlyMemory{byte}, string)"/>, without decoding any material
+        /// map. The attachment outfit layer reads a custom scene's mesh this way when it binds an outfit.</summary>
+        internal static SkinnedGltfMesh[] LoadSkinnedPartGeometry(ReadOnlyMemory<byte> glb, string identity)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(identity);
+            return TranslateModelErrors(identity, () =>
+            {
+                var meshes = DecodeSkinned(LoadModel(glb, identity), identity, splitByMaterial: true);
+                var parts = new SkinnedGltfMesh[meshes.Count];
+                for (int i = 0; i < parts.Length; i++) parts[i] = meshes[i].Mesh;
+                return parts;
+            });
+        }
+
+        /// <summary>Read the material-part index lists of an already admitted skinned attachment without
+        /// decoding vertices or material maps. Order and rebasing match the full skinned import.</summary>
+        internal static ReadOnlyMemory<uint>[] LoadSkinnedPartIndices(ReadOnlyMemory<byte> glb, string identity)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(identity);
+            return TranslateModelErrors(identity, () =>
+            {
+                var (groups, _) = ReadSkinnedGeometry(LoadModel(glb, identity), identity, splitByMaterial: true, readVertices: false);
+                var indices = new ReadOnlyMemory<uint>[groups.Count];
+                for (int i = 0; i < indices.Length; i++) indices[i] = groups[i].Indices.ToArray();
+                return indices;
+            });
+        }
+
+        /// <summary>Read the skeleton of an already admitted skinned attachment without decoding geometry or
+        /// material maps. The attachment policy admits exactly one skin.</summary>
+        internal static Skeleton LoadAttachmentSkeleton(ReadOnlyMemory<byte> glb, string identity)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(identity);
+            return TranslateModelErrors(identity, () => BuildSkeleton(LoadModel(glb, identity).LogicalSkins[0]));
+        }
+
         static IReadOnlyList<GltfSkinnedMeshPart> BuildSkinnedParts(ModelRoot root, string identity, string? assetDirectory)
         {
             var meshes = DecodeSkinned(root, identity, splitByMaterial: true);

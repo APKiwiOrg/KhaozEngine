@@ -156,12 +156,20 @@ builds it and tests only the pure summary/verdict logic, never the timing worklo
 
 `tools/Renderer.Perf.Tests` is outside the solution. Its one opt-in performance fact is not an ordinary
 headless test. Every native measurement or load run needs separate owner approval naming the workload,
-leg, frame counts, duration and spending cap. The v1 paid manifest's campaign cap is at most USD 22, the owner's
-envelope for every v1 paid pilot and full unit including attempts already billed, and each unit's own cost cap must
-fit inside it. The owner raised it from USD 18 after the locked
+leg, frame counts, duration and spending cap. A v1 paid manifest's `approval.campaignMaximumUsd` is its campaign's
+envelope, at most USD 22. The envelope covers every paid pilot and full unit of that campaign including attempts
+already billed, and each unit's own cost cap must fit inside it. The first v1 campaign closed at USD 17.908 of its
+USD 22 envelope with the [published pair](performance/renderer/index-full-linux-full-windows.md). That envelope rose
+from USD 18 after the locked
 [Linux full unit](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/40599806485) refused and the locked
-[Windows full unit](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/40599810511) was cancelled. Both
-attempts count against it. Implementation approval never authorizes a dispatch, pilot, retry, profiler capture or follow-up
+[Windows full unit](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/40599810511) was cancelled, and both
+attempts count against it. A second v1 campaign on workload `faccc53b8` with a USD 9 envelope certified its Windows
+pilot and full unit, but both Linux full attempts on 16 GB machine.dev runners ran out of memory as the test process
+grew to about 14.6 GB ([#1912](https://github.com/APKiwiOrg/KhaozEngine/issues/1912)), so it published no pair. Linux paid units run on
+`gpu-t4-linux` again. A third v1 campaign on workload `4b72a73f9` with a USD 9 envelope published the
+[current pair](performance/renderer/index-full-linux-t4-baseline-full-windows-t4-baseline.md) for USD 2.36 of GitHub billing:
+a 4-minute Linux pilot and 10- and 16-minute Linux and Windows full units, reusing the Windows pilot from `faccc53b8`, whose
+renderer code is identical. Implementation approval never authorizes a dispatch, pilot, retry, profiler capture or follow-up
 measurement. Software Vulkan and WARP can establish
 correctness only. They cannot establish a hardware floor or a T4 result.
 
@@ -265,6 +273,12 @@ remain serialized and change settings, authored and construction identities. Omi
 without pinning the workload would silently change shadow work behind an unchanged identity. Frozen recipe
 files, digests and strict comparisons remain unchanged.
 
+Frozen recipes pin `RenderQuality.MaterialAnisotropy` to `1` because textured meshes used the linear sampler
+before the setting existed. The recipe-local resolver omits `1` from the frozen settings encoding. Other
+values remain authored inputs and change the settings and recipe identities. Surface maps frozen before
+material emissive existed carry no emissive map and a zero emissive colour, so the resolver omits both at
+those values. An emissive map or colour remains an authored input.
+
 The recipe-local JSON resolver omits `RigidInstanceDraw.ShadowMobility` only for `Static`, preserving the
 existing rigid construction bytes and digests. `Dynamic` and other nondefault values remain authored geometry
 inputs and change geometry and construction identities. Frozen recipe files and strict comparisons stay unchanged.
@@ -278,6 +292,16 @@ controls with 64 warm-up and 128 measured frames each. That is 16,944 retained f
 pilot has its own frozen schedule and 1,260 frames. Warm-up and conditioning remain separate from
 measured distributions. A three-frame batch has one completion drain and one harvest, including
 the final short batch. No frame trimming, fastest-iteration selection or adaptive warm-up is allowed.
+
+The measurement process holds every frame until the unit's report is written, so each frame keeps its named
+metrics in the in-memory form of `metric-vectors/2` (`RendererPerfFrameMetrics`). Frames with one key and
+descriptor set share one interned layout, and a frame stores only a presence bitmap and its nonzero values.
+Reads materialize metrics from a shared cache, so equal values return one instance. A dictionary per frame
+grew a Windows full unit to 14.34 GB of managed memory (`memory.peaks.managed.live.bytes`, run 46086585552),
+more than a 16 GB Linux runner can hold. `RendererPerfFrameMetricRetentionTests` bounds the retained bytes of a
+held per-pass frame by the 2 GiB unit budget divided by 16,944 frames.
+The recorder builds its metric keys once per recorder, and the codec encodes each layout's sorted order once,
+so report bytes are identical to encoding the same metrics as a map.
 
 Shader identities hash exact UTF-8 source bytes, including composed programs and shared fragments.
 Multiline C# literals retain their source file's checkout line endings when compiled. The shader
@@ -620,7 +644,7 @@ unattempted or incomplete compiler evidence cannot promote.
 
 Headless capture, accounting and file tests establish implementation behavior only. Primary native
 correspondence, real compiler payloads, unchanged-deadline acceptance, billed cost and the original
-consumer acceptance remain separate owner-approved gates. #1547 remains open for those proofs.
+consumer acceptance remain separate owner-approved gates.
 
 ## Raw artifact and strict reader
 
@@ -704,8 +728,11 @@ The unchanged 16,777,216-byte completion reserve includes four option tables req
 R=786432+4096*T, refusing A below 786432. D3D11 reserves 1,048,576 bytes. Each native reader receives
 the exact frozen request, with one outstanding reservation and checked actual-byte commits. Native
 reports are retained through refusal. No cap increase, frame pruning or native-field truncation is
-an admission remedy. Live verification precedes completion sampling and the accounting stamp.
-Cancellation, deadline and write failures preserve partial evidence and ordered original exceptions.
+an admission remedy. Live verification precedes completion sampling and the final accounting stamp.
+For a failed measurement, elapsed time and estimated cost include the initial partial JSON and Markdown
+write. Within budget, the writer atomically replaces the partial JSON with those values.
+Cancellation, deadline and write failures use bounded recovery and preserve partial evidence and
+ordered original exceptions.
 
 - `raw.format` must be `metric-vectors/2`. Shared metric descriptors retain name, unit, source,
   status and reason. A layout lists descriptor indices in order. Expand every referenced positive-zero
@@ -843,9 +870,8 @@ Promotion eligibility requires directory verification, the original valid assess
 and no newly detected drift or invalid partition. Optional unsupported counters and incomplete work
 models do not become measurements and do not independently invalidate sound frame timing.
 Failed, refused or partial publication keeps original failure and cleanup errors. It cannot supply
-promotable evidence or numerical comparison deltas. The existing partial-write accounting gap
-[#1547](https://github.com/APKiwiOrg/KhaozEngine/issues/1547) remains a proof limit. Offline analysis
-does not infer native cost or certify final sidecar availability from JSON alone.
+promotable evidence or numerical comparison deltas. Native cost and final sidecar availability
+require their own evidence beyond JSON decoding.
 
 ## Work models and reference gaps
 
@@ -973,10 +999,10 @@ remain visible with their reasons. Only available excess distributions enter the
 ranking. Investigation suggestions are leads, not established causes. If none is available, the
 summary says so and requests matched reference evidence.
 
-Three iterations establish within-job repeatability only. The summary retains that limit, the
-partial-write accounting proof limit in [#1547](https://github.com/APKiwiOrg/KhaozEngine/issues/1547),
-and the separate boundaries for optimization, consumer fit, Windows Vulkan and release. Successful
-publication does not close any of those boundaries.
+Three iterations establish within-job repeatability only. The summary records that scope and the
+separate gates for optimization, consumer fit, Windows Vulkan and release. The published campaigns
+establish final accounting for their completed runs. Separate headless tests cover failed partial-write
+accounting. [#1547](https://github.com/APKiwiOrg/KhaozEngine/issues/1547)
 
 Output is UTF-8 without a BOM, with LF line endings, invariant numbers, ordinal ordering and sorted
 JSON object keys. No publication time or input/output directory path enters the summary. Reversing
@@ -987,9 +1013,11 @@ which remains evidence of that failed publication rather than permission to over
 
 Store reviewed summaries under `docs/performance/renderer/`, and profile publications under
 `docs/performance/water-optics/`, with the original received artifacts retained in their workflow run. The publisher does not commit files or dispatch follow-up work.
-The first eligible pair is published in [docs/performance/renderer/](performance/renderer/index-full-linux-full-windows.md):
-Tesla T4 Linux Vulkan and Windows D3D11 full units at workload `2243d40a7`, with the graphics clock locked at 1,095 MHz.
-The [verification record](verification/2026-10-21-renderer-performance-baseline.md) lists every attempt that led to it.
+The current pair is [index-full-linux-t4-baseline-full-windows-t4-baseline](performance/renderer/index-full-linux-t4-baseline-full-windows-t4-baseline.md):
+Tesla T4 Linux Vulkan and Windows D3D11 full units at workload `4b72a73f9` on `gpu-t4-linux` and `gpu-t4-windows`, with the
+graphics clock locked at 1,095 MHz. The first pair, at workload `2243d40a7`, stays in
+[docs/performance/renderer/](performance/renderer/index-full-linux-full-windows.md), and its
+[verification record](verification/2026-10-21-renderer-performance-baseline.md) lists every attempt that led to it.
 
 For a received `water-optics-v2` or `water-optics-v3` pair, use the same offline verifier with the profile request schema
 `khaozengine.renderer-profile-request/1` and the same request fields:

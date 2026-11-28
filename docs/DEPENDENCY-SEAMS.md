@@ -89,7 +89,7 @@ backend depending on the tile adapter or changing the caller's arithmetic enviro
 | Player persistence, the float binding | `KhaozEngine.NetWorld` (`IWorldPersistenceHost`, the surface `WorldPersistence` drives, implemented by BOTH `WorldServer` and `ShardedWorldServer`, which since 17.40.0 DERIVES from `IPersistenceHost<PlayerMoveState>` and inherits every member below verbatim rather than declaring it: `PlayerJoined` / `PlayerLeaving` / `SetPlayerState` / `JoinedSlots` / `TryGetAccountId` / `TrySetPersistenceKeyResolver` / `TryGetPersistenceKey` / `TryGetPlayerState`, and since 17.37.0 the join-seed pair `SetResumePositionProvider` + `TryGetConfiguredSpawn`, both default interface methods so an existing implementer keeps compiling and simply keeps spawning every join at its configured spawn. `SetResumePositionProvider` keeps its NetWorld name and is bridged onto the generic `SetPositionHintProvider` by a re-implementation on this interface, so no implementer ever sees the generic one) | `WorldPersistence` (+ `WorldPersistenceConfig`, `PlayerRecord`, and the `ResumePositionCache` behind the join seed) is the FLOAT binding of `StatePersistence<PlayerMoveState>` (the row above) and wires it to any `IWorldStore`, keyed `player:{persistenceKey}` (the verified account subject by default, or one immutable pre-spawn resolver result). A TOKENLESS connection, which both heads hand over as `guest:{slot}`, is not persisted at all unless `WorldPersistenceConfig.PersistGuests` is set, and then under a durable per-session key rather than the seat) | (no extra dep, it rides whichever `IWorldStore` backend the game chose) |
 | Tile-world movement | `KhaozEngine.TileWorld.Netcode` (`TileWorldServer` / `TileWorldClient` over `Netcode`, `Replication`, `Sharding`, `Simulation`, `WorldStore` and `TileWorld`) | a SIBLING of `NetWorld`, not a dependent: the two movement stacks share the generic layers and nothing else, so a tile server never carries the float locomotion stack. `TileMoveSimulator` is the discrete `ITickSimulator` both heads run. `TileActorTraversalProfile` is an opaque game key that binds a server-owned actor to a registered collision map while players and prediction keep the constructor map. `TileCollisionBaker.Bake` can replace only the ground rule for such a map, then applies its ordinary object and wall passes. `TileWorldPersistence` is the tile binding of the persistence core two rows up, and the connect door is `Netcode.ConnectionGate` rather than anything tile-shaped. The admin seam `IAdminControllable` and the ban seam `IBanStore` both live in the `Netcode` assembly under their `NetWorld` names, so `TileWorldServer` implements the one and takes the other without the edge. Enforced by `ArchitectureTests.TileWorldNetcode_NeverReferencesNetWorld`, which asserts it on the package AND on its test project | (no extra dep) |
 | Tile target resolution | `KhaozEngine.TileWorld.Netcode` (`ITileTargets`, one required footprint-and-plane method plus default `TryGetAimPoint` and `GetInteractionReachPolicy` methods. `TileInteractionReachPolicy` can add diagonal and valid-overlap anchors through the shared `TileInteractionReach` kernel) | THREE implementations across TWO id spaces, which is the point of the seam. `TileDocumentTargets` is the read-through OBJECT space. `TileEntityTargets` is the server's tick-start ENTITY snapshot, excluding ghosts and holding a migrating entity only for its bounded grace window. `TileRemoteTargets` is the client's newest entity read. The optional seventh `TileWorldServer` and `TileWorldClient` constructor argument wraps those engine-owned entity resolvers with the same per-target policy selector on both heads. **TWO SPACES rather than one resolver is mandatory:** authored ids and net ids overlap exactly, so `TileCommandKind` discriminates them and `TileMoveSimulator` carries both resolvers. The entity resolver remains the final constructor argument on `TileMoveSimulator`, preserving positional callers. Combat continues to use default `TileReach` and ignores interaction policy. Presentation entity aim can be nominated through `TileWorldClient.EntityAimPointResolver` (`TileEntityAimPointResolver`), which receives the already-selected newest or delayed footprint and plane. Null, declined or nonfinite nominations use the centre, while unknown targets keep facing. Authored-object aim overrides remain on `ITileTargets.TryGetAimPoint` | (no extra dep) |
-| Tile ground height | `KhaozEngine.TileWorld.Netcode` (`ITileGroundHeight`, one `HeightAt(float tileX, float tileZ, int plane)` taking TILE units on the lattice and answering world METRES, which `TilePresenter` samples at the planar centre it draws the pose at) | `TileDocumentGroundHeight` is the engine's only implementation, the document's own bilinear lattice, and it is the ONE place tile units become world metres for a height read, which keeps the tile-z negation inside `TilePresenter.cs` and that one adapter. `TilePresenter(TileWorldDocument)` wires it, so a head built from the world file gets terrain with no call of its own. NULL is a first-class answer rather than a missing implementation: the `(tileSize, planeHeight)` presenter has no source and draws every pose at its plane index times `PlaneHeight`, which is what `TileWorldClient` installs before a document is loaded, and `TilePresenter.Ground` is how a head tells the two apart. A game substitutes its own for a streamed or generated terrain | (no extra dep) |
+| Tile ground height | `KhaozEngine.TileWorld.Netcode` (`ITileGroundHeight`, one `HeightAt(float tileX, float tileZ, int plane)` taking TILE units on the lattice and answering world METRES, which `TilePresenter` samples at the planar centre it draws the pose at) | `TilePresenter(TileWorldDocument)` wires `TileDocumentGroundHeight`. This adapter converts the sample position to world metres and calls `KhaozEngine.TileWorld` for the drawn triangle height, or the bilinear lattice height where no ground is drawn. The `(tileSize, planeHeight)` presenter has a null `Ground` and draws each pose at its plane index times `PlaneHeight`. `TileWorldClient` installs this flat presenter before a document is loaded. A game can supply its own source for streamed or generated terrain | (no extra dep) |
 | Tile actor behaviour | `KhaozEngine.TileWorld.Netcode` (`ITileActorBehaviour`, one `Decide` over a `TileActorContext` returning a `TileActorIntent`, plus `TileActorRandom`, the per-actor splitmix64 stream that lets an implementation stay stateless) | `TileWanderBehaviour` is the engine's own default (leash, chase, retaliate, stand-your-ground, wander, in that order), and a game replaces it wholesale rather than extending it. Nothing installs it: `TileActorHost.Behaviour` is null by default, so an actor with no behaviour stands where it was put. ONE behaviour instance is shared by every actor. The seam's line is drawn at exactly one place: an intent names a TILE or a TARGET and never a route, a step, a facing or a tick, so everything about HOW an actor moves stays inside the stepper both heads run and an actor can never move by a rule a player could not. The context carries a RESOLUTION answer for the held target and both damage records (`TargetResolved`, `LastDamagedByResolved`, `LastAttackedByResolved`), plus the actor's registered `TraversalProfile` and `TraversalMap`. The shipped wander behaviour uses that map for destinations, so mixed topologies do not leak through the behaviour seam | (no extra dep) |
 | Tile actor spawn admission | `KhaozEngine.TileWorld.Netcode` (`TileActorHost.SpawnAdmission`, one synchronous predicate over the ready `TileActorSpawner`) | **game-side**, null by default so every ready authored spawner is admitted. A false answer keeps an initial spawner `Empty`, or a due respawner `Waiting` at zero ticks, and retries on a later authoritative tick before actor allocation, linkage, or the spawn event. The consumer keeps durable and remote work outside the tick, then exposes its completed state through an in-memory lookup. Direct `TileWorldServer.SpawnActor` calls bypass the seam | (no extra dep) |
 | Tile combat rules | `KhaozEngine.TileWorld.Netcode` (`ITileCombatRules`: `Roll` over a `TileAttackContext` returning a `TileAttackOutcome`, and `AttackTicks` per attacker). The context carries both net ids, both committed tiles, both committed footprints (`AttackerFootprint` and `TargetFootprint`, trailing and defaulted since 19.0.0, for a rule that measures geometry itself), both healths and the tick | **game-side**, no engine implementation and deliberately none. The line is where a second game would disagree: the engine owns whether a swing is DUE (cooldown and optional preparation) and whether it is LEGAL (adjacency through `TileReach`), and this owns what it DOES. An actor's legality check uses its registered traversal map, which keeps final reach geometry aligned with its chase without adding combat styles or ranged rules. Players keep the constructor map. Null means nothing ever swings, which is the right default for a head that has not wired combat. The roll is NEVER predicted by a client, so the seam needs no cross-head determinism at all, only server-side reproducibility, which it gets from the engine's fixed roll order (oldest lock first, net id breaking the tie) | (no extra dep) |
@@ -522,6 +522,20 @@ exposes the property. `World.DefaultScheduler` itself is the per-world seam in `
 `SingleThreadedJobScheduler`, so a world stays byte-identical until a game opts in, and an explicit per-call
 scheduler still wins over it.
 
+## Wearer motion seams: Attachments.Render3D references Simulation and Determinism
+
+```
+KhaozEngine.Attachments.Render3D -> KhaozEngine.Simulation   (IJobScheduler for WornMotionBatch)
+KhaozEngine.Attachments.Render3D -> KhaozEngine.Determinism  (DeterministicFpScope for wearer motion)
+```
+
+The renderer arm owns per-wearer stepping and validates the bound inputs before scheduling independent
+solves. Using the existing scheduler seam lets games choose inline or dedicated workers without pulling a
+scheduler into the GPU-free attachment definitions or the base renderer. Game3D already carries Simulation
+through Game. The direct Determinism reference lets the arm apply the same floating-point controls to direct
+and batched steps, including when a consumer supplies its own scheduler. The renderer arms' direct dependency
+test pins both edges.
+
 ## PNG I/O: shared malformed-data base
 
 `KhaozEngine.Imaging` references only `KhaozEngine.Primitives` for `MalformedDataException`, the shared
@@ -536,6 +550,12 @@ BCL `NotSupportedException` base. Both carry `PngDecodeRefusal`.
 canonical JSON, reference checks, the `IAttachmentAssetSource` byte seam, directory source policy and
 embedded rigid and skinned GLB preflight. `AttachmentGlb.ComputeRigIdentity` provides versioned body
 fit evidence from raw accessor bytes and canonical rest frames, excluding animation and appearance.
+Body region maps, the outfit rule and the coverage claim check live here too. The check takes plain
+positions and indices, plus part IDs for pieces with motion and masks for the moving parts, so a tool can
+explain or check an outfit offline.
+Body collider data and the chain solver also live here. The solver takes world-space transforms
+and capsules through `System.Numerics`, so a tool can simulate a worn set from exported poses. The core grants
+`InternalsVisibleTo` to the renderer arm for preparing and advancing the same solver frame in separate phases.
 JSON uses `System.Text.Json` and hashing uses SHA-256 from the BCL. No renderer or particular
 skeleton type appears in its API. Publishers reference it directly. Foundation and Server do not
 gain an attachment dependency.
@@ -544,18 +564,31 @@ gain an attachment dependency.
 `ZeroDependencyLeaves_CarryNoProjectReferences` continues to pin Primitives as a leaf.
 The renderer's existing dependency allowlist and ECS-free closure remain unchanged.
 
-`KhaozEngine.Attachments.Render3D` references only Attachments and Render3D. It resolves contract
+`KhaozEngine.Attachments.Render3D` references Attachments, Determinism, Render3D and Simulation. It resolves contract
 joints to skin-bone indices, composes rigid transforms and binds garment palettes against an explicit
-host mesh's inverse binds. Both kinds use the body's current joint model palette.
-Game3D carries this arm. `RendererArms_ReferenceOnlyTheirOwnerAndRender3D` pins its two edges
+host mesh's inverse binds. Both kinds use the body's current joint model palette. A chained part
+also uses its own rest or simulated joint frames. The arm binds colliders and owns per wearer motion.
+Game3D carries this arm. `RendererArms_ReferenceOnlyTheirDeclaredDependencies` pins its edges
 alongside the Render3D.Ecs arm, and the umbrella membership lock includes it. Foundation and Server
 remain unchanged. Render3D's material-part memory importer reuses its existing glTF decoding.
 
 The arm also owns verified byte snapshots, per-scene upload sharing and transactional resource leases.
 `IAttachmentScene` is an optional upload and full-descriptor draw capability. Its Scene3D adapter
 uses the renderer's deferred unload APIs. The shipped tile-world scene implements this capability
-without adding attachment members to `ITileWorldScene`. The tile renderer references the attachment arm,
-and the attachment arm has no dependency back to TileWorld. Dispose attachment caches before their scene.
+without adding attachment members to `ITileWorldScene`. Outfits need the separate optional
+`IAttachmentViewScene`. Both shipped adapters also implement `IAttachmentDisplacedViewScene` for
+parts that lift. The tile renderer references the attachment arm, and the attachment arm has no dependency
+back to TileWorld. Dispose attachment caches before their scene.
+Render3D grants `InternalsVisibleTo` to the arm for the attachment upload and binding paths. A skinned lease and a cache call
+`Scene3D.RefuseSourcesWithLiveViews` before releasing anything, so a live mesh view refuses the release before any
+handle unloads. An outfit reads each tagged mesh's index lists and any rest positions it needs for lift when it
+binds. Scene3D leases lend their retained geometry. For a custom lease, the cache decodes verified bytes once per
+mesh identity per bind. It uses `GltfLoader.LoadSkinnedPartGeometry` for a mesh used by any part that declares
+lift and `GltfLoader.LoadSkinnedPartIndices` for other tagged meshes. Both paths skip material maps.
+A chained bind reads the garment hierarchy and rest locals from those bytes through
+`GltfLoader.LoadAttachmentSkeleton`, which skips geometry decoding and material maps. The shipped upload
+lease also uses an internal Scene3D seam to grow a chained mesh's bounds and propagate them to its views.
+These integration members are internal.
 
 ## Render3D ECS arm: the renderer carries no Ecs edge
 
@@ -575,7 +608,7 @@ from a kit manifest, and `SnapshotTool` compares rendered PNGs, and neither touc
 base namespace `KhaozEngine.Render3D`, so source compiles unchanged once the package is referenced. It uses only
 public `Render3D` surface and needs no `InternalsVisibleTo`. `Render3D_StaysSeamsOnly` no longer allows `Ecs`,
 `Render3D_ClosureStaysEcsFree` refuses `Ecs`, `Simulation` and `Serialization` anywhere in the `Render3D` closure,
-and `RendererArms_ReferenceOnlyTheirOwnerAndRender3D` pins the arm's two edges.
+and `RendererArms_ReferenceOnlyTheirDeclaredDependencies` pins the arm's two edges.
 
 ## Determinism at the scheduling boundary: Simulation references Determinism
 
@@ -583,7 +616,7 @@ The floating-origin major added one edge, acyclic, and it cost `KhaozEngine.Simu
 status:
 
 ```
-KhaozEngine.Simulation -> KhaozEngine.Determinism   (DeterministicFpScope, around each ThreadPoolJobScheduler body and fan-out)
+KhaozEngine.Simulation -> KhaozEngine.Determinism   (DeterministicFpScope around jobs and the caller fan-out)
 ```
 
 `DeterministicFp` pins the floating-point control register (rounding mode, FTZ/DAZ, trap masks) on the CALLING
@@ -596,7 +629,7 @@ fan-out, because a thread the pool creates for the call can start with its creat
 fan-out that was the process's first thread pool use, from a caller rounding toward zero, left every pool thread
 rounding toward zero. `ShardHost.Tick` installs the same scope around each cell's step, so the guarantee holds
 whichever scheduler is in use. Entering twice is harmless, since the inner scope restores exactly what the outer
-one had already made canonical.
+one had already made canonical. `WorkerJobScheduler` uses the same scopes for its dedicated workers and caller.
 
 `Determinism` references only `Diagnostics` (for one startup warning), so the transitive closure stays headless
 and GPU-free and every umbrella-purity guard is unaffected. The architecture test is narrowed rather than deleted:
@@ -823,6 +856,44 @@ following or action queue.
 `ArchitectureTests.Movement.cs` pins both project-reference sets, the absence of third-party packages,
 and Movement's absence from every umbrella closure. Movement also joins the shared `OptInBackends` guard.
 
+## Continuous-world legacy delta serving
+
+`KhaozEngine.Netcode` grants `InternalsVisibleTo` to `KhaozEngine.NetWorld` for
+`NetServer.SendFramedDataTo`. NetWorld passes the complete session Data frame through the ordinary connection lookup
+and synchronous transport call. The frame uses the delta writer's buffer, which keeps it stable when a transport
+callback sends ordinary session data through NetServer's session scratch.
+
+`KhaozEngine.Replication` grants `InternalsVisibleTo` to NetWorld for `AoiDeltaReplicator.BorrowForServe`,
+the returned `ServeFrame` window and its disposal, and `CompleteLegacyServePass` for buffer retention. The scope
+keeps the frame borrowed through the transport call. A nested build gets independent bytes while the original
+window is lent. NetWorld also reads `LegacyAllocationsForTests` and uses `LegacyDeltaAllocationProbe` and
+`LegacyDeltaPhase` for optional allocation measurements from body build through send. Standalone callers use the
+public owning `WriteFor` contract. These grants add no public borrowed-buffer or raw-send API, project reference
+or third-party dependency. The packages ship together under `KhaozEngineVersion`.
+
+## Client session and replication receive
+
+- `KhaozEngine.Netcode` grants `InternalsVisibleTo` to `KhaozEngine.Netcode.LiteNetLib` for
+  `IOwnedReceiveFrames`. The transport marks its connected receive arrays as dedicated to their queued events.
+- `KhaozEngine.Netcode` grants `InternalsVisibleTo` to `KhaozEngine.TileWorld.Netcode` for the
+  borrow-enabled `NetClient` constructor, `TryDequeueFrame`, and `ClientSessionFrame.Kind`,
+  `RejectReason` and `Payload`. The tile client uses the frame only during synchronous dispatch.
+- `KhaozEngine.Netcode` grants `InternalsVisibleTo` to `KhaozEngine.Server.Tests` solely for the allocation
+  diagnostic's session phase. It uses the borrow-enabled `NetClient` constructor, `TryDequeueFrame`,
+  and `ClientSessionFrame.Kind` and `Payload` to measure that phase independently of world dispatch.
+- `KhaozEngine.Replication` grants `InternalsVisibleTo` to `KhaozEngine.TileWorld.Netcode` for
+  `ClientReplicationView.TryApplyBorrowed`. The tile client passes the exact bounded snapshot body
+  through apply without copying it from the envelope.
+- The existing `KhaozEngine.Netcode` grant to `KhaozEngine.NetWorld` also covers the borrow-enabled
+  `NetClient` constructor, `TryDequeueFrame`, and `ClientSessionFrame.Kind`, `RejectReason`, `Payload`
+  and `Reliability`. The world client uses these during its synchronous session drain.
+- The existing `KhaozEngine.Replication` grant to `KhaozEngine.NetWorld` also covers
+  `ClientReplicationView.TryApplyBorrowed` for bounded legacy apply and `EnumerateEntities` for
+  walking the live entity order without boxing the enumerator during render snapshot fill.
+
+These grants use existing package references. The public session dequeue and the public protocol decoders
+return owning results.
+
 ## Tile world package edges
 
 `KhaozEngine.TileWorld` adds four edges, all acyclic and all onto packages that already sit below it:
@@ -990,7 +1061,8 @@ Three forward edges and no backend: the caller picks the `IPhysicsWorld`, and on
 registration/extent values. Water column candidates are indexed by their actual rounded bounds. The height and normal delegates are plain
 `Func` types, so the floor sampler would need no reference by itself. `KhaozEngine.TileWorld` grants it
 `InternalsVisibleTo` for `TileObjectPlacement.PlanarBasis` and `AnchorPlanar`, so an object's box uses the
-quarter-turn basis its drawn model uses.
+quarter-turn basis its drawn model uses. The physics sampler, its water proofs and the tile presenter share
+the drawn triangle selection and height arithmetic in `KhaozEngine.TileWorld`.
 `ArchitectureTests.TileWorldPhysics_ReferencesOnlyTileWorldPhysicsAndLocomotion` pins the three edges and the
 absence of any package reference, and `TileWorld.Physics` is on the `OptInBackends` list.
 

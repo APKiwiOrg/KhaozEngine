@@ -80,6 +80,12 @@ Records, spaces, corner owners and material uses are carried by the named patch 
 `OwnerChanges` reports changed corner owners only for patches present in the result. Removed patches
 remain in `Patches` for publication, with no owner-change entries.
 
+Use `MapDocumentTerrainEdits.Prepare(document, assets, edit)` to capture the resolved poses of any placements
+reseated by the edit. Pass its effects to MapDoc.Physics residency and navigation invalidation to include the
+old and new geometry of those placements. `Describe()` includes `reseatedPlacements` only when a resolved pose
+changed. Each row contains the placement ID, its previous pose and its new pose, with pose components in X, Y, Z,
+yaw and scale order.
+
 The terrain API, new in 20.30.0, uses `MapTerrainEdits.Prepare(surfaces, edit)` to return a detached candidate,
 its exact `MapNativeWriteSet` and effects without mutating the input. `MapSetCornerHeights`, `MapSmoothCorners`,
 `MapSetCells` and `MapSetPresence` use patch-local coordinates (presence takes slot-cell indices).
@@ -94,6 +100,13 @@ of its dependants or re-anchoring of its records, respectively. Re-anchoring upd
 including surface span metadata. `MapCompositeEdit` prepares its ordered edits as one candidate.
 `MapConvertFinePatch` reuses `MapFinePatchConversion`, including its authored-difference policy.
 Preparation validates references, seams and owners and refreshes affected surface semantic digests.
+The effects name patches with changed payloads, patches with changes to their surface frame, role or
+presence policy, and patches that anchor wall strips whose boundary chains read a changed frame.
+For a declaration-only edit, the bounds cover the selected surface geometry and wall strips.
+`MapDocumentTerrainEdits.Prepare` and editor transactions apply each snapshot's standalone surface poses to
+its terrain vertices and boundary points, so residency and navigation can invalidate both world extents.
+The surface-only API reports bounds in authored coordinates. Publication records declaration-only surface
+edits in `WriteSet.SurfaceIds`.
 Heights, smoothing, presence and ownership invalidate Terrain, Physics, Nav and Residency. Topology and
 conversion also invalidate Material. Cell material-ID changes alone invalidate Terrain and Material,
 other cell fields invalidate all five, and re-anchoring alone invalidates Residency.

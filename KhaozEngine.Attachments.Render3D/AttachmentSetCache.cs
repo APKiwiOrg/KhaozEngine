@@ -8,7 +8,8 @@ using KhaozEngine.Render3D;
 namespace KhaozEngine.Attachments.Render3D;
 
 /// <summary>Owns verified source snapshots and shared uploads for one scene.</summary>
-/// <remarks>Use on the owning render thread. Dispose before the scene, after stopping use of its views.</remarks>
+/// <remarks>Use on the owning render thread. Dispose before the scene, after stopping use of its views and after
+/// disposing every <see cref="BoundOutfit"/> bound through it.</remarks>
 public sealed partial class AttachmentSetCache : IDisposable
 {
     readonly IAttachmentAssetSource _source;
@@ -48,15 +49,24 @@ public sealed partial class AttachmentSetCache : IDisposable
         Dictionary<AttachmentMeshRef, MeshIdentity> requested = Classify(definition, key);
         if (cached is not null) return cached.View;
 
+        LiftFootprint? footprint = ReadFootprint(definition);
         var pending = new List<PendingMesh>();
+        Dictionary<AttachmentMeshRef, uint>? liftRequests = UncachedLiftRequests(definition);
+        Dictionary<MeshIdentity, LiftBasis>? stagedLift = null;
         foreach (AttachmentMeshRef mesh in definition.Meshes)
         {
             MeshIdentity meshIdentity = requested[mesh];
-            if (_meshes.ContainsKey(meshIdentity)) continue;
-            uint id = definition.Parts.First(part => part.Mesh == mesh).Id;
+            _meshes.TryGetValue(meshIdentity, out CachedMesh? existing);
+            uint liftPartId = 0;
+            bool needsLiftBasis = liftRequests?.TryGetValue(mesh, out liftPartId) == true;
+            if (existing is not null && !needsLiftBasis) continue;
+            uint id = needsLiftBasis ? liftPartId : definition.Parts.First(part => part.Mesh == mesh).Id;
             string context = $"{key}: attachment part {id}, mesh '{mesh.Key}'";
-            byte[] bytes = ReadVerified(mesh, context);
-            pending.Add(Decode(meshIdentity, bytes, context));
+            byte[] bytes = existing?.Bytes ?? ReadVerified(mesh, context);
+            if (needsLiftBasis)
+                (stagedLift ??= []).Add(meshIdentity, AttachmentGlb.LiftBasis(bytes, context));
+            if (existing is null)
+                pending.Add(Decode(meshIdentity, bytes, context, skinnedValidated: needsLiftBasis));
         }
 
         var staged = new Dictionary<MeshIdentity, CachedMesh>();
@@ -67,13 +77,19 @@ public sealed partial class AttachmentSetCache : IDisposable
             var resources = new AttachmentPartResources[definition.Parts.Count];
             for (int i = 0; i < resources.Length; i++)
             {
-                MeshIdentity mesh = requested[definition.Parts[i].Mesh];
+                AttachmentPartDefinition part = definition.Parts[i];
+                MeshIdentity mesh = requested[part.Mesh];
                 CachedMesh upload = _meshes.TryGetValue(mesh, out CachedMesh? existing) ? existing : staged[mesh];
                 resources[i] = upload.Resources;
+                if (part is SkinnedAttachmentPartDefinition { Motion: ChainMotionDefinition motion }
+                    && upload.Lease is SkinnedAttachmentUpload skinned)
+                    skinned.GrowChainBounds(motion, upload.Resources);
             }
-            var loaded = new LoadedAttachmentSet(this, definition, expectedSha256, resources);
+            var loaded = new LoadedAttachmentSet(this, key, definition, expectedSha256, resources, footprint);
             foreach (KeyValuePair<MeshIdentity, CachedMesh> mesh in staged) _meshes.Add(mesh.Key, mesh.Value);
             _definitions.Add(identity, new CachedDefinition(definitionBytes, loaded));
+            if (stagedLift is not null)
+                foreach (KeyValuePair<MeshIdentity, LiftBasis> lift in stagedLift) _liftBases.Add(lift.Key, lift.Value);
             return loaded;
         }
         catch
@@ -111,9 +127,11 @@ public sealed partial class AttachmentSetCache : IDisposable
             }
             else
             {
-                IAttachmentMeshLease upload = Scene.UploadAttachment(mesh.RigidParts!);
+                IReadOnlyList<GltfMeshPart> rigid = mesh.RigidParts!;
+                int triangleCount = rigid.Sum(part => part.Mesh.TriangleCount);
+                IAttachmentMeshLease upload = Scene.UploadAttachment(rigid);
                 lease = upload;
-                resources = new AttachmentPartResources(upload.Handles);
+                resources = new AttachmentPartResources(upload.Handles, triangleCount);
             }
             return new CachedMesh(mesh.Bytes, lease, resources);
         }
@@ -137,10 +155,10 @@ public sealed partial class AttachmentSetCache : IDisposable
         return bytes;
     }
 
-    static PendingMesh Decode(MeshIdentity identity, byte[] bytes, string context)
+    static PendingMesh Decode(MeshIdentity identity, byte[] bytes, string context, bool skinnedValidated)
     {
-        if (identity.Skinned) AttachmentGlb.ValidateSkinnedEmbedded(bytes, context);
-        else AttachmentGlb.ValidateRigidEmbedded(bytes, context);
+        if (!identity.Skinned) AttachmentGlb.ValidateRigidEmbedded(bytes, context);
+        else if (!skinnedValidated) AttachmentGlb.ValidateSkinnedEmbedded(bytes, context);
         try
         {
             return identity.Skinned
@@ -167,15 +185,31 @@ public sealed partial class AttachmentSetCache : IDisposable
 
     internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 
+    /// <summary>
+    /// Release every unique upload once, meshes before textures. A completed disposal is idempotent. While a skinned mesh
+    /// view lives over a skinned mesh the cache owns, disposal over the shipped Scene3D adapters refuses with
+    /// <see cref="SkinnedMeshViewArgumentException"/> and <see cref="SkinnedMeshViewRefusal.SourceHasLiveViews"/> before
+    /// anything changes, and the same call succeeds once the view is gone.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed) return;
+        // A live mesh view over any skinned mesh this cache owns refuses before anything changes, so the cache, its
+        // coverage and every handle stay exactly as they were and a later Dispose releases everything once. An outfit
+        // holds such views, so outfits are disposed first. Only the renderer's own uploads can answer, so a custom
+        // IAttachmentScene's leases keep their own release behaviour.
+        foreach (CachedMesh mesh in _meshes.Values)
+            if (mesh.Lease is IAttachmentUpload upload) upload.RefuseLiveViews();
         _disposed = true;
         foreach (var host in _coverageLifetimes.Keys) host.Invalidate();
         _coverageLifetimes.Clear(); _coverage.Clear(); _coverageSources.Clear();
         Release(_meshes.Values);
         _meshes.Clear();
+        _liftBases.Clear();
         _definitions.Clear();
+        _bodyMaps.Clear();
+        _bodyColliders = null;
+        _chainJoints = null;
     }
 
     static void Release(IEnumerable<CachedMesh> meshes)

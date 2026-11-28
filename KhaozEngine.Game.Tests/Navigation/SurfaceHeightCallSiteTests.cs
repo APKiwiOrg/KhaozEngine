@@ -16,7 +16,8 @@ public class SurfaceHeightCallSiteTests
     {
         string[] expected =
         {
-            "KhaozEngine.Movement/GroundNavigation.cs:Resolve:RestingHeightAt",
+            // Synchronous and sliced endpoint admission share the same physical resting-height probe.
+            "KhaozEngine.Movement/GroundNavigation.SegmentRules.cs:ProbeEndpointLayer:RestingHeightAt",
             // Drop candidate heights, cost and endpoints all use certified physical feet anchors.
             "KhaozEngine.Movement/ContactDropCandidates.cs:Enumerate:RestingHeightAt",
             "KhaozEngine.Movement/ContactDropCandidates.cs:Enumerate:RestingHeightAt",
@@ -37,7 +38,7 @@ public class SurfaceHeightCallSiteTests
             "KhaozEngine.Movement/GroundPursuitRoute.cs:Validate:RestingHeightAt",
             "KhaozEngine.Movement/PhysicsNavBake.Profiles.cs:Feet:RestingHeightAt",
             "KhaozEngine.Navigation/GridPathPlanner.Region.cs:CellFeet:RestingHeightAt",
-            "KhaozEngine.Navigation/NavSpace.cs:LayerAt:RestingHeightAt",
+            "KhaozEngine.Navigation/NavSpace.cs:CompareSurface:RestingHeightAt",
             "KhaozEngine.Movement/PhysicsNavBake.Profiles.cs:IsFloatNode:SurfaceHeightAt",
             // Match original raw source slots before either contact path substitutes resting heights.
             "KhaozEngine.Movement/ContactNavigationSources.cs:BindLayers:SurfaceHeightAt",

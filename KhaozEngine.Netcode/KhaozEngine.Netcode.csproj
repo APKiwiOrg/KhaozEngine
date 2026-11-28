@@ -14,5 +14,9 @@
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="KhaozEngine.NetWorld" />
+    <InternalsVisibleTo Include="KhaozEngine.Netcode.LiteNetLib" />
+    <InternalsVisibleTo Include="KhaozEngine.TileWorld.Netcode" />
+    <InternalsVisibleTo Include="KhaozEngine.Server.Tests" />
   </ItemGroup>
 </Project>

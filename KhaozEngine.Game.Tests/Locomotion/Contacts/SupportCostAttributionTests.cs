@@ -44,6 +44,31 @@ public sealed class SupportCostAttributionTests(ITestOutputHelper output) : IDis
     }
 
     [Fact]
+    public void ThinDeckFindAdmitsTheUndersideAsASecondMember()
+    {
+        SupportQueryDiagnostics.Enable(true);
+        SupportCostSample flat = MeasureFind("flat box");
+        Assert.Equal(1, flat.Counts.Members);
+        Assert.Equal(1, flat.Counts.PolygonOperands);
+        SupportCostSample deck = MeasureFind("thin deck");
+        Assert.True(deck.GeometryMatchesOracle);
+        Assert.Equal(0, deck.WarmBytes);
+        SupportQueryCounts c = deck.Counts;
+        // The whole tuple is a deck's Find shape, so the attribution's thin deck rows speak for a deck.
+        Assert.Equal((1L, 1L, 1L, 6L, 2L, 2L, 3L, 2L, 2L, 10L, 1L, 2L),
+            (c.Find, c.Volumes, c.SelectedStatics, c.Polygons, c.PolygonOperands, c.Members, c.Extrema,
+                c.StairStratum, c.PrefilterRejects, c.SharedMemberFacts, c.JoinsSkipped, c.Proposals));
+    }
+
+    static SupportCostSample MeasureFind(string name)
+    {
+        var recorder = new PhaseRecorder(false);
+        ContactAllocationDiagnostics.SetObserver(recorder.Observe);
+        return new SupportCostSampler(false)
+        { BeforeWarm = recorder.Reset, IsolateAllocations = true }.Measure(Row(name), "Find")[0];
+    }
+
+    [Fact]
     public void OneShotPhaseAttribution()
     {
         string? path = Environment.GetEnvironmentVariable("KHAOZ_SUPPORT_ATTRIBUTION");
@@ -53,37 +78,46 @@ public sealed class SupportCostAttributionTests(ITestOutputHelper output) : IDis
         Assert.Equal("0", Environment.GetEnvironmentVariable("DOTNET_TieredCompilation"));
         SupportQueryDiagnostics.Enable(true);
         var measurements = new List<object>();
+        // The first measured row reads high on every machine (SC-16). A fixed cheap scene takes that position
+        // under the full protocol and is recorded under the discarded leading operation, so no listed row carries
+        // the bias.
+        MeasureRow("flat box", "Find", SupportCostVerdict.DiscardedLeadingOperation);
         foreach (string name in new[] { "flat box", "flat mesh", "fan 96", "cluster 32 compound",
             "cluster 32 split", "cluster 256 mesh", "sphere", "capsule", "cylinder" })
             foreach (string operation in name is "cluster 32 split" or "cluster 256 mesh" or "sphere" or "capsule"
                 or "cylinder" ? new[] { "Find" } : new[] { "Find", "DryTick" })
-            {
-                var recorder = new PhaseRecorder(true);
-                ContactAllocationDiagnostics.SetObserver(recorder.Observe);
-                SupportCostSample sample = new SupportCostSampler(false)
-                { BeforeWarm = recorder.Reset, IsolateAllocations = true }.Measure(Row(name), operation)[0];
-                var phases = recorder.Rows();
-                measurements.Add(new
-                {
-                    Scene = name,
-                    Operation = operation,
-                    sample.WarmBytes,
-                    sample.GeometryMatchesOracle,
-                    sample.Counts,
-                    Phases = phases
-                });
-                output.WriteLine($"{name} {operation}. {sample.WarmBytes} B, {phases.Sum(p => p.Microseconds):F2} us.");
-                foreach (var phase in phases) output.WriteLine($"{phase}");
-                Assert.Equal(0, recorder.Depth);
-                Assert.Equal(sample.WarmBytes, recorder.Bytes.Sum());
-                Assert.True(sample.GeometryMatchesOracle);
-                Assert.Equal(operation == "Find" ? 0 : 64, sample.WarmBytes);
-            }
+                MeasureRow(name, operation, operation);
+        MeasureRow("thin deck", "Find", "Find");
+        MeasureRow("thin deck", "DryTick", "DryTick");
         File.WriteAllText(path, JsonSerializer.Serialize(measurements, new JsonSerializerOptions { WriteIndented = true }));
+
+        void MeasureRow(string name, string operation, string recorded)
+        {
+            var recorder = new PhaseRecorder(true);
+            ContactAllocationDiagnostics.SetObserver(recorder.Observe);
+            SupportCostSample sample = new SupportCostSampler(false)
+            { BeforeWarm = recorder.Reset, IsolateAllocations = true }.Measure(Row(name), operation)[0];
+            var phases = recorder.Rows();
+            measurements.Add(new
+            {
+                Scene = name,
+                Operation = recorded,
+                sample.WarmBytes,
+                sample.GeometryMatchesOracle,
+                sample.Counts,
+                Phases = phases
+            });
+            output.WriteLine($"{name} {recorded}. {sample.WarmBytes} B, {phases.Sum(p => p.Microseconds):F2} us.");
+            foreach (var phase in phases) output.WriteLine($"{phase}");
+            Assert.Equal(0, recorder.Depth);
+            Assert.Equal(sample.WarmBytes, recorder.Bytes.Sum());
+            Assert.True(sample.GeometryMatchesOracle);
+            Assert.Equal(operation == "Find" ? 0 : 64, sample.WarmBytes);
+        }
     }
 
     static SupportCostRow Row(string name) => SupportGateCostScenes.Rows()
-        .Select(r => (SupportCostRow)r[0]).Single(r => r.Name == name);
+        .Select(r => (SupportCostRow)r[0]).Append(SupportGateCostScenes.ThinDeck).Single(r => r.Name == name);
 
     public void Dispose()
     {

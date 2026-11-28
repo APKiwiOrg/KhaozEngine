@@ -104,6 +104,19 @@ disjoint from every captured column projection. Such points return Known dry bef
 lookup, even at large coordinates. An overlapping projection declines the proof, including dry regions below
 beds or above water, because the separate bed lookup can refuse. This adds no tolerance and does not relax any
 trace precision or capacity check. The bound uses the same immutable column index as point selection.
+Its optional `IMovementWaterBoundaryReachProof` counts the captured columns whose lateral projection meets the
+directed capsule-path bounds, through the same index and bounds the prism kernel selects its candidates with. Merged
+flat columns are exact unions of captured columns of one domain, bed and top, so the count also covers the flat
+kernel's selection. Both kernels build every contact with a free surface and its own column's top, so the producer
+guarantees hold. The capture verifies when it is built that every column of one domain carries the same surface bits,
+and counts its domains. More than 256 columns within reach, two surfaces among them, more than 256 domains in the
+capture or an unverified capture declines. A body that crosses a region border is two clipped domains that can sit
+at different heights, so a reach across that border declines as it does at a weir. A sampler built from borrowed
+test geometry is unverified, because its point index addresses another column array.
+Runtime contact movement answers its water boundary proofs from this certificate when it holds, so a grounded
+SurfaceSwimmer step on a bank or shelf over one lake level, or any grounded step on dry ground with no column in
+reach, traces no coverage for them. Navigation bakes keep the full trace, as the
+[Locomotion README](../KhaozEngine.Locomotion/README.md#ground-and-read-intervals) describes.
 A point is in a column when the exact framed centre lies in X [minimum, maximum), Z (minimum, maximum] and its
 feet in [bed, surface). Support and water share captured drawn triangles, triangle selection and anchored height
 evaluation. The lower boundary follows the selected triangle at the queried axis, including sloped beds and a
@@ -463,8 +476,9 @@ from the key. World membership, finite origin, query and identity validation pre
 sampler owns all captured bed, level, speed and topology dependencies. Rebuild it after authored water or bed
 changes. Identity is a current-call output stamp, never retained authority. Replay reconstructs contacts with the
 current caller's space string references and copies only written prefixes, leaving suffixes untouched.
-A joined-triangle boundary id freshly allocated by recomputation replays by string value without a reference
-identity guarantee. No lease, pin, continuity handle, active scratch or caller array is retained.
+Each captured column with water prisms supplies one shared joined-triangle boundary id to those prisms.
+The joined-triangle boundary id replays by string value. No lease, pin, continuity handle, active scratch or
+caller array is retained.
 
 Numeric capacity, precision and unresolved-geometry refusals may replay only with this complete validated key.
 They preserve all reported capacities and leave caller storage untouched. Invalid inputs, producer/lifetime
@@ -479,7 +493,7 @@ expressions in their original order. Hits allocate nothing, and warm tables add 
 The shared Physics reader covers rounding and denormal input/output controls without changing the environment.
 Windows x64 can memoize through its controls-only reader. Sticky FP status is excluded because compiled kernel
 tiers can leave different status for the same inputs and outer validation also performs arithmetic. FP controls
-remain exact inputs. Fresh joined-boundary string identity and executed kernel work are the other exclusions.
+remain exact inputs. Replay equivalence excludes joined-triangle string reference identity and executed kernel work.
 
 Internal opt-in ResultHits, ResultMisses, ResultStores and ResultBypasses describe the added tier. A miss counts
 a lookup without replay, including a prism miss whose small result stays in the original tier. A store counts

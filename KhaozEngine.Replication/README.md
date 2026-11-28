@@ -20,7 +20,18 @@ area-of-interest deltas over a reliable channel, and opt-in format 2 acknowledge
   (`FramedPayloadStream`, re-pointed per component and reused for a whole apply, so framing allocates nothing), so
   a codec that carries a declared length of its own can check it against `BaseStream.Length - Position` and a lying
   length cannot be satisfied out of the bytes of the components behind it. A built-in frame is unframed and has no
-  such bound, so it still reads through the stream itself.
+  such bound. An unframed receive read must consume its complete component so the next frame stays aligned.
+  A framed receive read or a sample read starts at position zero within its bounded payload. Framed reads on
+  snapshot and legacy delta receive, and sample reads, may leave trailing bytes unread. Format-2 projection staging
+  requires full payload consumption. Exact reads throw `EndOfStreamException` if too few bytes remain. Short-result
+  APIs can report EOF or return fewer bytes or characters.
+  The reader and its base stream are synchronous borrows. Do not retain them after the read call. Leave disposal
+  to the engine on receive. Closing or disposing either object during sample decoding ends that borrow. The engine
+  reuses readers for framed receive and sample decoding to avoid allocating a reader for each component read.
+  The sample reader supports reads, and its read-only base stream supports synchronous reads, seek, position,
+  length, capability queries, and flush. Its asynchronous, APM, copy, write, resize, and timeout members throw
+  `NotSupportedException`. The runtime's `ReadExactlyAsync` and `ReadAtLeastAsync` helpers report that refusal as
+  an already faulted result. Supported operations that access a closed sample throw `ObjectDisposedException`.
   `IsRegistered(ushort)` (since 17.38.0) asks whether this registry has a codec for an id, for a caller judging
   whether an id it read out of STORED bytes is one this build knows: cell-blob persistence uses it to retire a
   candidate parse of a blob whose wire generation was never recorded. `IsRegistered<T>(id, expectedChannels)`
@@ -79,12 +90,11 @@ area-of-interest deltas over a reliable channel, and opt-in format 2 acknowledge
   The wire is byte-identical to `ServerReplicator.WriteFor` (a full snapshot is the `baseline -1` delta), so
   `ClientReplicationView.ApplyDelta` decodes both. Keyed by `NetId` (not by owning cell), so a seamless cell handoff
   reads as a component delta, never a despawn+respawn. This is what `WorldServer`/`ShardedWorldServer`/`MmoServer`
-  serve on the live path (see `KhaozEngine.NetWorld`). `WriteFor` captures the whole world once per tick, shared
-  across every client served from that world (not once per client), into one pooled buffer, so allocation drops
-  sharply at high client counts while the wire stays byte-identical. On top of that shared capture the per-client
-  projection is `O(interestSet)`: it resolves each client's interest set off the capture in `O(1)` per entity and
-  re-orders the selection by capture position, rather than walking the whole capture per client - so per-client cost
-  scales with the client's area of interest, not the world population, with the wire unchanged.
+  serve on the live path (see `KhaozEngine.NetWorld`). `WriteFor` captures the whole world once per tick, into an
+  immutable, garbage-collected buffer shared by all viewers served from that world. To build a projection it looks
+  up each interest id and sorts the selected entities by capture position to preserve wire order. A non-owner
+  shares the capture's filtered component view for each entity with owner-only data. If a codec starts another
+  capture on either replicator, the nested scan uses its own stream so the outer scan's bytes stay intact.
 - **`InterestGrid`** - a spatial-hash area-of-interest query (`Insert` / `Query(center, radius)`) used to compute a
   client's interest set for `WriteFiltered` / `AoiDeltaReplicator.WriteFor`.
 - **`ClientReplicationView`** - apply a snapshot to a client `World`: spawn new entities, despawn gone ones,
@@ -93,13 +103,25 @@ area-of-interest deltas over a reliable channel, and opt-in format 2 acknowledge
   boundary's batch, then read changes and events before the next boundary. `WorldClient` does this internally for
   its private world. `TileWorldClient` does it by default for its public world, with an explicit caller-owned opt-out.
   Format-2 reconstruction clears its separate private staging world on every reset, including failed decoding.
+  Legacy apply reuses the outer reader, the bounded extension reader and the full-state bookkeeping
+  on the view's owner thread. A nested apply checks out separate scratch while the outer apply is active.
+  Each decode window is bounded to its input. A legacy extension window releases its backing and resets its
+  character decoder after the codec returns or throws, so partial UTF-8 cannot affect the next component.
+  The outer frame window releases its backing and resets its decoder when apply ends, including on failure.
+  Sampled components keep independent copies because the presentation history can
+  outlive the receive frame and direct callers can reuse their input arrays. History stamping stores
+  references to those copies.
   Two render-smoothing paths: `Interpolate(world, alpha)` lerps registered components between the
   last two snapshots (the legacy estimate-and-ramp path), and the preferred **fixed-delay buffer** (since 9.23.0):
   `RecordInterpolationSample(t, excludeNetId?)` stamps each applied snapshot's interpolatable bytes into a per-component
   timestamped history, and `InterpolateAt(world, renderTime, excludeNetId?)` renders every component at `renderTime` by
   lerping the two buffered samples bracketing it by their true timestamps (clamp to the oldest before the buffer; HOLD
   at the newest past it, flagged via `WasHeldAtLastInterpolation(netId)`; single-sample renders that sample). This
-  decouples presentation from the tick cadence and the render fps. The optional `excludeNetId` skips one entity in both
+  decouples presentation from the tick cadence and the render fps. Both interpolation paths reuse a sample reader
+  on the calling thread. Each sample starts at position zero with its exact byte length and a clean UTF-8 decoder.
+  A nested decode borrows a separate reader. The engine releases the backing array when the callback exits, including
+  when it throws. Using a retained reader or stream while a later callback is active is unsupported.
+  The optional `excludeNetId` skips one entity in both
   calls (the local, predicted avatar): it renders from prediction, so its client-world position must stay the
   last-received authoritative value (the reconcile basis), never a fixed-delay interpolated one - passing the local net
   id keeps a post-teleport static local player from feeding a stale basis back into reconcile. When it changes (a
@@ -152,8 +174,21 @@ every change since the last acknowledgement. That is a header and bandwidth diff
 
 The obligations a standalone owner takes on:
 
-- **Send commitment.** Every returned `WriteFor` payload is shipped exactly once, in order, over a reliable-ordered
-  channel to the receiver it was built for.
+- **AoI projection storage.** Each legacy slot holds its exact committed projection and can keep one empty
+  dictionary for the next candidate. Successful body completion swaps them, then clears the retired dictionary
+  to release its capture references. A failed candidate is cleared before returning. Ordering scratch drops its
+  references when selection exits, including on failure. Nested builds during a legacy frame build or send use
+  independent candidate and ordering storage. An idle slot can retain the capture behind its committed projection.
+  Forgetting the slot or resetting the writer releases both dictionaries.
+- **Oversize AoI storage.** Four consecutive ordinary commits that each use at most a quarter of their two
+  dictionaries' larger capacity, when that capacity exceeds 1,024 entries, start retiring oversized dictionaries.
+  Each retired dictionary above 1,024 entries is released if the new view fits in a quarter of its capacity. A fifth
+  equally small commit can release the other dictionary. Failed builds leave the streak alone. A nested commitment
+  restarts it. Keeping the spare through short dips lets alternating view sizes keep their warmed storage.
+- **Send commitment.** Completing a body commits its projection and sequence before framing or delivery. A failed
+  body build leaves the previous projection in place. Both public `WriteFor` methods return caller-owned arrays.
+  Ship each committed payload exactly once, in order, over a reliable-ordered channel to the receiver it was built
+  for.
 - **Discarded or failed send.** A caller that discards a payload, sends it unreliably, changes session, replaces the
   receiver, or sees the send throw calls `Forget(slot)` and serves a fresh receiver world and
   `ClientReplicationView`, or disconnects. `Forget` alone cannot repair an old receiver: the legacy reader ignores
@@ -165,7 +200,8 @@ The obligations a standalone owner takes on:
   incrementing. The owner then ends every connection the writer serves, including format 2 sessions on the same
   writer, and only after they have ended calls `ResetAfterLegacySequenceExhaustion()`. It throws before exhaustion,
   and clears the counter, the capture and every slot's legacy and format 2 state. The next capture is sequence 1 and
-  every next serve is full state for a fresh receiver. Replication cannot end transports, so it cannot verify the
+  every next serve is full state for a fresh receiver. An AoI build or flat capture interrupted by the reset
+  throws `InvalidOperationException` and publishes nothing. Replication cannot end transports, so it cannot verify the
   precondition. The reset remembers no format 2 epoch, so the owner's epoch source must stay monotonic across it.
 
 ```csharp

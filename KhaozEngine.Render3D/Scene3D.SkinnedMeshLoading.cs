@@ -88,18 +88,7 @@ public sealed partial class Scene3D
             var entry = new SkinnedMeshEntry(
                 vertexBuffer, indexBuffer, mesh.Indices32.Length, mesh.IndexFormat,
                 material, skinnedMaterial, outlineMaterial, alphaCutoff, mesh, in bounds);
-            int index = _skinnedSlots.Alloc(out int generation);
-            if (index < _skinnedMeshes.Count)
-            {
-                _skinnedMeshes[index] = entry;
-                _skinnedCpuVerts[index] = mesh.Vertices;
-            }
-            else
-            {
-                _skinnedMeshes.Add(entry);
-                _skinnedCpuVerts.Add(mesh.Vertices);
-            }
-            return new SkinnedMeshHandle(index, generation, _coverageSceneStamp);
+            return StoreSkinnedEntry(entry, mesh.Vertices);
         }
         catch
         {
@@ -110,6 +99,23 @@ public sealed partial class Scene3D
             outlineMaterial?.Dispose();
             throw;
         }
+    }
+
+    // Takes a slot for a complete entry and its CPU skinning vertices. Nothing can fail once the slot is taken.
+    SkinnedMeshHandle StoreSkinnedEntry(SkinnedMeshEntry entry, SkinnedVertex[] cpuVertices)
+    {
+        int index = _skinnedSlots.Alloc(out int generation);
+        if (index < _skinnedMeshes.Count)
+        {
+            _skinnedMeshes[index] = entry;
+            _skinnedCpuVerts[index] = cpuVertices;
+        }
+        else
+        {
+            _skinnedMeshes.Add(entry);
+            _skinnedCpuVerts.Add(cpuVertices);
+        }
+        return new SkinnedMeshHandle(index, generation, _coverageSceneStamp);
     }
 
     static SkinnedGltfMesh RetainSkinningSource(SkinnedGltfMesh mesh)
@@ -125,6 +131,13 @@ public sealed partial class Scene3D
             (Matrix4x4[])mesh.InverseBind.Clone(), (Matrix4x4[])mesh.RestPose.Clone(), skeleton)
         { Coverage = mesh.Coverage, CoverageSkeletonOwner = mesh.CoverageSkeletonOwner ?? mesh.Skeleton };
     }
+
+    /// <summary>The index list a live skinned mesh draws, borrowed and never written. The attachment outfit layer
+    /// reads it to build views over a cached attachment mesh without keeping a second copy.</summary>
+    internal ReadOnlyMemory<uint> SkinnedSourceIndices(SkinnedMeshHandle handle) =>
+        _skinnedSlots.IsValid(handle.Index, handle.Generation) && _skinnedMeshes[handle.Index] is { } entry
+            ? entry.Source.Indices32
+            : throw new ArgumentException("A skinned mesh's indices need a live handle.", nameof(handle));
 
     /// <summary>Detached copy of the upload source. Never returns the live entry's arrays.</summary>
     internal SkinnedGltfMesh SkinnedSourceSnapshotForTests(SkinnedMeshHandle handle) =>
@@ -156,7 +169,14 @@ public sealed partial class Scene3D
         public readonly float AlphaCutoff;
         public readonly Matrix4x4[] InverseBind;
         public readonly SkinnedGltfMesh Source;
-        public readonly MeshBounds Bounds;
+        public MeshBounds Bounds;
+        // The source slot a view draws over, or -1 for a loaded mesh.
+        public readonly int ViewOf;
+        // Displaced views own Vb even when their displacement is zero.
+        public readonly double? ViewDisplacement;
+
+        public bool IsView => ViewOf >= 0;
+        public IGpuBuffer? OwnedViewVertexBuffer => ViewDisplacement.HasValue ? Vb : null;
 
         public SkinnedMeshEntry(
             IGpuBuffer vb,
@@ -168,7 +188,9 @@ public sealed partial class Scene3D
             IGpuResourceSet? outlineMaterialSet,
             float alphaCutoff,
             SkinnedGltfMesh source,
-            in MeshBounds bounds)
+            in MeshBounds bounds,
+            int viewOf = -1,
+            double? viewDisplacement = null)
         {
             Vb = vb;
             Ib = ib;
@@ -181,6 +203,13 @@ public sealed partial class Scene3D
             Source = source;
             InverseBind = source.InverseBind;
             Bounds = bounds;
+            ViewOf = viewOf;
+            ViewDisplacement = viewDisplacement;
         }
+
+        /// <summary>This view over the source's current material sets, after a replacement rebuilt them.</summary>
+        public SkinnedMeshEntry WithSourceSets(SkinnedMeshEntry source) => new(Vb, Ib, IndexCount, IndexFormat,
+            source.MaterialSet, source.SkinnedMaterialSet, source.OutlineMaterialSet, AlphaCutoff, Source, in Bounds,
+            ViewOf, ViewDisplacement);
     }
 }

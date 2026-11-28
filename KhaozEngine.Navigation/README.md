@@ -65,6 +65,55 @@ single layer, always 0. `GridPathPlanner.FindPath` resolves both endpoints with 
 `KhaozEngine.Dungeon`'s `DungeonNav.Bake` is a worked multi-layer example: one `NavGrid` layer per
 dungeon floor, joined by directed `NavLink` pairs at every stair run.
 
+## Fixed-quota region following
+
+Set `PathFollowConfig.Planning` to plan a region route across ticks. Use `GroundNavigation.Planner`
+from a Movement profile that reports `SupportsPlanningRequests`. Create one pool per profile and
+allow one workspace per follower or mover sharing it. The pool must be live and prewarmed for at
+least the follower's expansion and snap limits. If you supply a navigation space, use the exact
+space of the profile's planner.
+
+Point queries, custom planners and profiles with query-time area exclusions use synchronous
+planning. Leave `Planning` unset for these callers. Supply at least
+`PathPlanningConfig.MinimumQuotaUnits` per planning tick. For one follower:
+
+```csharp
+using var pool = profile.CreatePlanningWorkspaces(count: 1);
+var config = new PathFollowConfig
+{
+    Planning = new PathPlanningConfig(new PathWorkBudget(quotaUnits), pool),
+};
+var follower = new PathFollower(profile.Planner, config);
+try
+{
+    // Call once per simulation tick with the current feet and goal.
+    PathFollowOutput step = follower.Tick(feet, goal, profile.AgentRadius, dt);
+}
+finally
+{
+    follower.Reset();
+}
+```
+
+Keep the pool alive while its followers use it. Serialize ticks, resets and pool operations. Reset
+each follower before dropping it, then dispose the pool. A caller-supplied goal predicate must stay
+pure for the life of the request. See the
+[consumer guide](../docs/USING-KHAOZENGINE.md#planning-routes-across-calls) for quota selection.
+
+A planning wait returns `WaitingForPath` at zero motion with no `ActivePath`. `PlanningPending` also covers
+a queued request and a completed route awaiting adoption. A route that completes in its begin call can
+steer in that call. A later final slice releases the lease and holds until the next owner call. Adoption
+checks membership first, then requires the same starting feet bits or the same resolved start node. If
+the start changed, the follower begins again from current feet. Goal translation during a request does
+not restart it. Adoption stores the frozen anchor and start feet and restarts the cooldown, so ordinary
+drift, corridor and terminal rules can refresh the resulting route. A due refresh during supported Drop
+preparation holds before departure. Membership and Reset cancel immediately, including when switching
+from region to point. Reset a pending follower before discarding it.
+
+Disposing a pool cancels leased and queued requests and immediately clears their followers'
+`PlanningPending` flags. A completed result that already released its lease remains available for
+adoption. The next due tick that needs to begin a request on that pool throws `ObjectDisposedException`.
+
 ## Walk-only query policy
 
 `PathQueryBudget.WalkOnly` is an additive, default-false query option. When true, `GridPathPlanner` skips Hop
@@ -325,8 +374,10 @@ A* implementation over a `NavSpace`.
 
 A query snaps both endpoints onto a passable cell (within `PathQueryBudget.SnapRadius`, else
 `NavPath.Unreachable`), tries a same-layer line-of-sight shortcut, then searches eight-connected grid exits and
-accepted links. Diagonals require both companion cells. Stair costs the greater of its spatial metric span and
-one source cell, rounded upward when needed to cover that span. Hop costs `hopCostCells`
+accepted links. A legacy snap returns `NavPath.Unreachable` before testing a ring's candidates if its cell
+coordinates cannot be represented as integers or its inclusive right or bottom bound is `int.MaxValue`. Diagonals
+require both companion cells. Stair costs the greater of its spatial metric span and one source cell, rounded
+upward when needed to cover that span. Hop costs `hopCostCells`
 source cells and Drop costs world XZ octile displacement plus positive physical descent in metres. Expansion is
 bounded by `MaxExpandedNodes`. An incomplete query returns its closest reached node as Partial or Unreachable
 when no progress was made. Legacy point routes string-pull ordinary runs. Incoming edge identity preserves Hop
@@ -354,16 +405,38 @@ Construction takes `O((N + L) log N)` worst-case work with union by size and pat
 is the total layer cell count and `L` is the accepted link count. Persistent array payload is
 `4 * (N + P + C + 1)` bytes, where `P` is the number of raw-passable profile nodes and `C` their weak
 component count. Construction temporarily adds `4 * (N + layerCount)` bytes. No feet-position cache or serialized
-metadata is added. Certified warmed queries allocate nothing, and other warmed queries still allocate
-only their returned paths. Engine-version identity still requires normal consumer rebaking.
+metadata is added. With sufficient synchronous scratch capacity, a certified query allocates no planner storage.
+The planner allocates result storage only for nonempty paths. Caller region predicates may allocate their own
+storage. Engine-version identity still requires normal consumer rebaking.
 
-A planner allocates its search scratch on its first query and reuses it for every later one: generation
-stamped per-node g-scores, parents, incoming edge kinds and closed marks plus region flags,
-the open set and reconstruction lists, each kept at the largest query seen. A query touches only the nodes it
-visits, a region query scans only each layer's cell box around the region's extent, and a warmed query
-allocates only the path it returns. Keep one planner
-per `NavSpace` and reuse it rather than building one per query. Queries may overlap from several threads, and
-an overlapping query uses a fresh scratch of its own.
+A planner allocates synchronous search scratch on its first query and reuses it for later ones. Scratch
+holds generation-stamped per-node g-scores, parents, incoming edge kinds and closed marks, plus region flags,
+the open set and reconstruction lists kept at the largest query seen. A search writes stamps only for
+visited nodes and clears them when the generation wraps. A region query scans each layer's cell box around
+the region's extent. Keep one planner per `NavSpace` and reuse it across queries. Overlapping synchronous
+queries use separate scratch.
+
+Synchronous queries use direct loops for endpoint resolution, membership, the certificate, search and
+reconstruction. The region request stepper uses the same edge, scoring and waypoint rules with
+a leased, prewarmed workspace. Advances charge whole operations in order and publish the complete result
+with the final paid operation. A query that needs no paid operation publishes on its first advance with a
+lease. Stamp wrap clears fixed blocks and adds work according to the leased
+workspace's generation. The planner's buffers never grow during an advance. Publishing a nonempty result
+allocates its path storage, and caller predicates may allocate their own storage.
+The same work table defines the charges for Movement's segment admission cursor. Its
+endpoint layer, footprint row, footprint column and directed edge checks each spend a fixed
+number of work units. A column's surface count affects execution time without changing its charge.
+Movement can keep the same lease through start admission and straightening, including a charged
+allocation and copy of the changed route. A planner with a traversal constraint supports
+synchronous queries only. Area excluding views use that constraint, which can scan a whole footprint
+inside one search operation, so even direct workspace construction and begin require an unconstrained
+planner. The pool validates and freezes each query against its declared limits. A pending request must
+carry that exact admission to take or wait for a lease. Raw grid pools start raw search. Pools created for
+an adapter require requests from that adapter instance. The begin hook applies the adapter's begin
+effects after ownership checks and must leave the request pending and detached. The pool refuses a
+request that violates this contract before granting or queueing it. A request may use workspace scratch
+only while holding its lease and must drop every scratch reference when it completes, is cancelled or
+is disposed.
 
 These are the legacy point-query rules. The original `GridPathPlanner(NavSpace space, float hopCostCells =
 4f)` constructor keeps radius-aware clearance, endpoint ring snapping, line-of-sight shortcuts,
@@ -731,9 +804,9 @@ if (output.State == PathFollowState.Following)
 ## Determinism
 
 Baking is deterministic (fixed scan order, integer math in the clearance transform), and so is planning:
-`GridPathPlanner` iterates the eight neighbors in a fixed order (four orthogonals, then four diagonals)
-and breaks every A* priority tie with a monotone insertion counter, so the same grid and query always
-produce the same waypoints.
+`GridPathPlanner` iterates the eight neighbors in a fixed order (four orthogonals, then four diagonals),
+followed by the node's links in stored order. A monotone insertion counter breaks A* priority ties, so the
+same grid and query always produce the same waypoints.
 
 Depends on `KhaozEngine.Primitives`, `KhaozEngine.Collision` (`WorldColliders` footprints in
 `NavGridBaker`), and `KhaozEngine.Terrain` (`TerrainCollision` slope in `NavGridBaker`). In the

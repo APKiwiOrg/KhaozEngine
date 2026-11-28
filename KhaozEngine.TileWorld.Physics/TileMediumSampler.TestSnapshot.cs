@@ -36,6 +36,9 @@ public sealed partial class TileMediumSampler
             FlatBoundaries = geometry.Boundaries;
             FlatExterior = geometry.Exterior;
             PointIndex = geometry.PointIndex;
+            // The borrowed point index addresses the source capture's columns, not the merged ones above, so no
+            // reach certificate may read levels through it.
+            Facts = TileWaterCaptureFacts.Unverified;
             NonuniformIndex = new(NonuniformColumns);
             FlatIndex = new(FlatColumns, FlatBoundaries, FlatExterior);
             Vector3 minimum = Vector3.Zero, maximum = Vector3.Zero;
@@ -54,6 +57,18 @@ public sealed partial class TileMediumSampler
         _field.FlatBoundaries.ToArray(), _field.FlatExterior.ToArray(), _field.NonuniformColumns.ToArray(),
         _field.Prisms.ToArray(), _field.Faces.ToArray(), _field.Ground, _field.PointIndex,
         _field.PrismStarts.ToArray(), _field.FaceStarts.ToArray());
+
+    // Copies of the columns the boundary reach certificate counts for this path. Null when it would collect more
+    // than its limit.
+    internal TileWaterColumn[]? ReachColumnsForTests(in MovementMediumSweepQuery query, Vector3 physicsOrigin)
+    {
+        Span<int> collected = stackalloc int[MaxReachColumns];
+        int count = CollectReach(query, physicsOrigin, collected);
+        if (count < 0) return null;
+        var columns = new TileWaterColumn[count];
+        for (int i = 0; i < count; i++) columns[i] = _field.Columns[collected[i]];
+        return columns;
+    }
 
     // The legacy computation keeps the same captured geometry and output assembly, with no
     // continuous-bed root certificate. Copies never mutate the producer's captured shapes.

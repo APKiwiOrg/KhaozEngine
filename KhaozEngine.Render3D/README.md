@@ -6,8 +6,10 @@ The package carries no ECS edge. Entity rendering (`Transform3D`, `MeshInstance`
 in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only consumer does not pull `Ecs`,
 `Simulation` and `Serialization`. The `Game3D` umbrella carries both.
 
-- `IsoCamera3D` - orthographic isometric camera (configurable angle/zoom/target; `ScreenToRay`/`ScreenToGround`
-  picking; `Frame` fit-to-bounds).
+- `IsoCamera3D` provides orthographic projection, `ScreenToRay` and `ScreenToGround` picking, and
+  `Frame` to fit bounds. At the default azimuth and elevation, each ground axis rises about 0.447
+  pixels per horizontal pixel. Set `Elevation = MathF.PI / 6f` at the default 45 degree azimuth
+  for a 2:1 ground grid.
 - `FlyCamera3D` / `FlyCameraController` - free-fly editor camera: `FlyCamera3D` implements `IIsoCamera3D` (a
   world `Position` plus `Yaw`/`Pitch`, no orbit target, pitch clamped short of vertical) so it drops into
   `Scene3D.CameraOverride` exactly like `FollowCamera3D`, and carries the same `ScreenToRay`/`ScreenToGround`/
@@ -1024,6 +1026,21 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
   Either way it is a convincing glow on beams/emissive materials/bright billboards. The pure math (`BloomMath`: the
   knee curve, gaussian weight generation, half-res sizing) is headless-tested and mirrors the GLSL bright-pass/blur
   shaders exactly.
+- **Contact ambient occlusion.** Set `scene.Post.AmbientOcclusion.Enabled = true`. The starting
+  radius is `RadiusMeters = 1.05f` and `Strength = 0.5f` caps the local loss at half of the
+  opaque indirect diffuse light. It uses device depth and geometric normals at internal resolution,
+  so an occluder must be visible in the frame. Direct and emissive lighting and fog in-scatter keep
+  their contribution. Native TAA resolves the shaded opaque scene with the rest of the frame.
+  AO requires HDR, a single-sample scene target and a spare MRT attachment. Read
+  `scene.EffectiveAmbientOcclusion`, `AmbientOcclusionFailure` and `AmbientOcclusionTextureBytes`
+  for the effective path, resource failure and texture payload. Off by default.
+- **Display colour grade.** Set `scene.Post.ColorGrade.Look = new ColorGradeLut(samples)` and
+  optionally set `Strength` from 0 to 1. Supply 32 cubed normalized display RGB samples
+  (`Vector3`), with red changing fastest, then green, then blue. The renderer trilinearly samples
+  the cube after the HDR operator and blends in display RGB before palette quantization. It preserves
+  alpha and passes the same output to everything after the blit, including GUI. A null or identity
+  look, zero strength or disabled HDR bypasses the lookup. `scene.ColorGradeFailure` reports a
+  failed GPU resource request. See [the consumer example](../docs/USING-KHAOZENGINE.md#ambient-occlusion-and-colour-grading).
 - HDR + filmic tonemap: `PixelPostProcessSettings.Hdr` (an `HdrSettings`, **on by default**) renders the internal
   colour chain at float16 (`R16G16B16A16Float`) so shading carries values above 1.0, blooms the over-range
   highlights BEFORE tonemapping, then maps the float scene back to LDR with a filmic `TonemapOperator` (`AcesFilmic`
@@ -1629,8 +1646,13 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
   metallic-roughness images plus each material's alpha cutoff, exactly as the rigid importer reads them.
   Byte imports need no temporary file and leave the source unchanged. Attachment consumers call
   `AttachmentGlb.ValidateSkinnedEmbedded` before import. `GltfLoader.LoadSkinned(glb, identity)` also
-  imports a flattened mesh from bytes. The existing `LoadSkinned(path)` and
-  `LoadSkinnedWithMaterial(path)` keep their flattened geometry and first-textured-material behaviour.
+  imports a flattened mesh from bytes.
+- Flattened skinned mesh, maps and clips from one GLB snapshot:
+  `GltfLoader.LoadSkinnedWithMaterial(glb, identity)` keeps the path overload's primitive order, skin
+  choice and first-textured-material selection. `GltfLoader.LoadAnimations(glb, identity)` reads the same
+  clips as its path overload. The byte overloads accept images in the GLB buffer or in data URIs and
+  refuse any other image URI anywhere in the GLB, including unused images, because it needs a resource
+  outside the snapshot. Use the path overloads for assets with external images.
 - Mixed attachment sets: the [attachment renderer arm](../KhaozEngine.Attachments.Render3D/README.md)
   binds garments with `loaded.Bind(map, hostMesh)` against actual host inverse binds. It queues one
   `DrawSkinned` per material group using borrowed joint model palettes. CPU and GPU skinning preserve
@@ -1956,8 +1978,9 @@ SharpGLTF) are confined to this package via
 
 `HostCoverageMapJson.Read(utf8, identity)` reads strict host coverage format 1 or 2. `HostCoverageMap`
 owns the exact host GLB SHA-256, welded surface topology, region triangle roles and strengths,
-fixed refinement levels from 1 to 4, and authoring labels. It snapshots and canonically sorts its
-collections. Limits are 32 regions, 65536 source render vertices and 65536 referenced triangles.
+fixed refinement levels from 1 to 4, and authoring labels. Map and region collections are immutable
+snapshots in canonical order, so their contents stay consistent with the map's cached digest.
+Limits are 32 regions, 65536 source render vertices and 65536 referenced triangles.
 Regions are disjoint, and a surface may have positive strength in only one region. Source-dependent
 checks, including core and collar strength requirements, belong to the binding layer with the GLB.
 
@@ -2305,6 +2328,7 @@ Every constructor of these concrete family types requires a reason.
 | `NoSkinnedMesh` | An import without usable skinned geometry | `Identity` |
 | `SkinJointLimitExceeded` | A skin above the renderer joint limit | `Identity`, `JointCount`, `MaximumJointCount` |
 | `SkinJointIndexOutsideRange` | A vertex influence outside the imported skin joint count | `Identity`, `JointCount`, `BoneIndices`, `VertexIndex`, `PartIndex` |
+| `ExternalImageInByteImport` | An image URI other than a data URI in a byte load of a flattened skinned mesh with maps or animation clips | `Identity`, zero-based `ImageIndex` on `GltfImportDataException` |
 
 | PropLoadRefusal | Refused input | Identifiers |
 |---|---|---|
@@ -2586,6 +2610,57 @@ before palette, queue or motion publication.
 | Reason | Refused input | Identifiers |
 |---|---|---|
 | `ShadowOnlyWithoutCasting` | A shadow-only draw with shadow casting disabled | `ShadowOnly`, `CastsShadows`, `ParamName` |
+
+## Skinned mesh views
+
+`CreateSkinnedMeshView(source, indices)` returns a plain view that draws `indices` over a loaded skinned mesh's vertices
+with its materials, alpha cutoff, bounds and inverse binds. It draws, outlines and casts cascade and point shadows
+through every skinned API, because every skinned pass draws an entry's whole index buffer and a view is an entry with
+a filtered one. The index buffer takes the narrowest format that fits. `IsSkinnedMeshView` tells a view from a loaded
+mesh. The design is in [Attachment regions and layers](../docs/design/ATTACHMENT-REGIONS-AND-LAYERS-DESIGN.md).
+
+`CreateSkinnedMeshView(source, indices, restPositions)` creates a displaced view with one finite rest position
+per source vertex. It owns its index buffer, vertex buffer and CPU rest copy, keeps the source's other vertex
+attributes and shares its materials, alpha cutoff, inverse binds, rest pose and skeleton. It accepts the full
+index list or a subset. All skinned passes use the displaced geometry. Its bounds add the largest vertex
+displacement on every side of the source bounds and keep that margin when the source bounds grow. See
+[Attachment lift](../docs/design/ATTACHMENT-LIFT-DESIGN.md#displaced-mesh-views) for the rationale.
+
+`UnloadSkinnedMesh(view)` keeps the view drawable until the frame ends, because queued draws resolve their handle
+when the frame is prepared. The next `Begin` frees its slot and retires its owned buffers. A source refuses to unload
+while a view of it lives. A view already unloaded this frame is released with its source, and its draws this frame
+are dropped with the source's own. Views count toward the live skinned mesh slots. A refused release changes nothing
+it owns, so the same call succeeds once the view is gone. `UnloadSharedSkinnedMesh` keeps its key and
+`SkinnedLimb.Dispose` keeps the limb. A skinned attachment lease and an `AttachmentSetCache` check every handle they
+own before the first unload, through the internal `RefuseSourcesWithLiveViews`. Only a live view refuses early. A
+handle freed elsewhere throws as it always did, after the key is forgotten or the owner is marked spent.
+
+A view is the renderer's way to hide part of a skinned mesh without a shader mask. A mask would touch every skinned
+shader variant and the CPU skinning path, and a pass that missed it would shadow or outline triangles the colour
+pass hides. Both kinds of view use the existing shaders, pipelines and draws. Source bounds growth, including expansion for
+[swinging attachment chains](../KhaozEngine.Attachments.Render3D/README.md#hanging-chains-and-wearer-motion),
+propagates to both kinds of view.
+CPU skinning deforms every vertex in the view's rest geometry, the same skinning cost as drawing the source.
+A shadow, caustic, interior cut or sampler replacement rebinds each view to its source's rebuilt sets, and
+`Dispose` frees each view's owned buffers. The attachment arm's
+[outfits](../KhaozEngine.Attachments.Render3D/README.md#outfits) use views to hide triangles and draw lifted parts.
+They acquire views when an outfit binds.
+
+`SkinnedMeshViewArgumentException` derives from `ArgumentException`, which skinned unload threw for a bad handle
+before, and carries `SkinnedMeshViewRefusal` with the source's `SourceIndex` and `SourceGeneration`. A refused call
+creates nothing.
+
+| Reason | Refused input | Extra identifiers |
+|---|---|---|
+| `SourceNotLive` | A default or stale source handle | |
+| `SourceIsView` | A source that is itself a view | |
+| `SourceHasCoverage` | A source with host coverage evidence, since coverage tables index the host's own triangles | |
+| `IndicesEmpty` | No indices. A fully hidden mesh is the caller's to skip | |
+| `IndexCountNotTriangles` | A count that is not a multiple of three | `IndexCount` |
+| `IndexOutOfRange` | An index past the source's vertices | `IndexPosition`, `VertexCount` |
+| `SourceHasLiveViews` | `UnloadSkinnedMesh(source)` while a view of it lives | `LiveViews` |
+| `PositionCountMismatch` | The displaced view has the wrong number of rest positions | `VertexCount`, `PositionCount` |
+| `PositionNonFinite` | A rest position has a non-finite component | `VertexIndex` |
 
 ## Post-chain and water-frame refusals
 

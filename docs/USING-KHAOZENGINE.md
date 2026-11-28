@@ -4460,10 +4460,12 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   only. metallicRoughness passes through unchanged since the shader reads roughness from `.g`, and normal stays
   tangent-space RGB). Upload them with `scene.LoadSurfaceMaps(maps)` → `SurfaceMaps`, or skip a step with the
   one-call overloads `scene.LoadMesh(mesh, maps)` / `scene.LoadSkinnedMesh(mesh, maps)` (both taking a
-  `GltfMaterialMaps`), whose mesh owns its map references and releases them when it unloads. Embedded GLB images
-  and external image files are both read. A material with no textures, or a missing/undecodable image, yields an
+  `GltfMaterialMaps`), whose mesh owns its map references and releases them when it unloads. Path overloads read
+  embedded GLB images and external image files. A material with no textures, or a missing/undecodable image, yields an
   all-absent bundle (`maps.IsEmpty`) and falls back to the renderer defaults, never a throw. The default
   explicit-`SurfaceMaps` path is unchanged, so this is purely a convenience on top.
+  For a GLB snapshot, use `LoadSkinnedWithMaterial(glb, identity)` and
+  [read the clips from the same bytes](#under-the-hood-the-pieces-characteravatar-composes).
 - Shared material textures: every image the glTF loader reads carries `DecodedImage.Identity`, `file:` plus the
   absolute path for an external image URI (resolved against its glb's folder) or `sha256:` plus the hex SHA-256 of
   the encoded bytes for an embedded one. The loader decodes each identity once while any loaded part list still
@@ -5054,6 +5056,7 @@ TemporalDiagnostics diagnostics = scene.LastTemporalDiagnostics;
   display sizes, the preset and the effective `UpscaleRatio`. `LastReset` is a `TemporalResetReason`: `None`,
   `FirstFrame`, `Resize`, `RenderScale`, `AntiAliasing`, `CameraCutRequested` for a `CameraCut()` call,
   `CameraCutDetected` for a move or turn past the thresholds or an origin jump, `DeviceReset` for the HDR toggle,
+  `AmbientOcclusion` for a change to the effective AO radius, strength or enablement,
   and `HistoryDetail` for a change of the colour history grid in effect. A Fine creation failure can reset
   history on the frame that falls back to Display. Subsequent frames at the held size can continue that history.
   A frame with both a call and a detected cut reports the call. `scene.RequestTemporalCounts()` samples
@@ -6114,8 +6117,8 @@ trails are not depth-sorted against each other - keep alpha trails for cases whe
     want them to bloom and saturate. In legacy mode those same over-1.0 values simply clamp at the UNorm boundary as
     before, so authoring is forward-compatible either way.
   - **Chain order and the retro path**: in HDR mode the order is Bloom (pre-tonemap, over-range input) -> Tonemap ->
-    Quantize -> Outline -> FXAA -> Blit. The retro passes (palette quantize, pixelation) and FXAA run AFTER the
-    tonemap, on the tonemapped LDR values, so the per-game retro/pixel look survives on top of HDR (it just operates
+    optional Colour Grade -> Quantize -> Outline -> FXAA -> Blit. The retro passes (palette quantize, pixelation)
+    and FXAA run after the tonemap, on the tonemapped LDR values, so the per-game retro/pixel look survives on top of HDR (it just operates
     on a filmic-mapped image instead of a raw-clamped one). Consequence: with bloom AND quantize both on, the halo is
     quantized too (bloom composites before the palette pass), the historical anti-banding "bloom after quantize" order
     is a property of legacy mode. Everything after the blit (overlay renderers, Gui, 2D) is unchanged in both modes.
@@ -6142,6 +6145,33 @@ Water preparation and recording report `WaterFrameRefusal`. `AbsoluteQueueCountM
 `PreparedOceanDemand` and `ActualOceanDemand`, or `OpticsInputsChangedOrUnprepared` with `Prepared`,
 `PreparedPlaneCount` and `ActualPlaneCount`, including the pipeline fallback. The last successful plane count
 is retained after a failed preparation and is zero before the first success. Unrelated state identifiers are null.
+
+### Ambient occlusion and colour grading
+
+Both options are off by default and can be used separately. Start with the short contact radius and
+strength when using HDR with Native TAA.
+
+```csharp
+scene.Post.AmbientOcclusion.Enabled = true;
+scene.Post.AmbientOcclusion.RadiusMeters = 1.05f;
+scene.Post.AmbientOcclusion.Strength = 0.5f;
+scene.Post.ColorGrade.Look = new ColorGradeLut(displayRgbSamples);
+scene.Post.ColorGrade.Strength = 0.8f;
+```
+
+The game supplies `displayRgbSamples` as 32,768 `Vector3` values in [0, 1] in red-fastest,
+then green, then blue order. Sample index `r + 32 * (g + 32 * b)` maps the display input
+`(r, g, b) / 31`. The cube snapshots the input. Assign a null look, use `ColorGradeLut.Identity`,
+or set strength to zero to restore the exact ungraded path. An authored identity lattice with the
+exact grid coordinates takes the same bypass. The grade follows ACES or the selected HDR tonemap
+operator and precedes palette effects and GUI. It preserves alpha and keeps the existing TAA history.
+
+AO affects only opaque indirect diffuse lighting and sees visible depth. HDR, a single-sample
+render target and a spare colour attachment are required. With Native TAA the normal six-attachment
+layout retains key-shadow visibility and motion. Devices without a spare slot keep the existing
+lighting and AA. Check `scene.EffectiveAmbientOcclusion` after preparation. GPU allocation failures
+are reported by `scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. See the
+[render pipeline](RENDER-PIPELINE.md#opaque-ambient-occlusion) for pass order and resource lifetime.
 
 - **Water** (`Scene3D.DrawWater(in WaterPlane)` + `Post.Water`, a `WaterSettings`, **default off/no-op**): an opt-in
   stylized ocean surface - a Gerstner swell displacing the surface grid, a domain-warped three-layer procedural
@@ -6851,14 +6881,16 @@ clips* (idle/walk/run/jump, plus swim/tread in water) and crossfade them off a c
 through the skinned loader (which now also reads the joint hierarchy) and read its clips:
 
 ```csharp
-// Skinned-ingest a rigged + animated glb (rig + animation channels preserved; NOT the flatten-prop path).
-var (mesh, maps) = GltfLoader.LoadSkinnedWithMaterial("player.glb");
+// Read the rigged and animated body once, then import mesh, maps and clips from that snapshot.
+const string identity = "body.glb";
+byte[] glb = File.ReadAllBytes(identity);
+var (mesh, maps) = GltfLoader.LoadSkinnedWithMaterial(glb, identity);
 SkinnedMeshHandle handle = scene.LoadSkinnedMesh(mesh, maps);
 Skeleton skeleton = mesh.Skeleton!;                       // the joint hierarchy LoadSkinned now attaches
 
 // Read every clip and map the ones you want to locomotion states (clip names are whatever your asset uses).
 var byName = new Dictionary<string, AnimationClip>();
-foreach (AnimationClip c in GltfLoader.LoadAnimations("player.glb")) byName[c.Name] = c;
+foreach (AnimationClip c in GltfLoader.LoadAnimations(glb, identity)) byName[c.Name] = c;
 var clips = new Dictionary<LocomotionState, AnimationClip>
 {
     [LocomotionState.Idle] = byName["Idle"],
@@ -6873,6 +6905,11 @@ var clips = new Dictionary<LocomotionState, AnimationClip>
 // AnimatedCharacter (KhaozEngine.Game / Game.Render3D) wraps the skeleton + clips + player + state machine.
 var character = new AnimatedCharacter(skeleton, clips, new LocomotionThresholds(0.1f, 9f), crossfade: 0.15f);
 ```
+
+Use `LoadSkinnedWithMaterial(path)` and `LoadAnimations(path)` for assets with external images.
+The byte overloads accept images in the GLB buffer or in data URIs. An external image anywhere in
+the GLB, including an unused one, raises `GltfImportDataException` with
+`ExternalImageInByteImport`, the supplied identity and the image index.
 
 For headless asset checks, `PoseProbe` samples the same local tracks and composes every skeleton node without a
 mesh or graphics device:
@@ -7433,9 +7470,13 @@ because no rigid orientation can be recovered.
 values whose `AttachmentPartDefinition` parts are either `RigidAttachmentPartDefinition` or
 `SkinnedAttachmentPartDefinition`. `AttachmentSetJson` reads format 1 as rigid and format 2 with a
 required exact `rigid` or `skinned` kind on every part. Rigid parts keep `joint` and `local`. Skinned
-parts contain only `id`, `kind` and `mesh`. Unknown or duplicate members are refused. Rigid-only sets
-write the original canonical format-1 bytes and keep their semantic hashes. Mixed or skinned sets
-write format 2. Reference this package explicitly from headless publishers.
+parts in format 2 contain only `id`, `kind` and `mesh`. Format 3 adds a
+[worn layer and covered body regions](#regions-layers-and-outfits). Format 4 adds
+[skinned part motion and worn set colliders](#hanging-parts-that-swing). Format 5 adds regional standoff
+and skinned part lift, format 6 adds [chain link stretch](#hanging-parts-that-swing), and format 7 adds
+[lift footprints](#worn-parts-over-lower-layers). Unknown or duplicate members are refused.
+The writer uses the lowest format that expresses the set, preserving canonical bytes and semantic hashes for
+existing sets. Reference this package explicitly from headless publishers.
 
 Set constructor admission throws `AttachmentSetArgumentException`, which remains catchable as
 `ArgumentException` and retains `ParamName`. `ValidateReferences` and `AttachmentSetJson.Parse`
@@ -7497,10 +7538,11 @@ bound.Queue(map.Skeleton, jointPalette, characterWorld, visualIncarnationKey);
 ```
 
 The explicit host mesh carries the exact `map.Skeleton` instance and its actual inverse binds.
-Garment joints match host skin bones by ordinal name, including reordered subsets. A matching node
-outside the skin is insufficient. Every garment inverse bind must be finite and match the host
-within an inclusive absolute `1e-4` per element over all 16 elements. Binding precomputes the index
-table. Rigid parts retain part-local correction, body alignment and scale-free joint composition.
+Garment joints outside declared chains match host skin bones by ordinal name, including reordered subsets.
+Each matching garment inverse bind must be finite and match the host within an inclusive absolute `1e-4`
+per element over all 16 elements. Binding precomputes the index table and resolves any
+[chain joints](#hanging-parts-that-swing). Rigid parts retain part-local correction, body alignment and
+scale-free joint composition.
 Rigid-only `loaded.Bind(map)` remains valid and refuses garments with `AttachmentBindingDataException`,
 `AttachmentBindingRefusal.HostMeshRequired` and `PartId`. Binding data refusals derive from
 `MalformedDataException`. Callers handling malformed data from either `AttachmentSetBinding`
@@ -7576,6 +7618,371 @@ and the native tile-world scene facade forward complete rigid and skinned descri
 Version 21 removes the old rigid-only set type names without aliases. See the
 [migration and design record](design/SKINNED-ATTACHMENT-PARTS-DESIGN-2026-10-15.md) and the
 [renderer package reference](../KhaozEngine.Attachments.Render3D/README.md) for the full contract.
+
+#### Regions, layers and outfits
+
+A worn piece can declare the layer it sits in and the body regions it covers. An outfit then hides covered body
+triangles and the covered triangles of lower layer pieces in every render pass, so skin never shows through a
+garment and an undershirt never pokes through a breastplate. The rule lives in the GPU free
+`KhaozEngine.Attachments` package, and the drawing lives in `KhaozEngine.Attachments.Render3D`. The rationale is in
+the [regions and layers design](design/ATTACHMENT-REGIONS-AND-LAYERS-DESIGN.md).
+
+Nothing changes for a consumer that does not opt in. `IAttachmentScene` gains no member, sets of format 1 and 2
+parse, write and hash exactly as before, and `BoundAttachmentSet` draws exactly as it did.
+
+**Author a body region map.** A region map names up to 128 regions of one body and tags every triangle of the
+body's skinned material parts with one of them, as `[region, triangleCount]` runs in triangle order:
+
+```json
+{"formatVersion":1,"rig":"rig-v1:<sha256>","regions":["chest","waist"],"parts":[{"triangles":4,"runs":[[0,3],[1,1]]}]}
+```
+
+`rig` is the body's `AttachmentGlb.ComputeRigIdentity` result. `parts` follow the body GLB's skinned material part
+order, the order `GltfLoader.LoadSkinnedPartsWithMaterials` returns, and each part's runs add up to its declared
+triangle count. Runs keep the file small, because a fitting step that sorts each part's triangles by region leaves
+about one run per region. `BodyRegionMapJson.Parse` reads it and `RegionSet` holds up to 128 region indices as two
+64 bit words, so a covered set copies without allocating. The
+[region map reference](../KhaozEngine.Attachments/README.md#body-region-maps) lists its refusals.
+
+**Author a format 3 set.** The root adds `layer` and `covers`. Every rigid part names the one region it sits on in
+`region`, and every skinned part tags its triangles with `regions` runs by name, in the mesh's material order and
+then each material group's triangle order:
+
+```json
+{"formatVersion":3,"layer":"garment","covers":["chest","waist"],"parts":[{"id":1,"kind":"skinned","mesh":{"key":"parts/tunic.glb","sha256":"<sha256>"},"regions":[["chest",6],["waist",2]]}]}
+```
+
+The layers are `body`, `underclothes`, `garment`, `armour` and `outerwear`, ordered from the skin outward. In code,
+`new AttachmentSetDefinition(parts, layer, covers)` builds the same set, with `RigidAttachmentPartDefinition.Region`
+and `SkinnedAttachmentPartDefinition.Regions` as init only properties so existing constructors and deconstruction
+are unchanged. `AttachmentSetJson.RegionsFormatVersion` is 3. `CurrentFormatVersion` stays 2, because a public
+constant is compiled into its callers and changing its value would silently change what their code means. A set is
+only checked for well formed names. Whether the body declares each name is checked when an outfit is bound, since
+one set can be worn on several bodies. The [set format reference](../KhaozEngine.Attachments/README.md) has the
+member rules and the format 3 refusals.
+
+Roll format 3 out reader first. An engine at 24.3.0 or earlier checks root members against `formatVersion` and
+`parts` before it reads the version, so it refuses a format 3 set as `JsonPropertyUnknown` on its first format 3
+member, `layer` in canonical bytes, not as `FormatVersionUnsupported`. Publish format 3 sets only after every
+client, server and tool that reads them is on 24.4.0 or later.
+
+**The rule.** `OutfitCoverage.Resolve(body, worn)` works out the hidden regions offline with no renderer:
+
+- The body hides the union of `Covers` over every worn set with a layer, because any layered piece lies over the
+  skin and skin drawn under it could only show through.
+- A worn set hides the regions covered by sets in a strictly higher layer. Two pieces on one layer never hide each
+  other, because neither is on top and hiding either would open a hole nothing fills.
+- A rigid part hides whole when its region is covered, because it is one unsplit mesh on one joint.
+- A set of format 1 or 2 has no layer. It covers nothing and nothing hides it. It declares no regions, so the rule
+  has nothing to hide it by, and every set worn before format 3 existed keeps drawing exactly as it did.
+
+**Bind an outfit.** Load the body's map through the same cache, then bind the outfit when it changes:
+
+```csharp
+LoadedBodyRegions body = cache.GetBodyRegions(regionMapKey, regionMapSha256, bodyRigIdentity,
+    bodyHandles, bodyMeshes);
+BoundOutfit outfit = cache.BindOutfit(body, [tunic.Bind(map, bodyMesh), plate.Bind(map, bodyMesh)]);
+```
+
+`bodyHandles[i]` is the body's uploaded skinned handle for map part `i` and `bodyMeshes[i]` the `SkinnedGltfMesh` it
+was uploaded from. The caller passes the rig identity, because it is computed from the body's GLB bytes and cannot
+be recovered from uploaded meshes. The body's handles stay the caller's. Bind again, and dispose the old outfit,
+whenever a piece is put on or taken off.
+
+The hidden set is worked out once per outfit, never per frame. It changes only when the outfit changes, so
+`BindOutfit` checks every set, resolves the rule and builds each filtered index buffer then, and frame calls only
+read and allocate nothing. Filtering per frame would test every triangle and rewrite index buffers every frame for
+an answer that has not moved.
+
+**Draw it.** Draw the body through the outfit and each worn set by its index in the list given to `BindOutfit`:
+
+```csharp
+for (int part = 0; part < outfit.BodyPartCount; part++)
+    if (outfit.TryBodyMesh(part, out SkinnedMeshHandle mesh))
+        scene.DrawSkinned(new SkinnedInstanceDraw(mesh, characterWorld), bodyPalette);
+var draws = new AttachmentDraw[outfit.DrawCount(1)]; // Allocate once after binding.
+int count = outfit.WriteDraws(1, map.Skeleton, jointPalette, characterWorld, visualIncarnationKey, template, draws);
+outfit.QueueOutline(1, map.Skeleton, jointPalette, characterWorld, outlineGroup);
+```
+
+`TryBodyMesh` returns the part's own handle when nothing covers it, a view of its uncovered triangles when something
+does, and false when every triangle is covered, so no pass draws an empty view. `WriteDraws` and `QueueOutline` keep
+the set's part and material order, motion keys and template fields, and `DrawCount` leaves out covered rigid parts
+and fully covered material groups.
+
+Hidden triangles are cut with skinned mesh views, not a shader mask. Every skinned pass, colour, motion, cascade
+shadow, point shadow and outline, on GPU and CPU skinning alike, already draws one entry's whole index buffer.
+A plain view shares its source's vertices and materials and owns a filtered index buffer. A displaced view also
+owns a vertex buffer and a CPU rest copy for parts that [lift](#worn-parts-over-lower-layers). Both use the
+same passes and pipelines. Outfits share views with equal source handles, visible indices and displaced positions
+where supplied. The last outfit to dispose releases the view. The renderer frees it at the next frame boundary,
+so an outfit can change in the middle of a frame without dropping queued draws.
+`Scene3D.CreateSkinnedMeshView` is public for other uses, described under
+[skinned mesh views](../KhaozEngine.Render3D/README.md#skinned-mesh-views).
+
+**Dispose in order.** An outfit's views draw from the cache's skinned meshes and from the body's, so dispose the
+outfit before the cache and before unloading the body's meshes, and all of them before the scene. While a view lives
+over one of their meshes, `AttachmentSetCache.Dispose`, a skinned attachment lease and `UnloadSkinnedMesh` on a body
+handle each refuse with `SkinnedMeshViewArgumentException` and `SkinnedMeshViewRefusal.SourceHasLiveViews` before
+changing anything, and the same call succeeds once the outfit is gone. Outfit disposal is idempotent.
+
+**Refusals to expect.** Each carries a typed reason, and the package tables list every identifier:
+
+- `BodyRegionMapDataException` for a malformed region map, and `AttachmentSetDataException` with the format 3
+  reasons, such as `LayerMissing`, `PartRegionMissing` or `CoveredRegionDuplicate`, for a malformed set.
+- `AttachmentBindingDataException` from `GetBodyRegions` with `BodyRegionMapMismatch` when the map tags another rig,
+  part count or part triangle count, and from `BindOutfit` with `PartRegionTagsMismatch` when a skinned part's runs
+  miss its mesh's triangles, `OutfitRegionUnknown` when a set names a region the body lacks, and
+  `OutfitViewsUnsupported` over a scene without `IAttachmentViewScene`. `OutfitLiftUnsupported` means a worn part
+  needs a displaced view and the scene lacks `IAttachmentDisplacedViewScene`. The refusal occurs before any
+  views are created.
+- `SkinnedMeshViewArgumentException` from `BindOutfit` with `SourceHasCoverage`, and from disposal or unload with
+  `SourceHasLiveViews`.
+- `OutfitDataException` with `OutfitRefusal.RegionUnknown` when a tool calls `OutfitCoverage.Resolve` directly.
+
+The [binding refusal table](../KhaozEngine.Attachments.Render3D/README.md#binding-refusals) and the
+[set refusal table](../KhaozEngine.Attachments/README.md#set-refusals) are the full lists.
+
+**Known limit.** A body uploaded with host coverage evidence cannot be partly hidden. Coverage tables index the
+host's own triangles and key on its handle, so a view is never made over a coverage host, and an outfit that covers
+some but not all of such a body part refuses with `SourceHasCoverage`. A coverage host part that nothing covers
+draws its own handle, and one that is wholly covered draws nothing, so both still work.
+
+**Check a claim offline.** A false `Covers` claim hides skin that nothing replaces and opens a hole in the body.
+`CoverageClaimCheck.Verify(bodyMeshes, body, piece, pieceMeshes, maxDistanceMetres)` checks at the rest pose that
+fixed triangles of the piece lie over every triangle of every region it claims. For a piece with motion, pass
+one mesh per definition part in any order and set each mesh's `CoverageClaimMesh.PartId` to its definition ID.
+Use `AttachmentGlb.SwingingVertices(glb, sourceName, chainJoints)` to populate `CoverageClaimMesh.Swinging`
+for each chained part. An omitted or empty mask for a part with motion raises `CoverageClaimDataException`
+with `SwingMaskMissing` and the part's ID and mesh key.
+The report lists the uncovered triangles by part and counts the skipped piece triangles in
+`IgnoredSwingingTriangleCount`.
+A tool runs it when a piece is made, never per frame. The consumer chooses the distance, because how far a piece
+may stand off the skin depends on the game's art and scale. The
+[coverage claim check reference](../KhaozEngine.Attachments/README.md#coverage-claim-check) gives the ray rules and
+why an unwelded seam or a T junction reads as uncovered.
+
+#### Hanging parts that swing
+
+A skinned part can declare its own chains for pieces such as a cloak or strap. The first joint's parent
+names a host skin joint as the anchor. The chain joints belong to the garment skin and form a direct parent
+line with names distinct from the host skin. The first joint stays anchored, and a virtual tip lets the last
+joint turn. The GPU-free solver uses gravity, springs and capsules to move the chains. Drawing without a
+`WornMotion` poses them at their authored rest hang.
+
+Format 4 keeps the layer and region tags of format 3. Add `motion` with kind `chains` to a skinned part and
+optional root `colliders` for capsules contributed by the worn set. Either addition requires a layer.
+A separate body collider file declares capsules against the body's `rig-v1` identity. Capsules name a host skin
+joint and use endpoints and a radius in the body's rest model space. Chains collide with the body and all worn
+set capsules on that wearer. In the bind pose the radius keeps its authored size before wearer scaling.
+During motion it follows the largest axis scale of the composed rest-to-world transform. A chain's `radius`
+sets extra clearance along every segment, including the last joint to its virtual tip. A segment also acts as a
+moving capsule for chains in higher layers on the same wearer, using the lower chain's `radius` as its thickness
+around the segment. For example, a swinging armour strap pushes outerwear away without being pushed back.
+The motion takes layers from the worn sets. Chains in the same layer or on different wearers do not meet.
+Soft drapes can come to rest against capsules and lower chains along their lengths.
+The [format 4 reference](../KhaozEngine.Attachments/README.md#format-4) gives the schema and limits.
+
+Publish format 4 after every reader moves to 24.5.0 or later. A 24.4.0 reader raises
+`AttachmentSetDataException` with `JsonPropertyUnknown` for root `colliders` if the member is present,
+even when empty. Without `colliders` it raises `FormatVersionUnsupported` for version 4.
+Readers at 24.3.0 or earlier raise `JsonPropertyUnknown` for `layer` in canonical format 4 bytes.
+
+To keep neighbouring panels together, add [format 6 `linkStretch`](../KhaozEngine.Attachments/README.md#format-6)
+beside `links` in the part's `motion` object:
+
+```json
+"links": [[0, 1]],
+"linkStretch": 0.15
+```
+
+For every link in the part, the solver aims to keep corresponding movable joints and both tips between
+85% and 115% of their rest spacing, subject to bend limits and capsule clearance. Omit `linkStretch` for
+looser panels that use the link springs alone. Bounded links also clear the triangles between their two
+guides, from the roots through the tips. The triangles use the larger guide radius as cloth thickness.
+They clear body and worn capsules and swing segments from strictly lower layers. Set the radii to cover
+the visible material's offset from the guide surface and replay the presented pose when retuning a piece.
+Move every reader to 24.8.0 or later before publishing format 6.
+
+Load the body collider file and bind when the outfit changes. The example uses the cache, loaded body
+regions, map and host mesh from the preceding section, a loaded `cape` set and an animation clip for the
+same skeleton. Keep one motion and one set of frame buffers per wearer.
+
+```csharp
+LoadedBodyColliders colliders = cache.GetBodyColliders(colliderKey, colliderSha256, bodyRigIdentity, hostMesh: bodyMesh);
+using BoundOutfit outfit = cache.BindOutfit(body, [cape.Bind(map, bodyMesh)]);
+WornMotion motion = outfit.CreateMotion(colliders);
+Skeleton skeleton = map.Skeleton;
+var player = new AnimationPlayer(skeleton);
+player.Play(clip);
+var jointPalette = new Matrix4x4[skeleton.BoneCount];
+var draws = new AttachmentDraw[outfit.DrawCount(0)];
+var template = new RigidInstanceDraw(default, Matrix4x4.Identity);
+
+// Call once per frame with an outline group created for this frame.
+void DrawSwingingFrame(float deltaSeconds, Matrix4x4 characterWorld, MeshOutlineGroup outlineGroup,
+    MotionLevel level)
+{
+    player.Update(deltaSeconds);
+    player.GetBonePalette(jointPalette);
+    motion.Step(skeleton, jointPalette, characterWorld, deltaSeconds, level);
+
+    for (int part = 0; part < outfit.BodyPartCount; part++)
+        if (outfit.TryBodyMesh(part, out SkinnedMeshHandle mesh))
+            scene.DrawSkinned(new SkinnedInstanceDraw(mesh, characterWorld), jointPalette);
+
+    int count = outfit.WriteDraws(0, motion, skeleton, jointPalette, characterWorld, visualIncarnationKey,
+        template, draws);
+    for (int i = 0; i < count; i++)
+    {
+        AttachmentDraw draw = draws[i];
+        if (draw.IsSkinned) scene.DrawSkinned(draw.Skinned, draw.BoneMatrices.Span);
+        else scene.Draw(draw.Rigid);
+    }
+    outfit.QueueOutline(0, motion, skeleton, jointPalette, characterWorld, outlineGroup);
+}
+```
+
+Load colliders for the binding's skeleton instance. `CreateMotion` raises `BodyCollidersMismatch` for a
+different skeleton instance, even when the joint names match. Pass null to use only the worn sets'
+capsules. A single bound set also supports
+`CreateMotion` and takes that motion in its `Queue`, `WriteDraws` and `QueueOutline` overloads. Keep each
+motion with its originating binding and animate before stepping. `CreateMotion` fits the authored hang against
+the bound capsules and lower-layer chains in the body's bind pose. `Reset()` shows the fitted hang for the
+last accepted pose immediately. Step with the current palette before drawing an animated pose.
+
+Set `ChainSimulationOptions.MaxStepSeconds` to choose the fixed simulation step (1/120 s by default).
+`MaxStepsPerFrame` caps the number of steps a frame can run (8 by default). The solver samples the frame
+poses at each grid step, so uneven frame lengths do not change the step size. The display interpolates
+the last two steps in anchor space. The shape is shown one step late relative to the anchor and follows
+the current body pose even when a frame runs no simulation step.
+
+Review existing chained pieces after upgrading. Position corrections no longer feed speed into the
+next step, so a piece tuned with stiff springs and tight limits may look calmer. Try reducing damping
+on a short tail or widening a cloak's bend limits while using `linkStretch` to keep its panels together.
+
+For multiple wearers, call `MotionLevels.Assign(wearerPositions, viewerPosition, simulateWithin, maxSimulated,
+scratch, levels)` before stepping. It assigns `Simulated` to the nearest wearers within the distance limit
+up to the count limit. The rest receive `Held` and blend toward the hang fitted against their posed colliders
+and lower layers. Held checks positions without a fixed simulation step. Reuse the scratch span with space
+for the smaller of the wearer count and the count limit, and one output level per wearer.
+
+Keep one `WornMotionBatch` for the frame loop. Pose all bodies into their reusable palettes before stepping
+the batch. Queue draws and outlines with the individual motions after the batch returns.
+
+```csharp
+// Create once, then dispose the scheduler when the frame loop ends.
+using var swingWorkers = new WorkerJobScheduler(Environment.ProcessorCount - 1);
+var swing = new WornMotionBatch(swingWorkers);
+
+// Each frame, after posing the wearers and assigning motion levels:
+swing.Clear();
+for (int i = 0; i < wearers.Length; i++)
+{
+    var wearer = wearers[i];
+    swing.Add(wearer.Motion, wearer.Skeleton, wearer.Palette, wearer.Model, deltaSeconds, levels[i]);
+}
+swing.Step();
+// Queue the wearers' draws and outlines on the render thread.
+```
+
+Keep each palette unchanged through `Step()`. Palette memory and entry storage can be reused each frame.
+Direct and batched steps prepare and solve under canonical floating-point controls, then restore each thread's
+original controls.
+A refused entry leaves all motion states at their previous step.
+
+The shipped Scene3D upload leases expand the source mesh and its views' culling bounds for chain reach
+around the rest anchor. Animation that translates or scales the anchor far from rest can carry the chain beyond the
+bounds. Custom `IAttachmentScene` leases use their own culling policy and must account for the swing.
+See the [renderer reference](../KhaozEngine.Attachments.Render3D/README.md#hanging-chains-and-wearer-motion)
+for binding, resets and culling details.
+
+#### Worn parts over lower layers
+
+Fit each part to the bare body. Give an upper skinned part `Lift = new PartLiftDefinition(clearanceMetres)`
+to raise it over visible, strictly lower layers when the outfit binds. Measured footprints let a strap clear
+the height under each section, so a raised hem does not set the height across an entire region. The set's
+regional `Standoff` supplies fallback on a body whose map or triangle count differs. Use `Covers` where a
+set should hide a surface below it. For example, a garment can cover the body at `chest`, while an armour
+set's empty `Covers` leaves the garment visible there.
+
+On every primitive of a lifting part, bake `_LIFT_DIRECTION` (unnormalized `FLOAT VEC3`) and
+`_LIFT_BEARING` (unnormalized `FLOAT SCALAR`), one value per `POSITION`. Use the skin's outward unit
+direction in body rest space and the distance in metres to the part's underside. Write the same bitwise
+direction and bearing to every vertex of a cross section so it lifts as one and keeps its thickness.
+Coincident vertices across seams must agree within the [lift attribute tolerance](../KhaozEngine.Attachments/README.md#outfit-lift).
+Use `AttachmentGlb.LiftBasis` to preflight the final GLB.
+
+In the fitting or define step, measure each layered set that will use footprints. Supply the body meshes in
+map order and one fitted `CoverageClaimMesh` per definition part with its `PartId`. Combine material groups
+in upload order, keep each group's triangle order and supply a swinging vertex mask for parts with motion.
+Place rigid parts in the body's rest frame first. Tag skinned triangles with region runs in that same
+order and give the definition references to the final GLB bytes. For a fitted set definition `piece`:
+
+```csharp
+LiftFootprint footprint = LiftFootprintMeasure.Measure(bodyMeshes, bodyMap, piece, pieceMeshes);
+byte[] footprintBytes = LiftFootprintFile.Write(footprint);
+var footprintRef = new LiftFootprintRef(footprintKey,
+    Convert.ToHexStringLower(SHA256.HashData(footprintBytes)));
+
+// Fallback standoff covers the footprint's fixed triangles and every fixed vertex the regional check measures.
+IReadOnlyList<double?> heights = footprint.RegionHeights(bodyMap);
+StandoffClaimReport fixedVertices = StandoffClaimCheck.Verify(bodyMeshes, bodyMap, piece, pieceMeshes);
+var highest = new double?[bodyMap.Regions.Count];
+for (int region = 0; region < highest.Length; region++)
+    highest[region] = heights[region];
+foreach (StandoffClaimRegion measured in fixedVertices.Regions)
+{
+    if (measured.HighestHeightMetres > 0 && bodyMap.TryRegion(measured.Name, out int region))
+        highest[region] = Math.Max(highest[region] ?? 0, measured.HighestHeightMetres);
+}
+var standoff = new List<RegionStandoff>();
+for (int region = 0; region < highest.Length; region++)
+{
+    if (highest[region] is not double height)
+        continue;
+    // Keep the regional float at least as high as the measured maximum.
+    float metres = (float)height;
+    standoff.Add(new RegionStandoff(bodyMap.Regions[region],
+        metres < height ? MathF.BitIncrement(metres) : metres));
+}
+var published = new AttachmentSetDefinition(piece.Parts, piece.Layer, piece.Covers,
+    piece.Colliders, standoff, footprintRef);
+byte[] setJson = AttachmentSetJson.Write(published);
+
+LiftFootprint declared = LiftFootprintFile.Parse(footprintBytes, footprintKey);
+LiftFootprintReport report = LiftFootprintCheck.Verify(bodyMeshes, bodyMap, published, pieceMeshes, declared);
+if (!report.IsHonest)
+    throw new InvalidOperationException("Lift footprint verification failed.");
+```
+
+Put `footprintBytes` in the asset pack at `footprintKey` beside the set and its meshes, and publish
+`setJson` after every reader accepts format 7. In a separate verify step, read the declared bytes from
+the pack. The regional standoff takes the larger of the footprint's region heights and the fixed vertex
+heights `StandoffClaimCheck` measures: a triangle with a swinging corner holds no footprint height, while
+its fixed corners still stand where a body without this footprint relies on the regional claim.
+
+At runtime, create the cache over a scene that supports displaced views and load the body map through that same
+cache. The set hashes below are for the published JSON bytes. Bind again when the outfit changes.
+
+```csharp
+using var cache = new AttachmentSetCache(new Scene3DAttachmentScene(scene), assetSource);
+LoadedBodyRegions body = cache.GetBodyRegions(regionMapKey, regionMapSha256, bodyRigIdentity,
+    bodyHandles, uploadedBodyMeshes);
+LoadedAttachmentSet loadedGarment = cache.Get("sets/garment.json", garmentSetSha256);
+LoadedAttachmentSet loadedArmour = cache.Get("sets/armour.json", armourSetSha256);
+using BoundOutfit outfit = cache.BindOutfit(body, [loadedGarment.Bind(map, bodyMesh), loadedArmour.Bind(map, bodyMesh)]);
+bool garmentFootprintApplied = outfit.FootprintApplied(0);
+bool armourFootprintApplied = outfit.FootprintApplied(1);
+```
+
+`BindOutfit` resolves coverage and lift and acquires the views. Check `FootprintApplied` by worn index to
+confirm which sets used their measured data. A false result means that set used regional fallback if
+layered. Submit with the draw or motion overloads above. `Scene3DTileWorldScene` also supplies
+`IAttachmentDisplacedViewScene`. A custom scene with plain views can bind an outfit that needs no displacement.
+If a visible part needs a displaced view, binding raises `OutfitLiftUnsupported` before acquiring any views. See the
+[format and tooling reference](../KhaozEngine.Attachments/README.md#format-7) and the
+[lift design](design/ATTACHMENT-LIFT-DESIGN.md#the-rule).
 
 #### Migrating from 20.x
 
@@ -9675,7 +10082,7 @@ outside every umbrella and carries no physics backend, input or
 rendering dependency:
 
 ```xml
-<PackageReference Include="KhaozEngine.Movement" Version="24.2.0" />
+<PackageReference Include="KhaozEngine.Movement" Version="24.12.0" />
 ```
 
 The package composes `KhaozEngine.Locomotion`, `KhaozEngine.Navigation` and `KhaozEngine.Physics`. It does not
@@ -9847,6 +10254,8 @@ public sealed class GroundNavigation
     public bool Aquatic { get; }
     public float MaxDropMetres { get; }
     public bool AllowTerrainDescents { get; }
+    public bool SupportsPlanningRequests { get; }
+    public PathPlanWorkspaces CreatePlanningWorkspaces(int count, PathQueryBudget? largestBudget = null);
     public GroundNavigation ExcludingAreas(uint excludedAreas);
     public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet);
     public void Validate(EffectiveMovementBinding binding);
@@ -9943,16 +10352,14 @@ startup or wall-clock guarantee. Issue [#1233](https://github.com/APKiwiOrg/Khao
 open adoption prerequisite for steep meshes and filtered ground. Issue [#1238](https://github.com/APKiwiOrg/KhaozEngine/issues/1238)
 is resolved by the reconciled `PhysicsColumnProbe` representable-progress fix. Small local physics coordinates or
 rebasing are required for large absolute requests. There is no ground-sampler fallback and no full Hollowmere or
-steep-bank guarantee. On smooth sloped physics ground, uphill and sideways edges can drop out of the graph and the
-follower can stall short of waypoints at runtime
-([#1265](https://github.com/APKiwiOrg/KhaozEngine/issues/1265), open). Two causes were measured: a grounded capsule
-rests above the captured centre height, and a body under command creeps 1.25 to 3.77 mm down the slope because the
-core's push-out shoves it downhill. Allowing for the height alone did not cure it. The NPC and player driver APIs are
-documented below.
+steep-bank guarantee. Legacy dry proofs can bake directed edges on smooth physics slopes by matching the resting
+capsule to the captured surface. The shared Legacy step clears confirmed slopes vertically so runtime movement
+can follow those edges. Rebake saved Legacy profiles to pick up the corrected edges.
+[Legacy slope proof and arrival rules](../KhaozEngine.Movement/README.md#capsule-checked-ground-profiles)
 
 Legacy profile building allocates no garbage per proof. A warmed penetration query and a warmed edge proof allocate
 zero bytes, and a 4,096-column flat `BuildProfile` allocates 80 bytes per column, down from 58,774. Engine tests
-gate at most 1 KiB per column. Elapsed time is not gated, because the physics query count is unchanged.
+gate at most 1 KiB per column.
 
 ### Opt into Contact Drop routes
 
@@ -10130,6 +10537,9 @@ trigonometric classification on load. Disabled profiles keep their original poli
 Finite water-coverage uncertainty above the existing 1 mm budget refuses a Drop as `PrecisionExceeded`.
 The Contact step reports `PrecisionRefused`, so sharp and terrain following return `Blocked`, including during
 alignment. Actual unresolved, invalid or mismatched environment evidence retains its prior error/suspension path.
+A navigation bake always runs this full coverage solve. At runtime, a water boundary proof that the producer's
+capture certificate answers (`IMovementWaterBoundaryReachProof`) computes no coverage, so following can continue
+past a proof the bake refused, and the later checks decide the tick.
 No precision threshold or physical gate is widened.
 
 Call `GroundNavigation.PrepareTerrainDescents()` during loading, outside a frame or simulation tick. It builds the
@@ -10281,7 +10691,7 @@ See the [Movement arrival contract](../KhaozEngine.Movement/README.md#range-stee
 Round 2 D adds the driver layer in the same opt-in package. Keep the package reference explicit:
 
 ```xml
-<PackageReference Include="KhaozEngine.Movement" Version="24.2.0" />
+<PackageReference Include="KhaozEngine.Movement" Version="24.12.0" />
 ```
 
 `MoveToRange` consumes a `GroundNavigation` profile or an equivalent guarded `IRegionPathPlanner` composition.
@@ -10315,6 +10725,7 @@ public sealed class MoveToRange
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null);
     public MoveToRange(IRegionPathPlanner planner, NavSpace space,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options);
+    public bool PlanningPending { get; }
     public RangeSteering Tick(in MoveState body, in MoveTuning tuning, in ReachTarget target,
         float range, bool run, float dt, GroundMoveContext context);
     public RangeSteering Tick(in MoveState body, in MoveTuning tuning, in ReachTarget target,
@@ -10359,7 +10770,8 @@ public readonly record struct PlayerPathInput
 }
 ```
 
-Every option is opt-in, and the constructors without options keep today's behaviour. `CarryThroughStraightRuns`
+By default, ground steering checks the predicted landing and holds short of a step that would start swimming
+on the next tick. This applies to both waypoints and the final approach. `CarryThroughStraightRuns`
 keeps full pace along a straight route run. It aims past a collinear pass-through waypoint closer than one tick of
 travel and has the follower consume the waypoints it passed (`PathFollowConfig.ConsumePassedCollinearWaypoints`), while
 every corner, reversal, layer change, hop, waypoint 0 and final waypoint is still landed on. `SteerWhileSwimming`
@@ -10413,7 +10825,9 @@ movement previews. Slopes retain the shared contact kernel and the drawn produce
 over captured triangles, with one selected-static evidence capture shared by all trials. Water fields additionally opt into `IMovementDryTracePointProof` and certify successful dry
 point operations over the enclosure. A known dry sweep alone does not authorize skipping point refusals.
 Those point proofs do not authorize skipping other trace operations. Supplied fields keep the ordinary
-segment traces for flat and sloped trials, including trace-specific refusals and precision checks. Only
+segment boundary proofs for flat and sloped trials, so each trial takes the live step's decision: the trace with
+its trace-specific refusals and precision checks, or at runtime the capture certificate's answer where
+`IMovementWaterBoundaryReachProof` holds. Only
 intrinsic water-field absence retains the flat algebra. This fixes the same gap in the released 23.4.0 flat path.
 Wet, obstructed, steep, unsupported and refused regions keep the exact live solver and pacing reads.
 The certificate and both drivers preserve command bits and admission decisions. See the
@@ -10566,6 +10980,81 @@ and nonfinite requests become finite idle commands. A nonfinite yaw is encoded a
 direction is clamped to unit length. Player automation emits ordinary client commands, and the authority
 simulates those commands. There is no server-side player following. The game still owns manual cancellation,
 target death, action dispatch and any final authoritative tolerance check.
+
+### Planning routes across calls
+
+Use `PathFollowConfig.Planning` to spread region planning over simulation ticks. Check
+`GroundNavigation.SupportsPlanningRequests` and create a pool with
+`GroundNavigation.CreatePlanningWorkspaces`. A pool serves its profile and every straightener bound
+to it, including the one `MoveToRange` creates when straightening is enabled. Use one workspace per
+sharing follower or mover to avoid queueing. Prewarm for the largest expansion and snap limits the
+owners will use. Keep the pool alive while its owners use it, reset them before dropping them, and
+dispose the pool last. Serialize ticks, resets, reads and disposal for each pool. The
+[Movement package example](../KhaozEngine.Movement/README.md#fixed-quota-region-planning) shows the
+wiring.
+
+A call that has a workspace spends at most the larger of the quota and the largest indivisible
+operation weight. The first operation always runs and later operations must fit the remaining quota.
+`PathPlanningConfig.MinimumQuotaUnits` covers the largest weight, so a configured follower or mover
+stays within its quota. With the same engine version, equal frozen inputs and equal workspace stamp
+history spend equal total units under any quota schedule, on every machine whose numeric kernel makes
+the same planning decisions. A waiting request spends nothing. Once it holds a workspace, it completes on the
+call that runs its last operation, or on its first call if it has no operations. For total work W
+greater than zero, completion needs at most W planning calls, and at fixed quota q at least the largest
+weight L it needs at most `ceil(W / (q - L + 1))` calls. A quota bounds work. Elapsed time varies
+with hardware, runtime tier, cache and data, the cost of the region predicate and interruptions.
+First-use and JIT time are outside the quota. The quota covers the sliced planning work only. An
+owner tick can also check current goal membership, validate the start of a result that completed on
+an earlier call and run steering. Validating changed feet can resolve both start footprints
+synchronously. Measure the whole owner tick when sizing a simulation budget.
+
+A planning wait returns `WaitingForPath` at zero motion. `PlanningPending` is true from the begin
+until the route is adopted or the request is cancelled. It describes the request and not the tick's
+output. If a mover suspends with a request outstanding, it returns `Suspended` at zero motion, makes
+no planning call on that tick and leaves the request in place. A planning wait neither counts toward
+the mover's stall latch nor clears its stall window. A result that completes on the first call is
+adopted in that call and can steer immediately. A result that completes on a later call waits for
+the next tick that processes it. On that tick, feet inside the goal region arrive and drop the
+result. Otherwise the owner adopts the route if the feet are bit-identical to the start of the query
+or still resolve to the same admitted start node, and begins a new request from the current feet if
+they do not. A mover tick that processes a target shape or range change cancels the old request,
+and returning `InRange` also drops it. If the capsule no longer matches the navigation profile, the
+tick refuses it before any cancellation, so reset the old mover and use a compatible profile. The
+result has the same status and waypoint bits as
+synchronous planning for the same frozen start, goal, radius and query budget, including the
+straightening fallback captured at the start. Leave `Planning` unset for point queries, custom
+planners and views with query-time area exclusions. They plan synchronously.
+
+Publication depends on the ordered operations and their weights, the sequence of owner calls and
+quotas, the workspace grant and the adoption rule. For equal publication ticks, keep simulation inputs,
+engine version, quotas, pool counts and memberships, call order within each tick, and Reset or
+cancellation events fixed. This also reproduces workspace stamp maintenance. A smaller pool makes
+publication depend on the work and releases of earlier requests. Keep a supplied region predicate
+pure until the result is ready or cancelled. Equal route bits across platforms also depend on the
+numeric kernel.
+
+Choose a quota on the hardware that runs the simulation. From an engine source checkout, the
+calibration diagnostic reports sampled timings, work units by kind, and slice counts at several quotas.
+Compare those observations with the workload and time available on your own hardware. Work units
+and `PathPlanningConfig.MinimumQuotaUnits` can change between engine versions, so a tuned quota
+belongs to the engine version it was measured on. Check it against the runtime minimum after an
+upgrade.
+
+```bash
+DOTNET_TieredCompilation=0 KE_ROUTE_CALIBRATION_TIMING=1 dotnet test KhaozEngine.Movement.Tests -c Release --filter FullyQualifiedName~RouteCalibrationDiagnosticsTests.ReportsRouteCalibrationTimes --logger 'console;verbosity=detailed'
+```
+
+On 2026-11-22, one development machine (Apple M2 Max, arm64, .NET 10, tiered compilation off) provided
+the reference measurements. The machine was busy. Rescaling the measured operations to the calibrated
+table gives about 6 ns per unit for common work (5.7 to 6.7 ns), and 4.3 and 4.4 ns for the two rare
+reconstruction steps with weight 1. A search unit in a constrained unreachable fixture cost about
+2.7 ns against 6.7 ns in the open-ground expansion fixture. For the footprint-heavy requests at quotas
+of 1,024, 4,096 and 16,384 units under the weights in force before calibration, the observed 99th
+percentile advance cost per unit was about 1.2 to 1.45 times the median. Those advances were not
+measured again under the calibrated table. The 64 and 256 unit rows are left out of that range
+because clock overhead can be material at those quotas. These figures describe that machine and
+those fixtures. Use your own measurements for deployment
+and see the [calibration rationale](design/REGION-ROUTE-PLANNING.md#calibration) for the limits.
 
 ### Route-free approach (`DirectMoveToRange`)
 
@@ -10899,7 +11388,7 @@ Internal opt-in water counters separate small-tier hits/misses from added-tier h
 PrismTraces remains logical requests and MemoMisses includes a large-tier replay after a small-tier miss.
 Intersection/preparation/coefficient counters measure executed work, so hits do not fabricate skipped work.
 Admission diagnostics separately report Boolean hits/misses/bypasses. No public diagnostic API is added.
-Numeric equality excludes sticky FP status and reference identity for freshly allocated joined-boundary strings.
+Numeric equality excludes sticky FP status. Joined-triangle boundary ids replay by string value.
 Controls remain exact inputs, and no lookup installs a canonical FP environment. Complete movement-state bits,
 selection, commitment, refusal and publication contracts remain unchanged. These caches establish no timing ratio.
 See [TileWorld water reuse](../KhaozEngine.TileWorld.Physics/README.md#exact-water-query-reuse),
@@ -10929,6 +11418,20 @@ prepare each selected prism and face once per computed trace, retaining hit prep
 per-thread slab. Exhaustion uses the direct evaluator without changing capacity or precision policy. Geometry
 terms are reused only under the floating point controls that produced them. Rebuild the sampler after authored
 water or bed changes.
+
+Beside the point-only `IMovementDryTracePointProof`, a water field may implement `IMovementWaterBoundaryReachProof`,
+an optional capture certificate for the water boundary question. `CertifyBoundaryReach` answers `Empty` when no
+water column lies within a path's directed lateral reach, `OneFreeSurface` when every column within reach has
+identical surface bits, and `Declined` otherwise. Runtime contact movement then answers an empty reach for every
+policy, one free level for a SurfaceSwimmer, and one free level for a WadeOnly body whose path stays strictly above
+its enter line, all without a coverage trace. No output bit changes wherever the full solve would not refuse. Where
+it would refuse with precision, numerical, capacity or validation evidence, the step continues past that proof and
+its later checks decide the outcome. Navigation bakes always take the full solve, so their links, refusals and
+exceptions do not depend on the certificate. An implementer guarantees that every contact its trace can report for
+the query is free surface, carries its own column's top as `NominalSurfaceY` and belongs to a column the
+certificate counted, and that every domain of the capture has one level. A producer that cannot guarantee all four
+must not implement it. `TileMediumSampler` implements it, and a wrapper that forwards only the trace hides it. See
+[the Locomotion water contract](../KhaozEngine.Locomotion/README.md#ground-and-read-intervals).
 
 The separate explicit environment values use `MovementAvailability.Unresolved` by default.
 `MovementWaterPoint` requires world-qualified space/domain identity and actual vertical containment
@@ -11200,7 +11703,7 @@ same opt-in-backend pattern the `WorldStore.*` durable backends use.
 **Backend (`KhaozEngine.Physics.Bepu`)** - add this package to your game head / server:
 
 ```xml
-<PackageReference Include="KhaozEngine.Physics.Bepu" Version="24.2.0" />
+<PackageReference Include="KhaozEngine.Physics.Bepu" Version="24.12.0" />
 ```
 
 ```csharp
@@ -14490,6 +14993,8 @@ no `TileSettings.NoDraw`). Public `TryDescribe` keeps that exclusion, hands back
 `LatticePosition` places one lattice point, and `Build(doc, region, plane)` returns a `TileGroundMesh` of every
 full-detail triangle in a region-plane, three region-local positions per triangle with indices 0, 1, 2 and on.
 None of them takes catalogs: an overlay id that is not 0 cuts its tile whether or not the catalogs define it.
+`TileGroundHeight.TrySample(doc, worldX, worldZ, plane, out height)` samples the full-detail triangles in world
+metres and returns false where the tile draws no ground.
 `TileWaterBodies.Collect(doc, catalogs, region, plane)` returns each water body as a `TileWaterBody(Rects,
 SurfaceY)`, with world tile rects and the still surface `SurfaceDropMetres` under the body's rim, and `IsWater`
 answers for one tile. The mesher's full-detail positions and the water planes are built from these rules, so the
@@ -18758,8 +19263,9 @@ exactly `PoseAt(tile)`.
 at that same centred point, so a body on an authored slope has its feet on the ground quad it is standing on, and
 so does a marker or a dropped item laid down through `presenter.PoseAt(tile)`. A gliding body resamples every
 frame at its interpolated planar position, which is what makes it FOLLOW a slope between two tile centres instead
-of stepping at the tile edge. Nothing to wire: `new TilePresenter(document)` reads the document's own bilinear
-height lattice, the same one the terrain mesh, the props and the lights are placed with.
+of stepping at the tile edge. `new TilePresenter(document)` samples the full-detail ground triangles shared by
+the terrain mesh and colliders. Where the document draws no triangle, it uses `TileWorldDocument.HeightAt` for
+the bilinear lattice height. Props and walk surfaces use the bilinear lattice for their placement anchors.
 
 ```csharp
 client.Presenter = new TilePresenter(document);   // terrain under every pose, no further call
@@ -18785,9 +19291,8 @@ TilePose me = client.LocalPose;                   // Position.Y is the ground un
   answering world METRES. That is the hook for a streamed or generated terrain, and it is what a test with a
   synthetic slope hands in. `TileDocumentGroundHeight` is the engine's document-backed one, and it is the single
   place tile units become world metres for a height read.
-- **A plane with no authored heights keeps its derived lift**, one `PlaneHeight` per plane over the lattice
-  below it, because that is what `TileWorldDocument.HeightAt` already answers. A fractional plane index, which is
-  what a body easing between planes carries, reads between the two planes' own samples rather than popping.
+- **A plane with no authored heights keeps its derived lift**, one `PlaneHeight` per plane over the base lattice.
+  A body easing between planes samples both at its drawn position and interpolates their heights.
 - **`Yaw` is untouched**, and the aimed pose below draws at the same height as the plain one for the same state.
 
 **A body holding a lock is drawn AIMING at it.** `TileMoveState.Facing` is the cardinal side the two footprints
@@ -21225,7 +21730,7 @@ Carried by the `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas since 18.
 already has it. Reference it explicitly only where the umbrellas are not used:
 
 ```xml
-<PackageReference Include="KhaozEngine.Gpu.D3D11" Version="24.2.0" />
+<PackageReference Include="KhaozEngine.Gpu.D3D11" Version="24.12.0" />
 ```
 
 ```csharp
@@ -21261,7 +21766,7 @@ Carried by the `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas since 18.
 already has it. Reference it explicitly only where the umbrellas are not used:
 
 ```xml
-<PackageReference Include="KhaozEngine.Gpu.Vulkan" Version="24.2.0" />
+<PackageReference Include="KhaozEngine.Gpu.Vulkan" Version="24.12.0" />
 ```
 
 ```csharp
@@ -21512,7 +22017,7 @@ Carried by the `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas since 18.
 already has it. Reference it explicitly only where the umbrellas are not used:
 
 ```xml
-<PackageReference Include="KhaozEngine.Gpu.Metal" Version="24.2.0" />
+<PackageReference Include="KhaozEngine.Gpu.Metal" Version="24.12.0" />
 ```
 
 ```csharp
@@ -24079,6 +24584,10 @@ commit instead. SQL Server refuses to drop a table any foreign key references, w
 every such key fails the reset with SQL error 3726. A failed reset rolls back as a whole on both providers,
 catalog and host alike. A host that resets its catalog keeps its references to it out of foreign keys.
 
+SQLite also checks whether a host view occupies a declared catalog table name. Reset refuses with
+`SchemaObjectUnexpected` and the view's `ObjectName`, even with `force`. Move the view to a free name
+before retrying.
+
 It is a separate type per provider rather than a member on `IContentAuthoringStore`, because a reset is DDL
 and the everyday authoring path is DML: a production deployment should not give its application role DDL at
 all, so the reset takes the migration credential's own connection string. An open draft is refused with reason
@@ -26458,7 +26967,7 @@ socket a shipping build does not contain. It is in NO umbrella, and a game head 
 
 ```xml
 <ItemGroup Condition="'$(Configuration)' == 'Debug'">
-  <PackageReference Include="KhaozEngine.Automation" Version="24.2.0" />
+  <PackageReference Include="KhaozEngine.Automation" Version="24.12.0" />
 </ItemGroup>
 ```
 
@@ -27275,13 +27784,14 @@ The effect, copy and display owners add these keys. Every occurrence is zero unl
 | `ocean.mip-copy`, `ocean.mips` | Base-level seed copy per array layer (occurrence is layer), then the existing whole-chain mip-generation command |
 | `water.surface` | Surface uploads, route binds and all queued water draws, after FFT work |
 | `copy.blob-depth-resolve`, `.depth-normal-resolve`, `.color-resolve` | Existing MSAA resolves, explicitly skipped on single-sample targets |
+| `opaque.ao-horizon`, `opaque.ao-composite` | Half-resolution opaque occlusion and full-resolution indirect diffuse subtraction |
 | `copy.opaque-temporal`, `copy.transition-snapshot` | Opaque temporal copy and its existing target restores, previous resolved frame snapshot on transition activation |
 | `effects.textured-billboards`, `.beams`, `.trails`, `.overlay-meshes`, `.silhouettes` | Transparent model-target routes and their uploads |
 | `effects.blob-decals`, `.decals`, `.particles`, `.depth-lines`, `.distortion` | Blob and ground decals, particles, depth-tested lines and offset field |
 | `temporal.uniforms`, `.outline-inputs`, `.resolve`, `.depth-store` | Resolve UBOs, the one MRT outline-input draw, fused-entry resolve and separate depth store |
 | `temporal.visibility-store` | Existing once-per-resolved-frame R8 visibility history copy after either entry point, separate from depth storage |
 | `temporal.prepare`, `.accumulate` | Split-entry draws instead of fused resolve and depth store. The prepare draw also stores depth, so there is no independent depth-store duration |
-| `post.uniforms`, `.distortion-apply`, `.tonemap`, `.sharpen`, `.quantize`, `.edge`, `.fxaa` | Shared post UBOs and individual fullscreen draws, inactive draws are skipped |
+| `post.uniforms`, `.distortion-apply`, `.tonemap`, `.tonemap-grade`, `.sharpen`, `.quantize`, `.edge`, `.fxaa` | Shared post UBOs and individual fullscreen draws, inactive draws are skipped |
 | `post.bloom.bright`, `.horizontal`, `.vertical`, `.composite` | Each of the four existing bloom draws, including both blur directions |
 | `post.mips`, `post.blit` | Existing source mip generation, final display bind/clear/blit |
 | `outline.uploads`, `.mask`, `.mask-resolve`, `.mask-mips`, `.visible-mask`, `.visible-resolve`, `.visible-mips`, `.composite` | Per-group target outlines, occurrence is the frame-local group index. Width growth is part of the composite shader, with no separate draw or duration |
@@ -28171,10 +28681,12 @@ protocol's 1015-byte width, with the same wire bytes they always had.
 ### Worker-pool seam (`IJobScheduler`) + parallel cell ticks
 
 **`IJobScheduler`** (in `KhaozEngine.Simulation`) is the engine's one worker-pool abstraction: `For(int count,
-Action<int> body)` runs `count` independent jobs and blocks until all finish. Two implementations ship:
-`SingleThreadedJobScheduler` (the default everywhere - runs jobs inline in index order, deterministic and
-allocation-free) and `ThreadPoolJobScheduler` (fans them across the BCL thread pool via `Parallel.For`, optional
-`maxDegreeOfParallelism`).
+Action<int> body)` runs `count` independent jobs and blocks until all finish. `SingleThreadedJobScheduler`
+is the default and runs jobs inline in index order without allocations. `ThreadPoolJobScheduler` uses the BCL
+thread pool via `Parallel.For` and takes an optional `maxDegreeOfParallelism`. `WorkerJobScheduler` reuses a fixed
+number of dedicated background threads, with the caller participating, and allocates nothing once warm.
+Calls to it from inside its jobs run inline. Concurrent top-level calls on the same instance serialize.
+Own and dispose a dedicated scheduler for the lifetime of the workload, and reuse the job delegate across calls.
 
 A `ShardHost`'s cells are disjoint `World`s, so its `Tick` is embarrassingly parallel. Opt in by assigning a
 scheduler; everything else is unchanged, and the parallel result is identical to the single-threaded one:
@@ -28455,7 +28967,8 @@ serves a fresh client world and view, or disconnects. `ApplyDelta` still accepts
 `LastAppliedSeq`, but that overlay is not loss recovery: it cannot restore what a newer delta changed. For lossy
 delivery use format 2 below. The writer's signed sequence is shared by every slot. After capture `int.MaxValue`,
 `LegacySequenceExhausted` is true and the owner ends every connection the writer serves before calling
-`ResetAfterLegacySequenceExhaustion()`. Like every client-serving path it honours `ReplicationChannels` (see below):
+`ResetAfterLegacySequenceExhaustion()`. A capture or build that the reset interrupts throws
+`InvalidOperationException` and publishes nothing. Like every client-serving path it honours `ReplicationChannels` (see below):
 `Capture` snapshots only `Replicate` components, and `WriteFor(slot, ownerNetId)` scopes an `OwnerOnly` component to
 the client whose player net id is `ownerNetId` (pass the receiving client's own player net id, or omit it for an
 unowned serve):
@@ -29806,7 +30319,18 @@ Pass real frame dt to `Poll` so the timeout and reconnect timers advance:
 // per frame:
 client.Poll(dt);          // dt = 0 pumps the net only (no timeout/reconnect); pass real frame seconds normally
 client.AdvancePresentation(dt);
-EntityRenderState[] snapshot = client.Snapshot();
+IReadOnlyList<EntityRenderState> snapshot = client.Snapshot();
+```
+
+`Snapshot()` returns a list the caller can retain. To reuse a list, create it once and fill it after polling
+and advancing presentation each frame.
+
+```csharp
+// Once, alongside the client.
+var renderStates = new List<EntityRenderState>();
+
+// Each frame after Poll and AdvancePresentation.
+client.CopySnapshotTo(renderStates);
 ```
 
 `ConnectionState` (a `WorldConnectionState`) is one of: `Connecting` (initial handshake), `Connected` (in-session), `Reconnecting` (between drop and re-join), `Disconnected` (terminal - bad token or explicit give-up). `DisconnectReason` values: `None`, `RejectedToken`, `Unreachable`, `ServerShutdown`, `Timeout`, `IncompatibleVersion` (the client is out of date - see "Version skew resilience" below), `SignedInElsewhere` and `AlreadySignedIn` (the duplicate-session gate, below), `Banned` (the `ke:banned` connect refusal or the drop after a `ServerNoticeKind.Banned` notice, see "Bans" below), `ContentMismatch` (the client was built against different content than the server, see "Content identity" under "Version skew resilience" below), and the catalog content door's two refusals, `ContentVersionMismatch` and `ContentClientTooOld` (see "The connect door, and the client's catch-up", which parses `DisconnectReasonDetail` with `ContentRefusal`). The last two were appended after every shipped value, so no numeric value moved. The single-transport ctor `WorldClient(INetTransport, ...)` has no reconnect and leaves transport disposal to the caller.

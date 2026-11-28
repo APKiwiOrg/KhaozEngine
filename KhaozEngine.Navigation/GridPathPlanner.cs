@@ -28,15 +28,16 @@ namespace KhaozEngine.Navigation;
 /// one flat index space. Deterministic: fixed neighbor order and a monotone insertion counter break
 /// every tie the same way.
 /// <para>
-/// The planner keeps one set of search scratch, allocated on its first query and reused by every later
+/// For synchronous queries the planner keeps one set of search scratch, allocated on its first query and reused by each later
 /// one: generation-stamped per-node g-scores, parents, incoming edge kinds and closed marks across all
 /// layers, plus region flags, the open set and reconstruction lists, each kept at the largest query seen.
-/// A query touches only the nodes it visits and clears nothing, and a warmed query allocates only the path
-/// it returns. Queries may run concurrently from several threads: a query that finds the scratch already
-/// taken uses a fresh one of its own.
+/// A search writes stamps for visited nodes and clears them on generation wrap.
+/// With sufficient scratch capacity, the planner allocates only for nonempty results.
+/// Caller region predicates may allocate their own storage. Queries may run concurrently from several threads:
+/// a query that finds the scratch already taken uses a fresh one of its own.
 /// </para>
 /// </summary>
-public sealed partial class GridPathPlanner : IRegionPathPlanner
+public sealed partial class GridPathPlanner : IIncrementalRegionPathPlanner
 {
     /// <summary>Diagonal step-cost multiplier over the orthogonal step (in cell units).</summary>
     static readonly float Sqrt2 = MathF.Sqrt(2f);
@@ -50,6 +51,7 @@ public sealed partial class GridPathPlanner : IRegionPathPlanner
     static readonly int[] NeighborDz = { 0, 0, 1, -1, 1, -1, 1, -1 };
 
     readonly NavSpace _space;
+    readonly bool _hasRegionSurfaces;
 
     /// <summary>Running sum of each earlier layer's cell count, so node id
     /// <c>layerOffset[layer] + z * layer.Width + x</c> is unique across the whole space.</summary>
@@ -89,9 +91,11 @@ public sealed partial class GridPathPlanner : IRegionPathPlanner
         IReadOnlyList<NavGrid> layers = _space.Layers;
         _layerOffset = new int[layers.Count];
         int total = 0;
+        _hasRegionSurfaces = true;
         for (int i = 0; i < layers.Count; i++)
         {
             _layerOffset[i] = total;
+            _hasRegionSurfaces &= layers[i].HasSurfaceHeights;
             total += layers[i].Width * layers[i].Height;
         }
         _totalNodes = total;
@@ -183,12 +187,14 @@ public sealed partial class GridPathPlanner : IRegionPathPlanner
 
     /// <summary>
     /// Finds the passable cell nearest <paramref name="worldXz"/> in <paramref name="grid"/> for an
-    /// agent of <paramref name="agentRadius"/>. Searches Chebyshev rings centered on the cell
+    /// agent of <paramref name="agentRadius"/>. Legacy snapping searches Chebyshev rings centered on the cell
     /// containing <paramref name="worldXz"/>, from ring 0 up to
     /// <c>ceil(snapRadius / grid.CellSize)</c>. The first ring with any passable cell wins, and within
     /// that ring the cell minimizing squared distance from <paramref name="worldXz"/> to its center
     /// wins (ties keep whichever is found first, scanning z low to high then x low to high within the
-    /// ring). Returns the winning cell's world-space center, or null when no passable cell was found
+    /// ring). If a ring's coordinates cannot be represented as integers, or its inclusive right or
+    /// bottom bound is <see cref="int.MaxValue"/>, the legacy snap returns null before testing its
+    /// candidates. Returns the winning cell's world-space center, or null when no passable cell was found
     /// in range. <paramref name="snappedToOwnCell"/> reports whether the winning cell is the one
     /// <paramref name="worldXz"/> itself falls in.
     /// </summary>
@@ -196,10 +202,13 @@ public sealed partial class GridPathPlanner : IRegionPathPlanner
     {
         (int queryX, int queryZ) = grid.CellOf(worldXz.X, worldXz.Y);
         if (_traversal is not null) return SnapTraversal(layer, queryX, queryZ, out snappedToOwnCell);
-        int maxRing = (int)MathF.Ceiling(snapRadius / grid.CellSize);
+        int maxRing = SnapRingLimit(grid, snapRadius);
 
         for (int ring = 0; ring <= maxRing; ring++)
         {
+            if (!SnapRingIsRepresentable(queryX, queryZ, ring) ||
+                !CanSelectSnapRing(queryX + ring, queryZ + ring)) break;
+
             bool found = false;
             int bestX = 0, bestZ = 0;
             Vector2 bestCenter = default;
@@ -214,17 +223,8 @@ public sealed partial class GridPathPlanner : IRegionPathPlanner
                         continue;
                     }
 
-                    if (!grid.InBounds(x, z) || Blocks(layer, agentRadius, x, z))
+                    if (TryImproveSnap(grid, layer, agentRadius, worldXz, x, z, ref bestDistanceSq, ref bestCenter))
                     {
-                        continue;
-                    }
-
-                    Vector2 center = grid.CellCenter(x, z);
-                    float distanceSq = Vector2.DistanceSquared(center, worldXz);
-                    if (distanceSq < bestDistanceSq)
-                    {
-                        bestDistanceSq = distanceSq;
-                        bestCenter = center;
                         bestX = x;
                         bestZ = z;
                         found = true;

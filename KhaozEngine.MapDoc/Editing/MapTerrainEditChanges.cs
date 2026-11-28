@@ -10,13 +10,17 @@ namespace KhaozEngine.MapDoc.Editing;
 /// <summary>Canonical deltas determine publication and consequences from the final composite candidate.</summary>
 internal static class MapTerrainEditChanges
 {
-    internal static MapTerrainEditResult Describe(MapSurfaceSet before, MapSurfaceSet after, MapNativeInvalidation invalidates)
+    internal static MapTerrainEditResult Describe(MapSurfaceSet before, MapSurfaceSet after, MapNativeInvalidation invalidates) =>
+        Describe(before, after, invalidates, includeBounds: true, out _);
+
+    internal static MapTerrainEditResult Describe(MapSurfaceSet before, MapSurfaceSet after, MapNativeInvalidation invalidates,
+        bool includeBounds, out (MapTerrainPatchEffects Before, MapTerrainPatchEffects After) geometry)
     {
         var oldDigests = before.Patches.ToDictionary(p => p.Key, p => MapSurfaceSemantics.PatchDigest(p.Value));
         var newDigests = after.Patches.ToDictionary(p => p.Key, p => MapSurfaceSemantics.PatchDigest(p.Value));
-        MapPatchKey[] patches = oldDigests.Keys.Union(newDigests.Keys).Order()
+        MapPatchKey[] patchWrites = oldDigests.Keys.Union(newDigests.Keys).Order()
             .Where(key => oldDigests.GetValueOrDefault(key) != newDigests.GetValueOrDefault(key)).ToArray();
-        var affectedSurfaces = patches.Select(p => p.SurfaceId).ToHashSet(StringComparer.Ordinal);
+        var affectedSurfaces = patchWrites.Select(p => p.SurfaceId).ToHashSet(StringComparer.Ordinal);
         var oldRefs = before.Refs.ToDictionary(s => s.Id, StringComparer.Ordinal);
         foreach (MapSurfaceRef surface in after.Refs)
             if (!oldRefs.TryGetValue(surface.Id, out MapSurfaceRef? old) || Metadata(old) != Metadata(surface))
@@ -35,7 +39,7 @@ internal static class MapTerrainEditChanges
         string[] surfaces = oldRefs.Keys.Union(newRefs.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Where(id => !oldRefs.TryGetValue(id, out MapSurfaceRef? old) || !newRefs.TryGetValue(id, out MapSurfaceRef? current) ||
                 old.SemanticSha256 != current.SemanticSha256 || Metadata(old) != Metadata(current)).ToArray();
-        var changes = patches.Select(key => new MapDigestChange($"patch/{Key(key)}",
+        var changes = patchWrites.Select(key => new MapDigestChange($"patch/{Key(key)}",
             oldDigests.GetValueOrDefault(key), newDigests.GetValueOrDefault(key))).ToList();
         foreach (string id in surfaces)
             changes.Add(new($"surface/{id}", Digest(before, id, oldDigests), Digest(after, id, newDigests)));
@@ -46,7 +50,7 @@ internal static class MapTerrainEditChanges
         foreach (string id in records)
             changes.Add(new($"record/{id}", oldRecords.GetValueOrDefault(id), newRecords.GetValueOrDefault(id)));
         var owners = new List<MapCornerOwnerChange>();
-        foreach (MapPatchKey key in patches)
+        foreach (MapPatchKey key in patchWrites)
             if (after.Patches.TryGetValue(key, out MapSurfacePatch? patch))
             {
                 before.Patches.TryGetValue(key, out MapSurfacePatch? old);
@@ -67,15 +71,20 @@ internal static class MapTerrainEditChanges
         var materials = new SortedSet<ushort>();
         Collect(before);
         Collect(after);
-        var writeSet = new MapNativeWriteSet(Array.AsReadOnly(patches), Array.AsReadOnly(surfaces), Array.AsReadOnly(records),
+        var writeSet = new MapNativeWriteSet(Array.AsReadOnly(patchWrites), Array.AsReadOnly(surfaces), Array.AsReadOnly(records),
             Array.AsReadOnly(spaces.ToArray()), owners.AsReadOnly(), Array.AsReadOnly(materials.ToArray()), false);
-        var effects = new MapNativeEditEffects(Bounds(before, patches), Bounds(after, patches), writeSet.Patches,
+
+        geometry = MapTerrainPatchEffects.Collect(before, after, oldRefs, writeSet.Patches);
+        var (oldGeometry, newGeometry) = geometry;
+        var effectPatches = Array.AsReadOnly(oldGeometry.Patches.Union(newGeometry.Patches).Order().ToArray());
+        var effects = new MapNativeEditEffects(includeBounds ? oldGeometry.Bounds(before) : null,
+            includeBounds ? newGeometry.Bounds(after) : null, effectPatches,
             writeSet.SpaceIds, Array.AsReadOnly(dependencies.ToArray()), changes.AsReadOnly(), invalidates);
         return new(after, writeSet, effects);
 
         void Collect(MapSurfaceSet set)
         {
-            foreach (MapPatchKey key in patches)
+            foreach (MapPatchKey key in patchWrites)
                 if (set.Patches.TryGetValue(key, out MapSurfacePatch? patch))
                 {
                     foreach (MapCornerDependency dependency in patch.CornerDependencies) dependencies.Add(Key(dependency.Owner.Patch));
@@ -91,7 +100,7 @@ internal static class MapTerrainEditChanges
             MapTopologyRecord[] all = set.AllRecords().ToArray();
             foreach (MapSpaceFootprint footprint in all.OfType<MapSpaceFootprint>())
                 if (affectedSurfaces.Contains(footprint.Lower.SurfaceId ?? "") || affectedSurfaces.Contains(footprint.Upper.SurfaceId ?? "") ||
-                    patches.Contains(footprint.Lattice))
+                    patchWrites.Contains(footprint.Lattice))
                 {
                     spaces.Add(footprint.Space.Id);
                     dependencies.Add(footprint.Id);
@@ -129,41 +138,5 @@ internal static class MapTerrainEditChanges
             foreach (MapTopologyRecord record in patch.Records)
                 result.Add(record.Id, MapSurfaceSemantics.RecordDigest(patch.Key, record));
         return result;
-    }
-
-    static MapBox3? Bounds(MapSurfaceSet set, IReadOnlyList<MapPatchKey> patches)
-    {
-        MapBox3? bounds = null;
-        MapScopedSurfaces view = MapScopedSurfaces.CompleteView(set);
-        foreach (MapPatchKey key in patches)
-            if (set.Patches.TryGetValue(key, out MapSurfacePatch? patch))
-            {
-                MapSurfaceRef surface = set.Refs.Single(s => s.Id == key.SurfaceId);
-                foreach (MapExactPoint point in new MapBoundarySurface(surface, patch).Vertices.Values) Add(point);
-                IEnumerable<MapRecordRef> chains = patch.Records.OfType<MapWallStrip>().SelectMany(s => new[] { s.LowerChain, s.UpperChain });
-                foreach (var (chain, reference) in Boundaries())
-                {
-                    MapChainResolution resolution = MapBoundaryGeometry.ResolveChain(chain, view);
-                    if (resolution.Status != MapResolveStatus.Resolved) throw resolution.Refuse(resolution.Detail!, reference);
-                    foreach (MapExactPoint point in resolution.Points) Add(point);
-                }
-
-                IEnumerable<(MapBoundaryChain Chain, MapRecordRef Reference)> Boundaries()
-                {
-                    foreach (MapBoundaryChain chain in patch.Records.OfType<MapBoundaryChain>())
-                        yield return (chain, new(chain.Id, key));
-                    foreach (MapRecordRef reference in chains)
-                        if (set.TryGetRecord(reference, out MapTopologyRecord? record) && record is MapBoundaryChain chain)
-                            yield return (chain, reference);
-                }
-            }
-        return bounds;
-
-        void Add(MapExactPoint point)
-        {
-            double x = point.X.ToDouble(), y = point.Y.ToDouble(), z = point.Z.ToDouble();
-            bounds = bounds is { } b ? new(Math.Min(b.MinX, x), Math.Min(b.MinY, y), Math.Min(b.MinZ, z),
-                Math.Max(b.MaxX, x), Math.Max(b.MaxY, y), Math.Max(b.MaxZ, z)) : new(x, y, z, x, y, z);
-        }
     }
 }

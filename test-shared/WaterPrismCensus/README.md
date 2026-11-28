@@ -32,6 +32,13 @@ The shallow bank's centre-column water depth is 0.327 m. Support-disc seating ra
 axis bed, so feet submersion is smaller. The deep station's axis depth is about 3.570 m. It approximates one
 local bowl grade with a plane rather than the bowl's changing two-dimensional gradients.
 
+The recording field forwards only `IMovementWaterField`, so it hides the producer's boundary reach certificate and
+every boundary proof of a census run takes the full coverage solve. A scenario built with `exposeCertificate`
+passes `CertificateForwardingWaterField` instead. It records the same traces through the same recording field and
+forwards `TileMediumSampler.CertifyBoundaryReach`, so a test can drive the same steps both ways and compare their
+bits and their trace counts. A scenario built with another `water` policy settles without requiring every settling
+step to advance, because a WadeOnly body in deep water need not advance.
+
 ## Deterministic observations
 
 Normal binaries compile out `TileWaterCensus` and all its observation sites. The existing `TileWaterQueryWork`
@@ -153,9 +160,10 @@ copy returns the BCL's bits for every input, so moving to it changed no frozen r
 
 `WaterCoverageComparison` compares every result field and refusal capacity/identity, every span byte and every
 contact field, including float sign and NaN payload bits in caller storage. Caller-owned identity and space strings
-retain reference identity. The existing exception for freshly allocated joined-triangle boundary IDs remains
-value-only. Both written prefixes and the complete sentinel-filled suffixes are compared. Comparator mutations
-cover result identifiers, contact identifiers/classifications, span classifications, signed zeros and NaN payloads.
+retain reference identity. The frozen evaluator constructs joined-triangle boundary IDs per trace, so differential
+comparison checks those IDs by value. Both written prefixes and the complete sentinel-filled suffixes are compared.
+Comparator mutations cover result identifiers, contact identifiers/classifications, span classifications, signed
+zeros and NaN payloads.
 
 `Category=WaterKernelContract` selects the differential corpus and shape/trace matrix, including Diagnostic
 storage boundaries, the 252-sample patch sweeps and all 510 existing bank-lift inputs. These include every trace

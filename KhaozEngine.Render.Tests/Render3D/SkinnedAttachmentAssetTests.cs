@@ -44,6 +44,76 @@ public sealed class SkinnedAttachmentAssetTests
         Assert.Equal(0, harness.Scene.LiveSkinnedMeshCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Lift_requires_attributes_even_on_a_previously_uploaded_mesh(bool warm)
+    {
+        using var harness = new AttachmentAssetHarness();
+        var source = new AttachmentTestSource();
+        var fixture = new SkinnedAttachmentGlbFixture();
+        fixture.SetLiftAttributes(0, null, [0, .01f, .02f]);
+        AttachmentMeshRef mesh = source.Mesh("z-skinned.glb", fixture.Build());
+        fixture.SetLiftAttributes(0, [Vector3.UnitY, Vector3.UnitY, Vector3.UnitY], [0, .01f, .02f]);
+        AttachmentMeshRef valid = source.Mesh("a-skinned.glb", fixture.Build());
+        var validLift = Skin(2, valid) with { Regions = [new("upper", 1)], Lift = new(.005f) };
+        var unlifted = Skin(1, mesh) with { Regions = [new("upper", 1)] };
+        var lifted = unlifted with { Id = 3, Lift = new(.005f) };
+        string previous = Set(source, "previous.json", Skin(1, mesh));
+        string control = source.Add("unlifted.json", AttachmentSetJson.Write(
+            new AttachmentSetDefinition([unlifted, validLift, lifted with { Lift = null }], AttachmentLayer.Armour, [], [])));
+        string requested = source.Add("lifted.json", AttachmentSetJson.Write(
+            new AttachmentSetDefinition([unlifted, validLift, lifted], AttachmentLayer.Armour, [], [])));
+        using var cache = new AttachmentSetCache(harness.Scene, source);
+        LoadedAttachmentSet? existing = warm ? cache.Get("previous.json", previous) : null;
+        int buffers = harness.Factory.Buffers.Count, textures = harness.Factory.Textures.Count;
+        int liveSkinned = harness.Scene.LiveSkinnedMeshCount;
+
+        var error = Assert.Throws<AttachmentSkinnedGeometryDataException>(() => cache.Get("lifted.json", requested));
+
+        Assert.Equal(AttachmentSkinnedGeometryRefusal.LiftAttributeMissing, error.Reason);
+        Assert.Equal("_LIFT_DIRECTION", error.AttributeName);
+        Assert.Equal("lifted.json: attachment part 3, mesh 'z-skinned.glb'", error.SourceName);
+        Assert.Equal(buffers, harness.Factory.Buffers.Count);
+        Assert.Equal(textures, harness.Factory.Textures.Count);
+        Assert.Equal(liveSkinned, harness.Scene.LiveSkinnedMeshCount);
+        AssertCachedSnapshotHashes(cache.DefinitionSnapshotHashesForTests, warm ? [previous] : []);
+        AssertCachedSnapshotHashes(cache.MeshSnapshotHashesForTests, warm ? [mesh.Sha256] : []);
+        Assert.Null(cache.FindLiftBasis(valid));
+
+        Assert.Equal(3, cache.Get("unlifted.json", control).Definition.Parts.Count);
+        Assert.NotNull(cache.FindLiftBasis(valid));
+        if (warm) Assert.Same(existing, cache.Get("previous.json", previous));
+    }
+
+    [Fact]
+    public void Lift_basis_is_retained_for_a_mesh_first_loaded_by_a_set_without_lift()
+    {
+        using var harness = new AttachmentAssetHarness();
+        var source = new AttachmentTestSource();
+        var fixture = new SkinnedAttachmentGlbFixture();
+        fixture.SetLiftAttributes(0, [Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ], [0, .01f, .02f]);
+        AttachmentMeshRef mesh = source.Mesh("part.glb", fixture.Build());
+        var part = Skin(1, mesh);
+        string ordinary = Set(source, "ordinary.json", part);
+        string lifted = source.Add("lift.json", AttachmentSetJson.Write(
+            new AttachmentSetDefinition([part with { Regions = [new("upper", 1)], Lift = new(.005f) }],
+                AttachmentLayer.Armour, [], [])));
+        using var cache = new AttachmentSetCache(harness.Scene, source);
+        cache.Get("ordinary.json", ordinary);
+        Assert.Null(cache.FindLiftBasis(mesh));
+        int liveSkinned = harness.Scene.LiveSkinnedMeshCount;
+
+        cache.Get("lift.json", lifted);
+
+        Assert.Equal(liveSkinned, harness.Scene.LiveSkinnedMeshCount);
+        LiftBasis basis = Assert.IsType<LiftBasis>(cache.FindLiftBasis(mesh));
+        Assert.Collection(basis.Vertices,
+            vertex => Assert.Equal(new LiftBasisVertex(Vector3.UnitX, 0, 0, 0), vertex),
+            vertex => Assert.Equal(new LiftBasisVertex(Vector3.UnitY, .01f, 0, 1), vertex),
+            vertex => Assert.Equal(new LiftBasisVertex(Vector3.UnitZ, .02f, 0, 2), vertex));
+    }
+
     [Fact]
     public void Shared_skinned_reference_is_read_and_uploaded_once_across_parts_and_sets()
     {
@@ -312,6 +382,113 @@ public sealed class SkinnedAttachmentAssetTests
     }
 
     [Fact]
+    public void Skinned_cache_disposal_over_a_stale_handle_throws_once_and_stays_disposed()
+    {
+        using var harness = new AttachmentAssetHarness();
+        var source = new AttachmentTestSource();
+        AttachmentMeshRef skin = source.Mesh("skin.glb", Glb(materials: 2));
+        string hash = Set(source, "skin.json", Skin(1, skin));
+        var cache = new AttachmentSetCache(harness.Scene, source);
+        LoadedAttachmentSet loaded = cache.Get("skin.json", hash);
+        harness.Scene.UnloadSkinnedMesh(loaded.Resources[0].SkinnedHandles[0]);   // freed behind the cache's back
+
+        Assert.Throws<ArgumentException>(cache.Dispose);
+
+        Assert.Throws<ObjectDisposedException>(() => cache.Get("skin.json", hash));
+        cache.Dispose();
+    }
+
+    [Fact]
+    public void Skinned_lease_disposal_over_a_stale_handle_throws_once_and_stays_disposed()
+    {
+        using var harness = new AttachmentAssetHarness();
+        IAttachmentScene attachmentScene = new Scene3DAttachmentScene(harness.Scene);
+        IReadOnlyList<GltfSkinnedMeshPart> parts = GltfLoader.LoadSkinnedPartsWithMaterials(Glb(materials: 2), "fixture");
+        ISkinnedAttachmentMeshLease lease = attachmentScene.UploadSkinnedAttachment(parts);
+        harness.Scene.UnloadSkinnedMesh(lease.Handles[0]);   // freed behind the lease's back
+
+        Assert.Throws<ArgumentException>(lease.Dispose);
+
+        Assert.Throws<ObjectDisposedException>(() => lease.Handles);
+        lease.Dispose();
+    }
+
+    [Fact]
+    public void Skinned_cache_disposal_under_a_live_view_refuses_before_changing_anything()
+    {
+        using var fixture = new CoverageBindingFixture();
+        Scene3D scene = fixture.Scene;
+        AttachmentMeshRef skin = fixture.Source.Mesh("skin.glb", Glb(materials: 2));
+        string hash = Set(fixture.Source, "skin.json", Skin(1, skin));
+        int from = fixture.Factory.Buffers.Count;
+        LoadedAttachmentSet loaded = fixture.Cache.Get("skin.json", hash);
+        List<FakeBuffer> buffers = fixture.Factory.Buffers.Skip(from).ToList();
+        IReadOnlyList<SkinnedMeshHandle> handles = loaded.Resources[0].SkinnedHandles;
+        Matrix4x4[] rest = loaded.Resources[0].RestPose.ToArray();
+        using HostCoverageBinding binding = fixture.Binding();
+        Assert.True(binding.TrySetEquipment([fixture.Equipment()], out _));
+        // A view over the second material handle, so an unload in handle order would already have freed the first.
+        SkinnedMeshHandle view = scene.CreateSkinnedMeshView(handles[1], [0, 1, 2]);
+        int live = scene.LiveSkinnedMeshCount;
+
+        try
+        {
+            var refusal = Assert.Throws<SkinnedMeshViewArgumentException>(fixture.Cache.Dispose);
+
+            Assert.Equal(SkinnedMeshViewRefusal.SourceHasLiveViews, refusal.Reason);
+            Assert.Equal((handles[1].Index, handles[1].Generation), (refusal.SourceIndex, refusal.SourceGeneration));
+            Assert.Equal(live, scene.LiveSkinnedMeshCount);
+            Assert.Same(loaded, fixture.Cache.Get("skin.json", hash));
+            Assert.Same(fixture.Coverage,
+                fixture.Cache.GetCoverage(fixture.Loaded, "coverage.json", fixture.Coverage.CompanionSha256));
+            Assert.True(binding.TrySetEquipment([fixture.Equipment()], out _));
+            int queued = scene.SkinnedInstanceCount;
+            scene.DrawSkinned(new SkinnedInstanceDraw(handles[0], Matrix4x4.Identity), rest);
+            Assert.Equal(queued + 1, scene.SkinnedInstanceCount);
+        }
+        finally
+        {
+            // The fixture disposes the cache, which a live view would refuse and so hide the failing assertion.
+            scene.UnloadSkinnedMesh(view);
+        }
+        // Control: with the view gone the same call releases every cached mesh once.
+        fixture.Cache.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => fixture.Cache.Get("skin.json", hash));
+        Assert.Equal(live - 3, scene.LiveSkinnedMeshCount);
+        fixture.DrainRetired();
+        Assert.All(buffers, b => Assert.True(b.Disposed));
+    }
+
+    [Fact]
+    public void Skinned_lease_disposal_under_a_live_view_refuses_before_changing_anything()
+    {
+        using var harness = new AttachmentAssetHarness();
+        IAttachmentScene attachmentScene = new Scene3DAttachmentScene(harness.Scene);
+        IReadOnlyList<GltfSkinnedMeshPart> parts = GltfLoader.LoadSkinnedPartsWithMaterials(Glb(materials: 2), "fixture");
+        int from = harness.Factory.Buffers.Count;
+        ISkinnedAttachmentMeshLease lease = attachmentScene.UploadSkinnedAttachment(parts);
+        List<FakeBuffer> buffers = harness.Factory.Buffers.Skip(from).ToList();
+        SkinnedMeshHandle view = harness.Scene.CreateSkinnedMeshView(lease.Handles[1], [0, 1, 2]);
+        int live = harness.Scene.LiveSkinnedMeshCount;
+
+        var refusal = Assert.Throws<SkinnedMeshViewArgumentException>(lease.Dispose);
+
+        Assert.Equal(SkinnedMeshViewRefusal.SourceHasLiveViews, refusal.Reason);
+        Assert.Equal((lease.Handles[1].Index, lease.Handles[1].Generation), (refusal.SourceIndex, refusal.SourceGeneration));
+        Assert.Equal(live, harness.Scene.LiveSkinnedMeshCount);
+        int queued = harness.Scene.SkinnedInstanceCount;
+        harness.Scene.DrawSkinned(new SkinnedInstanceDraw(lease.Handles[0], Matrix4x4.Identity), parts[0].Mesh.RestPose);
+        Assert.Equal(queued + 1, harness.Scene.SkinnedInstanceCount);
+        // Control: with the view gone the same call releases both meshes once.
+        harness.Scene.UnloadSkinnedMesh(view);
+        lease.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => lease.Handles);
+        Assert.Equal(live - 3, harness.Scene.LiveSkinnedMeshCount);
+        harness.DrainRetired();
+        Assert.All(buffers, b => Assert.True(b.Disposed));
+    }
+
+    [Fact]
     public void Tile_scene_offers_typed_immutable_skinned_leases()
     {
         using var harness = new AttachmentAssetHarness();
@@ -333,6 +510,36 @@ public sealed class SkinnedAttachmentAssetTests
 
         Assert.All(harness.Factory.Buffers.Skip(from), b => Assert.True(b.Disposed));
         Assert.Equal(0, harness.Scene.LiveSkinnedMeshCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Tile_scene_creates_and_releases_skinned_views(bool displaced)
+    {
+        using var harness = new AttachmentAssetHarness();
+        ITileWorldScene tileScene = new Scene3DTileWorldScene(harness.Scene);
+        var scene = Assert.IsAssignableFrom<IAttachmentViewScene>(tileScene);
+        GltfSkinnedMeshPart part = Assert.Single(GltfLoader.LoadSkinnedPartsWithMaterials(Glb(), "fixture"));
+        using ISkinnedAttachmentMeshLease lease = scene.UploadSkinnedAttachment([part]);
+        SkinnedMeshHandle source = Assert.Single(lease.Handles);
+        Vector3 offset = displaced ? Vector3.UnitZ : Vector3.Zero;
+        Vector3[] positions = part.Mesh.Vertices.Select(vertex => vertex.Position + offset).ToArray();
+
+        SkinnedMeshHandle view = displaced
+            ? Assert.IsAssignableFrom<IAttachmentDisplacedViewScene>(scene)
+                .CreateSkinnedView(source, part.Mesh.Indices32, positions)
+            : scene.CreateSkinnedView(source, part.Mesh.Indices32);
+
+        Assert.True(harness.Scene.IsSkinnedMeshView(view));
+        SkinnedGltfMesh snapshot = harness.Scene.SkinnedSourceSnapshotForTests(view);
+        Assert.Equal(part.Mesh.Indices32, snapshot.Indices32);
+        Assert.Equal(positions, snapshot.Vertices.Select(vertex => vertex.Position));
+        scene.ReleaseSkinnedView(view);
+        Assert.True(harness.Scene.IsSkinnedMeshView(view));
+        harness.Scene.Begin();
+        Assert.False(harness.Scene.IsSkinnedMeshView(view));
+        Assert.Equal(1, harness.Scene.LiveSkinnedMeshCount);
     }
 
     static void AssertCachedSnapshotHashes(IReadOnlyList<string> hashes, params string[] expected) =>

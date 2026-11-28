@@ -105,19 +105,7 @@ public sealed class NavSpace
         int bestIndex = -1;
         float bestDistance = float.PositiveInfinity;
         for (int i = 0; i < Layers.Count; i++)
-        {
-            NavGrid layer = Layers[i];
-            if (float.IsInfinity(layer.YMin) || float.IsInfinity(layer.YMax)) continue;
-
-            float center = (layer.YMin + layer.YMax) * 0.5f;
-            float distance = Math.Abs(y - center);
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                bestIndex = i;
-            }
-        }
-
+            CompareBandCenter(Layers[i], y, i, ref bestIndex, ref bestDistance);
         return bestIndex >= 0 ? bestIndex : 0;
     }
 
@@ -138,22 +126,79 @@ public sealed class NavSpace
         int bestIndex = -1;
         float bestDistance = float.PositiveInfinity;
         for (int i = 0; i < Layers.Count; i++)
+            CompareSurface(Layers[i], position, i, ref bestIndex, ref bestDistance);
+        return bestIndex >= 0 ? bestIndex : LayerOf(position.Y);
+    }
+
+    static void CompareSurface(NavGrid grid, Vector3 position, int index, ref int bestIndex, ref float bestDistance)
+    {
+        if (!grid.HasSurfaceHeights) return;
+        (int x, int z) = grid.CellOf(position.X, position.Z);
+        float? resting = grid.RestingHeightAt(x, z);
+        if (resting is null) return;
+        CompareLayer(position.Y, resting.Value, index, ref bestIndex, ref bestDistance);
+    }
+
+    static void CompareBandCenter(NavGrid grid, float y, int index, ref int bestIndex, ref float bestDistance)
+    {
+        if (!float.IsInfinity(grid.YMin) && !float.IsInfinity(grid.YMax))
+            CompareLayer(y, (grid.YMin + grid.YMax) * 0.5f, index, ref bestIndex, ref bestDistance);
+    }
+
+    static void CompareLayer(float y, float candidateHeight, int index, ref int bestIndex, ref float bestDistance)
+    {
+        float distance = Math.Abs(y - candidateHeight);
+        if (distance < bestDistance)
         {
-            NavGrid layer = Layers[i];
-            if (!layer.HasSurfaceHeights) continue;
+            bestDistance = distance;
+            bestIndex = index;
+        }
+    }
 
-            (int cx, int cz) = layer.CellOf(position.X, position.Z);
-            float? resting = layer.RestingHeightAt(cx, cz);
-            if (resting is null) continue;
+    /// <summary>Resolves a position in constructor order, one surface or band probe at a time.</summary>
+    internal struct LayerCursor(NavSpace space, Vector3 position)
+    {
+        enum ProbeKind { Surface, ContainsY, BandCenter }
 
-            float distance = Math.Abs(position.Y - resting.Value);
-            if (distance < bestDistance)
+        ProbeKind _kind;
+        int _index;
+        int _best;
+        float _distance = float.PositiveInfinity;
+
+        internal bool Done { get; private set; } = space.Layers.Count == 1;
+
+        internal int Layer => _best;
+
+        internal void Probe()
+        {
+            NavGrid grid = space.Layers[_index];
+            switch (_kind)
             {
-                bestDistance = distance;
-                bestIndex = i;
+                case ProbeKind.Surface:
+                    CompareSurface(grid, position, _index, ref _best, ref _distance);
+                    break;
+                case ProbeKind.ContainsY:
+                    if (grid.ContainsY(position.Y))
+                    {
+                        _best = _index;
+                        Done = true;
+                        return;
+                    }
+                    break;
+                case ProbeKind.BandCenter:
+                    CompareBandCenter(grid, position.Y, _index, ref _best, ref _distance);
+                    break;
             }
+
+            if (++_index < space.Layers.Count) return;
+            if (_kind == ProbeKind.BandCenter || _distance < float.PositiveInfinity)
+            {
+                Done = true;
+                return;
+            }
+            _index = 0;
+            _kind++;
         }
 
-        return bestIndex >= 0 ? bestIndex : LayerOf(position.Y);
     }
 }

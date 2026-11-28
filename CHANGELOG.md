@@ -4,16 +4,651 @@ All notable changes to KhaozEngine. One shared version line `<KhaozEngineVersion
 governs every package, including the four umbrella metapackages. Planned work lives in the repo's GitHub
 Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
+## 24.12.0
+
+2026-11-26
+
+- Width-bounded swing guides form a collision sheet from their roots to their virtual tips. Capsules and
+  lower-layer chains can contact the cloth between guides. A detected crossing keeps its opening side
+  while the row solves guide lengths and local contact. [Attachment motion](docs/design/ATTACHMENT-MOTION-DESIGN.md)
+- A capsule that passes outside a nearly collinear cloth triangle leaves the guides alone. A capsule crossing
+  the thin face can still transfer velocity to them. [#1902](https://github.com/APKiwiOrg/KhaozEngine/issues/1902)
+- Worn motion fits the authored hang against the equipped capsules and lower-layer chains at bind, reset and
+  while held. Both switches between held and simulated motion check contact on the displayed blend.
+  [#1904](https://github.com/APKiwiOrg/KhaozEngine/issues/1904)
+- A terrain edit that changes a supported placement's height invalidates storage and navigation tiles reached
+  by its old and new collider and interaction envelope. [#1348](https://github.com/APKiwiOrg/KhaozEngine/issues/1348)
+- Changing a terrain surface's frame invalidates physics chunks and navigation tiles across its old and new
+  extents, including walls that use the frame, even when the patch files keep the same bytes.
+  [#1903](https://github.com/APKiwiOrg/KhaozEngine/issues/1903)
+- `TileDocumentGroundHeight` places presented bodies on the same ground triangles used by the terrain mesh and
+  colliders, including authored overlay cuts. `TileGroundHeight.TrySample` exposes that surface to headless callers.
+  [#1479](https://github.com/APKiwiOrg/KhaozEngine/issues/1479)
+- Legacy ground navigation can bake and follow uphill and sideways routes on smooth physics slopes. A grounded
+  capsule takes clearance vertically on a verified inclined plane, so it can reach the waypoint. Stair edges
+  retain their horizontal clearance. Rebake saved profiles to pick up the corrected edges.
+  [#1265](https://github.com/APKiwiOrg/KhaozEngine/issues/1265)
+- Ground-only route following checks the water at the predicted landing. A wading body holds on shore when the
+  next step would put it in swimming depth. [#1281](https://github.com/APKiwiOrg/KhaozEngine/issues/1281)
+- The SQLite account store reports `AccountDataRefusal.UpdateReturnedNoRow` when an adopted table discards a
+  whitelist change, ban or unban for an existing account. It rolls back trigger writes and returns `null` for a
+  missing account. [#1718](https://github.com/APKiwiOrg/KhaozEngine/issues/1718)
+- A row-only catalog publish includes the last edit saved before the draft freezes, with or without a publish
+  policy. An empty replacement draft refuses with `NoPendingDraft`.
+  [#1701](https://github.com/APKiwiOrg/KhaozEngine/issues/1701)
+- A direct catalog import that preserves a definition ID advances the owning family block past that ID
+  before allocating another entry. [#1552](https://github.com/APKiwiOrg/KhaozEngine/issues/1552)
+- SQLite catalog reset reports `SchemaObjectUnexpected` when a host view occupies a catalog table name, even
+  with `force`. The refusal names the view before reset changes any tables. Reset uses its own unpooled
+  connection to isolate it from a host session's temporary objects and settings.
+  [#1731](https://github.com/APKiwiOrg/KhaozEngine/issues/1731)
+- Water traces reuse the captured boundary ID for diagonal shore contacts, eliminating the per-contact
+  string allocation. [#1824](https://github.com/APKiwiOrg/KhaozEngine/issues/1824)
+- The equipment coverage tool reports `OutputPartMismatch` and the damaged part's path when an existing
+  output part has the wrong length or hash. [#1827](https://github.com/APKiwiOrg/KhaozEngine/issues/1827)
+- Host coverage maps and regions keep immutable snapshots of their collections. Reading a collection's
+  synchronization object can no longer change coverage data after the map computes its digest.
+  [#1818](https://github.com/APKiwiOrg/KhaozEngine/issues/1818)
+- The fine temporal history seeds through its normal update pass after a reset. The separate seed blit and its
+  program, pipeline, sampler and parameter buffer are gone. The reset stores the same colour bits on Apple Metal
+  hardware and on the hosted Direct3D 11 and Vulkan software rasterizers. Fine has not run on Direct3D 11 or
+  Vulkan hardware. [#1838](https://github.com/APKiwiOrg/KhaozEngine/issues/1838)
+
+## 24.11.0
+
+2026-11-25
+
+**Added.**
+
+- Swing chain contact acts on segments as well as joints and tips. A placement turns the segment on its
+  length sphere toward capsule clearance, including contacts between two otherwise clear endpoints.
+  [#1889](https://github.com/APKiwiOrg/KhaozEngine/issues/1889)
+- Layered chain contact. A wearer's chains are solved in ascending layer order, and every segment of a
+  chain in a strictly lower layer is a moving capsule, with that chain's radius, which the chains above
+  keep outside. Lower chains never feel the chains above them, and chains of one layer or of different
+  wearers still do not meet. `ChainRigChain.Layer`, init only and null for no layered contact, carries
+  a chain's layer, and `ChainRig` refuses an undefined layer and a link between chains of different
+  layers with `ArgumentException`. `BoundOutfit.CreateMotion` and `BoundAttachmentSet.CreateMotion`
+  give each chain its worn set's layer. Tuning a lower radius contributes the actual expansion or contraction
+  speed at its contact surface. No set format changes.
+  [#1894](https://github.com/APKiwiOrg/KhaozEngine/issues/1894)
+- `WorkerJobScheduler` in `KhaozEngine.Simulation` is an opt-in `IJobScheduler` over a fixed set of dedicated
+  worker threads. The caller runs jobs too, warm calls allocate nothing on any thread, every job runs in the
+  canonical FP scope, and the first job failure is rethrown after every running job finishes. A caller
+  interrupted during the join keeps the dispatch until the workers finish and sees the interrupt afterwards.
+- `WornMotionBatch` steps many wearers through an `IJobScheduler`. `Add` takes one wearer's inputs with its
+  palette as `ReadOnlyMemory<Matrix4x4>`, `Step` validates every entry before any wearer moves and then solves
+  the wearers as jobs, and `Clear` keeps the storage for the next frame. Each wearer ends bit for bit where
+  `WornMotion.Step` would leave it. A motion added twice is refused with
+  `AttachmentSubmissionRefusal.DuplicateMotion` and its entry index. A game poses every body, steps one batch,
+  then queues the draws.
+
+**Changed.**
+
+- Every swing chain moves differently. Detected crossings keep the segment's opening side, judged from
+  the unprojected prediction. The sweep finds oblique point crossings and samples intermediate features
+  for other moving shapes, where short crossings can still be missed. An interior contact raises the
+  child's speed at most to the obstacle's surface speed. If the parent is embedded, position and velocity
+  both use tip contact. Competing contacts settle on a minimum change with a bounded residual.
+  Width recovery preserves solid clearance along the turn, even when the proposed endpoint is clear.
+  Unbounded chains skip their second pass when link springs make no correction. Bounded groups always
+  run their depth solve. A chain's `radius` is also its thickness as an obstacle for higher layers.
+  [#1889](https://github.com/APKiwiOrg/KhaozEngine/issues/1889)
+- `WornMotion.Step` prepares and solves in the canonical FP environment, as batched steps do, so the caller's FP
+  controls no longer change a wearer's result. `KhaozEngine.Attachments.Render3D` references
+  `KhaozEngine.Simulation` and `KhaozEngine.Determinism`.
+- The swing solver passes its contact state by reference and reuses width clearance work within a projection.
+  Every joint frame is unchanged.
+- `SwingCostDiagnostics` gains a layered case, the nearest 16 of 32 wearers simulated with a linked bounded
+  cape over strap chains in a lower layer, and the same case stepped through `WornMotionBatch` on a
+  `WorkerJobScheduler`. It reports segment query counts, per-thread CPU time and any frame that allocates, and
+  settles each timed path before its warm frames.
+
+## 24.10.0
+
+2026-11-25
+
+**Added.**
+
+- Optional contact ambient occlusion in `Scene3D`. A half-resolution horizon pass removes part of
+  opaque indirect diffuse lighting before TAA and bloom, preserving direct light, emissive and fog
+  in-scatter. Set `Post.AmbientOcclusion.Enabled` on the single-sample HDR path when the device has
+  a spare colour attachment. The starting radius is 1.05 m and the starting attenuation cap is 50%.
+- Optional display colour grading with a game-supplied `ColorGradeLut`. The HDR tonemap applies the
+  trilinear 32 cubed lookup and blends the result before palette effects and GUI. A null look,
+  identity cube or zero strength preserves the ungraded pixels.
+
+## 24.9.0
+
+2026-11-24
+
+A minor that lifts worn parts by where the layers below them actually stand, removes more steady
+allocation from replication on the server and on the client, and closes re-entrancy gaps in the
+replication writers. `KhaozEngine.Attachments` adds measured lift footprints and set format 7,
+`KhaozEngine.Attachments.Render3D` binds with them, and `KhaozEngine.NetWorld` adds one method.
+
+**Added.**
+
+- Lift by footprint. A worn set can name a footprint file measured on one body: for every triangle of
+  every part, the body cells it lies over, 8 by 8 per body triangle, and its highest point in each. A
+  lifting cross section then clears only the cells under its own triangles, and a layer above clears a
+  lifted part only where it lies, so a strap no longer floats over a garment panel because of a hem
+  elsewhere in the region. Regions still decide what is hidden, and a hidden triangle adds no height.
+  Measured with the engine on a consumer's shipped outfit, a strap harness over a linen shirt now
+  stands a median 0.3 mm above its 1 mm clearance, against 3.2 mm with regions. A set without a footprint, or measured on another body, lifts by its regional
+  standoff as before. [#1891](https://github.com/APKiwiOrg/KhaozEngine/issues/1891)
+- Attachment set format 7 adds an optional root `footprint` naming the file by key and SHA-256.
+  `AttachmentSetJson.FootprintFormatVersion` is 7 and `AttachmentSetDefinition.Footprint` holds a
+  `LiftFootprintRef`. Formats 1 to 6 keep their bytes and hashes. `AttachmentSetRefusal` appends
+  `FootprintWithoutLayer`, `FootprintKeyInvalid`, `FootprintHashInvalid`, `FootprintKeyUsedByMesh` and
+  `FootprintReferenceMissingOrHashMismatch`. [#1891](https://github.com/APKiwiOrg/KhaozEngine/issues/1891)
+- `BodyCell`, `LiftFootprint`, `LiftFootprintPart`, `LiftFootprintTriangle` and `LiftFootprintFile`
+  read and write the footprint file (`KHLF` format 1), refusing with `LiftFootprintDataException` and
+  `LiftFootprintRefusal`. `LiftFootprintMeasure.Measure` measures a set over a body with the nearest
+  triangle rule `StandoffClaimCheck` uses, and `LiftFootprintCheck.Verify` reports uncovered cells,
+  understated heights and part mismatches. `CoverageClaimRefusal` appends seven footprint members.
+  [#1891](https://github.com/APKiwiOrg/KhaozEngine/issues/1891)
+- `OutfitLift.Resolve` takes one optional footprint per worn set and reports `FootprintApplied`, as
+  `BoundOutfit.FootprintApplied` does after binding. The set cache verifies a named footprint file and
+  its part IDs before upload, and binding refuses a footprint whose part triangle counts differ from the
+  meshes with `AttachmentBindingRefusal.FootprintTriangleCountMismatch` before acquiring any view.
+  `LiftBindCostDiagnostics` reports footprint binds on a 1,584 triangle body.
+  [#1891](https://github.com/APKiwiOrg/KhaozEngine/issues/1891)
+- `WorldClient.CopySnapshotTo(List<EntityRenderState>)` clears and fills a list the caller owns with
+  the entries `Snapshot()` returns, in the same order. A list reused across frames allocates nothing
+  once it has grown to the population. `Snapshot()` still returns a new independent list.
+  [#1886](https://github.com/APKiwiOrg/KhaozEngine/issues/1886)
+
+**Fixed.**
+
+- A sequence reset that runs inside a replication build no longer lets that build publish state from
+  before the reset. `AoiDeltaReplicator.WriteFor` and `BuildRebuildFor` throw
+  `InvalidOperationException` and commit nothing when `ResetAfterLegacySequenceExhaustion` runs during
+  their world capture or their interest set enumeration. `ServerReplicator.Capture` does the same for
+  a reset during its scan, and for a nested capture that takes the last legacy sequence.
+  [#1885](https://github.com/APKiwiOrg/KhaozEngine/issues/1885)
+- A capture started from a codec's `write` while another capture is scanning takes scratch storage of
+  its own. Both scans used one stream, so the outer capture could carry the inner capture's payload
+  bytes. [#1885](https://github.com/APKiwiOrg/KhaozEngine/issues/1885)
+- The extension reader on the client apply path resets its text decoder after each framed payload. A
+  payload that ended inside a multi byte character could affect the next payload's character reads.
+  [#1886](https://github.com/APKiwiOrg/KhaozEngine/issues/1886)
+
+**Changed.**
+
+- The vertices of a lifting part whose lift direction and bearing are bitwise equal form one cross
+  section and lift by one distance, so a section keeps its thickness whatever region tags its triangles
+  carry. An outfit without footprints lifts as before except where one section's vertices touched
+  different region sets. [#1887](https://github.com/APKiwiOrg/KhaozEngine/issues/1887)
+- `StandoffClaimCheck` shares its nearest body triangle rule with footprint measurement through a
+  bounding volume hierarchy. Its results are unchanged.
+- A sampled component whose codec leaves the reader beyond the end of the frame is refused with
+  `ArgumentException` before its sample copy is sized. A reader left at the stream limit used to
+  surface as `OutOfMemoryException` from sizing that copy.
+  [#1886](https://github.com/APKiwiOrg/KhaozEngine/issues/1886)
+
+**Performance.**
+
+- Continuous-world legacy delta serving reuses each slot's projection. A slot keeps its last sent
+  projection and one empty spare, fills the spare and swaps the two once the body is complete, so a
+  failed build still leaves the last sent projection untouched. In the engine's serving fixture the
+  projection phase fell from 7,008 and 48,672 bytes a tick at 8 and 32 sessions to zero. A spare that
+  grew for one large view is released after sustained low use. Wire bytes are unchanged.
+  [#1885](https://github.com/APKiwiOrg/KhaozEngine/issues/1885)
+- `WorldClient` and `TileWorldClient` read incoming frames in place, with no envelope or body copies,
+  when the transport is `LoopbackTransport`, the in-memory hub or `LiteNetLibClientTransport`. Any
+  other transport is copied at dequeue as before. The public session client and the public frame
+  decoders still return arrays the caller owns.
+  [#1886](https://github.com/APKiwiOrg/KhaozEngine/issues/1886)
+- Legacy client apply reuses its readers and its full state bookkeeping. In the engine's client
+  fixture, session decode and world dispatch fell to zero bytes a frame, and apply allocates only the
+  sample arrays the interpolation history keeps.
+  [#1886](https://github.com/APKiwiOrg/KhaozEngine/issues/1886)
+
+## 24.8.0
+
+2026-11-23
+
+A minor that changes how every hanging chain moves. `KhaozEngine.Attachments` adds API for width bounds,
+which `KhaozEngine.Attachments.Render3D` applies when it binds wearer motion. It also removes steady
+allocations from legacy delta serving and from client interpolation.
+
+**Fixed.**
+
+- Chain position corrections no longer become velocity. A bend limit shares its stop with a movable
+  parent. This removes the snap at an anchor stop and the rubbery recoil caused by feeding corrections
+  back into the next step.
+  [#1882](https://github.com/APKiwiOrg/KhaozEngine/issues/1882)
+- Chains advance on a fixed grid, sampling anchors, capsules and the wearer at each step. The step
+  length stays the same under uneven frame pacing. The displayed shape is interpolated relative to
+  its anchor. [#1883](https://github.com/APKiwiOrg/KhaozEngine/issues/1883)
+- Soft linked chains with a width bound come to rest against stationary capsules.
+  [#1884](https://github.com/APKiwiOrg/KhaozEngine/issues/1884)
+
+**Added.**
+
+- Attachment set format 6 adds optional `linkStretch` to bound the stretch and compression of linked
+  chains. `AttachmentSetJson.LinkStretchFormatVersion` is 6. Author the bound on
+  `ChainMotionDefinition.LinkStretch`. The wearer binding copies it to `ChainLink.Stretch` on each
+  rig link. `AttachmentSetRefusal` appends `LinkStretchOutOfRange`, `LinkStretchWithoutLinks` and
+  `ChainLinkStretchInDefinition`. [#1884](https://github.com/APKiwiOrg/KhaozEngine/issues/1884)
+
+**Changed.**
+
+- `ChainSimulationOptions.MaxStepSeconds` now sets the fixed simulation step and `MaxStepsPerFrame`
+  caps the steps processed in one frame. The step duration must be at least 0.0001 s and at most
+  1/30 s. The displayed shape is one step late relative to the anchor and follows the body's current
+  pose.
+- Every chained piece moves differently. Review existing pieces after upgrading, especially chains
+  tuned with tight bend limits and stiff springs that may now look calmer than intended. For example,
+  try lower damping on a short tail or wider bend limits with `linkStretch` on a cloak.
+- The `BinaryReader` a replication codec's `read` receives is a borrow on every path, valid only during
+  that call. Client interpolation now reuses one reader per thread over a bounded read-only sample
+  stream, as framed receive already reused one. Do not keep or dispose the reader. On a stored sample,
+  the reader's reads and the base stream's synchronous read, seek, position and length are supported.
+  The stream's asynchronous, APM, copy, write, resize and timeout members throw `NotSupportedException`.
+  Closing the borrow ends only that borrow, and a reader kept past its call throws
+  `ObjectDisposedException`. [#1886](https://github.com/APKiwiOrg/KhaozEngine/issues/1886)
+
+**Performance.**
+
+- Each chain skips capsules beyond its reach while preserving the simulation result.
+- Chain display reuses cached swings for well-conditioned bases when each sample anchor maps to the current
+  anchor by a rotation, positive uniform scale and translation.
+- The swing cost diagnostic reports the motion and draw spans separately and measures held wearers.
+- Chain stepping reuses capsule geometry across constraint passes and extracts only the anchor rotation they need.
+- Client interpolation no longer allocates a stream and a reader for every sampled component value.
+  Existing codec registrations need no change.
+  [#1886](https://github.com/APKiwiOrg/KhaozEngine/issues/1886)
+- Continuous-world legacy delta serving writes each served frame once into reused storage, where it
+  made three arrays per served slot per tick, and no longer boxes the codec enumerator per emitted
+  entity. Wire bytes and the send commitment are unchanged. The public encoders still return arrays
+  the caller owns. [#1885](https://github.com/APKiwiOrg/KhaozEngine/issues/1885)
+
+**Upgrade order.**
+
+- Move every reader to 24.8.0 or later before any publisher writes format 6. Readers on 24.7 or earlier
+  refuse it. Sets that use formats 1 to 5 keep their canonical bytes and semantic hashes.
+
+## 24.7.0
+
+2026-11-23
+
+A minor with additive API in `KhaozEngine.Attachments`, `KhaozEngine.Attachments.Render3D`,
+`KhaozEngine.Render3D` and the TileWorld scene adapter. Worn skinned parts can lift clear of the layers beneath
+them when an outfit binds. Format 5 declares standoff and lift, custom GLB attributes describe each vertex's lift,
+displaced mesh views draw the result in every pass, and an offline check verifies standoff claims. Existing sets,
+outfits and draws are unchanged.
+
+**Standoff and lift.**
+
+- Format 5 adds optional root `standoff` and skinned part `lift`. Either addition requires a layer. The
+  `AttachmentSetDefinition` overload accepts `RegionStandoff(Region, Metres)` entries, exposed through
+  `AttachmentSetDefinition.Standoff` and capped by `AttachmentSetDefinition.MaxStandoffEntries`. A skinned part
+  can set its init-only `Lift` to `PartLiftDefinition(ClearanceMetres)` alongside motion.
+  `AttachmentSetJson.LiftFormatVersion` is 5. Upgrade all readers to 24.7.0 before any publisher writes format 5.
+  Readers on 24.6 or earlier refuse it. The writer preserves the canonical bytes and semantic hashes of sets that
+  use formats 1 to 4.
+- `AttachmentGlb.LiftBasis(glb, sourceName)` reads `_LIFT_DIRECTION` and `_LIFT_BEARING`. Its
+  `LiftBasis.Vertices` holds `LiftBasisVertex` entries that identify each vertex's material part and index in that part.
+- `OutfitLift.Resolve(coverage, meshes)` computes lift offline from the coverage snapshot and a `LiftingPartMesh`
+  of `LiftMaterialMesh` entries per lifting part. The result exposes `OutfitLift.HasLift` and the queries
+  `HeightBelow`, `EffectiveStandoff` and `LiftedPositions`. Each vertex clears the
+  highest visible standoff in its regions on strictly lower layers, accounting for lift already applied to those
+  layers. The bare-body fit is preserved where no lower standoff contributes.
+
+**Binding and displaced views.**
+
+- `AttachmentSetCache.Get` verifies a lifting part's basis before uploading any new meshes for the set.
+  `BindOutfit` uses displaced views for the visible material groups of a part whose vertices move. Equal source
+  handles, visible indices and displaced positions share a view. Frame submission keeps the existing draw and
+  motion paths.
+- `Scene3D.CreateSkinnedMeshView(source, indices, restPositions)` adds a vertex buffer and CPU rest copy to
+  the view and shares source materials and skinning data. Bounds retain a margin for the largest displacement
+  when the source grows. `IAttachmentDisplacedViewScene` extends `IAttachmentViewScene` with
+  `CreateSkinnedView(source, indices, restPositions)`. Both `Scene3DAttachmentScene` and
+  `Scene3DTileWorldScene` implement it.
+
+**Offline standoff check.**
+
+- `StandoffClaimCheck.Verify(bodyMeshes, body, piece, pieceMeshes)` measures fixed piece vertices in the
+  body's rest frame along the selected body triangles' outward normals. `StandoffClaimReport.Regions` holds
+  `StandoffClaimRegion` entries with `Name`, `HighestHeightMetres`, `VertexCount` and `DeclaredStandoffMetres`.
+  `UnderstatedRegions` lists heights above their declarations, and `UndeclaredRegions` lists positive heights
+  where the set declares no standoff.
+
+**Refusals.**
+
+- `AttachmentSetRefusal` appends `StandoffWithoutLayer`, `LiftWithoutLayer`, `StandoffRegionNameEmpty`,
+  `StandoffRegionNameMalformedUtf16`, `StandoffRegionDuplicate`, `StandoffValueOutOfRange`,
+  `TooManyStandoffEntries` and `LiftClearanceOutOfRange`. Set argument and data exceptions carry
+  `StandoffIndex` for refused entries.
+- `AttachmentSkinnedGeometryRefusal` appends `LiftAttributeMissing`, `LiftAttributeShapeMismatch`,
+  `LiftDirectionInvalid`, `LiftBearingInvalid` and `CoincidentLiftDataMismatch`. A coincident mismatch
+  includes both flattened vertex indices as `VertexIndex` and `OtherVertexIndex`.
+- `SkinnedMeshViewRefusal` appends `PositionCountMismatch` with `VertexCount` and `PositionCount`, and
+  `PositionNonFinite` with `VertexIndex`. `AttachmentBindingRefusal` appends `OutfitLiftUnsupported` with the
+  set's cache key in `SourceName`, `WornIndex` and `PartId` when a scene cannot create a needed displaced view.
+
+## 24.6.0
+
+2026-11-23
+
+A minor with additive API in `KhaozEngine.Navigation` and `KhaozEngine.Movement`. A follower or a mover can plan a
+region route across simulation ticks under a fixed work quota per call. A planning wait returns zero motion. A
+finished request has the same route status and waypoint bits as synchronous planning with the same frozen inputs,
+including the straightening setting and captured fallback. An owner without the option continues to plan
+synchronously.
+
+**Planning routes across calls.**
+
+- `PathFollowConfig.Planning` defaults to `null`, which keeps planning synchronous. A `PathWorkBudget(units)`
+  exposes `Units`, the work allowed per planning call in abstract integer units. Use it in
+  `PathPlanningConfig(quota, workspaces)`, which exposes `Quota` and `Workspaces` and requires at least
+  `PathPlanningConfig.MinimumQuotaUnits`. A configured call spends at most its quota. With the same engine version,
+  equal frozen inputs and equal workspace stamp history spend equal total work units when the numeric kernel makes
+  the same planning decisions. A request that holds a workspace and keeps receiving planning calls finishes within a
+  bounded number of calls. While queued, it spends no work and waits for a workspace to be released. A quota bounds
+  work, not elapsed time, and it covers the sliced planning work only.
+- `GroundNavigation.CreatePlanningWorkspaces(count, largestBudget)` returns a `PathPlanWorkspaces` pool with
+  `Count`, `Waits` and `Dispose`. A pool serves its profile and every straightener bound to it, including the one
+  `MoveToRange` creates when straightening is enabled. Requests beyond the workspace count wait in arrival order.
+  Keep the pool alive while its owners use it, reset each owner before dropping it and dispose the pool last.
+- Check `GroundNavigation.SupportsPlanningRequests` for the profile before opting in. It is false for a view with
+  query-time area exclusions, which declines workspace creation and keeps planning synchronously
+  ([#1877](https://github.com/APKiwiOrg/KhaozEngine/issues/1877)). Point queries stay synchronous. Leave `Planning`
+  unset for custom planners and `GroundPursuit`, which reject the enabled option.
+- While a request is outstanding, `PathFollower.PlanningPending` and `MoveToRange.PlanningPending` are true. A
+  planning wait returns `WaitingForPath` at zero motion with no active path, and neither counts toward the mover's
+  stall latch nor clears its stall window. A mover that suspends returns `Suspended` and leaves the request in
+  place. A result that completes on the first call is adopted in that call and can steer immediately. A result that
+  completes on a later call waits for the next tick that processes it: feet inside the goal region arrive and drop
+  it, otherwise the owner adopts it if the feet are bit-identical to the query start or still resolve to the same
+  admitted start node, and plans again from the current feet if not.
+- The work weights behind a quota are calibrated. Under the provisional weights, several footprint and segment
+  operations cost roughly twice as much per unit as the measured search expansion bundle on the calibration machine,
+  and the table now charges those operations accordingly. Weights are internal accounting and can change between
+  versions, so a tuned quota belongs to the engine version it was measured on and is checked against the runtime
+  minimum after an upgrade. Route algorithms, tolerances and navigation formats are unchanged.
+- The route calibration diagnostic in `KhaozEngine.Movement.Tests` (`KE_ROUTE_CALIBRATION_TIMING=1`) reports sampled
+  timings, work units by kind and advance counts at several quotas. `docs/USING-KHAOZENGINE.md` and
+  `docs/design/REGION-ROUTE-PLANNING.md` explain how those observations were used to estimate unit costs and size
+  quotas, and state the contract and its limits ([#1290](https://github.com/APKiwiOrg/KhaozEngine/issues/1290)).
+
+## 24.5.0
+
+2026-11-22
+
+A minor with additive API in `KhaozEngine.Attachments`, `KhaozEngine.Attachments.Render3D` and
+`KhaozEngine.Render3D`. Worn skinned parts can swing from the body's joints and clear capsules on the wearer.
+A consumer can also load a skinned body, its material maps and its animation clips from one GLB byte snapshot.
+Existing sets and draws are unchanged.
+
+**Hanging parts that swing.**
+
+- Format 4 adds root `colliders` and skinned part `motion`, each optional. A set that uses either requires a
+  layer. Canonical bytes and semantic hashes for formats 1 to 3 stay unchanged. `AttachmentSetJson.MotionFormatVersion`
+  is 4 and `CurrentFormatVersion` stays 2. `AttachmentSetDefinition` gains `Colliders`, `MaxColliders` (8)
+  and a constructor taking parts, layer, covers and colliders. `SkinnedAttachmentPartDefinition.Motion` is init
+  only and takes a `PartMotionDefinition`. The supported kind is `ChainMotionDefinition(Chains, Links)`, using
+  `ChainDefinition(Joints, Tip, Settings)`, `ChainSettings(Stiffness, Damping, Gravity, Trail, AngleLimit, Radius)`
+  and `ChainLink(First, Second)`. The chain and motion definitions implement `Equals` and `GetHashCode` over
+  their ordered contents.
+- `AttachmentSetRefusal` appends `MotionKindUnsupported`, `ChainsEmpty`, `TooManyChains`, `ChainJointsEmpty`,
+  `TooManyChainJoints`, `ChainJointNameEmpty`, `ChainJointNameMalformedUtf16`, `ChainJointDuplicate`,
+  `ChainTipInvalid`, `ChainSettingOutOfRange`, `ChainLinkInvalid`, `ChainLinkDuplicate`, `TooManyLinks`,
+  `ColliderJointNameEmpty`, `ColliderJointNameMalformedUtf16`, `ColliderPointInvalid`, `ColliderRadiusInvalid`,
+  `TooManyColliders` and `MotionWithoutLayer`. `AttachmentSetArgumentException` and `AttachmentSetDataException`
+  gain `ChainIndex`, `JointIndex`, `LinkIndex`, `ColliderIndex` and `SettingName`. The argument exception also
+  gains `ActualCount` and `ExpectedCount`.
+- Body and worn set capsules use `ColliderDefinition(Joint, Start, End, Radius)` in the body's rest model space.
+  `BodyColliderSet(rigIdentity, colliders)` exposes `MaxColliders` (32), `RigIdentity`, `Colliders` and `Sha256`.
+  `BodyCollidersJson` has `FormatVersion` (1), `Parse` and `Write`. The two `BodyCollidersDataException`
+  constructors take a reason and message, with an optional inner exception via the second overload. The exception
+  derives from `MalformedDataException` and exposes `Reason`, `SourceName`, `JsonPath`, `PropertyName`,
+  `FormatVersion`, `RigIdentity`, `ColliderIndex`, `JointName` and `ColliderCount`. `BodyCollidersRefusal` has
+  `FormatVersionUnsupported`, `JsonPropertyUnknown`, `JsonPropertyDuplicate`, `JsonPropertyMissing`,
+  `JsonValueShapeInvalid`, `JsonMalformed`, `RigIdentityInvalid`, `JointNameEmpty`, `JointNameMalformedUtf16`,
+  `PointInvalid`, `RadiusInvalid` and `TooManyColliders`.
+- The GPU-free solver substeps Verlet chains through gravity, spring, bend, length and capsule constraints.
+  `ChainRig(anchorCount, chains, links)` takes `ChainRigChain(Anchor, Joints, Tip, Settings)` values with
+  `ChainJointRest(Translation, Rotation, Scale)` joints. The rig exposes `AnchorCount`, `Chains`, `Links`,
+  `JointCount` and `FirstJoint(chain)`. `ChainSimulation(rig, colliderCount, options)` exposes `Rig`,
+  `ColliderCount`, `Options`, `JointsFromAnchor`, `Step`, `Reset`, `Tune` and `ComposeJointWorlds`. It takes
+  posed `ColliderCapsule(Start, End, Radius)` values. `ChainSimulationOptions` exposes `MaxStepSeconds`,
+  `MaxStepsPerFrame`, `TeleportDistance`, `LongestGapSeconds`, `HoldBlendSeconds` and `Gravity`.
+  `MotionLevels.Assign` chooses the closest wearers within a distance and count budget and assigns
+  `MotionLevel.Simulated` or `MotionLevel.Held`.
+- `AttachmentSetCache.GetBodyColliders(key, expectedSha256, bodyRigIdentity, hostMesh)` returns `LoadedBodyColliders`,
+  whose `Set` is the verified collider data. `BoundAttachmentSet.CreateMotion` and `BoundOutfit.CreateMotion`
+  accept colliders loaded for their skeleton instance or null, plus optional simulation options. Colliders for
+  another skeleton instance raise `BodyCollidersMismatch`. Capsule radii
+  keep their authored size at bind and scale by the largest axis of the composed rest-to-world transform.
+  Each `WornMotion` exposes `Step`, `Reset` and
+  `Tune` for one wearer. Animate, step once and pass the motion to the set's `WriteDraws`, either `Queue`
+  overload or `QueueOutline`, or to the outfit's `WriteDraws` or `QueueOutline`. Every pass uses the same
+  swing. Existing overloads draw chains at their rest hang. The shipped Scene3D uploads grow the source mesh and
+  its views' culling bounds for chain reach. Custom scene leases own their culling policy.
+- `AttachmentBindingRefusal` appends `ChainJointMissing`, `ChainJointIsHostJoint`, `ChainNotParentLine`,
+  `ChainAnchorNotHostJoint`, `ChainBindMismatch`, `BodyCollidersMismatch`, `ColliderJointUnresolved`,
+  `WearerCollidersTooMany` and `ColliderHostMeshRequired`. `AttachmentBindingDataException` gains
+  `ChainIndex`, `ColliderIndex`, `ColliderCount` and `MaximumColliderCount`. `AttachmentSubmissionRefusal`
+  appends `MotionMismatch` for a motion used with a binding that did not create it.
+- Coverage claims use fixed geometry. `AttachmentGlb.SwingingVertices(glb, sourceName, chainJoints)` reads
+  the vertex mask for a garment GLB. Supply it as the init-only `CoverageClaimMesh.Swinging` property so
+  `CoverageClaimCheck.Verify` skips every piece triangle with a swinging vertex. Sets with motion pass one
+  mesh per part in any order and set each mesh's init-only `CoverageClaimMesh.PartId`. Unstated, unknown or repeated
+  IDs and missing part meshes have typed refusals. A moving part without a mask refuses with
+  `CoverageClaimRefusal.SwingMaskMissing` and the part ID and mesh key.
+  `CoverageClaimReport.IgnoredSwingingTriangleCount` records how many triangles it skipped.
+- Publish format 4 only after every reader is on 24.5.0 or later. A 24.4.0 reader raises
+  `AttachmentSetDataException` with `JsonPropertyUnknown`, `JsonPath` of `$` and `PropertyName` of
+  `colliders` if the root contains that member, including an empty array. For format 4 without that member
+  it raises `FormatVersionUnsupported` at `$.formatVersion` with `FormatVersion` 4. Readers at 24.3.0 and
+  earlier raise `JsonPropertyUnknown` for the first unfamiliar root member, `layer` in canonical bytes.
+  [Consumer guide](docs/USING-KHAOZENGINE.md#hanging-parts-that-swing).
+  [#1879](https://github.com/APKiwiOrg/KhaozEngine/issues/1879).
+
+**Skinned body and clip loading from bytes.**
+
+- `GltfLoader.LoadSkinnedWithMaterial(ReadOnlyMemory<byte>, string)` and
+  `GltfLoader.LoadAnimations(ReadOnlyMemory<byte>, string)` take the same GLB snapshot and caller-supplied
+  identity. Images in GLB buffer views or data URIs work with both overloads. An external image URI anywhere
+  in the GLB raises `GltfImportDataException` with `GltfImportRefusal.ExternalImageInByteImport`, the
+  supplied `Identity` and the new zero-based `ImageIndex` property. Use the path overloads for external images.
+  [#1876](https://github.com/APKiwiOrg/KhaozEngine/issues/1876).
+
+**Navigation and movement.**
+
+- A goal region built by `MoveToRange` now owns the reach it was made for: the target, the range and the mover's
+  capsule, frozen when the region is built. A change to any bit of the reach builds a new region, so every route
+  query still tests the current reach and every route is unchanged. A custom planner that keeps a `NavGoalRegion`
+  after its query returns now sees that frozen reach, not the mover's later target
+  ([#1290](https://github.com/APKiwiOrg/KhaozEngine/issues/1290)).
+- Grid path queries now return `Unreachable` instead of throwing when the snap ring of a start or goal reaches
+  the integer cell boundary.
+- Internal groundwork in `KhaozEngine.Navigation` and `KhaozEngine.Movement` for route requests that plan across
+  calls under a fixed work quota: the request contract, a resumable exact grid search with a pool of search
+  workspaces, resumable segment admission and route straightening under the same workspace lease, and internal
+  doors on `PathFollower` and `MoveToRange` that plan region routes through such requests and hold while a route
+  is pending. Nothing public uses them yet. The synchronous `FindPath`, `RouteStraightener` and segment admission
+  keep their routes and their allocations, apart from the boundary case above, and a follower or mover without
+  the planning option does what it did. A navigation view that excludes areas offers no request and keeps
+  planning synchronously
+  ([#1877](https://github.com/APKiwiOrg/KhaozEngine/issues/1877)). No public API, tolerance or navigation format
+  changes.
+
+## 24.4.0
+
+2026-11-22
+
+A minor with additive API in `KhaozEngine.Render3D`, `KhaozEngine.Attachments`, `KhaozEngine.Attachments.Render3D`
+and `KhaozEngine.TileWorld.Render3D`. A worn attachment set can declare a layer and the body regions it covers, and
+an outfit hides the covered body triangles and the covered triangles of lower layer pieces in every render pass, so
+skin never shows through a garment and an undershirt never pokes through a breastplate. Existing sets and draws are
+unchanged.
+
+**Skinned mesh views.**
+
+- What is new. A skinned mesh view draws a subset of a loaded skinned mesh's triangles with its vertices, materials,
+  alpha cutoff, bounds and inverse binds. It draws, outlines and casts cascade and point shadows through every
+  existing skinned API, on GPU and CPU skinning, with no shader, pipeline or draw call change, because every skinned
+  pass already draws one entry's whole index buffer. Views count toward the live skinned mesh slots.
+- Lifetime. `UnloadSkinnedMesh(view)` keeps the view drawable until the frame ends and frees it at the next `Begin`
+  or `BeginFrame`, so a view released in the middle of a frame does not drop draws already queued through it.
+  `UnloadSkinnedMesh`, `UnloadSharedSkinnedMesh`, `SkinnedLimb.Dispose`, a skinned attachment lease and
+  `AttachmentSetCache.Dispose` refuse a source while a view of it lives, before changing anything, so the same call
+  succeeds once the view is gone. A cache over a custom `IAttachmentScene` holds that scene's own leases and keeps
+  the release behaviour it had before views existed. Every other outcome, a stale handle's throw included, is
+  unchanged for a consumer that creates no views. A view already unloaded this frame is released with its source. A
+  source with host coverage evidence is never viewed, because its coverage tables index its own triangles.
+- API in `KhaozEngine.Render3D`. `Scene3D.CreateSkinnedMeshView(source, indices)` returns a `SkinnedMeshHandle`, and
+  `Scene3D.IsSkinnedMeshView(handle)` tells a view from a loaded mesh. `SkinnedMeshViewArgumentException`, an
+  `ArgumentException`, carries `Reason`, `SourceIndex`, `SourceGeneration`, `IndexCount`, `IndexPosition`,
+  `VertexCount` and `LiveViews`. `SkinnedMeshViewRefusal` has `SourceNotLive`, `SourceIsView`, `SourceHasCoverage`,
+  `IndicesEmpty`, `IndexCountNotTriangles`, `IndexOutOfRange` and `SourceHasLiveViews`.
+
+**Body region maps and set format 3.**
+
+- What is new. A body region map names up to 128 regions of one body by its `rig-v1:` identity and tags every
+  triangle of its skinned material parts with `[region, triangleCount]` runs. Attachment set format 3 adds a root
+  `layer` and `covers`, a `region` on each rigid part and `regions` runs on each skinned part. A set with a layer
+  writes format 3. Formats 1 and 2 are unchanged.
+- Older readers. An engine at 24.3.0 or earlier checks root members against `formatVersion` and `parts` before it
+  reads the version, so it refuses a format 3 set as `JsonPropertyUnknown` on its first format 3 member, `layer` in
+  canonical bytes, not as `FormatVersionUnsupported`. Publish format 3 sets only after every reader is on 24.4.0.
+- API for region maps in `KhaozEngine.Attachments`. `BodyRegionMap` has a constructor taking the rig identity, region
+  names and per part `RegionRun` lists, and exposes `RigIdentity`, `Regions`, `Parts`, `Sha256`, `TryRegion`,
+  `TriangleCount` and `WriteTriangleRegions`. `RegionRun(Region, TriangleCount)` names a region by index.
+  `BodyRegionMapJson` has `FormatVersion` (1), `Parse` and `Write`. `RegionSet` is a 128 bit value with `MaxRegions`,
+  `Empty`, `IsEmpty`, `Count`, `With`, `Contains`, `Union`, value equality and `==` and `!=`.
+  `BodyRegionMapDataException`, a `MalformedDataException`, carries `Reason`, `SourceName`, `JsonPath`,
+  `PropertyName`, `FormatVersion`, `RigIdentity`, `RegionName`, `RegionIndex`, `RegionCount`, `PartIndex`,
+  `RunIndex`, `DeclaredTriangleCount` and `ActualTriangleCount`. `BodyRegionMapRefusal` has
+  `FormatVersionUnsupported`, `JsonPropertyUnknown`, `JsonPropertyDuplicate`, `JsonPropertyMissing`,
+  `JsonValueShapeInvalid`, `JsonMalformed`, `RigIdentityInvalid`, `RegionNameEmpty`, `RegionNameMalformedUtf16`,
+  `RegionNameDuplicate`, `TooManyRegions`, `RegionIndexOutOfRange`, `RunEmpty`, `TriangleCountMismatch` and
+  `TriangleCountOverflow`.
+- API for format 3 in `KhaozEngine.Attachments`. `AttachmentLayer` orders `Body`, `Underclothes`, `Garment`, `Armour`
+  and `Outerwear` from the skin outward. `AttachmentSetDefinition` gains `Layer`, `Covers` and a constructor overload
+  taking the parts, layer and covered regions. `RigidAttachmentPartDefinition.Region` and
+  `SkinnedAttachmentPartDefinition.Regions` are init only properties, so existing constructors and deconstruction
+  are unchanged, and `NamedRegionRun(Region, TriangleCount)` names a run's region. Two skinned parts are equal when
+  their runs are equal run by run. `AttachmentSetJson.RegionsFormatVersion` is 3 and `CurrentFormatVersion` stays
+  2. `AttachmentSetRefusal` appends `LayerMissing`, `LayerUnknown`, `CoveredRegionDuplicate`, `PartRegionMissing`,
+  `PartRegionRunEmpty`, `RegionNameEmpty`, `RegionNameMalformedUtf16` and `RegionTriangleCountOverflow`.
+  `AttachmentSetArgumentException` and `AttachmentSetDataException` gain `Layer`, `RegionName`, `CoverIndex`,
+  `RunIndex` and `ActualTriangleCount`, and the data exception also gains `LayerName`.
+
+**The outfit rule and outfits.**
+
+- What is new. The body hides every region a layered set covers, a set hides what a strictly higher layer covers,
+  two sets on one layer never hide each other and a covered rigid part hides whole. An outfit applies the rule once
+  when it is bound and draws the body and each worn set with covered triangles hidden through shared skinned mesh
+  views. Frame calls only read and allocate nothing.
+- API for the rule in `KhaozEngine.Attachments`. `OutfitCoverage.Resolve(body, worn)` works out what an outfit
+  hides without a renderer, and the result exposes `WornCount`, `BodyHidden`, `HiddenFor(wornIndex)`,
+  `RigidPartHidden(wornIndex, partId)` and `SkinnedPartRegions(wornIndex, partId)`. `OutfitDataException`, a
+  `MalformedDataException`, carries `Reason`, `WornIndex`, `PartId`, `RunIndex` and `RegionName`, and `OutfitRefusal`
+  has `RegionUnknown`.
+- API for drawing in `KhaozEngine.Attachments.Render3D`. `AttachmentSetCache.GetBodyRegions(key, expectedSha256,
+  bodyRigIdentity, bodyParts, bodyMeshes)` returns a `LoadedBodyRegions`, whose `Map` is the verified region map.
+  `AttachmentSetCache.BindOutfit(body, worn)` returns a `BoundOutfit` with `BodyPartCount`, `TryBodyMesh`,
+  `DrawCount`, `WriteDraws`, `QueueOutline` and `Dispose`. The new optional `IAttachmentViewScene`, an
+  `IAttachmentScene`, declares `CreateSkinnedView` and `ReleaseSkinnedView`. `Scene3DAttachmentScene` implements it,
+  and so does `Scene3DTileWorldScene` in `KhaozEngine.TileWorld.Render3D`. `AttachmentBindingRefusal` appends
+  `BodyRegionMapMismatch`, `PartRegionTagsMismatch`, `OutfitRegionUnknown` and `OutfitViewsUnsupported`.
+  `AttachmentBindingDataException` gains `SourceName`, `WornIndex`, `RunIndex`, `RegionName`, `ExpectedRigIdentity`,
+  `ActualRigIdentity`, `ExpectedPartCount`, `ActualPartCount`, `BodyPartIndex`, `ExpectedTriangleCount` and
+  `ActualTriangleCount`.
+
+**Coverage claim check.**
+
+- What is new. An offline check that a piece lies over every body triangle of every region it claims at the rest
+  pose, within a consumer supplied distance, from plain positions and indices. The ray test is watertight, so a ray
+  on an edge two piece triangles share always hits one of them.
+- API in `KhaozEngine.Attachments`. `CoverageClaimCheck.Verify(bodyMeshes, body, piece, pieceMeshes,
+  maxDistanceMetres)` takes `CoverageClaimMesh(Positions, Indices)` values and returns a `CoverageClaimReport` with
+  `Regions` and `Honest`. Each `CoverageClaimRegion` has `Name`, `TriangleCount`, `DegenerateCount`,
+  `UncoveredCount` and `Uncovered`, a list of `CoverageClaimTriangle(PartIndex, TriangleIndex)`.
+  `CoverageClaimDataException`, a `MalformedDataException`, carries `Reason`, `MeshKind`, `MeshIndex`,
+  `ExpectedMeshCount`, `ActualMeshCount`, `ExpectedTriangleCount`, `ActualTriangleCount`, `IndexCount`,
+  `IndexPosition`, `VertexIndex`, `VertexCount` and `RegionName`. `CoverageClaimRefusal` has
+  `BodyMeshCountMismatch`, `BodyTriangleCountMismatch`, `RegionUnknown`, `IndexCountNotTriangles`, `IndexOutOfRange`
+  and `PositionNotFinite`, and `CoverageClaimMeshKind` has `Body` and `Piece`.
+
+**What does not change.** Sets of format 1 and 2 parse, write and hash exactly as before, have no layer, cover
+nothing and are never hidden. `IAttachmentScene` and `ITileWorldScene` gain no member. `BoundAttachmentSet` draws
+exactly as before. A scene with no views behaves exactly as before.
+
+**What a consumer must do.** Nothing, to keep working. To use outfits, move every reader of attachment sets to
+24.4.0 first, then publish a region map per body and format 3 sets, bind through `BindOutfit` when the outfit
+changes, and dispose every outfit before its cache and before unloading the body's meshes: while a view lives over
+one of their meshes, `AttachmentSetCache.Dispose`, a skinned attachment lease and `UnloadSkinnedMesh` refuse with
+`SourceHasLiveViews` before changing anything. A custom `IAttachmentScene` implements `IAttachmentViewScene` to
+support outfits, and a cache over it keeps the release behaviour it had before views existed, because that scene's
+own leases cannot answer the live view query. A body uploaded with host coverage evidence cannot be partly hidden:
+an outfit that covers part of such a body part refuses with `SourceHasCoverage`. The
+[consumer guide](docs/USING-KHAOZENGINE.md#regions-layers-and-outfits) walks through the whole flow.
+
+## 24.3.0
+
+2026-11-21
+
+A minor with additive runtime API in `KhaozEngine.Locomotion` and `KhaozEngine.TileWorld.Physics`. Runtime Contact
+movement answers a water boundary proof from a capture certificate when the answer cannot depend on the water
+geometry, and a step whose full solve would refuse such a proof now continues past it. Navigation bakes are unchanged.
+
+**Water boundary reach certificate.**
+
+- What is new. Runtime Contact movement answers a water boundary proof from a capture certificate in three cases:
+  an empty reach for every policy, one free surface for a SurfaceSwimmer, and one free surface for a WadeOnly body
+  whose whole path stays above its swim-enter line at that level. Every other proof takes the full coverage trace
+  as before. The [water boundary certificate design](docs/design/WATER-BOUNDARY-CERTIFICATE.md) says why these
+  answers cannot depend on the water geometry.
+- API. `IMovementWaterBoundaryReachProof` in `KhaozEngine.Locomotion` is an optional producer interface on
+  `IMovementWaterField`. Its `CertifyBoundaryReach` returns a `MovementWaterReach`, whose `MovementWaterReachKind`
+  is `Declined`, `Empty` or `OneFreeSurface`. The default `MovementWaterReach` declines. `TileMediumSampler`
+  implements it as the public `TileMediumSampler.CertifyBoundaryReach`, and declines on two levels in reach, on
+  more than 256 columns, on a query its trace would refuse as invalid and on every query of a sampler whose
+  capture holds more than 256 water domains, one per water body per region. The analytic level field does not
+  implement it.
+- What does not change. Wherever the full solve returns Known, every output bit of a step is what it was. Navigation
+  bakes always take the full solve, so their links, refusals and exceptions are unchanged. A new golden pins 45
+  Contact bakes over tile water to their files before this change.
+- What does change. Where the certificate answers a proof whose full solve would have refused, a runtime step now
+  continues past that proof and its later checks decide the outcome. A proof the certificate declines refuses as
+  before. The refusals are a coverage error above 0.001 m, an evaluation that does not
+  resolve or is not finite, a kernel capacity limit, and a result rejected as malformed, which includes an exception
+  raised inside the producer's trace. Runtime Drop following can therefore continue past a proof a bake refused. Point
+  samples, support, shell sweeps, solid contacts, `MovementBoundary` checks on a route, frame checks and
+  authentication are unaffected.
+- Cost. A clean grounded moving step makes seven boundary proofs. On a bank or a shelf over one level and on dry
+  ground with no column in reach, the tests pin seven coverage traces for such a SurfaceSwimmer step without the
+  certificate and none with it. The saving is counted in traces. No measured time is recorded.
+- What a consumer must do. Nothing, to keep working. The server and every client that predicts or replays the same
+  movement must either all expose the interface or all hide it, and run the same engine version. A field that
+  forwards it on one head only changes the outcome of a step whose full solve refuses, so prediction disagrees with
+  the server there. A replay recorded before 24.3.0 can differ at such steps. A consumer that wraps its water field
+  must forward
+  `IMovementWaterBoundaryReachProof` to get the saving, because a wrapper that forwards only the trace keeps the
+  full solve. A producer may implement the interface only if it guarantees four facts for every answer other than a
+  decline: every contact its trace can report is free surface, every such contact carries its own column's top as
+  its nominal surface, every such contact belongs to a column the certificate counted, and every domain of the
+  capture has one level.
+- Hardening. The internal navigation proof constructors refuse a runtime movement binding, so a bake cannot leave
+  the full solve by mistake.
+
 ## 24.2.0
 
 2026-11-18
 
 A minor with additive runtime API in `KhaozEngine.Render3D`. The fine temporal colour history no longer takes the
-frame down when its own targets cannot be created.
+frame down when its own targets cannot be created. Long routes cost far less to straighten, with identical results.
 
 **Fine colour history creation fallback.**
 
-- When the fine colour pair, the fine layout or the fine resolve pass cannot be created, the frame
+- When the fine colour pair, its seed blit, the fine layout or the fine resolve pass cannot be created, the frame
   resolves through the display-sized history. It keeps the display targets it already created and releases the
   failed Fine store. In 24.1.0 every resolving frame threw for as long as Fine stayed admitted and the creation
   kept failing.
@@ -32,9 +667,20 @@ frame down when its own targets cannot be created.
 - Proof. The frame that fell back is Display's frame byte for byte over a moving camera, on Apple Metal hardware
   and on the hosted Direct3D 11 and Vulkan software rasterizers. Fine has not run on Direct3D 11 or Vulkan
   hardware.
-- Fine history seeds through its normal update pass after a reset, removing a separate blit and its resources
-  (#1838). The reset writes the same colour bits on Apple Metal hardware and on the Direct3D 11 WARP and
-  Vulkan lavapipe software rasterizers.
+
+**Route footprint scan.**
+
+- The swept footprint check behind route straightening in `KhaozEngine.Movement` visits only the columns its
+  segment can touch in each row, instead of every column of the segment's bounding rectangle. Every accepted and
+  refused segment and every route is bit for bit what it was: the exact predicate, the row then column order
+  and each column decision are unchanged, and the full rectangle is still scanned wherever the exclusion cannot
+  be certified. No public API and no setting changes.
+- Measured on one capture per revision, Apple M2 Max, Release with tiered compilation off, 2026-11-18 UTC. A long
+  player route on a 1,536 by 1,280 cell profile took a warmed median of 186.2 ms before and 18.1 ms after, with
+  the same 14 waypoints. Across the 27 recorded routes and 4,790 footprint inputs of three shipped profiles,
+  exact geometry calls fell from 9,951,198 to 788,102 with the same 625,407 hits. A request whose goal is
+  unreachable did not change, since it never reaches straightening
+  ([#1290](https://github.com/APKiwiOrg/KhaozEngine/issues/1290)).
 
 ## 24.1.0
 

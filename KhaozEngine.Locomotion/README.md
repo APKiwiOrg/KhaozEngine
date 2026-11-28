@@ -148,8 +148,10 @@ This includes optional ground-signal look-ahead, even when the kernel consumes i
 The certificate does not remove the selected physics receiver's own evidence-capture cost.
 
 `IMovementDryTracePointProof` authorizes point sampling only. With a supplied water field, both flat and
-sloped trials keep the shared kernel's actual segment traces through `MovementSegmentProof.Medium`, including
-placement and descent checks. A successful enlarged stationary trace cannot authorize a shorter trace's
+sloped trials keep their live segment boundary proofs through `MovementSegmentProof.Medium`, including placement
+and descent checks, so each trial takes the decision the live step takes: the shared kernel's trace with its
+precision and refusal outcome, or at runtime the capture certificate's answer where
+`IMovementWaterBoundaryReachProof` holds. A successful enlarged stationary trace cannot authorize a shorter trace's
 success or suppress its precision/refusal outcome. Flat trials use the same constant support and original
 height translation in that kernel. Only intrinsic water-field absence retains the flat algebra. No stronger
 promise is imposed on existing point-proof implementers, including level water and the tile sampler.
@@ -262,11 +264,50 @@ point queries use exact dyadic signs and have no precision refusal path. Its tra
 capacity checks must still succeed first. Wrappers that alter point availability cannot inherit this guarantee
 by forwarding only the inner field's trace or proof.
 
+`IMovementWaterBoundaryReachProof` is a separate opt-in capture certificate for the water boundary question.
+`CertifyBoundaryReach` answers `Empty` when no water column lies within the path's directed lateral reach,
+`OneFreeSurface` with the shared absolute surface when every column within reach has identical surface bits, and
+`Declined` otherwise. The default `MovementWaterReach` declines. An implementer makes four guarantees for every
+answer other than `Declined`: every contact its trace can report for the query is free surface, carries its own
+column's top as `NominalSurfaceY` and belongs to a column the certificate counted, and every domain of the capture
+has one level. It answers only when the capture has at most 256 domains, the lease's distinct-domain bound. A
+producer that cannot guarantee all four must not implement the interface, because the certificate would then answer
+where the trace must constrain. The ordinary pin finds it by a type test on the supplied field, as it finds
+`IMovementDryTracePointProof`, and converts the surface to the frame with the outward rounding its trace applies to
+every contact level, so a Known trace's levels equal the certified one bit for bit. Absence keeps its intrinsic dry
+trace and is not a certificate producer. `MovementQueryLease` runs the trace's own pre-checks in the same order and
+under the same catches before it asks the pin: a usable lease, a ready selection, a valid query in this world and the
+skinned path inside the witness. Every failure, a stale pin and a producer exception included, declines, so the full
+trace that follows reproduces the trace's own refusal for it. A disposed lease or a foreign thread throws as the trace
+does.
+A wrapper that forwards only the inner field's trace hides the certificate, and its leases keep the full trace.
+
+Runtime movement consults the certificate at the start of every water boundary proof, after the policy check and
+before any coverage buffer is borrowed. An empty reach answers every policy. One free level answers a SurfaceSwimmer,
+because every contact is then free surface and skipped and every span carries that one level, so neither closed
+water nor the level rule can constrain it. A WadeOnly body is answered when the lowest centre of its path, its start
+plus the downward part of its delta, lies strictly above the skip threshold at that level with the 0.001 m error a
+Known trace admits at most. The proof and the certificate compute that threshold with one shared helper, so they
+cannot drift, and every rounding and flush mode keeps both bounds monotone. The certificate takes the single counted
+level, never a maximum over different levels, so it needs no monotonicity across levels. DryOnly uses only the empty
+reach. An answer is Known with no normals and a default hit, which every Known full solve gives in these cases, so no
+output bit changes wherever the full solve would not refuse. A clean grounded step that moves makes seven boundary proofs:
+the placement proof and three that repeat it, then the lift, the traverse and the seat. A SurfaceSwimmer, or a
+WadeOnly body whose path stays above its enter line, therefore traces no coverage on a bank or shelf over one level,
+and any body traces none on dry ground with no column in reach. Where the full solve would refuse with precision,
+numerical, capacity or validation evidence, the step continues past that proof and its later checks decide the
+outcome. Point samples, support, shell sweeps, solid contacts, route boundary proofs, frame checks and all
+authentication still run. Navigation bake proofs always take the full solve. The bake sets this where it creates its
+movement binding, and every proof and fall binding derived from it inherits it, because a refusal there rejects a
+Drop link, refuses a terrain Drop or refuses the whole profile bake. Every navigation proof constructor refuses a
+binding without it, so a bake cannot forget it. Bakes therefore keep their links, refusals and
+exceptions bit for bit, while runtime movement, runtime Drop following included, may continue where a bake refused.
+
 `EffectiveMovementBinding.SampleWaterForPacing(state, queries, out swimming)` reads frame-local point water and
 shares the controller's tick-start swimmer classification, including supported footing and the free-surface flag.
 Use the returned local interval and the carried local feet for approach settling. This point query authorizes no
 motion or placement. A refused point returns its availability with `swimming` false. Movement still requires the
-certified whole-path water trace.
+whole-path water boundary proof, answered by the certified coverage trace or by the capture certificate.
 
 Live reads throw `MovementReadException`, derived from `InvalidOperationException`, with a non-nullable
 `MovementReadRefusal Reason`. Existing invalid-operation catches keep working. Messages remain developer prose.
@@ -343,6 +384,12 @@ movement core, and the old default remains unchanged.
   still mounts in one tick, and `MaxStepClimbSpeed <= 0` restores the instant snap. Depenetration
   via `ComputePenetration` is retained as a residual settle pass. Pass `world: null` for terrain-only
   (byte-identical to pre-8.4.0).
+
+  **Smooth physics slopes.** A grounded Legacy capsule clears a confirmed inclined plane vertically while moving.
+  Downward rays at the capsule axis and its implied point of tangency must agree with the clearance contact's plane
+  and the same walkable static. The vertical lift preserves the clearance along that plane's normal, so the slope's
+  clearance push no longer cancels short horizontal commands. Stair and ledge contacts keep their normal clearance
+  handling when the plane evidence fails. [#1265](https://github.com/APKiwiOrg/KhaozEngine/issues/1265)
 
   **Low prop support (20.20.0, players and NPCs, no opt-in).** A grounded body at terrain height now stands on a
   low prop top that the ground height callback does not report, such as a 2.5 cm deck edge, a curb or a doorstep,
@@ -811,8 +858,8 @@ may reuse the canonical proposal rotation's Boolean. Their owners, keys and stor
 [Bepu support footprints](../KhaozEngine.Physics.Bepu/README.md). Neither skips fresh lease/pin authentication,
 producer-output validation, water-level consistency, selection reconstruction or cold placement. Query-result
 reuse and buffer cleanup preserve movement publication bits, including commitment state. Executed-work counters
-may decrease on hits. Sticky FP status and fresh joined-boundary string reference identity are outside the water
-replay guarantee, while FP controls remain exact numeric inputs and lookups never change the caller's environment.
+may decrease on hits. Replay compares joined-triangle boundary IDs by value and excludes sticky FP status.
+FP controls remain exact numeric inputs and lookups never change the caller's environment.
 
 `MovementQueryLease.EnumerateSupport` and `TraceWater` use cleared private scratch and validate the
 complete producer result before publishing caller buffers. Refusal or a provider exception leaves

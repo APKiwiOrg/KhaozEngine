@@ -440,6 +440,22 @@ public sealed class SqlServerContentAuthoringStoreConformanceTests : ContentAuth
         => base.ADraftHoldingACarriedAddReadsBackWithItsIdIntact();
 
     /// <inheritdoc />
+    [CatalogSqlServerTheory]
+    [MemberData(nameof(FamilyImportOrders), MemberType = typeof(ContentAuthoringStoreConformance))]
+    public override Task ACarriedFamilyIdAdvancesItsOwnBlockCursor(bool? importFirst)
+        => base.ACarriedFamilyIdAdvancesItsOwnBlockCursor(importFirst);
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task CarriedFamilyIdsOnlyAdvanceTheirMatchingBlocks()
+        => base.CarriedFamilyIdsOnlyAdvanceTheirMatchingBlocks();
+
+    /// <inheritdoc />
+    [CatalogSqlServerFact]
+    public override Task ACarriedFamilySeedPreservesARivalAdvance()
+        => base.ACarriedFamilySeedPreservesARivalAdvance();
+
+    /// <inheritdoc />
     [CatalogSqlServerFact]
     public override Task ACarriedAddOnALiveRowsIdIsRefusedAndChangesNothing()
         => base.ACarriedAddOnALiveRowsIdIsRefusedAndChangesNothing();

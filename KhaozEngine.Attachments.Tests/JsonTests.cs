@@ -28,6 +28,277 @@ public class JsonTests
         Assert.Equal(1, document.RootElement.GetProperty("formatVersion").GetInt32());
     }
 
+    // Captured from the format 2 writer before format 3 existed. The stone fixtures above pin format 1 the same way.
+    const string MixedV2SemanticSha256 = "a485d9b7cd078c549a59089bd73caff3a232f9ba1b05b20c06a24ccbd394b541";
+
+    [Fact]
+    public void A_format_2_definition_keeps_its_semantic_hash()
+    {
+        byte[] committed = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "mixed.v2.json"));
+        AttachmentSetDefinition parsed = AttachmentSetJson.Parse(committed, "mixed.v2.json");
+        Assert.Equal(MixedV2SemanticSha256, parsed.SemanticSha256);
+        Assert.Equal(committed, AttachmentSetJson.Write(parsed));
+    }
+
+    [Theory]
+    [InlineData(AttachmentLayer.Body, "body", "2902d15422e07799eed6dd3b0b4203242bcdfc9419dfade9a8486e564dfdc3f8")]
+    [InlineData(AttachmentLayer.Underclothes, "underclothes", "c785a9b3d2be99f7f1e1d96aa3557701a68e1b0f23488c70b1f302b9af3e4605")]
+    [InlineData(AttachmentLayer.Garment, "garment", "5fd9e7579ef53adc536649752ff57596568bb59e228e1bd0188626ef917056c7")]
+    [InlineData(AttachmentLayer.Armour, "armour", "fd8667238dd01c60894e624ab29ababef584dc583c27dad691df65602a81f85f")]
+    [InlineData(AttachmentLayer.Outerwear, "outerwear", "fc7fd18ed062d5a17573d4dcf2470d1e4543e1e93b723e1807e76111fb28247d")]
+    public void A_format_3_set_round_trips_layer_covers_and_region_tags(AttachmentLayer layer, string name, string expectedSha)
+    {
+        string json = AttachmentFixtures.RegionsSetJson(name);
+        AttachmentSetDefinition parsed = Parse(json);
+        Assert.Equal(layer, parsed.Layer);
+        Assert.Equal(["a", "b"], parsed.Covers);
+        Assert.Equal(AttachmentFixtures.TaggedRigid(), parsed.Parts[0]);
+        Assert.Equal(AttachmentFixtures.TaggedSkinned(), parsed.Parts[1]);
+
+        byte[] written = AttachmentSetJson.Write(parsed);
+        Assert.Equal(json, Encoding.UTF8.GetString(written));
+        Assert.Equal(expectedSha, parsed.SemanticSha256);
+        Assert.Equal(expectedSha, AttachmentFixtures.RegionsSet(layer).SemanticSha256);
+        Assert.Equal(parsed.SemanticSha256, AttachmentSetJson.Parse(written, "round-trip.json").SemanticSha256);
+    }
+
+    [Fact]
+    public void A_format_4_set_round_trips_its_canonical_bytes()
+    {
+        string canonical = AttachmentFixtures.MotionSetJson();
+        AttachmentSetDefinition set = Parse(canonical);
+        ChainMotionDefinition motion = Assert.IsType<ChainMotionDefinition>(Assert.IsType<SkinnedAttachmentPartDefinition>(Assert.Single(set.Parts)).Motion);
+        Assert.Equal(AttachmentFixtures.Motion().Chains, motion.Chains);
+        Assert.Equal([new ChainLink(0, 1), new ChainLink(1, 2)], motion.Links);
+        Assert.Equal(AttachmentFixtures.Colliders(), set.Colliders);
+        byte[] written = AttachmentSetJson.Write(set);
+        Assert.Equal(canonical, Encoding.UTF8.GetString(written));
+        Assert.Equal("f84ac02728c8e0db49f0cb6ea74a442d87b247e8ec81734beaa5d09417b052d5", set.SemanticSha256);
+    }
+
+    [Theory]
+    [InlineData("links")]
+    [InlineData("colliders")]
+    [InlineData("signed zero")]
+    public void Format_4_canonicalizes_unordered_data_and_signed_zero(string change)
+    {
+        string canonical = AttachmentFixtures.MotionSetJson();
+        string alternate = change switch
+        {
+            "links" => canonical.Replace("[[0,1],[1,2]]", "[[2,1],[1,0]]", StringComparison.Ordinal),
+            "colliders" => canonical.Replace(
+                AttachmentFixtures.Collider0Json + "," + AttachmentFixtures.Collider1Json,
+                AttachmentFixtures.Collider1Json + "," + AttachmentFixtures.Collider0Json, StringComparison.Ordinal),
+            "signed zero" => canonical.Replace("[0,", "[-0,", StringComparison.Ordinal)
+                .Replace("\"radius\":0}", "\"radius\":-0}", StringComparison.Ordinal),
+            _ => throw new ArgumentException(change),
+        };
+        Assert.NotEqual(alternate, canonical);
+        AttachmentSetDefinition set = Parse(alternate);
+        Assert.Equal(canonical, Encoding.UTF8.GetString(AttachmentSetJson.Write(set)));
+        Assert.Equal(Parse(canonical).SemanticSha256, set.SemanticSha256);
+    }
+
+    [Theory]
+    [InlineData("chains")]
+    [InlineData("joints")]
+    [InlineData("tip")]
+    [InlineData("settings")]
+    [InlineData("link")]
+    [InlineData("collider")]
+    public void Format_4_revision_tracks_each_semantic_change(string change)
+    {
+        string control = AttachmentFixtures.MotionSetJson();
+        string changed = change switch
+        {
+            "chains" => control.Replace(AttachmentFixtures.Chain0Json + "," + AttachmentFixtures.Chain1Json,
+                AttachmentFixtures.Chain1Json + "," + AttachmentFixtures.Chain0Json, StringComparison.Ordinal),
+            "joints" => control.Replace("\"left0\",\"left1\"", "\"left1\",\"left0\"", StringComparison.Ordinal),
+            "tip" => control.Replace("[0,-0.25,0]", "[0,-0.375,0]", StringComparison.Ordinal),
+            "settings" => control.Replace("\"damping\":3", "\"damping\":2", StringComparison.Ordinal),
+            "link" => control.Replace("[0,1],[1,2]", "[0,2],[1,2]", StringComparison.Ordinal),
+            "collider" => control.Replace("\"radius\":0.125", "\"radius\":0.1875", StringComparison.Ordinal),
+            _ => throw new ArgumentException(change),
+        };
+        Assert.NotEqual(Parse(control).SemanticSha256, Parse(changed).SemanticSha256);
+    }
+
+    [Theory]
+    [InlineData(false, false, 3)]
+    [InlineData(true, false, 4)]
+    [InlineData(false, true, 4)]
+    [InlineData(true, true, 4)]
+    public void Write_uses_the_lowest_format_for_a_worn_set(bool motion, bool colliders, int expectedVersion)
+    {
+        var part = AttachmentFixtures.TaggedSkinned() with
+        {
+            Motion = motion ? new ChainMotionDefinition([AttachmentFixtures.Chain(0)], []) : null,
+        };
+        var set = new AttachmentSetDefinition([part], AttachmentLayer.Garment, [], colliders ? AttachmentFixtures.Colliders() : []);
+        byte[] written = AttachmentSetJson.Write(set);
+        using JsonDocument document = JsonDocument.Parse(written);
+        JsonElement root = document.RootElement;
+        Assert.Equal(expectedVersion, root.GetProperty("formatVersion").GetInt32());
+        Assert.Equal(colliders, root.TryGetProperty("colliders", out _));
+        Assert.Equal(motion, root.GetProperty("parts")[0].TryGetProperty("motion", out JsonElement partMotion));
+        if (motion) Assert.False(partMotion.TryGetProperty("links", out _));
+        Assert.Equal(set.SemanticSha256, AttachmentSetJson.Parse(written, "round-trip.json").SemanticSha256);
+    }
+
+    [Theory]
+    [InlineData(false, null, null, 3)]
+    [InlineData(true, null, null, 4)]
+    [InlineData(false, "[]", null, 3)]
+    [InlineData(false, AttachmentFixtures.StandoffJson, null, 5)]
+    [InlineData(false, null, AttachmentFixtures.LiftJson, 5)]
+    [InlineData(true, null, AttachmentFixtures.LiftJson, 5)]
+    [InlineData(true, null, null, 6, .25f)]
+    [InlineData(true, null, AttachmentFixtures.LiftJson, 6, .25f)]
+    [InlineData(true, null, AttachmentFixtures.LiftJson, 5, null, 6)]
+    [InlineData(false, null, null, 3, null, 7)]
+    [InlineData(true, null, null, 4, null, 7)]
+    [InlineData(false, AttachmentFixtures.StandoffJson, null, 5, null, 7)]
+    public void AttachmentSet_writes_the_lowest_format_for_lift_and_link_stretch(bool chains, string? standoff, string? lift,
+        int expectedVersion, float? linkStretch = null, int inputVersion = 5)
+    {
+        string json = AttachmentFixtures.LiftSetJson(standoff, lift, chains)
+            .Replace("\"formatVersion\":5,", $"\"formatVersion\":{inputVersion},", StringComparison.Ordinal);
+        AttachmentSetDefinition set = Parse(json);
+        if (linkStretch is { } stretch)
+        {
+            var part = Assert.IsType<SkinnedAttachmentPartDefinition>(Assert.Single(set.Parts));
+            var motion = Assert.IsType<ChainMotionDefinition>(part.Motion);
+            var bounded = new AttachmentSetDefinition([part with { Motion = motion with { LinkStretch = stretch } }],
+                set.Layer, set.Covers, set.Colliders, set.Standoff);
+            Assert.NotEqual(set.SemanticSha256, bounded.SemanticSha256);
+            set = bounded;
+        }
+
+        Assert.Equal(expectedVersion, WrittenVersion(set));
+    }
+
+    [Theory]
+    [InlineData(false, null, null)]
+    [InlineData(true, null, null)]
+    [InlineData(true, "1", 1f)]
+    [InlineData(true, "0.0001", .0001f)]
+    [InlineData(false, null, null, true)]
+    [InlineData(true, "1", 1f, true)]
+    [InlineData(true, "1", 1f, false, 7)]
+    public void AttachmentSet_round_trips_lift_link_stretch_and_footprint(bool chains,
+        string? linkStretch, float? expectedStretch, bool footprint = false, int? inputVersion = null)
+    {
+        string json = chains ? AttachmentFixtures.LiftSetJson(lift: AttachmentFixtures.LiftJson, chains: true,
+                standoff: linkStretch is null ? null : AttachmentFixtures.StandoffJson)
+            : AttachmentFixtures.LiftSetJson(standoff: AttachmentFixtures.StandoffJson);
+        if (linkStretch is not null)
+            json = AttachmentFixtures.WithLinkStretch(json, 5, 6, linkStretch);
+        int version = linkStretch is null ? 5 : 6;
+        if (footprint)
+            json = AttachmentFixtures.WithFootprintFormat(json, version);
+        AttachmentSetDefinition parsed = Parse(inputVersion is { } authoredVersion
+            ? json.Replace($"\"formatVersion\":{version},", $"\"formatVersion\":{authoredVersion},", StringComparison.Ordinal)
+            : json);
+        Assert.Equal(footprint ? AttachmentFixtures.Footprint : (LiftFootprintRef?)null, parsed.Footprint);
+        var part = Assert.IsType<SkinnedAttachmentPartDefinition>(Assert.Single(parsed.Parts));
+        Assert.Equal(part.Mesh, Assert.Single(parsed.Meshes));
+        if (chains)
+        {
+            Assert.Equal(AttachmentLayer.Armour, parsed.Layer);
+            Assert.Equal(new PartLiftDefinition(0.001f), part.Lift);
+            Assert.Equal(AttachmentFixtures.Motion() with { LinkStretch = expectedStretch }, part.Motion);
+            Assert.Equal(linkStretch is null ? [] : new RegionStandoff[] { new("belly", 0.008f), new("chest", 0.006f) }, parsed.Standoff);
+        }
+        else
+        {
+            Assert.Equal(AttachmentLayer.Garment, parsed.Layer);
+            Assert.Equal([new RegionStandoff("belly", 0.008f), new RegionStandoff("chest", 0.006f)], parsed.Standoff);
+            Assert.Equal(["chest"], parsed.Covers);
+            Assert.Null(part.Lift);
+        }
+
+        byte[] written = AttachmentSetJson.Write(parsed);
+        Assert.Equal(Encoding.UTF8.GetBytes(json), written);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json))), parsed.SemanticSha256);
+        AttachmentSetDefinition roundTrip = AttachmentSetJson.Parse(written, "round-trip.json");
+        Assert.Equal(parsed.SemanticSha256, roundTrip.SemanticSha256);
+        Assert.Equal(part, Assert.Single(roundTrip.Parts));
+        Assert.Equal(parsed.Standoff, roundTrip.Standoff);
+        Assert.Equal(parsed.Footprint, roundTrip.Footprint);
+    }
+
+    [Theory]
+    [InlineData("""[["chest",0.006],["belly",0]]""", """{"clearance":0}""")]
+    [InlineData("""[["belly",-0],["chest",0.006]]""", """{"clearance":-0}""")]
+    public void Format_5_canonicalizes_standoff_order_and_signed_zero(string standoff, string lift)
+    {
+        string canonical = AttachmentFixtures.LiftSetJson("""[["belly",0],["chest",0.006]]""", """{"clearance":0}""");
+        string alternate = AttachmentFixtures.LiftSetJson(standoff, lift);
+        Assert.NotEqual(canonical, alternate);
+
+        AttachmentSetDefinition set = Parse(alternate);
+
+        Assert.Equal(Encoding.UTF8.GetBytes(canonical), AttachmentSetJson.Write(set));
+        Assert.Equal(Parse(canonical).SemanticSha256, set.SemanticSha256);
+    }
+
+    [Theory]
+    [InlineData("0.008", "0.009")]
+    [InlineData("0.001", "0.002")]
+    [InlineData(AttachmentFixtures.FootprintKey, "parts/revised.khlf", true)]
+    [InlineData(AttachmentFixtures.FootprintHash, AttachmentFixtures.Hash, true)]
+    public void Semantic_revision_tracks_standoff_clearance_and_footprint(string original, string changed, bool footprint = false)
+    {
+        string control = AttachmentFixtures.LiftSetJson(AttachmentFixtures.StandoffJson, AttachmentFixtures.LiftJson);
+        if (footprint) control = AttachmentFixtures.WithFootprintFormat(control, 5);
+
+        Assert.NotEqual(Parse(control).SemanticSha256, Parse(control.Replace(original, changed, StringComparison.Ordinal)).SemanticSha256);
+    }
+
+    [Fact]
+    public void Format_4_without_motion_or_colliders_canonicalizes_to_format_3()
+    {
+        string format3 = AttachmentFixtures.RegionsSetJson();
+        string format4 = format3.Replace("\"formatVersion\":3,", "\"formatVersion\":4,\"colliders\":[],", StringComparison.Ordinal);
+        AttachmentSetDefinition set = Parse(format4);
+        Assert.Equal(format3, Encoding.UTF8.GetString(AttachmentSetJson.Write(set)));
+        Assert.Equal(Parse(format3).SemanticSha256, set.SemanticSha256);
+    }
+
+    [Theory]
+    [InlineData("stone-body.v1.json")]
+    [InlineData("mixed.v2.json")]
+    public void Formats_1_and_2_parse_as_before_with_no_layer(string fixtureName)
+    {
+        AttachmentSetDefinition parsed = AttachmentSetJson.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", fixtureName)), fixtureName);
+        Assert.Null(parsed.Layer);
+        Assert.Empty(parsed.Covers);
+        Assert.NotEmpty(parsed.Parts);
+        Assert.All(parsed.Parts, part =>
+        {
+            if (part is RigidAttachmentPartDefinition rigid) Assert.Null(rigid.Region);
+            else Assert.Empty(Assert.IsType<SkinnedAttachmentPartDefinition>(part).Regions);
+        });
+    }
+
+    [Fact]
+    public void Write_emits_format_3_only_when_a_layer_is_set()
+    {
+        RigidAttachmentPartDefinition rigid = AttachmentFixtures.Part(1);
+        var skinned = new SkinnedAttachmentPartDefinition(2, new("parts/garment.glb", AttachmentFixtures.Hash));
+        Assert.Equal(1, WrittenVersion(new([rigid])));
+        Assert.Equal(2, WrittenVersion(new([rigid, skinned])));
+        Assert.Equal(AttachmentSetJson.RegionsFormatVersion, WrittenVersion(new([rigid with { Region = "a" }], AttachmentLayer.Armour, [])));
+        Assert.Equal(AttachmentSetJson.RegionsFormatVersion, WrittenVersion(AttachmentFixtures.RegionsSet()));
+        Assert.Equal(2, AttachmentSetJson.CurrentFormatVersion);
+    }
+
+    static int WrittenVersion(AttachmentSetDefinition definition)
+    {
+        using JsonDocument document = JsonDocument.Parse(AttachmentSetJson.Write(definition));
+        return document.RootElement.GetProperty("formatVersion").GetInt32();
+    }
+
     [Fact]
     public void Mixed_v2_round_trips_and_sorts_by_id()
     {
@@ -242,7 +513,7 @@ public class JsonTests
             "unknown-mesh" => V2(skinned.Replace("\"key\":", "\"extra\":0,\"key\":", StringComparison.Ordinal)),
             "duplicate-id-across-kinds" => V2(rigid + "," + skinned.Replace("\"id\":2", "\"id\":1", StringComparison.Ordinal)),
             "missing-mesh" => V2("{\"id\":1,\"kind\":\"skinned\"}"),
-            "unsupported-version" => V2(skinned).Replace("\"formatVersion\":2", "\"formatVersion\":3", StringComparison.Ordinal),
+            "unsupported-version" => V2(skinned).Replace("\"formatVersion\":2", "\"formatVersion\":8", StringComparison.Ordinal),
             "zero-id" => V2(skinned.Replace("\"id\":2", "\"id\":0", StringComparison.Ordinal)),
             "conflicting-hashes" => V2(rigid + "," + skinned.Replace(AttachmentFixtures.Hash, new string('b', 64), StringComparison.Ordinal)),
             _ => throw new ArgumentException(name),

@@ -75,6 +75,135 @@ public enum AttachmentSetRefusal
     /// <summary>Refuses malformed JSON syntax while retaining the caller source name.</summary>
     JsonMalformed,
 
-    /// <summary>Refuses a JSON value shape rejected by a framework accessor.</summary>
+    /// <summary>Refuses a JSON value shape rejected by a framework accessor, or a covers entry or region run of the wrong shape.</summary>
     JsonValueShapeInvalid,
+
+    /// <summary>Refuses a region-tagged format, tagged parts or covered regions without a layer.</summary>
+    LayerMissing,
+
+    /// <summary>Refuses a layer that is not one of the defined layers.</summary>
+    LayerUnknown,
+
+    /// <summary>Refuses a covered region listed more than once.</summary>
+    CoveredRegionDuplicate,
+
+    /// <summary>Refuses a part without its region tag in a set with a layer.</summary>
+    PartRegionMissing,
+
+    /// <summary>Refuses a skinned part's region run of fewer than one triangle.</summary>
+    PartRegionRunEmpty,
+
+    /// <summary>Refuses an empty or blank region name.</summary>
+    RegionNameEmpty,
+
+    /// <summary>Refuses a region name with malformed UTF-16, which canonical JSON cannot write.</summary>
+    RegionNameMalformedUtf16,
+
+    /// <summary>Refuses a skinned part whose region runs add up to more than <see cref="int.MaxValue"/> triangles.</summary>
+    RegionTriangleCountOverflow,
+
+    /// <summary>Refuses an unsupported authored or programmatic motion kind.</summary>
+    MotionKindUnsupported,
+
+    /// <summary>Refuses chain motion without any chains.</summary>
+    ChainsEmpty,
+
+    /// <summary>Refuses a part with more than 32 chains.</summary>
+    TooManyChains,
+
+    /// <summary>Refuses a chain without any joints.</summary>
+    ChainJointsEmpty,
+
+    /// <summary>Refuses a chain with more than 16 joints.</summary>
+    TooManyChainJoints,
+
+    /// <summary>Refuses a blank or absent chain joint name.</summary>
+    ChainJointNameEmpty,
+
+    /// <summary>Refuses a chain joint name with malformed UTF-16.</summary>
+    ChainJointNameMalformedUtf16,
+
+    /// <summary>Refuses a joint named more than once in the chains of a part.</summary>
+    ChainJointDuplicate,
+
+    /// <summary>Refuses a chain tip without three finite components or with all components zero.</summary>
+    ChainTipInvalid,
+
+    /// <summary>Refuses a chain setting outside its allowed range.</summary>
+    ChainSettingOutOfRange,
+
+    /// <summary>Refuses a link that does not identify two distinct chains of the part.</summary>
+    ChainLinkInvalid,
+
+    /// <summary>Refuses a link that repeats a pair of chains in either direction.</summary>
+    ChainLinkDuplicate,
+
+    /// <summary>Refuses a part with more than 64 links.</summary>
+    TooManyLinks,
+
+    /// <summary>Refuses a blank or absent worn set collider joint name.</summary>
+    ColliderJointNameEmpty,
+
+    /// <summary>Refuses a worn set collider joint name with malformed UTF-16.</summary>
+    ColliderJointNameMalformedUtf16,
+
+    /// <summary>Refuses a worn set collider with a non-finite endpoint.</summary>
+    ColliderPointInvalid,
+
+    /// <summary>Refuses a worn set collider without a finite positive radius.</summary>
+    ColliderRadiusInvalid,
+
+    /// <summary>Refuses a worn set with more than eight colliders.</summary>
+    TooManyColliders,
+
+    /// <summary>Refuses motion or colliders in a set with no layer.</summary>
+    MotionWithoutLayer,
+
+    /// <summary>Refuses standoff entries in a set with no layer.</summary>
+    StandoffWithoutLayer,
+
+    /// <summary>Refuses lift in a set with no layer, identifying the part and its input index.</summary>
+    LiftWithoutLayer,
+
+    /// <summary>Refuses a blank or absent standoff region name, identifying its input entry.</summary>
+    StandoffRegionNameEmpty,
+
+    /// <summary>Refuses a standoff region name with malformed UTF-16, identifying its input entry and name when decodable.</summary>
+    StandoffRegionNameMalformedUtf16,
+
+    /// <summary>Refuses a repeated standoff region name, identifying the duplicate entry and name.</summary>
+    StandoffRegionDuplicate,
+
+    /// <summary>Refuses a non-finite standoff or one outside zero to 0.25 metres, identifying the input entry and region name.</summary>
+    StandoffValueOutOfRange,
+
+    /// <summary>Refuses more than 128 standoff entries, identifying the supplied count and maximum.</summary>
+    TooManyStandoffEntries,
+
+    /// <summary>Refuses non-finite lift clearance or clearance outside zero to 0.05 metres, identifying the part and its input index.</summary>
+    LiftClearanceOutOfRange,
+
+    /// <summary>Refuses a part's link stretch unless it is finite, greater than zero and at most one.</summary>
+    LinkStretchOutOfRange,
+
+    /// <summary>Refuses a link stretch bound on a part that has no links.</summary>
+    LinkStretchWithoutLinks,
+
+    /// <summary>Refuses a rig link stretch bound on an individual link in a set definition.</summary>
+    ChainLinkStretchInDefinition,
+
+    /// <summary>Refuses a lift footprint in a set with no layer, identifying the footprint key.</summary>
+    FootprintWithoutLayer,
+
+    /// <summary>Refuses an invalid lift footprint asset key, identifying the key when decodable.</summary>
+    FootprintKeyInvalid,
+
+    /// <summary>Refuses a lift footprint hash that is not lowercase SHA-256, identifying the key and decodable hash.</summary>
+    FootprintHashInvalid,
+
+    /// <summary>Refuses a lift footprint key that matches a part mesh key, identifying the shared key.</summary>
+    FootprintKeyUsedByMesh,
+
+    /// <summary>Refuses a missing or mismatched lift footprint asset, identifying its key and the expected and actual hashes.</summary>
+    FootprintReferenceMissingOrHashMismatch,
 }

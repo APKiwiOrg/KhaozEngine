@@ -117,7 +117,8 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   a separator follows the property, and from anywhere when the property ends inside a path segment. What remains outside
   it: item lists, metadata and a raw `>` inside an attribute before `Include` are not seen, so a link written that way
   can pass, a project's own `Compile Remove` is not honoured, Markdown files are not read, and machine code a test
-  writes and runs itself is not recognised. CI runs it on every event, and the pre-commit hook runs it when a C#,
+  writes and runs itself is not recognised. Product CI runs this source guard with its validation work.
+  A validated same-tree reuse skips that work, including this guard. The pre-commit hook runs the guard when a C#,
   `.csproj`, `.props`, `.targets` or `.projitems` file is staged. A class with both kinds of test keeps its name in both
   assemblies, its default tests in one and its changed-control tests in the other, and a body or helper both need is one
   file linked into both. While a control is changed, a test runs only the code under test, its reference evaluator and
@@ -261,7 +262,7 @@ In this repository:
   value from prose, so a rule 9 value moves onto a structured member of the thrown exception (the refusal
   bullet under "Engine code and test contracts") and the test asserts that member. It is never a deleted
   assertion and never an exemption.
-- Rule 12's category is excluded by every default filter (`scripts/ci-selective-test.sh`, `ci.yml`,
+- Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.
 - Rule 14's reference is `tools/Renderer.Perf.Tooling.Tests`, outside `KhaozEngine.slnx`. It runs on the free
@@ -317,23 +318,27 @@ references it. Build it explicitly with
 before its `dotnet test -c Release --no-build` run. This target, and foreign or reduced solutions whose
 resolved roots include this exact project, also build the offline verifier required by process tests.
 Canonical project selection uses actual file identity, never a basename match. Ordinary engine CI and
-native engine shards never run or discover the tooling suite. A csproj-only edit still selects the
-architecture rump when dotnet-affected reports no affected roots. `tooling-validation.yml` owns its free
+native engine shards never run or discover the tooling suite. `tooling-validation.yml` owns its free
 three-OS validation and the prerequisite gate for separately authorized renderer campaigns.
+Its `select` job is bounded at five minutes and watches the inputs of the four free tooling suites
+on main pushes and pull requests. A new commit on a pull request cancels that pull request's older
+run. Main pushes, manual dispatches, reusable calls and reruns each have their own run group, so no
+later event can interrupt a renderer prerequisite and a retried older run cannot cancel the current
+commit's run. Product CI runs its registered tooling fixtures on a full or tooling selection.
 
-Ordinary engine CI does compile every tracked project the solution does not list, through
-`scripts/outside-solution-projects.py`, and stops there. Those projects compile engine code by project
-reference and by source files linked from other projects' folders, and no solution build sees them, so an
-engine change could stop one compiling and stay green on every run a branch gets. A dispatch of `ci` and a
-tag that does not reuse the hosted gate compile all of them. A push to `main` and a pull request compile the
-ones dotnet-affected names, plus one whose own project file is in the diff. The tool names a project for a
-changed source it links, for a changed props or targets file it imports and for a project it references
-(measured with dotnet-affected 6.2.0 on 2026-11-18). The selective path used to lose them only because it
-intersects the tool's answer with the solution, which still decides what is tested. The script finds the
-projects itself, and `scripts/tests/outside-solution-projects.test.py` compares what it finds with a roster
-written by hand, so a new project outside the solution is named there once. A compile says nothing about a
-suite's tests. A branch that changes what a tooling suite reads still dispatches that suite's own workflow
-before it lands.
+Every workflow job has a time limit, so a hung step stops long before the six hour default. The
+jobs on the release path, in `ci.yml`, `cross-platform-gpu.yml` and `gpu-hosted-bench.yml`, take
+theirs from measured runs: twice the slowest completed job among the newest hundred runs, with a
+five minute floor for a job that takes seconds. The margin exists because a limit set too tight
+stops a real release gate. Raise a limit in the change that makes its job slower.
+
+Product CI includes solution projects and the tracked projects outside the solution in one Linux
+Release build. The outside inventory comes from `scripts/outside-solution-projects.py`, which also
+serves release CI. The compile-only segments ensure an engine dependency or linked source can
+break the product check even when no solution test project reaches the affected tool. A full run
+builds every outside project. A selective run builds the ones its scope reaches. The tooling suites
+still run in their own workflows. Changes to project definitions run full so architecture tests see
+the updated graph.
 
 The outside-solution [`Items.Benchmark.Tests`](../tools/Items.Benchmark.Tests/README.md) project owns
 the process-memory-sensitive Items quick acceptance fact. Its only direct reference is Benchmarks.
@@ -351,8 +356,9 @@ remain in Movement.Tests and default engine CI. Fixture validation authorizes no
 
 The outside-solution `Coverage.Verify` executable and `Coverage.Verify.Tests` project own synthetic
 recession-table construction, replay, depth and CLI process verification. The free tooling workflow selects
-suite `coverage` on hosted Ubuntu, explicitly builds both projects and requires a nonempty inventory,
-executed process tests and zero skips. Coverage formats, carry code, the FloatUlp template and targets that
+suite `coverage` on hosted Ubuntu and builds the test project once. Its project reference builds the
+verifier that the CLI process tests launch. The suite requires a nonempty inventory, executed process tests
+and zero skips. Coverage formats, carry code, the FloatUlp template and targets that
 Coverage.Verify compiles with, and the tooling itself trigger this suite. `KE_GPU_TESTS=0` stays explicit. Native correctness and the Diagnostic body-size cost fact remain
 separately approved units, outside this headless validation.
 The cost fact also requires `KE_COVERAGE_COST_UNIT` equal to its exact method name. The hosted bench
@@ -388,14 +394,27 @@ The default CI filter is `Category!=LiveSocket&Category!=Diagnostic`. LiveSocket
 network peer, and Diagnostic tests report on demand rather than gate. A `.testhealth-baseline` change
 forces a FULL selective CI run.
 
-Ordinary pushes and pull requests run `scripts/ci-selective-test.sh`. Manual runs use the full
-restore, Release build, test, determinism and pack path plus the three SQL Server jobs, and never
-publish. A tag push reuses the hosted pre-tag gate when `scripts/ci-prior-gate.sh` finds a successful
-manual run of `ci` at the tag's exact commit. It then restores, builds, packs and publishes, skips the
-full test, the determinism pass and the SQL Server jobs, and cites the reused run's URL. Without such a
-run, or on any lookup doubt, the tag runs the whole manual path and publishes. Only tag pushes publish.
-Convention, instruction budget and doc-version checks run before both paths. See
-[`design/CI-SELECTIVE-TESTS.md`](design/CI-SELECTIVE-TESTS.md).
+`Product CI` handles main pushes, pull requests into main, the nightly schedule and manual
+validation. Its dependency map selects Release build roots and the corresponding headless, live SQL
+Server and water tests. The Linux job runs convention and doc-version guards even on a prose-only
+change. It shares its build with the selected tests. Both the Linux x64 and macOS ARM64 water legs run on
+full runs and changes that reach the water inputs. A change to ignored prose omits both legs. The
+ARM64 differential has its own native build. The script and hook fixtures run on full runs and
+changes that reach their inputs. `CI passed` reports the verdict. A main push or nightly can reuse
+a recent compatible full pass
+on the exact tree. A manual Product CI run forces full validation.
+
+The hosted [native correctness workflows](CROSS-PLATFORM.md#other-native-correctness-workflows)
+use the same dependency scope on pull requests and main pushes. Scope explains a skip before
+the test jobs get runners. Staggered Sunday runs check all native cases. Product CI reports the
+only `CI passed` check and does not wait for native correctness.
+
+The release workflow `ci` retains its manual and tag paths. A manual run restores, builds, tests
+and packs, executes the three SQL Server jobs and never publishes. A tag push reuses the hosted
+pre-tag gate when `scripts/ci-prior-gate.sh` finds a successful manual run of `ci` at the tag's exact
+commit. It restores, builds, packs and publishes, skips the full test, determinism and SQL Server
+jobs, and cites the reused run's URL. Without such a run, or on lookup doubt, the tag runs the whole
+manual path and publishes. See [CI selection and release design](design/CI-SELECTIVE-TESTS.md).
 
 The whole-tree convention checks are `scripts/check-dashes.sh`, `scripts/check-prose.sh`,
 `scripts/check-file-size.sh`, `scripts/check-agent-instructions.sh`, `scripts/check-scratch.sh`,

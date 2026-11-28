@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace KhaozEngine.Navigation;
 
@@ -37,7 +38,8 @@ public sealed partial class GridPathPlanner
         }
     }
 
-    NavPath FindPath(SearchScratch scratch, Vector3 start, NavGoalRegion goal, float agentRadius, PathQueryBudget budget, bool useCertificate)
+    NavPath FindPath(SearchScratch scratch, Vector3 start, NavGoalRegion goal, float agentRadius,
+        PathQueryBudget budget, bool useCertificate)
     {
         int startLayer = _space.LayerAt(start);
         NavGrid startGrid = _space.Layers[startLayer];
@@ -47,9 +49,19 @@ public sealed partial class GridPathPlanner
 
         if (!FindMembers(scratch, goal, agentRadius)) return NavPath.Unreachable;
 
-        var regionGoal = new RegionGoal(this, scratch,
-            new Vector2(goal.Anchor.X, goal.Anchor.Z), goal.HorizontalExtent);
-        return RunSearch(scratch, startLayer, startPoint.Value, regionGoal, null, agentRadius, budget, useCertificate);
+        return RunSearch(scratch, startLayer, startPoint.Value, CreateRegionGoal(scratch, goal),
+            null, agentRadius, budget, useCertificate);
+    }
+
+    RegionGoal CreateRegionGoal(SearchScratch scratch, NavGoalRegion goal)
+        => new(this, scratch, new Vector2(goal.Anchor.X, goal.Anchor.Z), goal.HorizontalExtent);
+
+    void ValidateRegion(NavGoalRegion goal, float agentRadius)
+    {
+        ArgumentNullException.ThrowIfNull(goal);
+        ValidateTraversalRadius(agentRadius);
+        if (!_hasRegionSurfaces)
+            throw new ArgumentException("Region queries require surface heights on every grid.", nameof(goal));
     }
 
     /// <summary>
@@ -86,6 +98,7 @@ public sealed partial class GridPathPlanner
         return scratch.Members.Count > 0;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     bool IsRegionMember(NavGoalRegion goal, float agentRadius, int layer, int x, int z, out Vector3 feet)
     {
         feet = default;
@@ -135,30 +148,22 @@ public sealed partial class GridPathPlanner
         public bool IsGoal(int layer, int x, int z) => scratch.IsMember(layer, x, z);
         public int MemberCount => scratch.Members.Count;
 
-        public bool IsDisconnected(PlannerConnectivity connectivity, int startComponent)
+        bool ISearchGoal.IsDisconnected(PlannerConnectivity connectivity, int component)
         {
             foreach (int node in scratch.MemberNodeIds)
-            {
-                int component = connectivity.ComponentOf(node);
-                if (component < 0 || component == startComponent) return false;
-            }
+                if (!CertificateMemberIsDisconnected(connectivity, component, node)) return false;
             return true;
         }
 
         public double Priority(int layer, int x, int z)
             => planner._spatialBound.Region(layer, x, z, scratch.MemberBounds, anchorXz, horizontalExtent);
 
-        public double Progress(int layer, int x, int z)
+        double ISearchGoal.Progress(int layer, int x, int z)
         {
             Vector3 feet = planner.CellFeet(layer, x, z);
             double closest = double.PositiveInfinity;
             foreach (Vector3 member in scratch.Members)
-            {
-                double dx = (double)feet.X - member.X;
-                double dy = (double)feet.Y - member.Y;
-                double dz = (double)feet.Z - member.Z;
-                closest = Math.Min(closest, dx * dx + dy * dy + dz * dz);
-            }
+                closest = ReduceProgress(closest, feet, member);
             return closest;
         }
     }

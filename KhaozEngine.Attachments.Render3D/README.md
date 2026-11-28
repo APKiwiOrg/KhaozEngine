@@ -1,7 +1,7 @@
 # KhaozEngine.Attachments.Render3D
 
 Attachment definitions bound to a posed `KhaozEngine.Render3D` skeleton. This renderer arm
-references `KhaozEngine.Attachments` and `KhaozEngine.Render3D` and ships in `KhaozEngine.Game3D`.
+references `KhaozEngine.Attachments`, `KhaozEngine.Determinism`, `KhaozEngine.Render3D` and `KhaozEngine.Simulation`. It ships in `KhaozEngine.Game3D`.
 
 `AttachmentSetCache.Get` loads rigid, skinned and mixed sets. The map-only `AttachmentSetBinding`
 constructor and `LoadedAttachmentSet.Bind(map)` refuse sets containing skinned parts with
@@ -32,20 +32,20 @@ The map keeps the alignment's homogeneous component exactly one despite general 
 
 For skinned or mixed definitions, construct `AttachmentSetBinding(definition, map, hostMesh,
 skinnedMeshes)`. The dictionary maps each skinned mesh reference to its imported `SkinnedGltfMesh`.
-The host mesh must carry the exact `map.Skeleton` instance. Garment skin joints resolve by ordinal
-name against host skin bones, so a named node outside the skin cannot bind. A garment may use a
-subset of the host and a different skin order. Its skin must contain 1 to 128 joints, with one
-inverse bind and rest pose per joint. Every inverse-bind matrix must be finite and match the
-corresponding actual host inverse bind with an inclusive absolute tolerance of `1e-4` over all 16
-elements. Rest poses are never inverted to infer binds. Missing mesh metadata, unresolved joints or
+The host mesh must carry the exact `map.Skeleton` instance. Garment joints outside declared chains
+resolve by ordinal name against host skin bones. A garment may use a subset of the host and a
+different skin order. Its skin must contain 1 to 128 joints, including chain joints, with one
+inverse bind and rest pose per joint. Each joint that follows the host must have a finite inverse
+bind matching the actual host inverse bind within an inclusive absolute tolerance of `1e-4` over
+all 16 elements. Missing mesh metadata, unresolved joints or
 mismatched binds throw `AttachmentBindingDataException`. `Reason` identifies the rule, and `PartId`,
 `MeshKey` and `JointName` identify the garment and joint where applicable. `GarmentBindMismatch` also
 carries `BindTolerance`. `GarmentJointCountOutsideRange` carries the actual and allowed joint counts.
 
 `SkinnedJointCount(partId)` gives the destination capacity for a garment, or zero for a rigid part.
 Allocate the destination once in the caller. `CopySkinnedPalette(skeleton, hostPalette, partId,
-destination)` copies host joint model matrices into garment skin order. It does not multiply inverse
-binds. The renderer alone applies the garment's inverse binds. The binding snapshots index tables
+destination)` copies host joints and any chain rest poses into garment skin order. The renderer
+alone applies the garment's inverse binds. The binding snapshots index tables
 and owns no garment frame palettes. Later source-skeleton changes cannot reorder its copies.
 An unknown part, a rigid palette-copy request, a foreign skeleton, a palette whose length differs
 from the full host skin, insufficient destination capacity or invalid referenced joint matrices
@@ -76,7 +76,18 @@ all references before using warm uploads. A reference requested under both kinds
 reuse after a different set warmed the cache. The cache copies source memory and shares each compatible
 `(key, hash, kind)` upload across its parts and sets. A failure releases newly acquired resources and
 preserves earlier cached assets. Skinned material groups retain their skin-order joint names, inverse
-binds and rest poses as immutable metadata. Loading allocates no frame palettes.
+binds and rest poses as immutable metadata. At the first successful chained bind, the cache also
+captures the parent nodes and local rest transforms from the verified GLB bytes. For a lifting part,
+`Get` validates and reads its GLB lift basis before uploading any new mesh for the set, including when a
+previous set already uploaded those bytes without lift. The basis is retained by mesh identity after
+the set loads successfully. Loading allocates no frame palettes.
+
+For a format 7 set with a footprint, `Get` reads the named file through the same exact-byte SHA-256
+check as a mesh. It parses the file and checks that its part IDs match the definition before uploading
+meshes. The cached footprint travels with the loaded and bound set for use in `BindOutfit`. An unreadable
+file or wrong digest uses the mesh read's `InvalidDataException` path. Malformed footprint data or different
+part IDs propagate `LiftFootprintDataException` with `SourceName` set to the footprint key. See the
+[footprint refusal table](../KhaozEngine.Attachments/README.md#lift-footprint-refusals).
 
 GLB preflight propagates `AttachmentGlbContainerDataException`, `AttachmentAccessorDataException`,
 `AttachmentHierarchyDataException`, `AttachmentRigidGeometryDataException` and
@@ -108,9 +119,13 @@ no disposal operation. Their properties and binding operations throw `ObjectDisp
 cache disposal.
 
 Dispose the cache before its scene and stop using its views first. The declaration order above enforces
-that disposal order. Cache disposal is idempotent and releases each unique upload once, meshes before
-textures, through Scene3D's deferred retirement APIs. Use the cache and its bindings on their owning
-render thread, with no overlapping calls.
+that disposal order. Dispose every `BoundOutfit` before its cache, as [Outfits](#outfits) explains. Cache
+disposal releases each unique upload once, meshes before textures, through Scene3D's deferred retirement
+APIs, and a completed disposal is idempotent. A cache disposal and a skinned lease disposal refuse with
+`SkinnedMeshViewArgumentException` and `SkinnedMeshViewRefusal.SourceHasLiveViews` while a mesh view lives
+over any of their handles. The refusal comes first and changes nothing: every handle stays live, coverage
+stays loaded and `Get` works as before, so the same call succeeds once the view is gone. Use the cache and
+its bindings on their owning render thread, with no overlapping calls.
 
 The `IAttachmentScene` overload accepts an optional scene capability for recording or headless
 consumers. `Scene3DAttachmentScene` uploads through Scene3D and forwards complete `RigidInstanceDraw`
@@ -140,8 +155,8 @@ The convenience overload constructs opaque white, matte, solid, visible descript
 casting enabled. Both overloads submit rigid, skinned and mixed sets. The template overload replaces
 `Mesh`, `World` or `Model`, and `Motion`. It preserves every other field, including tint, material,
 dissolve and edge, casting, shadow-only, inverted shadow dissolve and dissolve complement. Skinned
-parts receive the unchanged character model and host joint model matrices reordered into garment
-skin order. Scene3D alone applies inverse binds. The entire pose and template are prepared before
+parts receive the unchanged character model and joint model matrices in garment skin order.
+Scene3D alone applies inverse binds. The entire pose and template are prepared before
 any scene call or output write. An invalid later joint or shadow-only template without casting
 cannot publish a prefix.
 
@@ -199,6 +214,169 @@ Calls on the same bound view must not overlap.
 
 For the version-21 set-level rename and its rationale, see the
 [skinned attachment design](../docs/design/SKINNED-ATTACHMENT-PARTS-DESIGN-2026-10-15.md).
+
+## Outfits
+
+An outfit is a body and the sets worn on it, drawn with the outfit rule applied. A set with a layer (set
+formats 3 through 5) hides the body regions it covers, and the same regions of every set in a lower layer. The body
+draws only its uncovered triangles, a lower piece draws only what no higher piece covers, and a rigid part
+whose region is covered draws nothing. A set with no layer (formats 1 and 2) covers nothing, nothing hides
+it, and it draws exactly as `BoundAttachmentSet.WriteDraws` draws it. The rule itself is
+`OutfitCoverage.Resolve` in the GPU free package.
+
+```csharp
+LoadedBodyRegions body = cache.GetBodyRegions(regionMapKey, regionMapHash, bodyRigIdentity,
+    bodyHandles, bodyMeshes);
+using BoundOutfit outfit = cache.BindOutfit(body, [shirt.Bind(map, bodyMesh), plate.Bind(map, bodyMesh)]);
+
+for (int part = 0; part < outfit.BodyPartCount; part++)
+    if (outfit.TryBodyMesh(part, out SkinnedMeshHandle mesh))
+        scene.DrawSkinned(new SkinnedInstanceDraw(mesh, characterWorld), bodyPalette);
+var draws = new AttachmentDraw[outfit.DrawCount(0)]; // Allocate once after binding.
+int count = outfit.WriteDraws(0, map.Skeleton, jointPalette, characterWorld, visualIncarnationKey, template, draws);
+outfit.QueueOutline(0, map.Skeleton, jointPalette, characterWorld, outlineGroup);
+```
+
+`GetBodyRegions` reads and verifies a body region map like any cached asset and keeps the parsed map. Map
+part `i` tags `bodyHandles[i]`, uploaded from `bodyMeshes[i]`, the body GLB's skinned material parts in
+order. The caller supplies the body's `rig-v1:` identity, because it is computed from the body's GLB bytes
+and cannot be recovered from uploaded meshes. The body's handles stay the caller's.
+
+`BindOutfit` works everything out when the outfit changes and nothing per frame. It checks every worn set,
+resolves coverage and lift, and then builds each view it needs. A refused view releases the ones built before it.
+`TryBodyMesh` returns the body part's own handle when nothing covers it, a view of its uncovered triangles
+when something does, and false when every triangle is covered, so a pass never draws an empty view.
+`WriteDraws` and `QueueOutline` take a worn index into the list given to `BindOutfit` and keep the set's
+part-ID and material order, motion keys and template fields. `DrawCount(wornIndex)` is the set's draw count
+less its covered rigid parts and fully covered material groups. Frame calls only read, and valid calls
+allocate no managed memory.
+
+A skinned part's region runs cover its triangles in the mesh's material order, then each material group's
+triangle order. Each material group is its own skinned handle, so a run that crosses from one group into the
+next splits at the boundary, and each handle gets its own view of its visible triangles. `BindOutfit` reads
+each tagged mesh's index lists and the rest vertices it needs for lift. The shipped adapters lend the renderer's
+geometry. For a custom scene's lease, the cache decodes verified bytes once per mesh identity per bind.
+It reads only indices unless a part using that identity declares lift. Both paths skip material maps.
+
+A footprint applies when its map SHA-256 and total body triangle count match the outfit's body. A
+missing footprint or a body mismatch uses regional standoff. On a match, `BindOutfit` checks each part's
+footprint triangle count against the uploaded geometry, including rigid parts. A
+`FootprintTriangleCountMismatch` refuses before any views are acquired. `FootprintApplied(wornIndex)`
+reports which worn sets used their footprint, including sets that only contribute height.
+
+Hidden triangles are cut through skinned mesh views (see the
+[regions and layers design](../docs/design/ATTACHMENT-REGIONS-AND-LAYERS-DESIGN.md#skinned-mesh-views)).
+A plain view shares its source's vertices and materials and owns a filtered index buffer, so the colour,
+motion, shadow and outline passes all draw the same triangles. This needs the optional `IAttachmentViewScene`
+capability beside `IAttachmentScene`. `Scene3DAttachmentScene` and `Scene3DTileWorldScene` supply it.
+`BindOutfit` over any other scene refuses with `OutfitViewsUnsupported`. A view is never made over a
+coverage host, because coverage tables index the host's own triangles, so binding an outfit that partly
+covers a body uploaded with host coverage evidence refuses with `SkinnedMeshViewArgumentException` and
+`SkinnedMeshViewRefusal.SourceHasCoverage`.
+
+For a skinned part that has a vertex move under the [lift rule](../docs/design/ATTACHMENT-LIFT-DESIGN.md#the-rule),
+`BindOutfit` gives each visible material group a view of its visible triangles with its lifted rest positions.
+The view owns a vertex buffer and a CPU rest copy. Both shipped adapters implement
+`IAttachmentDisplacedViewScene`, which extends `IAttachmentViewScene` with
+`CreateSkinnedView(source, indices, restPositions)` and uses the inherited `ReleaseSkinnedView`.
+A scene with plain views can bind any outfit that needs no displaced view. If a view needs displacement,
+`OutfitLiftUnsupported` is raised before acquiring any views. Lift is applied at bind, and a lifting part
+can also [swing](#hanging-chains-and-wearer-motion).
+
+Views are shared by source handle, visible indices and any displaced rest positions.
+A view is counted by user and released once, when the last
+outfit using it is disposed. The renderer owns frame lifetime: a released view keeps drawing until the frame
+ends and is freed at the next frame boundary, so an outfit can change in the middle of a frame.
+
+Dispose order matters, because an outfit's views draw from the cache's skinned meshes and from the body's.
+Dispose the outfit first. `AttachmentSetCache.Dispose`, a skinned attachment lease and the body's own
+`UnloadSkinnedMesh` each refuse with `SkinnedMeshViewArgumentException` and
+`SkinnedMeshViewRefusal.SourceHasLiveViews` while a view lives over one of their meshes, before changing
+anything, and succeed once the outfit is gone. Outfit disposal is idempotent. It gives back every view even
+when the scene refuses one, for example a view the caller unloaded itself, and then rethrows the first
+refusal. A refused view is forgotten and never handed to another outfit.
+
+## Hanging chains and wearer motion
+
+Bind a skinned part with chains through `loaded.Bind(map, hostMesh)`. The first chain
+joint's garment parent must name a host skin joint, the anchor. Each later chain joint must be a
+direct child of the preceding one. Chain joints belong to the garment skin and have names distinct
+from the host's skin joints. Each chain joint's inverse bind must match the inverse of its rest
+transform composed on the host anchor's bind frame, within the same per-element tolerance. Binding
+validates the chain before allocating draw scratch. Ordinary draws pose each chain at its authored
+rest hang on the current anchor, so they work as soon as a chained set binds.
+
+Load a body's collider file with `cache.GetBodyColliders(key, expectedSha256, bodyRigIdentity, hostMesh)`,
+using the same host mesh as the binding and the full rig identity from its body GLB. The mesh must
+carry a skeleton. The cache verifies the exact bytes and returns the same `LoadedBodyColliders` for
+the same key, SHA-256 and skeleton instance. `Set` gives the verified `BodyColliderSet` while its cache
+is alive. A bound set or outfit refuses colliders loaded for another skeleton instance with
+`BodyCollidersMismatch`. An outfit also compares the file's rig with its body region map.
+
+Call `outfit.CreateMotion(bodyColliders, options)` or `bound.CreateMotion(bodyColliders, options)`
+once per wearer. The motion combines the visible chains in worn order, copies each set's layer to its chains
+and copies each part's [format 6 `linkStretch`](../KhaozEngine.Attachments/README.md#format-6) to its rig links.
+Within one wearer, chains clear segments of strictly lower layers. A bounded link also clears the
+triangle bands between its guides from the roots through the virtual tips. Lower chains keep their own
+motion when a higher sheet meets their segment capsules.
+The motion uses authored capsules from the body file and all worn sets, with a limit of 64 authored capsules per wearer. Passing null
+for body colliders still includes worn set capsules. In each frame, the host inverse bind, current
+joint matrix and model compose the rest-to-world transform. It places the endpoints and scales
+the radius by its largest axis scale. The bind pose preserves the authored radius before wearer
+scaling. Each chain skips capsules beyond its reach.
+Collider motion needs a set bound with the explicit host mesh, even if its parts are rigid.
+An outfit uses the inverse binds already held by
+its first such worn set. A collider index names its position in the normalized source list.
+
+Animate the host, call `motion.Step(skeleton, palette, model, deltaSeconds)` once with its current
+pose, then draw and outline as often as needed. Pass the motion first to the set's mixed
+`WriteDraws`, `Queue` or `QueueOutline`, or after `wornIndex` to the outfit's `WriteDraws` or
+`QueueOutline`. These calls only read the motion. Overloads without motion draw the authored rest hang.
+Before the first step, a new `WornMotion` displays the hang fitted on the host's bind pose. Step first to
+fit against an animated palette or a scaled model.
+
+`ChainSimulationOptions.MaxStepSeconds` sets the fixed step length (default 1/120 s).
+`MaxStepsPerFrame` caps the steps processed in one frame (default 8). The solver interpolates the
+frame's anchors, capsules and wearer pose at each grid step. Draws interpolate the last two
+steps in anchor space, so the shape is one step late relative to its anchor and stays on the
+current body pose. Frames with no grid step still update that interpolation. If a frame omits the
+`Step` call entirely, the last displayed shape follows the current anchor. See the
+[solver options](../KhaozEngine.Attachments/README.md#chain-simulation) for the full limits.
+
+`Step` uses the binding's exact skeleton and full host skin palette. It validates the model and
+the joint matrices it reads for anchors and capsules. Each draw validates the matrices it reads.
+Valid steps and draws allocate nothing once warm. Use `MotionLevels.Assign` to select simulated wearers
+by distance and count and pass each level to `Step`. `MotionLevel.Held` blends toward a contact-fitted hang
+for the current pose, with no fixed simulation steps. Repeated poses reuse the fitted target.
+When simulation resumes, motion starts from the held shape with zero velocity and the display blends
+toward the live shape. Both switches check contact on the displayed blend. `Reset()` shows the fitted hang
+from the latest accepted pose immediately and resets velocity on the next valid step.
+`Tune(wornIndex, partId, chain, settings)` changes settings on the next placement or simulation step.
+Worn and chain indices are zero-based and a bare set uses worn index zero. A fully hidden part
+has no tunable chains. Wearers can share a binding and have independent motions. Each motion
+belongs to its originating set or outfit and owns no disposable scene state. Passing it to another
+binding raises `MotionMismatch` before submitting any draw.
+
+For multiple wearers, reuse a `WornMotionBatch` over an `IJobScheduler`. Pose every body, clear the batch,
+add each motion with its skeleton, palette memory, model, delta and level, then step once before queueing any
+draws. Keep the borrowed palette memory unchanged through `Step()`. The batch checks all frames before advancing
+any wearer and uses the same step as the single-wearer API. Both APIs prepare and solve under canonical
+floating-point controls, restoring each thread's original controls afterwards. Each motion can occur once. `Step()` reports a repeated
+motion with `DuplicateMotion` and the repeated entry's zero-based index. `Clear()` drops the queued entries while
+retaining storage. Reuse a `WorkerJobScheduler` for allocation-free parallel steps or a
+`SingleThreadedJobScheduler` for inline steps. The caller owns the scheduler and keeps draw submission on its
+render thread.
+
+When the cache loads a chained set through a shipped `Scene3D` upload lease, it expands the
+chained meshes' rest bounds for culling. Each chain contributes a sphere at its first joint's
+rest position. The radius covers the rest segments and tip, plus the farthest weighted vertex
+from its chain joint. This growth covers the chain's swing around the anchor. An anchor animated
+far from rest by translation or scale can take the whole chain outside the culling bounds.
+Ordinary skinned meshes share this limit
+([#1492](https://github.com/APKiwiOrg/KhaozEngine/issues/1492) and
+[#1538](https://github.com/APKiwiOrg/KhaozEngine/issues/1538)).
+A shared mesh keeps the union of every loaded definition's reach. Existing and future views use
+the grown source bounds. A custom `IAttachmentScene` lease keeps its own culling policy.
 
 ## Table coverage preparation
 
@@ -284,9 +462,24 @@ developer prose. Rigid frame errors carry `PoseCompositionFailed` with the origi
 | `GarmentSkeletonMissing` | garment metadata without a skeleton | `PartId`, `MeshKey` |
 | `GarmentNodeMissing` | a garment joint referring outside its skeleton | `PartId`, `MeshKey`, `BoneIndex`, `NodeIndex`, `NodeCount` |
 | `GarmentJointCountOutsideRange` | a garment joint count outside the renderer capacity | `PartId`, `MeshKey`, `JointCount`, `MinimumJointCount`, `MaximumJointCount` |
-| `HostSkeletonMismatch` | a host mesh using a different contract skeleton instance | `ParamName` |
-| `HostJointPoseInvalid` | an invalid host joint model matrix before palette publication | `PartId`, `BoneIndex`, `ParamName` |
+| `HostSkeletonMismatch` | a host mesh using a different contract skeleton instance, or a worn set using a different skeleton from the wearer's | `ParamName` for mesh binding, `SourceName` and `WornIndex` for motion creation |
+| `HostJointPoseInvalid` | an invalid host joint matrix or composed pose before palette publication or a motion step | `BoneIndex`, `ParamName`, `PartId` for a garment palette |
 | `GarmentPaletteOutputTooSmall` | output shorter than the garment joint count | `PartId`, `ActualCapacity`, `RequiredCapacity`, `ParamName` |
+| `BodyRegionMapMismatch` | a body region map for another rig, another part count or other part triangle counts | `SourceName` and `ExpectedRigIdentity` with `ActualRigIdentity`, or `ExpectedPartCount` with `ActualPartCount`, or `BodyPartIndex` with `ExpectedTriangleCount` and `ActualTriangleCount` |
+| `PartRegionTagsMismatch` | a skinned part whose region runs do not sum to its mesh's triangles | `SourceName`, `PartId`, `MeshKey`, `ExpectedTriangleCount`, `ActualTriangleCount` |
+| `OutfitRegionUnknown` | a worn set naming a region the body's region map does not declare, including in its standoffs | `SourceName`, `WornIndex`, `PartId` for a part region, `RunIndex` for a skinned run, `RegionName`, `InnerException` |
+| `OutfitViewsUnsupported` | an outfit over a scene that is not an `IAttachmentViewScene` | none |
+| `OutfitLiftUnsupported` | a worn part needs a displaced view and the scene lacks `IAttachmentDisplacedViewScene` | `SourceName`, `WornIndex`, `PartId` |
+| `FootprintTriangleCountMismatch` | a footprint for the bound body whose part triangle count differs from its uploaded rigid or skinned geometry | `SourceName` (worn set key), `WornIndex`, `PartId`, `ExpectedTriangleCount` (mesh), `ActualTriangleCount` (footprint) |
+| `ChainJointMissing` | a declared chain joint absent from the garment skin | `PartId`, `MeshKey`, `ChainIndex`, `JointName` |
+| `ChainJointIsHostJoint` | a chain joint whose name resolves to a host skin joint | `PartId`, `MeshKey`, `ChainIndex`, `JointName` |
+| `ChainNotParentLine` | a chain joint that is not a direct child of its predecessor | `PartId`, `MeshKey`, `ChainIndex`, `JointName` |
+| `ChainAnchorNotHostJoint` | a first chain joint whose parent does not name a host skin joint | `PartId`, `MeshKey`, `ChainIndex`, `JointName` (the parent name when present, otherwise the first chain joint) |
+| `ChainBindMismatch` | a chain joint whose inverse bind does not match its rest frame on the host anchor | `PartId`, `MeshKey`, `ChainIndex`, `JointName`, `BindTolerance` |
+| `BodyCollidersMismatch` | body colliders for another rig identity or skeleton instance | `SourceName`, `ActualRigIdentity`, `ExpectedRigIdentity` when loading or creating outfit motion |
+| `ColliderJointUnresolved` | a collider whose name is absent from the host skin | `SourceName`, `ColliderIndex`, `JointName` |
+| `WearerCollidersTooMany` | more than 64 colliders across the body and worn sets | `ColliderCount`, `MaximumColliderCount` |
+| `ColliderHostMeshRequired` | colliders whose motion binding has no host inverse binds | `SourceName` |
 
 ## Submission refusals
 
@@ -299,3 +492,5 @@ eligibility uses the shared [DrawAdmission family](../KhaozEngine.Render3D/READM
 |---|---|---|
 | `OutputTooSmall` | Output shorter than the attachment draw count | `ActualCapacity`, `RequiredCapacity`, `ParamName` |
 | `MixedDrawRequired` | Rigid descriptors for a set containing skinned parts | `SkinnedPartCount` |
+| `MotionMismatch` | Motion created by another bound set or outfit | `ParamName` |
+| `DuplicateMotion` | Motion already added to the same batch | `EntryIndex` |

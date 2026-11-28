@@ -10,6 +10,61 @@ Ordinary contact configuration refusals use the shared
 `MovementConfigurationException` preserves `ArgumentException` catches and `MovementCapabilityException`
 preserves `NotSupportedException` catches. Head admission and movement arithmetic are unchanged.
 
+## Fixed-quota region planning
+
+`MoveToRange` plans across calls when `PathFollowConfig.Planning` is set. Check the profile's
+`SupportsPlanningRequests` and create one `GroundNavigation.CreatePlanningWorkspaces` pool per
+profile. It serves the profile planner and every straightener bound to that profile, including the
+one a mover creates with `RouteApproachOptions.StraightenRoutes`. One workspace per sharing mover
+prevents queueing. A smaller pool lends workspaces to the oldest waiter first, so the other owners'
+tick order affects when a route is adopted.
+
+The optional factory budget defaults to `PathQueryBudget.Default` and must cover the expansion and
+snap limits used by the movers. The per-call work quota is separate. Choose it using the
+[consumer guide](../docs/USING-KHAOZENGINE.md#planning-routes-across-calls) and supply at least
+`PathPlanningConfig.MinimumQuotaUnits`. For one straightening mover:
+
+```csharp
+using var pool = profile.CreatePlanningWorkspaces(count: 1);
+var follow = new PathFollowConfig
+{
+    Planning = new PathPlanningConfig(new PathWorkBudget(quotaUnits), pool),
+};
+var mover = new MoveToRange(profile, follow, new RouteApproachOptions { StraightenRoutes = true });
+try
+{
+    // Call once per simulation tick with the current body and target.
+    RangeSteering step = mover.Tick(body, tuning, target, range, run, dt, context);
+}
+finally
+{
+    mover.Reset();
+}
+```
+
+Keep the pool alive while its movers use it. Serialize pool reads, ticks, resets and disposal.
+Reset each mover before dropping it or changing target identity, placement or profile, then dispose
+the pool. Disposal cancels leased or queued work. Completed routes awaiting adoption remain
+available. A later tick that needs to begin a request on a disposed pool throws `ObjectDisposedException`.
+
+One lease covers start admission, search and optional straightening. The result matches synchronous
+planning on the same inputs. While `PlanningPending` is true, a planning wait returns
+`WaitingForPath` at zero motion, drops the old route and leaves the stall window untouched, including
+in supported Drop preparation. An exhausted Partial route still counts its cooldown wait toward stall.
+Suspension pauses work: the mover returns `Suspended` at zero motion and leaves an outstanding
+request in place with `PlanningPending` still true. A route that completes on a later slice waits for
+the next tick that processes it. Feet inside range arrive and drop it. Otherwise the mover adopts it
+if the feet are bit-identical to the query start or still resolve to the same admitted start node,
+and plans again from the current feet if not. A tick that processes a target shape or range change
+cancels the old request, and returning `InRange` also drops it. If the capsule no longer matches the
+navigation profile, the tick refuses it before any cancellation, so reset the old mover and use a
+compatible profile.
+
+Use synchronous planning for custom planners, profiles with query-time area exclusions and
+`GroundPursuit`. The area check can scan an entire footprint within a search operation, so those
+views decline workspace creation. The delegate mover overload requires the request planner's exact
+navigation space when configured for planning. Straightened requests use the profile overload.
+
 ## Ground pursuit for committed travel
 
 `GroundPursuit` plans and steers one active pursuit without stepping physics or writing actor state. Construct it
@@ -202,8 +257,8 @@ capabilities. Tuning is validated on first use and cached by value. A medium del
 movement, `Medium` is one absolute-coordinate point delegate derived from that field and the last admitted tuning.
 Contact approach pacing samples the ordinary leased query with the carried centre and actual physics frame. It uses
 the controller's swimmer classification, including the converted interval, free-surface flag and support decision.
-The public `Medium` delegate retains its absolute feet contract for legacy consumers. Actual movement uses the
-certified water trace under a lease.
+The public `Medium` delegate retains its absolute feet contract for legacy consumers. Actual movement proves every
+water boundary under a lease, through the certified water trace or the producer's capture certificate.
 The dry traversal helper remains legacy-only and cannot bypass contact water proof.
 Legacy traversal reuses its resource-free binding when source and unit-speed probe tuning alternate. Each
 changed tuning still validates and drives the actual movement call, without allocating another binding.
@@ -346,6 +401,8 @@ public sealed class GroundNavigation
     public bool Aquatic { get; }
     public float MaxDropMetres { get; }
     public bool AllowTerrainDescents { get; }
+    public bool SupportsPlanningRequests { get; }
+    public PathPlanWorkspaces CreatePlanningWorkspaces(int count, PathQueryBudget? largestBudget = null);
     public GroundNavigation ExcludingAreas(uint excludedAreas);
     public bool AllowsSegment(Vector3 fromFeet, Vector3 toFeet);
     public void Validate(EffectiveMovementBinding binding);
@@ -379,8 +436,22 @@ use value equality, so +0 and -0 are compatible. File identity and load comparis
 Legacy directed proofs use unit walk and run pace, dry medium, grounded state, no jump, no airborne momentum and
 no movement commitment. Contact proofs use a separate unit-pace binding over the ordinary source environment,
 including its water policy, while preserving the context's runtime binding.
+Every Contact proof, Drop proof and terrain Drop proof answers its water boundary questions with the full coverage
+solve, never with the producer's capture certificate (`IMovementWaterBoundaryReachProof`), because a refusal there
+rejects a link or a Drop or refuses the whole bake. The serial build source and every parallel worker source take
+that scope, and each proof constructor refuses a source without it, so no bake path can reach the certificate.
+Bakes keep their links, refusals and exceptions bit for bit, while runtime movement and runtime Drop following may
+continue past a proof the bake refused.
 The initial hold is slice one of the bounded probe. The default is `1 / 30` seconds and at most 64 core calls.
-Arrival uses a 1 mm proof tolerance. This is a bounded proof tolerance, not a gameplay reach epsilon.
+Arrival uses a 1 mm proof tolerance.
+
+On a smooth physics slope, a Legacy capsule's bottom sphere touches the surface away from the column's down ray.
+The feet rest above that ray's height by `r (1 / cos slope - 1)`. A dry Legacy proof can use this resting height when
+the endpoint ray and the actual capsule support identify the same walkable static surface and plane. Arrival still
+requires horizontal position within 1 mm of the endpoint, grounded state and an eligible footprint. The shared
+Legacy movement core clears verified planes vertically so both bake steps and runtime `MoveToRange` can approach
+their endpoints without a downhill shove cancelling short commands. Rebake saved Legacy profiles to pick up the
+corrected edges. [#1265](https://github.com/APKiwiOrg/KhaozEngine/issues/1265)
 
 Contact profiles keep raw axis surfaces as layer, area and candidate-link identity. Each surface gets a certified
 resting anchor within its own band, from raw feet minus `GroundedEpsilon` through raw feet plus `StepHeight`,
@@ -424,16 +495,7 @@ its step and slide capsules per thread. Engine tests in the allocation-sensitive
 | `BuildProfile`, 16 m by 16 m flat world at 0.25 m, 4,096 columns | 58,774 B per column | 80 B per column | at most 1 KiB per column |
 
 The remaining profile bytes are the result grids. A 48 m by 48 m flat world at 0.25 m (36,864 columns) allocated
-98.6 B per column in one dev Mac observation. Elapsed time is not gated, because the physics query count is
-unchanged.
-
-Legacy profile proofs on smooth sloped physics ground are limited, and so is route following there. Two causes were
-measured. A grounded capsule on a physics slope rests above the captured centre height, by `r (1 / cos slope - 1)`.
-A body under command also creeps down the slope by 1.25 to 3.77 mm, because the core's push-out shoves it downhill
-each tick, and allowing for the height alone did not cure the miss. So uphill and sideways edges can fail the 1 mm
-arrival tolerance and drop out of the graph, and at runtime `MoveToRange` can stall short of a waypoint on a smooth
-slope. This is open as [#1265](https://github.com/APKiwiOrg/KhaozEngine/issues/1265)
-and is not fixed in this release. Check routes over sloped physics ground in the game's own world.
+98.6 B per column in one dev Mac observation. These are allocation measurements.
 
 ### Unpowered Contact Drop routes
 
@@ -769,8 +831,7 @@ swims. It needs about `wading length / (EdgeProbeSeconds x 1 m/s x WadeMinSpeedS
 wades, plus `swimming length / min(CapsuleRadius, EdgeProbeSeconds x SwimSpeed x zone scale)` steps once it swims,
 plus a few steps of final approach. The default 64 steps of 1/30 s cover banks between 0.25 m cells at a zone scale
 of 1. Larger cells or slow zones must raise `MaxEdgeProbeSteps`, or the float layer is cut off from the land. The
-budget applies to each directed edge, so in a slow zone a shoreward swim can fit while the wade out does not. Dry
-bank edges on a smooth sloped physics shoreline are subject to #1265 like any slope.
+budget applies to each directed edge, so in a slow zone a shoreward swim can fit while the wade out does not.
 
 ## Baked profile sets
 
@@ -858,6 +919,9 @@ terrain policy reads are local. Certificates reconstruct lazily on first use wit
 Finite water-coverage uncertainty above the existing 1 mm budget refuses a Drop as `PrecisionExceeded`.
 The Contact step reports `PrecisionRefused`, so sharp and terrain following return `Blocked`, including during
 alignment. Actual unresolved, invalid or mismatched environment evidence retains its prior error/suspension path.
+A navigation bake always runs this full coverage solve. At runtime, a water boundary proof that the producer's
+capture certificate answers (`IMovementWaterBoundaryReachProof`) computes no coverage, so following can continue
+past a proof the bake refused, and the later checks decide the tick.
 No precision threshold or physical gate is widened.
 
 Call `GroundNavigation.PrepareTerrainDescents()` during loading, outside a frame or simulation tick. It builds the
@@ -1038,7 +1102,9 @@ validates and evaluates current reach, then an unrelated airborne body or a comm
 preference to `InRange`, with zero requested input. An active proved Contact Drop owns its airborne traversal.
 A swimming body is not grounded, so it is suspended too unless the driver opts into swim steering.
 `InRange` means the supplied current body already passes
-`ReachGeometry.Within`, never that a waypoint or predicted endpoint would.
+`ReachGeometry.Within`, never that a waypoint or predicted endpoint would. Each `NavGoalRegion` the driver gives
+its planner keeps the target, range and capsule it was made for, so a planner that holds a region past its query
+still tests that reach after a retarget or a `Reset`.
 
 The public driver surface is:
 
@@ -1058,6 +1124,7 @@ public sealed class MoveToRange
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow = null);
     public MoveToRange(IRegionPathPlanner planner, NavSpace space,
         Func<Vector3, Vector3, bool> allowsSegment, PathFollowConfig? follow, RouteApproachOptions options);
+    public bool PlanningPending { get; }
     public RangeSteering Tick(in MoveState body, in MoveTuning tuning, in ReachTarget target,
         float range, bool run, float dt, GroundMoveContext context);
     public RangeSteering Tick(in MoveState body, in MoveTuning tuning, in ReachTarget target,
@@ -1110,8 +1177,10 @@ input, and treat the other statuses as idle.
 including when the supplied value is zero. Its near-ring preflight keeps the same bounded float interval
 search of up to 32 candidates plus endpoint and final checks. A certified flat, unchanged analytic support
 region with no water producer evaluates the command-dependent state algebra directly under one authenticated
-read interval, with zero full movement previews inside the search. Supplied water fields retain the shared
-kernel's actual segment traces, including their independent precision and refusal results, even on flat ground.
+read interval, with zero full movement previews inside the search. Supplied water fields retain the live segment
+boundary proofs even on flat ground, so each trial takes the live step's decision: the shared kernel's trace with
+its independent precision and refusal results, or at runtime the capture certificate's answer where
+`IMovementWaterBoundaryReachProof` holds.
 Supported slopes run the shared contact kernel
 against a bounded immutable triangle capture, preserving the actual rounded support, seat and capsule mapping
 at each trial. Both paths acquire one clearance and medium certificate. The certificate requires exact field provenance, complete
@@ -1120,12 +1189,13 @@ scope and convex `MovementBoundary` bounds. Supplying `clampXz` does not disable
 because neither Contact steps nor their exact arrival trials read that Legacy-only clamp. A swept region
 that reaches the boundary still uses the exact solver. A supplied water field must also opt into `IMovementDryTracePointProof`
 and certify successful dry point classification throughout this particular enclosure. Without that separate
-operation-level guarantee, both drivers retain full previews and the direct driver's ordinary pacing point read.
+operation-level guarantee, both drivers retain full previews and ground-only steps check the water at the landing.
 The point guarantee never replaces trace operations. This also corrects the certified flat path released in
 23.4.0, which could previously skip a refused contained trace. Only grounded bodies without swimming, commitments, buffered jumps or
 carried climb signals use certified trials. Steep or missing support and queries outside the captured slope
 region retain the live solver. A conservative roundoff enclosure must fit the unchanged coverage skin,
-otherwise the live solver retains each trial's precision refusal. The direct driver's dry pacing reads share that certificate. If a producer revokes the
+otherwise the live solver retains each trial's precision refusal. Both ground-only drivers can use that certificate
+for the landing water check. If a producer revokes the
 read, the proof closes and the remaining candidates use the exact solver from the current float bracket.
 The search never restarts its earlier decisions. Every other
 case resolves each copied state through the exact live solver. Both drivers retain identical command bits,
@@ -1153,6 +1223,9 @@ hop, waypoint 0 and the final waypoint are never carried past, so every mandator
 step the guard refuses falls back to the active waypoint. A caller can also turn on
 `ConsumePassedCollinearWaypoints` in its own `PathFollowConfig` without the option.
 
+Ground-only steering checks the water at the predicted landing, including the near-field shortcut and final
+stop. The depth check uses the same physics origin as the movement step, so a wading body holds on shore
+even when the swim-entry threshold falls between two representable world heights.
 `SteerWhileSwimming` steers a swimming body along an aquatic profile, from `PhysicsNavBake.BuildProfile` with
 `GroundProfileOptions.Aquatic` or a baked `NavBakeProfile` with `Aquatic`. The `GroundNavigation` constructor throws
 `ArgumentException` naming `options` when the profile is not aquatic. The planner constructor trusts its caller.
@@ -1184,7 +1257,10 @@ an `Unreachable` route passes through unchanged:
 - Feet heights come from `NavGrid.RestingHeightAt`, with raw surface fallback when no resting field is set. A route
   over heightless cells, as on a `NavGrid.FromWalkable` grid, stays raw.
 - The side lines cost shortcuts beside walls and fences, where the staircase remains.
-- One plan costs at most one three-line guard check per raw and kept waypoint, each walking the cells it crosses.
+- One plan costs at most one three-line guard check per raw and kept waypoint. The ground guard walks the directed
+  grid edges and tests the swept footprint against captured columns. Each footprint row skips columns outside a
+  conservative band when the numeric bounds allow it. The full rectangle is available as a fallback, and every
+  remaining candidate uses the same exact footprint and column checks in row order.
 - When the guard refuses a step on a straightened segment, the body holds `Following` with zero input for that tick
   and the route is replanned once on the raw cell route. The plan after it straightens again. A refused step on a raw
   route holds as without the option.

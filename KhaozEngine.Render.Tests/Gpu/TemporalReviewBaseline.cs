@@ -270,7 +270,7 @@ namespace KhaozEngine.Tests.Gpu
         internal static void Check(string device, string kind, string name, TemporalReviewFigures figures,
             List<string> failures) => Check(device, kind, name, TemporalHistoryDetail.Display, figures, failures);
 
-        static void Check(string device, string kind, string name, TemporalHistoryDetail detail,
+        internal static void Check(string device, string kind, string name, TemporalHistoryDetail detail,
             TemporalReviewFigures figures, List<string> failures)
         {
             bool fine = detail == TemporalHistoryDetail.Fine && FineBefore.ContainsKey((device, kind, name));

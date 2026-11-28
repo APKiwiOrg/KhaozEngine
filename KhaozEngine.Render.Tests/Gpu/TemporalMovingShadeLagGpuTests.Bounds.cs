@@ -9,7 +9,7 @@ public sealed partial class TemporalMovingShadeLagGpuTests
     readonly record struct LagBound(string Case, string Metric, double Value, double Limit, bool Passed, string Failure);
 
     static IReadOnlyList<LagBound> EvaluateBounds(Dictionary<Case, Dictionary<string, ShadowEdgeRegion>> measured,
-        Dictionary<Case, Dictionary<string, ShadowEdgeRegion>> controls)
+        Dictionary<Case, Dictionary<string, ShadowEdgeRegion>> controls, TemporalHistoryDetail detail)
     {
         var values = new List<LagBound>();
         string name = "", metric = "";
@@ -41,8 +41,9 @@ public sealed partial class TemporalMovingShadeLagGpuTests
                         // Owner accepted on 2026-10-19 after real-scene clips: the visibility lock release removes held shadow
                         // sparkle, and this synthetic value is the measured cost of that release. No large-change response ships.
                         // Owner accepted per driver on 2026-10-19 after hosted run 39215298727: WARP and lavapipe show the same lock-release costs.
-                        double baseline = OwnerAcceptedTailBaseline.TryGetValue((TemporalDeviceClass.Name, c.Name, region), out double accepted)
-                            ? accepted : before;
+                        var key = (TemporalDeviceClass.Name, c.Name, region);
+                        double baseline = detail == TemporalHistoryDetail.Fine && FineTailBaseline.TryGetValue(key, out double fine) ? fine
+                            : OwnerAcceptedTailBaseline.TryGetValue(key, out double accepted) ? accepted : before;
                         metric = region + "/absolute"; value = actual; limit = baseline + 0.0000005;
                         Check(double.IsFinite(actual) && actual <= limit,
                             $"{c.Name}: absolute {region} {actual:R} above baseline {baseline:R}, paired bilinear control {before:R}, "

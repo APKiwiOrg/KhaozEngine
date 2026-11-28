@@ -27,36 +27,22 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class TemporalPerspectiveFollowRuns
     {
         readonly TemporalHistoryDetail _detail;
-        readonly TemporalDetailGate _gate;
         readonly TemporalHistoryVariants<TemporalPerspectiveFollowRuns> _variants;
-        readonly Dictionary<TemporalDetailGate, TemporalPerspectiveFollowRuns> _gates = new();
 
         public TemporalPerspectiveFollowRuns() : this(TemporalHistoryDetail.Display) { }
 
-        TemporalPerspectiveFollowRuns(TemporalHistoryDetail detail, TemporalHistoryVariants<TemporalPerspectiveFollowRuns>? variants = null,
-            TemporalDetailGate gate = TemporalDetailGate.Production)
+        TemporalPerspectiveFollowRuns(TemporalHistoryDetail detail, TemporalHistoryVariants<TemporalPerspectiveFollowRuns>? variants = null)
         {
             _detail = detail;
-            _gate = gate;
             _variants = variants ?? new TemporalHistoryVariants<TemporalPerspectiveFollowRuns>(this, detail,
-                (mode, pool) => new(mode, pool, gate));
+                (mode, pool) => new(mode, pool));
         }
 
         internal TemporalPerspectiveFollowRuns For(TemporalHistoryDetail detail) => _variants.For(detail);
 
-        internal TemporalPerspectiveFollowRuns ForGate(TemporalDetailGate gate)
-        {
-            if (gate == TemporalDetailGate.Production) return For(TemporalHistoryDetail.Fine);
-            if (!_gates.TryGetValue(gate, out var source))
-                _gates.Add(gate, source = new TemporalPerspectiveFollowRuns(TemporalHistoryDetail.Fine, gate: gate));
-            return source;
-        }
-
         void Detail(Scene3D scene)
         {
             scene.Post.Temporal.HistoryDetail = _detail;
-            if (_detail == TemporalHistoryDetail.Fine && _gate != TemporalDetailGate.Production)
-                scene.InstallTemporalResolveForTests(source => TemporalDetailGateVariants.Rewrite(source, _gate));
         }
 
         public const int W = 320, H = 180, StillFrames = 16, WalkFrames = 23, Last = StillFrames + WalkFrames;

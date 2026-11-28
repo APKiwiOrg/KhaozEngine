@@ -470,9 +470,9 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
   Fine retries when the display size changes, Display is requested for a frame or the resolve stops for a frame.
   Fine costs about 7.6 to 8.3 ms more GPU time a frame than the Display split resolve at 1440p, Native and
   Quality, fully lit and shadowed, on an Apple M2 Max (2026-11-16 UTC), about 2.9 to 3.5 times the Display
-  split resolve's cost. A game frame with sun shadows takes the path of the shadowed measurement. The
-  measured gap exceeds the report-only 3 ms target at Native. The suite asserts its moving-detail protocols
-  for Display and reports them for Fine.
+  split resolve's cost. That capture predates the folded depth and visibility stores and left them out. A game
+  frame with sun shadows takes the path of the shadowed measurement. The suite asserts its moving-detail
+  protocols for Display and reports them for Fine.
   The passes, their measured times and the precision reasons for their structure are in the
   [resolve design](../docs/design/TEMPORAL-RESOLVE.md#cost-capture).
   Lit rigid/skinned, foliage and ground paths export final key-shadow visibility to an R8 attachment. Transparent

@@ -57,8 +57,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   unreadable history and checks state before fetching colour, and the resolve skips the validity halo on still
   pixels. At Native the validity pass also writes previous depth and the visibility history, so the separate
   depth draw and the visibility copy are gone. At Quality the depth draw writes the visibility history. Every
-  stored and presented byte matches the earlier programs on Apple Metal hardware. Fine has not run on
-  Direct3D 11 or Vulkan hardware. [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
+  stored and presented byte matches the earlier programs on Apple Metal hardware and on the hosted Direct3D 11
+  and Vulkan software rasterizers. Fine has not run on Direct3D 11 or Vulkan hardware.
+  [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
 
 ## 24.11.0
 

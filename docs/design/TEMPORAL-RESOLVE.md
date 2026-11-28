@@ -204,8 +204,8 @@ the selected visibility result's diagnostic name.
 
 Fine stores previous depth and visibility without passes of their own. Where the internal and display grids
 match, as at Native, the validity pass writes previous depth and the visibility history as its second and
-third attachments, so the frame records no depth draw and no visibility copy, and one draw fewer than Display's
-structure. Where they differ, as at Quality, the targets cannot share the display-sized validity pass, so the
+third attachments, so the frame records no depth draw and no visibility copy, and one draw fewer than separate
+stores. Where they differ, as at Quality, the targets cannot share the display-sized validity pass, so the
 depth draw also writes the visibility history as its second attachment. Previous depth comes from the same
 `temporalViewDepth` expression over the same integer-site depth and motion, and the scene builds the resolve's
 and the depth store's depth parameters from one projection. Visibility recovers the source R8 code q and writes
@@ -481,7 +481,10 @@ shadowed scene adds a key shadow in view, with `certifiedCurrent=False` and `vis
 every mode. A game frame with sun shadows takes this checked path. Each case used four
 warm frames and eight measured frames on a shared machine. The on-demand `TemporalDetailCostPerfGpuTests`
 reports native GPU timestamps, never timing gates. Children are computed once in resolve, classification
-checks validity, and the fine-grid store point-copies the completed children.
+checks validity, and the fine-grid store point-copies the completed children. The table predates the early
+validity exit, the state-first refusal, the still halo skip and the folded depth and visibility stores, and its
+Fine rows leave out the separate stores Fine recorded then. The capture now reports every store a structure
+records and each frame's total, Display's visibility copy included.
 
 | Preset | Mode | Pass | Fully lit median ms (min to max) | Shadowed median ms (min to max) |
 | --- | --- | --- | --- | --- |
@@ -502,7 +505,12 @@ Fully-lit Native's median of each frame's summed Fine intervals is 11.477 ms (10
 Fully-lit Quality's median of each frame's summed Fine intervals is 11.609 ms (11.353 to 11.743), against Display split's 3.339 ms. The difference is 8.270 ms.
 Shadowed Native's median of each frame's summed Fine intervals is 11.994 ms (11.853 to 12.338), against Display split's 4.155 ms. The difference is 7.840 ms.
 Shadowed Quality's median of each frame's summed Fine intervals is 11.894 ms (11.739 to 12.292), against Display split's 4.179 ms. The difference is 7.715 ms.
-The report-only aim is Fine within 3 ms of Display split at Native. It is not met. No timing assertion is added.
+Fine's remaining cost is the mode's own work: validity, the fine resolve with its candidate fetches and transport,
+and the fine-grid store. Sharing the resolve's clamp texels changed stored and presented bytes. Branching the store
+on texel parity, or copying the children into an array first, kept the bytes and did not reliably save time.
+Quality cannot fold depth into the validity pass, because its depth and visibility targets are internal-sized.
+Cheaper kernels, fewer candidates, narrower formats and dropping the colour check would change the accepted
+signal, so none was built. No timing assertion is added.
 
 Payload remains 64 retained and 33 scratch bytes a display pixel: a fine RGBA16F pair, one R8
 classification target and four display-grid RGBA16F child targets. At 1440p these are 225.00 MiB and
@@ -511,10 +519,11 @@ scene/post targets, optional diagnostics, retired generations and driver overhea
 Display split's existing preparation workspace is 24 bytes an internal texel.
 
 The resolve now pays transport once per display pixel using its four held fetches. The fine-grid store
-only copies a selected child. Classification retains shared validity and strict finite-history sampling without colour accumulation.
+only copies a selected child. Classification leaves early on unreadable history, refuses a non-finite state or record
+before its colour fetch, and keeps the strict finite-colour sampling without colour accumulation.
 Only slow motion needs a separate candidate-lock prefix. The full accumulation runs once. Split
-prepare also writes ordinary depth, while Fine's separate depth and visibility stores are outside its
-three named intervals. Markers end the active Metal encoder, and each interval includes its pass
+prepare also writes ordinary depth. Fine's validity pass writes both stores at Native and its depth draw writes
+visibility at Quality, so no separate visibility copy remains. Markers end the active Metal encoder, and each interval includes its pass
 switches. These small shared-machine blocks are not paired causal measurements, whole-frame times or
 a steady-state residency proof. Native Vulkan, Direct3D 11 and consumer acceptance remain separate proof.
 

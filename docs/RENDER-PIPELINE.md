@@ -75,8 +75,8 @@ flowchart LR
 
 **Shaders are authored once and every backend gets its own form from that one source.** The owning assemblies
 embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
-`PixelPostProcess` uses the Render3D bundle for the post passes listed in the shader guide. The remaining
-Render3D GLSL lives in the `ShaderSources` partials and cross-compiles at load.
+The Render3D bundle supplies post processing and the three physical atmosphere LUT pipelines.
+The remaining Render3D GLSL lives in the `ShaderSources` partials and cross-compiles at load.
 
 ```mermaid
 flowchart LR

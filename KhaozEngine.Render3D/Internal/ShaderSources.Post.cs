@@ -1,6 +1,6 @@
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>GLSL unlit overlays and FullscreenVert for ambient occlusion, atmosphere LUTs, target outlines and temporal passes.</summary>
+    /// <summary>GLSL unlit overlays and FullscreenVert for ambient occlusion, target outlines and temporal passes.</summary>
     internal static partial class ShaderSources
     {
 

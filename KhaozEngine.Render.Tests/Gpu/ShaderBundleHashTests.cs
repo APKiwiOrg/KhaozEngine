@@ -25,6 +25,7 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Gpu", "scaledCopy"),
             ("KhaozEngine.Render2D", "sprite"),
             ("KhaozEngine.Render3D", "post"),
+            ("KhaozEngine.Render3D", "sky"),
         ];
 
         public static TheoryData<string, string> Families

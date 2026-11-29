@@ -178,9 +178,8 @@ public sealed class RendererPerfGeometryTraceTests
             || request.VertexGlsl == ShaderSources.PointShadowSkinnedVert || request.VertexGlsl == ShaderSources.PointShadowSkinnedDissolveVert
             || request.VertexGlsl == ShaderSources.PointShadowClearVert || request.VertexGlsl == ShaderSources.SplatMotionVert
             || request.VertexGlsl == ShaderSources.TileGroundMotionVert || request.VertexGlsl == ShaderSources.ModelCpuSkinnedMotionVert
-            || request.FragmentGlsl == ShaderSources.AtmosphereTransmittanceFrag
-            || request.FragmentGlsl == ShaderSources.AtmosphereMultiScatteringFrag
-            || request.FragmentGlsl == ShaderSources.AtmosphereSkyViewFrag || request.FragmentGlsl == ShaderSources.SkyFrag
+            || request.Program is { Variant: "", Id: "sky.transmittance" or "sky.multi-scattering" or "sky.sky-view" }
+            || request.FragmentGlsl == ShaderSources.SkyFrag
             || request.FragmentGlsl == ShaderSources.StarfieldFrag;
     }
 

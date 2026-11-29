@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.Render3D
     public class UboLayoutTests
     {
         [Fact]
-        public void AtmosphereUbo_Is384BytesAndAllOffsetsMatch()
+        public void AtmosphereUbo_Is384BytesWith24Std140Slots()
             => AtmosphereRendererTests.VerifyUboLayout();
 
         [Fact]

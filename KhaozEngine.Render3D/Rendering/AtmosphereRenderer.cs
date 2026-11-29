@@ -74,9 +74,9 @@ internal sealed class AtmosphereRenderer : IDisposable
             U("Atmosphere"), T("AtmoTransmittance"), S("AtmoClampSampler")));
         _skyLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
             U("Atmosphere"), T("AtmoTransmittance"), T("AtmoMultiScattering"), S("AtmoClampSampler")));
-        _transmittanceShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.AtmosphereTransmittanceFrag);
-        _multiShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.AtmosphereMultiScatteringFrag);
-        _skyShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.AtmosphereSkyViewFrag);
+        _transmittanceShaders = f.CreateShaders(Render3DShaderBundle.Get("sky.transmittance"));
+        _multiShaders = f.CreateShaders(Render3DShaderBundle.Get("sky.multi-scattering"));
+        _skyShaders = f.CreateShaders(Render3DShaderBundle.Get("sky.sky-view"));
         _transmittancePipeline = Pipeline(_transmittanceShaders, _transmittanceLayout);
         _multiPipeline = Pipeline(_multiShaders, _multiLayout);
         _skyPipeline = Pipeline(_skyShaders, _skyLayout);

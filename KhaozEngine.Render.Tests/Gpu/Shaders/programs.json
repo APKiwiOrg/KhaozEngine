@@ -3,6 +3,10 @@
   "programs": [
     { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "sprite-precise", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true },
-    { "id": "atmosphere-fog-horizon", "source": "atmosphereFogHorizon.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+    { "id": "atmosphere-fog-horizon", "source": "atmosphereFogHorizon.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "atmosphere-horizon", "source": "atmosphereHorizon.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "atmosphere-lut-view", "source": "atmosphereLutView.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "" }, { "name": "compressed", "defines": { "COMPRESS_RADIANCE": "1" } }] },
+    { "id": "atmosphere-ubo-layout", "source": "atmosphereUboLayout.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
   ]
 }

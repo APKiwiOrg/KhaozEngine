@@ -16,12 +16,13 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
 | `KhaozEngine.Render3D` | `Shaders/post/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
 | `KhaozEngine.Render3D` | `Shaders/post/programs.json` | `post.transitionSolid`, `post.transitionCrossfade`, `post.motionVectorsView` | `TransitionRenderer`, `MotionVectorsView` |
+| `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.transmittance`, `sky.multi-scattering`, `sky.sky-view` | `AtmosphereRenderer` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
 set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
 through the `khaoz.sprite` module, so both programs carry byte-identical vertex payloads. `Render3DShaderBundle`
-loads Render3D's bundle for the post chain, transitions and motion-vectors view. The blit samples the chain
-output with the orientation and transparency settings.
+loads Render3D's bundle for the post chain, transitions, motion-vectors view and atmosphere LUTs. The blit
+samples the chain output with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
 defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
 FXAA samples mip zero because the final blit generates the mip chain after FXAA. Both bloom blur axes share
@@ -36,8 +37,11 @@ the outlines as transparent content. Both programs preserve the alpha of each so
 The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
 with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
+The atmosphere LUTs use top-left pixel centres and the shared `khaoz.atmosphere` transport. Transmittance
+integrates without input textures. Multi-scattering samples transmittance, and sky view samples both static
+LUTs. Physical settings invalidate the static pair, while sky view draws each enabled frame.
 The Effects shaders use `TonemapCommonGlsl` for display-space overlays. Render3D's remaining GLSL fullscreen
-stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, atmosphere LUTs, target outlines and the
+stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, target outlines and the
 temporal resolve and its supporting passes. The GLSL programs go through `CreateShadersFromSpirv`.
 
 ## The manifest
@@ -68,7 +72,7 @@ A project lists its programs in a `programs.json` beside its sources:
 A root manifest can list `include`, `programs`, or both:
 
 ```json
-{ "include": ["post/programs.json"] }
+{ "include": ["post/programs.json", "sky/programs.json"] }
 ```
 
 Each include uses `/` and points to a `programs.json` one folder below the root manifest. The family folder

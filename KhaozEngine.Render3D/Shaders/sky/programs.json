@@ -1,0 +1,7 @@
+{
+  "programs": [
+    { "id": "sky.transmittance", "source": "transmittance.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "sky.multi-scattering", "source": "multi-scattering.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "sky.sky-view", "source": "sky-view.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

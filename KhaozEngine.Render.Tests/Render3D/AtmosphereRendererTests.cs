@@ -291,30 +291,31 @@ public sealed class AtmosphereRendererTests
     }
 
     [Theory]
-    [InlineData("Transmittance")]
-    [InlineData("MultiScattering")]
-    [InlineData("SkyView")]
-    public void ProducerShaders_ReflectExactDenseFragmentBindings(string pass)
+    [InlineData("sky.transmittance", "Atmosphere")]
+    [InlineData("sky.multi-scattering", "Atmosphere", "AtmoTransmittance", "AtmoClampSampler")]
+    [InlineData("sky.sky-view", "Atmosphere", "AtmoTransmittance", "AtmoMultiScattering", "AtmoClampSampler")]
+    public void ProducerPipelines_UseBundledProgramsWithExactFragmentBindings(string id, params string[] names)
     {
-        var (source, kinds) = pass switch
+        using var device = new FakeGpuDevice();
+        using var renderer = new AtmosphereRenderer(device);
+        var pipeline = Assert.Single(((FakeGpuResourceFactory)device.Factory).GraphicsPipelines,
+            request => Assert.IsType<FakeResourceLayout>(Assert.Single(request.Description.ResourceLayouts))
+                .Description.Elements.Length == names.Length);
+        var program = Assert.IsType<GpuShaderProgram>(pipeline.Program);
+        Assert.Equal(id, program.Id);
+        Assert.Empty(program.Variant);
+        var elements = Assert.IsType<FakeResourceLayout>(Assert.Single(pipeline.Description.ResourceLayouts))
+            .Description.Elements;
+        var expected = names.Select((name, slot) => name switch
         {
-            "Transmittance" => (ShaderSources.AtmosphereTransmittanceFrag,
-                new[] { GpuResourceKind.UniformBuffer }),
-            "MultiScattering" => (ShaderSources.AtmosphereMultiScatteringFrag,
-                new[] { GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler }),
-            "SkyView" => (ShaderSources.AtmosphereSkyViewFrag,
-                new[] { GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly,
-                    GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler }),
-            _ => throw new ArgumentOutOfRangeException(nameof(pass)),
-        };
-        var pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.FullscreenVert, source);
-        var elements = Assert.Single(pair.Reflection.ResourceLayouts).Elements;
-        Assert.Equal(kinds, elements.Select(e => e.Kind));
+            "Atmosphere" => new GpuShaderBinding(name, 0, slot, GpuResourceKind.UniformBuffer, 0, 0),
+            "AtmoClampSampler" => new GpuShaderBinding(name, 0, slot, GpuResourceKind.Sampler, 0, 0),
+            _ => new GpuShaderBinding(name, 0, slot, GpuResourceKind.TextureReadOnly, slot - 1, slot - 1),
+        }).ToArray();
+        Assert.Equal(names, elements.Select(e => e.Name));
+        Assert.Equal(expected.Select(b => b.Kind), elements.Select(e => e.Kind));
         Assert.All(elements, e => Assert.Equal(GpuShaderStages.Fragment, e.Stages));
-        // Metal joins the original SPIR-V binding decorations to the dense reflected layout.
-        // This also rejects a sampler declared at 3 when its actual dense position must be 2.
-        var metal = MetalShaderBuild.Pair(ShaderSources.FullscreenVert, source, null, "Atmosphere" + pass);
-        metal.Table.RequireLayoutShape(pair.Reflection.ResourceLayouts, "Atmosphere" + pass);
+        Assert.Equal(expected, program.Bindings);
     }
 
     [Theory]
@@ -484,9 +485,7 @@ public sealed class AtmosphereRendererTests
         for (int i = 0; i < names.Length; i++)
             Assert.Equal(i * 16, (int)Marshal.OffsetOf<AtmosphereRenderer.AtmosphereUbo>(names[i]));
         foreach (string source in new[] { ConsumerBindings(1), ConsumerBindings(3), ConsumerBindings(4),
-                ConsumerBindings(6), ConsumerBindings(7), ConsumerBindings(11),
-                ShaderSources.AtmosphereTransmittanceFrag, ShaderSources.AtmosphereMultiScatteringFrag,
-                ShaderSources.AtmosphereSkyViewFrag })
+                ConsumerBindings(6), ConsumerBindings(7), ConsumerBindings(11) })
         {
             int previous = -1;
             foreach (string name in names)

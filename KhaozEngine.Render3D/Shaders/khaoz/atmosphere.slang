@@ -175,7 +175,7 @@ float3 atmosphereSegmentTransmittance(float3 extinction, float width)
     return exp(-extinction * width);
 }
 
-bool atmosphereScatteringInterval(AtmosphereParameters atmo, float3 p, float3 d, out float start, out float end, out bool groundHit)
+public bool atmosphereScatteringInterval(AtmosphereParameters atmo, float3 p, float3 d, out float start, out float end, out bool groundHit)
 {
     start = 0.0;
     end = 0.0;

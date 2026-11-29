@@ -2,7 +2,7 @@ namespace KhaozEngine.Render3D.Internal;
 
 internal static partial class ShaderSources
 {
-    // One std140 declaration for producers and consumers. The instance avoids collisions with existing blocks.
+    // The block instance avoids name collisions in the GLSL atmosphere consumers.
     const string AtmosphereBlockGlsl = @"
     vec4 Planet;
     vec4 Rayleigh;
@@ -74,22 +74,6 @@ layout(set=0, binding=12) uniform texture2D AtmoSkyView;
 layout(set=0, binding=13) uniform sampler AtmoSkySampler;
 ";
 
-    const string AtmosphereProducerUniformsGlsl = @"
-layout(std140, set=0, binding=0) uniform Atmosphere {
-" + AtmosphereBlockGlsl;
-
-    const string AtmosphereMultiBindingsGlsl = AtmosphereProducerUniformsGlsl + @"
-layout(set=0, binding=1) uniform texture2D AtmoTransmittance;
-layout(set=0, binding=2) uniform sampler AtmoClampSampler;
-";
-
-    const string AtmosphereSkyBindingsGlsl = AtmosphereProducerUniformsGlsl + @"
-layout(set=0, binding=1) uniform texture2D AtmoTransmittance;
-layout(set=0, binding=2) uniform texture2D AtmoMultiScattering;
-layout(set=0, binding=3) uniform sampler AtmoClampSampler;
-";
-
-    // Geometry, density and mappings shared by producers and later fog/sky consumers.
     internal const string AtmosphereTransportGlsl = @"
 const float ATMO_PI = 3.14159265358979323846;
 
@@ -269,65 +253,6 @@ vec3 atmosphereSunDisc(vec3 direction) {
 }
 ";
 
-    // Only scattering passes read static input textures. Transmittance needs geometry and density alone.
-    const string AtmosphereScatteringGlsl = @"
-// Mirrors AtmosphereTables.SampleTransmittance.
-vec3 AtmoSampleTransmittance(float radius, float mu) {
-    return textureLod(sampler2D(AtmoTransmittance, AtmoClampSampler), AtmoTransmittanceUv(radius, mu), 0.0).rgb;
-}
-#ifdef ATMO_MULTI_SCATTERING
-// Mirrors AtmosphereTables.SampleMulti.
-vec3 AtmoSampleMulti(float height, float mu) {
-    return textureLod(sampler2D(AtmoMultiScattering, AtmoClampSampler), AtmoMultiUv(height, mu), 0.0).rgb;
-}
-#endif
-// Mirrors AtmosphereModel.SourceTransmittance. Definite penetration blocks, a rounded tangent remains visible.
-vec3 AtmoSourceTransmittance(vec3 p, vec3 light) {
-    float r = length(p), projection = dot(p, light);
-    if (AtmoPlanetOccludes(p, light)) return vec3(0.0);
-    return AtmoSampleTransmittance(r, projection / r);
-}
-// Mirrors AtmosphereModel.DirectGroundBounce.
-vec3 AtmoDirectGroundBounce(vec3 point, vec3 light, vec3 throughput) {
-    float mu = max(dot(point, light) / length(point), 0.0);
-    return throughput * AtmoSampleTransmittance(Atmo.Planet.x, mu) * (mu * Atmo.GroundHaze.x / ATMO_PI);
-}
-// Mirrors AtmosphereModel.IntegrateScattering, used by SingleScattering and SkyRadiance.
-vec3 AtmoIntegrateScattering(vec3 p, vec3 view, vec3 light, int steps, bool isotropic,
-    out vec3 response) {
-    response = vec3(0.0);
-    float start, end; bool groundHit;
-    if (!AtmoScatteringInterval(p, view, start, end, groundHit)) return vec3(0.0);
-    float mu = clamp(dot(view, light), -1.0, 1.0);
-    float rp = isotropic ? 1.0 / (4.0 * ATMO_PI) : AtmoRayleighPhase(mu);
-    float mp = isotropic ? rp : AtmoMiePhase(mu);
-    vec3 radiance = vec3(0.0), throughput = vec3(1.0);
-    float previous = start;
-    for (int i = 0; i < steps; i++) {
-        float fraction = float(i + 1) / float(steps);
-        float next = start + (end - start) * fraction * fraction;
-        vec3 point = p + view * ((previous + next) * 0.5);
-        float r = length(point), height = r - Atmo.Planet.x;
-        float lightMu = clamp(dot(point, light) / r, -1.0, 1.0);
-        vec3 density = AtmoDensity(height), rayleigh = Atmo.Rayleigh.rgb * density.x;
-        float mie = Atmo.Mie.x * density.y;
-        vec3 scattering = rayleigh + vec3(mie);
-        vec3 extinction = rayleigh + vec3(Atmo.Mie.y * density.y) + Atmo.Ozone.rgb * density.z;
-        vec3 source = AtmoSourceTransmittance(point, light) * (rayleigh * rp + vec3(mie * mp));
-#ifdef ATMO_MULTI_SCATTERING
-        source += AtmoSampleMulti(height, lightMu) * scattering;
-#endif
-        float width = next - previous;
-        radiance += throughput * AtmoSegmentIntegral(source, extinction, width);
-        response += throughput * AtmoSegmentIntegral(scattering, extinction, width);
-        throughput *= AtmoSegmentTransmittance(extinction, width);
-        previous = next;
-    }
-    if (groundHit) radiance += AtmoDirectGroundBounce(p + view * end, light, throughput);
-    return radiance;
-}
-";
-
     const string AtmosphereTransmittanceIntegralGlsl = @"
 // Mirrors AtmosphereShaderMath.TransmittanceIntegral with 256 quadratic midpoint segments.
 // Callers clip planet-intersecting rays or use the transmittance producer's unoccluded mapping.
@@ -346,72 +271,6 @@ vec3 AtmoTransmittanceIntegral(vec3 p, vec3 d) {
         previous = next;
     }
     return exp(-(Atmo.Rayleigh.rgb * depth.x + vec3(Atmo.Mie.y * depth.y) + Atmo.Ozone.rgb * depth.z));
-}
-";
-
-    internal const string AtmosphereTransmittanceFrag = "#version 450\n" + AtmosphereProducerUniformsGlsl
-        + AtmosphereTransportGlsl + AtmosphereTransmittanceIntegralGlsl + @"
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-// Mirrors AtmosphereShaderMath.TransmittanceDirection. The mapped domain ends at the planet tangent.
-vec3 AtmoUnoccludedTransmittanceDirection(float r, float mu) {
-    float horizon = -sqrt(max((r - Atmo.Planet.x) * (r + Atmo.Planet.x), 0.0)) / r;
-    mu = max(mu, horizon);
-    return normalize(vec3(sqrt(max(1.0 - mu * mu, 0.0)), mu, 0.0));
-}
-// Mirrors AtmosphereShaderMath.TransmittanceTexel, the float32 AtmosphereTables.BuildTransmittance counterpart.
-void main() {
-    // Texture rows have an upper-left origin. Fullscreen vertex UVs run oppositely on Metal.
-    vec2 parameters = AtmoTransmittanceParameters(gl_FragCoord.xy / vec2(256.0, 64.0));
-    oColor = vec4(AtmoTransmittanceIntegral(vec3(0.0, parameters.x, 0.0),
-        AtmoUnoccludedTransmittanceDirection(parameters.x, parameters.y)), 1.0);
-}
-";
-
-    internal const string AtmosphereMultiScatteringFrag = "#version 450\n" + AtmosphereMultiBindingsGlsl
-        + AtmosphereTransportGlsl + AtmosphereScatteringGlsl + @"
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-// Mirrors AtmosphereTables.EqualSolidAngleDirection (8 by 8 stratified directions).
-vec3 AtmoEqualSolidAngleDirection(int zCell, int azimuthCell) {
-    float z = -1.0 + 2.0 * (float(zCell) + 0.5) / 8.0;
-    float azimuth = 2.0 * ATMO_PI * (float(azimuthCell) + 0.5) / 8.0;
-    float horizontal = sqrt(1.0 - z * z);
-    return vec3(horizontal * cos(azimuth), z, horizontal * sin(azimuth));
-}
-// Mirrors AtmosphereTables.MultiScatteringSeries.
-vec3 AtmoMultiScatteringSeries(vec3 radiance, vec3 response) {
-    return radiance / (vec3(1.0) - min(response, vec3(0.999)));
-}
-// Mirrors AtmosphereTables.BuildMultiScattering, with 20 segments and no recursive source.
-void main() {
-    vec2 parameters = AtmoMultiParameters(gl_FragCoord.xy / vec2(32.0, 32.0));
-    vec3 p = vec3(0.0, Atmo.Planet.x + parameters.x, 0.0);
-    vec3 light = vec3(sqrt(max(1.0 - parameters.y * parameters.y, 0.0)), parameters.y, 0.0);
-    vec3 radiance = vec3(0.0), response = vec3(0.0);
-    for (int z = 0; z < 8; z++) {
-        for (int a = 0; a < 8; a++) {
-            vec3 integratedResponse;
-            radiance += AtmoIntegrateScattering(p, AtmoEqualSolidAngleDirection(z, a), light, 20, true, integratedResponse);
-            response += integratedResponse;
-        }
-    }
-    oColor = vec4(AtmoMultiScatteringSeries(radiance / 64.0, response / 64.0), 1.0);
-}
-";
-
-    internal const string AtmosphereSkyViewFrag = "#version 450\n#define ATMO_MULTI_SCATTERING\n" + AtmosphereSkyBindingsGlsl
-        + AtmosphereTransportGlsl + AtmosphereScatteringGlsl + @"
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-// Mirrors AtmosphereModel.SkyRadiance for each independent body. SkyValue applies art controls later.
-void main() {
-    float radius = Atmo.Planet.x + max(Atmo.Camera.w, 0.0);
-    vec3 p = vec3(0.0, radius, 0.0), d = AtmoSkyDirection(gl_FragCoord.xy / vec2(192.0, 108.0), radius), response;
-    vec3 radiance = AtmoIntegrateScattering(p, d, Atmo.Sun.xyz, 32, false, response);
-    if (Atmo.Moon.w > 0.0)
-        radiance += Atmo.Moon.w * AtmoIntegrateScattering(p, d, Atmo.Moon.xyz, 32, false, response);
-    oColor = vec4(radiance, 1.0);
 }
 ";
 }

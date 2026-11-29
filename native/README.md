@@ -138,8 +138,8 @@ asset digests, ABI or domain mismatches and stale native inputs fail the pack. N
 package README and one `runtimes/<rid>/native/<library>` asset per supported RID. Keep symbols in
 the stage artifact. Pack verification uses an isolated feed outside the checkout.
 
-Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+Product CI selects the native jobs when the interop project or a registered managed native test is selected.
+Each of the four RID jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.

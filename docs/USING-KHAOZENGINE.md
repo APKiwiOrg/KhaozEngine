@@ -4972,12 +4972,12 @@ TemporalDiagnostics diagnostics = scene.LastTemporalDiagnostics;
   Resizes recreate the pair with history, and cuts and other resets re-seed its write side. A later render
   inside the frame, including an offscreen capture, neither reads nor advances it.
   Temporal debug views and on-request counts replay the selected mode's own history fetch and trust gate.
-  Fine costs about 7.6 to 8.3 ms more GPU time a frame than the Display split resolve at 1440p, Native and
-  Quality, fully lit and shadowed, on an Apple M2 Max (2026-11-16 UTC), about 2.9 to 3.5 times the Display
-  split resolve's cost. That capture predates the folded depth and visibility stores and left them out. A game
-  frame with sun shadows takes the path of the shadowed measurement. The suite asserts its moving-detail
-  protocols for Display and reports them for Fine. The passes, their measured times and the precision reasons
-  for their structure are in the
+  The 2026-11-16 UTC capture on an Apple M2 Max at 1440p measured Fine's validity, resolve and fine-grid store,
+  and Display split's prepare and accumulate, at Native and Quality, fully lit and shadowed. It omitted Fine's
+  then-separate depth and visibility stores and Display split's visibility copy. Fine's median sums of those
+  intervals were about 7.6 to 8.3 ms higher, or 2.9 to 3.5 times Display split's. Sun shadows use the shadowed
+  case's checked path. The suite asserts its moving-detail protocols for Display and reports them for Fine.
+  The passes, their measured times and the precision reasons for their structure are in the
   [resolve design](design/TEMPORAL-RESOLVE.md#cost-capture).
 - **Sharpening.** A contrast adaptive sharpen runs after the tonemap at display resolution.
   `Post.Temporal.Sharpness` runs from 0 (the pass does not run) to 1, default 0.25, and a value outside that range is

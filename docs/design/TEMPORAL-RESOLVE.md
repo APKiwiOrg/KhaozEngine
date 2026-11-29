@@ -473,18 +473,17 @@ indices, mode and generation alone. Turning the temporal resolve off retires the
 
 #### Cost capture
 
-On 2026-11-16 UTC, MetalNative on an Apple M2 Max measured two moving thin-field scenes over the same
-textured wall and followed wide box at a 2560 by 1440 display. Native rendered internally at 2560 by 1440,
-Quality at 1707 by 960. The fully lit scene is certified (`certifiedCurrent=True`). Display skips the
-visibility decision there, and Fine runs its one checked program, with `visibilitySkipped=False`. The
-shadowed scene adds a key shadow in view, with `certifiedCurrent=False` and `visibilitySkipped=False` in
-every mode. A game frame with sun shadows takes this checked path. Each case used four
-warm frames and eight measured frames on a shared machine. The on-demand `TemporalDetailCostPerfGpuTests`
-reports native GPU timestamps, never timing gates. Children are computed once in resolve, classification
-checks validity, and the fine-grid store point-copies the completed children. The table predates the early
-validity exit, the state-first refusal, the still halo skip and the folded depth and visibility stores, and its
-Fine rows leave out the separate stores Fine recorded then. The capture now reports every store a structure
-records and each frame's total, Display's visibility copy included.
+The 2026-11-16 UTC MetalNative capture on an Apple M2 Max compared selected pass intervals. Fine counted
+validity, resolve and the fine-grid store, omitting its separate depth and visibility stores. Display split
+counted prepare and accumulate, omitting its visibility copy. Display fused counted the resolve alone.
+The capture used two moving thin-field scenes over the same textured wall and followed wide box at a 2560 by
+1440 display. Native rendered internally at 2560 by 1440 and Quality at 1707 by 960. The fully lit scene is
+certified (`certifiedCurrent=True`). Display skips the visibility decision there and Fine runs its checked
+program (`visibilitySkipped=False`). The shadowed scene adds a key shadow in view, with `certifiedCurrent=False`
+and `visibilitySkipped=False` in every mode. Sun shadows use this checked path. Each case used four warm frames
+and eight measured frames on a shared machine. The table predates the early validity exit, the state-first
+refusal, the still halo skip and the folded stores. The on-demand `TemporalDetailCostPerfGpuTests` reports
+native GPU timestamps and per-frame sums for its selected passes, including every store each mode records.
 
 | Preset | Mode | Pass | Fully lit median ms (min to max) | Shadowed median ms (min to max) |
 | --- | --- | --- | --- | --- |
@@ -505,10 +504,10 @@ Fully-lit Native's median of each frame's summed Fine intervals is 11.477 ms (10
 Fully-lit Quality's median of each frame's summed Fine intervals is 11.609 ms (11.353 to 11.743), against Display split's 3.339 ms. The difference is 8.270 ms.
 Shadowed Native's median of each frame's summed Fine intervals is 11.994 ms (11.853 to 12.338), against Display split's 4.155 ms. The difference is 7.840 ms.
 Shadowed Quality's median of each frame's summed Fine intervals is 11.894 ms (11.739 to 12.292), against Display split's 4.179 ms. The difference is 7.715 ms.
-Fine's remaining cost is the mode's own work: validity, the fine resolve with its candidate fetches and transport,
-and the fine-grid store. Sharing the resolve's clamp texels changed stored and presented bytes. Branching the store
-on texel parity, or copying the children into an array first, kept the bytes and did not reliably save time.
-Quality cannot fold depth into the validity pass, because its depth and visibility targets are internal-sized.
+Fine runs validity, the fine resolve with its candidate fetches and transport, and the fine-grid store.
+Quality adds a draw that writes previous depth and visibility at the internal size, since those targets cannot
+share the display-sized validity pass. Sharing the resolve's clamp texels changed stored and presented bytes.
+Branching the store on texel parity, or copying the children into an array first, kept the bytes and did not reliably save time.
 Cheaper kernels, fewer candidates, narrower formats and dropping the colour check would change the accepted
 signal, so none was built. No timing assertion is added.
 

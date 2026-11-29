@@ -74,21 +74,6 @@ namespace KhaozEngine.Tests.Gpu
                 programs++;
             }
 
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                (MetalMslProgram built, uint x, uint y, uint z) = MetalShaderBuild.Compute(
-                    kernel.ComputeGlsl, null, kernel.Name);
-
-                // The workgroup size rides the same call and is what dispatchThreadgroups needs, so a kernel that
-                // built but reported nothing would be a silent zero-thread dispatch later.
-                Assert.True(x >= 1 && y >= 1 && z >= 1,
-                    $"{kernel.Name}: workgroup size {x}x{y}x{z} has a zero dimension.");
-
-                Measure(kernel.Name, built, ref entries, ref differsFromBinding, ref differsFromIncumbent,
-                    ref stagesSeen, ref stageElementSlots, ref unreferencedSlots, disagreements);
-                programs++;
-            }
-
             stopwatch.Stop();
             report.AppendLine($"programs={programs} stages={stagesSeen} tableEntries={entries}");
             report.AppendLine($"metal index differs from the binding number={differsFromBinding}");

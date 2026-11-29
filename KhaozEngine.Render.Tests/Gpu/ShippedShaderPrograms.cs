@@ -13,11 +13,6 @@ namespace KhaozEngine.Tests.Gpu
     public readonly record struct ShippedGraphicsProgram(string Name, string VertexGlsl, string FragmentGlsl,
         int? WaterVolumeBinding = null);
 
-    /// <summary>One shipped compute kernel.</summary>
-    /// <param name="Name">A stable name for the kernel, used as the hash-table key.</param>
-    /// <param name="ComputeGlsl">The compute source.</param>
-    public readonly record struct ShippedComputeKernel(string Name, string ComputeGlsl);
-
     /// <summary>Distinct shipped GLSL sources used by the hash and binding-table checks.</summary>
     public static partial class ShippedShaderPrograms
     {
@@ -189,8 +184,5 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("TemporalAccumulateAtDisplaySizeHalf", ShaderSources.FullscreenVert,
                 ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag);
         }
-
-        /// <summary>Compute kernels covered by the shared GLSL hash tables.</summary>
-        public static IEnumerable<ShippedComputeKernel> ComputeKernels() => [];
     }
 }

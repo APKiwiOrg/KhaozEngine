@@ -23,8 +23,6 @@ public sealed class NonWaterShaderSourceEqualityTests
             actual.Add(program.Name + ".vertex", Sha256(program.VertexGlsl));
             actual.Add(program.Name + ".fragment", Sha256(program.FragmentGlsl));
         }
-        foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            actual.Add(kernel.Name + ".compute", Sha256(kernel.ComputeGlsl));
 
         if (Environment.GetEnvironmentVariable("KE_UPDATE_GLSL_HASHES") == "1")
         {

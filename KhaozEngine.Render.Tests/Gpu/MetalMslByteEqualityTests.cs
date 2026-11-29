@@ -164,8 +164,6 @@ namespace KhaozEngine.Tests.Gpu
                 emitted[program.Name + ".vertex"] = Sha256(pair.VertexSource);
                 emitted[program.Name + ".fragment"] = Sha256(pair.FragmentSource);
             }
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-                emitted[kernel.Name + ".compute"] = Sha256(ComputeMsl(kernel).ComputeSource);
 
             // These sources carry authored precise qualifiers. Default options must still preserve the base emission.
             foreach (object[] row in KhaozEngine.Tests.Render3D.CoverageGraphicsProgramTests.Programs())
@@ -193,10 +191,6 @@ namespace KhaozEngine.Tests.Gpu
                     GpuBackendKind.MetalNative), GpuShaderStages.Fragment, program.Name),
                 program.Name);
 
-        static CrossCompiledCompute ComputeMsl(ShippedComputeKernel kernel)
-            => SpirvCrossCompile.ComputeToMsl(
-                SpirvFrontEnd.ToSpirv(kernel.ComputeGlsl, GpuShaderStages.Compute, kernel.Name), kernel.Name);
-
         // Hashed as UTF-8 bytes of the emitted string, which is BYTE equality of the emission: the string is what
         // SPIRV-Cross produced, and Metal consumes it as UTF-8 through +stringWithUTF8String:.
         static string Sha256(string text)
@@ -213,11 +207,6 @@ namespace KhaozEngine.Tests.Gpu
                 if (!string.Equals(program.Name, name, StringComparison.Ordinal)) continue;
                 CrossCompiledPair pair = PairMsl(program);
                 return stage == "vertex" ? pair.VertexSource : pair.FragmentSource;
-            }
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                if (string.Equals(kernel.Name, name, StringComparison.Ordinal))
-                    return ComputeMsl(kernel).ComputeSource;
             }
             return string.Empty;
         }

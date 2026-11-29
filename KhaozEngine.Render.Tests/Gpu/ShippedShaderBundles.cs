@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render3D.Internal;
+using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -10,6 +13,20 @@ namespace KhaozEngine.Tests.Gpu
     internal static class ShippedShaderBundles
     {
         internal static readonly string[] Names = ["KhaozEngine.Gpu", "KhaozEngine.Render2D", "KhaozEngine.Render3D"];
+
+        internal static IEnumerable<(string Assembly, GpuComputeProgram Program)> ComputeEntries()
+            => Names.SelectMany(name => GpuShaderBundle.FromAssembly(For(name)).ComputePrograms.Select(program => (name, program)));
+
+        public static TheoryData<string, string, string> ComputeCases
+        {
+            get
+            {
+                var cases = new TheoryData<string, string, string>();
+                foreach (var (assembly, program) in ComputeEntries())
+                    cases.Add(assembly, program.Id, program.Variant);
+                return cases;
+            }
+        }
 
         /// <summary>The assembly a roster name stands for, refusing a name the roster does not hold.</summary>
         internal static Assembly For(string name) => name switch

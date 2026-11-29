@@ -90,19 +90,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(problems.Count == 0, Report(problems));
         }
 
-        [Fact]
-        public void EveryShippedComputeKernel_EmitsTheRegistersTheRegisterSchemeAssigns()
-        {
-            var problems = new List<string>();
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                CrossCompiledCompute compute = SpirvCrossCompile.GlslComputeToHlsl(kernel.ComputeGlsl, kernel.Name);
-                Compare(kernel.Name, compute.Reflection, problems, compute.ComputeSource);
-            }
-
-            Assert.True(problems.Count == 0, Report(problems));
-        }
-
         static void Compare(string name, ShaderReflection reflection, List<string> problems, params string[] stages)
         {
             var emitted = new SortedSet<string>(StringComparer.Ordinal);

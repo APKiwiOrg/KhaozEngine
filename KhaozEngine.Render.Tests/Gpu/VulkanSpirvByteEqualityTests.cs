@@ -159,11 +159,6 @@ namespace KhaozEngine.Tests.Gpu
                 emitted[program.Name + ".fragment"] = Sha256(
                     SpirvFrontEnd.ToSpirv(program.FragmentGlsl, GpuShaderStages.Fragment, program.Name));
             }
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                emitted[kernel.Name + ".compute"] = Sha256(
-                    SpirvFrontEnd.ToSpirv(kernel.ComputeGlsl, GpuShaderStages.Compute, kernel.Name));
-            }
             return emitted;
         }
 
@@ -184,11 +179,6 @@ namespace KhaozEngine.Tests.Gpu
                 return stage == "vertex"
                     ? SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, program.Name)
                     : SpirvFrontEnd.ToSpirv(program.FragmentGlsl, GpuShaderStages.Fragment, program.Name);
-            }
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                if (string.Equals(kernel.Name, name, StringComparison.Ordinal))
-                    return SpirvFrontEnd.ToSpirv(kernel.ComputeGlsl, GpuShaderStages.Compute, kernel.Name);
             }
             return Array.Empty<byte>();
         }

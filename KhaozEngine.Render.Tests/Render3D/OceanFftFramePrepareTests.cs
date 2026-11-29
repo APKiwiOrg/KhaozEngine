@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -28,6 +28,7 @@ namespace KhaozEngine.Tests.Render3D
     {
         const float Dt = 1f / 60f;
         static readonly string[] Passes = ["ocean.column", "ocean.row"];
+        static readonly int[] Resolutions = [32, 64, 128, 256];
 
         public static TheoryData<string, int> Variants
         {
@@ -35,16 +36,10 @@ namespace KhaozEngine.Tests.Render3D
             {
                 var cases = new TheoryData<string, int>();
                 foreach (string id in Passes)
-                foreach (int resolution in SupportedResolutions())
+                foreach (int resolution in Resolutions)
                     cases.Add(id, resolution);
                 return cases;
             }
-        }
-
-        static IEnumerable<int> SupportedResolutions()
-        {
-            for (int n = OceanSpectrum.MinResolution; n <= OceanSpectrum.MaxResolution; n *= 2)
-                yield return n;
         }
 
         [Theory, MemberData(nameof(Variants))]
@@ -80,20 +75,35 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(bindings.Select(binding => new GpuResourceLayoutElement(
                 binding.Name, binding.Kind, GpuShaderStages.Compute)), Assert.Single(pipeline.Layouts).Elements);
             Assert.Equal(((uint)resolution / 2, 1u, 1u), pipeline.GroupSize);
+            AssertEmittedSlots(pipeline.Program.Compute, bindings);
+        }
+
+        static void AssertEmittedSlots(GpuShaderStageCode code, GpuShaderBinding[] bindings)
+        {
+            Assert.Equal(bindings.Length, Regex.Matches(code.Msl, @"\[\[\s*(?:buffer|texture|sampler)\(\d+\)\s*\]\]").Count);
+            Assert.Equal(bindings.Length, Regex.Matches(code.Hlsl, @"\bregister\s*\(").Count);
+            foreach (var binding in bindings)
+            {
+                string name = @"\b" + Regex.Escape(binding.Name) + @"(?:_\d+)?\s*";
+                string space = binding.Kind == GpuResourceKind.TextureReadWrite ? "texture" : "buffer";
+                string register = binding.Kind == GpuResourceKind.UniformBuffer ? "b" : "u";
+                Assert.Matches(name + $@"\[\[\s*{space}\({binding.MetalIndex}\)\s*\]\]", code.Msl);
+                Assert.Matches(name + $@":\s*register\({register}{binding.HlslRegister}\)", code.Hlsl);
+            }
         }
 
         [Fact]
-        public void The_bundle_has_one_ocean_entry_per_pass_and_resolution()
+        public void The_shipped_compute_bundles_contain_every_ocean_variant_and_no_other_kernels()
         {
-            var bundle = GpuShaderBundle.FromAssembly(typeof(OceanFftProducer).Assembly);
             var expected = from id in Passes
-                           from resolution in SupportedResolutions()
-                           select $"{id}:n{resolution}";
-            var programs = bundle.ComputePrograms.Select(p => (p.Id, p.Variant))
-                .Concat(bundle.Programs.Select(p => (p.Id, p.Variant)));
-            Assert.Equal(expected.Order(StringComparer.Ordinal), programs
-                .Where(p => p.Id.StartsWith("ocean.", StringComparison.Ordinal))
-                .Select(p => $"{p.Id}:{p.Variant}").Order(StringComparer.Ordinal));
+                           from resolution in Resolutions
+                           select $"KhaozEngine.Render3D:{id}:n{resolution}";
+            var discovered = ShippedShaderBundles.ComputeEntries()
+                .Select(entry => $"{entry.Assembly}:{entry.Program.Id}:{entry.Program.Variant}");
+            Assert.Equal(expected.Order(StringComparer.Ordinal), discovered.Order(StringComparer.Ordinal));
+
+            var renderBundle = GpuShaderBundle.FromAssembly(typeof(OceanFftProducer).Assembly);
+            Assert.DoesNotContain(renderBundle.Programs, program => program.Id.StartsWith("ocean.", StringComparison.Ordinal));
         }
 
         static WaterSettings OceanSettings()

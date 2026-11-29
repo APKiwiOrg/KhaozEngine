@@ -106,29 +106,27 @@ namespace KhaozEngine.Tests.Gpu
                 TemporalShadowGatherCompileTests.GatherKernel, "shadow filter gather");
         }
 
-        /// <summary>The compute kernels, across the four cascade resolutions shipped code can reach.</summary>
-        [Fact]
-        public void EveryShippedComputeKernel_SurvivesFxc()
+        [Theory]
+        [MemberData(nameof(ShippedShaderBundles.ComputeCases), MemberType = typeof(ShippedShaderBundles))]
+        public void EveryBundledComputeVariant_SurvivesFxc(string assembly, string id, string variant)
         {
-            if (!KhaozEngineD3D11.IsPlatformSupported) return;
+            if (!OperatingSystem.IsWindows()) return;
 
-            var failures = new List<string>();
-            ShippedComputeKernel[] kernels = ShippedShaderPrograms.ComputeKernels().ToArray();
-            Assert.NotEmpty(kernels);
-            foreach (ShippedComputeKernel kernel in kernels)
+            var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly)).GetCompute(id, variant);
+            var compiled = D3D11ShaderBuild.Compute(program, D3D11ShaderDebug.Optimized, cache: null);
+            Assert.NotEmpty(compiled.Dxbc);
+
+            if (variant == "n256" && id is ("ocean.row" or "ocean.column"))
             {
-                try
+                string listing = Disassemble(compiled.Dxbc);
+                Assert.Matches(@"(?m)^[ \t]*(?:\d+:[ \t]*)?sync_g_t\b", listing);
+                Assert.DoesNotContain("sync_u", listing);
+                if (id == "ocean.column")
                 {
-                    KhaozEngineD3D11.ValidateComputeShader(kernel.ComputeGlsl, kernel.Name);
-                }
-                catch (ShaderValidationException ex)
-                {
-                    failures.Add($"  {kernel.Name}: {ex.Message}");
+                    Assert.Contains("store_uav_typed", listing);
+                    Assert.DoesNotContain("ld_uav_typed", listing);
                 }
             }
-
-            Assert.True(failures.Count == 0,
-                "FXC rejected a cross-compiled compute kernel.\n" + string.Join("\n", failures));
         }
 
         [Fact]

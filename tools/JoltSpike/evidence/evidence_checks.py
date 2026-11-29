@@ -28,6 +28,7 @@ def approval_entries(document, head, recipes):
             "wrong_fixture", "The approval source or recipe digests differ from the selected checkout")
     entries = document["campaigns"]
     seen = set()
+    physics_pairs = defaultdict(set)
     for entry in entries:
         key = campaign_key(entry)
         require(type(entry["samples"]) is int and type(entry["windows"]) is int and 1 <= entry["windows"] <= 999,
@@ -35,6 +36,14 @@ def approval_entries(document, head, recipes):
         parse_ref("refs/heads/m3-campaign/" + "/".join(map(str, key)) + "/w1")
         require(key not in seen, "wrong_fixture", f"The approval repeats {key}")
         seen.add(key)
+        if entry["workload"] == "physics":
+            for window in range(1, entry["windows"] + 1):
+                pair = (entry["host"], entry["samples"], window)
+                variant = entry["determinism"]
+                require(variant not in physics_pairs[pair], "wrong_fixture", f"Approval overlaps physics pair {pair} {variant}")
+                physics_pairs[pair].add(variant)
+    for pair, variants in physics_pairs.items():
+        require(variants == {"on", "off"}, "missing_campaign", f"Approval must pair both flags at {pair}")
     return entries
 
 
@@ -180,7 +189,7 @@ def reference_endpoint_refusal(row):
 
 
 def cloth_controls(result):
-    sizes = (1, 2, 4, 8, 16, 32)
+    sizes = WEARER_RUNGS
     require(result["ownerOutfit"] == "two-support" and result["otherWearersOutfit"] == "layered",
             "wrong_fixture", "R39 requires a two-support owner with layered peers")
     require(tuple(result["wearerSearch"]) == sizes, "missing_tests", "The untimed wearer search is incomplete")
@@ -200,65 +209,97 @@ def cloth_controls(result):
             "phases": mixed, "referenceEndpointRefusals": endpoints, "layeredFrameZero": layered}
 
 
+WEARER_RUNGS = (1, 2, 4, 8, 16, 32)
+CLOTH_RATES = (144, 60)
+CLOTH_CONTROLS = ("body-only", "full-fallback", "mixed")
+CLOTH_PHASES = ("steady", "handoff", "replacement")
+CLOTH_CPU = ("callerCpuNanoseconds", "callerManagedBytes", "processManagedBytes")
+
+
+def cloth_key(row, cohort, wearers):
+    return row["rateHz"], row[cohort], row["frame"], row["phase"], row[wearers]
+
+
+def cloth_refused(row):
+    return row["refusal"] is not None or (row["replacementProof"] or {}).get("status", "None") != "None"
+
+
 def cloth_score(result, samples):
     require(result["wholeWindowAvailable"] and not result["unavailablePhases"],
             "missing_cost_window", " ".join(result["unavailablePhases"]) or "Full renderer preparation is absent")
-    groups = defaultdict(dict)
-    def key(row, cohort, wearers):
-        return row["rateHz"], row[cohort], row["frame"], row["phase"], row[wearers]
-
-    sample_keys = {key(row, "cohort", "wearers"): row["window"] for row in result["samples"]}
-    require(len(sample_keys) == len(result["samples"]), "wrong_fixture", "Cloth samples repeat a frame")
-    expected_samples = {}
+    require(tuple(result["wearerSearch"]) == WEARER_RUNGS, "missing_tests", "The timed wearer search is incomplete")
+    measured = {cloth_key(row, "cohort", "wearers"): row["window"] for row in result["samples"]}
+    require(len(measured) == len(result["samples"]), "wrong_fixture", "Cloth samples repeat a frame")
     observations = result["observations"]
-    grid = Counter((row["rateHz"], row["control"]) for row in observations)
-    require(grid == {(rate, cohort): samples for rate in (144, 60)
-                     for cohort in ("single-cape", "body-only", "full-fallback", "mixed")},
-            "missing_tests", "Cloth observations differ from the approved rates, cohorts and counts")
+    grid = Counter((row["rateHz"], row["control"], row["posedWearers"]) for row in observations)
+    expected = {(rate, control, wearers): samples for rate in CLOTH_RATES
+                for wearers in WEARER_RUNGS for control in CLOTH_CONTROLS}
+    expected.update({(rate, "single-cape", 1): samples for rate in CLOTH_RATES})
+    require(grid == expected, "missing_tests", "Cloth observations differ from the approved rates, cohorts and counts")
+    uncontested = {cloth_key(row, "control", "posedWearers"): row["window"]
+                   for row in observations if not cloth_refused(row)}
+    require(measured == uncontested, "wrong_fixture", "Cloth samples differ from accepted observations")
+
+    groups = defaultdict(dict)
+    single = defaultdict(list)
     for row in observations:
-        rate, frame, phase = (row[key_name] for key_name in ("rateHz", "frame", "phase"))
-        control = row["control"]
-        rejected = row["refusal"] is not None or (row["replacementProof"] or {}).get("status", "None") != "None"
-        if not rejected:
-            expected_samples[key(row, "control", "posedWearers")] = row["window"]
-        if control != "single-cape":
-            require(row["posedWearers"] == 32, "wrong_fixture", "The crowd needs 32 active wearers")
-            group = (rate, frame, phase)
-            require(control not in groups[group], "wrong_fixture", "The cloth comparison repeats a cohort frame")
-            groups[group][control] = row
-    require(sample_keys == expected_samples, "wrong_fixture", "Cloth samples differ from accepted observations")
-    require(Counter(rate for rate, _, _ in groups) == {144: samples, 60: samples},
-            "missing_tests", "The cloth comparison does not cover the approved frames at both rates")
+        rate, control, frame, phase, wearers = cloth_key(row, "control", "posedWearers")
+        if control == "single-cape":
+            require(not cloth_refused(row), "missing_tests", f"{rate} Hz frame {frame}: single-cape screen refused")
+            nonnegative(row["window"] or {}, CLOTH_CPU, "missing_cost_window")
+            single[rate].append(row["window"]["callerCpuNanoseconds"])
+            continue
+        group = groups[(wearers, rate, frame, phase)]
+        require(control not in group, "wrong_fixture", "The cloth comparison repeats a cohort frame")
+        group[control] = row
+
+    rungs = {}
+    for wearers in WEARER_RUNGS:
+        frames = {(rate, frame, phase): peers for (size, rate, frame, phase), peers in groups.items() if size == wearers}
+        rungs[str(wearers)] = score_cloth_rung(wearers, frames)
+    passes = [wearers for wearers in WEARER_RUNGS if rungs[str(wearers)]["status"] == "Pass"]
+    highest = max(passes, default=0)
+    neighbor = next((size for size in WEARER_RUNGS if size > highest), None)
+    return {"rungs": rungs, "singleCapeCpuNanoseconds": {str(rate): timing(values) for rate, values in single.items()},
+            "highestPassingWearers": highest, "firstFailingNeighbor": neighbor, "searchCeiling": WEARER_RUNGS[-1]}
+
+
+def score_cloth_rung(wearers, frames):
     added, marginal = defaultdict(list), defaultdict(list)
-    excluded = []
-    for (rate, frame, phase), peers in groups.items():
-        require(peers.keys() == {"body-only", "full-fallback", "mixed"}
-                and len({row["digest"] for row in peers.values()}) == 1,
-                "wrong_fixture", f"{rate} Hz frame {frame}: cloth baselines do not match")
-        mixed = peers["mixed"]
+    excluded, failures = [], []
+    budget = min(16, max(1, wearers // 2))
+    for (rate, frame, phase), peers in frames.items():
+        location = f"{wearers} wearers, {rate} Hz frame {frame}"
+        require(peers.keys() == set(CLOTH_CONTROLS) and len({row["digest"] for row in peers.values()}) == 1,
+                "wrong_fixture", f"{location}: cloth baselines do not match")
+        body, fallback, mixed = (peers[control] for control in CLOTH_CONTROLS)
+        require(not cloth_refused(body) and not cloth_refused(fallback), "missing_tests",
+                f"{location}: a required baseline refused")
+        for baseline in (body, fallback):
+            nonnegative(baseline["window"] or {}, CLOTH_CPU, "missing_cost_window")
+        require(mixed["swingWearers"] == budget - 1 and mixed["heldWearers"] == wearers - budget,
+                "wrong_fixture", f"{location}: the candidate changed the wearable mix")
         if reference_endpoint_refusal(mixed):
             excluded.append((rate, frame, phase))
             continue
-        require(all((rate, cohort, frame, phase, 32) in expected_samples for cohort in peers),
-                "missing_tests", f"{rate} Hz frame {frame}: a required candidate or baseline refused")
-        require(mixed["swingWearers"] == 15 and mixed["heldWearers"] == 16,
-                "wrong_fixture", "The scored cloth cohort does not preserve the 1/15/16 mix")
-        for row in peers.values():
-            nonnegative(row["window"], ("callerCpuNanoseconds", "callerManagedBytes", "processManagedBytes"),
-                        "missing_cost_window")
-        require(mixed["window"]["callerManagedBytes"] == mixed["window"]["processManagedBytes"] == 0,
-                "cloth_budget", f"{rate} Hz frame {frame}: warm cloth preparation allocated managed bytes")
+        if cloth_refused(mixed):
+            failures.append(f"{location}: candidate refused")
+            continue
+        nonnegative(mixed["window"] or {}, CLOTH_CPU, "missing_cost_window")
+        if mixed["window"]["callerManagedBytes"] != 0 or mixed["window"]["processManagedBytes"] != 0:
+            failures.append(f"{location}: warm cloth preparation allocated managed bytes")
         cpu = mixed["window"]["callerCpuNanoseconds"]
-        added[(rate, phase)].append(cpu - peers["body-only"]["window"]["callerCpuNanoseconds"])
-        marginal[(rate, phase)].append(cpu - peers["full-fallback"]["window"]["callerCpuNanoseconds"])
-    expected_phases = {(rate, phase) for rate in (144, 60) for phase in ("steady", "handoff", "replacement")}
-    require(set(added) | {(rate, phase) for rate, _, phase in excluded} == expected_phases,
-            "missing_tests", "Cloth observations omit a measured or R38 reference-refusal phase")
+        added[(rate, phase)].append(cpu - body["window"]["callerCpuNanoseconds"])
+        marginal[(rate, phase)].append(cpu - fallback["window"]["callerCpuNanoseconds"])
+    phases = {(rate, phase) for rate in CLOTH_RATES for phase in CLOTH_PHASES}
+    require({(rate, phase) for rate, _, phase in frames} == phases,
+            "missing_tests", f"{wearers} wearers: cloth observations omit approved phases")
     summary = {}
     for (rate, phase), values in sorted(added.items()):
         full = timing(values)
         tail = timing(marginal[(rate, phase)])
-        require(full["median"] <= 2_000_000 and (phase == "replacement" or full["p95"] <= 2_000_000),
-                "cloth_budget", f"{rate} Hz {phase}: added CPU exceeds the 2 ms qualification budget")
+        if full["median"] > 2_000_000 or (phase != "replacement" and full["p95"] > 2_000_000):
+            failures.append(f"{wearers} wearers, {rate} Hz {phase}: added CPU exceeds the 2 ms budget")
         summary[f"{rate}/{phase}"] = {"addedCpuNanoseconds": full, "marginalCpuNanoseconds": tail}
-    return {"phases": summary, "referenceEndpointExclusions": excluded}
+    return {"status": "Hold" if failures else "Pass", "firstFailure": failures[0] if failures else None,
+            "phases": summary, "referenceEndpointExclusions": excluded}

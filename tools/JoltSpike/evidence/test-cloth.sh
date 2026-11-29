@@ -3,6 +3,7 @@ set -euo pipefail
 
 out=$1
 test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
+python tools/JoltSpike/evidence/receipt_io.py verify-feed "$KHAOZ_NATIVE_FEED"
 export KE_JOLT_CLOTH_QUALIFY=1 KE_JOLT_CLOTH_RECEIPT="$out"
 mkdir -p local-feed "$out"
 trap 'printf "{\"exit\":%s}\n" "$?" > "$out/result.json"' EXIT

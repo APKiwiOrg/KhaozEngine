@@ -21,8 +21,10 @@ case "$RID" in
     win-x64) library=khaoz_native.dll ;;
 esac
 cp "$trace" "$build/KhaozEngine.Physics.Jolt.dll" "$out/"
+cp "$recipe" "$out/recipe"
+recipe="$out/recipe"
 stamp=(--feed "$KHAOZ_NATIVE_FEED" --rid "$RID" --file "native=$build/runtimes/$RID/native/$library"
-    --file "managed=$out/JoltSpike.Trace.dll" --file "adapter=$out/KhaozEngine.Physics.Jolt.dll" --file "recipe=$recipe")
+    --file "managed=$out/JoltSpike.Trace.dll" --file "adapter=$out/KhaozEngine.Physics.Jolt.dll" --file "recipe=$out/recipe")
 python tools/JoltSpike/evidence/receipt_io.py stamp "$mode" "$out/identity.json" "${stamp[@]}"
 
 run_trace() {

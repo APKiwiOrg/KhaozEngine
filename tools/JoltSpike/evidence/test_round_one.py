@@ -70,7 +70,7 @@ class OfflineActions(collector.Actions):
                     loader = "<TestRun/>"
                 if change == "missing_named_trx":
                     loader = loader.replace("NativeLoaderTests", "UnrelatedTests")
-            self.job_rows.append({"id": len(self.job_rows)+1, "name": f"Build: native-{rid}", "head_sha": HEAD,
+            self.job_rows.append({"id": len(self.job_rows)+1, "name": f"Package / Build: native-{rid}", "head_sha": HEAD,
                                   "run_id": 12, "run_attempt": 2, "runner_name": f"host-{rid}", "conclusion": "success"})
             self.add(rid, {asset: native, "receipt/manifest.json": json.dumps(manifest), "receipt/library.sha256": libraries,
                           "receipt/symbols.sha256": symbols, "receipt/ctest.xml": ctest,
@@ -144,11 +144,14 @@ class ReviewContracts(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "missing_campaign")
 
     def test_pr_set_excludes_push_and_separates_duplicate_spike(self):
-        baseline = {**RUN, "id": 14, "path": ".github/workflows/product-ci.yml"}
+        from pr_attribution import BASELINE_WORKFLOWS
+
+        baseline, *other = [{**RUN, "id": index, "path": path}
+                            for index, path in enumerate(sorted(BASELINE_WORKFLOWS), 14)]
         duplicate = {**RUN, "id": 11}
         push = {**RUN, "id": 15, "event": "push"}
-        selected, background = collector.select_pr_runs(RUN, [duplicate, RUN, baseline, push], 7)
-        self.assertEqual({row["id"] for row in selected}, {12, 14})
+        selected, background = collector.select_pr_runs(RUN, [duplicate, RUN, baseline, *other, push], 7)
+        self.assertEqual({row["id"] for row in selected}, {12, *(row["id"] for row in [baseline, *other])})
         self.assertEqual({row["id"] for row in background}, {11, 15})
         with self.assertRaises(collector.EvidenceError) as caught:
             collector.require_complete_jobs(baseline, [{"conclusion": "cancelled", "runner_name": None}], [])
@@ -173,57 +176,35 @@ class ReviewContracts(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "missing_cost_window")
 
     def test_candidate_requires_jolt_mesh_and_root_subtraction_results(self):
-        cases = {
-            "*.CertifiedMeshSweepCoverageTests.SelectedMeshRetainsTheExactFirstTriangleEvent*jolt: True*":
-                "KhaozEngine.Tests.Physics.CertifiedMeshSweepCoverageTests.SelectedMeshRetainsTheExactFirstTriangleEvent(jolt: True)",
-            "*.CertifiedRigidSweepCorrespondenceTests.RotatedBoxRigidRootSubtractionCannotPublishClear*jolt: True*":
-                "KhaozEngine.Tests.Physics.CertifiedRigidSweepCorrespondenceTests.RotatedBoxRigidRootSubtractionCannotPublishClear(jolt: True)",
+        from candidate_inventory import EXPECTED
+        from test_round_two import trx_bytes
+
+        anchors = {
+            "KhaozEngine.Tests.Physics.CertifiedMeshSweepCoverageTests.SelectedMeshRetainsTheExactFirstTriangleEvent(jolt: True)",
+            "KhaozEngine.Tests.Physics.CertifiedRigidSweepCorrespondenceTests.RotatedBoxRigidRootSubtractionCannotPublishClear(jolt: True)",
         }
-        patterns = collector.required_cases("game")[0]
-        self.assertTrue(set(cases) <= set(patterns))
-        for missing in (None, *cases):
+        names = EXPECTED["game"]
+        self.assertTrue(anchors <= set(names))
+        for missing in anchors:
             with self.subTest(missing=missing):
-                paths = [name.replace("jolt: True", "jolt: False") if pattern == missing else name
-                         for pattern, name in cases.items()]
-                tests = "".join(f'<UnitTestResult testName="{name}" outcome="Passed"/>' for name in paths)
-                with ZipFile(io.BytesIO(zip_bytes({"fixture.trx": f"<TestRun>{tests}</TestRun>"}))) as archive:
-                    if missing:
-                        with self.assertRaises(collector.EvidenceError) as caught:
-                            collector.counts(archive, "fixture.trx", cases, minimum=2)
-                        self.assertEqual(caught.exception.reason, "missing_tests")
-                    else:
-                        self.assertEqual(collector.counts(archive, "fixture.trx", cases, minimum=2), 2)
+                with self.assertRaises(collector.EvidenceError) as caught:
+                    collector.verify_inventory("game", trx_bytes(name for name in names if name != missing))
+                self.assertEqual(caught.exception.reason, "missing_tests")
 
     def test_reference_endpoint_exclusion_and_warm_allocation_budget(self):
-        observations = []
-        samples = []
-        for rate in (144, 60):
-            for frame, phase in enumerate(("steady", "handoff", "replacement"), start=1321):
-                for control, cpu in (("single-cape", 1000000), ("body-only", 1000000),
-                                     ("full-fallback", 2000000), ("mixed", 2500000)):
-                    wearers = 1 if control == "single-cape" else 32
-                    refused = rate == 60 and phase == "handoff" and control == "mixed"
-                    window = {"callerCpuNanoseconds": cpu, "callerManagedBytes": 0, "processManagedBytes": 0}
-                    observations.append({
-                        "rateHz": rate, "control": control, "frame": frame, "phase": phase, "posedWearers": wearers,
-                        "refusal": "ExcessStrain" if refused else None, "digest": RECIPE, "swingWearers": 15,
-                        "heldWearers": 16, "replacementProof": None, "handoffReferenceCertified": refused,
-                        "handoffPreservedSurface": refused, "window": window,
-                        "displayProof": {"rejectedGate": {"field": "VisibleMaterialStrain", "ordinal": 385}}
-                        if refused else None,
-                    })
-                    if not refused:
-                        samples.append({"rateHz": rate, "cohort": control, "frame": frame,
-                                        "phase": phase, "wearers": wearers, "window": window})
-        result = {"wholeWindowAvailable": True, "unavailablePhases": [],
-                  "observations": observations, "samples": samples}
-        summary = collector.cloth_score(result, 3)
+        from test_round_two import cloth_fixture
+
+        result = cloth_fixture((1, 2, 4, 8, 16, 32))
+        summary = collector.cloth_score(result, 3)["rungs"]["16"]
         self.assertEqual(summary["referenceEndpointExclusions"], [(60, 1322, "handoff")])
         self.assertEqual(summary["phases"]["144/steady"]["addedCpuNanoseconds"]["p95"], 1500000)
-        observations[3]["window"]["callerManagedBytes"] = 8
-        with self.assertRaises(collector.EvidenceError) as caught:
-            collector.cloth_score(result, 3)
-        self.assertEqual(caught.exception.reason, "cloth_budget")
+        observed = next(row for row in result["observations"] if
+                        (row["posedWearers"], row["rateHz"], row["phase"], row["control"]) == (16, 144, "steady", "mixed"))
+        observed["window"]["callerManagedBytes"] = 8
+        summary = collector.cloth_score(result, 3)
+        self.assertEqual(summary["rungs"]["16"]["status"], "Hold")
+        self.assertEqual(summary["highestPassingWearers"], 8)
+        self.assertEqual(summary["firstFailingNeighbor"], 16)
 
     def test_artifact_table_scopes_campaign_feed_to_trace(self):
         receipt = {

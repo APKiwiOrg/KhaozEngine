@@ -120,7 +120,7 @@ internal static class Program
             Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") != "push" ||
             Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") != "APKiwiOrg/KhaozEngine" ||
             Environment.GetEnvironmentVariable("GITHUB_WORKFLOW_REF")?.StartsWith(
-                "APKiwiOrg/KhaozEngine/.github/workflows/m3-jolt-spike.yml@", StringComparison.Ordinal) != true)
+                "APKiwiOrg/KhaozEngine/.github/workflows/m3-jolt-campaign.yml@", StringComparison.Ordinal) != true)
             throw new InvalidOperationException("Measurement requires an approved hosted campaign push.");
         var request = new CostRequest(Take(options, "--approved-sha"), workload, Take(options, "--host"),
             Take(options, "--determinism"), Take(options, "--samples"), CostAdmission.HashFile(fixture),

@@ -25,7 +25,9 @@ case "$WORKLOAD" in
         ;;
 esac
 
-stamp=(--rid "$RID" --file "recipe=$recipe")
+cp "$recipe" "$out/recipe"
+recipe="$out/recipe"
+stamp=(--rid "$RID" --file "recipe=$out/recipe")
 if [ "$WORKLOAD" = cloth ]; then
     cp "$KE_JOLT_FALLBACK_HOST/KhaozEngine.Render.Tests.dll" "$out/fallback-host.dll"
     stamp+=(--file "fallback-host.dll=$out/fallback-host.dll")

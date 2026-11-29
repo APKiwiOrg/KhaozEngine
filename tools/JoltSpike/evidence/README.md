@@ -13,6 +13,11 @@ structured receipt. Add `--approval "$approval_file"` and one `--campaign-run <r
 approved campaign window. Held bars give exit 1 with the first failure or missing proof.
 Collection rejects a foreign run head or workflow.
 
+The PR caller is `m3-jolt-spike.yml`. The campaign push caller is `m3-jolt-campaign.yml`.
+Both use the same-commit `m3-jolt-package.yml` for the four native builds and feed. The package
+workflow takes the checkout SHA and campaign admission record, and exports the feed identity
+and version. Collection requires the complete selected attempt.
+
 Each artifact joins the exact source tree, event revision, producer job and run attempt.
 The receipt records the verified ZIP, packaged runtime, managed assembly and recipe hashes.
 The candidate artifact carries the paired movement TRX separately from the native trace
@@ -21,9 +26,11 @@ comparisons. Artifact links lead to the full samples, TRX and physical witness d
 
 PR elapsed time uses one coherent pull request check set and measures the span from the earliest
 running check to the last completion. The collector removes the spike jobs and adds the union of
-matching hosted runner occupancy during the terminal baseline job's queue. Runner-less or partial
-attempts hold the attribution when they leave an incomplete baseline. Known background occupancy
-is reported separately from the scored PR interval.
+matching hosted runner occupancy during the terminal baseline job's queue. The expected baseline
+includes Product CI, cross-platform GPU, foliage conformance, terrain portability, tooling
+validation and Windows console. Missing workflows and runner-less or partial baseline attempts
+hold attribution. The interval union charges superseded spike jobs. The receipt lists known
+non-spike background occupancy separately.
 
 ## Campaign branches and approval
 
@@ -54,7 +61,9 @@ and a `campaigns` array. Each entry has `workload`, `host` and `determinism` str
 ```
 
 The collector expects windows `w1` through `w2` for that entry. A bar holds for a missing,
-repeated or unapproved window. The three recipes are
+repeated or unapproved window. Each physics host, sample count and window requires both
+determinism variants. The executed recipe bytes travel with the measurements and traces. The
+three recipes are
 [physics-ticks.json](../Cost/Fixtures/physics-ticks.json),
 [wearer-32.json](../Cost/Fixtures/wearer-32.json) and
 [ordered-world.bin](../Trace/Fixtures/ordered-world.bin).
@@ -64,15 +73,19 @@ repeated or unapproved window. The three recipes are
 Physics builds probe-free scoring and instrumented attribution on the same runner.
 The determinism-off variant provides the flag comparison. Cloth uses the detached reference
 host for the two-support owner and 31 layered peers in the 32-wearer cost cohort. The untimed
-receipt keeps the six wearer counts, distinct layered frame-zero controls and 60 Hz reference
-endpoint refusal. The refusal stays out of candidate samples. Qualification also needs the
+receipt keeps distinct layered frame-zero controls and 60 Hz reference endpoint refusal.
+Timed measurements cover the six wearer rungs. The scorer reports the highest passing rung,
+its next failing neighbor or the ceiling, and checks both baselines even on an excluded
+reference endpoint. Qualification also needs the
 full renderer preparation window and the closing-contact velocity and backstop friction fixes.
 
 The trace campaign runs two uninterrupted trials and one restore at tick 32 for each worker mode
 on each RID. Each trace must cover the complete fixture tick count. Ordinary PRs run one packaged
 trace with the restore control, the selected Game, Movement and TileWorld fixture cases, and the
-installed-shape query suite against the same packaged library. Strict cape grades cover both
-underlayers and submission modes on each RID, including the independent result in the macOS smoke.
+installed-shape query suite against the same packaged library. The checked-in case inventory
+requires the expected unique case and theory names in every TRX. Strict cape grades cover both
+underlayers and submission modes on each RID. The macOS package smoke and strict cape step
+publish separate results on the same runner.
 
 Run the collector contracts offline with Python 3.11 or later.
 

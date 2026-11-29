@@ -61,6 +61,17 @@ def verified_package(feed, head):
     return package, digest, package_hashes(package)
 
 
+def verify_feed_attempt(feed, head):
+    verified_package(feed, head)
+    manifest = json.loads((Path(feed) / "identity.json").read_bytes())
+    identity = {"source": head, "run": int(os.environ["GITHUB_RUN_ID"]), "kind": "feed",
+                "job": "native-pack", "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"])}
+    if any(manifest.get(key) != value for key, value in identity.items()):
+        raise ValueError("The feed belongs to a different producer, source or attempt")
+    if os.environ["GITHUB_EVENT_NAME"] == "push" and manifest.get("campaign") != verified_campaign(head):
+        raise ValueError("The feed belongs to a different campaign")
+
+
 def campaign_record(head):
     return admit(head, lambda workload: file_sha(FIXTURES[workload]))
 
@@ -135,7 +146,7 @@ def main():
         elif args.command == "verify-campaign":
             verified_campaign(head)
         elif args.command == "verify-feed":
-            verified_package(args.feed, head)
+            verify_feed_attempt(args.feed, head)
         else:
             stamp(args, head)
     except (KeyError, OSError, ValueError) as error:

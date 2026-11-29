@@ -3,6 +3,7 @@
 #include <Jolt/Physics/Collision/Shape/CompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/DecoratedShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/SubShapeIDPair.h>
 
 #include <tuple>
 
@@ -79,6 +80,7 @@ struct CachedPoint {
 };
 
 struct CachedManifold {
+    uint64_t sort_key_digest;
     std::string shape_a;
     std::string shape_b;
     khaoz_vec3 normal;
@@ -99,6 +101,12 @@ struct CachedPair {
 CachedManifold read_manifold(CheckpointReader& in, const LiveBodies& bodies) {
     const auto key = read_key(in);
     CachedManifold row{};
+    JPH::SubShapeID sub_shape_a;
+    sub_shape_a.SetValue(key.shape_a);
+    JPH::SubShapeID sub_shape_b;
+    sub_shape_b.SetValue(key.shape_b);
+    const JPH::SubShapeIDPair sort_key{JPH::BodyID(key.body_a), sub_shape_a, JPH::BodyID(key.body_b), sub_shape_b};
+    row.sort_key_digest = sort_key.GetHash();
     row.shape_a = shape_address(*bodies.at(key.body_a), key.shape_a);
     row.shape_b = shape_address(*bodies.at(key.body_b), key.shape_b);
     uint16_t count;
@@ -121,6 +129,7 @@ void emit_pair(const TraceFields& trace, const CachedPair& pair) {
     for (size_t i = 0; i < pair.manifolds.size(); ++i) {
         const auto& manifold = pair.manifolds[i];
         const auto row = fields.group(indexed("manifold", i)).group(manifold.shape_a + ':' + manifold.shape_b);
+        row.bits("sortKeyDigest", manifold.sort_key_digest);
         row.vector("normal", manifold.normal);
         row.real("frictionLambda.x", manifold.friction_x);
         row.real("frictionLambda.y", manifold.friction_y);

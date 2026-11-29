@@ -2,6 +2,7 @@
 #include "physics/world/world.hpp"
 #include "trace_fields.hpp"
 
+#include <Jolt/Core/HashCombine.h>
 #include <Jolt/Physics/Body/Body.inl>
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
@@ -69,6 +70,8 @@ void trace_motion(const TraceFields& trace, const JPH::Body& body, const JPH::Mo
 }
 
 void trace_body(const TraceFields& trace, const BodyEntry& entry, const JPH::Body& body) {
+    const uint32_t native_id = body.GetID().GetIndexAndSequenceNumber();
+    trace.bits("nativeIdDigest", JPH::HashBytes(&native_id, JPH::uint(sizeof(native_id))));
     trace.bits("mobility", mobility(body));
     trace.bits("layerMask", entry.layer_mask);
     trace.bits("objectLayer", body.GetObjectLayer());

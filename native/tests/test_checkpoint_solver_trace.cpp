@@ -198,6 +198,25 @@ TEST_SUITE("physics_checkpoint") {
         CHECK(restored.solve_order() == reused_order);
     }
 
+    TEST_CASE("CanonicalTraceDistinguishesNativeBodyIdsAtTheSameTick") {
+        const TraceWorld fresh;
+        const TraceWorld reused;
+        fresh.step();
+        reused.step();
+        corner_scene(fresh, false);
+        corner_scene(reused, true);
+        const auto fresh_ids = fresh.solver_ids();
+        const auto reused_ids = reused.solver_ids();
+        REQUIRE(fresh_ids.size() == 3);
+        REQUIRE(reused_ids.size() == fresh_ids.size());
+        for (size_t i = 0; i < fresh_ids.size(); ++i) {
+            CHECK(fresh_ids[i].GetIndex() == reused_ids[i].GetIndex());
+            CHECK(fresh_ids[i] != reused_ids[i]);
+        }
+
+        CHECK(fresh.trace() != reused.trace());
+    }
+
     TEST_CASE("PartitionPiecesHaveDistinctEngineIdentifiers") {
         constexpr uint32_t sides = 130;
         std::vector<khaoz_vec3> vertices;

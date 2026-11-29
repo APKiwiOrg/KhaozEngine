@@ -27,6 +27,10 @@ public sealed class PhysicsCheckpointTests
         Assert.Contains(retained, field => field.Path == "constraint[1].solver.positionLambda.y" && field.Bits != 0);
         Assert.Contains(retained, field => field.Path.StartsWith("contactCache.", StringComparison.Ordinal) &&
             field.Path.EndsWith(".normalLambda", StringComparison.Ordinal) && field.Bits != 0);
+        Assert.Contains(retained, field => field.Path.StartsWith("body[", StringComparison.Ordinal) &&
+            field.Path.EndsWith(".solver.nativeIdDigest", StringComparison.Ordinal));
+        Assert.Contains(retained, field => field.Path.StartsWith("contactCache.", StringComparison.Ordinal) &&
+            field.Path.EndsWith(".sortKeyDigest", StringComparison.Ordinal));
         var restoredTick = Assert.Single(actual.Ticks, sample => sample.Tick == 32);
         Assert.Contains(restoredTick.Fields, field => field.Path.StartsWith("solveOrder.", StringComparison.Ordinal) &&
             field.Path.Contains("part[", StringComparison.Ordinal));
@@ -49,6 +53,39 @@ public sealed class PhysicsCheckpointTests
         Assert.Equal(new TraceDifference(12, "body[4].linear.x", 0x3f800000, 0x40000000),
             CanonicalTickFields.FirstDifference(expected, actual));
         Assert.False(CanonicalTickFields.Hash(first).AsSpan().SequenceEqual(CanonicalTickFields.Hash(changed)));
+    }
+
+    [Fact]
+    public void CanonicalHashDistinguishesNativeBodyIdsAtTheSameTick()
+    {
+        using var repeated = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        using var reused = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+
+        for (int index = 0; index < 2; index++)
+        {
+            var body = repeated.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
+            repeated.RemoveStatic(body);
+        }
+        var first = reused.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
+        var second = reused.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
+        reused.RemoveStatic(first);
+        reused.RemoveStatic(second);
+
+        repeated.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
+        reused.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
+        repeated.Step(1f / 60f);
+        reused.Step(1f / 60f);
+
+        var repeatedTick = CanonicalTickFields.Capture(repeated, []);
+        var reusedTick = CanonicalTickFields.Capture(reused, []);
+        Assert.Equal(repeatedTick.Tick, reusedTick.Tick);
+        Assert.Equal(repeated.StaticGeometryGeneration, reused.StaticGeometryGeneration);
+        var repeatedDigest = Assert.Single(repeatedTick.Fields,
+            field => field.Path.EndsWith(".solver.nativeIdDigest", StringComparison.Ordinal));
+        var reusedDigest = Assert.Single(reusedTick.Fields,
+            field => field.Path.EndsWith(".solver.nativeIdDigest", StringComparison.Ordinal));
+        Assert.NotEqual(repeatedDigest.Bits, reusedDigest.Bits);
+        Assert.False(repeatedTick.Hash.AsSpan().SequenceEqual(reusedTick.Hash));
     }
 
     [Fact]

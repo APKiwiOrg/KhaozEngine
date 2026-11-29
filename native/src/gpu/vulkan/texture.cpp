@@ -103,7 +103,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     const VkImageCreateInfo image{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = nullptr,
-        .flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0u,
+        .flags = cube ? static_cast<VkImageCreateFlags>(VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) : VkImageCreateFlags{0},
         .imageType = VK_IMAGE_TYPE_2D,
         .format = format.format,
         .extent = {desc.width, desc.height, 1},

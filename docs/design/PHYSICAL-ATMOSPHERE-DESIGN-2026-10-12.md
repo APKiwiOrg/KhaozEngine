@@ -165,8 +165,8 @@ the sky. `SkyMath`'s water mirror gains the same branch through `AtmosphereModel
 
 ### Distance fog
 
-One shared GLSL chunk, `AtmosphereFogGlsl`, with its bindings chunk, spliced by string concatenation the way
-`LightingCommonGlsl` is.
+The compiled effect and decal programs import the resource-free functions in `khaoz.atmosphere`.
+Remaining GLSL fog consumers compose `AtmosphereFogGlsl` with their declared bindings.
 
 - **Transmittance.** Optical depth from the camera to the fragment through exponential height densities: the
   atmosphere's ground-level Rayleigh and Mie extinction and the haze term, each with its scale height, all scaled
@@ -211,11 +211,11 @@ One shared GLSL chunk, `AtmosphereFogGlsl`, with its bindings chunk, spliced by 
 - **Blend handling.** Opaque and alpha-blended draws use the full blend. Decals fog their own colour so their blend
   over an already fogged surface stays correct. Additive effects are attenuated by `T` only, so sparks do not turn
   into glowing fog.
-- **Bindings.** A small atmosphere UBO plus the sky-view LUT at one binding shared by every participating
-  pipeline. Since 20.40.0 the UBO ends with `FogScatter` (Rayleigh and Mie scattering at the camera's scaled
-  altitude), `FogSource` (the multiple-scattering term and the onset) and `FogHorizon` (the sine and cosine of the
-  fog's horizon angle, a per-frame constant of the phase ratio), 368 bytes in all. The exact slots are fixed in the plan against each pipeline's layout. When the atmosphere is off, a
-  uniform flag makes the chunk a no-op, so there are no pipeline permutations.
+- **Bindings.** Each participating pipeline binds the atmosphere uniform, sky-view LUT and sampler in its own
+  layout. Compiled entries pass those resources into `khaoz.atmosphere`. The 384-byte uniform ends with
+  `FogScatter` (Rayleigh and Mie scattering at the camera's scaled altitude), `FogSource` (multiple scattering
+  and onset), `FogHorizon` (sine and cosine of the fog horizon angle) and `FogShadow` (key-light weights and
+  tap count). A uniform flag disables fog without a separate shader variant.
 
 ## Phase 1, lighting
 

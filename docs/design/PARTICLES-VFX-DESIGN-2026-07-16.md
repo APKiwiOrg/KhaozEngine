@@ -23,17 +23,15 @@ depth interaction (effects float on top of the world), one blend per draw site.
 - Untextured billboards draw post-post at viewport resolution with depth disabled. Textured
   billboards, beams, and trails draw pre-post into the model MRT with depth test on, no write,
   `PreserveDestination` on the normal/depth attachments.
-- `RenderResources.DepthColorTex` (R32Float, NDC z after perspective divide) is sampled by
-  `GroundDecalRenderer` via `texelFetch` at `gl_FragCoord` with a raw (un-clip-corrected)
-  `InvViewProj` world reconstruction. The decal pass draws after `ResolveDepth`, uses one UBO, and
-  gates a Full/Reduced quality knob through a uniform float. This is the proven soft-depth recipe.
+- `decal.ground` uses an integer mip-zero read of `RenderResources.DepthColorTex` (R32Float, NDC z
+  after perspective divide) at the pixel centre. It reconstructs world position with raw `InvViewProj`.
+  The pass runs after depth resolve and reads its Full/Reduced quality setting from the frame uniform.
 - `DrawTrail(ReadOnlySpan<TrailSample>, TrailStyle)` and `DrawBeam` already exist with golden
   coverage. `TrailSample(Position, HalfWidth, Alpha)`.
-- Hard rules: exactly ONE uniform buffer per pipeline at set 0 binding 0, declared identically in
-  both stages (Metal via SPIRV-Cross mis-binds a second UBO). Vertex inputs and fragment
-  interpolants must be contiguous and all consumed (D3D11/FXC hole miscompiles). Sample textures
-  in binding order. `GpuClip.Correct` for the VP used to position vertices, raw inverse for
-  reconstruction. New visual features need a pixel-readback test with `Golden` in the name, plus
+- Bundled shaders follow the [binding and varying rules](../SHADERS.md#writing-a-program), which
+  keep resource slots and stage linkage consistent across backends. Use `GpuClip.Correct` on the
+  view projection for vertex positions and the inverse of the uncorrected matrix for reconstruction.
+  New visual features need a pixel-readback test with `Golden` in the name, plus
   per-backend goldens (metal baked locally, d3d11/vulkan via `cross-platform-gpu.yml`
   workflow_dispatch bake=true). A new packable project must be added to `KhaozEngine.slnx`.
 - Backward-compat surface actually exercised by the four games: `ParticleSystem(capacity[,seed])`,
@@ -170,11 +168,11 @@ Mechanics:
   and alpha 0 for additive sprites, so alpha and additive particles interleave correctly in ONE
   back-to-front sorted stream (reuses `TransparencySort`). If the target is the 3-attachment MRT,
   attachments 1 and 2 get `PreserveDestination`.
-- One UBO, set 0 binding 0, identical declaration in both stages: clip-corrected `ViewProj`, raw
+- Frame UBO at set 0 binding 0: clip-corrected `ViewProj`, raw
   `InvViewProj`, camera right/up/pos, time, soft-fade distance, quality flag. Depth texture +
-  sampler at bindings 1 and 2 (textures past the first UBO are safe per the seams doc).
-- Soft fade: decal recipe verbatim (`texelFetch` at `gl_FragCoord`, NDC reconstruct through raw
-  `InvViewProj`, view-space distance delta, `saturate(delta / SoftFade)`).
+  sampler at bindings 1 and 2. The flipbook and atmosphere inputs follow them.
+- Soft fade uses the decal depth-reconstruction convention. An integer mip-zero load at the pixel
+  centre supplies device depth. The raw `InvViewProj` reconstructs the surface for the fade calculation.
 - Velocity stretch in the vertex shader: project velocity to the camera plane, orient the quad's
   local X along it, elongate by `1 + Stretch * |v_projected| / Size` (clamped). Stretch 0 keeps
   the camera-facing round quad.
@@ -238,10 +236,8 @@ with particle alpha. No sim or renderer change needed beyond what exists.
   cadence/wrap/swap-remove integrity, effect player scheduling (delay, burst, rate, duration,
   instance cap) and determinism, legacy RNG draw-sequence pin against a hand-replicated XorRng,
   all existing tests unchanged and green.
-- Headless (Render3D): instance-record build and sort as pure functions (existing
-  TexturedBillboardSort precedent), plus `ShaderValidation.ValidatePair` coverage for the new
-  shader pair (CPU cross-compile to HLSL/MSL/SPIR-V, catches the D3D11/Metal landmines without a
-  device).
+- Headless (Render3D): instance-record packing and sorting, plus `ShaderBundleHashTests` pins for
+  the Slang program's SPIR-V, MSL and HLSL payloads.
 - GpuFact property tests (pixel readback, no goldens): each shape renders non-background, soft
   fade dims a floor-intersecting particle vs a floating one, stretch elongates along motion,
   additive brightens over alpha, quality Reduced still renders.

@@ -85,24 +85,31 @@ bindings 0 through 3, followed by the atmosphere buffer, sky-view texture and sa
 through 6. The main and early blob passes bind separate frame slots so the early pass can skip the normal
 gate before MSAA normals resolve.
 
-The default writes colour at attachment 0. When AO is active, `ambient-blob` draws into the separate
-colour and ambient-diffuse framebuffer. It emits the same fragment alpha at attachment 1 with zero RGB.
-The second blend multiplies the destination RGB by one minus that alpha and preserves its coverage alpha.
+The default writes colour at attachment 0 for ground decals and for early blob shadows on the ordinary
+framebuffer. When AO is active, the early blob pass uses `ambient-blob` on a separate framebuffer with
+colour and ambient diffuse. It writes the decal's alpha at attachment 1 with zero RGB, so the second
+blend attenuates indirect diffuse by the same factor as the colour blend while keeping its coverage
+alpha. This pass uses its own two-target layout and selects the variant directly.
 
 ### Effects and overlays
 
-Render3D loads the `effects` family at construction. Line, fill and depth-line renderers share
-`effects.line` and keep their own depth tests and topology. Distortion writes its offset field for
-`post.distortionApply`.
-The textured billboard, beam, trail and overlay mesh pairs select ordinary or motion programs from the
-framebuffer. Their `visibility3` and `visibility4` variants write zero to the visibility slot while the
-pipeline preserves the destination. The normal, depth and motion attachments use the same preserve blend.
-Effect and decal rebuilds finish native creation for the entire candidate set before publishing it and
-retiring the working pipelines. A refusal releases the candidate and leaves the working set available for retry.
+Line, fill and depth-line renderers share the default `effects.line` program and keep their own depth
+tests and topology. The display billboard and modern particle pass use the defaults of `effects.billboard`
+and `effects.particle`. The default `effects.distortion` writes the offset field for `post.distortionApply`.
+
+Textured billboards, beams, trails and overlay meshes use the [model output selector](#model-framebuffer-outputs).
+Each ordinary program has a default and `visibility3` variant. Each `-motion` program has a default and
+`visibility4` variant. `model-preserve.slang` gives all four families the same fragment output shape. The
+fragment writes colour and emits zero for the geometric normal, device depth, motion and lit visibility
+outputs present in that shape. Their destination-preserving blends keep the opaque guides intact for
+outlines and temporal resolve. These draws use the ordinary model framebuffer after AO composition, so
+they require only its motion and visibility variants.
 
 Billboards after post use `khaoz.tonemap` to map haze into display space before combining it with the
 billboard's source colour. Particles use premultiplied fog and scale haze by coverage and the
 non-additive fraction. Textured billboards, beams and trails use the shared linear fog composition.
+Effect and decal owners follow the [construction rule](RENDER-PIPELINE.md#render-resource-creation-failures)
+when loading shaders and replacing pipelines.
 
 ### Ocean FFT
 
@@ -168,7 +175,12 @@ A project lists its programs in a `programs.json` beside its sources:
 A root manifest can list `include`, `programs`, or both:
 
 ```json
-{ "include": ["ao/programs.json", "effects/programs.json", "ocean/programs.json", "post/programs.json", "sky/programs.json"] }
+{
+  "include": [
+    "ao/programs.json", "decal/programs.json", "effects/programs.json",
+    "ocean/programs.json", "post/programs.json", "sky/programs.json"
+  ]
+}
 ```
 
 Each include uses `/` and points to a `programs.json` one folder below the root manifest. The family folder
@@ -211,16 +223,28 @@ on a compute entry, or any `computePreciseMath` field is invalid.
 
 ### Model framebuffer outputs
 
-The compiled model output selector takes the ordinary and motion program IDs and the caller's default
-shader factories. The motion attachment selects the program ID. The remaining attachments select the variant
-using their decimal slot numbers. A visibility row uses `visibilityN`, an ambient row uses `ambientN`,
-and a row with both uses `visibilityN-ambientM`. The empty variant invokes the selected caller factory.
-Render3D owners pass `Render3DShaderBundle.Source` and cache extra sets by program ID and variant.
+`ModelShaderOutputs` derives the program and variant choices from the framebuffer shape. Motion selects
+the motion program ID. Visibility follows motion when present, and ambient diffuse comes last. The
+variant uses the decimal attachment slots, which gives each output a matching shader signature.
+
+| Outputs after colour, normal and depth | Ordinary program variant | Motion program variant |
+|---|---|---|
+| No visibility or ambient diffuse | Default (`""`) | Default (`""`) |
+| Visibility | `visibility3` | `visibility4` |
+| Ambient diffuse | `ambient3` | `ambient4` |
+| Visibility and ambient diffuse | `visibility3-ambient4` | `visibility4-ambient5` |
+
+`CompiledModelOutputShaders` calls the owner's chosen default factory for the empty variant, so the effect
+owners keep their eager ordinary set and lazy motion set. It loads other keys from `Render3DShaderBundle.Source`
+and caches successful sets by program ID and variant. A lookup or creation refusal leaves the key available
+for retry. The selector can retire ambient variants through the GPU retirement queue while keeping the
+other cached sets available. The table describes the selector's key space. Each program manifest lists the
+variants its pass uses. Opaque GLSL owners still use `ModelVisibilityShaders`.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
 matching literal `SV_TargetN`. Visibility is a `float` at 3 or 4. Ambient diffuse is a `float4` at the
-last color attachment, 3, 4 or 5. For a preserving pass, emit zero for each preserved output and assign it
+last colour attachment, 3, 4 or 5. For a preserving pass, emit zero for each preserved output and assign it
 the destination-preserving blend attachment.
 
 ### Shared modules
@@ -237,7 +261,9 @@ because it requires no pipeline binding.
 |---|---|
 | `khaoz.aoGeometry` | `AoParameters` defines the AO frame block. Shared functions choose the full-resolution guide texel, reconstruct its view-space position and normal, and resolve its coverage. |
 | `khaoz.atmosphere` | `AtmosphereParameters` mirrors the host's 384-byte uniform block. Geometry and transmittance integration need only that value. Single scattering takes the transmittance texture, and sky scattering takes both LUTs. Sky lookup and fog accept the caller's sky-view texture and sampler. `shadeAtmosphereFog` returns RGB and the transmission for the caller's other outputs. |
+| `khaoz.billboard` | Shares the vertex shape, transform and fog blend parameters between the display and textured billboard entries. |
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
+| `khaoz.effectQuad` | Shares the instanced frame block and polynomial noise between particle and distortion entries. The hash avoids backend-dependent sine rounding. |
 | `khaoz.fullscreen` | `fullscreenTriangle` generates UV at `TEXCOORD0` before `SV_Position`. `instancedQuadUv` generates the six quad corners in draw order. Both use the backend-specific vertex index. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |

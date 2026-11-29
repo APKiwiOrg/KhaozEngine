@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <optional>
 
 namespace {
 
@@ -25,10 +26,11 @@ class TestFile {
         uint16_t channels;
         uint32_t declared_bytes;
         uint16_t bits = 16;
+        std::optional<uint32_t> trailing_chunk_bytes = std::nullopt;
     };
 
     void wav(WavHeader header, const std::array<int16_t, 6>& pcm) {
-        const auto [channels, declared_bytes, bits] = header;
+        const auto [channels, declared_bytes, bits, trailing_chunk_bytes] = header;
         std::ofstream stream(path_, std::ios::binary);
         const auto u16 = [&stream](uint16_t value) {
             stream.put(static_cast<char>(value & 255u));
@@ -39,7 +41,7 @@ class TestFile {
             u16(static_cast<uint16_t>(value >> 16u));
         };
         stream.write("RIFF", 4);
-        u32(36 + declared_bytes);
+        u32(36 + declared_bytes + (trailing_chunk_bytes ? 12u : 0u));
         stream.write("WAVEfmt ", 8);
         u32(16);
         u16(1);
@@ -52,6 +54,11 @@ class TestFile {
         u32(declared_bytes);
         for (const auto sample : pcm) {
             u16(static_cast<uint16_t>(sample));
+        }
+        if (trailing_chunk_bytes) {
+            stream.write("JUNK", 4);
+            u32(*trailing_chunk_bytes);
+            stream.write("abc\0", 4);
         }
         REQUIRE(stream.good());
     }
@@ -199,6 +206,29 @@ TEST_CASE("Bad sources report reasons without disturbing a valid decoder") {
         CHECK(invalid.status == KHAOZ_ERROR_FAULTED);
         CHECK(invalid.info.reason == KHAOZ_AUDIO_DECODE_MALFORMED_DATA);
         CHECK(invalid.info.decoder == 0);
+    }
+    SUBCASE("RIFF chunk after PCM") {
+        uint32_t declared = 3;
+        SUBCASE("padded metadata") {}
+        SUBCASE("negative size") { declared = std::numeric_limits<uint32_t>::max(); }
+        SUBCASE("size beyond EOF") { declared = 5; }
+
+        TestFile wav(u8"trailing.wav");
+        wav.wav({.channels = 2, .declared_bytes = sizeof(pcm), .trailing_chunk_bytes = declared}, pcm);
+        OpenDecoder decoder("trailing.wav");
+        if (declared == 3) {
+            REQUIRE(decoder.status == KHAOZ_OK);
+            std::array<int16_t, 6> output{};
+            khaoz_audio_decoder_read_result result{};
+            CHECK(khaoz_audio_decoder_read(decoder.info.decoder, output.data(), 3, &result) == KHAOZ_OK);
+            CHECK(result.frames_written == 3);
+            CHECK(result.end_of_stream == 1);
+            CHECK(output == pcm);
+        } else {
+            CHECK(decoder.status == KHAOZ_ERROR_FAULTED);
+            CHECK(decoder.info.reason == KHAOZ_AUDIO_DECODE_MALFORMED_DATA);
+            CHECK(decoder.info.decoder == 0);
+        }
     }
     SUBCASE("truncated PCM") {
         TestFile truncated(u8"truncated.wav");

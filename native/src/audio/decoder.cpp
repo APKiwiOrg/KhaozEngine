@@ -41,13 +41,17 @@ OpenResult open_decoder(const char* path) {
     if (file->open_reason != KHAOZ_AUDIO_DECODE_NONE) {
         return {nullptr, file->open_reason};
     }
+    return open_decoder(path, std::move(file));
+}
+
+OpenResult open_decoder(const char* path, std::unique_ptr<AudioSource> source) {
     switch (format_for(path)) {
     case Format::wav:
-        return open_wav(std::move(file));
+        return open_wav(std::move(source));
     case Format::mp3:
-        return open_mp3(std::move(file));
+        return open_mp3(std::move(source));
     case Format::vorbis:
-        return open_vorbis(std::move(file));
+        return open_vorbis(std::move(source));
     case Format::unsupported:
         break;
     }

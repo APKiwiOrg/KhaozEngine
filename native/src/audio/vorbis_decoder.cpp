@@ -11,7 +11,7 @@ namespace khaoz::audio {
 namespace {
 
 class VorbisDecoder final : public Decoder {
-    std::unique_ptr<AudioFile> file_;
+    std::unique_ptr<AudioSource> file_;
     OggVorbis_File vorbis_{};
     bool opened_ = false;
     long first_serial_ = 0;
@@ -19,11 +19,11 @@ class VorbisDecoder final : public Decoder {
     uint32_t sample_rate_ = 0;
 
     static size_t read_file(void* destination, size_t size, size_t count, void* source) noexcept {
-        return static_cast<AudioFile*>(source)->read(destination, size, count);
+        return static_cast<AudioSource*>(source)->read(destination, size, count);
     }
 
   public:
-    explicit VorbisDecoder(std::unique_ptr<AudioFile> file) : file_(std::move(file)) {}
+    explicit VorbisDecoder(std::unique_ptr<AudioSource> file) : file_(std::move(file)) {}
 
     ~VorbisDecoder() override {
         if (opened_) {
@@ -109,7 +109,7 @@ class VorbisDecoder final : public Decoder {
 
 } // namespace
 
-OpenResult open_vorbis(std::unique_ptr<AudioFile> file) {
+OpenResult open_vorbis(std::unique_ptr<AudioSource> file) {
     auto decoder = std::make_unique<VorbisDecoder>(std::move(file));
     const auto reason = decoder->initialize();
     return {reason == KHAOZ_AUDIO_DECODE_NONE ? std::move(decoder) : nullptr, reason};

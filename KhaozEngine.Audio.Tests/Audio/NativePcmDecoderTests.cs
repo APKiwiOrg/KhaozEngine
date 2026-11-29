@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using KhaozEngine.Audio.Decoding;
@@ -17,7 +18,10 @@ public sealed class NativePcmDecoderTests(ITestOutputHelper output)
     [InlineData("stereo.ogg", 2, 44100, 12348, 2)]
     [InlineData("mono.mp3", 1, 44100, 13824, 2)]
     [InlineData("stereo.mp3", 2, 44100, 13824, 2)]
-    public void BoundedReadsMatchManagedPcm(string asset, int channels, int rate, int frames, int tolerance)
+    [InlineData("stereo.mp3", 2, 44100, 13824, 2, "VBRI")]
+    [InlineData("stereo.mp3", 2, 44100, 13824, 2, "ID3v2.4 footer")]
+    public void BoundedReadsMatchManagedPcm(string asset, int channels, int rate, int frames, int tolerance,
+        string metadata = "")
     {
         using var scratch = new AudioTestFiles();
         string path = scratch.PathFor(asset);
@@ -31,7 +35,28 @@ public sealed class NativePcmDecoderTests(ITestOutputHelper output)
         }
         else
         {
-            File.Copy(Path.Combine(AppContext.BaseDirectory, "AudioFixtures", asset), path);
+            string fixture = Path.Combine(AppContext.BaseDirectory, "AudioFixtures", asset);
+            switch (metadata)
+            {
+                case "VBRI":
+                    File.WriteAllBytes(path, ReplaceInfoWithVbri(File.ReadAllBytes(fixture), frames));
+                    break;
+                case "ID3v2.4 footer":
+                    File.Copy(fixture, path);
+                    using (var appended = File.Open(path, FileMode.Append))
+                    {
+                        appended.Write("ID3"u8);
+                        appended.Write([4, 0, 0x10, 0, 0, 0, 12]);
+                        appended.Write("TIT2"u8);
+                        appended.Write([0, 0, 0, 2, 0, 0, 0, (byte)'x']);
+                        appended.Write("3DI"u8);
+                        appended.Write([4, 0, 0x10, 0, 0, 0, 12]);
+                    }
+                    break;
+                default:
+                    File.Copy(fixture, path);
+                    break;
+            }
         }
 
         using var input = File.OpenRead(path);
@@ -55,7 +80,7 @@ public sealed class NativePcmDecoderTests(ITestOutputHelper output)
         for (int i = 0; i < expected.Length; ++i)
             maxDifference = Math.Max(maxDifference, Math.Abs(expected[i] - actual[i]));
 
-        output.WriteLine($"{asset} {rate} Hz, {channels} channels, {frames} frames, maximum PCM16 delta {maxDifference}");
+        output.WriteLine($"{asset} {metadata} {rate} Hz, {channels} channels, {frames} frames, maximum PCM16 delta {maxDifference}");
         Assert.InRange(maxDifference, 0, tolerance);
     }
 
@@ -70,6 +95,26 @@ public sealed class NativePcmDecoderTests(ITestOutputHelper output)
         File.WriteAllBytes(path, WavDecoderTests.BuildWavWithLeadingChunk("LIST", [1], 2, 22050, samples));
         using var decoder = NativePcmDecoder.Open(path);
         Assert.Equal(samples, ReadAll(decoder, count, samples.Length));
+    }
+
+    private static byte[] ReplaceInfoWithVbri(byte[] mp3, int pcmFrames)
+    {
+        int offset = mp3.AsSpan().IndexOf("Info"u8);
+        Assert.True(offset >= 0);
+        Span<byte> vbri = mp3.AsSpan(offset, 28);
+        vbri.Clear();
+        "VBRI"u8.CopyTo(vbri);
+        BinaryPrimitives.WriteUInt16BigEndian(vbri[4..], 1);
+        int mpegBytes = mp3.Length - (offset - 36);
+        BinaryPrimitives.WriteInt32BigEndian(vbri[10..], mpegBytes);
+        int audioFrames = pcmFrames / 1152;
+        BinaryPrimitives.WriteInt32BigEndian(vbri[14..], audioFrames);
+        BinaryPrimitives.WriteUInt16BigEndian(vbri[18..], 1);
+        BinaryPrimitives.WriteUInt16BigEndian(vbri[20..], 1);
+        BinaryPrimitives.WriteUInt16BigEndian(vbri[22..], 2);
+        BinaryPrimitives.WriteUInt16BigEndian(vbri[24..], (ushort)audioFrames);
+        BinaryPrimitives.WriteUInt16BigEndian(vbri[26..], (ushort)mpegBytes);
+        return mp3;
     }
 
     private static short[] ReadAll(IPcmDecoder decoder, int count, int expectedSamples)

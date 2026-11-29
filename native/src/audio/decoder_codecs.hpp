@@ -5,8 +5,8 @@
 
 namespace khaoz::audio {
 
-OpenResult open_wav(std::unique_ptr<AudioFile> file);
-OpenResult open_mp3(std::unique_ptr<AudioFile> file);
-OpenResult open_vorbis(std::unique_ptr<AudioFile> file);
+OpenResult open_wav(std::unique_ptr<AudioSource> file);
+OpenResult open_mp3(std::unique_ptr<AudioSource> file);
+OpenResult open_vorbis(std::unique_ptr<AudioSource> file);
 
 } // namespace khaoz::audio

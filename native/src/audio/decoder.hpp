@@ -7,6 +7,8 @@
 
 namespace khaoz::audio {
 
+class AudioSource;
+
 struct ReadResult {
     uint32_t frames = 0;
     bool end = false;
@@ -27,5 +29,6 @@ struct OpenResult {
 };
 
 OpenResult open_decoder(const char* path);
+OpenResult open_decoder(const char* path, std::unique_ptr<AudioSource> source);
 
 } // namespace khaoz::audio

@@ -45,11 +45,11 @@ size_t AudioFile::read(void* destination, size_t size, size_t count) noexcept {
     return read;
 }
 
-bool AudioFile::seek(int64_t offset, int origin) noexcept {
+bool AudioFile::seek(int64_t offset, SeekOrigin origin) noexcept {
 #ifdef _WIN32
-    const bool success = _fseeki64(file_.get(), offset, origin) == 0;
+    const bool success = _fseeki64(file_.get(), offset, static_cast<int>(origin)) == 0;
 #else
-    const bool success = fseeko(file_.get(), offset, origin) == 0;
+    const bool success = fseeko(file_.get(), offset, static_cast<int>(origin)) == 0;
 #endif
     fault_ = fault_ || !success;
     return success;

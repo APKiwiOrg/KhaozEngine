@@ -1,5 +1,7 @@
 #include "decoder_codecs.hpp"
+#include "mp3_stream.hpp"
 #include "pcm_convert.hpp"
+#include "wav_chunks.hpp"
 
 // The bundled WAV and MP3 declarations are visible only in the implementation translation unit.
 #define MINIAUDIO_IMPLEMENTATION
@@ -13,7 +15,7 @@ namespace khaoz::audio {
 namespace {
 
 class WavDecoder final : public Decoder {
-    std::unique_ptr<AudioFile> file_;
+    std::unique_ptr<AudioSource> file_;
     ma_dr_wav wav_{};
     bool opened_ = false;
     bool invalid_chunk_ = false;
@@ -31,7 +33,7 @@ class WavDecoder final : public Decoder {
     static ma_bool32 seek_file(void* source, int offset, ma_dr_wav_seek_origin origin) noexcept {
         auto& decoder = *static_cast<WavDecoder*>(source);
         return !decoder.invalid_chunk_ &&
-               decoder.file_->seek(offset, origin == MA_DR_WAV_SEEK_SET ? SEEK_SET : SEEK_CUR);
+               decoder.file_->seek(offset, origin == MA_DR_WAV_SEEK_SET ? SeekOrigin::begin : SeekOrigin::current);
     }
 
     static ma_uint64 inspect_chunk(void* state, ma_dr_wav_read_proc, ma_dr_wav_seek_proc, void*,
@@ -48,7 +50,7 @@ class WavDecoder final : public Decoder {
     }
 
   public:
-    explicit WavDecoder(std::unique_ptr<AudioFile> file) : file_(std::move(file)) {}
+    explicit WavDecoder(std::unique_ptr<AudioSource> file) : file_(std::move(file)) {}
 
     ~WavDecoder() override {
         if (opened_) {
@@ -67,6 +69,9 @@ class WavDecoder final : public Decoder {
         if (wav_.container != ma_dr_wav_container_riff || wav_.translatedFormatTag != MA_DR_WAVE_FORMAT_PCM ||
             wav_.bitsPerSample != 16) {
             return KHAOZ_AUDIO_DECODE_UNSUPPORTED_FORMAT;
+        }
+        if (!validate_wav_chunks(*file_)) {
+            return file_->faulted() ? KHAOZ_AUDIO_DECODE_IO_FAULT : KHAOZ_AUDIO_DECODE_MALFORMED_DATA;
         }
         const auto frame_bytes = channels() * sizeof(int16_t);
         if (wav_.fmt.blockAlign != frame_bytes || declared_bytes_ % frame_bytes != 0) {
@@ -95,7 +100,8 @@ class WavDecoder final : public Decoder {
 };
 
 class Mp3Decoder final : public Decoder {
-    std::unique_ptr<AudioFile> file_;
+    std::unique_ptr<AudioSource> file_;
+    Mp3Stream stream_;
     ma_dr_mp3 mp3_{};
     bool opened_ = false;
     static constexpr auto unknown_count = std::numeric_limits<ma_uint64>::max();
@@ -104,21 +110,41 @@ class Mp3Decoder final : public Decoder {
     std::array<float, MA_DR_MP3_MAX_SAMPLES_PER_FRAME> pcm_{};
 
     static size_t read_file(void* source, void* destination, size_t bytes) noexcept {
-        return static_cast<AudioFile*>(source)->read(destination, 1, bytes);
+        return static_cast<Mp3Stream*>(source)->read(destination, bytes);
     }
 
     static ma_bool32 seek_file(void* source, int offset, ma_dr_mp3_seek_origin origin) noexcept {
-        const int whence = origin == MA_DR_MP3_SEEK_SET ? SEEK_SET : origin == MA_DR_MP3_SEEK_CUR ? SEEK_CUR : SEEK_END;
-        return static_cast<AudioFile*>(source)->seek(offset, whence);
+        const auto whence = origin == MA_DR_MP3_SEEK_SET   ? SeekOrigin::begin
+                            : origin == MA_DR_MP3_SEEK_CUR ? SeekOrigin::current
+                                                           : SeekOrigin::end;
+        return static_cast<Mp3Stream*>(source)->seek(offset, whence);
     }
 
     static ma_bool32 tell_file(void* source, ma_int64* cursor) noexcept {
-        *cursor = static_cast<AudioFile*>(source)->tell();
+        *cursor = static_cast<Mp3Stream*>(source)->tell();
         return *cursor >= 0;
     }
 
+    bool first_frame_is_vbri() const noexcept {
+        if (mp3_.pcmFramesRemainingInMP3Frame == 0) {
+            return false;
+        }
+
+        const auto* header = mp3_.decoder.header;
+        const auto frame_bytes =
+            ma_dr_mp3_hdr_frame_bytes(header, mp3_.decoder.free_format_bytes) + ma_dr_mp3_hdr_padding(header);
+        if (frame_bytes <= 0 || static_cast<size_t>(frame_bytes) > mp3_.dataConsumed) {
+            return false;
+        }
+        return is_vbri_frame(std::span(mp3_.pData, mp3_.dataConsumed).last(static_cast<size_t>(frame_bytes)));
+    }
+
+    bool open_codec() noexcept {
+        return ma_dr_mp3_init(&mp3_, read_file, seek_file, tell_file, nullptr, &stream_, nullptr) != 0;
+    }
+
   public:
-    explicit Mp3Decoder(std::unique_ptr<AudioFile> file) : file_(std::move(file)) {}
+    explicit Mp3Decoder(std::unique_ptr<AudioSource> file) : file_(std::move(file)), stream_(*file_) {}
 
     ~Mp3Decoder() override {
         if (opened_) {
@@ -127,14 +153,20 @@ class Mp3Decoder final : public Decoder {
     }
 
     khaoz_audio_decode_reason initialize() {
-        opened_ = ma_dr_mp3_init(&mp3_, read_file, seek_file, tell_file, nullptr, file_.get(), nullptr);
+        opened_ = stream_.initialize() && open_codec();
+        if (opened_ && !file_->faulted() && first_frame_is_vbri()) {
+            const auto metadata_end = mp3_.streamCursor - mp3_.dataSize;
+            ma_dr_mp3_uninit(&mp3_);
+            stream_.trim_prefix(static_cast<int64_t>(metadata_end));
+            opened_ = open_codec();
+        }
         if (file_->faulted()) {
             return KHAOZ_AUDIO_DECODE_IO_FAULT;
         }
         if (!opened_) {
             return KHAOZ_AUDIO_DECODE_MALFORMED_DATA;
         }
-        // NLayer 1.16 skips the Xing/Info frame and retains the encoder delay and padding samples.
+        // NLayer retains encoder delay and padding in the decoded audio.
         declared_frames_ = mp3_.totalPCMFrameCount;
         mp3_.totalPCMFrameCount = unknown_count;
         mp3_.delayInPCMFrames = 0;
@@ -176,7 +208,7 @@ class Mp3Decoder final : public Decoder {
     }
 };
 
-template <typename T> OpenResult open_miniaudio(std::unique_ptr<AudioFile> file) {
+template <typename T> OpenResult open_miniaudio(std::unique_ptr<AudioSource> file) {
     auto decoder = std::make_unique<T>(std::move(file));
     const auto reason = decoder->initialize();
     return {reason == KHAOZ_AUDIO_DECODE_NONE ? std::move(decoder) : nullptr, reason};
@@ -184,8 +216,8 @@ template <typename T> OpenResult open_miniaudio(std::unique_ptr<AudioFile> file)
 
 } // namespace
 
-OpenResult open_wav(std::unique_ptr<AudioFile> file) { return open_miniaudio<WavDecoder>(std::move(file)); }
+OpenResult open_wav(std::unique_ptr<AudioSource> file) { return open_miniaudio<WavDecoder>(std::move(file)); }
 
-OpenResult open_mp3(std::unique_ptr<AudioFile> file) { return open_miniaudio<Mp3Decoder>(std::move(file)); }
+OpenResult open_mp3(std::unique_ptr<AudioSource> file) { return open_miniaudio<Mp3Decoder>(std::move(file)); }
 
 } // namespace khaoz::audio

@@ -27,7 +27,7 @@ if(NOT WIN32)
     target_link_libraries(khaoz_audio_vorbis PRIVATE m)
 endif()
 
-add_library(khaoz_audio_miniaudio STATIC miniaudio_decoders.cpp)
+add_library(khaoz_audio_miniaudio STATIC miniaudio_decoders.cpp mp3_stream.cpp wav_chunks.cpp)
 target_link_libraries(khaoz_audio_miniaudio PRIVATE khaoz_native_warnings Threads::Threads ${CMAKE_DL_LIBS})
 target_include_directories(khaoz_audio_miniaudio PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_include_directories(khaoz_audio_miniaudio SYSTEM PRIVATE "${vendor}/miniaudio")

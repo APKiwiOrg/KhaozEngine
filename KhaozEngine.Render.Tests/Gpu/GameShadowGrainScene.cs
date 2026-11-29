@@ -11,17 +11,15 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class GameShadowGrainScene : IDisposable
 {
     readonly TemporalHistoryDetail _detail;
-    readonly TemporalDetailGate _gate;
-    readonly Dictionary<(TemporalHistoryDetail, TemporalDetailGate), GameShadowGrainScene> _variants = new();
+    readonly Dictionary<TemporalHistoryDetail, GameShadowGrainScene> _variants = new();
 
-    public GameShadowGrainScene() : this(TemporalHistoryDetail.Display, TemporalDetailGate.Production) { }
-    GameShadowGrainScene(TemporalHistoryDetail detail, TemporalDetailGate gate) { _detail = detail; _gate = gate; }
+    public GameShadowGrainScene() : this(TemporalHistoryDetail.Display) { }
+    GameShadowGrainScene(TemporalHistoryDetail detail) => _detail = detail;
 
-    internal GameShadowGrainScene For(TemporalHistoryDetail detail, TemporalDetailGate gate)
+    internal GameShadowGrainScene For(TemporalHistoryDetail detail)
     {
-        if (detail == _detail && gate == _gate) return this;
-        var key = (detail, gate);
-        if (!_variants.TryGetValue(key, out var source)) _variants.Add(key, source = new(detail, gate));
+        if (detail == _detail) return this;
+        if (!_variants.TryGetValue(detail, out var source)) _variants.Add(detail, source = new(detail));
         return source;
     }
 
@@ -44,8 +42,6 @@ public sealed class GameShadowGrainScene : IDisposable
         {
             if (_fixture != null) return _fixture;
             _fixture = new TemporalFixture(W, H);
-            if (_detail == TemporalHistoryDetail.Fine && _gate != TemporalDetailGate.Production)
-                TemporalTestResolve.Install(_fixture, source => TemporalDetailGateVariants.Rewrite(source, _gate));
             _torso = _fixture.Scene.LoadMesh(Torso());
             _box = _fixture.Scene.LoadMesh(MeshPrimitives.Box(1f));
             _texturedTorso = _fixture.Scene.LoadMesh(Torso(textured: true),

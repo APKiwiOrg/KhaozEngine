@@ -150,7 +150,7 @@ belongs to `TemporalHistory`, shares its target generation and read/write indice
 Fine is in effect. State, previous depth, visibility, jitter and internal size keep their original grids.
 The resolve keeps its original reconstruction, clipping, releases and weights. Only its central history
 colour fetch changes on admitted moving pixels. Display composes and runs the original shader programs.
-The suite asserts the moving-detail protocols for Display and reports them for Fine.
+The suite asserts the moving-detail protocols in both modes ([Fine's limits](#fine-limits-on-the-moving-protocols)).
 
 The first render latches `Scene3D.TemporalHistoryDetailInEffect`. Fine requires the temporal resolve,
 at least six `GpuCapabilities.MaxColorAttachments`, an extent within
@@ -817,7 +817,7 @@ Balanced is reported. The shared scene has an aged-versus-fresh image parity che
 Fine also runs the existing absolute image limits in the ghosting, fast-edge, stability and zoom,
 convergence, reset, sub-texel line and blade, follow-line, narrow-crossing and passing-box classes.
 Shadow grain retention, ordinary fast-to-slow shadow tails and moving-object tails against their own
-far region also assert in Fine with the same live image bounds. Recorded shadow limits remain Diagnostic.
+far region also assert in Fine with the same live image bounds.
 The diagonal and shadow-lag matrices reuse lazy fixture scenes with cold history and aligned jitter,
 and each has an aged-versus-fresh parity fact. A shadow fixture retains one renderer and selects the
 current capture's gate through its source callback. Turning TAA off retires history and fine passes,
@@ -827,17 +827,55 @@ Recovery captures return an unsettled result when the window ends, so a Diagnost
 Their Display rows keep their original bounds. The live fine-path export is compared with the decision
 probe's count before that probe supplies a gate study.
 
-The followed-object trail, stop, phase and long-hold protocols and recorded shading/detail controls
-run in Fine as Diagnostic reports. Sharper history can move those control comparisons. Their reports
-print Display, Fine and the existing limit without assigning a new recorded limit to Fine. The
-Diagnostic gate study compares the original gate (`TemporalDetailGate.Original`: untrusted history and the
+### Fine limits on the moving protocols
+
+The default mode asserts its own limits on the moving protocols, at the production gate only. Moving shade
+lag, shadow edge lag, moving shade rim, diagonal detail, stable texture detail, stable peak, texture light,
+textured shadow grain, follow camera, follow stop, follow phase and perspective follow each run Fine as a
+theory row of the fact that asserts Display, on the same scene, cells and frames. Fine asserts on every
+device class Display asserts on: hardware, WARP and lavapipe. Texture light asserts on hardware only and
+reports on WARP and lavapipe, as Display does, since those classes have no paired controls. Long hold follow
+stays report only in both modes, because Display asserts nothing there either. Its cells over their bounds
+are an open finding, not a regression guard. Every asserted cell prints one
+`REPORT|<family>|<gate>|<cell>|<mode>=<value>|bound=<bound>` line before its assertion, so a failing hosted
+cell still shows its value.
+
+Fine's limit in a cell is Display's own bound for that cell and device class wherever Fine is inside it. A
+cell Fine measures outside it takes a baseline of Fine's own beside Display's, in the same test type and row
+shape, with that table's unchanged tolerance rule, and Display's rows keep their bytes:
+
+| Family | Cells | Device classes | Source |
+| --- | --- | --- | --- |
+| Diagonal detail, raw change | the twelve `pan0.3` cells | hardware, WARP, lavapipe | Metal on the measuring machine (2026-11-29), hosted run 46163068231 |
+| Follow camera, trail pixels | Quality 2.5 px, near and past the reach | hardware | Metal on the measuring machine (2026-11-29) |
+| Moving shade lag, absolute textured tail | Native S 8.0 px retreating | lavapipe | hosted run 46163068231 |
+
+The diagonal rows keep Display's error, temporal error and reference for their class and take Fine's
+measured raw change. Closer tracking of a panning line raises raw change while error falls. On hardware at
+Quality 45deg 2h pan0.3, Display's baseline change is 0.001024 and error 0.005485, Fine measures change 0.001647
+and error 0.003946, and the reference's own change is 0.003729. The follow camera rows apply the protocol's
+own rule (acceptance 3 where the worst over the phases meets it, else that worst and about a quarter more, at
+least 2) to Fine's worst of 4 pixels at phase 0. They hold on hardware only. Hosted run 46189832028 measured
+Fine at 2 pixels in both cells on WARP and on lavapipe, inside Display's acceptance 3 (2 pixels of 510 near
+and of 480 past the reach), so those classes hold Fine to Display's bound. The lavapipe tail measured
+0.007607868416811184, 6e-9 above Display's recorded lavapipe baseline plus its allowance.
+
+The fine history has run only on Apple Metal hardware and on the hosted software rasterizers, never on
+Direct3D 11 or Vulkan hardware, so its limits are proven on those devices only. The software class rows were
+recorded from hosted run 46163068231 and held again in run 46189832028.
+
+### Gate study
+
+The gate study compares the original gate (`TemporalDetailGate.Original`: untrusted history and the
 followed and band marks, with the lock rule), untrusted-history-only admission (`Narrower`), that admission
 with the lock rule (L, `Production`), that admission with followed/band marks (M, `MarksOnly`), and the
 original gate plus clip, visibility-release and reactive observations (`Wider`). Every variant retains the
 still epsilon. These
 interventions use the renderer's test source seam and expose no production switch.
-`KE_TEMPORAL_DETAIL_TEST_GATE` selects a gate for asserting test processes, and
-`KE_TEMPORAL_DETAIL_REPORT_GATES` selects Diagnostic rows without repeating earlier captures.
+`KE_TEMPORAL_DETAIL_TEST_GATE` selects a gate for asserting test processes, and the `REPORT|` lines name it,
+so the moving protocols' asserting facts run the study one gate a process. `KE_TEMPORAL_DETAIL_REPORT_GATES`
+selects the gate rows of the motion clarity and still detail Diagnostic facts without repeating earlier
+captures.
 
 The production gate is L. It passed all 347 focused Metal cases, including the restored live shadow
 contracts, jitter-only thin detail, cold still identity and the stored mean (Apple M2 Max, MetalNative,
@@ -862,8 +900,9 @@ L and the original gate have identical rig energy, RMS, added change, recovery a
 every measured quality. L retains all Native and Quality moving-detail orderings and existing absolute
 image limits. The narrower and M gates lose the thin-detail contract, so their crossing counts cannot
 make them admissible. The wider gate loses detail or RMS improvement in some rig cells, so its added
-observations are not admission rules. Some follow and diagonal-detail comparisons still cross their
-recorded limits under L. Those remain Diagnostic and define no new Fine limit.
+observations are not admission rules. The follow and diagonal-detail cells that still cross their recorded
+limits under L carry the baselines of Fine's own listed under
+[Fine limits on the moving protocols](#fine-limits-on-the-moving-protocols).
 
 ## Consumer adoption
 

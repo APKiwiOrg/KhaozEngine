@@ -24,9 +24,10 @@ public sealed partial class TemporalTextureLightGpuTests(GameShadowGrainScene sc
         [("moving", TemporalUpscale.Quality)] = (0.012462, 0.004421, 0.003293),
     };
 
-    [GpuFact]
-    public void Dark_texture_and_animated_local_light_keep_detail_stable()
+    [GpuTheory, TemporalHistoryModeData]
+    public void Dark_texture_and_animated_local_light_keep_detail_stable(TemporalHistoryDetail detail)
     {
+        GameShadowGrainScene active = scene.For(detail);
         bool hasPairedControls = !TemporalDeviceClass.Warp && !TemporalDeviceClass.Lavapipe;
         if (!hasPairedControls)
             output.WriteLine("Local-light metrics are report-only on software devices until unchanged-resolve controls are recorded.");
@@ -48,24 +49,24 @@ public sealed partial class TemporalTextureLightGpuTests(GameShadowGrainScene sc
                 reference: true, textured: true, lighting: Light).Frames;
             foreach (TemporalUpscale preset in new[] { TemporalUpscale.Native, TemporalUpscale.Quality })
             {
-                byte[][] frames = ActiveScene.Run(0f, 0f, AntiAliasing.Temporal, preset, false,
+                byte[][] frames = active.Run(0f, 0f, AntiAliasing.Temporal, preset, false,
                     textured: true, lighting: Light).Frames;
-                (double error, double grain, double change, double luma) = Measure(frames, reference, validate: !_reportOnly);
-                _reported[(kind, preset)] = (error, grain, change);
+                (double error, double grain, double change, double luma) = Measure(frames, reference);
                 output.WriteLine($"Texture light {kind} {preset}, {scene.Backend} on {scene.DeviceName}, {TemporalDeviceClass.Name}: error {error:0.000000}, "
                     + $"error grain {grain:0.000000}, change error {change:0.000000}, mean luma {luma:0.000000}.");
+                (double e, double g, double c) = Before[(kind, preset)];
+                foreach (var (metric, value, before) in new[] { ("error", error, e), ("grain", grain, g), ("change", change, c) })
+                    TemporalModeReport.Cell(output, "texture light", $"{kind}/{preset}/{metric}", detail, value,
+                        hasPairedControls ? 1.1 * before : null);
                 if (hasPairedControls)
                 {
-                    (double e, double g, double c) = Before[(kind, preset)];
                     output.WriteLine($"  bounds error {1.1 * e:0.000000}, grain {1.1 * g:0.000000}, change {1.1 * c:0.000000}.");
                     if (!(error <= 1.1 * e && grain <= 1.1 * g && change <= 1.1 * c))
                         failures.Add($"{kind} {preset} exceeds its paired detail or speckle bounds.");
                 }
-                if (!_reportOnly)
                 if (kind == "dark") Assert.InRange(luma, 0.001, 0.08);
             }
         }
-        if (!_reportOnly)
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
@@ -88,7 +89,7 @@ public sealed partial class TemporalTextureLightGpuTests(GameShadowGrainScene sc
         for (int i = 0; i < expected.Length; i++) Assert.Equal(expected[i], reused[i]);
     }
 
-    static (double Error, double Grain, double Change, double Luma) Measure(byte[][] frames, byte[][] reference, bool validate = true)
+    static (double Error, double Grain, double Change, double Luma) Measure(byte[][] frames, byte[][] reference)
     {
         const int W = GameShadowGrainScene.W, H = GameShadowGrainScene.H;
         double error = 0, grain = 0, change = 0, luma = 0;
@@ -114,7 +115,6 @@ public sealed partial class TemporalTextureLightGpuTests(GameShadowGrainScene sc
                     change += Math.Abs(e - E(t - 1, x, y));
                     steps++;
                 }
-        if (validate)
         Assert.True(count > 0 && steps > 0);
         return (error / count, grain / count, change / steps, luma / count);
     }

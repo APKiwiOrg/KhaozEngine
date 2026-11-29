@@ -60,6 +60,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   stored and presented byte matches the earlier programs on Apple Metal hardware and on the hosted Direct3D 11
   and Vulkan software rasterizers. Fine has not run on Direct3D 11 or Vulkan hardware.
   [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
+- The default temporal history mode now has asserted limits of its own on the moving protocols on all three
+  backends, where it was only reported. They hold on Apple Metal hardware and on the hosted Direct3D 11 and
+  Vulkan software rasterizers. [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
 
 ## 24.11.0
 

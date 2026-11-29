@@ -231,9 +231,9 @@ namespace KhaozEngine.Tests.Gpu
 
         // Every walk of the table, or with the table switch off the walks the table always prints: the boot pitch
         // walking away at Native and Quality.
-        static IEnumerable<(float Pitch, FollowHeading Heading, float Speed, TemporalUpscale Preset)> TableWalks(bool? fullOverride = null)
+        static IEnumerable<(float Pitch, FollowHeading Heading, float Speed, TemporalUpscale Preset)> TableWalks()
         {
-            bool full = fullOverride ?? TemporalStabilityRuns.FullTable;
+            bool full = TemporalStabilityRuns.FullTable;
             TemporalUpscale[] presets = full ? Presets : new[] { TemporalUpscale.Native, TemporalUpscale.Quality };
             foreach (float pitch in full ? new[] { BootPitch, LowPitch } : new[] { BootPitch })
                 foreach (FollowHeading heading in full ? Headings : new[] { FollowHeading.Away })
@@ -257,15 +257,17 @@ namespace KhaozEngine.Tests.Gpu
         /// bound in <see cref="Residuals"/> among them, runs only with <c>KE_TEMPORAL_ACCEPTANCE_TABLE=1</c>, which no
         /// workflow sets.
         /// </summary>
-        [GpuFact]
-        public void A_followed_avatar_leaves_no_trail_on_the_ground_it_uncovers()
+        [GpuTheory, TemporalHistoryModeData]
+        public void A_followed_avatar_leaves_no_trail_on_the_ground_it_uncovers(TemporalHistoryDetail detail)
         {
             var over = new List<string>();
             int walks = 0;
             foreach (var (pitch, heading, speed, preset) in TableWalks())
             {
-                CrossingTrail c = runs.Run(preset, speed, pitch, heading);
+                CrossingTrail c = runs.For(detail).Run(preset, speed, pitch, heading);
                 int bound = Bound(pitch, heading, speed, preset, c.Total.Checked);
+                TemporalModeReport.Cell(output, "perspective follow", $"{preset}/{pitch:R}/{heading}/{speed:R}/near",
+                    detail, c.Total.Excess, bound);
                 Assert.True(c.Total.Checked > 0, $"{c.Name}: the trail region measured nothing");
                 if (c.Total.Excess > bound) over.Add($"{Describe(c)}, bound {bound}");
                 walks++;
@@ -288,16 +290,18 @@ namespace KhaozEngine.Tests.Gpu
         /// Quality and at 1.5 and 2 on UltraPerformance, and the rest only with
         /// <c>KE_TEMPORAL_ACCEPTANCE_TABLE=1</c>, which no workflow sets.
         /// </summary>
-        [GpuFact]
-        public void A_followed_avatar_leaves_no_trail_past_the_reconstructions_reach()
+        [GpuTheory, TemporalHistoryModeData]
+        public void A_followed_avatar_leaves_no_trail_past_the_reconstructions_reach(TemporalHistoryDetail detail)
         {
             var over = new List<string>();
             int walks = 0;
             foreach (var (pitch, heading, speed, preset) in ReachWalks())
             {
-                CrossingTrail c = runs.BeyondSpill(preset, speed, pitch, heading);
+                CrossingTrail c = runs.For(detail).BeyondSpill(preset, speed, pitch, heading);
                 int bound = ReachBound(pitch, heading, speed, preset, c.Total.Checked)!.Value;
                 if (c.Total.Checked == 0 && preset != U) continue;
+                TemporalModeReport.Cell(output, "perspective follow",
+                    $"{preset}/{pitch:R}/{heading}/{speed:R}/past reach", detail, c.Total.Excess, bound);
                 Assert.True(c.Total.Checked > 0, $"{c.Name}: no ground past the reach");
                 if (c.Total.Excess > bound) over.Add($"{Describe(c)}, bound {bound}");
                 walks++;
@@ -311,9 +315,9 @@ namespace KhaozEngine.Tests.Gpu
         // with no ground past the reach is left out, and at UltraPerformance each walk in PastTheReach. With the table
         // switch off, the boot pitch walking away at 1 and 2 display pixels a frame on Quality and at 1.5 and 2 on
         // UltraPerformance.
-        static IEnumerable<(float Pitch, FollowHeading Heading, float Speed, TemporalUpscale Preset)> ReachWalks(bool? fullOverride = null)
+        static IEnumerable<(float Pitch, FollowHeading Heading, float Speed, TemporalUpscale Preset)> ReachWalks()
         {
-            bool full = fullOverride ?? TemporalStabilityRuns.FullTable;
+            bool full = TemporalStabilityRuns.FullTable;
             foreach (TemporalUpscale preset in new[] { Q, P })
                 foreach (float pitch in new[] { BootPitch, LowPitch })
                     foreach (FollowHeading heading in Headings)

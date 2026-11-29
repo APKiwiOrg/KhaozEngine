@@ -84,11 +84,16 @@ namespace KhaozEngine.Tests.Gpu
         static Dictionary<string, Figures> Baseline =>
             TemporalDeviceClass.Warp ? Warp : TemporalDeviceClass.Lavapipe ? Lavapipe : Hardware;
 
+        TemporalHistoryDetail _detail;
+
+        void Detail(Scene3D scene) => scene.Post.Temporal.HistoryDetail = _detail;
+
         static PixelRect Region => new(Margin, Margin, W - Margin, H - Margin);
 
-        [GpuFact]
-        public void A_slow_pan_over_the_textured_wall_resolves_as_before_the_release()
+        [GpuTheory, TemporalHistoryModeData]
+        public void A_slow_pan_over_the_textured_wall_resolves_as_before_the_release(TemporalHistoryDetail detail)
         {
+            _detail = detail;
             var failures = new List<string>();
             foreach (Pan c in Pans)
             {
@@ -105,13 +110,13 @@ namespace KhaozEngine.Tests.Gpu
                     Draw, FirstMeasured, Measured);
                 Check(c.Name, Measure(frames, reference), failures);
             }
-            if (!_reportOnly)
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
         }
 
-        [GpuFact]
-        public void Texture_detail_near_the_display_nyquist_resolves_as_before_the_release_at_quality()
+        [GpuTheory, TemporalHistoryModeData]
+        public void Texture_detail_near_the_display_nyquist_resolves_as_before_the_release_at_quality(TemporalHistoryDetail detail)
         {
+            _detail = detail;
             var failures = new List<string>();
             foreach (Fine c in Fines)
             {
@@ -133,7 +138,6 @@ namespace KhaozEngine.Tests.Gpu
                     FirstMeasured, Measured);
                 Check(c.Name, Measure(frames, reference), failures);
             }
-            if (!_reportOnly)
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
         }
 
@@ -147,8 +151,6 @@ namespace KhaozEngine.Tests.Gpu
 
         void Check(string name, Figures f, List<string> failures)
         {
-            _reported[name] = f;
-            if (_reportOnly) return;
             output.WriteLine($"{TemporalDeviceClass.Name} {name}: error {f.Error:0.00000}, temporal error "
                 + $"{f.TemporalError:0.00000}");
             if (!Baseline.TryGetValue(name, out Figures before))
@@ -156,6 +158,10 @@ namespace KhaozEngine.Tests.Gpu
                 failures.Add($"{name}: no figures before the release for {TemporalDeviceClass.Name}");
                 return;
             }
+            TemporalModeReport.Cell(output, "stable texture", name + "/error", _detail, f.Error,
+                before.Error * (1 + Tolerance));
+            TemporalModeReport.Cell(output, "stable texture", name + "/temporal", _detail, f.TemporalError,
+                before.TemporalError * (1 + Tolerance));
             if (f.Error > before.Error * (1 + Tolerance))
                 failures.Add($"{name}: error {f.Error:0.00000} above {before.Error:0.00000} plus a tenth");
             if (f.TemporalError > before.TemporalError * (1 + Tolerance))

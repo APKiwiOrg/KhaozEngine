@@ -472,7 +472,10 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
   and Display split's prepare and accumulate, at Native and Quality, fully lit and shadowed. It omitted Fine's
   then-separate depth and visibility stores and Display split's visibility copy. Fine's median sums of those
   intervals were about 7.6 to 8.3 ms higher, or 2.9 to 3.5 times Display split's. Sun shadows use the shadowed
-  case's checked path. The suite asserts its moving-detail protocols for Display and reports them for Fine.
+  case's checked path. The suite asserts its moving-detail protocols in both modes. Fine takes Display's bounds
+  except on the few cells it measures outside them, which carry
+  [limits of Fine's own](../docs/design/TEMPORAL-RESOLVE.md#fine-limits-on-the-moving-protocols). Those
+  limits are proven on Apple Metal hardware and the hosted software rasterizers only.
   The passes, their measured times and the precision reasons for their structure are in the
   [resolve design](../docs/design/TEMPORAL-RESOLVE.md#cost-capture).
   Lit rigid/skinned, foliage and ground paths export final key-shadow visibility to an R8 attachment. Transparent

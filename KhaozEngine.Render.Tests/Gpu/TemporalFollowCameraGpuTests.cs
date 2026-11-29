@@ -111,29 +111,61 @@ namespace KhaozEngine.Tests.Gpu
             { U, 3f, 30 },              // worst 24 of 510 over 4 phases, phase 0 11
         };
 
+        /// <summary>Fine's hardware rows of <see cref="Walks"/> where Fine is outside them, set the same way.</summary>
+        static TheoryData<TemporalUpscale, float, int> FineWalks => new()
+        {
+            { Q, 2.5f, 6 },             // worst 4 of 510 over 4 phases, phase 0 4
+        };
+
+        /// <summary>Fine's own rows of <see cref="SpillWalks"/>, set as <see cref="FineWalks"/>.</summary>
+        static TheoryData<TemporalUpscale, float, int> FineSpillWalks => new()
+        {
+            { Q, 2.5f, 6 },             // worst 4 of 480 over 4 phases, phase 0 4
+        };
+
+        public static TheoryData<TemporalUpscale, float, TemporalHistoryDetail> WalksInBothModes =>
+            InBothModes(Walks);
+
+        public static TheoryData<TemporalUpscale, float, TemporalHistoryDetail> SpillWalksInBothModes =>
+            InBothModes(SpillWalks);
+
+        static TheoryData<TemporalUpscale, float, TemporalHistoryDetail> InBothModes(
+            TheoryData<TemporalUpscale, float, int> walks)
+        {
+            var rows = new TheoryData<TemporalUpscale, float, TemporalHistoryDetail>();
+            foreach (object[] walk in walks)
+            {
+                rows.Add((TemporalUpscale)walk[0], (float)walk[1], TemporalHistoryDetail.Display);
+                rows.Add((TemporalUpscale)walk[0], (float)walk[1], TemporalHistoryDetail.Fine);
+            }
+            return rows;
+        }
+
+        static int? Row(TheoryData<TemporalUpscale, float, int> walks, TemporalUpscale preset, float speed)
+        {
+            foreach (object[] walk in walks)
+                if ((TemporalUpscale)walk[0] == preset && (float)walk[1] == speed) return (int)walk[2];
+            return null;
+        }
+
         internal static int Allowed(int count) => Math.Max(1, count / AllowedOverOneIn);
 
-        /// <summary>The trail fact's bound on the walk at <paramref name="speed"/> display pixels a frame at
-        /// <paramref name="preset"/> over a trail region of <paramref name="count"/> pixels (<see cref="Walks"/>), or
-        /// null where the fact holds none.</summary>
-        internal static int? Bound(TemporalUpscale preset, float speed, int count)
-        {
-            foreach (object[] walk in Walks)
-                if ((TemporalUpscale)walk[0] == preset && (float)walk[1] == speed)
-                    return (int)walk[2] == Acceptance3 ? Allowed(count) : (int)walk[2];
-            return null;
-        }
+        /// <summary>The trail fact's bound for a walk in a history mode over a region of count pixels, or null.</summary>
+        internal static int? Bound(TemporalUpscale preset, float speed, int count, TemporalHistoryDetail detail) =>
+            Resolve(FineRow(FineWalks, preset, speed, detail) ?? Row(Walks, preset, speed), count);
 
-        /// <summary>The past-the-reach fact's bound on the walk at <paramref name="speed"/> display pixels a frame at
-        /// <paramref name="preset"/> over a region of <paramref name="count"/> pixels (<see cref="SpillWalks"/>), or
-        /// null where it holds none.</summary>
-        internal static int? SpillBound(TemporalUpscale preset, float speed, int count)
-        {
-            foreach (object[] walk in SpillWalks)
-                if ((TemporalUpscale)walk[0] == preset && (float)walk[1] == speed)
-                    return (int)walk[2] == Acceptance3 ? Allowed(count) : (int)walk[2];
-            return null;
-        }
+        /// <summary>The past-the-reach fact's bound, as <see cref="Bound"/> reads it.</summary>
+        internal static int? SpillBound(TemporalUpscale preset, float speed, int count, TemporalHistoryDetail detail) =>
+            Resolve(FineRow(FineSpillWalks, preset, speed, detail) ?? Row(SpillWalks, preset, speed), count);
+
+        // Hosted run 46189832028 measured Fine at 2 on WARP and lavapipe, inside Display's acceptance 3, so there Fine
+        // takes Display's row.
+        static int? FineRow(TheoryData<TemporalUpscale, float, int> fine, TemporalUpscale preset, float speed,
+            TemporalHistoryDetail detail) =>
+            detail == TemporalHistoryDetail.Fine && !TemporalDeviceClass.Warp && !TemporalDeviceClass.Lavapipe
+                ? Row(fine, preset, speed) : null;
+
+        static int? Resolve(int? row, int count) => row == Acceptance3 ? Allowed(count) : row;
 
         static string Describe(CrossingTrail t) =>
             $"{t.Name}: trail {t.Total}, acceptance 3 allows {Allowed(t.Total.Checked)}, reach {t.Reach} px, oldest "
@@ -151,14 +183,15 @@ namespace KhaozEngine.Tests.Gpu
         /// and 22 of 510 at 2.5.
         /// </summary>
         [GpuTheory]
-        [MemberData(nameof(Walks))]
+        [MemberData(nameof(WalksInBothModes))]
         public void A_followed_keyed_box_leaves_no_trail_on_the_wall_it_uncovers(TemporalUpscale preset, float speed,
-            int maxExcess)
+            TemporalHistoryDetail detail)
         {
-            CrossingTrail t = runs.Run(preset, speed);
-            int bound = maxExcess == Acceptance3 ? Allowed(t.Total.Checked) : maxExcess;
+            CrossingTrail t = runs.For(detail).Run(preset, speed);
+            int bound = Bound(preset, speed, t.Total.Checked, detail)!.Value;
             string ctx = $"{Describe(t)}, bound {bound}";
             output.WriteLine(ctx);
+            TemporalModeReport.Cell(output, "follow camera", $"{preset}/{speed:R}/near", detail, t.Total.Excess, bound);
             Assert.True(t.Total.Checked >= MinTrailPixels,
                 $"the trail region holds {t.Total.Checked} pixels, so nothing was measured. {ctx}");
             Assert.True(t.Total.Excess <= bound, $"the box's colour stays where it left. {ctx}");
@@ -173,14 +206,16 @@ namespace KhaozEngine.Tests.Gpu
         /// pixel a frame to 3 on the first phase, against the bounds of <see cref="SpillWalks"/>.
         /// </summary>
         [GpuTheory]
-        [MemberData(nameof(SpillWalks))]
+        [MemberData(nameof(SpillWalksInBothModes))]
         public void A_followed_keyed_box_leaves_no_trail_past_the_reconstructions_reach(TemporalUpscale preset,
-            float speed, int maxExcess)
+            float speed, TemporalHistoryDetail detail)
         {
-            CrossingTrail t = runs.BeyondSpill(preset, speed);
-            int bound = maxExcess == Acceptance3 ? Allowed(t.Total.Checked) : maxExcess;
+            CrossingTrail t = runs.For(detail).BeyondSpill(preset, speed);
+            int bound = SpillBound(preset, speed, t.Total.Checked, detail)!.Value;
             string ctx = $"{Describe(t)}, bound {bound}";
             output.WriteLine(ctx);
+            TemporalModeReport.Cell(output, "follow camera", $"{preset}/{speed:R}/past reach", detail, t.Total.Excess,
+                bound);
             Assert.True(t.Total.Checked > 0, $"no wall lies past the reconstruction's reach. {ctx}");
             Assert.True(t.Total.Excess <= bound, $"the box's colour stays past the reconstruction's reach. {ctx}");
         }

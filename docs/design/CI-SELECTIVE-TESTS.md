@@ -162,8 +162,13 @@ The Linux `Test: tooling` stage runs the script and hook fixtures on full runs a
 reach their inputs. Package wrappers and their shared policy scripts force a full run because the
 census proof exercises their refusal to pack a census build.
 
-The last job, `CI passed`, covers Scope, Linux and ARM64 and writes the run summary. A passing full
-run records its tested tree. A main push or nightly can reuse a trusted, unexpired full pass for
+Changes in the native compile scope run the four hosted native RID builds and native lint.
+Each build tests the linked C ABI and the managed loader against its native artifact. The native
+tests require those artifacts, so the Linux product job compiles the test project while each native
+job runs it. The native build and lint contracts are in the [native README](../../native/README.md).
+
+The last job, `CI passed`, covers Scope, Linux, ARM64 water and the native jobs and writes the run
+summary. A passing full run records its tested tree. A main push or nightly can reuse a trusted, unexpired full pass for
 the same tree. A recent conflicting full failure or inconclusive lookup blocks reuse. A reuse or
 partial run creates no new full-pass marker. Manual Product CI dispatch always runs the full suite.
 

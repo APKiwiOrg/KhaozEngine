@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>KhaozEngine.Native</PackageId>
+    <Version>$(KhaozEngineVersion)</Version>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultItems>false</EnableDefaultItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="managed/*.cs" />
+    <InternalsVisibleTo Include="KhaozEngine.Native.Tests" />
+  </ItemGroup>
+</Project>

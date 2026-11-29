@@ -40,12 +40,33 @@ and lint jobs use the same domains and install their prerequisites from
 
 ### Platform domain
 
-Pass `-DKHAOZ_NATIVE_DOMAINS=platform` to configure the vendored SDL3 static library. It builds
+Pass `-DKHAOZ_NATIVE_DOMAINS=platform` to link the vendored SDL3 static library into `khaoz_native`. It builds
 video, events, joystick and gamepad support with HIDAPI, including offscreen and dummy video
 drivers. It retains Vulkan surface and macOS Metal view support for the engine's render backends.
 The SDL audio, render, GPU, camera, dialog, tray, haptic, sensor, process and storage backends are
-disabled. SDL's dynamic API is disabled. The platform registers both headless CTest cases through
-`khaoz_native_tests`. A separate C executable links SDL for runtime dependency inspection.
+disabled. SDL's dynamic API is disabled. The platform registers its headless CTest cases through
+`khaoz_native_tests`. A separate C executable isolates SDL for runtime dependency inspection.
+
+The [platform ABI](include/khaoz/khaoz_platform.h) creates hidden windows and starts video and
+gamepads at the first creation. Windows share one UI owner thread, which is the process main
+thread on macOS. The last window releases the platform session. Display enumeration and sizing use
+a live window. A primary display query before any window exists returns zero dimensions.
+
+The active host loop calls `khaoz_platform_pump` once per iteration. It routes the process event
+queue by window and samples controllers by instance ID. Each window poll reads its own queue and
+the same controller sample for that pump. Pass batch ID zero to take a new batch. A capacity
+refusal returns the required counts and leaves all caller buffers untouched. Retry with the
+returned ID on the same window to copy the retained records, text, metrics and controller sample.
+The next fresh poll replaces that window's retained batch.
+
+An overflow discards that window's pending input and returns a typed refusal. Its next accepted
+batch starts with an input-reset event. Release held keys and buttons before applying subsequent
+edges, and restore the focus value in the reset event's code. Focus changes and capture transitions
+remain ordered with key and pointer events. Key repeats and committed UTF-8 have independent
+records. Mouse coordinates use window points, with event-time scales for conversion to framebuffer
+pixels. Captured movement carries relative deltas while the pointer position stays anchored.
+Two-axis wheel records are independent of native gesture samples. The gamepad sample carries
+engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
 
 Linux builds X11 and Wayland. X11 client libraries, Wayland client, cursor and EGL, xkbcommon,
 udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The build excludes

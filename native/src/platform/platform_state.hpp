@@ -1,0 +1,123 @@
+#pragma once
+
+#include "khaoz/khaoz_platform.h"
+
+#include <SDL3/SDL.h>
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string_view>
+#include <vector>
+
+namespace khaoz::platform {
+
+khaoz_status refuse(khaoz_platform_result& result, khaoz_status_code status, khaoz_platform_reason reason,
+                    const char* message);
+khaoz_status sdl_failure(khaoz_platform_result& result);
+uint32_t modifiers(SDL_Keymod value);
+
+struct EventBuffer {
+    static constexpr size_t event_limit = 1024;
+    static constexpr size_t text_limit = size_t{64} * 1024;
+
+    std::vector<khaoz_platform_event> events;
+    std::vector<char> text;
+
+    EventBuffer();
+    void clear();
+};
+
+struct RetainedBatch {
+    EventBuffer input;
+    std::vector<khaoz_platform_gamepad> gamepads;
+    khaoz_platform_metrics metrics{};
+    uint64_t id{};
+};
+
+class Window {
+  public:
+    SDL_Window* native;
+    khaoz_platform_window* handle;
+    bool focused{};
+
+    Window(SDL_Window* native_window, khaoz_platform_window* token);
+    khaoz_platform_metrics metrics();
+    void route(const SDL_Event& event, uint32_t event_modifiers);
+    void close_requested();
+    void lose_input();
+    bool set_capture(bool enabled);
+    khaoz_status poll(const khaoz_platform_poll_request& request, khaoz_platform_poll_result& result,
+                      const std::vector<khaoz_platform_gamepad>& gamepads, uint64_t new_id);
+
+  private:
+    EventBuffer pending_;
+    RetainedBatch retained_;
+    int logical_width_{};
+    int logical_height_{};
+    int pixel_width_{};
+    int pixel_height_{};
+    float pointer_x_{};
+    float pointer_y_{};
+    bool pointer_valid_{};
+    bool captured_{};
+    bool overrun_{};
+    bool close_requested_{};
+
+    void enqueue(khaoz_platform_event event, std::string_view utf8 = {});
+    khaoz_platform_event pointer_event(khaoz_platform_event_kind kind, uint32_t event_modifiers) const;
+    void capture_changed(bool enabled, uint32_t event_modifiers);
+    void seed_pointer();
+};
+
+struct CloseGamepad {
+    void operator()(SDL_Gamepad* gamepad) const;
+};
+
+class Gamepads {
+  public:
+    void connect(SDL_JoystickID id);
+    void disconnect(SDL_JoystickID id);
+    void sample();
+    void clear();
+    const std::vector<khaoz_platform_gamepad>& snapshot() const;
+
+  private:
+    std::map<SDL_JoystickID, std::unique_ptr<SDL_Gamepad, CloseGamepad>> live_;
+    std::vector<khaoz_platform_gamepad> snapshot_;
+};
+
+class Runtime {
+  public:
+    std::mutex mutex;
+
+    bool on_owner() const;
+    bool empty() const;
+    Window* find(khaoz_platform_window* handle);
+    khaoz_status create(const khaoz_platform_window_settings& settings, khaoz_platform_window*& handle,
+                        khaoz_platform_result& result);
+    void destroy(Window& window);
+    khaoz_status pump(khaoz_platform_result& result);
+    khaoz_status poll(Window& window, const khaoz_platform_poll_request& request, khaoz_platform_poll_result& result);
+
+  private:
+    std::map<SDL_WindowID, Window> windows_;
+    Gamepads gamepads_;
+    uint64_t owner_{};
+    uintptr_t next_handle_{1};
+    uint64_t next_batch_{1};
+    uint32_t modifiers_{};
+
+    void route(const SDL_Event& event);
+    void lose_input();
+};
+
+Runtime& runtime();
+
+bool show_window(SDL_Window* window, bool activate);
+bool set_fullscreen(SDL_Window* window, bool enabled);
+khaoz_status displays(uint32_t* ids, uint32_t capacity, uint32_t& required, khaoz_platform_result& result);
+khaoz_status display(uint32_t id, char* name, uint32_t capacity, khaoz_platform_display& result);
+
+} // namespace khaoz::platform

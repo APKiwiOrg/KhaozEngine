@@ -61,6 +61,16 @@ foreach(feature IN LISTS required_sdl_features)
     endif()
 endforeach()
 
+target_sources(khaoz_native_objects PRIVATE
+    ../abi/platform_abi.cpp
+    platform_batch.cpp
+    platform_gamepads.cpp
+    platform_input.cpp
+    platform_runtime.cpp
+    platform_window.cpp)
+target_link_libraries(khaoz_native_objects PRIVATE SDL3::SDL3-static)
+target_link_libraries(khaoz_native PRIVATE SDL3::SDL3-static)
+
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()

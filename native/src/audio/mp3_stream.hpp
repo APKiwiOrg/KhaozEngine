@@ -28,7 +28,7 @@ std::optional<Mp3FrameHeader> parse_mp3_header(std::span<const uint8_t, mp3_head
 struct Mp3Frame {
     std::span<const uint8_t> bytes{};
     Mp3FrameHeader header{};
-    khaoz_audio_decode_reason reason = KHAOZ_AUDIO_DECODE_NONE;
+    khaoz_audio_decode_reason_code reason = KHAOZ_AUDIO_DECODE_NONE;
 };
 
 bool is_mp3_metadata_frame(const Mp3Frame& frame) noexcept;

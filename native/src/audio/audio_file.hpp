@@ -29,7 +29,7 @@ class AudioFile final : public AudioSource {
   public:
     explicit AudioFile(const char* path);
 
-    khaoz_audio_decode_reason open_reason = KHAOZ_AUDIO_DECODE_NONE;
+    khaoz_audio_decode_reason_code open_reason = KHAOZ_AUDIO_DECODE_NONE;
     bool faulted() const noexcept override { return fault_; }
 
     size_t read(void* destination, size_t size, size_t count = 1) noexcept override;

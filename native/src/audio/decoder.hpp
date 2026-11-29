@@ -12,7 +12,7 @@ class AudioSource;
 struct ReadResult {
     uint32_t frames = 0;
     bool end = false;
-    khaoz_audio_decode_reason reason = KHAOZ_AUDIO_DECODE_NONE;
+    khaoz_audio_decode_reason_code reason = KHAOZ_AUDIO_DECODE_NONE;
 };
 
 class Decoder {
@@ -25,7 +25,7 @@ class Decoder {
 
 struct OpenResult {
     std::unique_ptr<Decoder> decoder;
-    khaoz_audio_decode_reason reason = KHAOZ_AUDIO_DECODE_NONE;
+    khaoz_audio_decode_reason_code reason = KHAOZ_AUDIO_DECODE_NONE;
 };
 
 OpenResult open_decoder(const char* path);

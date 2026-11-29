@@ -31,7 +31,7 @@ class VorbisDecoder final : public Decoder {
         }
     }
 
-    khaoz_audio_decode_reason initialize() {
+    khaoz_audio_decode_reason_code initialize() {
         std::array<char, 2048> initial{};
         const auto initial_bytes = file_->read(initial.data(), 1, initial.size());
         if (file_->faulted()) {

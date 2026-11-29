@@ -59,7 +59,7 @@ class WavDecoder final : public Decoder {
         }
     }
 
-    khaoz_audio_decode_reason initialize() {
+    khaoz_audio_decode_reason_code initialize() {
         opened_ = ma_dr_wav_init_ex(&wav_, read_file, seek_file, nullptr, inspect_chunk, this, this, 0, nullptr);
         if (file_->faulted()) {
             return KHAOZ_AUDIO_DECODE_IO_FAULT;
@@ -125,7 +125,7 @@ class Mp3Decoder final : public Decoder {
   public:
     explicit Mp3Decoder(std::unique_ptr<AudioSource> file) : stream_(std::move(file)) {}
 
-    khaoz_audio_decode_reason initialize() {
+    khaoz_audio_decode_reason_code initialize() {
         auto frame = stream_.first_frame();
         if (!frame.bytes.empty() && is_mp3_metadata_frame(frame)) {
             frame = stream_.next_frame();

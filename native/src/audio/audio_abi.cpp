@@ -15,7 +15,7 @@ using khaoz::audio::Decoder;
 struct Stream {
     std::mutex mutex;
     std::unique_ptr<Decoder> decoder;
-    khaoz_audio_decode_reason fault = KHAOZ_AUDIO_DECODE_NONE;
+    khaoz_audio_decode_reason_code fault = KHAOZ_AUDIO_DECODE_NONE;
     bool end = false;
 };
 
@@ -53,7 +53,7 @@ DecoderHandles& handles() {
     return instance;
 }
 
-khaoz_status decode_failure(khaoz_audio_decode_reason reason) noexcept {
+khaoz_status decode_failure(khaoz_audio_decode_reason_code reason) noexcept {
     switch (reason) {
     case KHAOZ_AUDIO_DECODE_MISSING_FILE:
         khaoz::abi::set_last_error("The audio asset was not found.");
@@ -84,7 +84,7 @@ khaoz_status KHAOZ_CALL khaoz_audio_decoder_open(const khaoz_audio_decoder_desc*
         }
         auto opened = khaoz::audio::open_decoder(desc->path_utf8);
         if (!opened.decoder) {
-            info->reason = opened.reason;
+            info->reason = static_cast<khaoz_audio_decode_reason>(opened.reason);
             return decode_failure(opened.reason);
         }
 
@@ -96,7 +96,7 @@ khaoz_status KHAOZ_CALL khaoz_audio_decoder_open(const khaoz_audio_decoder_desc*
         if (handle == 0) {
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         }
-        *info = {handle, channels, rate, KHAOZ_AUDIO_DECODE_NONE};
+        *info = {handle, channels, rate, static_cast<khaoz_audio_decode_reason>(KHAOZ_AUDIO_DECODE_NONE)};
         return KHAOZ_OK;
     });
 }
@@ -118,7 +118,7 @@ khaoz_status KHAOZ_CALL khaoz_audio_decoder_read(khaoz_audio_decoder decoder, in
 
         const std::lock_guard lock(stream->mutex);
         if (stream->fault != KHAOZ_AUDIO_DECODE_NONE) {
-            result->reason = stream->fault;
+            result->reason = static_cast<khaoz_audio_decode_reason>(stream->fault);
             return decode_failure(stream->fault);
         }
         if (stream->end) {
@@ -136,7 +136,7 @@ khaoz_status KHAOZ_CALL khaoz_audio_decoder_read(khaoz_audio_decoder decoder, in
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         }
         const auto read = stream->decoder->read(std::span(destination, samples));
-        *result = {read.frames, read.end ? 1u : 0u, read.reason};
+        *result = {read.frames, read.end ? 1u : 0u, static_cast<khaoz_audio_decode_reason>(read.reason)};
         if (read.reason != KHAOZ_AUDIO_DECODE_NONE) {
             stream->fault = read.reason;
             stream->decoder.reset();

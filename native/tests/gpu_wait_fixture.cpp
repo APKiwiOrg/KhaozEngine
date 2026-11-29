@@ -1,6 +1,8 @@
+#include "gpu/abi_u32.hpp"
 #include "gpu/vulkan/loader.hpp"
 #include "gpu_fixture_control.hpp"
 
+#include <bit>
 #include <condition_variable>
 #include <cstdlib>
 #include <mutex>
@@ -50,6 +52,7 @@ struct shader_modes {
     uint32_t precise;
 };
 shader_modes shader_modes_seen{};
+gpu_fixture_pipeline_info last_pipeline{};
 
 void report_validation_error();
 
@@ -317,6 +320,31 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     return create(desc, allocator, result);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache cache, uint32_t count,
+                                               const VkGraphicsPipelineCreateInfo* infos,
+                                               const VkAllocationCallbacks* allocator, VkPipeline* result) {
+    const auto status = find<PFN_vkCreateGraphicsPipelines>(device, "vkCreateGraphicsPipelines")(
+        device, cache, count, infos, allocator, result);
+    if (status != VK_SUCCESS || count == 0)
+        return status;
+    std::lock_guard lock(control);
+    last_pipeline = {std::bit_cast<uint64_t>(infos->layout), 0, 0, 0, 0};
+    for (auto* entry = static_cast<const VkBaseInStructure*>(infos->pNext); entry != nullptr; entry = entry->pNext) {
+        if (entry->sType != VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO)
+            continue;
+        // Vulkan identifies the concrete pNext structure through its type field.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto& rendering = *reinterpret_cast<const VkPipelineRenderingCreateInfo*>(entry);
+        last_pipeline.dynamic_rendering = infos->renderPass == VK_NULL_HANDLE ? 1u : 0u;
+        if (rendering.colorAttachmentCount != 0)
+            last_pipeline.color_format = khaoz::gpu::abi_u32(rendering.pColorAttachmentFormats[0]);
+        last_pipeline.depth_format = khaoz::gpu::abi_u32(rendering.depthAttachmentFormat);
+        last_pipeline.stencil_format = khaoz::gpu::abi_u32(rendering.stencilAttachmentFormat);
+        break;
+    }
+    return status;
+}
+
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
     const std::string_view symbol{name};
     if (device != VK_NULL_HANDLE)
@@ -327,6 +355,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(wait);
     if (symbol == "vkCreateShaderModule")
         return entry_point<PFN_vkVoidFunction>(create_shader);
+    if (symbol == "vkCreateGraphicsPipelines")
+        return entry_point<PFN_vkVoidFunction>(create_graphics);
     if (symbol == "vkAllocateDescriptorSets")
         return entry_point<PFN_vkVoidFunction>(allocate_descriptors);
     if (symbol == "vkFreeDescriptorSets")
@@ -433,6 +463,11 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_shader_modes(shader_modes* modes) {
     std::lock_guard lock(control);
     *modes = shader_modes_seen;
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_pipeline(gpu_fixture_pipeline_info* info) {
+    std::lock_guard lock(control);
+    *info = last_pipeline;
 }
 
 extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL

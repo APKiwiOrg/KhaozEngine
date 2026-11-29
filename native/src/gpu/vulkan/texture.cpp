@@ -1,5 +1,6 @@
 #include "texture.hpp"
 #include "device.hpp"
+#include "pixel_format.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -10,31 +11,12 @@ namespace {
 
 using namespace khaoz::gpu;
 
-struct pixel_format {
-    VkFormat format;
-    uint32_t bytes;
-};
-
 pixel_format color_format(uint32_t format) {
-    switch (format) {
-    case abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM):
-        return {VK_FORMAT_R8G8B8A8_UNORM, 4};
-    case abi_u32(KHAOZ_GPU_FORMAT_R32_FLOAT):
-        return {VK_FORMAT_R32_SFLOAT, 4};
-    case abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM):
-        return {VK_FORMAT_R8_UNORM, 1};
-    case abi_u32(KHAOZ_GPU_FORMAT_BGRA8_UNORM):
-        return {VK_FORMAT_B8G8R8A8_UNORM, 4};
-    case abi_u32(KHAOZ_GPU_FORMAT_RGBA16_FLOAT):
-        return {VK_FORMAT_R16G16B16A16_SFLOAT, 8};
-    case abi_u32(KHAOZ_GPU_FORMAT_RG16_FLOAT):
-        return {VK_FORMAT_R16G16_SFLOAT, 4};
-    case abi_u32(KHAOZ_GPU_FORMAT_RGBA32_FLOAT):
-        return {VK_FORMAT_R32G32B32A32_SFLOAT, 16};
-    default:
+    const auto mapped = find_color_format(format);
+    if (mapped.format == VK_FORMAT_UNDEFINED)
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
                "The candidate does not support this texture format");
-    }
+    return mapped;
 }
 
 uint32_t layer_count(const khaoz_gpu_texture_desc& request) {

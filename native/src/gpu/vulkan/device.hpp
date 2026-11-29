@@ -1,6 +1,7 @@
 #pragma once
 
 #include "descriptor_pools.hpp"
+#include "graphics_pipeline.hpp"
 #include "image_layout_tracker.hpp"
 #include "loader.hpp"
 #include "memory.hpp"
@@ -128,11 +129,14 @@ class device {
     VkDevice handle{};
     shader_module_cache shader_modules{api, handle};
     resource_layout_cache descriptor_layouts{api, handle};
+    pipeline_layout_cache pipeline_layouts{api, handle};
+    graphics_pipeline_compiler pipelines{api, handle};
     descriptor_pools descriptors;
     VmaAllocator allocator{};
     adapter physical{};
     bool sampler_anisotropy{};
     bool sampler_lod_bias{};
+    VkPhysicalDeviceFeatures enabled_features{};
 
   private:
     class active_operation {

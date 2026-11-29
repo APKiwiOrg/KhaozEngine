@@ -157,16 +157,19 @@ void device::create_device() {
     features12.timelineSemaphore = VK_TRUE;
     auto features13 = info<VkPhysicalDeviceVulkan13Features>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES);
     features13.synchronization2 = VK_TRUE;
+    features13.dynamicRendering = VK_TRUE;
     features12.pNext = &features13;
     VkPhysicalDeviceFeatures available{};
     instance_api_.vkGetPhysicalDeviceFeatures(physical.handle, &available);
     sampler_anisotropy = available.samplerAnisotropy != 0;
     sampler_lod_bias = !physical.portability_subset;
-    VkPhysicalDeviceFeatures enabled{};
-    enabled.samplerAnisotropy = sampler_anisotropy;
+    enabled_features.samplerAnisotropy = available.samplerAnisotropy;
+    enabled_features.depthClamp = available.depthClamp;
+    enabled_features.fillModeNonSolid = available.fillModeNonSolid;
+    enabled_features.independentBlend = available.independentBlend;
     auto desc = info<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
     desc.pNext = &features12;
-    desc.pEnabledFeatures = &enabled;
+    desc.pEnabledFeatures = &enabled_features;
     desc.queueCreateInfoCount = 1;
     desc.pQueueCreateInfos = &queue;
     if (physical.portability_subset) {
@@ -294,6 +297,8 @@ void device::release() noexcept {
     if (handle != VK_NULL_HANDLE) {
         texture_setup_.reset();
         pending_.clear();
+        pipelines.clear();
+        pipeline_layouts.clear();
         descriptors.clear();
         descriptor_layouts.clear();
         shader_modules.clear();

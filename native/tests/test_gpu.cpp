@@ -640,6 +640,7 @@ TEST_SUITE("GpuWait") {
 #include "gpu_fixture_control.hpp"
 
 #include <dlfcn.h>
+#include <volk.h>
 
 namespace {
 
@@ -659,9 +660,47 @@ class wait_control {
         control(command);
     }
 
+    gpu_fixture_pipeline_info pipeline_info() const {
+        const auto address = dlsym(module_, "gpu_fixture_last_pipeline");
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto read = reinterpret_cast<void (*)(gpu_fixture_pipeline_info*)>(address);
+        REQUIRE(read != nullptr);
+        gpu_fixture_pipeline_info info{};
+        read(&info);
+        return info;
+    }
+
   private:
     void* module_;
 };
+
+khaoz_gpu_handle pipeline_fixture_program(const headless& device) {
+    const khaoz_gpu_shader_stage_desc vertex{
+        sizeof(vertex), KHAOZ_GPU_DESCRIPTOR_VERSION, shader_fixture_words.data(), "vert", shader_fixture_bytes, 4, 0};
+    auto fragment = vertex;
+    fragment.entry_point = "frag";
+    const khaoz_gpu_shader_program_desc desc{
+        sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &vertex, &fragment, nullptr, 0};
+    khaoz_gpu_handle program{};
+    ok(khaoz_gpu_shader_program_create(device.id, &desc, &program, nullptr));
+    return program;
+}
+
+khaoz_gpu_graphics_pipeline_desc pipeline_fixture_desc(khaoz_gpu_handle program) {
+    using khaoz::gpu::abi_u32;
+    static constexpr khaoz_gpu_pipeline_attachment color{
+        sizeof(color), KHAOZ_GPU_DESCRIPTOR_VERSION, abi_u32(KHAOZ_GPU_FORMAT_BGRA8_UNORM), 0, 0, 0, 0, 0, 0, 0};
+    khaoz_gpu_graphics_pipeline_desc desc{};
+    desc.size = sizeof(desc);
+    desc.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    desc.program = program;
+    desc.colors = &color;
+    desc.color_count = 1;
+    desc.sample_count = 1;
+    desc.depth_clip = 1;
+    return desc;
+}
 
 struct transfer_destination {
     khaoz_gpu_handle staging;
@@ -683,6 +722,51 @@ void submit_transfer(const headless& device, const transfer_destination& target)
 } // namespace
 
 TEST_SUITE("GpuWait") {
+    TEST_CASE("GraphicsPipelinesSharePipelineLayoutBySetList") {
+        headless device;
+        const wait_control control;
+        auto desc = pipeline_fixture_desc(pipeline_fixture_program(device));
+        khaoz_gpu_handle pipeline{};
+        ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, nullptr));
+        const auto empty = control.pipeline_info().layout;
+        REQUIRE(empty != 0);
+
+        const khaoz_gpu_resource_layout_desc layout_desc{sizeof(layout_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, nullptr, 0};
+        khaoz_gpu_handle layout{};
+        ok(khaoz_gpu_resource_layout_create(device.id, &layout_desc, &layout, nullptr));
+        desc.layouts = &layout;
+        desc.layout_count = 1;
+        ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, nullptr));
+        const auto one_set = control.pipeline_info().layout;
+        REQUIRE(one_set != 0);
+        CHECK(one_set != empty);
+        ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, nullptr));
+        CHECK(control.pipeline_info().layout == one_set);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("GraphicsPipelineUsesCompiledStagesAndRenderingFormats") {
+        using khaoz::gpu::abi_u32;
+        headless device;
+        const wait_control control;
+        auto desc = pipeline_fixture_desc(pipeline_fixture_program(device));
+        desc.has_depth = 1;
+        desc.depth_format = abi_u32(KHAOZ_GPU_FORMAT_R32_FLOAT);
+        desc.depth_test = 1;
+        desc.depth_write = 1;
+        desc.depth_compare = abi_u32(KHAOZ_GPU_COMPARE_LESS_EQUAL);
+        khaoz_gpu_handle pipeline{};
+        ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, nullptr));
+        REQUIRE(pipeline != 0);
+        const auto observed = control.pipeline_info();
+        CHECK(observed.dynamic_rendering == 1);
+        CHECK(observed.color_format == abi_u32(VK_FORMAT_B8G8R8A8_UNORM));
+        CHECK(observed.depth_format == abi_u32(VK_FORMAT_D32_SFLOAT));
+        CHECK(observed.stencil_format == abi_u32(VK_FORMAT_UNDEFINED));
+        ok(khaoz_gpu_resource_destroy(device.id, pipeline, nullptr));
+        device.verify_and_close();
+    }
+
     TEST_CASE("LossRetainsAcceptedUploadUntilIdleIsEstablished") {
         const wait_control control;
         headless device;

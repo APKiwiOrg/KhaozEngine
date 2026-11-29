@@ -26,3 +26,4 @@ khaoz_gpu_sampler_create
 khaoz_gpu_shader_program_create
 khaoz_gpu_resource_layout_create
 khaoz_gpu_resource_set_create
+khaoz_gpu_graphics_pipeline_create

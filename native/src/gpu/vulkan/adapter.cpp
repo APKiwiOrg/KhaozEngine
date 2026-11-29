@@ -26,6 +26,8 @@ const char* missing_requirement(const VolkInstanceTable& api, VkPhysicalDevice p
         return "Timeline semaphores are required";
     if (!features13.synchronization2)
         return "Synchronization2 is required";
+    if (!features13.dynamicRendering)
+        return "Dynamic rendering is required";
 
     VkPhysicalDeviceMemoryProperties memory{};
     api.vkGetPhysicalDeviceMemoryProperties(physical, &memory);

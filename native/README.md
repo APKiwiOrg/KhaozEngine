@@ -113,8 +113,12 @@ budgets for each descriptor type and set slot. A set owns strong references to i
 and resources. Its final reference returns the allocation to the pool, so a recording can
 keep the full set alive through submission retirement. The descriptor profile covers plain
 and dynamic uniform buffers, read-only structured buffers, sampled textures and samplers.
-Render targets, depth textures, multisampling, generated mipmaps, pipelines, compute
-and timestamps are unavailable.
+Graphics pipelines compile from the program's shader modules and entry points. Each ordered
+set layout list shares one pipeline layout. Dynamic rendering takes the color and depth formats
+from the pipeline description, and the driver cache lives in memory for the device's lifetime.
+The pipeline and its layout stay alive through any recording that retains them.
+Render targets, depth textures, multisampled images, generated mipmaps, draws, compute and
+timestamps are unavailable.
 
 Submission and recording operations serialize per device. Every drain flushes pending setup,
 snapshots the submitted timeline and releases the device lock before waiting. The timeout

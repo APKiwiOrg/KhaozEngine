@@ -17,6 +17,8 @@ struct VkDescriptorSet_T {};
 struct VkSampler_T {};
 struct VkCommandPool_T {};
 struct VkCommandBuffer_T {};
+struct VkPipelineLayout_T {};
+struct VkPipeline_T {};
 
 struct VkDevice_T {
     VkDescriptorSetLayout_T layout;
@@ -25,6 +27,9 @@ struct VkDevice_T {
     VkSampler_T sampler;
     VkCommandPool_T command_pool;
     VkCommandBuffer_T commands;
+    VkPipelineLayout_T pipeline_layout;
+    VkPipeline_T pipeline;
+    bool pipeline_live{};
     std::atomic_uint64_t completed{};
     size_t next_set{};
     std::atomic<uint32_t> live_sets{};
@@ -86,6 +91,18 @@ VKAPI_ATTR VkResult VKAPI_CALL free_set(VkDevice device, VkDescriptorPool, uint3
 
 VKAPI_ATTR void VKAPI_CALL write_set(VkDevice, uint32_t, const VkWriteDescriptorSet*, uint32_t,
                                      const VkCopyDescriptorSet*) {}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_pipeline(VkDevice device, VkPipelineCache, uint32_t,
+                                               const VkGraphicsPipelineCreateInfo*, const VkAllocationCallbacks*,
+                                               VkPipeline* out) {
+    device->pipeline_live = true;
+    *out = &device->pipeline;
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_pipeline(VkDevice device, VkPipeline, const VkAllocationCallbacks*) {
+    device->pipeline_live = false;
+}
 
 VKAPI_ATTR VkResult VKAPI_CALL allocate_commands(VkDevice device, const VkCommandBufferAllocateInfo*,
                                                  VkCommandBuffer* out) {
@@ -156,6 +173,10 @@ class retirement_device {
         api.vkWaitSemaphores = wait_semaphore;
         api.vkDeviceWaitIdle = wait_idle;
         api.vkDestroyDevice = destroy_device;
+        api.vkCreatePipelineLayout = create<VkPipelineLayout, VkPipelineLayoutCreateInfo, &VkDevice_T::pipeline_layout>;
+        api.vkDestroyPipelineLayout = destroy<VkPipelineLayout>;
+        api.vkCreateGraphicsPipelines = create_pipeline;
+        api.vkDestroyPipeline = destroy_pipeline;
         id = khaoz::gpu::registry().add(0, KHAOZ_GPU_KIND_DEVICE, owner);
         owner->bind_token(id);
     }
@@ -215,6 +236,38 @@ khaoz_gpu_handle record_set(const retirement_device& device, khaoz_gpu_handle se
 } // namespace
 
 TEST_SUITE("GpuDescriptorRetirement") {
+    TEST_CASE("RevokedPipelineRetiresWithItsRecording") {
+        using namespace khaoz::vulkan;
+        using khaoz::gpu::registry;
+        retirement_device device;
+        const auto owner = device_for(device.id);
+        const auto commands = record_set(device, 0);
+        khaoz_gpu_handle pipeline{};
+        std::weak_ptr<graphics_pipeline> retained;
+        {
+            const auto layout = owner->pipeline_layouts.get_or_create({});
+            const auto request = info<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
+            const auto value =
+                std::make_shared<graphics_pipeline>(owner->api, owner->handle, layout, VK_NULL_HANDLE, request);
+            pipeline = registry().add(device.id, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE, value);
+            retained = value;
+            commands_for(device.id, commands)->active->retain(value);
+        }
+        REQUIRE(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_resource_destroy(device.id, pipeline, nullptr) == KHAOZ_OK);
+        uint32_t completed{};
+        REQUIRE(khaoz_gpu_device_wait(device.id, 0, &completed, nullptr) == KHAOZ_OK);
+        CHECK(completed == 0);
+        CHECK_FALSE(retained.expired());
+        CHECK(device.driver.pipeline_live);
+
+        device.driver.completed = 1;
+        REQUIRE(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr) == KHAOZ_OK);
+        CHECK(completed == 1);
+        CHECK(retained.expired());
+        CHECK_FALSE(device.driver.pipeline_live);
+    }
+
     TEST_CASE("DescriptorSetAndResourcesRetireWithRecording") {
         using namespace khaoz::vulkan;
         using khaoz::gpu::registry;

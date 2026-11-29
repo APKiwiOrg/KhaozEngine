@@ -2,6 +2,14 @@
 
 #include <cstdint>
 
+struct gpu_fixture_pipeline_info {
+    uint64_t layout;
+    uint32_t dynamic_rendering;
+    uint32_t color_format;
+    uint32_t depth_format;
+    uint32_t stencil_format;
+};
+
 enum class gpu_fixture_command : uint8_t {
     lose_next_submit,
     fail_next_idle,

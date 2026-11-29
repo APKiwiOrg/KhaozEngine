@@ -50,6 +50,12 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_SET_BUFFER_ALIGNMENT = 42,
     KHAOZ_GPU_REASON_SET_BUFFER_LIMIT = 43,
     KHAOZ_GPU_REASON_SET_TEXTURE_USAGE = 44,
+    KHAOZ_GPU_REASON_PIPELINE_LAYOUT = 45,
+    KHAOZ_GPU_REASON_GRAPHICS_PIPELINE = 46,
+    KHAOZ_GPU_REASON_PIPELINE_DYNAMIC_LIMIT = 47,
+    KHAOZ_GPU_REASON_PIPELINE_ENUM = 48,
+    KHAOZ_GPU_REASON_PIPELINE_FEATURE = 49,
+    KHAOZ_GPU_REASON_PIPELINE_BINDINGS = 50,
 }
 
 internal enum khaoz_gpu_kind
@@ -63,6 +69,7 @@ internal enum khaoz_gpu_kind
     KHAOZ_GPU_KIND_SHADER_PROGRAM = 7,
     KHAOZ_GPU_KIND_RESOURCE_LAYOUT = 8,
     KHAOZ_GPU_KIND_RESOURCE_SET = 9,
+    KHAOZ_GPU_KIND_GRAPHICS_PIPELINE = 10,
 }
 
 internal enum khaoz_gpu_buffer_usage
@@ -559,11 +566,248 @@ internal unsafe partial struct khaoz_gpu_resource_set_desc
     public uint binding_count;
 }
 
+internal enum khaoz_gpu_topology
+{
+    KHAOZ_GPU_TOPOLOGY_TRIANGLE_LIST = 0,
+    KHAOZ_GPU_TOPOLOGY_TRIANGLE_STRIP = 1,
+    KHAOZ_GPU_TOPOLOGY_LINE_LIST = 2,
+    KHAOZ_GPU_TOPOLOGY_LINE_STRIP = 3,
+    KHAOZ_GPU_TOPOLOGY_POINT_LIST = 4,
+}
+
+internal enum khaoz_gpu_vertex_format
+{
+    KHAOZ_GPU_VERTEX_FORMAT_FLOAT1 = 0,
+    KHAOZ_GPU_VERTEX_FORMAT_FLOAT2 = 1,
+    KHAOZ_GPU_VERTEX_FORMAT_FLOAT3 = 2,
+    KHAOZ_GPU_VERTEX_FORMAT_FLOAT4 = 3,
+}
+
+internal enum khaoz_gpu_cull
+{
+    KHAOZ_GPU_CULL_BACK = 0,
+    KHAOZ_GPU_CULL_FRONT = 1,
+    KHAOZ_GPU_CULL_NONE = 2,
+}
+
+internal enum khaoz_gpu_fill
+{
+    KHAOZ_GPU_FILL_SOLID = 0,
+    KHAOZ_GPU_FILL_WIREFRAME = 1,
+}
+
+internal enum khaoz_gpu_front_face
+{
+    KHAOZ_GPU_FRONT_FACE_CLOCKWISE = 0,
+    KHAOZ_GPU_FRONT_FACE_COUNTER_CLOCKWISE = 1,
+}
+
+internal enum khaoz_gpu_compare
+{
+    KHAOZ_GPU_COMPARE_NEVER = 0,
+    KHAOZ_GPU_COMPARE_LESS = 1,
+    KHAOZ_GPU_COMPARE_EQUAL = 2,
+    KHAOZ_GPU_COMPARE_LESS_EQUAL = 3,
+    KHAOZ_GPU_COMPARE_GREATER = 4,
+    KHAOZ_GPU_COMPARE_NOT_EQUAL = 5,
+    KHAOZ_GPU_COMPARE_GREATER_EQUAL = 6,
+    KHAOZ_GPU_COMPARE_ALWAYS = 7,
+}
+
+internal enum khaoz_gpu_blend_factor
+{
+    KHAOZ_GPU_BLEND_FACTOR_ZERO = 0,
+    KHAOZ_GPU_BLEND_FACTOR_ONE = 1,
+    KHAOZ_GPU_BLEND_FACTOR_SOURCE_COLOR = 2,
+    KHAOZ_GPU_BLEND_FACTOR_INVERSE_SOURCE_COLOR = 3,
+    KHAOZ_GPU_BLEND_FACTOR_SOURCE_ALPHA = 4,
+    KHAOZ_GPU_BLEND_FACTOR_INVERSE_SOURCE_ALPHA = 5,
+    KHAOZ_GPU_BLEND_FACTOR_DESTINATION_COLOR = 6,
+    KHAOZ_GPU_BLEND_FACTOR_INVERSE_DESTINATION_COLOR = 7,
+    KHAOZ_GPU_BLEND_FACTOR_DESTINATION_ALPHA = 8,
+    KHAOZ_GPU_BLEND_FACTOR_INVERSE_DESTINATION_ALPHA = 9,
+    KHAOZ_GPU_BLEND_FACTOR_CONSTANT = 10,
+    KHAOZ_GPU_BLEND_FACTOR_INVERSE_CONSTANT = 11,
+}
+
+internal enum khaoz_gpu_blend_operation
+{
+    KHAOZ_GPU_BLEND_OPERATION_ADD = 0,
+    KHAOZ_GPU_BLEND_OPERATION_SUBTRACT = 1,
+    KHAOZ_GPU_BLEND_OPERATION_REVERSE_SUBTRACT = 2,
+    KHAOZ_GPU_BLEND_OPERATION_MINIMUM = 3,
+    KHAOZ_GPU_BLEND_OPERATION_MAXIMUM = 4,
+}
+
+internal enum khaoz_gpu_pipeline_field
+{
+    KHAOZ_GPU_PIPELINE_FIELD_TOPOLOGY = 0,
+    KHAOZ_GPU_PIPELINE_FIELD_VERTEX_FORMAT = 1,
+    KHAOZ_GPU_PIPELINE_FIELD_CULL = 2,
+    KHAOZ_GPU_PIPELINE_FIELD_FILL = 3,
+    KHAOZ_GPU_PIPELINE_FIELD_FRONT_FACE = 4,
+    KHAOZ_GPU_PIPELINE_FIELD_COMPARE = 5,
+    KHAOZ_GPU_PIPELINE_FIELD_BLEND_FACTOR = 6,
+    KHAOZ_GPU_PIPELINE_FIELD_BLEND_OPERATION = 7,
+    KHAOZ_GPU_PIPELINE_FIELD_PIXEL_FORMAT = 8,
+    KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT = 9,
+    KHAOZ_GPU_PIPELINE_FIELD_DEPTH_CLAMP = 10,
+    KHAOZ_GPU_PIPELINE_FIELD_INDEPENDENT_BLEND = 11,
+}
+
+internal partial struct khaoz_gpu_vertex_binding
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint per_instance;
+}
+
+internal partial struct khaoz_gpu_vertex_attribute
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint binding;
+
+    [NativeTypeName("uint32_t")]
+    public uint offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint format;
+}
+
+internal partial struct khaoz_gpu_pipeline_attachment
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint format;
+
+    [NativeTypeName("uint32_t")]
+    public uint blend_enabled;
+
+    [NativeTypeName("uint32_t")]
+    public uint source_color;
+
+    [NativeTypeName("uint32_t")]
+    public uint destination_color;
+
+    [NativeTypeName("uint32_t")]
+    public uint color_operation;
+
+    [NativeTypeName("uint32_t")]
+    public uint source_alpha;
+
+    [NativeTypeName("uint32_t")]
+    public uint destination_alpha;
+
+    [NativeTypeName("uint32_t")]
+    public uint alpha_operation;
+}
+
+internal unsafe partial struct khaoz_gpu_graphics_pipeline_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("khaoz_gpu_handle")]
+    public ulong program;
+
+    [NativeTypeName("const khaoz_gpu_handle *")]
+    public ulong* layouts;
+
+    [NativeTypeName("uint32_t")]
+    public uint layout_count;
+
+    [NativeTypeName("const khaoz_gpu_vertex_binding *")]
+    public khaoz_gpu_vertex_binding* vertex_bindings;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_binding_count;
+
+    [NativeTypeName("const khaoz_gpu_vertex_attribute *")]
+    public khaoz_gpu_vertex_attribute* vertex_attributes;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_attribute_count;
+
+    [NativeTypeName("const khaoz_gpu_pipeline_attachment *")]
+    public khaoz_gpu_pipeline_attachment* colors;
+
+    [NativeTypeName("uint32_t")]
+    public uint color_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint has_depth;
+
+    [NativeTypeName("uint32_t")]
+    public uint depth_format;
+
+    [NativeTypeName("uint32_t")]
+    public uint sample_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint topology;
+
+    [NativeTypeName("uint32_t")]
+    public uint cull;
+
+    [NativeTypeName("uint32_t")]
+    public uint fill;
+
+    [NativeTypeName("uint32_t")]
+    public uint front_face;
+
+    [NativeTypeName("uint32_t")]
+    public uint depth_clip;
+
+    [NativeTypeName("uint32_t")]
+    public uint depth_test;
+
+    [NativeTypeName("uint32_t")]
+    public uint depth_write;
+
+    [NativeTypeName("uint32_t")]
+    public uint depth_compare;
+
+    [NativeTypeName("float[4]")]
+    public _blend_constant_e__FixedBuffer blend_constant;
+
+    [InlineArray(4)]
+    public partial struct _blend_constant_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_device_create([NativeTypeName("const khaoz_gpu_device_desc *")] khaoz_gpu_device_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* device, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_graphics_pipeline_create([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_graphics_pipeline_desc *")] khaoz_gpu_graphics_pipeline_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* pipeline, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

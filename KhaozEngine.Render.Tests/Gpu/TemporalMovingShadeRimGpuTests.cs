@@ -18,8 +18,8 @@ namespace KhaozEngine.Tests.Gpu
     public sealed partial class TemporalMovingShadeRimGpuTests(TemporalMovingShadeRimScene scene, ITestOutputHelper output)
         : IClassFixture<TemporalMovingShadeRimScene>
     {
-        [GpuFact]
-        public void Moving_shadow_receivers_keep_their_leading_and_trailing_rims()
+        [GpuTheory, TemporalHistoryModeData]
+        public void Moving_shadow_receivers_keep_their_leading_and_trailing_rims(TemporalHistoryDetail detail)
         {
             // Owner accepted on 2026-10-19 after real-scene clips: the visibility lock release removes held shadow
             // sparkle, and this synthetic value is the measured cost of that release. No large-change response ships.
@@ -30,14 +30,19 @@ namespace KhaozEngine.Tests.Gpu
                     foreach (float motion in shadow == 0f ? new[] { 0.5f, 1f, 2f, 4f, 8f } : new[] { 1f, 2f })
                     {
                         string name = $"{preset} {(shadow == 0f ? "M" : "MS")} {motion:0.0}";
-                        byte[][] frames = scene.Capture(preset, shadow, motion, reference: false);
+                        byte[][] frames = scene.For(detail).Capture(preset, shadow, motion, reference: false);
                         byte[][] reference = scene.Capture(preset, shadow, motion, reference: true);
                         foreach ((string rim, TemporalReviewFigures figures) in Measure(frames, reference, motion))
                         {
                             output.WriteLine($"RIM {TemporalDeviceClass.Name}|{name} {rim}|{figures}");
                             output.WriteLine($"RIM-EXACT|{TemporalDeviceClass.Name}|{name} {rim}|{figures.Error:R}"
                                 + $"|{figures.Change:R}|{figures.Temporal:R}|{figures.Reference:R}");
-                            TemporalReviewBaseline.Check("rim", $"{name} {rim}", figures, failures);
+                            var limits = TemporalReviewBaseline.ReportLimits("rim", $"{name} {rim}", detail);
+                            TemporalModeReport.Cell(output, "moving shade rim", $"{name}/{rim}/error", detail,
+                                figures.Error, limits.Error);
+                            TemporalModeReport.Cell(output, "moving shade rim", $"{name}/{rim}/temporal", detail,
+                                figures.Temporal, limits.Temporal);
+                            TemporalReviewBaseline.Check("rim", $"{name} {rim}", detail, figures, failures);
                         }
                     }
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
@@ -55,7 +60,7 @@ namespace KhaozEngine.Tests.Gpu
             for (int i = 0; i < reused.Length; i++) Assert.Equal(control[i], reused[i]);
         }
 
-        static IEnumerable<(string, TemporalReviewFigures)> Measure(byte[][] frames, byte[][] reference, float motion, bool validate = true)
+        static IEnumerable<(string, TemporalReviewFigures)> Measure(byte[][] frames, byte[][] reference, float motion)
         {
             var regions = new[] { new ShadowEdgeRegion(), new ShadowEdgeRegion(), new ShadowEdgeRegion(),
                 new ShadowEdgeRegion() };
@@ -88,7 +93,6 @@ namespace KhaozEngine.Tests.Gpu
             for (int i = 0; i < regions.Length; i++)
             {
                 ShadowEdgeRegion r = regions[i];
-                if (validate)
                 Assert.True(r.Count >= 4000, $"{names[i]} rim has only {r.Count} samples");
                 yield return (names[i], new(r.Mean, r.Change, r.ChangeError, r.ChangeRef));
             }
@@ -100,17 +104,15 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class TemporalMovingShadeRimScene : IDisposable
     {
         readonly TemporalHistoryDetail _detail;
-        readonly TemporalDetailGate _gate;
-        readonly Dictionary<(TemporalHistoryDetail, TemporalDetailGate), TemporalMovingShadeRimScene> _variants = new();
+        readonly Dictionary<TemporalHistoryDetail, TemporalMovingShadeRimScene> _variants = new();
 
-        public TemporalMovingShadeRimScene() : this(TemporalHistoryDetail.Display, TemporalDetailGate.Production) { }
-        TemporalMovingShadeRimScene(TemporalHistoryDetail detail, TemporalDetailGate gate) { _detail = detail; _gate = gate; }
+        public TemporalMovingShadeRimScene() : this(TemporalHistoryDetail.Display) { }
+        TemporalMovingShadeRimScene(TemporalHistoryDetail detail) => _detail = detail;
 
-        internal TemporalMovingShadeRimScene For(TemporalHistoryDetail detail, TemporalDetailGate gate)
+        internal TemporalMovingShadeRimScene For(TemporalHistoryDetail detail)
         {
-            if (detail == _detail && gate == _gate) return this;
-            var key = (detail, gate);
-            if (!_variants.TryGetValue(key, out var scene)) _variants.Add(key, scene = new(detail, gate));
+            if (detail == _detail) return this;
+            if (!_variants.TryGetValue(detail, out var scene)) _variants.Add(detail, scene = new(detail));
             return scene;
         }
 
@@ -126,13 +128,7 @@ namespace KhaozEngine.Tests.Gpu
             if (reference) fx = _reference ??= new TemporalFixture(W * Factor, H * Factor);
             else
             {
-                if (_temporal is null)
-                {
-                    _temporal = new TemporalFixture(W, H);
-                    if (_detail == TemporalHistoryDetail.Fine && _gate != TemporalDetailGate.Production)
-                        TemporalTestResolve.Install(_temporal, source => TemporalDetailGateVariants.Rewrite(source, _gate));
-                }
-                fx = _temporal;
+                fx = _temporal ??= new TemporalFixture(W, H);
                 int pad = (144 - _issued % 144) % 144;
                 fx.SkipFrames(pad);
                 _issued += pad;

@@ -53,13 +53,16 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   program, pipeline, sampler and parameter buffer are gone. The reset stores the same colour bits on Apple Metal
   hardware and on the hosted Direct3D 11 and Vulkan software rasterizers. Fine has not run on Direct3D 11 or
   Vulkan hardware. [#1838](https://github.com/APKiwiOrg/KhaozEngine/issues/1838)
+- The default temporal history mode now has asserted limits of its own on the moving protocols on all three
+  backends, where it was only reported. They hold on Apple Metal hardware and on the hosted Direct3D 11 and
+  Vulkan software rasterizers. [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
 - The 2D shaders are Slang, compiled at build time into a bundle the owning assembly embeds. `SpriteBatch`,
   masked sprite draws and `GpuScaledCopy` load their programs through `GpuShaderBundle` and
   `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` and no longer compile GLSL at load. Every factory they
   draw through now receives a compiled program, so a fake or wrapping factory that serves them must implement or
-  forward `CreateShaders`. Their pixels match the committed goldens on all three backends. Games and players need no new tool. Building the engine fetches
-  the pinned slangc 2026.23, checks its SHA-256 and caches it under `KHAOZ_SLANGC_CACHE`, and `SLANGC` names a
-  local copy instead. [Shaders](docs/SHADERS.md)
+  forward `CreateShaders`. Their pixels match the committed goldens on all three backends. Games and players
+  need no new tool. Building the engine fetches the pinned slangc 2026.23, checks its SHA-256 and caches it
+  under `KHAOZ_SLANGC_CACHE`, and `SLANGC` names a local copy instead. [Shaders](docs/SHADERS.md)
 - A pipeline built from a compiled program refuses resource layouts that do not match its bindings one to one
   with `ShaderValidationRefusal.BundleLayoutMismatch`, and Direct3D 11 refuses bundled HLSL registers that
   differ from its layout rule with `D3D11RegisterMismatch`. A missing, stale or malformed bundle refuses at load

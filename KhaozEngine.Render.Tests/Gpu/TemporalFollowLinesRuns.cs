@@ -57,35 +57,21 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class TemporalFollowLinesRuns
     {
         readonly TemporalHistoryDetail _detail;
-        readonly TemporalDetailGate _gate;
-        readonly Dictionary<TemporalDetailGate, TemporalFollowLinesRuns> _gates = new();
         readonly TemporalHistoryVariants<TemporalFollowLinesRuns> _variants;
 
         public TemporalFollowLinesRuns() : this(TemporalHistoryDetail.Display) { }
 
-        TemporalFollowLinesRuns(TemporalHistoryDetail detail, TemporalHistoryVariants<TemporalFollowLinesRuns>? variants = null,
-            TemporalDetailGate gate = TemporalDetailGate.Production)
+        TemporalFollowLinesRuns(TemporalHistoryDetail detail, TemporalHistoryVariants<TemporalFollowLinesRuns>? variants = null)
         {
             _detail = detail;
-            _gate = gate;
-            _variants = variants ?? new TemporalHistoryVariants<TemporalFollowLinesRuns>(this, detail, (mode, pool) => new(mode, pool, gate));
+            _variants = variants ?? new TemporalHistoryVariants<TemporalFollowLinesRuns>(this, detail, (mode, pool) => new(mode, pool));
         }
 
         internal TemporalFollowLinesRuns For(TemporalHistoryDetail detail) => _variants.For(detail);
 
-        internal TemporalFollowLinesRuns ForGate(TemporalDetailGate gate)
-        {
-            if (gate == TemporalDetailGate.Production) return For(TemporalHistoryDetail.Fine);
-            if (!_gates.TryGetValue(gate, out var source))
-                _gates.Add(gate, source = new TemporalFollowLinesRuns(TemporalHistoryDetail.Fine, gate: gate));
-            return source;
-        }
-
         void Detail(Scene3D scene)
         {
             scene.Post.Temporal.HistoryDetail = _detail;
-            if (_detail == TemporalHistoryDetail.Fine && _gate != TemporalDetailGate.Production)
-                scene.InstallTemporalResolveForTests(source => TemporalDetailGateVariants.Rewrite(source, _gate));
         }
 
 

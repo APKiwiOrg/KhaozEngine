@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -7,12 +8,10 @@ internal readonly record struct TemporalReviewLimits(double Error, double? Chang
 
 internal static partial class TemporalReviewBaseline
 {
-    internal static TemporalReviewLimits ReportLimits(string kind, string name)
+    internal static TemporalReviewLimits ReportLimits(string kind, string name, TemporalHistoryDetail detail)
     {
-        TemporalReviewFigures before;
-        bool found = kind == "rim" ? TemporalShadowFilterBaseline.TryGetValue(TemporalDeviceClass.Name, name, out before)
-            : Before.TryGetValue((TemporalDeviceClass.Name, kind, name), out before);
-        if (!found) throw new InvalidOperationException("The diagnostic cell has no existing control.");
+        if (!TryGetBaseline(TemporalDeviceClass.Name, kind, name, detail, out TemporalReviewFigures before))
+            throw new InvalidOperationException("The diagnostic cell has no existing control.");
         return new(Limit(before.Error), kind == "diagonal" ? Limit(before.Change) : null, Limit(before.Temporal),
             before.Reference, ReferenceTolerance);
     }

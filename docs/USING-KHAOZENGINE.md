@@ -4976,8 +4976,10 @@ TemporalDiagnostics diagnostics = scene.LastTemporalDiagnostics;
   Quality, fully lit and shadowed, on an Apple M2 Max (2026-11-16 UTC), about 2.9 to 3.5 times the Display
   split resolve's cost. A game frame with sun shadows takes the path of the shadowed measurement. The
   measured gap exceeds the report-only 3 ms target at Native. The suite asserts its moving-detail protocols
-  for Display and reports them for Fine. The passes, their measured times and the precision reasons for their
-  structure are in the
+  in both modes. Fine takes Display's bounds except on the few cells it measures outside them, which carry
+  [limits of Fine's own](design/TEMPORAL-RESOLVE.md#fine-limits-on-the-moving-protocols). Those
+  limits are proven on Apple Metal hardware and the hosted software rasterizers only. The passes, their
+  measured times and the precision reasons for their structure are in the
   [resolve design](design/TEMPORAL-RESOLVE.md#cost-capture).
 - **Sharpening.** A contrast adaptive sharpen runs after the tonemap at display resolution.
   `Post.Temporal.Sharpness` runs from 0 (the pass does not run) to 1, default 0.25, and a value outside that range is

@@ -11,11 +11,10 @@ namespace KhaozEngine.Tests.Gpu
         /// phase.</summary>
         void Hold(IReadOnlyList<PhaseSweep> sweeps, string family)
         {
-            if (_reportOnly)
-            {
-                _reported.AddRange(sweeps.Select(sweep => (Family: family, Sweep: sweep)));
-                return;
-            }
+            foreach (PhaseSweep sweep in sweeps)
+                for (int i = 0; i < sweep.Phases.Length; i++)
+                    TemporalModeReport.Cell(output, $"follow phase/{family}", $"{sweep.Cell}/phase {sweep.Phases[i]}",
+                        _detail, sweep.Values[i], sweep.Bounds[i]);
             string[] over = sweeps.Where(s => s.Over > 0)
                 .Select(s => $"{s.Cell}: worst {s.Worst} at phase {s.WorstPhase}, {s.Over} of {s.Phases.Length} "
                     + $"phases over {(s.AtLeast ? s.Bounds.Max() : s.Bounds.Min())}")

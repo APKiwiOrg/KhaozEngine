@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using KhaozEngine.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -58,6 +59,31 @@ public sealed class TemporalShadowFilterBaselineTests
             new(0.001098, 0.000300, 0.000193, 0), failures);
         Assert.Single(failures);
         Assert.Contains("change", failures[0]);
+    }
+
+    [Theory]
+    [InlineData("hardware")]
+    [InlineData("WARP")]
+    [InlineData("lavapipe")]
+    public void Fine_reads_its_own_diagonal_row_and_Displays_where_it_has_none_on_each_device_class(string device)
+    {
+        // Above Display's raw change bound for this cell on every class and inside Fine's.
+        var figures = new TemporalReviewFigures(0, 0.0015, 0, 0.003729);
+        var fine = new List<string>();
+        TemporalReviewBaseline.Check(device, "diagonal", "Quality 45deg 2h pan0.3", TemporalHistoryDetail.Fine, figures, fine);
+        Assert.Empty(fine);
+        var display = new List<string>();
+        TemporalReviewBaseline.Check(device, "diagonal", "Quality 45deg 2h pan0.3", TemporalHistoryDetail.Display, figures,
+            display);
+        Assert.Single(display);
+        // The still cell has no Fine row, so Fine passes inside Display's change bound and fails above it.
+        var fallback = new List<string>();
+        TemporalReviewBaseline.Check(device, "diagonal", "Quality 45deg 2h pan0.0", TemporalHistoryDetail.Fine,
+            new TemporalReviewFigures(0, 0.0003, 0, 0), fallback);
+        Assert.Empty(fallback);
+        TemporalReviewBaseline.Check(device, "diagonal", "Quality 45deg 2h pan0.0", TemporalHistoryDetail.Fine,
+            new TemporalReviewFigures(0, 0.0005, 0, 0), fallback);
+        Assert.Single(fallback);
     }
 
     static string ControlPath(string file, [CallerFilePath] string source = "") =>

@@ -181,10 +181,13 @@ TEST_SUITE("GpuDevice") {
         khaoz_gpu_texture_region upload{sizeof(upload), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 0, 0, 0, 3, 2};
         const std::array<uint8_t, 6> stale{7, 8, 9, 1, 2, 3};
         const std::array<uint8_t, 6> bytes{21, 34, 55, 89, 144, 233};
-        ok(khaoz_gpu_texture_update(device.id, planes, &upload, stale.data(), stale.size(), nullptr));
+        ok(khaoz_gpu_texture_update(device.id, planes, &upload, stale.data(), static_cast<uint32_t>(stale.size()),
+                                    nullptr));
         upload.array_layer = 1;
-        ok(khaoz_gpu_texture_update(device.id, source, &upload, stale.data(), stale.size(), nullptr));
-        ok(khaoz_gpu_texture_update(device.id, source, &upload, bytes.data(), bytes.size(), nullptr));
+        ok(khaoz_gpu_texture_update(device.id, source, &upload, stale.data(), static_cast<uint32_t>(stale.size()),
+                                    nullptr));
+        ok(khaoz_gpu_texture_update(device.id, source, &upload, bytes.data(), static_cast<uint32_t>(bytes.size()),
+                                    nullptr));
 
         const auto commands = device.recording();
         khaoz_gpu_texture_copy_desc copy{sizeof(copy), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 1, 1, 1, 3, 2};
@@ -243,7 +246,8 @@ TEST_SUITE("GpuDevice") {
 
         const khaoz_gpu_texture_region upload{sizeof(upload), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 1, 1};
         const std::array<uint8_t, 4> bytes{21, 34, 55, 89};
-        ok(khaoz_gpu_texture_update(device.id, source, &upload, bytes.data(), bytes.size(), nullptr));
+        ok(khaoz_gpu_texture_update(device.id, source, &upload, bytes.data(), static_cast<uint32_t>(bytes.size()),
+                                    nullptr));
 
         const auto commands = device.recording();
         const khaoz_gpu_texture_copy_desc copy{sizeof(copy), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 1, 1};

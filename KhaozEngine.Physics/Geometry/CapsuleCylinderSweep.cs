@@ -3,8 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-/// <summary>Bounded whole-cell cylinder proof. Circular support covers every required feature.
-/// Closed point-feature witnesses establish existence, never separation or a Clear prefix.</summary>
+/// <summary>Certifies a cylinder sweep with whole-cell separation and closed contact witnesses.</summary>
 internal static class CapsuleCylinderSweep
 {
     readonly record struct Cell(double From, double To, int Depth);
@@ -22,7 +21,7 @@ internal static class CapsuleCylinderSweep
         double? seed = SideWitness(leaf, centre, displacement, capsule, width, ref work, scratch);
         if (work.Exhausted || !scratch.Exact.IsResolved) return default;
         CapsuleSweepResult forward = Prove(forwardFrame, displacement, length, width, seed, ref work, scratch);
-        if (!forward.IsComplete) return default;
+        if (!forward.IsComplete || leaf.SourceError is null) return forward;
         InstalledSweepLeaf operational = leaf with { Operational = true };
         if (!CapsuleCylinderFrame.TryCreate(operational, centre, displacement, capsule, out var localFrame)) return default;
         seed = CapsuleSweepSourceWitness.Find(operational, centre, capsule.Radius, capsule.Length * 0.5f,

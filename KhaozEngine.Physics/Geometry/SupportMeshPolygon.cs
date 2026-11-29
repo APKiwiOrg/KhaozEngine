@@ -42,9 +42,6 @@ internal static class SupportMeshPolygon
         return CapsuleFeatureStatus.Complete;
     }
 
-    // Local coordinates are M^-1 (world - translation). The rows of M^-1 are the columns of its inverse transpose,
-    // and interval evaluation encloses the preimage for the represented point map, without assuming transpose is inverse.
-
     // The local cross product is zero exactly when the triangle's orientation is zero in all three coordinate
     // projections, decided by the exact predicate on the float vertices. An undecided projection is not degenerate.
     // The installed operator is invertible, so the world triangle is degenerate exactly when the local one is.

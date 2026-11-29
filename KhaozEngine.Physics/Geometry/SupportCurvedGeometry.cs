@@ -41,7 +41,7 @@ internal static class SupportCurvedGeometry
         ReadOnlyMemory<int> authoredParts = default)
     {
         if (!RepresentedColumn(transform.Y, transform.RepresentedY, out Vector3 column))
-            throw new InvalidOperationException("Curved support requires an exact represented source column.");
+            return CapsuleFeatureStatus.Unresolved;
         GeometryVector axis = GeometryVectorOperations.Normalize(FeaturePoint.Exact(column).Bounds);
         if (!axis.IsResolved) return CapsuleFeatureStatus.Unsupported;
         GeometryInterval one = GeometryInterval.Exact(1);

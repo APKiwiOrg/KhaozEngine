@@ -10,6 +10,7 @@ internal readonly record struct PhysicsLeafContacts(long Generation, ColliderLea
 internal sealed class CapsuleContactProof
 {
     const int MaximumContacts = 16384;
+    internal const int MaximumSourceSamples = 16384;
     internal const float MaximumErrorMetres = 0.001f;
     readonly List<CapsuleContact> _contacts = [];
 

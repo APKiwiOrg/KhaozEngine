@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Geometry;
 using Xunit;
 
@@ -39,6 +40,10 @@ public sealed class PhysicsCandidateIndexTests
             Assert.Equal(PhysicsEvidenceStatus.Complete, snapshot!.Index.Collect(query, selection, candidates, out int count));
             Assert.Equal(count, candidates[..count].Distinct().Count());
             Assert.All(expected, candidate => Assert.Contains(candidate, candidates[..count]));
+            int[] separated = Enumerable.Range(0, installed.Length)
+                .Where(i => !OracleIntersects(query, installed[i].Bounds)).ToArray();
+            Assert.NotEmpty(separated);
+            Assert.All(separated, candidate => Assert.DoesNotContain(candidate, candidates[..count]));
         }
     }
 
@@ -145,6 +150,172 @@ public sealed class PhysicsCandidateIndexTests
         Assert.Contains(new CapsuleContact(Vector3.UnitY, -0.125f, false, 1, 0, 3), destination);
         Assert.Contains(new CapsuleContact(Vector3.UnitX, 0.005f, false, 1, 0, 7), destination);
     }
+
+    [Fact]
+    public void IndexReportsRequiredCapacityWithoutWritingAPrefix()
+    {
+        InstalledColliderLeaf[] installed = [Box(1, 0, 0, Quaternion.Identity), Box(2, 0, 1, Quaternion.Identity)];
+        Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, installed, Manifest(installed), out var snapshot));
+        int[] candidates = [Sentinel];
+        var status = snapshot!.Index.Collect(new PhysicsAabb(new(-1), new(1)), new PhysicsSelection(Generation),
+            candidates, out int required);
+        Assert.Equal(PhysicsEvidenceStatus.CapacityExceeded, status);
+        Assert.Equal(2, required);
+        Assert.Equal([Sentinel], candidates);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RetrievedGeometryCannotInvalidateAdmittedBounds(bool hull)
+    {
+        Vector3[] vertices = hull ? CapsuleFeatureTopology.BoxVertices(Vector3.One) : TriangleVertices();
+        int[] indices = [0, 1, 2];
+        int[][]? faces = hull ? CapsuleFeatureTopology.BoxFaces.Select(face => face.ToArray()).ToArray() : null;
+        PhysicsShape shape = hull ? new ConvexHullShape(vertices) : new TriangleMeshShape(vertices, indices);
+        InstalledColliderLeaf leaf = new(1, 0, 3, Pose.Identity, shape, default, new(-2), new(2), 0, true)
+        {
+            HullFaces = faces
+        };
+        Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, [leaf], [Key(leaf)], out var snapshot));
+        var selection = new PhysicsSelection(Generation);
+        var scratch = new CapsuleSweepProofScratch();
+        CapsuleSweepResult StationaryAt(float x) => PhysicsProofQueries.SweepCapsuleCertified(snapshot, selection,
+            new CapsuleQueryDimensions(0.25f, 0), Pose.At(new(x, 0.125f, 0)), Vector3.Zero, new int[1], scratch);
+        var before = StationaryAt(0);
+        Assert.Equal(CapsuleSweepStatus.Hit, before.Status);
+
+        MoveVertices(vertices);
+        indices[0] = 2;
+        if (faces is not null) faces[0][0] = 7;
+
+        if (snapshot!.Leaves[0].Represented is TriangleMeshShape retrievedMesh)
+            MoveVertices(retrievedMesh.Vertices);
+        if (snapshot.Leaves[0].Represented is ConvexHullShape retrievedHull)
+            MoveVertices(retrievedHull.Points);
+
+        Assert.Equal(before, StationaryAt(0));
+        Assert.Equal(CapsuleSweepStatus.Clear, StationaryAt(100).Status);
+
+        static void MoveVertices(Span<Vector3> vertices)
+        {
+            for (int i = 0; i < vertices.Length; i++) vertices[i].X += 100;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ManifestRefusesMixedMeshAndConvexLeavesUnderOneStatic(bool meshFirst)
+    {
+        var mesh = new InstalledColliderLeaf(1, 0, 3, Pose.Identity,
+            new TriangleMeshShape(TriangleVertices(), [0, 1, 2]), new[] { 259 }, new(-2), new(2), 0, true);
+        var convex = Box(1, 1, 0, Quaternion.Identity);
+        InstalledColliderLeaf[] installed = meshFirst ? [mesh, convex] : [convex, mesh];
+        Assert.False(PhysicsEvidenceSnapshot.TryCreate(Generation, installed, Manifest(installed), out var snapshot));
+        Assert.Null(snapshot);
+        int[] candidates = [Sentinel, Sentinel];
+        Assert.Equal(PhysicsEvidenceStatus.Unresolved, PhysicsCandidateIndex.Collect(snapshot, PhysicsAabb.AllFinite,
+            new PhysicsSelection(Generation), candidates, out int required));
+        Assert.Equal(0, required);
+        Assert.Equal([Sentinel, Sentinel], candidates);
+    }
+
+    [Theory]
+    [InlineData(0, CapsuleSweepStatus.Hit)]
+    [InlineData(1, CapsuleSweepStatus.Hit)]
+    [InlineData(2, CapsuleSweepStatus.Unresolved)]
+    public void CylinderCompletesWithExactOrProvedOperationalGeometry(int sourceModel, CapsuleSweepStatus expected)
+    {
+        InstalledColliderLeaf leaf = new(1, 0, 3, Pose.Identity, new CylinderShape(0.75f, 2f), default,
+            new(-2), new(2), 0, true)
+        {
+            SweepError = sourceModel == 0 ? null : OperationalError
+        };
+        Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, [leaf], [Key(leaf)], out var snapshot));
+        var result = PhysicsProofQueries.SweepCapsuleCertified(snapshot, new PhysicsSelection(Generation),
+            new CapsuleQueryDimensions(0.25f, 0), Pose.Identity, Vector3.Zero, new int[1], new CapsuleSweepProofScratch());
+        Assert.Equal(expected, result.Status);
+        if (result.IsComplete) Assert.Equal(0f, result.ImpactDistance);
+
+        bool OperationalError(in InstalledSweepLeaf source, Vector3 centre, Vector3 delta, float half, out double error)
+        {
+            error = 0;
+            return sourceModel == 1;
+        }
+    }
+
+    [Theory]
+    [InlineData("enclosed")]
+    [InlineData("non-binary32")]
+    [InlineData("mismatched")]
+    public void UnsupportedCurvedSourceRefusesNeighborhoodAndFootprintAtomically(string source)
+    {
+        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var lease = world.AcquireQueryReadLease();
+        long generation = lease.GeometryGeneration;
+        var publication = new ProofPublication(world, lease);
+        var selection = new PhysicsSelection(generation);
+        var y = new FeaturePoint(FeatureNumber.Exact(0), source switch
+        {
+            "enclosed" => FeatureNumber.Enclosed(GeometryInterval.Enclose(0.99, 1.01)),
+            "non-binary32" => FeatureNumber.Exact(1 + Math.ScaleB(1, -40)),
+            _ => FeatureNumber.Exact(1)
+        }, FeatureNumber.Exact(0));
+        var representedY = source == "mismatched" ? FeaturePoint.Exact(new Vector3(0, 0.99f, 0)) : y;
+        var x = FeaturePoint.Exact(Vector3.UnitX);
+        var z = FeaturePoint.Exact(Vector3.UnitZ);
+        var map = InstalledPoseOperator.CreateForTests(x, y, z, Vector3.Zero, x, representedY, z);
+        Assert.True(map.IsResolved);
+        InstalledColliderLeaf leaf = new(1, 0, 3, Pose.Identity, new SphereShape(0.5f), default,
+            new(-2), new(2), 0, true) { ExactMap = map };
+        Assert.True(PhysicsEvidenceSnapshot.TryCreate(generation, [leaf], [Key(leaf)], out var snapshot));
+
+        var probe = new CapsuleShape(0.25f, 0);
+        var pose = Pose.At(new(0, 0.75f, 0));
+        int[] candidates = [Sentinel];
+        var elementSentinel = new SupportElement { ElementId = 42 };
+        SupportElement[] elements = [elementSentinel];
+        ulong[] joins = [ulong.MaxValue];
+        var neighborhood = PhysicsProofQueries.QuerySupportNeighborhood(snapshot, selection, publication, probe, pose,
+            0.001f, elements, joins, candidates, new SupportNeighborhoodProof(), new CapsuleFeatureCaptureScratch());
+        Assert.Equal(CapsuleFeatureStatus.Unresolved, neighborhood.Status);
+        Assert.Equal([elementSentinel], elements);
+        Assert.Equal([ulong.MaxValue], joins);
+
+        var proposal = new SupportFootprintProposal(probe, pose, 1);
+        var request = new SupportFootprintRequest(Vector2.Zero, probe.Radius, 0.49, 0.51, 0.8f, 0.0001f, proposal, proposal);
+        var memberSentinel = new SupportFootprintMember { ElementId = 42 };
+        SupportFootprintMember[] members = [memberSentinel];
+        var footprint = PhysicsProofQueries.QuerySupportFootprint(snapshot, selection, publication, request, default,
+            members, joins, candidates, new SupportFootprintProof(), new CapsuleFeatureCaptureScratch());
+        Assert.Equal(CapsuleFeatureStatus.Unresolved, footprint.Status);
+        Assert.Equal([memberSentinel], members);
+        Assert.Equal([ulong.MaxValue], joins);
+    }
+
+    [Theory]
+    [InlineData(8192, true)]
+    [InlineData(8193, false)]
+    public void ContactSampleWorkLimitCountsEvenSamplesAboveTheMargin(int perLeaf, bool expectedComplete)
+    {
+        InstalledColliderLeaf[] installed = [Box(1, 0, 0, Quaternion.Identity), Box(2, 0, 0, Quaternion.Identity)];
+        Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, installed, Manifest(installed), out var snapshot));
+        var samples = new PhysicsContactSample[perLeaf];
+        Array.Fill(samples, new PhysicsContactSample(Vector3.UnitY, -1, 0));
+        PhysicsLeafContacts[] source = [new(Generation, Key(installed[0]), samples), new(Generation, Key(installed[1]), samples)];
+        var sentinel = new CapsuleContact { FeatureId = 42 };
+        CapsuleContact[] destination = [sentinel];
+        var result = PhysicsProofQueries.QueryCapsuleContacts(snapshot, new PhysicsSelection(Generation),
+            new CapsuleQueryDimensions(0.25f, 0), Pose.Identity, 0.01f, source, 0.0001f,
+            destination, new int[installed.Length], new CapsuleContactProof());
+        Assert.Equal(expectedComplete, result.Complete);
+        Assert.Equal(0, result.Written);
+        Assert.Equal(0, result.RequiredCapacity);
+        Assert.Equal([sentinel], destination);
+    }
+
+    static Vector3[] TriangleVertices() => [new(-1, 0, -1), new(1, 0, -1), new(0, 0, 1)];
 
     static ColliderLeafKey[] Manifest(InstalledColliderLeaf[] installed) => installed.Select(Key).ToArray();
 

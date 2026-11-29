@@ -6,8 +6,7 @@ using StaticHandle = KhaozEngine.Physics.StaticHandle;
 
 namespace KhaozEngine.Physics.Geometry;
 
-/// <summary>One complete column and the two retained contact contexts, collected into bounded heap storage.
-/// Every raw pair is captured once. Joins and lease metadata finish before either caller span is touched.</summary>
+/// <summary>Collects bounded footprint members and their proposal contexts before publishing joins.</summary>
 internal partial class SupportFootprintProof
 {
     readonly record struct Member(SupportPolygon? Polygon, SupportCurvedLeaf Curved, int Part, SupportFootprintMember Value);
@@ -51,8 +50,7 @@ internal partial class SupportFootprintProof
         _count = admitted.Length;
     }
 
-    /// <summary>Injects unresolved vertex or normal values before extrema evaluation, preserving admitted identity.
-    /// Returns copied observations, never the collector's polygons or their storage.</summary>
+    /// <summary>Injects uncertain polygon geometry and returns copied observations.</summary>
     internal SupportPolygonUncertaintyObservation[] InjectPolygonUncertaintyForTests(StaticHandle owner, int elementId,
         ReadOnlySpan<FeaturePoint> vertices, FeaturePoint normal)
     {
@@ -210,9 +208,7 @@ internal partial class SupportFootprintProof
     internal SupportFootprintResult Refused(CapsuleFeatureStatus status) =>
         SupportFootprintResult.Refused(status, status == CapsuleFeatureStatus.CapacityExceeded ? _count : 0);
 
-    /// <summary>Publishes the collected members and their joins. With <paramref name="certificationJoins"/> it builds
-    /// incidence and joins only between two polygon members whose upward lower bound is above zero, the only joins
-    /// support certification reads, and leaves every other bit clear. The reference builds every join.</summary>
+    /// <summary>Publishes the members with either all joins or the joins read by certification.</summary>
     internal SupportFootprintResult Publish(IPhysicsWorld receiver, IPhysicsQueryLease lease,
         Span<SupportFootprintMember> members, Span<ulong> joins, bool certificationJoins)
     {

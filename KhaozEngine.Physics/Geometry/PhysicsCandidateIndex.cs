@@ -38,7 +38,7 @@ internal readonly record struct PhysicsSelection
     internal int MaximumWork { get; }
     internal int? StaticTarget { get; init; }
 
-    internal bool Allows(in InstalledColliderLeaf leaf) => leaf.Dynamic
+    internal bool Allows(in AdmittedColliderLeaf leaf) => leaf.Dynamic
         ? Filter.Mobility != QueryMobility.Statics && StaticTarget is null
         : Filter.Mobility != QueryMobility.Dynamics && (StaticTarget is null || StaticTarget == leaf.LogicalBodyId) &&
             !(_excludedStaticBodyIds?.Contains(leaf.LogicalBodyId) ?? false);

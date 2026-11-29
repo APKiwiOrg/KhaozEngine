@@ -5,7 +5,7 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal static class PhysicsRepresentedBounds
 {
-    internal static bool Encloses(in InstalledColliderLeaf leaf)
+    internal static bool Encloses(in AdmittedColliderLeaf leaf)
     {
         if (!PhysicsAabb.Finite(leaf.Pose.Position) ||
             !RepresentedGeometryTransforms.QuaternionNormWithinBand(leaf.Pose.Orientation)) return false;
@@ -41,9 +41,9 @@ internal static class PhysicsRepresentedBounds
                     if (!Contains(leaf, World(center, x, y, z, point), GeometryInterval.Exact(0))) return false;
                 }
                 return true;
-            case ConvexHullShape { Points: { Length: >= 4 } points }:
+            case SnapshotHullShape { Points: { Length: >= 4 } points }:
                 return EncloseVertices(leaf, center, x, y, z, points);
-            case TriangleMeshShape { Vertices: { Length: >= 3 } vertices, Indices: { Length: >= 3 } indices }:
+            case SnapshotMeshShape { Vertices: { Length: >= 3 } vertices, Indices: { Length: >= 3 } indices }:
                 if (indices.Length % 3 != 0) return false;
                 foreach (int index in indices)
                     if ((uint)index >= (uint)vertices.Length ||
@@ -54,7 +54,7 @@ internal static class PhysicsRepresentedBounds
         }
     }
 
-    static bool EncloseVertices(in InstalledColliderLeaf leaf, GeometryVector center, GeometryVector x,
+    static bool EncloseVertices(in AdmittedColliderLeaf leaf, GeometryVector center, GeometryVector x,
         GeometryVector y, GeometryVector z, ReadOnlySpan<Vector3> vertices)
     {
         foreach (var vertex in vertices)
@@ -62,16 +62,24 @@ internal static class PhysicsRepresentedBounds
         return true;
     }
 
-    static bool EncloseRound(in InstalledColliderLeaf leaf, GeometryVector center, GeometryVector x,
+    static bool EncloseRound(in AdmittedColliderLeaf leaf, GeometryVector center, GeometryVector x,
         GeometryVector y, GeometryVector z, float radius, float length, bool cylinder)
     {
         GeometryInterval r = GeometryInterval.Exact(radius), h = GeometryInterval.Exact((double)length * 0.5);
-        return AxisContains(Extent(x.X, y.X, z.X), center.X, leaf.Lower.X, leaf.Upper.X, leaf.ErrorMetres) &&
-            AxisContains(Extent(x.Y, y.Y, z.Y), center.Y, leaf.Lower.Y, leaf.Upper.Y, leaf.ErrorMetres) &&
-            AxisContains(Extent(x.Z, y.Z, z.Z), center.Z, leaf.Lower.Z, leaf.Upper.Z, leaf.ErrorMetres);
+        return AxisContains(Extent(x.X, y.X, z.X), center.X, leaf.Bounds.Lower.X, leaf.Bounds.Upper.X, leaf.ErrorMetres) &&
+            AxisContains(Extent(x.Y, y.Y, z.Y), center.Y, leaf.Bounds.Lower.Y, leaf.Bounds.Upper.Y, leaf.ErrorMetres) &&
+            AxisContains(Extent(x.Z, y.Z, z.Z), center.Z, leaf.Bounds.Lower.Z, leaf.Bounds.Upper.Z, leaf.ErrorMetres);
 
-        GeometryInterval Extent(GeometryInterval a, GeometryInterval b, GeometryInterval c) => Abs(b).Multiply(h)
-            .Add(cylinder ? a.Square().Add(c.Square()).Sqrt().Multiply(r) : r);
+        GeometryInterval Extent(GeometryInterval a, GeometryInterval b, GeometryInterval c)
+        {
+            GeometryInterval axial = Abs(b).Multiply(h);
+            if (!cylinder) return axial.Add(r);
+            GeometryInterval squared = a.Square().Add(c.Square());
+            if (!squared.IsResolved) return default;
+            // Outward addition can make the lower bound of the squared norm slightly negative.
+            GeometryInterval radial = GeometryInterval.Enclose(Math.Max(0, squared.Lower), squared.Upper).Sqrt();
+            return axial.Add(radial.Multiply(r));
+        }
     }
 
     static GeometryVector Hull(GeometryVector a, GeometryVector b) => new(HullAxis(a.X, b.X),
@@ -92,10 +100,10 @@ internal static class PhysicsRepresentedBounds
             x.Z.Multiply(px).Add(y.Z.Multiply(py)).Add(z.Z.Multiply(pz)).Add(center.Z));
     }
 
-    static bool Contains(in InstalledColliderLeaf leaf, GeometryVector point, GeometryInterval extent) =>
-        AxisContains(extent, point.X, leaf.Lower.X, leaf.Upper.X, leaf.ErrorMetres) &&
-        AxisContains(extent, point.Y, leaf.Lower.Y, leaf.Upper.Y, leaf.ErrorMetres) &&
-        AxisContains(extent, point.Z, leaf.Lower.Z, leaf.Upper.Z, leaf.ErrorMetres);
+    static bool Contains(in AdmittedColliderLeaf leaf, GeometryVector point, GeometryInterval extent) =>
+        AxisContains(extent, point.X, leaf.Bounds.Lower.X, leaf.Bounds.Upper.X, leaf.ErrorMetres) &&
+        AxisContains(extent, point.Y, leaf.Bounds.Lower.Y, leaf.Bounds.Upper.Y, leaf.ErrorMetres) &&
+        AxisContains(extent, point.Z, leaf.Bounds.Lower.Z, leaf.Bounds.Upper.Z, leaf.ErrorMetres);
 
     static bool AxisContains(GeometryInterval extent, GeometryInterval center, float lower, float upper, float error)
     {

@@ -9,11 +9,7 @@ namespace KhaozEngine.Physics.Geometry;
 /// <summary>One published element and, for a polygon, the geometry its joins are decided on.</summary>
 internal readonly record struct SupportMember(SupportPolygon? Polygon, SupportElement Element);
 
-/// <summary>Collects the support neighborhood of one upright probe. Membership is decided by the lower bound of
-/// each element's separation interval, so an element is included whenever it may lie within the band. Elements
-/// are ordered by static handle then element id. Capacity is checked atomically after every member and join is
-/// known, and nothing reaches the caller's spans before the result is constructed. One instance is loaned to one
-/// query at a time and reused for query after query, so a warm query allocates nothing.</summary>
+/// <summary>Collects the elements and joins within the separation band of an upright probe.</summary>
 internal class SupportNeighborhoodProof
 {
     // Broadphase bounds are binary32 boxes from the backend. This margin keeps every static whose geometry may
@@ -34,8 +30,7 @@ internal class SupportNeighborhoodProof
     FeatureNumber _radius;
     double _band;
 
-    /// <summary>Starts a query for <paramref name="probe"/> at <paramref name="pose"/>, dropping everything the last
-    /// query left behind.</summary>
+    /// <summary>Resets the collector for an upright probe and separation band.</summary>
     internal void Begin(CapsuleShape probe, Pose pose, float bandMetres)
     {
         _members.Clear();
@@ -120,8 +115,7 @@ internal class SupportNeighborhoodProof
         return GeometrySign.Positive;
     }
 
-    /// <summary>Orders the members, decides every join into the symmetric bit matrix and commits both spans
-    /// together, or refuses atomically when the element span or the matrix for the member count does not fit.</summary>
+    /// <summary>Commits the ordered elements and their complete join matrix together.</summary>
     internal SupportNeighborhoodResult Publish(IPhysicsWorld receiver, IPhysicsQueryLease lease,
         Span<SupportElement> elements, Span<ulong> joins)
     {

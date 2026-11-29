@@ -29,7 +29,7 @@ internal static partial class PhysicsProofQueries
             ref readonly var leaf = ref snapshot!.Leaves[candidates[i]];
             if (leaf.ErrorMetres != 0 || !PhysicsLeafGeometry.TryMap(leaf, out var map))
                 return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unresolved);
-            if (leaf.Represented is TriangleMeshShape mesh && count == 1)
+            if (leaf.Represented is SnapshotMeshShape mesh && count == 1)
             {
                 var capture = PhysicsLeafGeometry.Mesh(leaf, mesh, map, out var installed);
                 return capture == CapsuleFeatureStatus.Complete
@@ -127,7 +127,7 @@ internal static partial class PhysicsProofQueries
         return CapsuleFeatureStatus.Complete;
     }
 
-    static CapsuleFeatureStatus CaptureSupport(in InstalledColliderLeaf leaf, CapsuleFeatureCaptureScratch scratch,
+    static CapsuleFeatureStatus CaptureSupport(in AdmittedColliderLeaf leaf, CapsuleFeatureCaptureScratch scratch,
         SupportPolygonPool pool, List<SupportPolygon> polygons, List<SupportCurvedLeaf> curves,
         ReadOnlySpan<double> low, ReadOnlySpan<double> high, double reach, bool footprint, ref int work)
     {
@@ -135,9 +135,9 @@ internal static partial class PhysicsProofQueries
         StaticHandle owner = new(leaf.LogicalBodyId);
         if (PhysicsLeafGeometry.TryCurved(leaf.Represented, out var kind, out float radius, out float half))
             return radius <= 64f && half <= 64f
-                ? SupportCurvedGeometry.Leaf(kind, radius, half, leaf.Pose.Position, leaf.LeafId, map, curves, leaf.AuthoredFeatureIds)
+                ? SupportCurvedGeometry.Leaf(kind, radius, half, leaf.Pose.Position, leaf.LeafId, map, curves, leaf.AuthoredFeatureIds.ToArray())
                 : CapsuleFeatureStatus.Unsupported;
-        if (leaf.Represented is not TriangleMeshShape mesh)
+        if (leaf.Represented is not SnapshotMeshShape mesh)
         {
             var status = PhysicsLeafGeometry.Polyhedron(leaf, map, scratch, out var polyhedron);
             if (status == CapsuleFeatureStatus.Complete)
@@ -148,7 +148,7 @@ internal static partial class PhysicsProofQueries
         {
             if (++work > PhysicsCandidateIndex.MaximumWork) return CapsuleFeatureStatus.Unresolved;
             int face = i / 3;
-            int feature = leaf.AuthoredFeatureIds.IsEmpty ? face : leaf.AuthoredFeatureIds.Span[face];
+            int feature = leaf.AuthoredFeatureIds.IsEmpty ? face : leaf.AuthoredFeatureIds[face];
             int id = leaf.LeafId * CapsuleFeatureMesh.MaximumTriangles + feature;
             var captured = SupportMeshPolygon.Capture(mesh.Vertices[mesh.Indices[i]], mesh.Vertices[mesh.Indices[i + 1]],
                 mesh.Vertices[mesh.Indices[i + 2]], owner, id, map, pool, footprint, out var polygon);

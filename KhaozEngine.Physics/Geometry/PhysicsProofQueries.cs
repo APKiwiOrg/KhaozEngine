@@ -29,27 +29,27 @@ internal static partial class PhysicsProofQueries
         var work = new CapsuleSweepWork();
         foreach (int index in candidates[..count])
         {
-            ref readonly InstalledColliderLeaf leaf = ref snapshot.Leaves[index];
+            ref readonly AdmittedColliderLeaf leaf = ref snapshot.Leaves[index];
             if (!result.Add(SweepLeaf(leaf, capsule, pose.Position, displacement, selection.Filter, ref work, scratch)))
                 return default;
         }
         return result.Publish();
     }
 
-    static bool SupportsSweep(in InstalledColliderLeaf leaf, in CapsuleQueryDimensions capsule, Vector3 centre, Vector3 delta)
+    static bool SupportsSweep(in AdmittedColliderLeaf leaf, in CapsuleQueryDimensions capsule, Vector3 centre, Vector3 delta)
     {
-        if (leaf.ErrorMetres != 0 && (leaf.SweepError is null || leaf.Represented is TriangleMeshShape)) return false;
+        if (leaf.ErrorMetres != 0 && (leaf.SweepError is null || leaf.Represented is SnapshotMeshShape)) return false;
         if (IdentityBox(leaf)) return true;
         if (!CapsuleGeneralSweepPolicy.ContainsQuery(centre, capsule.Radius, capsule.Length * 0.5f, delta) ||
             !PhysicsLeafGeometry.TryMap(leaf, out _)) return false;
-        return leaf.Represented is not ConvexHullShape || leaf.HullFaces is not null;
+        return leaf.Represented is not SnapshotHullShape { FaceCount: 0 };
     }
 
-    static bool IdentityBox(in InstalledColliderLeaf leaf) =>
+    static bool IdentityBox(in AdmittedColliderLeaf leaf) =>
         leaf.Represented is BoxShape && leaf.Pose.Orientation == Quaternion.Identity &&
         leaf.Basis is null && leaf.ExactMap is null && leaf.ErrorMetres == 0;
 
-    static CapsuleSweepResult SweepLeaf(in InstalledColliderLeaf leaf, in CapsuleQueryDimensions capsule,
+    static CapsuleSweepResult SweepLeaf(in AdmittedColliderLeaf leaf, in CapsuleQueryDimensions capsule,
         Vector3 centre, Vector3 delta, QueryFilter filter, ref CapsuleSweepWork work, CapsuleSweepProofScratch scratch)
     {
         float half = capsule.Length * 0.5f;
@@ -58,7 +58,7 @@ internal static partial class PhysicsProofQueries
             return work.Primitive() ? CapsuleBoxSweepProof.Sweep(leaf.Pose.Position, box.HalfExtents, centre,
                 capsule.Radius, half, delta, maximum, CapsuleBoxFractionSweepProof.MaximumCells) : default;
         if (!PhysicsLeafGeometry.TryMap(leaf, out var map)) return default;
-        if (leaf.Represented is TriangleMeshShape mesh)
+        if (leaf.Represented is SnapshotMeshShape mesh)
         {
             var result = new CapsuleSweepProofResult(CapsuleSweepProofResult.Length(delta));
             for (int i = 0; i < mesh.Indices.Length; i += 3)
@@ -90,13 +90,17 @@ internal static partial class PhysicsProofQueries
 
         scratch.Reset();
         float margin = maximumSeparationMetres + certifiedErrorMetres;
+        int remainingSamples = CapsuleContactProof.MaximumSourceSamples;
         for (int i = 0; i < count; i++)
         {
             ref readonly var leaf = ref snapshot.Leaves[candidates[i]];
-            ref readonly var samples = ref source[i];
+            var samples = source[i];
+            var contacts = samples.Samples.Span;
             if (samples.Generation != selection.Generation || samples.Leaf != leaf.Key ||
-                certifiedErrorMetres < leaf.ErrorMetres) return CapsuleContactProof.Uncertified();
-            foreach (ref readonly var sample in samples.Samples.Span)
+                certifiedErrorMetres < leaf.ErrorMetres || contacts.Length > remainingSamples)
+                return CapsuleContactProof.Uncertified();
+            remainingSamples -= contacts.Length;
+            foreach (ref readonly var sample in contacts)
                 if (!scratch.Add(leaf.LogicalBodyId, leaf.Dynamic, leaf.LeafId, sample, margin))
                     return CapsuleContactProof.Uncertified();
         }

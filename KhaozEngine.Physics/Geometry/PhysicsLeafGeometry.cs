@@ -6,7 +6,7 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal static class PhysicsLeafGeometry
 {
-    internal static bool TryMap(in InstalledColliderLeaf leaf, out InstalledPoseOperator map)
+    internal static bool TryMap(in AdmittedColliderLeaf leaf, out InstalledPoseOperator map)
     {
         map = default;
         if (leaf.ExactMap is { } exact)
@@ -35,7 +35,7 @@ internal static class PhysicsLeafGeometry
         return radius > 0;
     }
 
-    internal static bool TryTopology(in InstalledColliderLeaf leaf, in InstalledPoseOperator map,
+    internal static bool TryTopology(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map,
         out RepresentedSweepTopology topology)
     {
         if (leaf.Represented is BoxShape box &&
@@ -60,7 +60,7 @@ internal static class PhysicsLeafGeometry
         return false;
     }
 
-    internal static CapsuleFeatureStatus Polyhedron(in InstalledColliderLeaf leaf, in InstalledPoseOperator map,
+    internal static CapsuleFeatureStatus Polyhedron(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map,
         CapsuleFeatureCaptureScratch? scratch, out CapsuleFeaturePolyhedron? polyhedron)
     {
         polyhedron = null;
@@ -71,24 +71,32 @@ internal static class PhysicsLeafGeometry
             local = CapsuleFeatureTopology.BoxVertices(box.HalfExtents, scratch);
             faces = CapsuleFeatureTopology.BoxFaces;
         }
-        else if (leaf.Represented is ConvexHullShape hull && leaf.HullFaces is { } installedFaces)
+        else if (leaf.Represented is SnapshotHullShape { FaceCount: > 0 } hull)
         {
-            if (hull.Points.Length > CapsuleFeatureTopology.MaximumVertices) return CapsuleFeatureStatus.CapacityExceeded;
-            local = hull.Points;
-            faces = installedFaces;
+            int vertices = hull.Points.Length;
+            if (vertices > CapsuleFeatureTopology.MaximumVertices) return CapsuleFeatureStatus.CapacityExceeded;
+            local = scratch?.Locals(vertices) ?? new Vector3[vertices];
+            hull.Points.CopyTo(local);
+            faces = scratch?.Faces(hull.FaceCount) ?? new int[hull.FaceCount][];
+            for (int i = 0; i < faces.Length; i++)
+            {
+                var face = hull.Face(i);
+                faces[i] = scratch?.Indices(face.Length) ?? new int[face.Length];
+                face.CopyTo(faces[i]);
+            }
         }
         else return CapsuleFeatureStatus.Unsupported;
         var world = scratch?.Points(local.Length) ?? new FeaturePoint[local.Length];
         var status = CapsuleFeatureTopology.TransformVertices(local, map, world);
         if (status != CapsuleFeatureStatus.Complete) return status;
         var geometry = scratch?.Leaf() ?? new CapsuleFeaturePolyhedron();
-        geometry.Reset(leaf.Pose, leaf.LeafId, local, world, faces, map, leaf.AuthoredFeatureIds);
+        geometry.Reset(leaf.Pose, leaf.LeafId, local, world, faces, map, leaf.AuthoredFeatureIds.ToArray());
         status = geometry.Validate(scratch);
         if (status == CapsuleFeatureStatus.Complete) polyhedron = geometry;
         return status;
     }
 
-    internal static CapsuleFeatureStatus Mesh(in InstalledColliderLeaf leaf, TriangleMeshShape source,
+    internal static CapsuleFeatureStatus Mesh(in AdmittedColliderLeaf leaf, SnapshotMeshShape source,
         in InstalledPoseOperator map, out CapsuleFeatureMesh? mesh)
     {
         mesh = null;
@@ -117,7 +125,7 @@ internal static class PhysicsLeafGeometry
         var world = new FeaturePoint[positions.Length];
         var status = CapsuleFeatureTopology.TransformVertices(positions, map, world);
         if (status != CapsuleFeatureStatus.Complete) return status;
-        var captured = new CapsuleFeatureMesh(positions, world, faces, map, leaf.LeafId, leaf.AuthoredFeatureIds);
+        var captured = new CapsuleFeatureMesh(positions, world, faces, map, leaf.LeafId, leaf.AuthoredFeatureIds.ToArray());
         status = captured.Validate();
         if (status == CapsuleFeatureStatus.Complete) mesh = captured;
         return status;

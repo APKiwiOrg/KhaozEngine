@@ -1,0 +1,16 @@
+gpu.Abi.DescriptorSize
+gpu.Abi.DescriptorVersion
+gpu.Abi.InvalidDevice
+gpu.Abi.LoaderUnavailable
+gpu.Device.HeadlessDevice
+gpu.Device.BufferTransfer
+gpu.Device.WrongOwner
+gpu.Device.StaleHandle
+gpu.Device.RecordedBufferSurvivesDisposal
+gpu.Device.SelectorCanCreateAnotherDevice
+gpu.Wait.InconclusiveWait
+gpu.Wait.LossRetainsAcceptedUploadUntilIdleIsEstablished
+gpu.Wait.DestroyDrainsWorkHeldInFlight
+gpu.Wait.PollAndReadDoNotWaitBehindAnActiveDrain
+gpu.Wait.PollAndReadDoNotWaitBehindSubmission
+gpu.Wait.ValidationSinkRunsOutsideSubmissionLock

@@ -181,6 +181,10 @@ validates the stage before packing. A host-only stage supports development build
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results.
+Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
+Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
+The GPU manifest declares individual cases. Driver-free jobs require the `gpu.Abi.` cases,
+and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

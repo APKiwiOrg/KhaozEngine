@@ -344,7 +344,7 @@ jobs:
             cd "$build/source/native"
             ctest -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
           '
-          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
       - name: Build and test macOS
         if: runner.os == 'macOS'
@@ -353,7 +353,7 @@ jobs:
           python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS"
           build="$PWD/$BUILD_DIR"
           (cd "$build/source/native" && ctest -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml")
-          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "${ImageOS:?} ${ImageVersion:?}"
       - name: Build and test Windows
         if: runner.os == 'Windows'
@@ -373,7 +373,7 @@ jobs:
           Push-Location (Join-Path $build "source/native")
           ctest -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
-          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest
+          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS"
 
           $env:KhaozNativePython = 'python'
           $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
@@ -657,7 +657,7 @@ jobs:
         run: |
           cmake --build --preset linux-x64-asan
           ctest -LE gpu-driver --preset linux-x64-asan --no-tests=error --output-junit "$PWD/out/build/linux-x64-asan/ctest.xml"
-          python3 -B scripts/check-required-tests.py out/build/linux-x64-asan/ctest.xml --suite ctest
+          python3 -B scripts/check-required-tests.py out/build/linux-x64-asan/ctest.xml --suite ctest "--domains=$DOMAINS"
           python3 -B scripts/check-required-tests.py out/build/linux-x64-asan/ctest.xml --suite ctest-gpu-abi
       - name: 'Test: native pack contract'
         run: |

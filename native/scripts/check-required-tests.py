@@ -5,6 +5,9 @@ import argparse
 from collections import Counter
 import xml.etree.ElementTree as ET
 
+from native_source import NATIVE
+from native_stage import domain_set
+
 LOADER_CLASS = "KhaozEngine.Tests.Native.NativeLoaderTests."
 GPU_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests."
 REQUIRED = {
@@ -65,13 +68,26 @@ REQUIRED = {
             'ValidationModesControlLayerFeaturesAndStrictDiagnostics(mode: "strict")',
         )
     },
-    "ctest-gpu-abi": {"gpu.Abi"},
-    "ctest-gpu": {"gpu.Device", "gpu.Wait"},
+    "ctest-gpu-abi": set(),
+    "ctest-gpu": set(),
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
 
 
-def check_results(root, suite):
+def domain_ctest_names(domains, native):
+    required = set()
+    for domain in domain_set(domains):
+        declaration = native / "ci" / "required-ctest" / f"{domain}.txt"
+        names = (line.strip() for line in declaration.read_text(encoding="utf-8").splitlines())
+        required.update(name for name in names if name and not name.startswith("#"))
+    return required
+
+
+def gpu_driver_case(name):
+    return name.startswith(("gpu.Device.", "gpu.Wait."))
+
+
+def check_results(root, suite, domains="", native=NATIVE):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -87,6 +103,11 @@ def check_results(root, suite):
         raise ValueError("No native test cases executed")
 
     required = REQUIRED[suite]
+    if suite == "ctest":
+        required = required | {name for name in domain_ctest_names(domains, native) if not gpu_driver_case(name)}
+    elif suite in ("ctest-gpu-abi", "ctest-gpu"):
+        required = required | {name for name in domain_ctest_names("gpu", native)
+                     if gpu_driver_case(name) == (suite == "ctest-gpu")}
     counts = Counter(name for name, _ in results)
     missing = sorted(name for name in required if counts[name] != 1)
     failed = sorted(name for name, passed in results if not passed)
@@ -99,9 +120,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results")
     parser.add_argument("--suite", choices=REQUIRED, required=True)
+    parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
     args = parser.parse_args()
+    if args.domains and args.suite != "ctest":
+        parser.error("--domains requires the ctest suite")
     try:
-        count = check_results(ET.parse(args.results).getroot(), args.suite)
+        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

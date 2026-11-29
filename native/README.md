@@ -151,7 +151,8 @@ nupkg version with an empty NuGet cache. The four supported RID jobs require the
 ABI, loaded package asset and the packaged notices beside it in both JIT and NativeAOT. The
 Linux JIT smokes check the dynamic loader cache, library directories and `LD_LIBRARY_PATH`
 inside the pinned containers for X11, Wayland, xkbcommon, ALSA, PulseAudio, PipeWire and Vulkan
-libraries before loading the package. Both smokes
+libraries before loading the package. The scan skips directories the loader's user cannot
+search and fails if a searchable directory cannot be enumerated. Both smokes
 exercise the entire selected domain set through core queries without initializing domain state.
 The macOS smoke uses a macOS 15 arm64 runner and also checks the portable publish layout.
 The Linux musl smoke requires the typed

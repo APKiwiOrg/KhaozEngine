@@ -100,6 +100,30 @@ class NativeCiTests(unittest.TestCase):
                     if location == "symlink":
                         link.unlink()
 
+    def test_headless_linux_prunes_only_unsearchable_directories(self):
+        check = ["sh", str(SCRIPTS.parent / "smoke/check-headless-linux.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            libraries = root / "system libraries"
+            private = root / "private"
+            libraries.mkdir()
+            private.mkdir()
+            (libraries / "linked private").symlink_to(private, target_is_directory=True)
+            (private / "libvulkan.so.1").touch()
+            credentials = {}
+            if os.geteuid() == 0:
+                root.chmod(0o755)
+                credentials = {"user": 65534, "group": 65534, "extra_groups": []}
+            try:
+                for mode, expected in ((0o000, 0), (0o111, 1)):
+                    with self.subTest(mode=oct(mode)):
+                        private.chmod(mode)
+                        result = subprocess.run([*check, str(libraries)], capture_output=True, text=True,
+                                                **credentials)
+                        self.assertEqual(result.returncode, expected, result.stderr)
+            finally:
+                private.chmod(0o700)
+
     def test_same_count_cannot_replace_a_required_case(self):
         for suite, names in (("loader", LOADER_NAMES), ("ctest", CTEST_NAMES)):
             self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))

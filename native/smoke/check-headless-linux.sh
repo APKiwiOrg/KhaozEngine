@@ -42,7 +42,8 @@ if [ -n "${LD_LIBRARY_PATH:-}" ]; then
     done
 fi
 
-files=$(find -L "$@" -name '*.so*' -print)
+# The loader can search an execute-only directory even though find cannot enumerate it.
+files=$(find -L "$@" \( -type d ! -exec test -x '{}' \; -prune \) -o -name '*.so*' -print)
 libraries=$(printf '%s\n%s\n' "$cache" "$files" | awk -v families="$families" '
     BEGIN { n = split(families, names); for (i = 1; i <= n; i++) selected[names[i]] = 1 }
     function matches(name) {

@@ -31,6 +31,13 @@ python3 native/scripts/check-physics-abi.py --binary osx-arm64 "native/out/build
 The hosted PR workflow records the checkout head with the loader results, checks the linked export
 set on each supported RID and publishes the stripped libraries and separate debug symbols.
 
+The [cloth fixture packet](../tools/JoltSpike/cloth/README.md) grades both underlayers against
+their visible geometry and physical bounds using only managed code. From the repository root:
+
+```sh
+build-slot --label m3-cloth-packet -- dotnet test KhaozEngine.Physics.Jolt.Tests -c Release --filter FullyQualifiedName~ClothFixturePacketTests
+```
+
 ## ABI and area ownership
 
 The C11 umbrella is `include/khaoz/khaoz_native.h`. The core provides ABI version 4, signed 32-bit

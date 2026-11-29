@@ -1,0 +1,420 @@
+{
+  "schema": "khaozengine.jolt.cloth-fixture.v1",
+  "parkedCommit": "08c9af9af",
+  "managedOracleCommit": "7afdda26267896d1711f5de4d870d9db490c62eb",
+  "measuredReferenceCommit": "63200c391587f4ccf3fac5d69ad0a5bbffd0dab9",
+  "geometryFixture": {
+    "garmentMeshSha256": "bb4ac3cde592a2862cd4549d696593fcb03bde9905b5b6b5090104c54825dee1",
+    "garmentDefinitionSha256": "26e7388f984b424af4d24530e0260da2f28c37e62b77b15515b861efd7f440c5",
+    "proxyNodes": 117,
+    "proxyFaces": 192,
+    "visibleGarmentFaces": 1816,
+    "detailedVerticesPerFrame": 1018
+  },
+  "fixtureSource": {
+    "test-shared/HangingPanelFixture.cs": "eb164006707257c29b85fb94a3adc3c4ba19d516",
+    "test-shared/HangingPanelCut.cs": "7b18ef739ffb55b616b1788b78858941b03c3059",
+    "KhaozEngine.Attachments.Tests/ClothDrapeFixture.cs": "5a148504cb66eb75c751f9ef56d46c6751e69a7e",
+    "KhaozEngine.Attachments.Tests/ClothContactTests.Equipped.cs": "727240a5d19f70082715f686f945e8d971d522c0",
+    "KhaozEngine.Attachments.Tests/ClothContactTests.Folds.cs": "63cb7c9d4d530543bcf4d4f5cb6aeffee35232d5",
+    "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.cs": "c3a2000e263b2b229935e77470d78f5e8d306378",
+    "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.Cloth.cs": "878fc1972e45e2c317f376857a92489ecd9f76b4",
+    "KhaozEngine.Render.Tests/Render3D/HangingClothWearerTests.cs": "f87fc5f9d9dd4a6eb9e1131ef787990a910d47a1",
+    "KhaozEngine.Render.Tests/Render3D/HangingClothWearerHandoffTests.cs": "750c003aa1c237021789acb3062424fc61e24ba7",
+    "KhaozEngine.Render.Tests/Render3D/SkinnedAttachmentBindingTests.DetailedCloth.cs": "55160e1c981ee225918775dfb06e85ebb8400d13"
+  },
+  "units": {
+    "distance": "m unless suffixed Mm",
+    "strain": "fraction unless suffixed Percent",
+    "simulationRateHz": 120
+  },
+  "gates": {
+    "loadedBearingMm": 3,
+    "closingFlatReentryAfterGenuineUnloadMs": 25,
+    "maxTensileStrainPercent": 2,
+    "maxFixedSeamErrorMm": 0.5,
+    "maxHandoffEndpointErrorMm": 0.5,
+    "maxLowerHemAngleDegrees": 5,
+    "minimumLumbarBridgeMm": 20,
+    "maxTangentErrorMm": 8,
+    "bareHemAfterWithdrawalSeconds": 4,
+    "maxBareHemErrorMm": 5,
+    "maxContactBroadVisits": 4096,
+    "maxContactNarrowCandidates": 512,
+    "requiredCrossings": 0,
+    "requiredContainedTriangles": 0,
+    "nominalRefusals": 0,
+    "nominalRecoveries": 0
+  },
+  "referenceObservations": {
+    "flat": {
+      "measuredFrames": 723,
+      "sparse": {
+        "deadlineGapsMm": [
+          2.9788113000000003,
+          2.9810665
+        ],
+        "peakContinuouslyLoadedGapMm": null,
+        "peakStrainPercent": 0.30815715,
+        "minimumClearanceMm": 0.24642423000000002,
+        "peakSeamErrorMm": 0.00011926748,
+        "minimumBridgeMm": 63.51498,
+        "peakHemAngleDegrees": 0.91846496,
+        "withdrawalMm": 128.1439,
+        "bareHemPlumbErrorMm": 1.9635945000000001
+      },
+      "direct": {
+        "deadlineGapsMm": [
+          2.9791037,
+          2.9807284
+        ],
+        "peakLoadedMarkerGapMm": null,
+        "peakStrainPercent": 0.30792200000000003,
+        "minimumClearanceMm": 0.24642423000000002,
+        "peakSeamErrorMm": 0.00011926748,
+        "withdrawalMm": 128.1439,
+        "barePlumbErrorMm": 1.9635797999999998
+      },
+      "managedReferenceTraceSha256": "c7cc7532f0dd3aace438de0644b9aab4fa316a506a20a118c45d1f665505fe4f",
+      "managedSparseTraceSha256": "e579319ce534906428ecd11a0654669912b2620e40825bcf91f03f42b4418dd7"
+    },
+    "raised": {
+      "measuredFrames": 721,
+      "sparse": {
+        "deadlineGapsMm": [],
+        "peakContinuouslyLoadedGapMm": 1.2306796,
+        "peakStrainPercent": 0.69664544,
+        "minimumClearanceMm": 0.24455412999999998,
+        "peakSeamErrorMm": 0.00011926748,
+        "minimumBridgeMm": 89.82739,
+        "peakHemAngleDegrees": 0.19867231,
+        "withdrawalMm": 66.110246,
+        "bareHemPlumbErrorMm": 4.3153483
+      },
+      "direct": {
+        "deadlineGapsMm": [],
+        "peakLoadedMarkerGapMm": 1.2307204999999999,
+        "peakStrainPercent": 0.6966700299999999,
+        "minimumClearanceMm": 0.24465844,
+        "peakSeamErrorMm": 0.00011926748,
+        "withdrawalMm": 66.11022,
+        "barePlumbErrorMm": 4.3153265
+      },
+      "managedReferenceTraceSha256": "09e73087d18d28df6aa33d395c2700f22043a38883ecf38c8dea0bdf623581d4",
+      "managedSparseTraceSha256": "ca7a693a6fe63735425855c1b428da8be89ba5561d28372aa0dacba706816f31"
+    }
+  },
+  "sourceReceipt": {
+    "7afdda26267896d1711f5de4d870d9db490c62eb": {
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Equipped.cs": {
+        "blob": "727240a5d19f70082715f686f945e8d971d522c0",
+        "sha256": "2be74b8ec54d94c08b02ad8852be6eb3f285ca62346446450282ba30a2527086"
+      },
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Folds.cs": {
+        "blob": "63cb7c9d4d530543bcf4d4f5cb6aeffee35232d5",
+        "sha256": "7e8fc021630ff96e3b0cfadd5bdd3833d7de6bed96a29e7e41a6b5c6d3420f27"
+      },
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Hull.cs": {
+        "blob": "d5671bbd0aa6ef10dbd723cf06fe298709b9cbb3",
+        "sha256": "e88e27abd98a67f5229ae7193006cb36e73384be57a13c6877e2c37aedb50914"
+      },
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Sweep.cs": {
+        "blob": "bac6a9fc2006270e085adcbe08f8d7dc92065038",
+        "sha256": "6abd72f6eee1ef4e64916185cc9b03ea099ec563c4220672f2d9342c00169de0"
+      },
+      "KhaozEngine.Attachments.Tests/ClothDrapeFixture.cs": {
+        "blob": "5a148504cb66eb75c751f9ef56d46c6751e69a7e",
+        "sha256": "c98d2d5870246eb0ee0e5791060eaa9bef7ec8ae148fcd026d9caf1045f34fa4"
+      },
+      "KhaozEngine.Attachments.Tests/ClothDrapeReentryTests.cs": {
+        "blob": "b44200123d77dabba392801d8e869e89b0a6d981",
+        "sha256": "205440aa6af742e82f0019ec134fffe5a528bd082a1b724ec042638e23b4d867"
+      },
+      "KhaozEngine.Attachments.Tests/ClothDrapeTests.cs": {
+        "blob": "e9c817ff3620db76ab5cd39f4efa92cbdd0985d8",
+        "sha256": "ea4b7c4cbcdad86c1bd1787f131712590e3decc6341d75add9d175ed7f4c1e37"
+      },
+      "KhaozEngine.Attachments.Tests/FlatLipReentry.cs": {
+        "blob": "dc76861ea0d9898b5dcb0331261507be24762ec7",
+        "sha256": "acb91ca6ac1bbe1553378781c8a0cfdfe110f6508555fe6030559090cd14c6df"
+      },
+      "KhaozEngine.Render.Tests/Gpu/FakeGpuDevice.cs": {
+        "blob": "3326c4c43044459867b098f3504844284f7647fe",
+        "sha256": "d96f9dc9e2d0e6b3e6336210902cf79d0040336aa1750815d50d046667dca68a"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingClothWearerHandoffTests.cs": {
+        "blob": "750c003aa1c237021789acb3062424fc61e24ba7",
+        "sha256": "9fadd05aaae7dee15778bd00751f0a3608eda1ad9ebcfd5bc37d2399cacb7257"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingClothWearerTests.cs": {
+        "blob": "f87fc5f9d9dd4a6eb9e1131ef787990a910d47a1",
+        "sha256": "8bc9e15e4cf4f6fb23d9940a2096949f168595de1b1ee87d5e69b34c7046c231"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.Cloth.cs": {
+        "blob": "878fc1972e45e2c317f376857a92489ecd9f76b4",
+        "sha256": "80cc1f6899059183f09f89cbb519e8a6bf4c7e78f77bb2ee12ea1a8803b99d3a"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.PreparationCost.cs": {
+        "blob": "167167d581c1365dc28f4ffd2ead15ced914dcfc",
+        "sha256": "d09a66edc27c931787751aee97f6c544a55d86e2a1cca3dfc311ea8523390e76"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.cs": {
+        "blob": "c3a2000e263b2b229935e77470d78f5e8d306378",
+        "sha256": "7d0b1c234953558d49d15783c2749ef58c4d850d6fe1d381ce45fa8bb2056e56"
+      },
+      "KhaozEngine.Render.Tests/Render3D/OutfitDrawTests.cs": {
+        "blob": "904c3e56156d117fbf70359b46e5c255102d825e",
+        "sha256": "1ef14abbf2d6ae6193f37fb9f8479dcc41d9b5f096a4ab52f70d9746648b52dd"
+      },
+      "KhaozEngine.Render.Tests/Render3D/RigidAttachmentAssetTests.cs": {
+        "blob": "91d609746aa1b07252c252aaa5535fb5198a2f67",
+        "sha256": "b68110f8da52ffb87d32d26d6e014f6c962626332989ef30285c6f8ed478321f"
+      },
+      "KhaozEngine.Render.Tests/Render3D/RigidAttachmentTestRig.cs": {
+        "blob": "1b8be2851d510502f3f523e35ba0df0f755b6791",
+        "sha256": "5b9e947181cd812d83f4c0ff175c525dc4c0bf46e3f53b4dd0df26a9e41c7a20"
+      },
+      "KhaozEngine.Render.Tests/Render3D/SkinnedAttachmentBindingTests.DetailedCloth.cs": {
+        "blob": "55160e1c981ee225918775dfb06e85ebb8400d13",
+        "sha256": "a219d43999c4abb01a506a74701fff9a095a2cf7d475306e389e34a64d103829"
+      },
+      "KhaozEngine.Render.Tests/Render3D/SkinnedAttachmentSubmissionTests.cs": {
+        "blob": "58262ba8f0f35483ca164956c73c6ee68e3e9f0b",
+        "sha256": "11483132876a691bcd7258e92240d0e0ab15092f4d0e7f52d299fe305298368f"
+      },
+      "test-shared/HangingPanelCut.cs": {
+        "blob": "7b18ef739ffb55b616b1788b78858941b03c3059",
+        "sha256": "e08f5f348878383172aa27bd10c777cf8feb611c84dc4cdd13ebad9381da955c"
+      },
+      "test-shared/HangingPanelFixture.cs": {
+        "blob": "eb164006707257c29b85fb94a3adc3c4ba19d516",
+        "sha256": "370bcd6358106ef453c68bebf1992071c3a9b86b6c2bef0594084eb0a84b767e"
+      },
+      "test-shared/PanelDrape.cs": {
+        "blob": "6841dbebda8e978951547b31f39dccc5010a2270",
+        "sha256": "62c6f5552d54a6b8e99f607f521c69d8af20170eb61804f3ca7c9f101ee09553"
+      },
+      "test-shared/PanelGeometry.cs": {
+        "blob": "72afd72c237412dfa71866941a8f4ec65a561080",
+        "sha256": "8950d7cc416854e01d0162f76be168a85772ca003fb98c017c603b8fa90bc57c"
+      },
+      "test-shared/SkinnedAttachmentGlbFixture.cs": {
+        "blob": "b7ca38fe2300121390b0f87a4d4dc362ff05b730",
+        "sha256": "f4849d106127f3f67b1301dbdbc43f0ef8265d6db1d7d6406651f1a28e4c315c"
+      }
+    },
+    "63200c391587f4ccf3fac5d69ad0a5bbffd0dab9": {
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Equipped.cs": {
+        "blob": "25e4a621014674106c72a03ba09c5d31c7ef5c32",
+        "sha256": "b8b10e322dab1e6b96ad1cb8ce6669cab3b8e2e49fe939887c34b8f9770cb05b"
+      },
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Folds.cs": {
+        "blob": "dfa08e9cc4d783529b865ef19a71dc2e3d0878e2",
+        "sha256": "dd433c44cb70dbb38fd2f7c3fa10dd05f22f3ee8f6fc0957a4725814dcf2acf7"
+      },
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Hull.cs": {
+        "blob": "d5671bbd0aa6ef10dbd723cf06fe298709b9cbb3",
+        "sha256": "e88e27abd98a67f5229ae7193006cb36e73384be57a13c6877e2c37aedb50914"
+      },
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Sweep.cs": {
+        "blob": "bac6a9fc2006270e085adcbe08f8d7dc92065038",
+        "sha256": "6abd72f6eee1ef4e64916185cc9b03ea099ec563c4220672f2d9342c00169de0"
+      },
+      "KhaozEngine.Attachments.Tests/ClothDrapeFixture.cs": {
+        "blob": "5a148504cb66eb75c751f9ef56d46c6751e69a7e",
+        "sha256": "c98d2d5870246eb0ee0e5791060eaa9bef7ec8ae148fcd026d9caf1045f34fa4"
+      },
+      "KhaozEngine.Attachments.Tests/ClothDrapeReentryTests.cs": {
+        "blob": "b44200123d77dabba392801d8e869e89b0a6d981",
+        "sha256": "205440aa6af742e82f0019ec134fffe5a528bd082a1b724ec042638e23b4d867"
+      },
+      "KhaozEngine.Attachments.Tests/ClothDrapeTests.cs": {
+        "blob": "06cb7d95ff0979b3934d3e8d2069dc8bb9e02957",
+        "sha256": "73d353c718b1e84697038c83e9c5e78ccd0b78c03f51cc95c1490fcec4a41874"
+      },
+      "KhaozEngine.Attachments.Tests/FlatLipReentry.cs": {
+        "blob": "dc76861ea0d9898b5dcb0331261507be24762ec7",
+        "sha256": "acb91ca6ac1bbe1553378781c8a0cfdfe110f6508555fe6030559090cd14c6df"
+      },
+      "KhaozEngine.Render.Tests/Gpu/FakeGpuDevice.cs": {
+        "blob": "3326c4c43044459867b098f3504844284f7647fe",
+        "sha256": "d96f9dc9e2d0e6b3e6336210902cf79d0040336aa1750815d50d046667dca68a"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingClothWearerHandoffTests.cs": {
+        "blob": "edf1e13c144eaa352dc2c77499a68147d4e0cd05",
+        "sha256": "6475dc5ff364fe3aa9bcb77df74935b4daddc3ed6f51029591b66bf9eb892e76"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingClothWearerTests.cs": {
+        "blob": "a7720572b61c94fc5ea534dd4511f4cd0acbff23",
+        "sha256": "73973caabac57967309f9d043c7ab4d6d67573ed7c715a726e0541cdeacd559b"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.Cloth.cs": {
+        "blob": "9c228927f77a3140c8530ea39c0efc37a0212a4d",
+        "sha256": "b5b87c4459dabeee56d4fab866c75546f846e1afedb0640fce1dd1adaa3d91dc"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.PreparationCost.cs": {
+        "blob": "167167d581c1365dc28f4ffd2ead15ced914dcfc",
+        "sha256": "d09a66edc27c931787751aee97f6c544a55d86e2a1cca3dfc311ea8523390e76"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.cs": {
+        "blob": "e9b6fa2d1fa88e6d8f46ff46d1161e8201fd58d2",
+        "sha256": "06d8cec62f5cda5761c998cb6932fbc958e6405249cad3d66e8891890169bdf0"
+      },
+      "KhaozEngine.Render.Tests/Render3D/OutfitDrawTests.cs": {
+        "blob": "904c3e56156d117fbf70359b46e5c255102d825e",
+        "sha256": "1ef14abbf2d6ae6193f37fb9f8479dcc41d9b5f096a4ab52f70d9746648b52dd"
+      },
+      "KhaozEngine.Render.Tests/Render3D/RigidAttachmentAssetTests.cs": {
+        "blob": "91d609746aa1b07252c252aaa5535fb5198a2f67",
+        "sha256": "b68110f8da52ffb87d32d26d6e014f6c962626332989ef30285c6f8ed478321f"
+      },
+      "KhaozEngine.Render.Tests/Render3D/RigidAttachmentTestRig.cs": {
+        "blob": "1b8be2851d510502f3f523e35ba0df0f755b6791",
+        "sha256": "5b9e947181cd812d83f4c0ff175c525dc4c0bf46e3f53b4dd0df26a9e41c7a20"
+      },
+      "KhaozEngine.Render.Tests/Render3D/SkinnedAttachmentBindingTests.DetailedCloth.cs": {
+        "blob": "040177935e4ce8d75dc7d06ae1326d0a4dd8e44b",
+        "sha256": "262fdc8fd277e7a646fd96731288b15424942fc7150af1b3dfb8cbb915ac1f52"
+      },
+      "KhaozEngine.Render.Tests/Render3D/SkinnedAttachmentSubmissionTests.cs": {
+        "blob": "58262ba8f0f35483ca164956c73c6ee68e3e9f0b",
+        "sha256": "11483132876a691bcd7258e92240d0e0ab15092f4d0e7f52d299fe305298368f"
+      },
+      "test-shared/HangingPanelCut.cs": {
+        "blob": "7b18ef739ffb55b616b1788b78858941b03c3059",
+        "sha256": "e08f5f348878383172aa27bd10c777cf8feb611c84dc4cdd13ebad9381da955c"
+      },
+      "test-shared/HangingPanelFixture.cs": {
+        "blob": "eb164006707257c29b85fb94a3adc3c4ba19d516",
+        "sha256": "370bcd6358106ef453c68bebf1992071c3a9b86b6c2bef0594084eb0a84b767e"
+      },
+      "test-shared/PanelDrape.cs": {
+        "blob": "6841dbebda8e978951547b31f39dccc5010a2270",
+        "sha256": "62c6f5552d54a6b8e99f607f521c69d8af20170eb61804f3ca7c9f101ee09553"
+      },
+      "test-shared/PanelGeometry.cs": {
+        "blob": "72afd72c237412dfa71866941a8f4ec65a561080",
+        "sha256": "8950d7cc416854e01d0162f76be168a85772ca003fb98c017c603b8fa90bc57c"
+      },
+      "test-shared/SkinnedAttachmentGlbFixture.cs": {
+        "blob": "b7ca38fe2300121390b0f87a4d4dc362ff05b730",
+        "sha256": "f4849d106127f3f67b1301dbdbc43f0ef8265d6db1d7d6406651f1a28e4c315c"
+      }
+    },
+    "08c9af9af02e055773fb4604ac722f21eecc808e": {
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Equipped.cs": {
+        "blob": "727240a5d19f70082715f686f945e8d971d522c0",
+        "sha256": "2be74b8ec54d94c08b02ad8852be6eb3f285ca62346446450282ba30a2527086"
+      },
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Folds.cs": {
+        "blob": "63cb7c9d4d530543bcf4d4f5cb6aeffee35232d5",
+        "sha256": "7e8fc021630ff96e3b0cfadd5bdd3833d7de6bed96a29e7e41a6b5c6d3420f27"
+      },
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Hull.cs": {
+        "blob": "d5671bbd0aa6ef10dbd723cf06fe298709b9cbb3",
+        "sha256": "e88e27abd98a67f5229ae7193006cb36e73384be57a13c6877e2c37aedb50914"
+      },
+      "KhaozEngine.Attachments.Tests/ClothContactTests.Sweep.cs": {
+        "blob": "bac6a9fc2006270e085adcbe08f8d7dc92065038",
+        "sha256": "6abd72f6eee1ef4e64916185cc9b03ea099ec563c4220672f2d9342c00169de0"
+      },
+      "KhaozEngine.Attachments.Tests/ClothDrapeFixture.cs": {
+        "blob": "5a148504cb66eb75c751f9ef56d46c6751e69a7e",
+        "sha256": "c98d2d5870246eb0ee0e5791060eaa9bef7ec8ae148fcd026d9caf1045f34fa4"
+      },
+      "KhaozEngine.Attachments.Tests/ClothDrapeReentryTests.cs": {
+        "blob": "b44200123d77dabba392801d8e869e89b0a6d981",
+        "sha256": "205440aa6af742e82f0019ec134fffe5a528bd082a1b724ec042638e23b4d867"
+      },
+      "KhaozEngine.Attachments.Tests/ClothDrapeTests.cs": {
+        "blob": "e9c817ff3620db76ab5cd39f4efa92cbdd0985d8",
+        "sha256": "ea4b7c4cbcdad86c1bd1787f131712590e3decc6341d75add9d175ed7f4c1e37"
+      },
+      "KhaozEngine.Attachments.Tests/FlatLipReentry.cs": {
+        "blob": "dc76861ea0d9898b5dcb0331261507be24762ec7",
+        "sha256": "acb91ca6ac1bbe1553378781c8a0cfdfe110f6508555fe6030559090cd14c6df"
+      },
+      "KhaozEngine.Render.Tests/Gpu/FakeGpuDevice.cs": {
+        "blob": "3326c4c43044459867b098f3504844284f7647fe",
+        "sha256": "d96f9dc9e2d0e6b3e6336210902cf79d0040336aa1750815d50d046667dca68a"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingClothWearerHandoffTests.cs": {
+        "blob": "750c003aa1c237021789acb3062424fc61e24ba7",
+        "sha256": "9fadd05aaae7dee15778bd00751f0a3608eda1ad9ebcfd5bc37d2399cacb7257"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingClothWearerTests.cs": {
+        "blob": "f87fc5f9d9dd4a6eb9e1131ef787990a910d47a1",
+        "sha256": "8bc9e15e4cf4f6fb23d9940a2096949f168595de1b1ee87d5e69b34c7046c231"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.Cloth.cs": {
+        "blob": "878fc1972e45e2c317f376857a92489ecd9f76b4",
+        "sha256": "80cc1f6899059183f09f89cbb519e8a6bf4c7e78f77bb2ee12ea1a8803b99d3a"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.PreparationCost.cs": {
+        "blob": "167167d581c1365dc28f4ffd2ead15ced914dcfc",
+        "sha256": "d09a66edc27c931787751aee97f6c544a55d86e2a1cca3dfc311ea8523390e76"
+      },
+      "KhaozEngine.Render.Tests/Render3D/HangingPanelDrawRig.cs": {
+        "blob": "c3a2000e263b2b229935e77470d78f5e8d306378",
+        "sha256": "7d0b1c234953558d49d15783c2749ef58c4d850d6fe1d381ce45fa8bb2056e56"
+      },
+      "KhaozEngine.Render.Tests/Render3D/OutfitDrawTests.cs": {
+        "blob": "904c3e56156d117fbf70359b46e5c255102d825e",
+        "sha256": "1ef14abbf2d6ae6193f37fb9f8479dcc41d9b5f096a4ab52f70d9746648b52dd"
+      },
+      "KhaozEngine.Render.Tests/Render3D/RigidAttachmentAssetTests.cs": {
+        "blob": "91d609746aa1b07252c252aaa5535fb5198a2f67",
+        "sha256": "b68110f8da52ffb87d32d26d6e014f6c962626332989ef30285c6f8ed478321f"
+      },
+      "KhaozEngine.Render.Tests/Render3D/RigidAttachmentTestRig.cs": {
+        "blob": "1b8be2851d510502f3f523e35ba0df0f755b6791",
+        "sha256": "5b9e947181cd812d83f4c0ff175c525dc4c0bf46e3f53b4dd0df26a9e41c7a20"
+      },
+      "KhaozEngine.Render.Tests/Render3D/SkinnedAttachmentBindingTests.DetailedCloth.cs": {
+        "blob": "55160e1c981ee225918775dfb06e85ebb8400d13",
+        "sha256": "a219d43999c4abb01a506a74701fff9a095a2cf7d475306e389e34a64d103829"
+      },
+      "KhaozEngine.Render.Tests/Render3D/SkinnedAttachmentSubmissionTests.cs": {
+        "blob": "58262ba8f0f35483ca164956c73c6ee68e3e9f0b",
+        "sha256": "11483132876a691bcd7258e92240d0e0ab15092f4d0e7f52d299fe305298368f"
+      },
+      "test-shared/HangingPanelCut.cs": {
+        "blob": "7b18ef739ffb55b616b1788b78858941b03c3059",
+        "sha256": "e08f5f348878383172aa27bd10c777cf8feb611c84dc4cdd13ebad9381da955c"
+      },
+      "test-shared/HangingPanelFixture.cs": {
+        "blob": "eb164006707257c29b85fb94a3adc3c4ba19d516",
+        "sha256": "370bcd6358106ef453c68bebf1992071c3a9b86b6c2bef0594084eb0a84b767e"
+      },
+      "test-shared/PanelDrape.cs": {
+        "blob": "6841dbebda8e978951547b31f39dccc5010a2270",
+        "sha256": "62c6f5552d54a6b8e99f607f521c69d8af20170eb61804f3ca7c9f101ee09553"
+      },
+      "test-shared/PanelGeometry.cs": {
+        "blob": "72afd72c237412dfa71866941a8f4ec65a561080",
+        "sha256": "8950d7cc416854e01d0162f76be168a85772ca003fb98c017c603b8fa90bc57c"
+      },
+      "test-shared/SkinnedAttachmentGlbFixture.cs": {
+        "blob": "b7ca38fe2300121390b0f87a4d4dc362ff05b730",
+        "sha256": "f4849d106127f3f67b1301dbdbc43f0ef8265d6db1d7d6406651f1a28e4c315c"
+      }
+    }
+  },
+  "exportedTraces": {
+    "flat": {
+      "inputSha256": "2ef0c7f42e9223d33a9ab6b658373675ffa03322cfaa34d9961b5c44bdfd3fd6",
+      "directSha256": "fedb5933ecce9beb576f4ba6a7d8c0d041b96075b451ef39967586e224cc03f5",
+      "sparseSha256": "284ec6750d06d42fc76f32e63ac1b605c5a381620d908bbb87ffe042205c5c27"
+    },
+    "raised": {
+      "inputSha256": "cf43a69af2715df667203b9c32ae57875fa36243e68c9bcb695026fe18ac0b90",
+      "directSha256": "761d659f19628bff003efd0502053350a90b036ba8cac3f937455402113efd7e",
+      "sparseSha256": "3cdfe7401cf8983ace595d9e305bf33db9276bb71016150c97cbc10ea9478a48"
+    }
+  },
+  "missingPhases": [
+    "Cost and phase timings were not collected.",
+    "Handoff, outfit swaps, rebases, and isolated moving lower-segment, hull and fold regressions are separate from this drape replay."
+  ],
+  "portableInputSha256": "6a6662bd42bcea6bee1f48c8dec5858d6489f98b537c782915b7a93b3e5a6c5d"
+}

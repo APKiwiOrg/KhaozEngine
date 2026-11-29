@@ -54,6 +54,21 @@ class NativeCiTests(unittest.TestCase):
                 with self.subTest(suite=suite, name=name), self.assertRaises(ValueError):
                     CHECK_RESULTS(results(suite, ["unrelated" if item == name else item for item in names]), suite)
 
+    def test_selected_ctest_domain_requires_each_declared_case(self):
+        suite = "ctest"
+        domain_cases = ["gpu.RequiredFirst", "gpu.RequiredSecond"]
+        names = CTEST_NAMES + domain_cases
+        with tempfile.TemporaryDirectory() as temp:
+            native = Path(temp)
+            declaration = native / "ci" / "required-ctest" / "gpu.txt"
+            declaration.parent.mkdir(parents=True)
+            declaration.write_text("\n".join(domain_cases) + "\n", encoding="utf-8")
+            self.assertEqual(CHECK_RESULTS(results(suite, names), suite, "gpu", native), len(names))
+            for name in domain_cases:
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    incomplete = results(suite, ["unrelated" if item == name else item for item in names])
+                    CHECK_RESULTS(incomplete, suite, "gpu", native)
+
     def test_required_cases_must_execute_and_pass(self):
         for suite, names in (("loader", LOADER_NAMES), ("ctest", CTEST_NAMES)):
             self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))

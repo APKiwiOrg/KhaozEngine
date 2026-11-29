@@ -355,7 +355,7 @@ jobs:
             /opt/python/cp312-cp312/bin/python -B scripts/report-sdl-build.py "$build" --rid "$RID"
           fi
           OFFLINE
-          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
       - name: Build and test macOS
         if: runner.os == 'macOS'
@@ -364,7 +364,7 @@ jobs:
           python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS"
           build="$PWD/$BUILD_DIR"
           (cd "$build/source/native" && ctest --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml")
-          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             otool -L "$build/src/platform/tests/khaoz_native_sdl_dependency_probe"
             ninja -C "$build" -t commands khaoz_native_sdl_dependency_probe | tail -1
@@ -388,7 +388,7 @@ jobs:
           Push-Location (Join-Path $build "source/native")
           ctest --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
-          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest
+          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS"
 
           if (($env:DOMAINS -split ';') -contains 'platform') {
             dumpbin /NOLOGO /DEPENDENTS (Join-Path $build "src/platform/tests/khaoz_native_sdl_dependency_probe.exe")
@@ -629,7 +629,7 @@ jobs:
           ' | xargs -n 1 -P 4 clang-tidy -quiet -p out/build/linux-x64-asan --config-file="$PWD/.clang-tidy"
           cmake --build --preset linux-x64-asan
           ctest --preset linux-x64-asan --no-tests=error --output-junit "$PWD/out/build/linux-x64-asan/ctest.xml"
-          python3 -B scripts/check-required-tests.py out/build/linux-x64-asan/ctest.xml --suite ctest
+          python3 -B scripts/check-required-tests.py out/build/linux-x64-asan/ctest.xml --suite ctest "--domains=$DOMAINS"
           sh scripts/refresh-third-party.sh --check
           OFFLINE
       - name: 'Test: native pack contract'

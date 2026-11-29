@@ -3,6 +3,7 @@ using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
@@ -10,7 +11,7 @@ namespace KhaozEngine.Tests.Render3D;
 // #1839: an optional Fine creation failure must leave a working Display resolve.
 public sealed class TemporalDetailFallbackTests
 {
-    public enum CreationPoint { Pair, Scratch, ResolvePipeline, ReadSet, StorePipeline, StoreTarget }
+    public enum CreationPoint { Pair, Scratch, ResolvePipeline, ReadSet, StorePipeline, StoreTarget, PairAfterResize }
     public enum RetryPoint { Resize, DisplayRequested, ResolveStopped }
 
     [Theory]
@@ -20,45 +21,61 @@ public sealed class TemporalDetailFallbackTests
     [InlineData(CreationPoint.ReadSet)]   // after the pass's pipelines and its first set exist
     [InlineData(CreationPoint.StorePipeline)]   // Quality's depth draw that also stores visibility
     [InlineData(CreationPoint.StoreTarget)]   // the second write index's store target, after the first exists
+    [InlineData(CreationPoint.PairAfterResize)]
     public void A_refusal_renders_with_display_history_and_holds_the_generation(CreationPoint point)
     {
         using var rig = FineRig();
         Assert.Equal(TemporalHistoryDetailFallback.None, rig.Scene.TemporalHistoryDetailFallback);
         var failure = new InvalidOperationException("planned fine history creation failure");
+        int width = HeadlessSceneRig.Width;
         rig.Factory.TextureCreationFailure = d => point switch
         {
-            CreationPoint.Pair when IsFinePair(d) => failure,
+            CreationPoint.Pair or CreationPoint.PairAfterResize when IsFinePair(d, width)
+                && (point == CreationPoint.Pair || width != HeadlessSceneRig.Width) => failure,
             // Quality keeps the R8 visibility targets at the smaller internal size.
             CreationPoint.Scratch when IsDisplayTexture(d, TemporalFormats.DetailClassification) => failure,
             _ => null,
         };
         rig.Factory.ResourceSetCreationFailure = d => point == CreationPoint.ReadSet && IsFineReadSet(d) ? failure : null;
-        int storeAttempts = 0, storeTargets = 0;
-        bool refusing = true;
-        Exception? Store(bool refuse)
+        int storeTargets = 0;
+        GpuPipelineDescription? storeProgram = null;
+        rig.Factory.PipelineCreationFailure = d =>
         {
-            storeAttempts++;
-            return refuse && refusing ? failure : null;
-        }
-        rig.Factory.PipelineCreationFailure = d => IsStore(d.Outputs.Colour) ? Store(point == CreationPoint.StorePipeline)
-            : refusing && point == CreationPoint.ResolvePipeline
-                && d.Outputs.Colour.Length == TemporalDetailMath.ResolveAttachments ? failure : null;
-        rig.Factory.FramebufferCreationFailure = colour => IsStore(Formats(colour))
-            ? Store(point == CreationPoint.StoreTarget && ++storeTargets == 2) : null;
+            if (IsStore(d.Outputs.Colour))
+            {
+                storeProgram = d;
+                return point == CreationPoint.StorePipeline ? failure : null;
+            }
+            return point == CreationPoint.ResolvePipeline && d.Outputs.Colour.Length == TemporalDetailMath.ResolveAttachments
+                ? failure : null;
+        };
+        rig.Factory.FramebufferCreationFailure = colour =>
+            point == CreationPoint.StoreTarget && IsStore(Formats(colour)) && ++storeTargets == 2 ? failure : null;
 
-        rig.Frame();
+        if (point == CreationPoint.PairAfterResize)
+        {
+            rig.Frame();
+            Assert.Equal(TemporalHistoryDetail.Fine, rig.Scene.TemporalHistoryDetailInEffect);
+            width += 8;
+        }
+        rig.Frame(width, HeadlessSceneRig.Height);
         AssertFallback(rig.Scene);
         var history = rig.Scene.TemporalHistory;
         Assert.True(history.TargetsAllocated);
         int generation = history.TargetGeneration;
 
         rig.Factory.TextureCreationFailure = null;
-        rig.Factory.ResourceSetCreationFailure = null;
-        refusing = false;
-        int attempts = storeAttempts;
+        var retry = new OutOfMemoryException("unexpected folded store retry");
+        rig.Factory.ResourceLayoutCreationFailure = d => IsStoreLayout(d) ? retry : null;
+        rig.Factory.FragmentShaderCreationFailure = source => source == ShaderSources.TemporalDepthVisibilityStoreFrag ? retry : null;
+        rig.Factory.PipelineCreationFailure = d => IsStore(d.Outputs.Colour) ? retry : null;
+        rig.Factory.ResourceSetCreationFailure = d => d.Layout is FakeResourceLayout layout && IsStoreLayout(layout.Description) ? retry : null;
+        rig.Factory.FramebufferCreationFailure = colour => IsStore(Formats(colour)) ? retry : null;
+        if (point == CreationPoint.PairAfterResize)
+            Assert.Contains(rig.Factory.Pipelines, p => IsStorePipeline(p) && !p.Disposed);
         for (int frame = 0; frame < 2; frame++)
         {
-            rig.Frame();
+            rig.Frame(width, HeadlessSceneRig.Height);
             AssertFallback(rig.Scene);
             Assert.Equal(generation, history.TargetGeneration);
             Assert.True(history.IsValid);
@@ -67,13 +84,19 @@ public sealed class TemporalDetailFallbackTests
         // A budget refusal is reported as itself and is no retry point: when it lifts, the hold still stands.
         long budget = rig.Scene.Post.Temporal.HistoryDetailPixelLimit;
         rig.Scene.Post.Temporal.HistoryDetailPixelLimit = 0;
-        rig.Frame();
+        rig.Frame(width, HeadlessSceneRig.Height);
         Assert.Equal(TemporalHistoryDetailFallback.PixelBudget, rig.Scene.TemporalHistoryDetailFallback);
         rig.Scene.Post.Temporal.HistoryDetailPixelLimit = budget;
-        rig.Frame();
+        rig.Frame(width, HeadlessSceneRig.Height);
         AssertFallback(rig.Scene);
         Assert.Equal(generation, history.TargetGeneration);
-        Assert.Equal(attempts, storeAttempts);
+        if (point is CreationPoint.StorePipeline or CreationPoint.StoreTarget or CreationPoint.PairAfterResize)
+        {
+            var program = Assert.IsType<GpuPipelineDescription>(storeProgram);
+            Assert.True(Assert.IsType<FakeResourceLayout>(program.ResourceLayouts[0]).Disposed);
+            Assert.True(Assert.IsType<FakeShaderSet>(program.ShaderSet).Disposed);
+        }
+        Assert.DoesNotContain(rig.Factory.Pipelines, p => IsStorePipeline(p) && !p.Disposed);
         Assert.DoesNotContain(rig.Factory.Framebuffers, f => !f.Disposed && IsStore(Formats(f.Colour)));
         Assert.Equal(0, rig.Factory.LiveSetsNamingAFreedTexture);
     }
@@ -145,8 +168,8 @@ public sealed class TemporalDetailFallbackTests
         return rig;
     }
 
-    static bool IsFinePair(GpuTextureDescription d) =>
-        d.Width == 2 * HeadlessSceneRig.Width && d.Height == 2 * HeadlessSceneRig.Height
+    static bool IsFinePair(GpuTextureDescription d, int width = HeadlessSceneRig.Width) =>
+        d.Width == 2 * width && d.Height == 2 * HeadlessSceneRig.Height
         && d.Format == TemporalFormats.HistoryColor;
 
     // The set the fine resolve reads through: the fine pair's read side and the classification target.
@@ -161,6 +184,12 @@ public sealed class TemporalDetailFallbackTests
     static bool IsStore(GpuPixelFormat[] colour) =>
         colour is [var depth, var visibility] && depth == TemporalFormats.PreviousDepth
         && visibility == ShadowVisibilityTargets.Format;
+
+    static bool IsStoreLayout(GpuResourceLayoutDescription d) =>
+        d.Elements is [_, _, _, { Name: "DepthStore" }, { Name: "KeyShadowVisibility" }];
+
+    static bool IsStorePipeline(FakePipeline pipeline) =>
+        pipeline.Request is { } request && IsStore(request.Description.Outputs.Colour);
 
     static bool IsDisplayTexture(GpuTextureDescription d, GpuPixelFormat format) =>
         d.Width == HeadlessSceneRig.Width && d.Height == HeadlessSceneRig.Height && d.Format == format;

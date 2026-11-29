@@ -55,7 +55,7 @@ internal sealed partial class TemporalResolveRenderer
         }
         catch (Exception failure) when (TemporalDetailStore.CanFallbackFromCreationFailure(failure))
         {
-            FreeDetailStores(retired);
+            ReleaseDetailStoresOnFallback(retired);
             return failure;
         }
     }
@@ -79,12 +79,25 @@ internal sealed partial class TemporalResolveRenderer
     {
         if (_visibilityStorePipeline is not null) return;
         IGpuResourceFactory f = _gd.Factory;
-        _visibilityStoreLayout ??= f.CreateResourceLayout(new GpuResourceLayoutDescription(
+        var layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
             T("SceneDepth"), T("MotionTex"), S("Samp"), U("DepthStore"), T("KeyShadowVisibility")));
-        _visibilityStoreShaders ??= f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-            FragmentSource(ShaderSources.TemporalDepthVisibilityStoreFrag));
-        _visibilityStorePipeline = Fullscreen(f, _visibilityStoreShaders, _visibilityStoreLayout,
-            new GpuOutputDescription(null, TemporalFormats.PreviousDepth, ShadowVisibilityTargets.Format));
+        IGpuShaderSet? shaders = null;
+        try
+        {
+            shaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
+                FragmentSource(ShaderSources.TemporalDepthVisibilityStoreFrag));
+            var pipeline = Fullscreen(f, shaders, layout,
+                new GpuOutputDescription(null, TemporalFormats.PreviousDepth, ShadowVisibilityTargets.Format));
+            _visibilityStoreLayout = layout;
+            _visibilityStoreShaders = shaders;
+            _visibilityStorePipeline = pipeline;
+        }
+        catch
+        {
+            shaders?.Dispose();
+            layout.Dispose();
+            throw;
+        }
     }
 
     void RunFoldedDetail(IGpuCommandList cl, IGpuResourceSet set, TemporalHistory history, TemporalDetailStore detail)
@@ -120,10 +133,16 @@ internal sealed partial class TemporalResolveRenderer
         Free(ref _visibilityStoreSet, retired);
     }
 
-    void DisposeDetailStores()
+    internal void ReleaseDetailStoresOnFallback(GpuRetireQueue? retired)
     {
-        _visibilityStorePipeline?.Dispose();
-        _visibilityStoreShaders?.Dispose();
-        _visibilityStoreLayout?.Dispose();
+        FreeDetailStores(retired);
+        FreeVisibilityStoreProgram(retired);
+    }
+
+    void FreeVisibilityStoreProgram(GpuRetireQueue? retired)
+    {
+        Free(ref _visibilityStorePipeline, retired);
+        Free(ref _visibilityStoreShaders, retired);
+        Free(ref _visibilityStoreLayout, retired);
     }
 }

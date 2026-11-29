@@ -44,7 +44,11 @@ public sealed partial class Scene3D
             if (failure is null) return created;
             TemporalHistory.DropDetail(failure, _retired);
         }
-        if (TemporalHistoryDetailInEffect == TemporalHistoryDetail.Fine) FallBackToDisplayHistory();
+        if (TemporalHistoryDetailInEffect == TemporalHistoryDetail.Fine)
+        {
+            resolve.ReleaseDetailStoresOnFallback(_retired);
+            FallBackToDisplayHistory();
+        }
         return created;
     }
 

@@ -292,7 +292,7 @@ namespace KhaozEngine.Render3D.Rendering
             _fullyLitResolveLayout.Dispose();
             _storeLayout.Dispose();
             _storeShaders?.Dispose();
-            DisposeDetailStores();
+            FreeVisibilityStoreProgram(null);
             _resolveBuffer.Dispose();
             _storeBuffer.Dispose();
             _clampSampler.Dispose();

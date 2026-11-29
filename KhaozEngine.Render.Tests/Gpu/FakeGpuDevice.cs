@@ -125,6 +125,8 @@ namespace KhaozEngine.Tests.Gpu
         internal GpuPixelFormat? ThrowOnTextureFormat { get; set; }
         // A description-based fault returns null to let that creation proceed.
         internal Func<GpuTextureDescription, Exception?>? TextureCreationFailure { get; set; }
+        internal Func<GpuResourceLayoutDescription, Exception?>? ResourceLayoutCreationFailure { get; set; }
+        internal Func<string, Exception?>? FragmentShaderCreationFailure { get; set; }
         internal Func<GpuPipelineDescription, Exception?>? PipelineCreationFailure { get; set; }
         internal Func<GpuResourceSetDescription, Exception?>? ResourceSetCreationFailure { get; set; }
         internal Func<IGpuTexture[], Exception?>? FramebufferCreationFailure { get; set; }
@@ -249,6 +251,7 @@ namespace KhaozEngine.Tests.Gpu
         }
         public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d)
         {
+            if (ResourceLayoutCreationFailure?.Invoke(d) is { } failure) throw failure;
             ResourceLayoutCreateCount++;
             return new FakeResourceLayout(d);
         }
@@ -263,6 +266,7 @@ namespace KhaozEngine.Tests.Gpu
         }
         public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
         {
+            if (FragmentShaderCreationFailure?.Invoke(fragGlsl) is { } failure) throw failure;
             ShaderRequests.Add(new FakeShaderRequest(vertGlsl, fragGlsl));
             if (ThrowOnShaderCreate == ShaderRequests.Count)
                 throw new InvalidOperationException("planned shader creation failure");

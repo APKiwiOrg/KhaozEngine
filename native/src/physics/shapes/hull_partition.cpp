@@ -114,7 +114,7 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
         return {};
     const auto corners = authored_hull_corners(points);
     if (corners.size() < 4)
-        return {};
+        return {{}, 0, {}, KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED};
     if (corners.size() <= JPH::ConvexHullShape::cMaxPointsInHull) {
         std::vector<khaoz_vec3> stock;
         stock.reserve(corners.size());
@@ -158,7 +158,7 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
     auto& boundary = geometry.partitions[leaf];
     boundary.first_face = uint32_t(geometry.faces.size());
     boundary.face_count = uint32_t(faces.size());
-    boundary.face_anchors.reserve(faces.size());
+    boundary.polygons.reserve(faces.size());
     std::vector<uint32_t> vertex_ids(points.size(), UINT32_MAX);
     const auto center = shape->GetCenterOfMass();
     for (uint32_t feature = 0; feature < faces.size(); ++feature) {
@@ -166,7 +166,8 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
         if (face.winding.size() > UINT32_MAX - geometry.vertices.size())
             return {};
         boundary.vertex_entries += uint32_t(face.winding.size());
-        boundary.face_anchors.push_back(to_vec(points[face.winding.front()]));
+        auto& polygon = boundary.polygons.emplace_back();
+        polygon.reserve(face.winding.size());
         geometry.faces.push_back(
             {leaf, feature, uint32_t(geometry.vertices.size()), uint32_t(face.winding.size()), from_vec(face.normal)});
         for (const auto index : face.winding) {
@@ -177,12 +178,7 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
                 boundary.authored_points.push_back(to_vec(points[index]));
                 boundary.points.push_back(local);
             }
-        }
-        for (size_t i = 0; i < face.winding.size(); ++i) {
-            const auto a = face.winding[i];
-            const auto b = face.winding[(i + 1) % face.winding.size()];
-            if (a < b)
-                boundary.edges.push_back({vertex_ids[a], vertex_ids[b], feature});
+            polygon.push_back(vertex_ids[index]);
         }
     }
     return {shape, error, {}};

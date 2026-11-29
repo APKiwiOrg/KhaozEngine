@@ -166,16 +166,20 @@ dimensions and convex radii. Boxes, cylinders and convex hulls use zero rounding
 rank by their sorted sets of authored vertex IDs and retain the solver's outward winding. Vertex IDs
 are their indices in the original hull point list. For large inputs, exact orientation predicates
 construct the authored convex hull. Only vertices incident to at least three distinct supporting
-planes count toward the stock cap. The stock cook receives every genuine corner and its represented
-faces use the usual correspondence audit. For a partition, exact supporting planes and closed face
-adjacency authenticate the proposed boundary. A hull beyond the cap can install as one authored leaf
-backed by audited convex pyramids. The pyramids share one interior apex and cover the outer faces.
-Ordinary queries find selected partitioned hulls through the installed body registry and resolve
-their authored boundary. A ray beginning inside the solid hits at distance zero. Penetration
-requires positive signed depth. Closed capsule sweeps include initial tangency at faces, edges and
-vertices, including zero range. Edge and vertex witnesses verify exact capsule distance and support
-on both solids. Split faces supply neither hits nor feature IDs. The authored partitioned hull stays
-ineligible for a complete selected proof. A partition that cannot preserve its outer boundary
+planes count toward the stock cap. A point cloud without four non-coplanar points refuses with
+`ShapeGeometryAuditFailed`, including when padding takes the input over the cap. The stock cook
+receives every genuine corner and its represented faces use the usual correspondence audit. For a
+partition, exact supporting planes and closed face adjacency authenticate the proposed boundary. A
+hull beyond the cap can install as one authored leaf backed by audited convex pyramids. The pyramids
+share one interior apex and cover the outer faces. Ordinary queries find selected partitioned hulls
+through the installed body registry and resolve their authored boundary. A ray beginning inside the
+solid hits at distance zero. Penetration requires positive signed depth. Closed capsule sweeps
+include initial tangency at faces, edges and vertices, including zero range. Exact contact tests
+start from the query pose and the installed body and leaf poses. They account for subsequent
+centre-of-mass motion before comparing the capsule axis with authored faces, edges and vertices. A
+separating plane can discard a parallel sweep, and positive overlap at an exterior axis yields its
+penetration depth. Split faces supply neither hits nor feature IDs. The authored partitioned hull
+stays ineligible for a complete selected proof. A partition that cannot preserve its outer boundary
 refuses with `HullPartitionUnavailable`.
 
 The mesh decoder reads the pinned Jolt 5.7 packed tree through `MeshShape::SaveBinaryState`. It

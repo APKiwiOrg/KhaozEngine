@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <set>
 
 namespace khaoz::physics {
@@ -146,7 +147,8 @@ int AuthoredPlane::side(khaoz_vec3 point) const {
     return determinant.sign();
 }
 
-std::vector<uint32_t> authored_hull_corners(std::span<const khaoz_vec3> points) {
+namespace {
+std::optional<std::array<uint32_t, 3>> tetrahedron(std::span<const khaoz_vec3> points) {
     if (points.size() < 4 || points.size() > UINT32_MAX)
         return {};
     uint32_t b = 1;
@@ -165,6 +167,18 @@ std::vector<uint32_t> authored_hull_corners(std::span<const khaoz_vec3> points) 
         ++d;
     if (d == points.size())
         return {};
+    return std::array{b, c, d};
+}
+} // namespace
+
+bool has_authored_volume(std::span<const khaoz_vec3> points) { return tetrahedron(points).has_value(); }
+
+std::vector<uint32_t> authored_hull_corners(std::span<const khaoz_vec3> points) {
+    const auto seed = tetrahedron(points);
+    if (!seed)
+        return {};
+    const auto [b, c, d] = *seed;
+    const AuthoredPlane base{points[0], points[b], points[c]};
     Hull hull{points, {{0, b, c}, {0, d, b}, {0, c, d}, {b, d, c}}};
     if (base.side(points[d]) > 0)
         for (auto& face : hull.triangles)

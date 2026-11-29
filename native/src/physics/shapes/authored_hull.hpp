@@ -12,6 +12,7 @@ struct AuthoredPlane {
     int side(khaoz_vec3 point) const;
 };
 
+bool has_authored_volume(std::span<const khaoz_vec3> points);
 std::vector<uint32_t> authored_hull_corners(std::span<const khaoz_vec3> points);
 
 } // namespace khaoz::physics

@@ -1,24 +1,20 @@
 #pragma once
 
-#include "physics/shapes/shape_store.hpp"
+#include "physics/shapes/hull_contact_frame.hpp"
 
 #include <optional>
 
 namespace khaoz::physics {
 
-struct CapsuleAxis {
-    JPH::Vec3 center;
-    JPH::Vec3 direction;
-    float radius;
-    float half_length;
-};
-
-struct HullFeatureTouch {
+struct HullFeatureContact {
     JPH::Vec3 point;
     JPH::Vec3 normal;
     uint32_t face;
+    float depth;
+    bool separated;
+    bool closing;
 };
 
-std::optional<HullFeatureTouch> hull_feature_touch(const PartitionedHull& hull, const CapsuleAxis& capsule);
+std::optional<HullFeatureContact> hull_feature_contact(const PartitionedHull& hull, const HullContactFrame& capsule);
 
 } // namespace khaoz::physics

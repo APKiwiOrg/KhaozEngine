@@ -170,6 +170,61 @@ public sealed class CertifiedSweepBoundsTests
     public void LargeAuthoredHullSweepIncludesEdgeTangency(bool jolt, float directionX, float range)
         => AssertRimTouch(jolt, directionX, range, new(0, 8.875f, 0));
 
+    public static TheoryData<bool, bool, bool> TranslatedRimCases
+    {
+        get
+        {
+            var rows = new TheoryData<bool, bool, bool>();
+            foreach (bool jolt in PhysicsSpikeWorlds.CandidateEnabled ? new[] { false, true } : new[] { false })
+            {
+                rows.Add(jolt, false, false);
+                rows.Add(jolt, true, false);
+                rows.Add(jolt, true, true);
+            }
+            return rows;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(TranslatedRimCases))]
+    public void TranslatedHullPreservesOneStepGapAndOverlap(bool jolt, bool overlaps, bool vertex)
+    {
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        var hull = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.At(new(0, -8, 0)));
+        float y = vertex ? 0.75f : 0.875f;
+        var pose = Pose.At(new(vertex ? 1.375f : 0, overlaps ? MathF.BitDecrement(y) : MathF.BitIncrement(y), 0));
+        var capsule = new CapsuleShape(0.625f, 0.5f);
+        bool penetrates = world.ComputePenetration(capsule, pose, out Vector3 mtv);
+        // Bepu resolves both neighboring edge poses to a zero-distance sweep with no penetration.
+        Assert.Equal(overlaps && (jolt || vertex), penetrates);
+        if (penetrates)
+        {
+            Assert.True(mtv.Y > 0);
+            if (vertex) Assert.True(mtv.X > 0);
+            if (jolt)
+            {
+                double dx = vertex ? 0.375 : 0, dy = pose.Position.Y - 0.25;
+                double separation = Math.Sqrt(dx * dx + dy * dy);
+                double scale = (0.625 - separation) / separation;
+                var expected = new Vector3((float)(dx * scale), (float)(dy * scale), 0);
+                Assert.InRange(Vector3.Distance(mtv, expected), 0, expected.Length() * 1e-5f);
+            }
+        }
+        else Assert.Equal(Vector3.Zero, mtv);
+        foreach (float travel in new[] { 0f, -5f, 5f })
+        {
+            bool swept = world.SweepCapsule(capsule, pose, travel < 0 ? -Vector3.UnitX : Vector3.UnitX,
+                MathF.Abs(travel), out SweepHit hit);
+            Assert.Equal(overlaps || !jolt, swept);
+            if (swept)
+            {
+                Assert.Equal(hull, hit.Body);
+                Assert.Equal(0f, hit.Distance);
+                if (jolt) Assert.Equal(new Vector3(vertex ? 1 : 0, 0, 0), hit.Point);
+            }
+        }
+    }
+
     private static void AssertRimTouch(bool jolt, float directionX, float range, Vector3 center)
     {
         using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);

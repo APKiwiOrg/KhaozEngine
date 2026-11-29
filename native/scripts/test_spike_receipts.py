@@ -5,7 +5,7 @@ import re
 import unittest
 from pathlib import Path
 
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/m3-jolt-spike.yml"
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/m3-jolt-package.yml"
 
 
 class NativeBuildReceipts(unittest.TestCase):

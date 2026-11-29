@@ -56,3 +56,4 @@ native/managed/*.g.cs text eol=lf
 native/areas.txt text eol=lf
 native/exports/*.txt text eol=lf
 native/scripts/*.sh text eol=lf
+native/smoke/*.sh text eol=lf

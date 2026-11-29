@@ -1,0 +1,166 @@
+"""Inventory format and validation shared by native staging and packing."""
+
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+
+from native_binary_identity import check_binary_identity
+
+NATIVE = Path(__file__).resolve().parents[1]
+LIBRARIES = {
+    "linux-arm64": "libkhaoz_native.so",
+    "linux-x64": "libkhaoz_native.so",
+    "osx-arm64": "libkhaoz_native.dylib",
+    "win-x64": "khaoz_native.dll",
+}
+ISA = {
+    "linux-arm64": ("NEON", "-march=armv8-a"),
+    "linux-x64": ("SSE2", "-march=x86-64"),
+    "osx-arm64": ("NEON", "-march=armv8-a"),
+    "win-x64": ("SSE2", "/arch:SSE2"),
+}
+
+
+def git(revision):
+    return subprocess.check_output(["git", "rev-parse", revision], cwd=NATIVE, text=True).strip()
+
+
+def source_identity():
+    commit = git("HEAD")
+    return {"commit": commit, "tree": git(f"{commit}^{{tree}}"), "native_inputs": git(f"{commit}:native")}
+
+
+def abi_version():
+    header = (NATIVE / "include/khaoz/khaoz_core.h").read_text(encoding="utf-8")
+    return int(re.search(r"^#define KHAOZ_NATIVE_ABI_VERSION ([0-9]+)u$", header, re.MULTILINE)[1])
+
+
+def domain_set(value):
+    domains = value.split(";") if value else []
+    if len(set(domains)) != len(domains) or any(
+            not re.fullmatch(r"[a-z][a-z0-9_]*", domain) or domain == "core" for domain in domains):
+        raise ValueError(f"Invalid native domain list: {value}")
+    return sorted(domains)
+
+
+def library_path(rid):
+    return f"lib/{rid}/{LIBRARIES[rid]}"
+
+
+def symbol_path(rid):
+    if rid == "win-x64":
+        return "symbols/win-x64/khaoz_native.pdb"
+    name = LIBRARIES[rid]
+    if rid == "osx-arm64":
+        return f"symbols/{rid}/{name}.dSYM/Contents/Resources/DWARF/{name}"
+    return f"symbols/{rid}/{name}.debug"
+
+
+def describe_asset(stage, relative):
+    path = stage / relative
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"path": relative, "size": path.stat().st_size, "sha256": digest}
+
+
+def read_inventory(stage):
+    def unique_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"Duplicate inventory field: {key}")
+            result[key] = value
+        return result
+
+    return json.loads((stage / "inventory.json").read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+
+
+def write_inventory(stage, entries):
+    (stage / "inventory.json").write_text(json.dumps(entries, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def check_entry(rid, entry, domains, abi):
+    source = entry["source"]
+    if set(source) != {"commit", "tree", "native_inputs"} or any(
+            not re.fullmatch(r"[0-9a-f]{40}", identity) for identity in source.values()):
+        raise ValueError(f"{rid} has invalid source provenance")
+    if type(entry["abi"]) is not int or entry["abi"] != abi or entry["domains"] != domains:
+        raise ValueError(f"{rid} does not match requested ABI {abi} and domains {domains}")
+
+    facts = entry["runtime"]
+    toolchain = entry["toolchain"]
+    isa, flag = ISA[rid]
+    if facts["isa"] != isa or not isinstance(toolchain["target_flags"], list) or flag not in toolchain["target_flags"]:
+        raise ValueError(f"{rid} is missing the {isa} target flag")
+    if any(not isinstance(toolchain[key], str) or not toolchain[key] for key in
+           ("compiler_id", "compiler_version", "cmake_version", "generator", "generator_version", "image")):
+        raise ValueError(f"{rid} is missing toolchain provenance")
+    if not isinstance(facts["dependencies"], list) or not facts["dependencies"]:
+        raise ValueError(f"{rid} is missing runtime imports")
+    if rid == "osx-arm64" and facts["minimum_os"] != "15.0":
+        raise ValueError(f"{rid} does not declare macOS 15.0")
+    if rid.startswith("linux-") and (
+            not re.fullmatch(r"\d+(?:\.\d+)+", facts["highest_glibc"])
+            or tuple(map(int, facts["highest_glibc"].split("."))) > (2, 28)):
+        raise ValueError(f"{rid} exceeds the glibc 2.28 ceiling")
+
+
+def inventory_files(rid, entry):
+    library = entry["library"]
+    if library["path"] != library_path(rid):
+        raise ValueError(f"{rid} declares a library outside its RID path: {library['path']}")
+    symbols = entry["symbols"]
+    symbol_paths = {asset["path"] for asset in symbols}
+    primary = symbol_path(rid)
+    if rid == "osx-arm64":
+        name = LIBRARIES[rid]
+        bundle = f"symbols/{rid}/{name}.dSYM/Contents"
+        required = {primary, f"{bundle}/Info.plist"}
+        optional = {f"{bundle}/Resources/Relocations/aarch64/{name}.yml"}
+    else:
+        required = {primary}
+        optional = set()
+    if not required <= symbol_paths <= required | optional or len(symbols) != len(symbol_paths):
+        raise ValueError(f"{rid} declares an invalid symbol set")
+    return {asset["path"]: asset for asset in [library, *symbols]}
+
+
+def validate(stage, domains, expected_rids, source, require_current_commit=False):
+    entries = read_inventory(stage)
+    if set(entries) != expected_rids:
+        raise ValueError(f"Expected RIDs {sorted(expected_rids)}, found {sorted(entries)}")
+    abi = abi_version()
+    files = {}
+    for rid, entry in entries.items():
+        check_entry(rid, entry, domains, abi)
+        provenance = entry["source"]
+        if provenance["native_inputs"] != source["native_inputs"]:
+            raise ValueError(f"{rid} native inputs do not match the packing tree")
+        if require_current_commit and provenance != source:
+            raise ValueError(f"{rid} does not belong to this build commit and tree")
+        files.update(inventory_files(rid, entry))
+
+    built_from = next(iter(entries.values()))["source"]
+    if any(entry["source"] != built_from for entry in entries.values()):
+        raise ValueError("The stage parts do not share the same source provenance")
+
+    expected_files = {"inventory.json", *files}
+    expected_dirs = {parent.as_posix() for name in files for parent in PurePosixPath(name).parents} - {"."}
+    actual_files = set()
+    for path in stage.rglob("*"):
+        relative = path.relative_to(stage).as_posix()
+        if path.is_symlink() or not (path.is_file() or (path.is_dir() and relative in expected_dirs)):
+            raise ValueError(f"Unexpected stage entry: {relative}")
+        if path.is_file():
+            actual_files.add(relative)
+    if expected_files != actual_files:
+        raise ValueError(f"Stage files differ: missing {sorted(expected_files - actual_files)}, "
+                         f"extra {sorted(actual_files - expected_files)}")
+    for relative, asset in files.items():
+        if type(asset["size"]) is not int or asset["size"] <= 0 or asset != describe_asset(stage, relative):
+            raise ValueError(f"Size or SHA-256 mismatch: {relative}")
+    for rid in entries:
+        check_binary_identity(rid, stage / library_path(rid))
+    return entries

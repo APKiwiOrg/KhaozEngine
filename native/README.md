@@ -1,20 +1,24 @@
-# KhaozEngine native core
+# KhaozEngine.Native
 
 `khaoz_native` exposes an engine-owned C11 ABI from one C++20 library per supported RID.
 `native/KhaozEngine.Native.csproj` owns the generated C# imports, the ABI handshake and native
-module resolution. The project can compile independently of the native build. The native tests
-are outside the default solution because they require binaries and test fixtures.
+module resolution. The package carries the managed interop assembly and the four native RID assets.
+Consumers restore prebuilt binaries through NuGet and need no shader or C++ tooling. The managed
+project builds without a stage. The native tests run outside the default solution because they
+exercise the library and native fixtures.
 
 ## Build and test
 
-Use CMake 3.28 or newer and Ninja. Configure and build on the host that matches the RID.
+Use CMake 3.28 or newer, Ninja and Python 3.11 or newer. Configure and build on the host that
+matches the RID. The Windows build uses an x64 MSVC developer shell. In the commands below,
+`native_part` is an absolute path to a new stage directory.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
-| osx-arm64 | `macos-arm64` | macOS 15.0 and system libc++ with extensive hardening |
-| win-x64 | `windows-x64` | x64 MSVC developer shell and static CRT |
-| linux-x64 | `linux-x64` | manylinux_2_28 floor with static libstdc++ and libgcc |
-| linux-arm64 | `linux-arm64` | manylinux_2_28 floor with static libstdc++ and libgcc |
+| osx-arm64 | `macos-arm64` | macOS 15.0, baseline NEON and system libc++ with extensive hardening |
+| win-x64 | `windows-x64` | SSE2 and static MSVC CRT |
+| linux-x64 | `linux-x64` | SSE2, glibc 2.28 ceiling and static libstdc++ and libgcc |
+| linux-arm64 | `linux-arm64` | Baseline NEON, glibc 2.28 ceiling and static libstdc++ and libgcc |
 
 ```sh
 cd native
@@ -23,8 +27,8 @@ cmake --build --preset macos-arm64
 ctest --preset macos-arm64 --no-tests=error
 cd ..
 mkdir -p local-feed
-dotnet test KhaozEngine.Native.Tests -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/macos-arm64"
-python3 native/scripts/check-native-abi.py --binary osx-arm64 native/out/build/macos-arm64/libkhaoz_native.dylib
+sh native/scripts/stage-library.sh native/out/build/macos-arm64 osx-arm64 "$native_part" "$(sw_vers -productVersion)"
+dotnet test KhaozEngine.Native.Tests -c Release -p:KhaozNativeLibPath="$native_part/lib/osx-arm64" -p:KhaozNativeFixturePath="$PWD/native/out/build/macos-arm64"
 ```
 
 The `linux-x64-asan` preset enables AddressSanitizer and UndefinedBehaviorSanitizer. Builds use
@@ -65,7 +69,7 @@ sh native/scripts/generate-bindings.sh --check
 python3 native/scripts/check-native-abi.py --source
 ```
 
-## Managed loader and CI
+## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses
 a safe assembly-directory search for a flattened asset. It checks the core exports and compares
@@ -74,8 +78,41 @@ RID and expected and actual ABI integers when available. `Require()` carries tho
 refusal that adapters can translate to their own exception type. NativeAOT import fixup takes a
 separate reference to the checked module so the runtime can release a losing concurrent fixup.
 
-Product CI selects the hosted native jobs through the native compile scope rows. Each of the four
-RID jobs runs CTest, checks the runtime floor and exact linked exports, and runs the isolated
-managed loader tests against its own build. `Test: native-lint` checks declaration and export guard
-fixtures, vendoring, compile-command includes, formatting, clang-tidy, generated bindings and the
-sanitizer build. These jobs contribute to `CI passed`.
+## Verified staging and packaging
+
+Each build stages its shipping library at `lib/<rid>/<library>` and the debug info at
+`symbols/<rid>/`. Linux uses a separate `.debug` file with a GNU debuglink in the shared library,
+macOS uses a `.dSYM` bundle and Windows uses a `.pdb`. Loader fixtures stay in the build tree.
+Staging audits the stripped binary for exact exports, architecture and platform import closure.
+The checker uses the core and selected domain allowlists in `ci/runtime-floor/<rid>/`, one allowed
+system import per line. macOS uses system paths only. Linux uses the allowlisted glibc system
+libraries and the architecture's dynamic loader. Windows accepts allowlisted system DLLs and
+refuses dynamic MSVC and UCRT imports.
+
+The stage's `inventory.json` maps each RID to the relative library and symbol paths, SHA-256
+digests and byte sizes, ABI, configured optional domains, compiler and generator versions, image
+identity, target flags and measured runtime floor facts. Each entry carries the commit, repository
+tree and `native/` tree from a committed checkout. Product CI builds all four RID parts at the
+same commit. CMake records the source identity at configure time. The pack validator uses the
+`native/` tree as its reuse key so a managed-only change outside `native/` can reuse that complete
+stage.
+
+`dotnet pack` on `native/KhaozEngine.Native.csproj` requires `KhaozNativeStage` to point to a
+validated full stage and uses the shared engine version. If the build selected optional domains,
+pass the same set as `KhaozNativeDomains`. Missing or extra paths, incorrect binary RIDs, invalid
+asset digests, ABI or domain mismatches and stale native inputs fail the pack. NuGet receives the managed assembly,
+package README and one `runtimes/<rid>/native/<library>` asset per supported RID. Keep symbols in
+the stage artifact. Pack verification uses an isolated feed outside the checkout.
+
+Product CI selects the native jobs through the native compile scope rows. Each of the four RID
+jobs builds once, runs CTest and runs the managed loader tests against the staged shipping library.
+The jobs build every optional domain in `areas.txt` in sorted order and validate the package
+against that same domain set.
+`Package: native` assembles and validates the four parts, checks the nupkg against its inventory
+and reports the package and installed runtime sizes. Separate smoke jobs consume the exact
+nupkg version with an empty NuGet cache. The four supported RID jobs require the expected RID,
+ABI and loaded package asset in both JIT and NativeAOT. The macOS smoke uses a macOS 15 arm64
+runner. The Linux musl smoke requires the typed unsupported RID refusal.
+`Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
+includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
+These jobs contribute to `CI passed`.

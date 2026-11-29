@@ -4,7 +4,30 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <limits>
+#include <new>
+
+namespace {
+
+thread_local std::size_t scalar_allocations = 0;
+
+} // namespace
+
+void* operator new(std::size_t bytes) {
+    ++scalar_allocations;
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): The test executable replaces scalar C++ allocation.
+    if (void* memory = std::malloc(bytes == 0 ? 1 : bytes))
+        return memory;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* memory) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match the test executable's scalar allocation.
+    std::free(memory);
+}
+
+void operator delete(void* memory, std::size_t) noexcept { ::operator delete(memory); }
 
 namespace {
 
@@ -76,6 +99,37 @@ TEST_SUITE("physics_dynamics") {
         const khaoz_operation operation{KHAOZ_OP_SET_CONSTRAINT_TARGET, 0, sizeof(target)};
         const khaoz_batch_view target_batch{&operation, &target, outputs.data(), 1, sizeof(target), 1};
         CHECK(khaoz_physics_apply(world.token, &target_batch, &error) == KHAOZ_ERROR_STALE_HANDLE);
+    }
+
+    TEST_CASE("SingletonConstraintTargetDoesNotAllocate") {
+        DynamicsWorld world;
+        const auto body = world.add_dynamic();
+        khaoz_constraint_desc create{};
+        create.logical_id = 2;
+        create.kind = KHAOZ_CONSTRAINT_DISTANCE;
+        create.drive = KHAOZ_DRIVE_DISTANCE_LENGTH;
+        create.a.body = body.body;
+        create.b.world_pose = {{1, 2, 1}, {0, 0, 0, 1}};
+        create.maximum = 3;
+        create.target = 2;
+        const khaoz_operation add_operation{KHAOZ_OP_ADD_CONSTRAINT, 0, sizeof(create)};
+        khaoz_operation_result output{};
+        khaoz_operation_error error{};
+        const khaoz_batch_view add_batch{&add_operation, &create, &output, 1, sizeof(create), 1};
+        REQUIRE(khaoz_physics_apply(world.token, &add_batch, &error) == KHAOZ_OK);
+
+        khaoz_constraint_target target{{output.token, 0, 0}, 1, 0};
+        const khaoz_operation operation{KHAOZ_OP_SET_CONSTRAINT_TARGET, 0, sizeof(target)};
+        const khaoz_batch_view batch{&operation, &target, &output, 1, sizeof(target), 1};
+        REQUIRE(khaoz_physics_apply(world.token, &batch, &error) == KHAOZ_OK);
+
+        target.target = 1.5f;
+        const auto before = scalar_allocations;
+        const auto status = khaoz_physics_apply(world.token, &batch, &error);
+        const auto allocations = scalar_allocations - before;
+
+        CHECK(status == KHAOZ_OK);
+        CHECK(allocations == 0);
     }
 
     TEST_CASE("RebaseRefusesNonfiniteTargetAndKeepsValidBodyToken") {

@@ -103,17 +103,29 @@ bool World::capture_bodies() {
     return true;
 }
 
-bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation) const {
+bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
+                           std::vector<PlacedGeometry>* placements) const {
     records.clear();
+    if (placements) {
+        placements->clear();
+        placements->reserve(logical_ids_.size());
+    }
     for (const auto& [logical_id, token] : logical_ids_) {
         const auto* entry = find_body(logical_id);
         if (!entry)
             return false;
         const JPH::BodyLockRead lock(physics_.GetBodyLockInterface(), entry->id);
-        if (!lock.SucceededAndIsInBroadPhase() ||
-            !capture_leaf_bounds(records, lock.GetBody(), token, generation, entry->layer_mask, *entry->shape.geometry))
+        if (!lock.SucceededAndIsInBroadPhase())
             return false;
+        auto placed = entry->place(lock.GetBody(), token);
+        if (!capture_leaf_bounds(records, placed, generation))
+            return false;
+        if (placements)
+            placements->push_back(std::move(placed));
     }
+    if (placements)
+        std::sort(placements->begin(), placements->end(),
+                  [](const auto& a, const auto& b) { return a.logical_id < b.logical_id; });
     std::sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
         return std::tie(a.logical_id, a.leaf_id) < std::tie(b.logical_id, b.leaf_id);
     });
@@ -155,7 +167,7 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
             abi::set_last_error("The step exceeded its contact evidence budget.");
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         }
-        if (!capture_bodies() || !capture_leaves(pending_.leaves, generation_ + 1) ||
+        if (!capture_bodies() || !capture_leaves(pending_.leaves, generation_ + 1, &pending_.leaf_placements) ||
             !std::all_of(pending_.contacts.begin(), pending_.contacts.end(), [](const auto& row) {
                 return finite(row.normal) && finite(row.witness_a) && finite(row.witness_b) &&
                        std::isfinite(row.penetration);
@@ -192,6 +204,7 @@ khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) 
         faulted_ = true;
     }
     pending_.id = 0;
+    pending_.leaf_placements.clear();
     return faulted_ ? KHAOZ_ERROR_FAULTED : KHAOZ_OK;
 }
 

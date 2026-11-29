@@ -2,7 +2,6 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <KhaozFloatUlp>true</KhaozFloatUlp>
   </PropertyGroup>
   <PropertyGroup Condition="'$(KhaozNativeVersion)' != '' and '$(RestoreConfigFile)' == ''">
     <RestoreConfigFile>$(MSBuildThisFileDirectory)../native/smoke/nuget.config</RestoreConfigFile>

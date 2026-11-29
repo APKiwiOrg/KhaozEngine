@@ -156,9 +156,8 @@ void drive_distance(ConstraintEntry& entry, float dt) {
     const auto point_b = b.GetCenterOfMassTransform() * joint.GetConstraintToBody2Matrix().GetTranslation();
     const auto delta = point_b - point_a;
     const auto distance = delta.Length();
-    if (distance < 1e-6f)
-        return;
-    const auto direction = delta / distance;
+    // Coincident anchors have no separation direction, so start along a fixed world axis.
+    const auto direction = distance > 0 ? delta / distance : JPH::Vec3::sAxisX();
     const auto relative = direction.Dot(b.GetPointVelocity(point_b) - a.GetPointVelocity(point_a));
     const auto mass = inverse_mass_at(a, point_a - a.GetCenterOfMassPosition(), direction) +
                       inverse_mass_at(b, point_b - b.GetCenterOfMassPosition(), direction);

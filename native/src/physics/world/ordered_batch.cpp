@@ -54,6 +54,30 @@ using ConstraintTable = HandleTable<std::shared_ptr<ConstraintEntry>, HandleKind
 using PreparedOperation =
     std::variant<AddBox, RemoveBody, ChangeVelocity, ChangeMaterial, AddConstraint, RemoveConstraint, TargetConstraint>;
 
+template <class Payload>
+bool decode_payload(const khaoz_batch_view& view, const khaoz_operation& command, Payload& payload) {
+    if (command.payload_size != sizeof(Payload) || command.payload_offset > view.payload_size ||
+        command.payload_size > view.payload_size - command.payload_offset)
+        return false;
+    const auto* begin = static_cast<const unsigned char*>(view.payload) + command.payload_offset;
+    std::memcpy(&payload, begin, sizeof(Payload));
+    return true;
+}
+
+bool decode_target(const khaoz_batch_view& view, const khaoz_operation& command, khaoz_constraint_target& target) {
+    return decode_payload(view, command, target) && target.reserved == 0 && std::isfinite(target.target);
+}
+
+khaoz_status validate_target(const ConstraintEntry& entry, khaoz_operation_error& error) {
+    error.logical_id = entry.logical_id;
+    return entry.drive == KHAOZ_DRIVE_NONE ? KHAOZ_ERROR_INVALID_ARGUMENT : KHAOZ_OK;
+}
+
+void retarget(JPH::BodyInterface& bodies, ConstraintEntry& entry, float target) {
+    entry.target = target;
+    wake_constraint(bodies, entry);
+}
+
 struct BatchPreflight {
     BatchPreflight(const khaoz_batch_view& view, JPH::PhysicsSystem& physics, khaoz_operation_error& error,
                    const HandleTable<BodyEntry, HandleKind::body>& installed, const LogicalBodies& logical_ids,
@@ -66,12 +90,7 @@ struct BatchPreflight {
     }
 
     template <class Payload> bool decode(const khaoz_operation& command, Payload& payload) const {
-        if (command.payload_size != sizeof(Payload) || command.payload_offset > view.payload_size ||
-            command.payload_size > view.payload_size - command.payload_offset)
-            return false;
-        const auto* begin = static_cast<const unsigned char*>(view.payload) + command.payload_offset;
-        std::memcpy(&payload, begin, sizeof(Payload));
-        return true;
+        return decode_payload(view, command, payload);
     }
 
     khaoz_status add_box(const khaoz_operation& command) {
@@ -260,15 +279,14 @@ struct BatchPreflight {
 
     khaoz_status target_joint(const khaoz_operation& command) {
         khaoz_constraint_target payload{};
-        if (!decode(command, payload) || payload.reserved != 0 || !std::isfinite(payload.target))
+        if (!decode_target(view, command, payload))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         error.token = payload.constraint.token;
         std::shared_ptr<ConstraintEntry> entry;
         if (const auto status = resolve_joint(payload.constraint, entry); status != KHAOZ_OK)
             return status;
-        error.logical_id = entry->logical_id;
-        if (entry->drive == KHAOZ_DRIVE_NONE)
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (const auto status = validate_target(*entry, error); status != KHAOZ_OK)
+            return status;
         staged.emplace_back(TargetConstraint{std::move(entry), payload.target});
         return KHAOZ_OK;
     }
@@ -344,6 +362,33 @@ khaoz_status execute_remove(JPH::BodyInterface& bodies, HandleTable<BodyEntry, H
 
 } // namespace
 
+khaoz_status World::apply_single_target(const khaoz_batch_view& batch, khaoz_operation_error& error) {
+    error = {0, 0, 0, 0};
+    khaoz_constraint_target target{};
+    if (!decode_target(batch, batch.operations[0], target))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    error.token = target.constraint.token;
+    if (target.constraint.reserved != 0 || target.constraint.operation_plus_one != 0)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+
+    const std::shared_ptr<ConstraintEntry>* entry;
+    if (const auto status = constraints_.find(target.constraint.token, entry); status != KHAOZ_OK)
+        return status;
+    if (const auto status = validate_target(**entry, error); status != KHAOZ_OK)
+        return status;
+    try {
+        retarget(physics_.GetBodyInterfaceNoLock(), **entry, target.target);
+    } catch (...) {
+        faulted_ = true;
+        throw;
+    }
+
+    ++generation_;
+    batch.results[0] = {};
+    error = {0, 0, UINT32_MAX, 0};
+    return KHAOZ_OK;
+}
+
 khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& error) {
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
@@ -360,6 +405,9 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
 
     const FpScope fp;
+    if (batch.operation_count == 1 && batch.operations[0].tag == KHAOZ_OP_SET_CONSTRAINT_TARGET)
+        return apply_single_target(batch, error);
+
     BatchPreflight preflight(batch, physics_, error, bodies_, logical_ids_, body_capacity_, constraints_);
     for (uint32_t index = 0; index < batch.operation_count; ++index) {
         const auto command = batch.operations[index];
@@ -451,8 +499,7 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
             } else {
                 const auto& target = std::get<TargetConstraint>(entry);
                 error = {target.entry->logical_id, target.entry->token, index, 0};
-                target.entry->target = target.target;
-                wake_constraint(preflight.bodies, *target.entry);
+                retarget(preflight.bodies, *target.entry, target.target);
             }
             if (status != KHAOZ_OK) {
                 faulted_ = true;

@@ -2,23 +2,12 @@
 
 #include "physics/world/fp_scope.hpp"
 
-#include <cmath>
-#include <limits>
-
 namespace khaoz::physics {
 namespace {
 
 bool translate(khaoz_vec3& point, JPH::Vec3Arg delta) {
     point = from_vec(to_vec(point) + delta);
     return finite(point);
-}
-
-bool translate_bound(khaoz_vec3& bound, JPH::Vec3Arg delta, float direction) {
-    if (!translate(bound, delta))
-        return false;
-    bound = {std::nextafter(bound.x, direction), std::nextafter(bound.y, direction),
-             std::nextafter(bound.z, direction)};
-    return finite(bound);
 }
 
 bool can_translate(const JPH::Body& body, JPH::Vec3Arg delta) {
@@ -56,8 +45,9 @@ khaoz_status World::rebase(khaoz_vec3 new_origin) {
         if (!lock.SucceededAndIsInBroadPhase())
             return KHAOZ_ERROR_INTERNAL;
         const auto& body = lock.GetBody();
-        if (!can_translate(body, delta) || !capture_leaf_bounds(staged_bounds, body, token, generation_ + 1,
-                                                                entry->layer_mask, *entry->shape.geometry, delta))
+        auto placed = entry->place(body, token);
+        placed.center += delta;
+        if (!can_translate(body, delta) || !capture_leaf_bounds(staged_bounds, placed, generation_ + 1))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         ids.push_back(entry->id);
     }
@@ -77,12 +67,11 @@ khaoz_status World::rebase(khaoz_vec3 new_origin) {
     for (auto& row : staged.contacts)
         if (!translate(row.witness_a, delta) || !translate(row.witness_b, delta))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-    for (auto& row : staged.leaves) {
-        const auto infinity = std::numeric_limits<float>::infinity();
-        if (!translate(row.pose.position, delta) || !translate_bound(row.minimum, delta, -infinity) ||
-            !translate_bound(row.maximum, delta, infinity))
+    staged.leaves.clear();
+    for (auto& placed : staged.leaf_placements) {
+        placed.center += delta;
+        if (!capture_leaf_bounds(staged.leaves, placed, generation_ + 1))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        row.generation = generation_ + 1;
     }
 
     try {

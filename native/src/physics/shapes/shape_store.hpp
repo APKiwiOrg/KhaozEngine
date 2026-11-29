@@ -38,6 +38,16 @@ struct PreparedShape {
     std::shared_ptr<const RepresentedGeometry> geometry;
 };
 
+struct PlacedGeometry {
+    std::shared_ptr<const RepresentedGeometry> geometry;
+    JPH::RVec3 center;
+    JPH::Quat rotation;
+    uint64_t logical_id;
+    khaoz_token shape;
+    uint32_t mobility;
+    uint32_t layer_mask;
+};
+
 using BodyInstall = khaoz_body_install;
 
 struct BodyInstallRefusal : std::exception {
@@ -67,9 +77,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output,
                            khaoz_shape_refusal_reason* detail = nullptr);
 UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install,
                           const khaoz_rigid_motion* motion = nullptr);
-bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const JPH::Body& body, khaoz_token token,
-                         uint64_t generation, uint32_t layer_mask, const RepresentedGeometry& geometry,
-                         JPH::Vec3Arg delta = JPH::Vec3::sZero());
+bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGeometry& placed, uint64_t generation);
 
 bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented, float& error);
 bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,

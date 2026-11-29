@@ -49,6 +49,64 @@ public sealed class RigidBodyRebaseTests
         Assert.Equal(hitBefore, hitAfter);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RebasedCompletedCompoundBoundsEncloseRepresentedGeometry(bool replaceBody)
+    {
+        using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        const float halfExtent = 0.0058f;
+        var box = new BoxShape(new Vector3(halfExtent));
+        var compound = new CompoundShape(
+        [
+            new(box, Pose.At(-halfExtent * Vector3.UnitX)),
+            new(box, Pose.At(halfExtent * Vector3.UnitX)),
+        ]);
+        var pose = new Pose(new Vector3(0.0041f, 0, 0),
+            Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4));
+        StaticHandle original = world.AddStatic(compound, pose);
+        world.Step(Dt);
+        ulong tick = world.CompletedTick;
+        var originalBounds = world.ReadCompletedLeafBounds().Span[1];
+        if (replaceBody)
+        {
+            world.RemoveStatic(original);
+            world.AddStatic(compound, pose);
+        }
+
+        world.Rebase(new Vector3(-100_000, 0, 0));
+
+        Assert.Equal(tick, world.CompletedTick);
+        var live = world.CopyLiveLeafBounds()[1];
+        var completed = world.ReadCompletedLeafBounds().Span[1];
+        var rotation = live.pose.orientation;
+        double z = rotation.z;
+        double radiusX = halfExtent * (Math.Abs(1 - 2 * z * z) + Math.Abs(2 * rotation.w * z));
+        double representedUpperX = live.pose.position.x + radiusX;
+        Assert.True(live.maximum.x >= representedUpperX);
+        Assert.True(completed.maximum.x >= representedUpperX);
+        Assert.Equal((ulong)original.Value, completed.logical_id);
+        Assert.Equal(originalBounds.shape, completed.shape);
+        live.logical_id = completed.logical_id;
+        live.shape = completed.shape;
+        Assert.Equal(live, completed);
+    }
+
+    [Fact]
+    public void WinchExtendsFromCoincidentAnchorsWithoutGravity()
+    {
+        using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
+        DynamicBodyHandle load = world.AddDynamic(Box, Pose.Identity, DynamicBodyDescription.WithMass(1));
+        world.AddConstraint(ConstraintDescription.DistanceJoint(ConstraintAttachment.AtWorld(Vector3.Zero),
+            ConstraintAttachment.OnBody(load), Vector3.Zero, Vector3.Zero, 0, 2).WithWinch(1));
+        Assert.Equal(Vector3.Zero, world.GetDynamicPose(load).Position);
+
+        for (int tick = 0; tick < 120; ++tick)
+            world.Step(Dt);
+
+        Assert.InRange(world.GetDynamicPose(load).Position.Length(), 0.95f, 1.05f);
+    }
+
     [Fact]
     public void KinematicBodiesHaveNonstaticQueryMobility()
     {

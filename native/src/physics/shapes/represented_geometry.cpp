@@ -292,23 +292,27 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
     return true;
 }
 
-bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const JPH::Body& body, khaoz_token token,
-                         uint64_t generation, uint32_t layer_mask, const RepresentedGeometry& geometry,
-                         JPH::Vec3Arg delta) {
-    if (records.size() > UINT32_MAX - geometry.leaves.size())
+PlacedGeometry BodyEntry::place(const JPH::Body& body, khaoz_token token) const {
+    return {shape.geometry,     body.GetCenterOfMassPosition(),
+            body.GetRotation(), logical_id,
+            shape_token(token), mobility(body),
+            layer_mask};
+}
+
+bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGeometry& placed, uint64_t generation) {
+    const auto& leaves = placed.geometry->leaves;
+    if (records.size() > UINT32_MAX - leaves.size())
         return false;
-    const auto body_rotation = body.GetRotation();
-    const auto translation = body.GetCenterOfMassPosition() + delta;
     auto id = uint32_t{0};
-    for (const auto& leaf : geometry.leaves) {
-        const auto rotation = body_rotation * leaf.rotation;
-        const auto center = translation + body_rotation * leaf.position_com;
+    for (const auto& leaf : leaves) {
+        const auto rotation = placed.rotation * leaf.rotation;
+        const auto center = placed.center + placed.rotation * leaf.position_com;
         const auto local = leaf.solver->GetLocalBounds();
         const auto bounds = local.Transformed(JPH::Mat44::sRotationTranslation(rotation, center));
         // Round outward across the float matrix and composed COM transforms, including cancellation.
-        const auto magnitude =
-            translation.Abs() + JPH::Vec3::sReplicate(leaf.position_com.Abs().ReduceMax() +
-                                                      JPH::Vec3::sMax(local.mMin.Abs(), local.mMax.Abs()).ReduceMax());
+        const auto magnitude = placed.center.Abs() +
+                               JPH::Vec3::sReplicate(leaf.position_com.Abs().ReduceMax() +
+                                                     JPH::Vec3::sMax(local.mMin.Abs(), local.mMax.Abs()).ReduceMax());
         const auto padding = magnitude * (16 * std::numeric_limits<float>::epsilon());
         const auto lower = from_vec(bounds.mMin - padding);
         const auto upper = from_vec(bounds.mMax + padding);
@@ -319,15 +323,15 @@ bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const JPH::Bod
                                  std::nextafter(upper.z, infinity)};
         if (!finite(minimum) || !finite(maximum) || !finite(from_vec(center)) || !rotation.IsNormalized())
             return false;
-        records.push_back({body.GetUserData(),
-                           shape_token(token),
+        records.push_back({placed.logical_id,
+                           placed.shape,
                            generation,
                            id++,
-                           mobility(body),
+                           placed.mobility,
                            {from_vec(center), from_quat(rotation)},
                            minimum,
                            maximum,
-                           layer_mask});
+                           placed.layer_mask});
     }
     return true;
 }

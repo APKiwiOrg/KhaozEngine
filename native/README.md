@@ -182,8 +182,9 @@ local COM drift. Production certification still requires the staged geometry and
 generation. `KHAOZ_RECORD_LEAF_BOUNDS` addresses a pending or completed tick.
 `KHAOZ_RECORD_LIVE_LEAF_BOUNDS` takes a geometry generation in the tick argument and reads the live
 scene between steps, including installation and removal. Live rows and immutable shape records can
-be read together under a world query lease. Completed tick rows remain diagnostic when their shapes
-have since been removed.
+be read together under a world query lease. Completed tick rows retain their captured collider
+geometry and poses even if a body moves or is removed. Managed completed bounds come from the
+same native publication.
 
 `khaoz_physics_query` takes one ray, capsule sweep or capsule penetration request, or a batch of
 independent requests, with one result row per request. Selection uses the exact live geometry
@@ -212,11 +213,17 @@ sets the stored friction and restitution for an installed body.
 Ball-socket, hinge, slider, distance and weld constraints use body-local offsets and solver-local
 caches. World attachments use private empty bodies outside the broadphase. Hinge and slider drives
 use radian and metre targets respectively, with velocity and force or torque caps. The distance
-drive applies a capped impulse along the anchor line. Removing a body also removes its joints.
+drive applies a capped impulse along the anchor line and starts along a fixed world axis if its
+anchors coincide. Per-frame retargeting uses a single command without heap allocation. Removing a
+body also removes its joints.
 
-The writer validates the target and stages translated bounds and retained evidence before applying
-a rebase. The [pinned translation hook](third_party/README.md) moves registered bodies, refits their
-broadphase leaves and translates the sleep samples without restarting the timer. World attachments
+Jolt uses fixed compliance for passive ball-socket, unbounded hinge and weld joints. Authored spring
+settings still tune supported limits and drives.
+
+The writer validates the target and recomputes outward bounds from the rebased live and completed-tick
+collider poses before applying a rebase. The [pinned translation hook](third_party/README.md) moves
+registered bodies, refits their broadphase leaves and translates the sleep samples without
+restarting the timer. World attachments
 translate by the same delta. Contact witnesses in the retained tick translate too. The solver's
 cached contact points, relative pair positions, joint frames and impulses remain in their existing
 coordinates. The completed tick ID stays the same. The new origin and geometry generation become

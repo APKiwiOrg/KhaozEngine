@@ -86,6 +86,8 @@ struct BodyEntry {
     PreparedShape shape;
     uint32_t layer_mask = 0;
     float sleep_threshold = -1;
+
+    PlacedGeometry place(const JPH::Body& body, khaoz_token token) const;
 };
 
 bool capture_body_record(const JPH::Body& body, khaoz_body_record& record);
@@ -127,6 +129,7 @@ class World {
     bool destroyed = false;
 
   private:
+    khaoz_status apply_single_target(const khaoz_batch_view& batch, khaoz_operation_error& error);
     void prepare_rigid_response();
     void finish_rigid_response();
     void update_drives(float dt);
@@ -134,7 +137,8 @@ class World {
     void remove_body_constraints(khaoz_token body);
     khaoz_status update(float dt, uint32_t collision_steps);
     bool capture_bodies();
-    bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation) const;
+    bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
+                        std::vector<PlacedGeometry>* placements = nullptr) const;
     const BodyEntry* find_body(uint64_t logical_id) const noexcept;
 
     struct Tick {
@@ -142,6 +146,7 @@ class World {
         std::vector<khaoz_body_record> bodies;
         std::vector<khaoz_contact_record> contacts;
         std::vector<khaoz_leaf_bounds> leaves;
+        std::vector<PlacedGeometry> leaf_placements;
     };
 
     WorldRuntime& runtime_;

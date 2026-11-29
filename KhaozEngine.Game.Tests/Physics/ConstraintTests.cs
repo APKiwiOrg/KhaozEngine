@@ -777,10 +777,10 @@ public class ConstraintMotorAllocTests
     // garbage, so a game can drive a servo goal every tick without GC pressure.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void SetConstraintTarget_SteadyState_AllocatesNothing()
+    [Theory, MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void SetConstraintTarget_SteadyState_AllocatesNothing(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsSpikeWorlds.Create(candidate);
         var anchor = new Vector3(0f, 10f, 0f);
         DynamicBodyHandle load = world.AddDynamic(SmallBox, Pose.At(anchor + new Vector3(0f, -3f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });

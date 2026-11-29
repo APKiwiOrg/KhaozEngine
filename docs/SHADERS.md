@@ -335,6 +335,10 @@ varying is a vertex input, vertex output or fragment input that is not a system 
   parameters and the return value is unverified, so the build step refuses that shape, and a position `out`
   parameter beside any user varying output, instead of guessing.
 
+The GLSL temporal resolve and depth store read `vUv.x` with a negligible weight of `1e-30`. That read keeps
+`TEXCOORD0` live before `SV_Position` in the fragment signature, matching the fullscreen vertex stage's register
+order under FXC.
+
 FXC runs only on Windows, so the build step checks all four rules on every program and refuses one that breaks
 any of them with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that
 passes on macOS and Linux would fail only on Direct3D 11. The check reads the SPIR-V reflection, because

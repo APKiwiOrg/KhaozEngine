@@ -66,11 +66,21 @@ public sealed class PostProgramWiringTests
         rig.Frame(draw, commands: commands);
 
         foreach (var (pass, program) in PassPrograms)
-            AssertDrawPrograms(pass, post.Draws[pass], expectedProgramIds.Contains(program) ? [program] : []);
+        {
+            var draws = post.DrawOwners.Where(entry => entry.Value == pass).Select(entry => trace[entry.Key]);
+            AssertDrawPrograms(pass, draws, expectedProgramIds.Contains(program) ? [program] : []);
+        }
 
         var postPrograms = PassPrograms.Values.ToHashSet(StringComparer.Ordinal);
-        AssertDrawPrograms("frame", trace.Where(command => command.Kind == "draw" && ProgramId(command) is { } id
-            && postPrograms.Contains(id)), expectedProgramIds);
+        for (int index = 0; index < trace.Count; index++)
+        {
+            var command = trace[index];
+            if (command.Kind != "draw" || ProgramId(command) is not { } id || !postPrograms.Contains(id)) continue;
+
+            post.DrawOwners.TryGetValue(index, out string? owner);
+            Assert.True(owner is not null && PassPrograms.TryGetValue(owner, out string? program) && program == id,
+                $"Draw {index} used {id} in {owner ?? "<no pass>"}.");
+        }
     }
 
     static void AssertDrawPrograms(string pass, IEnumerable<RecordingGpuCommandList.Command> draws, string[] expectedIds)
@@ -84,20 +94,29 @@ public sealed class PostProgramWiringTests
 
     sealed class PostPassDraws(List<RecordingGpuCommandList.Command> trace) : IRenderPassObserver
     {
-        int _start;
+        readonly Stack<RenderPassKey> _passes = new();
+        int _nextCommand;
 
-        internal Dictionary<string, List<RecordingGpuCommandList.Command>> Draws { get; } =
-            PassPrograms.Keys.ToDictionary(pass => pass, _ => new List<RecordingGpuCommandList.Command>(), StringComparer.Ordinal);
+        internal Dictionary<int, string> DrawOwners { get; } = [];
 
         public void BeginPass(IGpuCommandList commands, RenderPassKey key)
         {
-            if (Draws.ContainsKey(key.Id)) _start = trace.Count;
+            CaptureDraws();
+            _passes.Push(key);
         }
 
         public void EndPass(IGpuCommandList commands, RenderPassKey key)
         {
-            if (Draws.TryGetValue(key.Id, out var draws))
-                draws.AddRange(trace.Skip(_start).Where(command => command.Kind == "draw"));
+            CaptureDraws();
+            _passes.Pop();
+        }
+
+        void CaptureDraws()
+        {
+            if (_passes.TryPeek(out var pass))
+                for (int index = _nextCommand; index < trace.Count; index++)
+                    if (trace[index].Kind == "draw") DrawOwners.Add(index, pass.Id);
+            _nextCommand = trace.Count;
         }
 
         public void SkipPass(IGpuCommandList commands, RenderPassKey key) { }

@@ -72,6 +72,12 @@ records internal accumulation and display reconstruction. Each records two fragm
 same visibility copy, which adds no fullscreen draw (amendment 35). A Fine frame writes its depth and visibility
 stores from draws it already records, as the [fine colour store](#fine-colour-store) describes.
 
+The Display resolve's fused and split entries share the GLSL preparation and accumulation functions. The fused
+resolve and depth store use upper-left `gl_FragCoord` with texel fetches or pixel-centre UVs, preserving the scene
+orientation for the post chain. `TemporalResolveUniforms` and `TemporalDepthStoreUniforms` supply the GLSL block
+members so they stay aligned with the C# uploads. `TemporalResolveTuning` and `TemporalResolveMath` mirror the
+shader constants and helpers for CPU checks.
+
 Inputs: the internal colour after transparents, the opaque-only colour copy, depth, motion vectors, the previous
 frame's depth and the history, plus current and previous R8 key-shadow visibility and previous internal-pixel
 jitter. Outputs: the display-resolution colour and the new history. Missing visibility uses a fully lit fallback.

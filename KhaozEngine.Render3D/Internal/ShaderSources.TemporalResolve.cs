@@ -1,41 +1,6 @@
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>
-    /// The temporal resolve's fused entry point and its depth store (TEMPORAL-RESOLVE section 3), two
-    /// fullscreen fragment programs paired with <see cref="FullscreenVert"/> and recorded by
-    /// <c>TemporalResolveRenderer</c>.
-    /// <para><b>EVERY RULE LIVES ONCE.</b> The rules are GLSL functions in two shared blocks: the per-texel
-    /// preparation (<see cref="TemporalPrepareGlsl"/>) and the per-pixel accumulation
-    /// (<see cref="TemporalAccumulateGlsl"/>). The fused entry point here prepares its 3x3 and its centre texel inline
-    /// and accumulates in one pass. The split entry point (<see cref="TemporalPrepareFrag"/> and
-    /// <see cref="TemporalAccumulateFrag"/>) runs the same functions in two.</para>
-    /// <para><b>ORIENTATION.</b> Both address pixels by <c>gl_FragCoord</c>, which is upper-left on every backend (the
-    /// convention <c>DecalFrag</c> and <c>StarfieldFrag</c> rely on), and read every input by <c>texelFetch</c> or at the
-    /// UV of a pixel centre. So neither flips: the resolve's output is upright like <c>ColorTex</c>, and the post
-    /// chain's flip parities stay what they were.</para>
-    /// <para><b>THE CORE IS SHARED.</b> <see cref="TemporalResolveCoreGlsl"/> holds the fused entry point's bindings,
-    /// the uniform block, the rules and the per-pixel resolve as a function with no stage inputs or outputs, so the
-    /// temporal debug views (<see cref="TemporalDebugFrag"/>) and the sampled temporal counts
-    /// (<see cref="TemporalProbeFrag"/>) can re-evaluate exactly what the resolve decided, through the resource set it
-    /// bound.</para>
-    /// <para><b>THE UNIFORM BLOCKS ARE THE C# STRUCTS.</b> Each block's members are spliced from
-    /// <see cref="TemporalResolveUniforms.GlslMembers"/> and <see cref="TemporalDepthStoreUniforms.GlslMembers"/>, so the
-    /// text cannot drift from the fields, and the fields carry the meaning.</para>
-    /// <para><b>A MOVING SURFACE SKIPS THE DEPTH TEST.</b> <see cref="TemporalResolveUniforms.CurrentToPrevious"/> maps a
-    /// static point, so the expected depth is only meaningful where the motion of the texel that reprojects the pixel,
-    /// the dilated nearest or, beside a fast edge, the centre texel, carries its own sample within
-    /// <see cref="TemporalResolveTuning.MovingSurfaceInternalPixels"/>, plus
-    /// <see cref="TemporalResolveTuning.MovingSurfaceMotionFraction"/> of that motion, of that sample's static previous
-    /// UV. The motion target wrote the motion for exactly that surface point, so a static surface agrees up to float
-    /// precision and the target's half-float rounding. Elsewhere the surface moved and neighbourhood clipping handles
-    /// it. At a moving edge the stored depths are still read, and there they decide only whether the thin-feature lock
-    /// is kept. The motion target never reads as background off screen: an x channel past
-    /// <see cref="TemporalResolveTuning.MotionSentinel"/> is background, and a previous UV outside [0, 1], which every
-    /// clamped or behind-the-camera motion gives, rejects history as off screen.</para>
-    /// <para>D3D11 needs TEXCOORD0 before SV_Position, so each entry reads <c>vUv</c> with a negligible <c>1e-30</c> weight.</para>
-    /// <para>The constants mirror <see cref="TemporalResolveTuning"/> one for one, and the helpers mirror
-    /// <see cref="TemporalResolveMath"/>. Change both together.</para>
-    /// </summary>
+    /// <summary>GLSL temporal resolve and depth-store stages with varying rules in <c>docs/SHADERS.md</c>.</summary>
     internal static partial class ShaderSources
     {
         // ---- Shared by every temporal program: the background sentinel, the depth linearisation, the view depth ----

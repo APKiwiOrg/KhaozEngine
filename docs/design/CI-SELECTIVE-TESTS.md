@@ -316,3 +316,4 @@ The `coverage` route builds `Coverage.Verify.Tests` once on hosted Ubuntu. The p
 builds `Coverage.Verify` and makes its executable assembly available to the synthetic CLI process
 tests. The workflow checks the inventory and verifies the TRX contains passing process tests and
 zero skips.
+Temporary scratch verification of the held PR label.

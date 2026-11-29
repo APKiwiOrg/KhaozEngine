@@ -86,24 +86,15 @@ void ContactCollector::record(const JPH::Body& a, const JPH::Body& b, const JPH:
 
 bool World::capture_bodies() {
     physics_.GetBodies(body_ids_);
-    const auto& bodies = physics_.GetBodyInterface();
     for (const auto id : body_ids_) {
-        const auto logical_id = bodies.GetUserData(id);
-        if (logical_id == 0)
+        const JPH::BodyLockRead lock(physics_.GetBodyLockInterfaceNoLock(), id);
+        if (!lock.Succeeded())
+            return false;
+        const auto& body = lock.GetBody();
+        if (body.GetUserData() == 0)
             continue;
-        JPH::RVec3 position;
-        JPH::Quat rotation;
-        JPH::Vec3 linear, angular;
-        bodies.GetPositionAndRotation(id, position, rotation);
-        bodies.GetLinearAndAngularVelocity(id, linear, angular);
-        const khaoz_body_record record{
-            logical_id,
-            {from_vec(position), {rotation.GetX(), rotation.GetY(), rotation.GetZ(), rotation.GetW()}},
-            from_vec(linear),
-            from_vec(angular),
-            bodies.IsActive(id) ? 0u : 1u};
-        if (!finite(record.pose.position) || !rotation.IsNormalized() || !finite(record.linear_velocity) ||
-            !finite(record.angular_velocity))
+        khaoz_body_record record;
+        if (!capture_body_record(body, record))
             return false;
         pending_.bodies.push_back(record);
     }
@@ -152,16 +143,20 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
     pending_.bodies.reserve(physics_.GetNumBodies());
     contacts_.begin(size_t(contact_rows));
     try {
+        update_drives(dt);
+        prepare_rigid_response();
         if (const auto status = update(dt, collision_steps); status != KHAOZ_OK) {
             faulted_ = true;
             return status;
         }
+        finish_rigid_response();
         if (!contacts_.copy_to(pending_.contacts)) {
             faulted_ = true;
             abi::set_last_error("The step exceeded its contact evidence budget.");
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         }
-        if (!capture_bodies() || !capture_leaves(pending_.leaves, generation_ + 1) || !std::all_of(pending_.contacts.begin(), pending_.contacts.end(), [](const auto& row) {
+        if (!capture_bodies() || !capture_leaves(pending_.leaves, generation_ + 1) ||
+            !std::all_of(pending_.contacts.begin(), pending_.contacts.end(), [](const auto& row) {
                 return finite(row.normal) && finite(row.witness_a) && finite(row.witness_b) &&
                        std::isfinite(row.penetration);
             })) {

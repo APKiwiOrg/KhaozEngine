@@ -145,8 +145,7 @@ are currently zero. Positions use metres in a right-handed, Y-up space and rotat
 Read leases are thread-affine. Concurrent readers share a stable generation, and a nested read on
 the same thread reuses its interval. Explicit leases cannot nest. Mutations and disposal wait for
 admitted readers, and new readers wait behind queued writers. A static mutation lease holds the
-writer across edits and revision reads. The managed dynamics and constraint APIs belong to later
-spike areas.
+writer across edits and revision reads.
 
 ## Installed geometry and queries
 
@@ -196,3 +195,27 @@ A selected query view retains the exact source world and snapshots the logical I
 exclusions. IDs are distinct across managed remove and add, even when the solver reuses a slot.
 The view supports concurrent reads and refuses mutation. Disposing the source waits for its readers
 and invalidates the view. A view can be disposed independently of the source.
+
+## Rigid response and rebasing
+
+The spike installs convex dynamic shapes with solver-derived inertia and keeps the authored pose
+separate from the solver's centre of mass. Nonpositive mass creates kinematics that ignore gravity,
+keep their assigned velocity and participate in nonstatic queries. Velocity writes wake the body.
+The managed reference uses four collision steps and eight velocity iterations. Rigid contacts use
+constant pair friction. Dynamic restitution reflects a fraction of the approach velocity removed by
+the solve, matching the bounded bounce used by the Bepu seam. The spike-internal material command
+sets the stored friction and restitution for an installed body.
+
+Ball-socket, hinge, slider, distance and weld constraints use body-local offsets and solver-local
+caches. World attachments use private empty bodies outside the broadphase. Hinge and slider drives
+use radian and metre targets respectively, with velocity and force or torque caps. The distance
+drive applies a capped impulse along the anchor line. Removing a body also removes its joints.
+
+The writer validates the target and stages translated bounds and retained evidence before applying
+a rebase. The [pinned translation hook](third_party/README.md) moves registered bodies, refits their
+broadphase leaves and translates the sleep samples without restarting the timer. World attachments
+translate by the same delta. Contact witnesses in the retained tick translate too. The solver's
+cached contact points, relative pair positions, joint frames and impulses remain in their existing
+coordinates. The completed tick ID stays the same. The new origin and geometry generation become
+visible together when the writer leaves. A failure during execution faults the world and preserves
+the preceding diagnostic publication.

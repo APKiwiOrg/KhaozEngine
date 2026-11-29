@@ -110,7 +110,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
 
         long generation = checked(_geometryGeneration + 1);
         ulong pending = 0;
-        int status = _native.Prepare(dt, 1, &pending);
+        int status = _native.Prepare(dt, 4, &pending);
         if (status != 0)
         {
             RefreshFaultState();
@@ -172,6 +172,8 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         _disposed = true;
         _native.Dispose();
         _statics.Clear();
+        _dynamics.Clear();
+        _constraints.Clear();
         _evidence = TickEvidence.Empty;
     }
 }

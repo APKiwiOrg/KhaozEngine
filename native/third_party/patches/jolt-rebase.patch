@@ -1,0 +1,81 @@
+diff --git a/jolt/Jolt/Physics/Body/Body.cpp b/jolt/Jolt/Physics/Body/Body.cpp
+index 3cd11a368..a3a6306c6 100644
+--- a/jolt/Jolt/Physics/Body/Body.cpp
++++ b/jolt/Jolt/Physics/Body/Body.cpp
+@@ -114,6 +114,24 @@ void Body::SetPositionAndRotationInternal(RVec3Arg inPosition, QuatArg inRotatio
+ 		ResetSleepTimer();
+ }
+ 
++void Body::TranslatePositionInternal(RVec3Arg inDelta)
++{
++	JPH_ASSERT(IsRigidBody());
++	JPH_ASSERT(BodyAccess::sCheckRights(BodyAccess::sPositionAccess(), BodyAccess::EAccess::ReadWrite));
++
++	mPosition += inDelta;
++	if (mMotionProperties != nullptr && mMotionProperties->mAllowSleeping)
++	{
++#ifdef JPH_DOUBLE_PRECISION
++		(mMotionProperties->GetSleepTestOffset() + inDelta).StoreDouble3(&mMotionProperties->mSleepTestOffset);
++#else
++		for (Sphere &sphere : mMotionProperties->mSleepTestSpheres)
++			sphere = Sphere(sphere.GetCenter() + inDelta, sphere.GetRadius());
++#endif
++	}
++	CalculateWorldSpaceBoundsInternal();
++}
++
+ void Body::UpdateCenterOfMassInternal(Vec3Arg inPreviousCenterOfMass, bool inUpdateMassProperties)
+ {
+ 	// Update center of mass position so the world position for this body stays the same
+diff --git a/jolt/Jolt/Physics/Body/Body.h b/jolt/Jolt/Physics/Body/Body.h
+index 373ed0e10..d4f37913f 100644
+--- a/jolt/Jolt/Physics/Body/Body.h
++++ b/jolt/Jolt/Physics/Body/Body.h
+@@ -386,6 +386,9 @@ public:
+ 	/// Function to update body's position (should only be called by the BodyInterface since it also requires updating the broadphase)
+ 	void					SetPositionAndRotationInternal(RVec3Arg inPosition, QuatArg inRotation, bool inResetSleepTimer = true);
+ 
++	/// Translates the center of mass and resting samples without activating the body.
++	void					TranslatePositionInternal(RVec3Arg inDelta);
++
+ 	/// Updates the center of mass and optionally mass properties after shifting the center of mass or changes to the shape (should only be called by the BodyInterface since it also requires updating the broadphase)
+ 	/// @param inPreviousCenterOfMass Center of mass of the shape before the alterations
+ 	/// @param inUpdateMassProperties When true, the mass and inertia tensor is recalculated
+diff --git a/jolt/Jolt/Physics/Body/BodyInterface.cpp b/jolt/Jolt/Physics/Body/BodyInterface.cpp
+index 5ea7a4ef7..ed0e156cb 100644
+--- a/jolt/Jolt/Physics/Body/BodyInterface.cpp
++++ b/jolt/Jolt/Physics/Body/BodyInterface.cpp
+@@ -453,6 +453,19 @@ void BodyInterface::GetPositionAndRotation(const BodyID &inBodyID, RVec3 &outPos
+ 	}
+ }
+ 
++void BodyInterface::TranslateRigidBodies(BodyID *ioBodies, int inCount, RVec3Arg inDelta)
++{
++	BodyLockMultiWrite lock(*mBodyLockInterface, ioBodies, inCount);
++	for (int i = 0; i < inCount; ++i)
++	{
++		Body *body = lock.GetBody(i);
++		JPH_ASSERT(body != nullptr && body->IsInBroadPhase());
++		body->TranslatePositionInternal(inDelta);
++	}
++	if (inCount > 0)
++		mBroadPhase->NotifyBodiesAABBChanged(ioBodies, inCount);
++}
++
+ void BodyInterface::SetPosition(const BodyID &inBodyID, RVec3Arg inPosition, EActivation inActivationMode)
+ {
+ 	BodyLockWrite lock(*mBodyLockInterface, inBodyID);
+diff --git a/jolt/Jolt/Physics/Body/BodyInterface.h b/jolt/Jolt/Physics/Body/BodyInterface.h
+index 3883deab1..cc419d385 100644
+--- a/jolt/Jolt/Physics/Body/BodyInterface.h
++++ b/jolt/Jolt/Physics/Body/BodyInterface.h
+@@ -187,6 +187,9 @@ public:
+ 	void						SetPositionAndRotation(const BodyID &inBodyID, RVec3Arg inPosition, QuatArg inRotation, EActivation inActivationMode);
+ 	void						SetPositionAndRotationWhenChanged(const BodyID &inBodyID, RVec3Arg inPosition, QuatArg inRotation, EActivation inActivationMode); ///< Will only update the position/rotation and activate the body when the difference is larger than a very small number. This avoids updating the broadphase/waking up a body when the resulting position/orientation doesn't really change.
+ 	void						GetPositionAndRotation(const BodyID &inBodyID, RVec3 &outPosition, Quat &outRotation) const;
++	/// Translate and refit a set of registered rigid bodies between updates, preserving activity and contact cache.
++	void						TranslateRigidBodies(BodyID *ioBodies, int inCount, RVec3Arg inDelta);
++
+ 	void						SetPosition(const BodyID &inBodyID, RVec3Arg inPosition, EActivation inActivationMode);
+ 	RVec3						GetPosition(const BodyID &inBodyID) const;
+ 	RVec3						GetCenterOfMassPosition(const BodyID &inBodyID) const; ///< @see Body::GetCenterOfMassPosition

@@ -20,19 +20,48 @@ struct AddBox {
     LogicalBodies::node_type logical_key;
 };
 
-struct RemoveStatic {
+struct RemoveBody {
     khaoz_token token;
     uint64_t logical_id;
 };
 
-using PreparedOperation = std::variant<AddBox, RemoveStatic>;
+struct ChangeVelocity {
+    khaoz_set_dynamic_velocity value;
+    uint64_t logical_id;
+};
+
+struct ChangeMaterial {
+    khaoz_token token;
+    uint64_t logical_id;
+    float friction;
+    float restitution;
+};
+
+struct AddConstraint {
+    std::shared_ptr<ConstraintEntry> entry;
+};
+
+struct RemoveConstraint {
+    std::shared_ptr<ConstraintEntry> entry;
+};
+
+struct TargetConstraint {
+    std::shared_ptr<ConstraintEntry> entry;
+    float target;
+};
+
+using ConstraintTable = HandleTable<std::shared_ptr<ConstraintEntry>, HandleKind::constraint>;
+using PreparedOperation =
+    std::variant<AddBox, RemoveBody, ChangeVelocity, ChangeMaterial, AddConstraint, RemoveConstraint, TargetConstraint>;
 
 struct BatchPreflight {
     BatchPreflight(const khaoz_batch_view& view, JPH::PhysicsSystem& physics, khaoz_operation_error& error,
-                   const HandleTable<BodyEntry, HandleKind::body>& installed,
-                   const LogicalBodies& logical_ids, uint32_t body_capacity)
+                   const HandleTable<BodyEntry, HandleKind::body>& installed, const LogicalBodies& logical_ids,
+                   uint32_t body_capacity, const ConstraintTable& constraints)
         : view(view), error(error), installed(installed), logical_ids(logical_ids), slots(installed),
-          bodies(physics.GetBodyInterface()), live_bodies(physics.GetNumBodies()), body_capacity(body_capacity) {
+          bodies(physics.GetBodyInterfaceNoLock()), locks(physics.GetBodyLockInterfaceNoLock()),
+          live_bodies(physics.GetNumBodies()), body_capacity(body_capacity), constraints(constraints),
+          joint_slots(constraints) {
         staged.reserve(view.operation_count);
     }
 
@@ -50,8 +79,13 @@ struct BatchPreflight {
         if (!decode(command, payload))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         error.logical_id = payload.logical_id;
-        const BodyInstall install{payload.logical_id, payload.pose, KHAOZ_MOBILITY_STATIC,
-                                  default_layer, payload.friction, payload.restitution, 0};
+        const BodyInstall install{payload.logical_id,
+                                  payload.pose,
+                                  KHAOZ_MOBILITY_STATIC,
+                                  default_layer,
+                                  payload.friction,
+                                  payload.restitution,
+                                  0};
         if (!valid_box(payload.half_extents) || !valid_body_install(install))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         const auto key = presence.try_emplace(payload.logical_id, logical_ids.contains(payload.logical_id)).first;
@@ -78,18 +112,10 @@ struct BatchPreflight {
         return KHAOZ_OK;
     }
 
-    khaoz_status remove_static(const khaoz_operation& command) {
-        khaoz_remove_static payload{};
-        if (!decode(command, payload))
+    khaoz_status resolve_body(khaoz_reference reference, khaoz_token& token, JPH::Body*& body) const {
+        token = reference.token;
+        if (reference.reserved != 0 || (token != 0 && reference.operation_plus_one != 0))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        error.logical_id = payload.logical_id;
-        error.token = payload.body.token;
-
-        const auto reference = payload.body;
-        if (reference.reserved != 0 || (reference.token != 0 && reference.operation_plus_one != 0))
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        auto token = reference.token;
-        uint64_t logical_id;
         if (reference.operation_plus_one != 0) {
             if (reference.operation_plus_one > staged.size())
                 return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -97,27 +123,178 @@ struct BatchPreflight {
             if (!earlier)
                 return KHAOZ_ERROR_WRONG_KIND;
             token = earlier->logical_key.mapped();
-            logical_id = earlier->logical_key.key();
+            body = earlier->body.get();
         } else {
-            const BodyEntry* body = nullptr;
-            const auto status = installed.find(token, body);
-            if (status != KHAOZ_OK)
+            const BodyEntry* entry = nullptr;
+            if (const auto status = installed.find(token, entry); status != KHAOZ_OK)
                 return status;
-            if (bodies.GetMotionType(body->id) != JPH::EMotionType::Static)
-                return KHAOZ_ERROR_WRONG_KIND;
-            logical_id = body->logical_id;
+            body = locks.TryGetBody(entry->id);
+            if (!body)
+                return KHAOZ_ERROR_INTERNAL;
         }
-        if (removed.contains(token))
-            return KHAOZ_ERROR_STALE_HANDLE;
-        if (logical_id != payload.logical_id)
+        return removed.contains(token) ? KHAOZ_ERROR_STALE_HANDLE : KHAOZ_OK;
+    }
+
+    khaoz_status remove_body(const khaoz_operation& command, bool is_static) {
+        khaoz_remove_static payload{};
+        if (!decode(command, payload))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        error.logical_id = payload.logical_id;
+        error.token = payload.body.token;
+
+        khaoz_token token;
+        JPH::Body* body;
+        if (const auto status = resolve_body(payload.body, token, body); status != KHAOZ_OK)
+            return status;
+        if (body->IsStatic() != is_static)
+            return KHAOZ_ERROR_WRONG_KIND;
+        if (body->GetUserData() != payload.logical_id)
             return KHAOZ_ERROR_INVALID_ARGUMENT;
 
+        if (!is_static)
+            retire_body_joints(token);
         removed.insert(token);
-        presence.insert_or_assign(logical_id, false);
+        presence.insert_or_assign(payload.logical_id, false);
         slots.release(token);
         --live_bodies;
-        staged.emplace_back(RemoveStatic{token, logical_id});
+        staged.emplace_back(RemoveBody{token, payload.logical_id});
         return KHAOZ_OK;
+    }
+
+    khaoz_status change_velocity(const khaoz_operation& command) {
+        khaoz_set_dynamic_velocity payload{};
+        if (!decode(command, payload) || !finite(payload.linear) || !finite(payload.angular))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        error.token = payload.body;
+        khaoz_token token;
+        JPH::Body* body;
+        if (const auto status = resolve_body({payload.body, 0, 0}, token, body); status != KHAOZ_OK)
+            return status;
+        error.logical_id = body->GetUserData();
+        if (body->IsStatic())
+            return KHAOZ_ERROR_WRONG_KIND;
+        staged.emplace_back(ChangeVelocity{payload, body->GetUserData()});
+        return KHAOZ_OK;
+    }
+
+    khaoz_status change_material(const khaoz_operation& command) {
+        khaoz_set_body_material payload{};
+        if (!decode(command, payload) || !std::isfinite(payload.friction) || payload.friction < 0 ||
+            !std::isfinite(payload.restitution) || payload.restitution < 0 || payload.restitution > 1)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        error.token = payload.body.token;
+        khaoz_token token;
+        JPH::Body* body;
+        if (const auto status = resolve_body(payload.body, token, body); status != KHAOZ_OK)
+            return status;
+        error.logical_id = body->GetUserData();
+        staged.emplace_back(ChangeMaterial{token, body->GetUserData(), payload.friction, payload.restitution});
+        return KHAOZ_OK;
+    }
+
+    khaoz_status add_joint(const khaoz_operation& command) {
+        khaoz_constraint_desc payload{};
+        if (!decode(command, payload))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        error.logical_id = payload.logical_id;
+        JPH::Body* ends[2]{};
+        const khaoz_token tokens[]{payload.a.body, payload.b.body};
+        for (size_t i = 0; i < 2; ++i) {
+            if (tokens[i] == 0)
+                continue;
+            error.token = tokens[i];
+            khaoz_token resolved;
+            if (const auto status = resolve_body({tokens[i], 0, 0}, resolved, ends[i]); status != KHAOZ_OK)
+                return status;
+            if (ends[i]->IsStatic())
+                return KHAOZ_ERROR_WRONG_KIND;
+        }
+        error.token = 0;
+        bool duplicate = false;
+        visit_joints([&](const auto& entry) { duplicate |= entry->logical_id == payload.logical_id; });
+        if (duplicate)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+
+        auto entry = std::make_shared<ConstraintEntry>();
+        if (const auto status = prepare_constraint(bodies, ends[0], ends[1], payload, *entry); status != KHAOZ_OK)
+            return status;
+        entry->token = joint_slots.take();
+        if (entry->token == 0)
+            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+        staged.emplace_back(AddConstraint{std::move(entry)});
+        return KHAOZ_OK;
+    }
+
+    khaoz_status resolve_joint(khaoz_reference reference, std::shared_ptr<ConstraintEntry>& entry) const {
+        if (reference.reserved != 0 || (reference.token != 0 && reference.operation_plus_one != 0))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (reference.operation_plus_one != 0) {
+            if (reference.operation_plus_one > staged.size())
+                return KHAOZ_ERROR_INVALID_ARGUMENT;
+            const auto* earlier = std::get_if<AddConstraint>(&staged[reference.operation_plus_one - 1]);
+            if (!earlier)
+                return KHAOZ_ERROR_WRONG_KIND;
+            entry = earlier->entry;
+        } else {
+            const std::shared_ptr<ConstraintEntry>* current = nullptr;
+            if (const auto status = constraints.find(reference.token, current); status != KHAOZ_OK)
+                return status;
+            entry = *current;
+        }
+        return retired_joints.contains(entry->token) ? KHAOZ_ERROR_STALE_HANDLE : KHAOZ_OK;
+    }
+
+    khaoz_status remove_joint(const khaoz_operation& command) {
+        khaoz_reference payload{};
+        if (!decode(command, payload))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        error.token = payload.token;
+        std::shared_ptr<ConstraintEntry> entry;
+        if (const auto status = resolve_joint(payload, entry); status != KHAOZ_OK)
+            return status;
+        retired_joints.insert(entry->token);
+        joint_slots.release(entry->token);
+        staged.emplace_back(RemoveConstraint{std::move(entry)});
+        return KHAOZ_OK;
+    }
+
+    khaoz_status target_joint(const khaoz_operation& command) {
+        khaoz_constraint_target payload{};
+        if (!decode(command, payload) || payload.reserved != 0 || !std::isfinite(payload.target))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        error.token = payload.constraint.token;
+        std::shared_ptr<ConstraintEntry> entry;
+        if (const auto status = resolve_joint(payload.constraint, entry); status != KHAOZ_OK)
+            return status;
+        error.logical_id = entry->logical_id;
+        if (entry->drive == KHAOZ_DRIVE_NONE)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        staged.emplace_back(TargetConstraint{std::move(entry), payload.target});
+        return KHAOZ_OK;
+    }
+
+    template <class Action> void visit_joints(Action action) const {
+        const auto visit = [&](const auto& entry) {
+            if (!retired_joints.contains(entry->token))
+                action(entry);
+        };
+        constraints.for_each(visit);
+        for (const auto& operation : staged)
+            if (const auto* add = std::get_if<AddConstraint>(&operation))
+                visit(add->entry);
+    }
+
+    void retire_body_joints(khaoz_token body) {
+        std::vector<khaoz_token> joints;
+        visit_joints([&](const auto& entry) {
+            if (entry->body_a == body || entry->body_b == body)
+                joints.push_back(entry->token);
+        });
+        std::sort(joints.begin(), joints.end(), [](auto a, auto b) { return Token::slot(a) < Token::slot(b); });
+        for (const auto token : joints) {
+            retired_joints.insert(token);
+            joint_slots.release(token);
+        }
     }
 
     const khaoz_batch_view& view;
@@ -126,6 +303,7 @@ struct BatchPreflight {
     const LogicalBodies& logical_ids;
     BodyReservations slots;
     JPH::BodyInterface& bodies;
+    const JPH::BodyLockInterface& locks;
     uint32_t live_bodies;
     uint32_t body_capacity;
     size_t adds = 0;
@@ -133,6 +311,9 @@ struct BatchPreflight {
     std::unordered_map<uint64_t, bool> presence;
     std::unordered_set<khaoz_token> removed;
     LogicalBodies detached_keys;
+    const ConstraintTable& constraints;
+    ConstraintTable::Reservation joint_slots;
+    std::unordered_set<khaoz_token> retired_joints;
 };
 
 khaoz_status execute_add(JPH::BodyInterface& bodies, HandleTable<BodyEntry, HandleKind::body>& installed,
@@ -150,7 +331,7 @@ khaoz_status execute_add(JPH::BodyInterface& bodies, HandleTable<BodyEntry, Hand
 }
 
 khaoz_status execute_remove(JPH::BodyInterface& bodies, HandleTable<BodyEntry, HandleKind::body>& installed,
-                            LogicalBodies& logical_ids, const RemoveStatic& remove) {
+                            LogicalBodies& logical_ids, const RemoveBody& remove) {
     const BodyEntry* body = nullptr;
     if (installed.find(remove.token, body) != KHAOZ_OK)
         return KHAOZ_ERROR_INTERNAL;
@@ -179,7 +360,7 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
 
     const FpScope fp;
-    BatchPreflight preflight(batch, physics_, error, bodies_, logical_ids_, body_capacity_);
+    BatchPreflight preflight(batch, physics_, error, bodies_, logical_ids_, body_capacity_, constraints_);
     for (uint32_t index = 0; index < batch.operation_count; ++index) {
         const auto command = batch.operations[index];
         error = {0, 0, index, 0};
@@ -189,7 +370,25 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
             status = preflight.add_box(command);
             break;
         case KHAOZ_OP_REMOVE_STATIC:
-            status = preflight.remove_static(command);
+            status = preflight.remove_body(command, true);
+            break;
+        case KHAOZ_OP_REMOVE_DYNAMIC:
+            status = preflight.remove_body(command, false);
+            break;
+        case KHAOZ_OP_SET_DYNAMIC_VELOCITY:
+            status = preflight.change_velocity(command);
+            break;
+        case KHAOZ_OP_SET_BODY_MATERIAL:
+            status = preflight.change_material(command);
+            break;
+        case KHAOZ_OP_ADD_CONSTRAINT:
+            status = preflight.add_joint(command);
+            break;
+        case KHAOZ_OP_REMOVE_CONSTRAINT:
+            status = preflight.remove_joint(command);
+            break;
+        case KHAOZ_OP_SET_CONSTRAINT_TARGET:
+            status = preflight.target_joint(command);
             break;
         default:
             status = KHAOZ_ERROR_UNSUPPORTED;
@@ -203,19 +402,57 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
     bodies_.reserve_new_slots(preflight.slots.new_slots());
     if (preflight.adds != 0)
         logical_ids_.reserve(logical_ids_.size() + preflight.adds);
+    constraints_.reserve_new_slots(preflight.joint_slots.new_slots());
     std::vector<khaoz_operation_result> outputs(batch.operation_count);
 
     try {
         for (uint32_t index = 0; index < batch.operation_count; ++index) {
             auto& entry = preflight.staged[index];
-            khaoz_status status;
+            khaoz_status status = KHAOZ_OK;
             if (auto* add = std::get_if<AddBox>(&entry)) {
                 error = {add->logical_key.key(), 0, index, 0};
                 status = execute_add(preflight.bodies, bodies_, logical_ids_, *add, outputs[index]);
+            } else if (const auto* remove = std::get_if<RemoveBody>(&entry)) {
+                error = {remove->logical_id, remove->token, index, 0};
+                if (batch.operations[index].tag == KHAOZ_OP_REMOVE_DYNAMIC)
+                    remove_body_constraints(remove->token);
+                status = execute_remove(preflight.bodies, bodies_, logical_ids_, *remove);
+            } else if (const auto* velocity = std::get_if<ChangeVelocity>(&entry)) {
+                const auto& command = velocity->value;
+                error = {velocity->logical_id, command.body, index, 0};
+                const BodyEntry* body;
+                status = bodies_.find(command.body, body);
+                if (status == KHAOZ_OK) {
+                    preflight.bodies.SetLinearAndAngularVelocity(body->id, to_vec(command.linear),
+                                                                 to_vec(command.angular));
+                    preflight.bodies.ActivateBody(body->id);
+                }
+            } else if (const auto* material = std::get_if<ChangeMaterial>(&entry)) {
+                error = {material->logical_id, material->token, index, 0};
+                const BodyEntry* body;
+                status = bodies_.find(material->token, body);
+                if (status == KHAOZ_OK) {
+                    preflight.bodies.SetFriction(body->id, material->friction);
+                    preflight.bodies.SetRestitution(body->id, material->restitution);
+                }
+            } else if (const auto* add_joint = std::get_if<AddConstraint>(&entry)) {
+                const auto& constraint = add_joint->entry;
+                error = {constraint->logical_id, constraint->token, index, 0};
+                physics_.AddConstraint(constraint->joint.GetPtr());
+                const auto token = constraints_.insert(constraint);
+                outputs[index] = {token, constraint->logical_id};
+                if (token != constraint->token)
+                    status = KHAOZ_ERROR_INTERNAL;
+                wake_constraint(preflight.bodies, *constraint);
+            } else if (const auto* remove_joint = std::get_if<RemoveConstraint>(&entry)) {
+                const auto& constraint = *remove_joint->entry;
+                error = {constraint.logical_id, constraint.token, index, 0};
+                remove_constraint(constraint);
             } else {
-                const auto& remove = std::get<RemoveStatic>(entry);
-                error = {remove.logical_id, remove.token, index, 0};
-                status = execute_remove(preflight.bodies, bodies_, logical_ids_, remove);
+                const auto& target = std::get<TargetConstraint>(entry);
+                error = {target.entry->logical_id, target.entry->token, index, 0};
+                target.entry->target = target.target;
+                wake_constraint(preflight.bodies, *target.entry);
             }
             if (status != KHAOZ_OK) {
                 faulted_ = true;

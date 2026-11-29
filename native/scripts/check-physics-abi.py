@@ -243,6 +243,8 @@ def public_lines(path, contents):
     for number, raw in enumerate(contents.split("\n"), 1):
         line = raw.strip(" \t")
         location = f"{path}:{number}"
+        if pragma := re.search(r"\b(?:_Pragma|__pragma)\b", line):
+            raise ValueError(f"public-header-line: {location}: {pragma[0]}")
         if any(token in line for token in ("\\", "??", "%:")) or "#" in line[1:]:
             raise ValueError(f"public-header-line: {location}")
         if line.startswith("#"):

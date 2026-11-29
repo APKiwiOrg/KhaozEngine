@@ -49,7 +49,7 @@ each parse to reach every public header. Use printable 7-bit ASCII, C whitespace
 and no BOM in public headers. Write non-Windows visibility attributes with literal values. Only
 default visibility and Windows fixture dllexport count as exports.
 
-Public headers forbid backslashes, `??` and `%:`. Block comments fit on one physical line.
+Public headers forbid backslashes, `??`, `%:`, `#pragma`, `_Pragma` and `__pragma`. Block comments fit on one physical line.
 Only directives may use `#`, once as the first nonblank character, and they contain no comment markers. Includes name `<stdint.h>` or `"khaoz_<name>.h"`.
 Other directives are limited to `KHAOZ_` definitions and include guards, Windows and fixture checks, C++ linkage, `#else` and `#endif`.
 

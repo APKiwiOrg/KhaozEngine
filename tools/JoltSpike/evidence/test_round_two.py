@@ -327,6 +327,12 @@ class RoundTwoContracts(unittest.TestCase):
         })
 
     def test_collection_rejects_partial_campaign_attempt(self):
+        self.assert_campaign_attempt_rejected(stale=False)
+
+    def test_collection_rejects_stale_campaign_attempt_with_complete_roster(self):
+        self.assert_campaign_attempt_rejected(stale=True)
+
+    def assert_campaign_attempt_rejected(self, stale):
         root = Path(__file__).resolve().parents[3]
         recipes = {key: (root / path).read_bytes() for key, path in collector.FIXTURES.items()}
         names = {"Package / Package: native", "Test: native-lint", "Test: native-asan",
@@ -367,8 +373,6 @@ class RoundTwoContracts(unittest.TestCase):
             address = args[-1]
             return next(recipes[key] for key, path in collector.FIXTURES.items() if f"/contents/{path}?" in address)
 
-        with patch.object(collector, "gh", metadata):
-            for stale in (False, True):
-                with self.subTest(stale=stale), self.assertRaises(collector.EvidenceError) as caught:
-                    collector.collect(Attempt(stale), 12, [13], approval)
-                self.assertEqual(caught.exception.reason, "incomplete_run")
+        with patch.object(collector, "gh", metadata), self.assertRaises(collector.EvidenceError) as caught:
+            collector.collect(Attempt(stale), 12, [13], approval)
+        self.assertEqual(caught.exception.reason, "incomplete_run")

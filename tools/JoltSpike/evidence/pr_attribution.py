@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import re
 import subprocess
 
-from evidence_checks import require
+from evidence_checks import EvidenceError, require
 
 
 WORKFLOW_PATH = ".github/workflows/m3-jolt-spike.yml"
@@ -141,16 +141,27 @@ def job_times(job, run, check, spike):
             and (created is None or created <= hold_start),
             "missing_timeline", f"Invalid job times for {job['id']}")
     return {
-        "id": job["id"], "name": job["name"], "run": run["id"], "attempt": run["run_attempt"],
+        "id": job["id"], "name": job["name"], "run": run["id"], "attempt": job.get("run_attempt", run["run_attempt"]),
         "spike": spike, "pool": runner_pool(job["labels"]), "labels": job["labels"],
         "created": created, "start": start, "end": end, "hold_start": hold_start, "hold_end": hold_end,
         "queue_seconds": hold_start - created if created is not None else None,
     }
 
 
+def timeline_page(api, path, key):
+    try:
+        return api.pages(path, key)
+    except (subprocess.CalledProcessError, ValueError, OSError) as error:
+        raise EvidenceError("missing_timeline", f"Cannot read {path}: {error}") from error
+
+
+def all_attempt_jobs(api, run):
+    return timeline_page(api, f"actions/runs/{run['id']}/jobs?filter=all&per_page=100", "jobs")
+
+
 def attribution(api, spike_run, smoke_jobs=frozenset()):
     number = api.pr_number(spike_run)
-    runs = api.pages(f"actions/runs?head_sha={api.head}&per_page=100", "workflow_runs")
+    runs = timeline_page(api, f"actions/runs?head_sha={api.head}&per_page=100", "workflow_runs")
     runs = [run for run in runs if run["head_repository"]["id"] == spike_run["head_repository"]["id"]]
     selected, other = select_pr_runs(spike_run, runs, number)
     spike_event = api.event_sha(spike_run, number)
@@ -163,8 +174,7 @@ def attribution(api, spike_run, smoke_jobs=frozenset()):
         require(suite_head in (api.head, spike_event),
                 "incomplete_run", f"PR run {run['id']} uses a different source or merge revision")
         jobs = api.jobs(run)
-        known = [job["name"] for job in api.pages(
-            f"actions/runs/{run['id']}/jobs?filter=all&per_page=100", "jobs")] if run["run_attempt"] > 1 else []
+        known = [job["name"] for job in all_attempt_jobs(api, run)] if run["run_attempt"] > 1 else []
         require_complete_jobs(run, jobs, known, smoke_jobs if run["id"] == spike_run["id"] else frozenset())
         checks = api.pages(f"{suite_path}/check-runs?filter=all&per_page=100", "check_runs")
         by_id = {check["id"]: check for check in checks if check["app"]["slug"] == "github-actions"}
@@ -198,27 +208,14 @@ def additional_occupancy(api, selected, known, critical):
 
     opening, closing = date(started - 86400), date(ended)
     unknown = []
-    try:
-        nearby = api.pages(f"actions/runs?created={opening}..{closing}&per_page=100", "workflow_runs")
-    except (subprocess.CalledProcessError, ValueError, OSError) as error:
-        nearby = []
-        unknown.append(str(error))
+    nearby = timeline_page(api, f"actions/runs?created={opening}..{closing}&per_page=100", "workflow_runs")
     excluded = {run["id"] for run in selected}
     runs = {run["id"]: run for run in [*nearby, *known] if run["id"] not in excluded}
     occupants, spike_occupants = [], []
     for run in runs.values():
-        if run["status"] != "completed" or (
-                run.get("updated_at") and seconds(run["updated_at"]) < started):
-            continue
         spike = workflow_path(run) in (WORKFLOW_PATH, CAMPAIGN_PATH)
-        try:
-            jobs = api.jobs(run)
-        except (subprocess.CalledProcessError, ValueError, OSError) as error:
-            require(not spike, "missing_timeline", f"Superseded spike run {run['id']}: {error}")
-            unknown.append(str(error))
-            continue
-        for job in jobs:
-            if not job["runner_name"] or not job["started_at"] or not job["completed_at"]:
+        for job in all_attempt_jobs(api, run):
+            if job["conclusion"] == "skipped" or not job["runner_name"] or not job["started_at"] or not job["completed_at"]:
                 continue
             try:
                 row = job_times(job, run, job, spike)

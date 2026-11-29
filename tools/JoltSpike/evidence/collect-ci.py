@@ -166,6 +166,7 @@ class RunArtifacts:
 
     def require_attempt(self):
         package = {f"Build: native-{rid}" for rid in NATIVE_FILES} | {"Package: native"}
+        inactive = set()
         if self.campaign is None:
             names = {self.display_name(name) for name in package} | {
                 *(f"Test: native-smoke-{rid}" for rid in NATIVE_FILES),
@@ -177,14 +178,27 @@ class RunArtifacts:
             names = {self.display_name(name) for name in package} | {
                 *(f"Test: trace-repeat-{rid}" for rid in NATIVE_FILES), "Scope",
             }
+            inactive = {
+                "Test: cost-${{ needs.campaign-inputs.outputs.workload }}-"
+                "${{ needs.campaign-inputs.outputs.host }}-${{ needs.campaign-inputs.outputs.determinism }}",
+                "Test: cost-trace-all-on",
+            }
         else:
             campaign = self.campaign
             names = {"Scope", f"Test: cost-{campaign['workload']}-{campaign['host']}-{campaign['determinism']}"}
-        require(self.jobs.keys() == names and all(
+            inactive = {"Package", "Test: trace-repeat-${{ matrix.rid }}"}
+        extras = self.jobs.keys() - names
+        require(names <= self.jobs.keys() and extras <= inactive and all(
             job["run_id"] == self.run["id"] and job.get("run_attempt", self.run["run_attempt"]) == self.run["run_attempt"]
             and job["conclusion"] is not None for job in self.jobs.values()
         ), "incomplete_run", f"Run {self.run['id']} does not have the complete selected attempt")
         if self.campaign is not None:
+            require(all(self.jobs[name]["conclusion"] != "skipped" for name in names),
+                    "incomplete_run", f"Run {self.run['id']} skipped an active campaign job")
+            require(all(self.jobs[name]["conclusion"] == "skipped" for name in extras),
+                    "incomplete_run", f"Run {self.run['id']} executed an inactive campaign job")
+            require(self.campaign["workload"] != "trace" or len(extras) <= 1,
+                    "incomplete_run", f"Run {self.run['id']} repeats the inactive cost job")
             self.success("Scope")
 
     def display_name(self, name):

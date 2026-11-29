@@ -17,6 +17,7 @@ The PR caller is `m3-jolt-spike.yml`. The campaign push caller is `m3-jolt-campa
 Both use the same-commit `m3-jolt-package.yml` for the four native builds and feed. The package
 workflow takes the checkout SHA and campaign admission record, and exports the feed identity
 and version. Collection requires the complete selected attempt.
+Campaign attempts may include the expected inactive lane's skipped jobs.
 
 Each artifact joins the exact source tree, event revision, producer job and run attempt.
 The receipt records the verified ZIP, packaged runtime, managed assembly and recipe hashes.
@@ -29,8 +30,9 @@ running check to the last completion. The collector removes the spike jobs and a
 matching hosted runner occupancy during the terminal baseline job's queue. The expected baseline
 includes Product CI, cross-platform GPU, foliage conformance, terrain portability, tooling
 validation and Windows console. Missing workflows and runner-less or partial baseline attempts
-hold attribution. The interval union charges superseded spike jobs. The receipt lists known
-non-spike background occupancy separately.
+hold attribution. The interval union charges finished spike jobs across all attempts of
+superseded runs, including runs still in progress. A failed run-list or jobs query holds the
+grade. The receipt lists known non-spike background occupancy separately.
 
 ## Campaign branches and approval
 

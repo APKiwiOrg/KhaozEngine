@@ -13,7 +13,7 @@ manifest="$tool/../../../KhaozEngine.Physics.Jolt.Tests/Fixtures/Cloth/reference
 
 umask 077
 root=/tmp/khaozengine-m3-jolt-spike
-mkdir -p -m 700 "$root"
+mkdir -p "$root"
 work="$(mktemp -d "$root/cloth-export.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM

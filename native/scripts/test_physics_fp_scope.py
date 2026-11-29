@@ -104,6 +104,31 @@ class PhysicsFpScopeTests(unittest.TestCase):
         )
         self.assertEqual(self.run_guard().returncode, 1)
 
+    def test_msvc_force_include_absolute_path_ignores_case(self):
+        header = str(self.native / ENVIRONMENT_HEADER).replace("/", "\\").upper()
+        self.entries[WORKER_POOL]["command"] = (
+            r'"C:\Program Files\MSVC\cl.exe" /fp:precise '
+            f'/FI"{header}" /c {WORKER_POOL}'
+        )
+        self.assertEqual(self.run_guard().returncode, 0)
+
+    def test_msvc_force_include_upper_case_by_include_path_leaks(self):
+        self.entries[ABI_VERSION]["command"] = (
+            r'"C:\Program Files\MSVC\cl.exe" /fp:precise /I src '
+            f"/FIphysics/world/FP_ENVIRONMENT.HPP /c {ABI_VERSION}"
+        )
+        self.assertEqual(self.run_guard().returncode, 1)
+
+    def test_msvc_force_include_same_name_different_header_fails(self):
+        other_header = self.native / "scratch" / "fp_environment.hpp"
+        other_header.parent.mkdir(parents=True)
+        other_header.write_text("\n", encoding="utf-8")
+        self.entries[WORKER_POOL]["command"] = (
+            r'"C:\Program Files\MSVC\cl.exe" /fp:precise '
+            f'/FI"{other_header}" /c {WORKER_POOL}'
+        )
+        self.assertEqual(self.run_guard().returncode, 1)
+
     def test_pragma_in_public_header_leaks(self):
         self.write_source("include/khaoz/khaoz_core.h", "#pragma STDC FENV_ACCESS ON\n")
         self.assertEqual(self.run_guard().returncode, 1)

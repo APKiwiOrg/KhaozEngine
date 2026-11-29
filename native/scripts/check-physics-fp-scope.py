@@ -53,11 +53,31 @@ def compile_arguments(entry):
     return shlex.split(command)
 
 
-def effective_fp_access(entry, header_enables_access):
+def effective_fp_access(entry, header_enables_access, problems):
     compiler, *options = compile_arguments(entry)
     msvc = is_msvc(compiler)
     enabled_by = None
     forced_environment = False
+    directory = Path(entry["directory"])
+    include_directories = []
+    index = 0
+    while index < len(options):
+        option = options[index]
+        lowered = option.lower()
+        if lowered in {"/i", "-i", "/external:i", "-external:i"}:
+            index += 1
+            include = options[index] if index < len(options) else ""
+        elif option.startswith(("/external:I", "-external:I")):
+            include = option[len("/external:I"):]
+        elif option.startswith(("/I", "-I")):
+            include = option[2:]
+        else:
+            index += 1
+            continue
+        index += 1
+        path = Path(include.replace("\\", "/"))
+        include_directories.append(path if path.is_absolute() else directory / path)
+
     options = iter(options)
     for option in options:
         if option == "--":
@@ -74,8 +94,21 @@ def effective_fp_access(entry, header_enables_access):
                 enabled_by = None
             elif option.startswith(("/FI", "-FI")):
                 include = option[3:] or next(options, "")
-                if Path(include.replace("\\", "/")).name == ENVIRONMENT_HEADER.name:
+                operand = Path(include.replace("\\", "/"))
+                if operand.is_absolute():
+                    resolved = operand.resolve()
+                else:
+                    candidates = (directory / operand, *(path / operand for path in include_directories))
+                    resolved = next((path.resolve() for path in candidates if path.is_file()), None)
+                matches_environment = (
+                    resolved is not None
+                    and str(resolved).casefold() == str(ENVIRONMENT_HEADER.resolve()).casefold()
+                )
+                if matches_environment:
                     forced_environment = True
+                elif operand.name.casefold() == ENVIRONMENT_HEADER.name.casefold():
+                    source = (directory / entry["file"]).resolve()
+                    problems.append(f"{source}: forced include {include} does not resolve to {ENVIRONMENT_HEADER.name}")
     if forced_environment and header_enables_access:
         return str(ENVIRONMENT_HEADER)
     return enabled_by
@@ -115,7 +148,7 @@ def main():
     header_enables_access = audit_sources(problems)
     for entry in entries:
         source = (Path(entry["directory"]) / entry["file"]).resolve()
-        enabled_by = effective_fp_access(entry, header_enables_access)
+        enabled_by = effective_fp_access(entry, header_enables_access, problems)
         if source in BOUNDARIES:
             seen.add(source)
             if not enabled_by:

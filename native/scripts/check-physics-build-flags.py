@@ -52,10 +52,10 @@ def verify_release_options(rid, source, options, definitions):
             raise ValueError(f"{source}: unexpected compile definition {name}")
 
 
-def audit_release_fp(rid, entries):
+def audit_release_fp(rid, entries, deterministic=True):
     counts = Counter()
     expected_targets = JOLT_TARGETS.copy()
-    missing_definitions = {}
+    wrong_definitions = {}
     compile_defines = set()
     for entry in entries:
         source = entry["file"]
@@ -71,8 +71,8 @@ def audit_release_fp(rid, entries):
         counts[name] += 1
         if DETERMINISM in definitions or any("/third_party/jolt/" in flag.replace("\\", "/") for flag in options):
             expected_targets.add(name)
-        if DETERMINISM not in definitions:
-            missing_definitions.setdefault(name, source)
+        if (DETERMINISM in definitions) != deterministic:
+            wrong_definitions.setdefault(name, source)
         compile_defines.update(
             f"{name}={value}" if value else name
             for name, value in definitions.items()
@@ -82,8 +82,9 @@ def audit_release_fp(rid, entries):
     if missing := JOLT_TARGETS - counts.keys():
         raise ValueError(f"compilation database is missing targets: {', '.join(sorted(missing))}")
     for target in sorted(expected_targets):
-        if source := missing_definitions.get(target):
-            raise ValueError(f"{source}: missing {DETERMINISM} in {target}")
+        if source := wrong_definitions.get(target):
+            problem = "missing" if deterministic else "unexpected"
+            raise ValueError(f"{source}: {problem} {DETERMINISM} in {target}")
     return {target: counts[target] for target in expected_targets}, compile_defines
 
 
@@ -91,10 +92,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rid", choices=("linux-x64", "linux-arm64", "osx-arm64", "win-x64"))
     parser.add_argument("compile_commands", type=Path)
+    parser.add_argument("--determinism", choices=("on", "off"), default="on")
     args = parser.parse_args()
     try:
         entries = read_compile_commands(args.compile_commands.read_bytes())
-        counts, defines = audit_release_fp(args.rid, entries)
+        counts, defines = audit_release_fp(args.rid, entries, deterministic=args.determinism == "on")
         compiler, = (args.compile_commands.parent / "CMakeFiles").glob("*/CMakeCXXCompiler.cmake")
         for line in compiler.read_text(encoding="utf-8").splitlines():
             if re.match(r"set\(CMAKE_CXX_COMPILER(?:_ID|_VERSION)? ", line):
@@ -103,7 +105,7 @@ def main():
         parser.exit(1, f"{args.compile_commands}: {exc}\n")
 
     print(f"{len(entries)} compile commands with contraction off")
-    print(f"{DETERMINISM}: " + ", ".join(f"{target} ({count})" for target, count in sorted(counts.items())))
+    print(f"{DETERMINISM} {args.determinism}: " + ", ".join(f"{target} ({count})" for target, count in sorted(counts.items())))
     print(f"Compile defines: {' '.join(sorted(defines))}")
 
 

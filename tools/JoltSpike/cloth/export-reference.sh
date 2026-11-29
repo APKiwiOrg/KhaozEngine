@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 2 ]; then
-    printf '%s\n' "Usage: $0 <repo> <output-dir>" >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || { [ "$#" -eq 3 ] && [ "$3" != "--cost-smoke" ]; }; then
+    printf '%s\n' "Usage: $0 <repo> <output-dir> [--cost-smoke]" >&2
     exit 2
 fi
 repo="$(cd "$1" && pwd -P)"
@@ -72,7 +72,13 @@ PY
     read -r oracle
 } < "$work/revisions"
 
-for role in direct sparse; do
+cost_mode="${3:-}"
+if [ "$cost_mode" = "--cost-smoke" ]; then
+    set -- direct
+else
+    set -- direct sparse
+fi
+for role do
     revision="$measured"
     define=CLOTH_MEASURED_REVISION
     sparse=0
@@ -91,7 +97,7 @@ for role in direct sparse; do
         printf '#define %s\n' "$define"
         cat "$tool/ClothReferenceExport.cs"
     } > "$archive/KhaozEngine.Render.Tests/Render3D/ClothReferenceExport.cs"
-    python3 - "$archive/KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj" <<'PYTHON'
+    python3 - "$archive/KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj" "$cost_mode" <<'PYTHON'
 from pathlib import Path
 import sys
 
@@ -113,6 +119,9 @@ render = [
     "ClothReferenceExport", "HangingPanelDrawRig", "HangingPanelDrawRig.Cloth",
     "HangingClothWearerTests", "RigidAttachmentTestRig",
 ]
+if sys.argv[2] == "--cost-smoke":
+    render += ["HangingPanelDrawRig.PreparationCost", "ClothPreparationAdmission",
+               "ClothPreparationCostDiagnostics", "ClothPreparationStatistics"]
 shared = ["SkinnedAttachmentGlbFixture", "HangingPanelFixture", "HangingPanelCut", "PanelDrape", "PanelGeometry"]
 attachments = ["ClothDrapeFixture", "FlatLipReentry"]
 sources = [
@@ -135,6 +144,36 @@ project.write_text("""<Project Sdk="Microsoft.NET.Sdk">
     + "".join(f'    <PackageReference Include="{name}" />\n' for name in packages)
     + "  </ItemGroup>\n</Project>\n")
 PYTHON
+    if [ "$cost_mode" = "--cost-smoke" ]; then
+        KE_CLOTH_PREPARATION_SMOKE=1 build-slot --heavy --label m3-cloth-reference-cost-smoke -- \
+            dotnet test "$archive/KhaozEngine.Render.Tests" -c Release -p:ContinuousIntegrationBuild=false \
+            -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
+            --filter FullyQualifiedName~ClothPreparationCostDiagnostics.Report_close_cloth_preparation_cost \
+            --logger 'trx;LogFileName=cost.trx' --results-directory "$work"
+        python3 - "$work/cost.trx" "$output/reference-cost-smoke.json" "$measured" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+report = ET.parse(sys.argv[1])
+rows = [json.loads(line.strip()) for node in report.iterfind(".//{*}StdOut")
+        for line in (node.text or "").splitlines()
+        if line.lstrip().startswith('{"diagnostic":"ClothPreparationCostDiagnostics"')]
+if len(rows) != 1 or rows[0]["mode"] != "untimed-smoke" or rows[0]["wearerCount"] != 1:
+    raise SystemExit("The reference cost smoke receipt is missing or invalid.")
+result = rows[0]
+expected = {(144, "cloth"), (144, "simulated-chain-fallback"),
+            (60, "cloth"), (60, "simulated-chain-fallback")}
+if len(result["rows"]) != len(expected) or {(row["rateHz"], row["tier"]) for row in result["rows"]} != expected:
+    raise SystemExit("The reference cost smoke omitted a prescribed case.")
+if any(metric is not None for row in result["rows"] for metric in row["timing"].values()):
+    raise SystemExit("The reference cost smoke recorded a duration.")
+result["sourceCommit"] = sys.argv[3]
+Path(sys.argv[2]).write_text(json.dumps(result, indent=2) + "\n")
+PYTHON
+        exit 0
+    fi
     KE_JOLT_CLOTH_EXPORT="$work/$role" KE_JOLT_CLOTH_SPARSE="$sparse" \
         build-slot --heavy --label "m3-cloth-export-$role" -- dotnet test "$archive/KhaozEngine.Render.Tests" \
         -c Release -p:ContinuousIntegrationBuild=false -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \

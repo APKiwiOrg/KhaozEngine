@@ -48,3 +48,15 @@ physical bounds govern the result.
 This packet covers the two original drape windows. Its source receipt identifies the separate
 handoff, lower-segment, hull and fold regressions. Their detailed phases, outfit changes, rebases
 and cost windows require separate observations.
+
+## Single-cape cost smoke
+
+The cost mode runs the pinned `ClothPreparationCostDiagnostics` in the detached archive at
+`measuredReferenceCommit`. The original headless host poses the raised cape, calls
+`HangingPanelDrawRig.PrepareForCost` and validates the two real draw descriptors and borrowed
+detail for both cadences. In the fallback control it validates the same two descriptors with no
+detailed surface. The output `reference-cost-smoke.json` contains no timing samples.
+
+```sh
+sh tools/JoltSpike/cloth/export-reference.sh "$PWD" /tmp/khaozengine-m3-jolt-spike/reference-cost --cost-smoke
+```

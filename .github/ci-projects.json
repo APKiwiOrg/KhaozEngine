@@ -20,6 +20,8 @@
   "compile-game3d": {"role": "compile", "roots": ["KhaozEngine.Game3D/KhaozEngine.Game3D.csproj"]},
   "compile-gesture-input-probe": {"role": "compile", "roots": ["tools/GestureInputProbe/GestureInputProbe.csproj"]},
   "compile-items-benchmark": {"role": "compile", "roots": ["tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj"]},
+  "compile-jolt-spike-cost": {"role": "compile", "roots": ["tools/JoltSpike/Cost/JoltSpike.Cost.csproj"]},
+  "compile-jolt-spike-cost-tests": {"role": "compile", "roots": ["tools/JoltSpike/Cost.Tests/JoltSpike.Cost.Tests.csproj"]},
   "compile-jolt-spike-trace": {"role": "compile", "roots": ["tools/JoltSpike/Trace/JoltSpike.Trace.csproj"]},
   "compile-map-doc-oracle-harness": {"role": "compile", "roots": ["KhaozEngine.MapDoc.OracleHarness.Tests/KhaozEngine.MapDoc.OracleHarness.Tests.csproj"]},
   "compile-native-pack": {"role": "compile", "roots": ["native/KhaozEngine.Native.csproj"]},

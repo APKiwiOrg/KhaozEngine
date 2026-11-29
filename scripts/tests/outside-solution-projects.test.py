@@ -28,6 +28,8 @@ ROSTER = [
     'tools/Coverage.Verify.Tests/Coverage.Verify.Tests.csproj',
     'tools/Coverage.Verify/Coverage.Verify.csproj',
     'tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj',
+    'tools/JoltSpike/Cost/JoltSpike.Cost.csproj',
+    'tools/JoltSpike/Cost.Tests/JoltSpike.Cost.Tests.csproj',
     'tools/JoltSpike/Trace/JoltSpike.Trace.csproj',
     'tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj',
     'tools/Physics.Rebase.Perf.Tests/Physics.Rebase.Perf.Tests.csproj',

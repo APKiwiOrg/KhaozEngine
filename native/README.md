@@ -121,6 +121,37 @@ Its receipt records the first refusal, failed gates, and material and contact ca
 On refusal, `ReturnedVisible` is the restored raw surface and `AttemptedMaterial` retains the
 projection that failed validation.
 
+## Untimed cost receipts
+
+`tools/JoltSpike/Cost` runs the same installed tile and active-dynamics recipes through Bepu and
+Jolt. Each tick applies commands, steps, runs the contact controller and ground probes, copies
+body and query results, and orders them by logical index. The receipt records the common input
+digest and observed work for each case. The warmed window excludes installation. Product CI
+compiles both cost projects and keeps its ordinary tests on Bepu.
+
+```sh
+KhaozNativeLibPath="$PWD/native/out/build/$rid_preset" build-slot --label m3-cost-smoke -- dotnet run --project tools/JoltSpike/Cost -c Release -- --mode smoke --workload physics --fixture tools/JoltSpike/Cost/Fixtures/physics-ticks.json --output "$physics_receipt"
+KhaozNativeLibPath="$PWD/native/out/build/$rid_preset" build-slot --label m3-cost-smoke -- dotnet run --project tools/JoltSpike/Cost -c Release -- --mode smoke --workload cloth --fixture tools/JoltSpike/Cost/Fixtures/wearer-32.json --output "$cloth_receipt"
+```
+
+The cloth receipt replays frozen body poses with the raised cape at 144 and 60 Hz.
+It reports the single cape and the 32-wearer body-only, full-fallback and mixed cases, with steady,
+handoff and replacement frames. The fallback control runs the pinned cape guides. The headless
+harness returns detailed geometry and verified contact faces. The full preparation window also
+needs the complete layered wardrobe, renderer
+draw writes, upload preparation and presented handoff history. The cloth receipt keeps that window
+on hold. The [frozen reference smoke](../tools/JoltSpike/cloth/README.md#single-cape-cost-smoke) runs
+the pinned managed one-cape preparation separately.
+
+Smoke receipts contain no timing samples. Physics measurements require an exact, approved
+workflow dispatch on a hosted macOS arm64 or Linux x64 runner. The comparison uses interleaved
+Bepu and Jolt ticks with nearest-rank p95. It reports caller and process CPU, caller and process
+managed bytes, and the separately observed cold installation. Native worker CPU and native
+allocator bytes are unavailable, and the native publication and ABI copies within Step are
+included in the step interval. The optional
+`-DKHAOZ_JOLT_CROSS_PLATFORM_DETERMINISTIC=OFF` build is for flag attribution. Use
+`check-physics-build-flags.py --determinism off` for that build and exclude it from go scoring.
+
 ## Private package and smoke
 
 `sh native/scripts/stage-library.sh <build-dir> <rid> <stage>` stages a stripped library in

@@ -378,7 +378,7 @@ def main():
         tests = projects(scratch / 'tests.slnx')
         assert sorted(roots) == sorted(canonical + outside)
         assert len(roots) == len(set(roots))
-        assert len(tests) == 45 and len(outside) == 14
+        assert len(tests) == 45 and len(outside) == 15
         assert sum(item['role'] == 'compile' for item in manifest.values()) - len(outside) == 13
         assert set(tests) == set(full['test_roots'])
         assert not set(tests) & set(outside)

@@ -17,6 +17,7 @@ LOADER_NAMES = [
     "KhaozEngine.Tests.Native.NativeLoaderTests." + name for name in (
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
         "LoaderRefusesMissingDiagnosticExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
+        "GpuBindingsMatchNativeLayout",
         "ChildResolvesStagedLibraryFromTestOutput", "NativeGateHonorsOptIn(value: null)",
         'NativeGateHonorsOptIn(value: "0")', 'NativeGateHonorsOptIn(value: "1")',
         'DeferredNativeTheoryReportsFailure(source: "empty", installed: True)',

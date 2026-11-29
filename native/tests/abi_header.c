@@ -8,5 +8,5 @@ _Static_assert(_Generic(&khaoz_last_error_message, uint32_t(KHAOZ_CALL*)(char*, 
 
 int main(void) {
     char message = '?';
-    return khaoz_native_abi_version() != 5u || khaoz_last_error_message(&message, 1u) != 0u || message != '\0';
+    return khaoz_native_abi_version() != 6u || khaoz_last_error_message(&message, 1u) != 0u || message != '\0';
 }

@@ -38,4 +38,13 @@ public sealed class VulkanBackendCreationUnsupportedException : NotSupportedExce
 
     /// <summary>LoaderExceptionType associated with the refused operation, when applicable.</summary>
     public Type? LoaderExceptionType { get; init; }
+
+    /// <summary>The process RID for a shared native runtime refusal.</summary>
+    public string? RuntimeIdentifier { get; init; }
+
+    /// <summary>The ABI required by the native bindings.</summary>
+    public uint? ExpectedAbi { get; init; }
+
+    /// <summary>The ABI reported by the loaded library, when available.</summary>
+    public uint? ActualAbi { get; init; }
 }

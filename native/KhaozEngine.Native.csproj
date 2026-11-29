@@ -14,6 +14,7 @@
   <ItemGroup>
     <Compile Include="managed/*.cs" />
     <InternalsVisibleTo Include="KhaozEngine.Native.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan" />
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Native" />
     <InternalsVisibleTo Include="NativeSmoke" />
     <None Include="README.md" Pack="true" PackagePath="" />

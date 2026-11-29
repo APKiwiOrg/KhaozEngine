@@ -190,6 +190,16 @@ jobs:
             printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
             exit 1
           fi
+      - name: Archive candidate test output
+        if: needs.scope.outputs.native == 'true'
+        run: tar -C KhaozEngine.Gpu.Vulkan.Tests/bin/Release/net10.0 -cf "$RUNNER_TEMP/gpu-managed.tar" .
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: needs.scope.outputs.native == 'true'
+        with:
+          name: native-gpu-managed
+          path: ${{ runner.temp }}/gpu-managed.tar
+          if-no-files-found: error
+          retention-days: 1
       - name: 'Test: product'
         if: steps.plan.outputs.test == 'true'
         run: bash scripts/ci-product-test.sh product
@@ -332,7 +342,7 @@ jobs:
             build="$PWD/out/build/$PRESET"
             /opt/python/cp312-cp312/bin/python -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS"
             cd "$build/source/native"
-            ctest --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
+            ctest -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
           '
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
@@ -342,7 +352,7 @@ jobs:
         run: |
           python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS"
           build="$PWD/$BUILD_DIR"
-          (cd "$build/source/native" && ctest --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml")
+          (cd "$build/source/native" && ctest -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml")
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "${ImageOS:?} ${ImageVersion:?}"
       - name: Build and test Windows
@@ -361,13 +371,29 @@ jobs:
           $build = Join-Path $PWD $env:BUILD_DIR
           $ctestResults = Join-Path $build "ctest.xml"
           Push-Location (Join-Path $build "source/native")
-          ctest --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
+          ctest -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest
 
           $env:KhaozNativePython = 'python'
           $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
           & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
+      - name: 'Test: native GPU ABI'
+        shell: bash
+        run: python -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest-gpu-abi
+      - name: Archive Linux GPU fixtures
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          tar -C "$BUILD_DIR" -cf "$RUNNER_TEMP/gpu-native.tar" \
+            khaoz_native_gpu_tests libkhaoz_gpu_wait_fixture.so gpu-ctest/CTestTestfile.cmake
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: matrix.rid == 'linux-x64'
+        with:
+          name: native-gpu-fixtures-linux-x64
+          path: ${{ runner.temp }}/gpu-native.tar
+          if-no-files-found: error
+          retention-days: 1
       - name: 'Test: managed native'
         shell: bash
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
@@ -514,6 +540,63 @@ jobs:
             -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
             -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" sh native/smoke/run.sh linux-musl-x64 unsupported /out
 
+  native-gpu-linux-x64:
+    name: 'Test: native-gpu-linux-x64'
+    needs: [scope, linux, native-build]
+    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      KE_NATIVE_TESTS: '1'
+      KE_GPU_TESTS: '1'
+      KE_VULKAN_DEVICE: llvmpipe
+      KE_VULKAN_VALIDATION: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.1
+        with:
+          name: khaoz-native-stage-linux-x64
+          path: ${{ runner.temp }}/native-stage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.1
+        with:
+          pattern: native-gpu-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/gpu-artifacts
+      - name: Install pinned driver and validation layer
+        run: sh native/scripts/ci-install-lavapipe.sh
+      - name: 'Test: native GPU CTest'
+        run: |
+          native="$RUNNER_TEMP/gpu-native"
+          mkdir -p "$native"
+          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-native.tar" -C "$native"
+          mv "$native/gpu-ctest/CTestTestfile.cmake" "$native"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/native-stage/lib/linux-x64"
+          ctest --test-dir "$native" --timeout 300 --no-tests=error --output-on-failure --output-junit "$native/ctest.xml"
+          python3 -B native/scripts/check-required-tests.py "$native/ctest.xml" --suite ctest-gpu
+      - name: 'Test: managed GPU candidate'
+        run: |
+          managed="$RUNNER_TEMP/gpu-managed"
+          results="$RUNNER_TEMP/gpu-results"
+          mkdir -p "$managed" "$results"
+          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-managed.tar" -C "$managed"
+          project=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
+          dotnet msbuild "$project" -target:StageNativeTestAssets -property:TargetDir="$managed/" \
+            -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$RUNNER_TEMP/native-stage/lib/linux-x64"
+          tests="$managed/KhaozEngine.Gpu.Vulkan.Tests.dll"
+          wait_case=InconclusiveWaitPreservesWorkForTheNextDrain
+          dotnet vstest "$tests" "/TestCaseFilter:Category=Native&FullyQualifiedName!~$wait_case" \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=managed.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/managed.trx" --suite managed-gpu
+          KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so" \
+            dotnet vstest "$tests" "/TestCaseFilter:Category=Native&FullyQualifiedName~$wait_case" \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=wait.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/wait.trx" --suite managed-gpu-wait
+
   native-lint:
     name: 'Test: native-lint'
     needs: scope
@@ -571,8 +654,9 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1
         run: |
           cmake --build --preset linux-x64-asan
-          ctest --preset linux-x64-asan --no-tests=error --output-junit "$PWD/out/build/linux-x64-asan/ctest.xml"
+          ctest -LE gpu-driver --preset linux-x64-asan --no-tests=error --output-junit "$PWD/out/build/linux-x64-asan/ctest.xml"
           python3 -B scripts/check-required-tests.py out/build/linux-x64-asan/ctest.xml --suite ctest
+          python3 -B scripts/check-required-tests.py out/build/linux-x64-asan/ctest.xml --suite ctest-gpu-abi
       - name: 'Test: native pack contract'
         run: |
           mkdir -p local-feed
@@ -585,7 +669,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported]
+    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -603,7 +687,7 @@ jobs:
             ${{ needs.scope.result == 'success' && format('{0} {1} {2}',
                 needs.scope.outputs.reuse == 'true' && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false') && 'water-arm64' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-lint native-pack native-smoke native-smoke-unsupported' || '') || '' }}
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64' || '') || '' }}
           full: ${{ needs.scope.result == 'success' && needs.scope.outputs.reuse == 'true' && 'false' || needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           scope-reason: ${{ needs.scope.outputs.reason }}

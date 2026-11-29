@@ -6,6 +6,7 @@ from collections import Counter
 import xml.etree.ElementTree as ET
 
 LOADER_CLASS = "KhaozEngine.Tests.Native.NativeLoaderTests."
+GPU_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests."
 REQUIRED = {
     "loader": {
         LOADER_CLASS + case for case in (
@@ -14,6 +15,7 @@ REQUIRED = {
             "LoaderRefusesStaleAbi",
             "LoaderRefusesMissingDiagnosticExport",
             "LastErrorIsThreadLocal",
+            "GpuBindingsMatchNativeLayout",
             "LastErrorIsValidUtf8",
             "ChildResolvesStagedLibraryFromTestOutput",
             'NativeGateHonorsOptIn(value: "0")',
@@ -30,12 +32,24 @@ REQUIRED = {
         )
     },
     "managed": set(),
+    "managed-gpu": {
+        GPU_CLASS + case for case in (
+            "HeadlessCreationUsesTheCandidate",
+            "BufferUploadAndReadbackUseTheCompletionFence",
+            "CopyRejectsAResourceOwnedByAnotherCandidateDevice",
+            "RecordedResourcesSurviveWrapperDisposal",
+            "UnsupportedFeatureRefusesWithTheFeatureName",
+        )
+    },
+    "managed-gpu-wait": {GPU_CLASS + "InconclusiveWaitPreservesWorkForTheNextDrain"},
+    "ctest-gpu-abi": {"gpu.Abi"},
+    "ctest-gpu": {"gpu.Device", "gpu.Wait"},
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
 
 
 def check_results(root, suite):
-    if suite != "ctest":
+    if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
                    for result in root.findall(".//{*}UnitTestResult")]

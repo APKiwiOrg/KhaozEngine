@@ -70,6 +70,37 @@ sh native/scripts/generate-bindings.sh --check
 python3 native/scripts/check-native-abi.py --source
 ```
 
+## GPU domain
+
+The `gpu` domain implements the headless C++ Vulkan transfer profile. Product CI builds it into
+all four RIDs. The library loads without a Vulkan driver. Device creation resolves the system
+loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
+host-visible memory. An explicit adapter name restricts device selection. The qualification
+job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
+
+GPU ABI 6 uses size and shape version fields on creation descriptors. Device, buffer, command
+list and fence handles are opaque 64-bit tokens. They are valid only in the creating process.
+The refusal record supplies a reason and, for ownership and kind refusals, the offending
+handle and the expected and actual identifiers. Vulkan call failures carry the driver result.
+The core thread-local error buffer also carries a human-readable diagnostic.
+
+The candidate supports buffer upload, copy, staging map and fenced readback. Native calls and
+queue submission are serialized. Recordings keep buffer references from recording through
+submission. The backend releases submitted references in timeline order as completion is
+observed. A timed-out wait leaves the work pending. Polling a fence and fenced readback avoid
+a blocking wait.
+
+The internal Vulkan candidate uses the existing managed provider slot. The package's public
+registration selects the managed Vulkan provider. The candidate requires the shared native
+package at the engine version and reports the RID and both ABI values when its runtime is
+unavailable.
+
+Product CI tests the driver-free GPU ABI on every RID. A hosted Linux x64 job uses the staged
+shipping binary, native test binaries from the qualified Linux build and managed candidate
+tests from the product build. The tests run with the Khronos validation layer armed and check
+for zero validation errors. The timeout fixture holds work behind a real timeline semaphore
+so the first wait is inconclusive regardless of driver speed.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses

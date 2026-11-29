@@ -22,4 +22,7 @@ public sealed class VulkanResultException : InvalidOperationException
 
     /// <summary>ResultToken associated with the refused operation, when applicable.</summary>
     public string? ResultToken { get; init; }
+
+    /// <summary>The completion fence handle associated with a fence reuse refusal.</summary>
+    public ulong? FenceHandle { get; init; }
 }

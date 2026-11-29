@@ -157,6 +157,10 @@ def main():
                         for root in manifest[name]['roots']})
         build = sorted(canonical | outside if full else {root for name in selected for root in manifest[name]['roots']})
         overlays = sorted(set(selected) & OVERLAYS.keys())
+        candidate, = manifest['compile-vulkan-candidate-tests']['roots']
+        native = bool(native_projects.intersection(build) or candidate in build)
+        if native and candidate not in build:
+            build = sorted([*build, candidate])
         if args.solutions:
             args.solutions.mkdir(parents=True, exist_ok=True)
             write_solution(args.solutions / 'product.slnx', build)
@@ -164,7 +168,7 @@ def main():
             write_solution(args.solutions / 'water.slnx', manifest['water-kernel']['roots'])
         print(json.dumps({'build_roots': build, 'test_roots': tests,
                           'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
-                          'valid_rules': valid_rules, 'native': bool(native_projects.intersection(build))}))
+                          'valid_rules': valid_rules, 'native': native}))
     except (KeyError, OSError, TypeError, ValueError, ET.ParseError) as error:
         parser.error(str(error))
 

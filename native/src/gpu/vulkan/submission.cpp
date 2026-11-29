@@ -1,0 +1,84 @@
+#include "device.hpp"
+
+#include <limits>
+
+namespace khaoz::vulkan {
+
+void device::require_live() const {
+    if (lost_) {
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, "The GPU device is lost", 0,
+                    VK_ERROR_DEVICE_LOST);
+    }
+}
+
+void device::queue_check(VkResult result, const char* message) {
+    if (result == VK_ERROR_DEVICE_LOST) {
+        lost_ = true;
+        require_live();
+    }
+    check(result, message);
+}
+
+uint64_t device::submit(const std::shared_ptr<recording>& work) {
+    if (submitted_ == std::numeric_limits<uint64_t>::max()) {
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "The GPU completion timeline is exhausted");
+    }
+    poll();
+    const uint64_t index = submitted_ + 1;
+    auto signal = info<VkSemaphoreSubmitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO);
+    signal.semaphore = timeline_;
+    signal.value = index;
+    signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    auto commands = info<VkCommandBufferSubmitInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO);
+    commands.commandBuffer = work->commands;
+    auto submit = info<VkSubmitInfo2>(VK_STRUCTURE_TYPE_SUBMIT_INFO_2);
+    submit.commandBufferInfoCount = 1;
+    submit.pCommandBufferInfos = &commands;
+    submit.signalSemaphoreInfoCount = 1;
+    submit.pSignalSemaphoreInfos = &signal;
+
+    pending_.push_back(work);
+    const VkResult result = api.vkQueueSubmit2(queue_, 1, &submit, VK_NULL_HANDLE);
+    if (result != VK_SUCCESS) {
+        pending_.pop_back();
+        queue_check(result, "Could not submit GPU work");
+    }
+
+    submitted_ = index;
+    for (const auto& resource : work->buffers)
+        resource->last_use = index;
+    return index;
+}
+
+uint64_t device::poll() {
+    if (completed_ != submitted_) {
+        uint64_t through{};
+        queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through), "Could not poll GPU completion");
+        collect(through);
+    }
+    return completed_;
+}
+
+bool device::wait(uint64_t timeout_ns) {
+    if (lost_ || completed_ == submitted_)
+        return true;
+    auto wait_info = info<VkSemaphoreWaitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO);
+    wait_info.semaphoreCount = 1;
+    wait_info.pSemaphores = &timeline_;
+    wait_info.pValues = &submitted_;
+    const VkResult result = api.vkWaitSemaphores(handle, &wait_info, timeout_ns);
+    if (result == VK_TIMEOUT)
+        return false;
+    queue_check(result, "Could not wait for GPU completion");
+    collect(submitted_);
+    return true;
+}
+
+void device::collect(uint64_t through) {
+    while (completed_ < through) {
+        pending_.pop_front();
+        ++completed_;
+    }
+}
+
+} // namespace khaoz::vulkan

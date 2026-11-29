@@ -1,0 +1,188 @@
+using System;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
+using static KhaozEngine.Native.Interop.KhaozNative;
+
+namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+
+internal sealed unsafe class CppGpuDevice : IGpuDevice
+{
+    ulong _handle;
+    readonly bool _softwareAdapter;
+
+    internal CppGpuDevice(ulong handle)
+    {
+        _handle = handle;
+        var info = Describe();
+        string name = Marshal.PtrToStringUTF8((nint)(&info.adapter_name.e0)) ?? string.Empty;
+        Capabilities = new GpuCapabilities(clipSpaceYInverted: true, depthRangeZeroToOne: true, deviceName: name,
+            supportsShadowMaps: false, supportsCompletionFences: true)
+        {
+            MaxFragmentStorageBuffers = 0,
+        };
+        Factory = new CppGpuFactory(this);
+        _softwareAdapter = info.software_adapter != 0;
+    }
+
+    internal object Lifetime { get; } = new();
+    internal ulong Handle => _handle != 0 ? _handle : throw new ObjectDisposedException(nameof(CppGpuDevice));
+    internal bool IsDisposed => _handle == 0;
+    public GpuBackendKind Backend => GpuBackendKind.VulkanNative;
+    public GpuCapabilities Capabilities { get; }
+    public GpuDeviceDiagnostics Diagnostics
+    {
+        get
+        {
+            lock (Lifetime)
+            {
+                string? loss = !IsDisposed && Describe().device_lost != 0 ? "Vulkan device lost" : null;
+                return new GpuDeviceDiagnostics(_softwareAdapter, loss);
+            }
+        }
+    }
+    public IGpuResourceFactory Factory { get; }
+    public IGpuFramebuffer? SwapchainFramebuffer => null;
+    public IGpuSampler PointSampler => throw Unsupported(nameof(PointSampler));
+    public IGpuSampler LinearSampler => throw Unsupported(nameof(LinearSampler));
+    public bool SyncToVerticalBlank { get; set; }
+
+    internal (bool Armed, uint Errors) ValidationState
+    {
+        get
+        {
+            var info = Describe();
+            return (info.validation_armed != 0, info.validation_errors);
+        }
+    }
+
+    khaoz_gpu_device_info Describe()
+    {
+        khaoz_gpu_device_info info;
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_device_describe(Handle, &info, &refusal), in refusal, nameof(Describe));
+        return info;
+    }
+
+    public void Dispose()
+    {
+        lock (Lifetime)
+        {
+            if (IsDisposed) return;
+            khaoz_gpu_refusal refusal;
+            int status = khaoz_gpu_device_destroy(Handle, &refusal);
+            if (status == 0 || refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_VALIDATION)
+                _handle = 0;
+            Check(status, in refusal, nameof(Dispose));
+        }
+    }
+
+    public void WaitForIdle()
+    {
+        if (!TryWaitForIdle(ulong.MaxValue))
+            throw new VulkanResultException(VulkanResultRefusal.CompletionWaitInconclusive, "GPU completion was inconclusive.")
+            { Call = nameof(WaitForIdle), ResultToken = "Timeout" };
+    }
+
+    internal bool TryWaitForIdle(ulong timeoutNanoseconds)
+    {
+        if (IsDisposed) return true;
+        uint completed;
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_device_wait(Handle, timeoutNanoseconds, &completed, &refusal), in refusal, nameof(WaitForIdle));
+        return completed != 0;
+    }
+
+    public void Submit(IGpuCommandList cl)
+    {
+        var commands = CppGpuResource.Require<CppGpuCommands>(cl, nameof(cl), nameof(Submit));
+        Submit(commands, []);
+    }
+
+    public void Submit(IGpuCommandList cl, IGpuFence fence)
+    {
+        var commands = CppGpuResource.Require<CppGpuCommands>(cl, nameof(cl), nameof(Submit));
+        var completion = CppGpuResource.Require<CppGpuFence>(fence, nameof(fence), nameof(Submit));
+        Submit(commands, [completion.Handle]);
+    }
+
+    public void Submit(IGpuCommandList cl, ReadOnlySpan<IGpuFence> completions)
+    {
+        GpuCompletionFences.Validate(completions);
+        var commands = CppGpuResource.Require<CppGpuCommands>(cl, nameof(cl), nameof(Submit));
+        Span<ulong> ids = completions.Length <= 16 ? stackalloc ulong[completions.Length] : new ulong[completions.Length];
+        for (int i = 0; i < completions.Length; i++)
+            ids[i] = CppGpuResource.Require<CppGpuFence>(completions[i], nameof(completions), nameof(Submit)).Handle;
+        Submit(commands, ids);
+    }
+
+    void Submit(CppGpuCommands commands, ReadOnlySpan<ulong> fences)
+    {
+        khaoz_gpu_refusal refusal;
+        fixed (ulong* fenceIds = fences)
+            Check(khaoz_gpu_submit(Handle, commands.Handle, fenceIds, (uint)fences.Length, &refusal),
+                in refusal, nameof(Submit));
+    }
+
+    public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged
+    {
+        var target = CppGpuResource.Require<CppGpuBuffer>(b, nameof(b), nameof(UpdateBuffer));
+        var bytes = MemoryMarshal.AsBytes(data);
+        target.RequireWindow(offsetBytes, (uint)bytes.Length, nameof(data), "destination");
+        khaoz_gpu_refusal refusal;
+        fixed (byte* source = bytes)
+            Check(khaoz_gpu_buffer_update(Handle, target.Handle, offsetBytes, source, (uint)bytes.Length, &refusal),
+                in refusal, nameof(UpdateBuffer), nameof(b));
+    }
+
+    public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, T[] data) where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        UpdateBuffer<T>(b, offsetBytes, data.AsSpan());
+    }
+
+    public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged
+        => UpdateBuffer(b, offsetBytes, MemoryMarshal.CreateReadOnlySpan(in data, 1));
+
+    public MappedData Map(IGpuBuffer staging, GpuMapMode mode)
+    {
+        var buffer = CppGpuResource.Require<CppGpuBuffer>(staging, nameof(staging), nameof(Map));
+        void* mapped;
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_buffer_map(Handle, buffer.Handle, (uint)mode, &mapped, &refusal),
+            in refusal, nameof(Map), nameof(staging));
+        return new((nint)mapped, buffer.SizeInBytes, buffer.SizeInBytes);
+    }
+
+    public void Unmap(IGpuBuffer staging)
+    {
+        var buffer = CppGpuResource.Require<CppGpuBuffer>(staging, nameof(staging), nameof(Unmap));
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_buffer_unmap(Handle, buffer.Handle, &refusal), in refusal, nameof(Unmap), nameof(staging));
+    }
+
+    public bool TryReadBuffer(IGpuBuffer staging, IGpuFence completion, uint offsetBytes, Span<byte> destination)
+    {
+        var buffer = CppGpuResource.Require<CppGpuBuffer>(staging, nameof(staging), nameof(TryReadBuffer));
+        var fence = CppGpuResource.Require<CppGpuFence>(completion, nameof(completion), nameof(TryReadBuffer));
+        GpuReadWindow.Require(buffer.SizeInBytes, offsetBytes, destination.Length);
+        uint completed;
+        khaoz_gpu_refusal refusal;
+        fixed (byte* target = destination)
+            Check(khaoz_gpu_buffer_try_read(Handle, buffer.Handle, fence.Handle, offsetBytes, target,
+                (uint)destination.Length, &completed, &refusal), in refusal, nameof(TryReadBuffer), nameof(staging));
+        return completed != 0;
+    }
+
+    public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height)
+        => throw Unsupported(nameof(UpdateTexture));
+
+    public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height,
+        uint mipLevel, uint arrayLayer) => throw Unsupported(nameof(UpdateTexture));
+
+    public MappedData Map(IGpuTexture staging, GpuMapMode mode) => throw Unsupported(nameof(Map));
+    public void Unmap(IGpuTexture staging) => throw Unsupported(nameof(Unmap));
+    public void ResizeSwapchain(uint w, uint h) => throw Unsupported(nameof(ResizeSwapchain));
+    public void Present() => throw Unsupported(nameof(Present));
+}

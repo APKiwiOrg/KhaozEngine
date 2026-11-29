@@ -17,4 +17,8 @@ public enum VulkanBackendCreationRefusal
     PhysicalDevicesMissing,
     /// <summary>Refuses native Vulkan creation when every candidate is ineligible.</summary>
     EligibleDeviceMissing,
+    /// <summary>Refuses creation when the shared native runtime cannot load with the required ABI.</summary>
+    NativeLibraryUnavailable,
+    /// <summary>Refuses windowed creation on the headless candidate.</summary>
+    CandidateHeadlessOnly,
 }

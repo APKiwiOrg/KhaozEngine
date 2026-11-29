@@ -1,0 +1,88 @@
+using System;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
+using static KhaozEngine.Native.Interop.khaoz_status_code;
+
+namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+
+internal static unsafe class CppGpuCall
+{
+    internal static VulkanFeatureException Unsupported(string feature)
+        => new(VulkanFeatureRefusal.CandidateFeatureUnavailable, $"The native Vulkan candidate does not provide {feature}.")
+        { FeatureName = feature };
+
+    internal static void Check(int status, in khaoz_gpu_refusal refusal, string operation, string? paramName = null)
+    {
+        if (status == (int)KHAOZ_OK) return;
+        string message = Message(operation);
+        throw (khaoz_gpu_reason)refusal.reason switch
+        {
+            KHAOZ_GPU_REASON_OWNER => new GpuResourceOwnershipArgumentException(
+                GpuResourceOwnershipRefusal.DifferentDevice, message, paramName)
+            {
+                ExpectedBackend = GpuBackendKind.VulkanNative,
+                ResourceKind = ResourceKind(refusal.actual_kind),
+                Context = operation,
+                ResourceHandle = refusal.subject,
+                ExpectedOwner = refusal.expected_owner,
+                ActualOwner = refusal.actual_owner,
+            },
+            KHAOZ_GPU_REASON_STALE => Disposed(operation, ResourceKind(refusal.expected_kind), message),
+            KHAOZ_GPU_REASON_RECORDING => Recording(GpuRecordingStateRefusal.BeginWhileRecording, operation, message),
+            KHAOZ_GPU_REASON_NOT_RECORDING => Recording(
+                operation == nameof(IGpuCommandList.End) ? GpuRecordingStateRefusal.EndWithoutRecording
+                    : GpuRecordingStateRefusal.CommandOutsideRecording, operation, message),
+            KHAOZ_GPU_REASON_ALREADY_SEALED => Recording(GpuRecordingStateRefusal.RecordingAlreadySealed, operation, message),
+            KHAOZ_GPU_REASON_NOT_SEALED => Recording(GpuRecordingStateRefusal.SubmissionWithoutSeal, operation, message),
+            KHAOZ_GPU_REASON_VALIDATION => new VulkanValidationException(
+                operation == nameof(IDisposable.Dispose) ? VulkanValidationRefusal.StrictErrorLatched
+                    : VulkanValidationRefusal.MessengerUnavailable, message)
+            { Site = operation, Diagnostic = message },
+            KHAOZ_GPU_REASON_STAGING => new GpuStagingMapArgumentException(
+                GpuStagingMapRefusal.StagingUsageRequired, message, paramName)
+            { Backend = GpuBackendKind.VulkanNative, ResourceKind = "buffer", RequiredBufferUsage = GpuBufferUsage.Staging },
+            KHAOZ_GPU_REASON_MAPPED => MapState(GpuStagingMapRefusal.AlreadyMapped, operation, message),
+            KHAOZ_GPU_REASON_NOT_MAPPED => MapState(GpuStagingMapRefusal.NotMapped, operation, message),
+            KHAOZ_GPU_REASON_UNSUPPORTED => Unsupported(operation),
+            KHAOZ_GPU_REASON_FENCE_BUSY => new VulkanResultException(VulkanResultRefusal.CompletionFenceArmed, message)
+            { Call = operation, FenceHandle = refusal.subject },
+            KHAOZ_GPU_REASON_DEVICE_LOST => new VulkanResultException(VulkanResultRefusal.CandidateDeviceLost, message)
+            { Call = operation, ResultCode = refusal.driver_result },
+            _ => (khaoz_status_code)status switch
+            {
+                KHAOZ_ERROR_INVALID_ARGUMENT or KHAOZ_ERROR_WRONG_KIND => new ArgumentException(message, paramName),
+                KHAOZ_ERROR_OUT_OF_MEMORY => new OutOfMemoryException(message),
+                _ => new VulkanResultException(VulkanResultRefusal.NativeCallFailed, message)
+                { Call = operation, ResultCode = refusal.driver_result, ResultToken = ((khaoz_gpu_reason)refusal.reason).ToString() },
+            },
+        };
+    }
+
+    internal static string Message(string operation)
+    {
+        const int capacity = 2048;
+        sbyte* data = stackalloc sbyte[capacity];
+        KhaozNative.khaoz_last_error_message(data, capacity);
+        return $"{operation}: {Marshal.PtrToStringUTF8((nint)data)}";
+    }
+
+    internal static GpuResourceOwnershipDisposedException Disposed(string operation, string kind, string message)
+        => new(GpuResourceOwnershipRefusal.NativeHandleReleased, kind, message)
+        { NativeHandleKind = kind, ResourceKind = kind, Context = operation };
+
+    static GpuRecordingStateException Recording(GpuRecordingStateRefusal reason, string operation, string message)
+        => new(reason, message) { Backend = GpuBackendKind.VulkanNative, Command = operation };
+
+    static GpuStagingMapStateException MapState(GpuStagingMapRefusal reason, string operation, string message)
+        => new(reason, message) { Backend = GpuBackendKind.VulkanNative, Command = operation };
+
+    static string ResourceKind(uint kind) => (khaoz_gpu_kind)kind switch
+    {
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_DEVICE => "device",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_BUFFER => "buffer",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_COMMANDS => "command list",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_FENCE => "fence",
+        _ => "resource",
+    };
+}

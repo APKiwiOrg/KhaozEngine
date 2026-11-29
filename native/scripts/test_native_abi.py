@@ -264,7 +264,7 @@ class NativeAbiGuardTests(unittest.TestCase):
         rid = ("osx" if system == "Darwin" else "linux") + "-" + arch
         lib = self.root / ("fixture.dylib" if system == "Darwin" else "fixture.so")
         source = self.root / "fixture.c"
-        functions = "unsigned khaoz_native_abi_version(void) {return 5u;}\n"
+        functions = "unsigned khaoz_native_abi_version(void) {return 6u;}\n"
         functions += "unsigned khaoz_last_error_message(char* p, unsigned n) {(void)p;(void)n;return 0u;}\n"
         compiler = os.environ.get("CC", "cc")
         build = [compiler, "-dynamiclib" if system == "Darwin" else "-shared", "-fPIC", source, "-o", lib]

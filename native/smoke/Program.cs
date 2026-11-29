@@ -9,7 +9,7 @@ namespace KhaozEngine.NativeSmoke;
 
 internal static class Program
 {
-    private const uint ExpectedAbi = 5;
+    private const uint ExpectedAbi = 6;
 
     private static int Main(string[] args)
     {

@@ -89,6 +89,44 @@ public sealed class NativeLoaderTests
         }
     }
 
+    [NativeFact]
+    public unsafe void GpuBindingsMatchNativeLayout()
+    {
+        nint library = NativeLibrary.Load(AssetPath("khaoz_native_abi_layout_fixture"));
+        try
+        {
+            var native = (delegate* unmanaged[Cdecl]<uint, uint>)NativeLibrary.GetExport(library, "khaoz_test_gpu_abi_layout");
+            uint member = 0;
+            CheckGpuLayout<khaoz_gpu_device_desc>(native, ref member,
+                [nameof(khaoz_gpu_device_desc.size), nameof(khaoz_gpu_device_desc.version),
+                 nameof(khaoz_gpu_device_desc.validation), nameof(khaoz_gpu_device_desc.adapter_name)]);
+            CheckGpuLayout<khaoz_gpu_buffer_desc>(native, ref member,
+                [nameof(khaoz_gpu_buffer_desc.size), nameof(khaoz_gpu_buffer_desc.version),
+                 nameof(khaoz_gpu_buffer_desc.size_bytes), nameof(khaoz_gpu_buffer_desc.usage)]);
+            CheckGpuLayout<khaoz_gpu_refusal>(native, ref member,
+                [nameof(khaoz_gpu_refusal.reason), nameof(khaoz_gpu_refusal.driver_result), nameof(khaoz_gpu_refusal.subject),
+                 nameof(khaoz_gpu_refusal.expected_owner), nameof(khaoz_gpu_refusal.actual_owner),
+                 nameof(khaoz_gpu_refusal.expected_kind), nameof(khaoz_gpu_refusal.actual_kind)]);
+            CheckGpuLayout<khaoz_gpu_device_info>(native, ref member,
+                [nameof(khaoz_gpu_device_info.adapter_name), nameof(khaoz_gpu_device_info.validation_armed),
+                 nameof(khaoz_gpu_device_info.validation_errors), nameof(khaoz_gpu_device_info.software_adapter),
+                 nameof(khaoz_gpu_device_info.device_lost)]);
+            Assert.Equal(0u, native(member));
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
+        }
+    }
+
+    private static unsafe void CheckGpuLayout<T>(delegate* unmanaged[Cdecl]<uint, uint> native,
+        ref uint member, string[] fields) where T : unmanaged
+    {
+        Assert.Equal((uint)Unsafe.SizeOf<T>(), native(member++));
+        foreach (string field in fields)
+            Assert.Equal((uint)Marshal.OffsetOf<T>(field), native(member++));
+    }
+
     private static uint OffsetOf(string field) => (uint)Marshal.OffsetOf<LayoutRecord>(field);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -196,10 +234,10 @@ public sealed class NativeLoaderTests
                 AssertRefused(NativeProbeStatus.LoadFailed, null);
                 break;
             case "stale":
-                AssertRefused(NativeProbeStatus.AbiMismatch, 4u);
+                AssertRefused(NativeProbeStatus.AbiMismatch, 5u);
                 break;
             case "missing-export":
-                AssertRefused(NativeProbeStatus.MissingExport, 5u);
+                AssertRefused(NativeProbeStatus.MissingExport, 6u);
                 break;
             case "diagnostics":
                 NativeDiagnosticProbe.Verify();
@@ -215,8 +253,8 @@ public sealed class NativeLoaderTests
                 NativeTestGateProbe.VerifyDeferred(args[1], args[0] == "native-deferred-ready").GetAwaiter().GetResult();
                 break;
             case "current":
-                Assert.Equal(5u, KhaozNative.khaoz_native_abi_version());
-                Assert.Equal(new(NativeProbeStatus.Ready, RuntimeInformation.RuntimeIdentifier, 5u, 5u), NativeLibraryGate.Probe());
+                Assert.Equal(6u, KhaozNative.khaoz_native_abi_version());
+                Assert.Equal(new(NativeProbeStatus.Ready, RuntimeInformation.RuntimeIdentifier, 6u, 6u), NativeLibraryGate.Probe());
                 Assert.NotEqual(nint.Zero, NativeLibraryGate.Require());
                 byte initial = 1;
                 Assert.Equal(0u, KhaozNative.khaoz_last_error_message((sbyte*)&initial, 1u));
@@ -233,7 +271,7 @@ public sealed class NativeLoaderTests
     {
         var importFailure = Assert.Throws<NativeLibraryUnavailableException>(() => KhaozNative.khaoz_native_abi_version());
         var explicitFailure = Assert.Throws<NativeLibraryUnavailableException>(() => NativeLibraryGate.Require());
-        Assert.Equal(new(reason, RuntimeInformation.RuntimeIdentifier, 5u, actualAbi), NativeLibraryGate.Probe());
+        Assert.Equal(new(reason, RuntimeInformation.RuntimeIdentifier, 6u, actualAbi), NativeLibraryGate.Probe());
         AssertRefusal(importFailure, reason, actualAbi);
         AssertRefusal(explicitFailure, reason, actualAbi);
     }
@@ -242,7 +280,7 @@ public sealed class NativeLoaderTests
     {
         Assert.Equal(reason, error.Reason);
         Assert.Equal(RuntimeInformation.RuntimeIdentifier, error.RuntimeIdentifier);
-        Assert.Equal(5u, error.ExpectedAbi);
+        Assert.Equal(6u, error.ExpectedAbi);
         Assert.Equal(actualAbi, error.ActualAbi);
     }
 }

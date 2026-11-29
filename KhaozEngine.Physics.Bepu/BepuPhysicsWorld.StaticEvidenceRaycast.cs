@@ -32,7 +32,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsStaticEvidenceRaycast
             leaf = handler.Child;
         }
         else leaf = Math.Max(0, geometry.ChildIndex);
-        hit = new RayHit(handler.Ray.HitT, origin + direction * handler.Ray.HitT, handler.Ray.HitNormal, owner);
+        hit = PhysicsEvidenceGeometry.Ray(origin, direction, handler.Ray.HitT, handler.Ray.HitNormal, owner.Value);
         return PhysicsEvidenceStatus.Complete;
     }
 

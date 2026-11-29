@@ -34,8 +34,8 @@ internal sealed class InstalledMeshSweepTriangle
         else
         {
             Compound.GetWorldPose(offset, pose, out nativePose);
-            if (!InstalledPoseOperations.ProveComposition(offset, pose, nativePose) ||
-                !InstalledPoseOperator.TryCreate(nativePose, out nativeMap)) return false;
+            if (!BepuPoseComposition.ProveComposition(offset, pose, nativePose) ||
+                !BepuInstalledPose.TryCreate(nativePose, out nativeMap)) return false;
         }
         Scaled.PublishPose(pose, pose, map);
         Native.PublishPose(pose, nativePose, nativeMap);

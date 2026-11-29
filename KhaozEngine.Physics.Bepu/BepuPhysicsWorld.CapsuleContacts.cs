@@ -15,7 +15,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleContacts, IPhysics
     // Work exhaustion is an incomplete query, never a usable prefix. This backend-policy limit is
     // separate from the caller's output capacity and must travel with a bake's backend/policy identity.
     const int MaximumContactCandidates = 4096;
-    const float MaximumContactErrorMetres = 0.001f;
+    const float MaximumContactErrorMetres = CapsuleContactProof.MaximumErrorMetres;
 
     /// <inheritdoc/>
     public CapsuleContactResult QueryCapsuleContacts(CapsuleShape capsule, Pose pose, float maxSeparationMetres,
@@ -151,14 +151,10 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleContacts, IPhysics
         if (!collector.Valid) return Uncertified();
         collector.FinishChildren(_sim.Shapes, pool);
         if (!collector.Valid) return Uncertified();
-        collector.SortAndDeduplicate();
-        int count = collector.ContactCount;
-        if (count > destination.Length) return new CapsuleContactResult(false, 0, count, error);
-        collector.CopyTo(destination);
-        return new CapsuleContactResult(true, count, count, error);
+        return collector.Proof.Publish(destination, error);
     }
 
-    static CapsuleContactResult Uncertified() => new(false, 0, 0, float.PositiveInfinity);
+    static CapsuleContactResult Uncertified() => CapsuleContactProof.Uncertified();
     static float MaxAbs(Vector3 v) => MathF.Max(MathF.Abs(v.X), MathF.Max(MathF.Abs(v.Y), MathF.Abs(v.Z)));
     static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
     static bool Finite(Quaternion q) => float.IsFinite(q.X) && float.IsFinite(q.Y) && float.IsFinite(q.Z) && float.IsFinite(q.W);

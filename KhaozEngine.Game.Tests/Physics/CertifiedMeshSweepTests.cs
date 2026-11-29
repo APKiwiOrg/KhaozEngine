@@ -110,9 +110,10 @@ public sealed class CertifiedMeshSweepTests
         Sim(world).Statics.GetDescription(native.Handle, out var description);
         var geometry = world.InstalledSweepStaticsForTests[handle.Value]!;
         Assert.True(geometry.TryPose(description.Pose, out var map));
-        var leaf = new InstalledSweepLeaf(geometry.Mesh!.Triangle(0), description.Pose, map);
+        var triangle = geometry.Mesh!.Triangle(0);
+        var leaf = triangle.ProofLeaf(description.Pose, map);
         var work = new CapsuleSweepWork();
-        CapsuleSweepResult early = CapsuleTriangleSweep.Sweep(leaf, start, 0.25f, 0.5f, new(4, 0, 0), default,
+        CapsuleSweepResult early = CapsuleTriangleSweep.Sweep(triangle, leaf, start, 0.25f, 0.5f, new(4, 0, 0), default,
             0.001f, ref work, new CapsuleSweepScratch());
         Assert.Equal(CapsuleSweepStatus.Hit, early.Status);
         Refused(world.SweepCapsuleCertified(new CapsuleQueryDimensions(0.25f, 1), Pose.At(start), new(4, 0, 0)));

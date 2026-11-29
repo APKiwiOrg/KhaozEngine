@@ -19,9 +19,9 @@ public sealed class CertifiedCurvedSweepLifetimeTests
 {
     delegate CapsuleSweepResult ConvexProof(in InstalledSweepLeaf leaf, Vector3 centre, float radius,
         float half, Vector3 delta, float error, double length, double width, ref CapsuleSweepWork work,
-        CapsuleSweepScratch scratch, double? witness);
+        CapsuleSweepProofScratch scratch, double? witness);
     delegate CapsuleSweepResult CylinderProof(in CapsuleCylinderFrame frame, Vector3 delta, double length,
-        double width, double? witness, ref CapsuleSweepWork work, CapsuleSweepScratch scratch);
+        double width, double? witness, ref CapsuleSweepWork work, CapsuleSweepProofScratch scratch);
 
     [Theory]
     [InlineData("sphere")]

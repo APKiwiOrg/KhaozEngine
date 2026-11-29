@@ -50,7 +50,7 @@ public sealed class CertifiedQueryTimePruningTests(ITestOutputHelper output)
         var native = Static(world, handle);
         Sim(world).Statics.GetDescription(native.Handle, out var installed);
         Assert.True(geometry.TryComposePose(installed.Pose, out var pose));
-        Assert.True(InstalledPoseOperator.TryCreate(pose, out var map));
+        Assert.True(BepuInstalledPose.TryCreate(pose, out var map));
         Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
         // Independently retain Task 1's affine and rounded-forward construction. The
         // owning repair must not add a query-domain pad to this exact enclosure.

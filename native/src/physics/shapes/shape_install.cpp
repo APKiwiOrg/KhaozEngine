@@ -1,0 +1,407 @@
+#include "physics/world/world.hpp"
+
+#include "physics/world/fp_scope.hpp"
+
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+
+#include <cmath>
+#include <limits>
+
+namespace khaoz::physics {
+namespace {
+
+constexpr khaoz_pose identity_pose{{0, 0, 0}, {0, 0, 0, 1}};
+
+bool valid_range(uint32_t total, uint32_t first, uint32_t count) {
+    return first <= total && count <= total - first;
+}
+
+bool valid_bounds(const JPH::AABox& bounds) {
+    return bounds.IsValid() && finite(from_vec(bounds.mMin)) && finite(from_vec(bounds.mMax));
+}
+
+JPH::RefConst<JPH::Shape> cook_leaf(const khaoz_shape_leaf_desc& desc, std::span<const khaoz_vec3> points,
+                                    std::span<const uint32_t> indices, RepresentedGeometry& geometry,
+                                    khaoz_geometry_leaf& row) {
+    const auto p = desc.parameters;
+    if (!finite(p) || (!points.empty() && desc.kind != KHAOZ_SHAPE_HULL && desc.kind != KHAOZ_SHAPE_MESH) ||
+        (!indices.empty() && desc.kind != KHAOZ_SHAPE_MESH))
+        return {};
+
+    switch (desc.kind) {
+    case KHAOZ_SHAPE_BOX: {
+        if (!valid_box(p))
+            return {};
+        auto shape = JPH::Ref<JPH::BoxShape>(new JPH::BoxShape(to_vec(p), 0));
+        row.parameters = from_vec(shape->GetHalfExtent());
+        row.convex_radius = shape->GetConvexRadius();
+        return shape.GetPtr();
+    }
+    case KHAOZ_SHAPE_SPHERE:
+        if (p.x <= 0)
+            return {};
+        break;
+    case KHAOZ_SHAPE_CAPSULE:
+        if (p.x <= 0 || p.y < 0 || (p.y > 0 && p.y * 0.5f == 0))
+            return {};
+        if (p.y > 0) {
+            auto shape = JPH::Ref<JPH::CapsuleShape>(new JPH::CapsuleShape(p.y * 0.5f, p.x));
+            row.parameters = {shape->GetRadius(), 2 * shape->GetHalfHeightOfCylinder(), 0};
+            row.convex_radius = shape->GetRadius();
+            return shape.GetPtr();
+        }
+        break;
+    case KHAOZ_SHAPE_CYLINDER: {
+        if (p.x <= 0 || p.y * 0.5f <= 0)
+            return {};
+        auto shape = JPH::Ref<JPH::CylinderShape>(new JPH::CylinderShape(p.y * 0.5f, p.x, 0));
+        row.parameters = {shape->GetRadius(), 2 * shape->GetHalfHeight(), 0};
+        row.convex_radius = shape->GetConvexRadius();
+        return shape.GetPtr();
+    }
+    case KHAOZ_SHAPE_HULL: {
+        if (points.size() < 4)
+            return {};
+        JPH::ConvexHullShapeSettings settings;
+        settings.mMaxConvexRadius = 0;
+        settings.mPoints.reserve(points.size());
+        for (const auto point : points)
+            settings.mPoints.push_back(to_vec(point));
+        const auto result = settings.Create();
+        if (!result.IsValid())
+            return {};
+        const auto* hull = static_cast<const JPH::ConvexHullShape*>(result.Get().GetPtr());
+        row.convex_radius = hull->GetConvexRadius();
+        if (row.convex_radius != 0 || !audit_hull(*hull, points, geometry, row.max_vertex_error))
+            return {};
+        return hull;
+    }
+    case KHAOZ_SHAPE_MESH: {
+        if (indices.empty() || indices.size() % 3 != 0)
+            return {};
+        JPH::MeshShapeSettings settings;
+        settings.mPerTriangleUserData = true;
+        settings.mTriangleVertices.reserve(points.size());
+        for (const auto point : points)
+            settings.mTriangleVertices.emplace_back(point.x, point.y, point.z);
+        settings.mIndexedTriangles.reserve(indices.size() / 3);
+        for (size_t i = 0; i < indices.size(); i += 3) {
+            if (indices[i] >= points.size() || indices[i + 1] >= points.size() || indices[i + 2] >= points.size())
+                return {};
+            settings.mIndexedTriangles.emplace_back(indices[i], indices[i + 2], indices[i + 1], 0, uint32_t(i / 3));
+        }
+        settings.Sanitize();
+        if (settings.mIndexedTriangles.size() != indices.size() / 3)
+            return {};
+        const auto result = settings.Create();
+        if (!result.IsValid())
+            return {};
+        const auto* mesh = static_cast<const JPH::MeshShape*>(result.Get().GetPtr());
+        if (mesh->GetCenterOfMass() != JPH::Vec3::sZero() || !audit_mesh(*mesh, points, indices, geometry, row.max_vertex_error))
+            return {};
+        return mesh;
+    }
+    default:
+        return {};
+    }
+
+    auto shape = JPH::Ref<JPH::SphereShape>(new JPH::SphereShape(p.x));
+    row.kind = KHAOZ_SHAPE_SPHERE;
+    row.parameters = {shape->GetRadius(), 0, 0};
+    row.convex_radius = shape->GetRadius();
+    return shape.GetPtr();
+}
+
+JPH::RefConst<JPH::Shape> cook_root(JPH::StaticCompoundShapeSettings& compound, RepresentedGeometry& geometry) {
+    if (geometry.leaves.size() == 1) {
+        auto& leaf = geometry.leaves.front();
+        const auto offset = leaf.position_com;
+        leaf.position_com = JPH::Vec3::sZero();
+        const auto rotation = leaf.rotation;
+        leaf.rotation = JPH::Quat::sIdentity();
+        if (offset == JPH::Vec3::sZero() && rotation == JPH::Quat::sIdentity())
+            return leaf.solver;
+        const auto result = JPH::RotatedTranslatedShapeSettings(offset, rotation, leaf.solver.GetPtr()).Create();
+        if (!result.IsValid())
+            return {};
+        leaf.rotation = static_cast<const JPH::RotatedTranslatedShape*>(result.Get().GetPtr())->GetRotation();
+        return result.Get().GetPtr();
+    }
+
+    const auto result = compound.Create();
+    if (!result.IsValid())
+        return {};
+    const auto* root = static_cast<const JPH::StaticCompoundShape*>(result.Get().GetPtr());
+    if (root->GetNumSubShapes() != geometry.leaves.size())
+        return {};
+    std::vector<bool> seen(geometry.leaves.size());
+    for (uint32_t i = 0; i < root->GetNumSubShapes(); ++i) {
+        const auto& child = root->GetSubShape(i);
+        const uint32_t id = child.mUserData;
+        if (id >= geometry.leaves.size() || seen[id])
+            return {};
+        auto& leaf = geometry.leaves[id];
+        if (leaf.solver.GetPtr() != child.mShape.GetPtr())
+            return {};
+        leaf.position_com = child.GetPositionCOM();
+        leaf.rotation = child.GetRotation();
+        seen[id] = true;
+    }
+    return root;
+}
+
+JPH::EMotionType motion_type(uint32_t mobility) {
+    switch (mobility) {
+    case KHAOZ_MOBILITY_STATIC:
+        return JPH::EMotionType::Static;
+    case KHAOZ_MOBILITY_KINEMATIC:
+        return JPH::EMotionType::Kinematic;
+    case KHAOZ_MOBILITY_DYNAMIC:
+        return JPH::EMotionType::Dynamic;
+    default:
+        throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
+    }
+}
+
+} // namespace
+
+JPH::Quat to_quat(khaoz_quat value) noexcept { return {value.x, value.y, value.z, value.w}; }
+
+khaoz_quat from_quat(JPH::QuatArg value) noexcept {
+    return {value.GetX(), value.GetY(), value.GetZ(), value.GetW()};
+}
+
+bool valid_pose(const khaoz_pose& pose) noexcept {
+    return finite(pose.position) && to_quat(pose.orientation).IsNormalized();
+}
+
+bool valid_box(khaoz_vec3 size) noexcept {
+    return finite(size) && size.x > 0 && size.y > 0 && size.z > 0;
+}
+
+bool valid_body_install(const BodyInstall& install) noexcept {
+    return install.logical_id != 0 && valid_pose(install.pose) && std::isfinite(install.friction) &&
+        install.friction >= 0 && std::isfinite(install.restitution) && install.restitution >= 0 &&
+        install.restitution <= 1 && std::isfinite(install.mass) &&
+        (install.mobility == KHAOZ_MOBILITY_DYNAMIC ? install.mass > 0 : install.mass == 0);
+}
+
+uint32_t mobility(const JPH::Body& body) noexcept {
+    switch (body.GetMotionType()) {
+    case JPH::EMotionType::Static:
+        return KHAOZ_MOBILITY_STATIC;
+    case JPH::EMotionType::Kinematic:
+        return KHAOZ_MOBILITY_KINEMATIC;
+    case JPH::EMotionType::Dynamic:
+        return KHAOZ_MOBILITY_DYNAMIC;
+    }
+    return 0;
+}
+
+khaoz_token shape_token(khaoz_token body) noexcept {
+    return Token::make(Token::identity(body), HandleKind::shape, Token::generation(body), Token::slot(body));
+}
+
+PreparedShape prepare_box(khaoz_vec3 half_extents) {
+    const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity_pose, half_extents};
+    const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
+    PreparedShape shape;
+    if (const auto status = prepare_shape(desc, shape); status != KHAOZ_OK)
+        throw BodyInstallRefusal{status};
+    return shape;
+}
+
+khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output) {
+    const FpScope fp;
+    if (!desc.leaves || desc.leaf_count == 0 || desc.leaf_count > Token::slot_count ||
+        (!desc.vertices && desc.vertex_count != 0) || (!desc.indices && desc.index_count != 0))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const std::span all_points(desc.vertices, desc.vertex_count);
+    const std::span all_indices(desc.indices, desc.index_count);
+    auto geometry = std::make_shared<RepresentedGeometry>();
+    geometry->leaves.reserve(desc.leaf_count);
+    geometry->records.reserve(desc.leaf_count);
+    JPH::StaticCompoundShapeSettings compound;
+    for (uint32_t id = 0; id < desc.leaf_count; ++id) {
+        const auto& leaf = desc.leaves[id];
+        if (!valid_pose(leaf.pose) || !valid_range(desc.vertex_count, leaf.first_vertex, leaf.vertex_count) ||
+            !valid_range(desc.index_count, leaf.first_index, leaf.index_count) || !finite(leaf.parameters))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (leaf.kind == KHAOZ_SHAPE_MESH && desc.leaf_count != 1)
+            return KHAOZ_ERROR_UNSUPPORTED;
+        const auto points = all_points.subspan(leaf.first_vertex, leaf.vertex_count);
+        const auto indices = all_indices.subspan(leaf.first_index, leaf.index_count);
+        if (!std::all_of(points.begin(), points.end(), finite))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        khaoz_geometry_leaf row{};
+        row.leaf_id = id;
+        row.kind = leaf.kind;
+        const auto solver = cook_leaf(leaf, points, indices, *geometry, row);
+        if (!solver)
+            return leaf.kind == KHAOZ_SHAPE_HULL || leaf.kind == KHAOZ_SHAPE_MESH ?
+                KHAOZ_ERROR_UNSUPPORTED : KHAOZ_ERROR_INVALID_ARGUMENT;
+
+        auto position = to_vec(leaf.pose.position);
+        const auto rotation = to_quat(leaf.pose.orientation).Normalized();
+        if (row.kind == KHAOZ_SHAPE_CYLINDER)
+            position += rotation * JPH::Vec3(0, row.parameters.y * 0.5f, 0);
+        if (!finite(from_vec(position)) || !valid_bounds(solver->GetLocalBounds()))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (desc.leaf_count > 1)
+            compound.AddShape(position, rotation, solver.GetPtr(), id);
+        row.pose = {from_vec(position + rotation * solver->GetCenterOfMass()), from_quat(rotation)};
+        geometry->leaves.push_back({solver, position, rotation});
+        geometry->records.push_back(row);
+    }
+
+    const auto root = cook_root(compound, *geometry);
+    if (!root || !valid_bounds(root->GetLocalBounds()))
+        return KHAOZ_ERROR_UNSUPPORTED;
+    for (auto& row : geometry->records) {
+        const auto& leaf = geometry->leaves[row.leaf_id];
+        const khaoz_pose represented{from_vec(root->GetCenterOfMass() + leaf.position_com), from_quat(leaf.rotation)};
+        if (!valid_pose(represented) || !audit_leaf_pose(*leaf.solver, row.pose, represented, row.max_vertex_error))
+            return KHAOZ_ERROR_UNSUPPORTED;
+        row.pose = represented;
+    }
+    output = {root, std::move(geometry)};
+    return KHAOZ_OK;
+}
+
+void UnassignedBodyDeleter::operator()(JPH::Body* body) const noexcept { bodies->DestroyBodyWithoutID(body); }
+
+UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install) {
+    const FpScope fp;
+    const auto motion = motion_type(install.mobility);
+    if (!valid_body_install(install))
+        throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
+    if (!shape.solver || !shape.geometry || (motion != JPH::EMotionType::Static && shape.solver->MustBeStatic()))
+        throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED};
+
+    JPH::BodyCreationSettings settings(shape.solver.GetPtr(), to_vec(install.pose.position),
+        to_quat(install.pose.orientation).Normalized(), motion,
+        motion == JPH::EMotionType::Static ? static_layer : moving_layer);
+    settings.mFriction = install.friction;
+    settings.mRestitution = install.restitution;
+    settings.mUserData = install.logical_id;
+    if (motion == JPH::EMotionType::Dynamic) {
+        settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+        settings.mMassPropertiesOverride.mMass = install.mass;
+        const auto properties = settings.GetMassProperties();
+        const auto& inertia = properties.mInertia;
+        if (!finite(from_vec(inertia.GetColumn3(0))) || !finite(from_vec(inertia.GetColumn3(1))) ||
+            !finite(from_vec(inertia.GetColumn3(2))) || inertia.GetColumn3(0).GetX() <= 0 || inertia.GetColumn3(1).GetY() <= 0 ||
+            inertia.GetColumn3(2).GetZ() <= 0)
+            throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED};
+    }
+    UnassignedBody body(bodies.CreateBodyWithoutID(settings), {&bodies});
+    if (!body)
+        throw BodyInstallRefusal{KHAOZ_ERROR_OUT_OF_MEMORY};
+    if (!valid_bounds(body->GetWorldSpaceBounds()))
+        throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
+    return body;
+}
+
+const BodyEntry* World::find_body(uint64_t logical_id) const noexcept {
+    const auto entry = logical_ids_.find(logical_id);
+    const BodyEntry* body = nullptr;
+    if (entry != logical_ids_.end())
+        bodies_.find(entry->second, body);
+    return body;
+}
+
+khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& install) {
+    const FpScope fp;
+    if (faulted_)
+        throw BodyInstallRefusal{KHAOZ_ERROR_FAULTED};
+    if (pending_.id != 0 || logical_ids_.contains(install.logical_id))
+        throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
+    if (physics_.GetNumBodies() >= body_capacity_ || generation_ == UINT64_MAX)
+        throw BodyInstallRefusal{KHAOZ_ERROR_INSUFFICIENT_CAPACITY};
+
+    HandleTable<BodyEntry, HandleKind::body>::Reservation slots(bodies_);
+    const auto reserved = slots.take();
+    if (reserved == 0)
+        throw BodyInstallRefusal{KHAOZ_ERROR_INSUFFICIENT_CAPACITY};
+
+    auto& solver = physics_.GetBodyInterface();
+    auto staged = stage_body(solver, shape, install);
+    bodies_.reserve_new_slots(slots.new_slots());
+    logical_ids_.reserve(logical_ids_.size() + 1);
+    logical_ids_.emplace(install.logical_id, reserved);
+    if (!solver.AssignBodyID(staged.get())) {
+        logical_ids_.erase(install.logical_id);
+        faulted_ = true;
+        throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
+    }
+
+    try {
+        const auto id = staged.release()->GetID();
+        const auto token = bodies_.insert({id, install.logical_id, shape, install.layer_mask});
+        if (token != reserved)
+            throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
+        solver.AddBody(id, install.mobility == KHAOZ_MOBILITY_DYNAMIC ? JPH::EActivation::Activate :
+                                                                      JPH::EActivation::DontActivate);
+        ++generation_;
+        return token;
+    } catch (...) {
+        faulted_ = true;
+        throw;
+    }
+}
+
+khaoz_status World::install_shape(const khaoz_shape_desc& desc, const BodyInstall& install,
+                                  khaoz_installed_shape& result) {
+    if (faulted_)
+        return KHAOZ_ERROR_FAULTED;
+    if (pending_.id != 0)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    PreparedShape shape;
+    if (const auto status = prepare_shape(desc, shape); status != KHAOZ_OK)
+        return status;
+    try {
+        const auto body = install_body(shape, install);
+        result = {body, shape_token(body), generation_};
+        return KHAOZ_OK;
+    } catch (const BodyInstallRefusal& refusal) {
+        return refusal.status;
+    }
+}
+
+khaoz_status World::move_kinematic(khaoz_token token, const khaoz_pose& pose, float dt) {
+    if (faulted_)
+        return KHAOZ_ERROR_FAULTED;
+    const FpScope fp;
+    if (pending_.id != 0 || !valid_pose(pose) || !std::isfinite(dt) || dt <= 0 || !std::isfinite(1.0f / dt))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const BodyEntry* entry;
+    if (const auto status = bodies_.find(token, entry); status != KHAOZ_OK)
+        return status;
+    auto& bodies = physics_.GetBodyInterface();
+    if (bodies.GetMotionType(entry->id) != JPH::EMotionType::Kinematic)
+        return KHAOZ_ERROR_WRONG_KIND;
+
+    const auto rotation = to_quat(pose.orientation).Normalized();
+    const auto position = to_vec(pose.position);
+    const auto center = position + rotation * entry->shape.solver->GetCenterOfMass();
+    if (!valid_bounds(entry->shape.solver->GetWorldSpaceBounds(JPH::Mat44::sRotationTranslation(rotation, center),
+        JPH::Vec3::sOne())) || !finite(from_vec((center - bodies.GetCenterOfMassPosition(entry->id)) / dt)))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    try {
+        bodies.MoveKinematic(entry->id, position, rotation, dt);
+        return KHAOZ_OK;
+    } catch (...) {
+        faulted_ = true;
+        throw;
+    }
+}
+
+} // namespace khaoz::physics

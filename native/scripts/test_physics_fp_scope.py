@@ -31,9 +31,11 @@ class PhysicsFpScopeTests(unittest.TestCase):
         self.guard.parent.mkdir(parents=True)
         shutil.copyfile(GUARD, self.guard)
 
+        self.write_source("src/physics/world/fp_scope.hpp", "\n")
         self.entries = {}
         for source in (*BOUNDARIES, ABI_VERSION):
-            self.write_source(source, "\n")
+            contents = '#include "fp_scope.hpp"\n' if source.startswith("src/physics/world/") else "\n"
+            self.write_source(source, contents)
             flags = ["-frounding-math"] if source in BOUNDARIES else []
             self.entries[source] = {
                 "directory": str(self.native),
@@ -63,6 +65,17 @@ class PhysicsFpScopeTests(unittest.TestCase):
 
     def test_unchanged_tree_passes(self):
         self.assert_passed(self.run_guard())
+
+    def test_new_source_including_scope_requires_access(self):
+        source = "src/physics/shapes/geometry.cpp"
+        self.write_source("src/physics/world/fp_scope.hpp", "\n")
+        self.write_source(source, '#include "physics/world/fp_scope.hpp"\n')
+        self.entries[source] = {
+            "directory": str(self.native),
+            "file": source,
+            "command": f"clang++ -I src -c {source}",
+        }
+        self.assert_rejected(self.run_guard(), source)
 
     def test_quoted_option_leaks_to_non_boundary(self):
         self.entries[ABI_VERSION]["command"] += ' "-frounding-math"'

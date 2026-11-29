@@ -78,7 +78,7 @@ with a working directory separate from the assemblies.
 
 ## World transactions and ticks
 
-The internal adapter installs static boxes through an owning world handle. Explicit fixture selection
+The internal adapter installs collision shapes through an owning world handle. Explicit fixture selection
 uses `PhysicsSpikeWorlds` with `KE_JOLT_SPIKE=1` for Jolt. Set `KhaozNativeLibPath` to the native build
 directory when building an opted-in fixture project. An unavailable candidate fails at creation.
 Production and the existing physics fixtures keep Bepu as their default.
@@ -87,8 +87,9 @@ World options supply the ABI version, gravity and positive body, pair, contact a
 The single-thread solver is the reference. Pooled steps share one synchronous admission and count
 the caller in a budget of at most four threads. Solver entry and workers use round-to-nearest with
 subnormals enabled, and entry restores the caller's floating-point state on exit. Dynamic rounding
-is enabled per source file at these boundaries. The native audit checks the effective compile options
-and keeps FP environment pragmas in the designated header. Contraction stays off.
+is enabled per source file at these boundaries. The native audit discovers sources that include
+`fp_scope.hpp` directly and also checks the world test that changes the environment. It checks
+effective compile options and keeps FP environment pragmas in the designated header. Contraction stays off.
 
 Each ordered batch has a bounded byte payload, one result slot per operation and a diagnostic with
 the failing index and logical ID where available. Preflight checks capacity and references at each
@@ -101,11 +102,55 @@ A step prepares an unpublished tick. Its preparing thread can read the pending p
 witnesses to refresh managed evidence before accepting the tick. Capacity loss or rejection after
 solver execution faults the world. The last completed tick remains readable for diagnostics.
 A short copy writes zero records and reports the required count for the same tick. Body rows sort
-by logical ID. Contact rows sort by normalized body and witness data, with zero feature IDs for the
-box seed. Positions use metres in a right-handed, Y-up space and rotations use XYZW quaternions.
+by logical ID. Contact rows sort by normalized body and witness data. Their diagnostic feature IDs
+are currently zero. Positions use metres in a right-handed, Y-up space and rotations use XYZW quaternions.
 
 Read leases are thread-affine. Concurrent readers share a stable generation, and a nested read on
 the same thread reuses its interval. Explicit leases cannot nest. Mutations and disposal wait for
 admitted readers, and new readers wait behind queued writers. A static mutation lease holds the
-writer across edits and revision reads. Dynamics, constraints and collision queries remain part of
-the later spike areas.
+writer across edits and revision reads. The managed dynamics and constraint APIs belong to later
+spike areas.
+
+## Installed geometry and queries
+
+The shape area installs boxes, spheres, capsules, base-aligned cylinders, convex hulls, flat convex
+compounds and one-sided static meshes. Compound children keep their authored traversal order, which
+supplies the leaf IDs. Shape installation returns a body token, a distinct shape token tied to the
+body's lifetime and the resulting geometry generation. The native body helper accepts static,
+kinematic and dynamic bodies with an authored pose. Kinematic targets schedule movement for the next
+step.
+
+`khaoz_physics_shape_geometry` copies immutable solver geometry in each leaf's centre-of-mass frame.
+The leaf pose places that frame in the authored body frame. The adapter reads the actual primitive
+dimensions and convex radii. Boxes, cylinders and convex hulls use zero rounding radius. Hull faces
+rank by their sorted sets of authored vertex IDs and retain the solver's outward winding. Vertex IDs
+are their indices in the original hull point list.
+
+The mesh decoder reads the pinned Jolt 5.7 packed tree through `MeshShape::SaveBinaryState`. It
+walks the stock node and triangle codecs and fetches each authored ID through
+`MeshShape::GetTriangleUserData` with per-triangle data enabled. This associates each ID with the
+vertices used in collision without modifying the vendor. The ABI converts mesh winding to the
+engine's clockwise front convention. Missing triangles, invalid topology, incomplete ID
+correspondence and geometry or local COM drift above 1 mm refuse installation. The exported
+`max_vertex_error` records the measured per-leaf discrepancy against the authored geometry, including
+local COM drift. Production certification still requires the staged geometry and proof checks.
+
+`khaoz_physics_read` copies leaf poses and outward bounds by logical body, leaf ID and geometry
+generation. `KHAOZ_RECORD_LEAF_BOUNDS` addresses a pending or completed tick.
+`KHAOZ_RECORD_LIVE_LEAF_BOUNDS` takes a geometry generation in the tick argument and reads the live
+scene between steps, including installation and removal. Live rows and immutable shape records can
+be read together under a world query lease. Completed tick rows remain diagnostic when their shapes
+have since been removed.
+
+`khaoz_physics_query` takes one ray, capsule sweep or capsule penetration request, or a batch of
+independent requests, with one result row per request. Selection uses the exact live geometry
+generation, mobility and layer masks, and logical body exclusions. Managed statics default to
+layer bit 0. Kinematics count as nonstatic. An inside-solid ray reports zero distance at its origin.
+Initial capsule overlaps report zero sweep distance. Penetration selects the deepest static contact.
+Equal distances resolve by logical body, leaf, feature and witness after selection. Field bits state
+which hit data is present. Short or refused reads preserve the caller's result span.
+
+A selected query view retains the exact source world and snapshots the logical IDs of live static
+exclusions. IDs are distinct across managed remove and add, even when the solver reuses a slot.
+The view supports concurrent reads and refuses mutation. Disposing the source waits for its readers
+and invalidates the view. A view can be disposed independently of the source.

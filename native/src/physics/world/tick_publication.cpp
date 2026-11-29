@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include <tuple>
 
@@ -29,20 +28,6 @@ auto contact_key(const khaoz_contact_record& row) noexcept {
 khaoz_vec3 normalized(JPH::Vec3Arg v) noexcept {
     const auto value = from_vec(v);
     return {value.x == 0 ? 0 : value.x, value.y == 0 ? 0 : value.y, value.z == 0 ? 0 : value.z};
-}
-
-template <class Record>
-khaoz_status copy_records(const std::vector<Record>& records, void* dst, uint32_t cap, khaoz_counts& counts) {
-    counts.required = uint32_t(records.size());
-    if (cap < counts.required)
-        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
-    if (!records.empty()) {
-        if (!dst)
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        std::memcpy(dst, records.data(), records.size() * sizeof(Record));
-    }
-    counts.written = counts.required;
-    return KHAOZ_OK;
 }
 
 } // namespace
@@ -127,6 +112,23 @@ bool World::capture_bodies() {
     return true;
 }
 
+bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation) const {
+    records.clear();
+    for (const auto& [logical_id, token] : logical_ids_) {
+        const auto* entry = find_body(logical_id);
+        if (!entry)
+            return false;
+        const JPH::BodyLockRead lock(physics_.GetBodyLockInterface(), entry->id);
+        if (!lock.SucceededAndIsInBroadPhase() ||
+            !capture_leaf_bounds(records, lock.GetBody(), token, generation, entry->layer_mask, *entry->shape.geometry))
+            return false;
+    }
+    std::sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
+        return std::tie(a.logical_id, a.leaf_id) < std::tie(b.logical_id, b.leaf_id);
+    });
+    return true;
+}
+
 khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pending) {
     pending = 0;
     if (faulted_)
@@ -135,6 +137,8 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
     if (pending_.id != 0 || !std::isfinite(dt) || dt <= 0 || collision_steps == 0 ||
         collision_steps > uint32_t(std::numeric_limits<int>::max()) || completed_.id == UINT64_MAX)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (generation_ == UINT64_MAX)
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
     if (dt / float(collision_steps) <= 0)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
@@ -157,7 +161,7 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
             abi::set_last_error("The step exceeded its contact evidence budget.");
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         }
-        if (!capture_bodies() || !std::all_of(pending_.contacts.begin(), pending_.contacts.end(), [](const auto& row) {
+        if (!capture_bodies() || !capture_leaves(pending_.leaves, generation_ + 1) || !std::all_of(pending_.contacts.begin(), pending_.contacts.end(), [](const auto& row) {
                 return finite(row.normal) && finite(row.witness_a) && finite(row.witness_b) &&
                        std::isfinite(row.penetration);
             })) {
@@ -188,6 +192,7 @@ khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) 
     if (accept) {
         std::swap(completed_, pending_);
         completed = completed_.id;
+        ++generation_;
     } else {
         faulted_ = true;
     }
@@ -197,6 +202,19 @@ khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) 
 
 khaoz_status World::read(uint64_t tick, RecordKind record_kind, void* dst, uint32_t cap, khaoz_counts& counts) const {
     counts = {};
+    if (record_kind == RecordKind::live_leaf_bounds) {
+        if (faulted_)
+            return KHAOZ_ERROR_FAULTED;
+        if (pending_.id != 0)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (tick != generation_)
+            return KHAOZ_ERROR_STALE_HANDLE;
+        const FpScope fp;
+        std::vector<khaoz_leaf_bounds> leaves;
+        if (!capture_leaves(leaves, generation_))
+            return KHAOZ_ERROR_INTERNAL;
+        return copy_records(std::span<const khaoz_leaf_bounds>(leaves), dst, cap, counts);
+    }
     const Tick* result;
     if (tick == completed_.id)
         result = &completed_;
@@ -206,9 +224,11 @@ khaoz_status World::read(uint64_t tick, RecordKind record_kind, void* dst, uint3
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     switch (record_kind) {
     case RecordKind::body:
-        return copy_records(result->bodies, dst, cap, counts);
+        return copy_records(std::span(result->bodies), dst, cap, counts);
     case RecordKind::contact:
-        return copy_records(result->contacts, dst, cap, counts);
+        return copy_records(std::span(result->contacts), dst, cap, counts);
+    case RecordKind::leaf_bounds:
+        return copy_records(std::span(result->leaves), dst, cap, counts);
     default:
         return KHAOZ_ERROR_UNSUPPORTED;
     }

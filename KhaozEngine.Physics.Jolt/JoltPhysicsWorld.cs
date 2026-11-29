@@ -28,9 +28,10 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
     private long _staticGeneration;
     private TickEvidence _evidence = TickEvidence.Empty;
 
-    private sealed record TickEvidence(ulong Tick, khaoz_body_record[] Bodies, khaoz_contact_record[] Contacts)
+    private sealed record TickEvidence(ulong Tick, khaoz_body_record[] Bodies, khaoz_contact_record[] Contacts,
+        khaoz_leaf_bounds[] Leaves)
     {
-        internal static readonly TickEvidence Empty = new(0, [], []);
+        internal static readonly TickEvidence Empty = new(0, [], [], []);
     }
 
     private JoltPhysicsWorld(NativeWorldHandle native) => _native = native;
@@ -93,6 +94,13 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         return _evidence.Contacts;
     }
 
+    internal ReadOnlyMemory<khaoz_leaf_bounds> ReadCompletedLeafBounds()
+    {
+        using var read = _gate.EnterRead();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _evidence.Leaves;
+    }
+
     public unsafe void Step(float dt)
     {
         using var write = _gate.EnterWrite();
@@ -114,7 +122,8 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         {
             var evidence = new TickEvidence(pending,
                 CopyTick<khaoz_body_record>(pending, khaoz_record_kind.KHAOZ_RECORD_BODY),
-                CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT));
+                CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT),
+                CopyTick<khaoz_leaf_bounds>(pending, (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS));
             PhysicsBatch.Check(_native.Publish(pending, true, &completed));
             _evidence = evidence;
             _geometryGeneration = generation;

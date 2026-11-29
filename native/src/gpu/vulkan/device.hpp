@@ -1,5 +1,6 @@
 #pragma once
 
+#include "image_layout_tracker.hpp"
 #include "loader.hpp"
 #include "memory.hpp"
 #include "validation.hpp"
@@ -41,6 +42,7 @@ class recording {
     void upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length);
 
     void initialize(const std::shared_ptr<texture>& target);
+    void transition_texture(const texture& target, VkImageSubresourceRange range, image_use use);
     void upload_texture(const std::shared_ptr<texture>& target, texture_plane plane, VkOffset2D offset,
                         VkExtent2D extent, const void* data, uint32_t length);
     void retain_textures(const std::shared_ptr<texture>& source, const std::shared_ptr<texture>& target);
@@ -56,6 +58,7 @@ class recording {
     void transfer_barrier();
 
     device& owner_;
+    image_layout_tracker layouts_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
     std::vector<std::shared_ptr<texture>> textures_;
     uint32_t upload_offset_{};
@@ -89,6 +92,7 @@ class device {
     void queue_check(VkResult result, const char* message);
     uint64_t submit(const std::shared_ptr<recording>& work);
     recording& texture_setup();
+    void flush_texture_setup();
     void require_image_support(const VkImageCreateInfo& image) const;
     std::shared_ptr<buffer> acquire_upload(uint32_t length);
     void recycle_upload(std::shared_ptr<buffer> chunk) noexcept;
@@ -112,7 +116,6 @@ class device {
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
     uint64_t submit_recording(const std::shared_ptr<recording>& work);
-    void flush_texture_setup();
     void retire_completed();
     void publish_fault(VkResult result);
 

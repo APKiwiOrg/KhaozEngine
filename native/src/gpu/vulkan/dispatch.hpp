@@ -66,6 +66,22 @@ inline void require_map_mode(uint32_t mode) {
     }
 }
 
+struct map_request {
+    khaoz_gpu_handle id;
+    uint32_t mode;
+};
+
+inline void require_map_closed(std::optional<uint32_t> existing, map_request request) {
+    if (existing) {
+        khaoz_gpu_refusal details{};
+        details.reason = gpu::abi_u32(KHAOZ_GPU_REASON_ALREADY_MAPPED);
+        details.subject = request.id;
+        details.existing_map_mode = *existing;
+        details.requested_map_mode = request.mode;
+        throw gpu::refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The staging resource is already mapped"};
+    }
+}
+
 inline void require_readable_device(khaoz_gpu_handle owner) {
     const auto record = gpu::registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
     require_unfaulted(static_cast<VkResult>(std::bit_cast<int32_t>(record.payload())));

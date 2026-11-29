@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <future>
 #include <limits>
 #include <string>
@@ -91,6 +92,12 @@ struct headless {
         return resource;
     }
 
+    khaoz_gpu_handle texture(const khaoz_gpu_texture_desc& desc) const {
+        khaoz_gpu_handle resource{};
+        ok(khaoz_gpu_texture_create(id, &desc, &resource, nullptr));
+        return resource;
+    }
+
     khaoz_gpu_handle fence() const {
         khaoz_gpu_handle completion{};
         ok(khaoz_gpu_fence_create(id, &completion, nullptr));
@@ -156,38 +163,36 @@ TEST_SUITE("GpuDevice") {
         auto request = headless_request();
         request.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC);
         headless device(request);
-        khaoz_gpu_texture_desc desc{sizeof(desc),
-                                    KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                    6,
-                                    4,
-                                    2,
-                                    2,
-                                    abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM),
-                                    abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED),
-                                    1,
-                                    1};
-        khaoz_gpu_handle source{};
-        ok(khaoz_gpu_texture_create(device.id, &desc, &source, nullptr));
-        desc = {sizeof(desc),
-                KHAOZ_GPU_DESCRIPTOR_VERSION,
-                3,
-                2,
-                1,
-                1,
-                abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM),
-                abi_u32(KHAOZ_GPU_TEXTURE_STAGING),
-                1,
-                0};
-        khaoz_gpu_handle target{};
-        ok(khaoz_gpu_texture_create(device.id, &desc, &target, nullptr));
+        const auto sampled = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
+        const auto staging = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
+        const auto r8 = abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM);
+        const khaoz_gpu_texture_desc image{sizeof(image), KHAOZ_GPU_DESCRIPTOR_VERSION, 6, 4, 2, 2, r8, sampled, 1, 1};
+        const auto source = device.texture(image);
+        const auto round_trip = device.texture(image);
+        auto staging_desc = image;
+        staging_desc.usage = staging;
+        const auto planes = device.texture(staging_desc);
+        const khaoz_gpu_texture_desc output{
+            sizeof(output), KHAOZ_GPU_DESCRIPTOR_VERSION, 3, 2, 1, 1, r8, staging, 1, 0};
+        const auto target = device.texture(output);
+        const auto other = device.texture(output);
 
-        const khaoz_gpu_texture_region upload{sizeof(upload), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 1, 0, 0, 3, 2};
+        khaoz_gpu_texture_region upload{sizeof(upload), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 0, 0, 0, 3, 2};
+        const std::array<uint8_t, 6> stale{7, 8, 9, 1, 2, 3};
         const std::array<uint8_t, 6> bytes{21, 34, 55, 89, 144, 233};
+        ok(khaoz_gpu_texture_update(device.id, planes, &upload, stale.data(), stale.size(), nullptr));
+        upload.array_layer = 1;
+        ok(khaoz_gpu_texture_update(device.id, source, &upload, stale.data(), stale.size(), nullptr));
         ok(khaoz_gpu_texture_update(device.id, source, &upload, bytes.data(), bytes.size(), nullptr));
 
         const auto commands = device.recording();
-        const khaoz_gpu_texture_copy_desc copy{sizeof(copy), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 1, 0, 0, 3, 2};
-        ok(khaoz_gpu_commands_copy_texture(device.id, commands, source, target, &copy, nullptr));
+        khaoz_gpu_texture_copy_desc copy{sizeof(copy), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 1, 1, 1, 3, 2};
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, source, planes, &copy, nullptr));
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, planes, round_trip, nullptr, nullptr));
+        copy.target_mip = copy.target_layer = 0;
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, round_trip, target, &copy, nullptr));
+        copy.source_layer = 0;
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, round_trip, other, &copy, nullptr));
         ok(khaoz_gpu_resource_destroy(device.id, source, nullptr));
         ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
         const auto fence = device.fence();
@@ -196,15 +201,69 @@ TEST_SUITE("GpuDevice") {
         ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
         REQUIRE(completed == 1);
 
+        const auto verify_plane = [&](khaoz_gpu_handle resource, const auto& expected) {
+            khaoz_gpu_texture_mapping mapped{};
+            ok(khaoz_gpu_texture_try_map(device.id, resource, fence, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
+            REQUIRE(mapped.data != nullptr);
+            REQUIRE(mapped.row_pitch >= 3);
+            const auto* observed = static_cast<const uint8_t*>(mapped.data);
+            for (size_t row = 0; row < 2; ++row)
+                for (size_t column = 0; column < 3; ++column)
+                    CHECK(observed[row * mapped.row_pitch + column] == expected[row * 3 + column]);
+            ok(khaoz_gpu_texture_unmap(device.id, resource, nullptr));
+        };
+        verify_plane(target, bytes);
+        verify_plane(other, stale);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("TextureCopyAllowsSizeCompatibleFormats") {
+        using khaoz::gpu::abi_u32;
+        auto request = headless_request();
+        request.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC);
+        headless device(request);
+        khaoz_gpu_texture_desc desc{sizeof(desc),
+                                    KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                    1,
+                                    1,
+                                    1,
+                                    1,
+                                    abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM),
+                                    abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED),
+                                    1,
+                                    0};
+        const auto source = device.texture(desc);
+        desc.format = abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM);
+        const auto incompatible = device.texture(desc);
+        desc.format = abi_u32(KHAOZ_GPU_FORMAT_BGRA8_UNORM);
+        const auto compatible = device.texture(desc);
+        desc.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
+        const auto output = device.texture(desc);
+
+        const khaoz_gpu_texture_region upload{sizeof(upload), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 1, 1};
+        const std::array<uint8_t, 4> bytes{21, 34, 55, 89};
+        ok(khaoz_gpu_texture_update(device.id, source, &upload, bytes.data(), bytes.size(), nullptr));
+
+        const auto commands = device.recording();
+        const khaoz_gpu_texture_copy_desc copy{sizeof(copy), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 1, 1};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_commands_copy_texture(device.id, commands, source, incompatible, &copy, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_RANGE));
+        CHECK(refusal.subject == incompatible);
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, source, compatible, &copy, nullptr));
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, compatible, output, nullptr, nullptr));
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        ok(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr));
+
         khaoz_gpu_texture_mapping mapped{};
-        ok(khaoz_gpu_texture_try_map(device.id, target, fence, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
+        uint32_t completed{};
+        ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
+        REQUIRE(completed == 1);
+        ok(khaoz_gpu_texture_try_map(device.id, output, 0, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
         REQUIRE(mapped.data != nullptr);
-        REQUIRE(mapped.row_pitch >= 3);
-        const auto* observed = static_cast<const uint8_t*>(mapped.data);
-        for (size_t row = 0; row < 2; ++row)
-            for (size_t column = 0; column < 3; ++column)
-                CHECK(observed[row * mapped.row_pitch + column] == bytes[row * 3 + column]);
-        ok(khaoz_gpu_texture_unmap(device.id, target, nullptr));
+        CHECK(std::memcmp(mapped.data, bytes.data(), bytes.size()) == 0);
+        ok(khaoz_gpu_texture_unmap(device.id, output, nullptr));
         device.verify_and_close();
     }
 

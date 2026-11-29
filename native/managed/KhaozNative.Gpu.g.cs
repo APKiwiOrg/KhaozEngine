@@ -33,6 +33,8 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_LOADER_ENTRY_POINT = 25,
     KHAOZ_GPU_REASON_LOADER_VERSION = 26,
     KHAOZ_GPU_REASON_TEXTURE_BUSY = 27,
+    KHAOZ_GPU_REASON_ALREADY_MAPPED = 28,
+    KHAOZ_GPU_REASON_UPLOAD_DATA = 29,
 }
 
 internal enum khaoz_gpu_kind
@@ -86,6 +88,12 @@ internal partial struct khaoz_gpu_refusal
 
     [NativeTypeName("uint32_t")]
     public uint actual_kind;
+
+    [NativeTypeName("uint32_t")]
+    public uint existing_map_mode;
+
+    [NativeTypeName("uint32_t")]
+    public uint requested_map_mode;
 }
 
 internal enum khaoz_gpu_validation_mode

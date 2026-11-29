@@ -91,18 +91,22 @@ The candidate supports buffer and texture upload, copy, staging map and fenced r
 Textures can be single-sample 2D images, arrays, single cubemaps or CPU-mappable staging
 resources. Supported formats are RGBA8, BGRA8 and R8 UNorm, R32, RG16, RGBA16 and RGBA32
 float, subject to the adapter's format and shape limits. Texture transfers select mip levels
-and array layers. Staging maps expose mip 0 and layer 0. Pending texture maps return busy,
-including when a fenced map cannot prove completion. Texture setup batches initial layout
-transitions and uploads before the next submit or drain. Upload storage is reused after the
+and array layers. Regional copies accept color formats with the same texel size. Staging maps
+expose mip 0 and layer 0. An ordinary texture map flushes setup and drains for read modes.
+A fenced map checks the fence and the texture's last submitted use without draining.
+Texture setup batches initial layout transitions and uploads before the next submit or drain.
+Each recording tracks layouts by image, aspect, mip and layer and restores resting layouts
+when it ends. Upload storage is reused after the
 completion timeline releases it. Samplers support point and linear filters and use
 anisotropy when it is available. LOD bias is disabled on portability-subset adapters.
 Render targets, depth textures, multisampling, generated mipmaps, pipelines, compute
 and timestamps are unavailable.
 
 Submission and recording operations serialize per device. A drain snapshots the submitted
-timeline and releases the device lock before waiting. Fence polls and fenced readback return not-ready if the registry
-or device is busy. Readback validates token generations, ownership, the staging window and
-device fault status before trying either lock. A busy readback leaves its destination untouched.
+timeline and releases the device lock before waiting. Fence polls and fenced buffer readback
+return not-ready if the registry or device is busy. Buffer readback validates token generations,
+ownership, the staging window and device fault status before trying either lock. A busy buffer
+read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Probes observe completion
 without destroying resources. Submit and drain retire completed recordings. Recordings retain
 their resources through observed completion, including a submission

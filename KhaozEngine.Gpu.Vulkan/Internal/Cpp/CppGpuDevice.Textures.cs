@@ -2,6 +2,7 @@ using System;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
@@ -31,8 +32,11 @@ internal sealed unsafe partial class CppGpuDevice
         };
         khaoz_gpu_refusal refusal;
         fixed (byte* source = data)
-            Check(khaoz_gpu_texture_update(Handle, target.Handle, &region, source, (uint)data.Length, &refusal),
-                in refusal, nameof(UpdateTexture), nameof(texture), "texture");
+        {
+            int status = khaoz_gpu_texture_update(Handle, target.Handle, &region, source, (uint)data.Length, &refusal);
+            Check(status, in refusal, nameof(UpdateTexture),
+                refusal.reason == (uint)KHAOZ_GPU_REASON_UPLOAD_DATA ? nameof(data) : nameof(texture), "texture");
+        }
     }
 
     public MappedData Map(IGpuTexture staging, GpuMapMode mode)
@@ -51,9 +55,9 @@ internal sealed unsafe partial class CppGpuDevice
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_texture_try_map(Handle, target.Handle, fence, (uint)mode, &mapped, &refusal);
         Check(status, in refusal, operation, fence != 0 && refusal.subject == fence ? "fence" : nameof(staging), "texture");
-        if (mapped.data == null)
+        if (fence != 0 && mapped.data == null)
             throw new GpuStagingMapStateException(GpuStagingMapRefusal.CompletionNotSignaled,
-                "The staging texture is busy.")
+                "The staging texture or its fence has unfinished GPU work.")
             { Backend = Backend, Command = operation };
         return new((nint)mapped.data, mapped.row_pitch, mapped.size_bytes);
     }

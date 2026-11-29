@@ -39,7 +39,9 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_NO_DEVICES = 24,
     KHAOZ_GPU_REASON_LOADER_ENTRY_POINT = 25,
     KHAOZ_GPU_REASON_LOADER_VERSION = 26,
-    KHAOZ_GPU_REASON_TEXTURE_BUSY = 27
+    KHAOZ_GPU_REASON_TEXTURE_BUSY = 27,
+    KHAOZ_GPU_REASON_ALREADY_MAPPED = 28,
+    KHAOZ_GPU_REASON_UPLOAD_DATA = 29
 };
 
 enum khaoz_gpu_kind {
@@ -72,6 +74,8 @@ typedef struct khaoz_gpu_refusal {
     khaoz_gpu_handle actual_owner;
     uint32_t expected_kind;
     uint32_t actual_kind;
+    uint32_t existing_map_mode;
+    uint32_t requested_map_mode;
 } khaoz_gpu_refusal;
 
 enum khaoz_gpu_validation_mode {
@@ -278,7 +282,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_hand
                                                                   khaoz_gpu_handle source, khaoz_gpu_handle target,
                                                                   const khaoz_gpu_texture_copy_desc* region,
                                                                   khaoz_gpu_refusal* refusal);
-/* A zero fence uses the texture's last submitted use. A busy map returns a null data pointer. */
+/* A zero fence flushes setup and drains for read modes. A fenced read returns null while completion is pending. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle device, khaoz_gpu_handle texture,
                                                             khaoz_gpu_handle fence, uint32_t mode,
                                                             khaoz_gpu_texture_mapping* mapping,

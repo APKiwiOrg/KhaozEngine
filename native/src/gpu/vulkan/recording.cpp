@@ -4,7 +4,7 @@
 
 namespace khaoz::vulkan {
 
-recording::recording(device& owner) : owner_(owner) {
+recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
     auto desc = info<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
     desc.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
     desc.queueFamilyIndex = owner.physical.queue_family;
@@ -29,7 +29,10 @@ recording::recording(device& owner) : owner_(owner) {
 
 recording::~recording() { owner_.api.vkDestroyCommandPool(owner_.handle, pool_, nullptr); }
 
-void recording::end() { check(owner_.api.vkEndCommandBuffer(commands), "Could not seal a transfer recording"); }
+void recording::end() {
+    layouts_.restore(commands);
+    check(owner_.api.vkEndCommandBuffer(commands), "Could not seal a transfer recording");
+}
 
 void recording::copy(const std::shared_ptr<buffer>& source, uint32_t source_offset,
                      const std::shared_ptr<buffer>& target, uint32_t target_offset, uint32_t length) {

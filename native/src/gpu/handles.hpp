@@ -42,25 +42,26 @@ class handles {
         const auto item = slots_.inspect(id);
         if (!item) {
             throw refusal_error{KHAOZ_ERROR_STALE_HANDLE,
-                                {KHAOZ_GPU_REASON_STALE, 0, id, 0, 0, expected_kind, 0},
+                                {KHAOZ_GPU_REASON_STALE, 0, id, 0, 0, expected_kind, 0, 0, 0},
                                 "The GPU handle is invalid or has been released"};
         }
         const auto actual_kind = item->kind();
         if ((expected_kind != 0 && actual_kind != expected_kind) ||
             (owner != 0 && actual_kind == abi_u32(KHAOZ_GPU_KIND_DEVICE))) {
             throw refusal_error{KHAOZ_ERROR_WRONG_KIND,
-                                {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, expected_kind, actual_kind},
+                                {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, expected_kind, actual_kind, 0, 0},
                                 "The GPU handle has the wrong kind"};
         }
         if (item->owner != owner) {
             throw refusal_error{KHAOZ_ERROR_WRONG_OWNER,
-                                {KHAOZ_GPU_REASON_OWNER, 0, id, owner, item->owner, expected_kind, actual_kind},
+                                {KHAOZ_GPU_REASON_OWNER, 0, id, owner, item->owner, expected_kind, actual_kind, 0, 0},
                                 "The resource belongs to another device"};
         }
         return *item;
     }
 
-    void set_mapped(khaoz_gpu_handle id, bool mapped) noexcept { slots_.set_flag(id, handle_flag::mapped, mapped); }
+    // The owning device mutex serializes map metadata publication and handle removal.
+    void set_map(khaoz_gpu_handle id, std::optional<uint32_t> mode) noexcept { slots_.set_map(id, mode); }
 
     // The owning device mutex excludes handle removal while publishing mutable status.
     void set_device_fault(khaoz_gpu_handle id, uint32_t value) noexcept {

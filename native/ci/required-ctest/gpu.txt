@@ -10,6 +10,7 @@ gpu.Device.StaleHandle
 gpu.Device.RecordedBufferSurvivesDisposal
 gpu.Device.SelectorCanCreateAnotherDevice
 gpu.Device.TextureSubresourceTransfer
+gpu.Device.TextureCopyAllowsSizeCompatibleFormats
 gpu.Device.SamplerCreation
 gpu.Wait.InconclusiveWait
 gpu.Wait.LossRetainsAcceptedUploadUntilIdleIsEstablished

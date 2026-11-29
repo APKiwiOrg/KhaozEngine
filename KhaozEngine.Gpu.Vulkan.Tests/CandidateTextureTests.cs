@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Tests.Native;
@@ -19,6 +20,9 @@ public sealed partial class CandidateTests
             1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255,
             10, 11, 12, 255, 13, 14, 15, 255, 16, 17, 18, 255,
         ];
+        var shortUpload = Assert.Throws<ArgumentException>(
+            () => device.UpdateTexture(texture, pixels[..^1], 0, 0, 3, 2));
+        Assert.Equal("data", shortUpload.ParamName);
         device.UpdateTexture(texture, pixels, 0, 0, 3, 2);
         byte[] expected = (byte[])pixels.Clone();
         Array.Clear(pixels);
@@ -29,66 +33,178 @@ public sealed partial class CandidateTests
 
     [NativeFact]
     [Trait("VulkanFixture", "Required")]
-    public async Task FencedTextureMapValidatesUsageWhileSubmissionOwnsDevice()
+    public void OrdinaryTextureReadMapDrainsSubmittedWork()
+    {
+        using var device = Open();
+        using var staging = CreateTexture(device, GpuTextureUsage.Staging);
+        using var commands = device.Factory.CreateCommandList();
+        RecordTextureUpload(device, commands, staging);
+        device.Submit(commands);
+
+        Assert.Equal((byte)21, ReadTexture(device, staging, device.Map(staging, GpuMapMode.Read)));
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public async Task SignaledTextureFenceMapsWhileAnotherDrainWaits()
     {
         using var fixture = new CandidateFixture();
         using var device = Open();
         var readback = Assert.IsAssignableFrom<IGpuFencedReadback>(device);
-        var description = GpuTextureDescription.Texture2D(1, 1, GpuPixelFormat.R8G8B8A8UNorm,
-            GpuTextureUsage.Sampled);
-        using var texture = device.Factory.CreateTexture(description);
-        using var staging = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
-            1, 1, description.Format, GpuTextureUsage.Staging));
-        using var fence = device.Factory.CreateFence();
+        using var staging = CreateTexture(device, GpuTextureUsage.Staging);
+        using var unrelated = CreateTexture(device, GpuTextureUsage.Staging);
+        using var completion = device.Factory.CreateFence();
         using var commands = device.Factory.CreateCommandList();
-        device.UpdateTexture(texture, [21, 34, 55, 255], 0, 0, 1, 1);
-        commands.Begin();
-        commands.CopyTexture(texture, staging);
-        commands.End();
+        RecordTextureUpload(device, commands, staging);
+        device.Submit(commands, completion);
+        device.WaitForIdle();
+        Assert.True(completion.Signaled);
 
-        fixture.Invoke(CandidateFixture.Command.HoldSubmit);
-        Task submission = Task.Run(() => device.Submit(commands, fence));
-        fixture.Invoke(CandidateFixture.Command.AwaitSubmit);
-        Exception? invalid;
-        Exception? busy;
+        RecordTextureUpload(device, commands, unrelated);
+        device.Submit(commands);
+        fixture.Invoke(CandidateFixture.Command.HoldBlockingWait);
+        Task drain = Task.Run(device.WaitForIdle);
+        fixture.Invoke(CandidateFixture.Command.AwaitBlockingWait);
         try
         {
-            invalid = Record.Exception(() => { _ = readback.MapForRead(texture, fence); });
-            busy = Record.Exception(() => { _ = readback.MapForRead(staging, fence); });
+            Assert.Equal((byte)21, ReadTexture(device, staging, readback.MapForRead(staging, completion)));
+            var pending = Assert.Throws<GpuStagingMapStateException>(() => readback.MapForRead(unrelated, completion));
+            Assert.Equal(GpuStagingMapRefusal.CompletionNotSignaled, pending.Reason);
+        }
+        finally
+        {
+            fixture.Invoke(CandidateFixture.Command.ReleaseBlockingWait);
+            await drain;
+        }
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void FencedTextureReadMapRefusesUnsignaledFence()
+    {
+        using var device = Open();
+        var readback = Assert.IsAssignableFrom<IGpuFencedReadback>(device);
+        using var staging = CreateTexture(device, GpuTextureUsage.Staging);
+        using var completion = device.Factory.CreateFence();
+
+        var error = Assert.Throws<GpuStagingMapStateException>(() => readback.MapForRead(staging, completion));
+        Assert.Equal(GpuStagingMapRefusal.CompletionNotSignaled, error.Reason);
+        Assert.Equal(device.Backend, error.Backend);
+        Assert.Equal(nameof(IGpuFencedReadback.MapForRead), error.Command);
+        _ = device.Map(staging, GpuMapMode.Write);
+        device.Unmap(staging);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public async Task TextureRemapReportsBothModesWhileSubmissionOwnsDevice()
+    {
+        using var fixture = new CandidateFixture();
+        using var device = Open();
+        using var staging = CreateTexture(device, GpuTextureUsage.Staging);
+        using var sampled = CreateTexture(device, GpuTextureUsage.Sampled);
+        using var completion = device.Factory.CreateFence();
+        using var commands = device.Factory.CreateCommandList();
+        commands.Begin();
+        commands.End();
+        _ = device.Map(staging, GpuMapMode.Write);
+
+        fixture.Invoke(CandidateFixture.Command.HoldSubmit);
+        Task submission = Task.Run(() => device.Submit(commands, completion));
+        fixture.Invoke(CandidateFixture.Command.AwaitSubmit);
+        try
+        {
+            var readback = Assert.IsAssignableFrom<IGpuFencedReadback>(device);
+            var usage = Assert.Throws<GpuStagingMapArgumentException>(() => readback.MapForRead(sampled, completion));
+            Assert.Equal(GpuStagingMapRefusal.StagingUsageRequired, usage.Reason);
+            Assert.Equal(GpuTextureUsage.Staging, usage.RequiredTextureUsage);
+            var error = Assert.Throws<GpuStagingMapStateException>(() => readback.MapForRead(staging, completion));
+            Assert.Equal(GpuStagingMapRefusal.AlreadyMapped, error.Reason);
+            Assert.Equal(device.Backend, error.Backend);
+            Assert.Equal(GpuMapMode.Write, error.ExistingMode);
+            Assert.Equal(GpuMapMode.Read, error.RequestedMode);
         }
         finally
         {
             fixture.Invoke(CandidateFixture.Command.ReleaseSubmit);
             await submission;
-        }
-
-        var usage = Assert.IsType<GpuStagingMapArgumentException>(invalid);
-        Assert.Equal(GpuStagingMapRefusal.StagingUsageRequired, usage.Reason);
-        Assert.Equal(GpuTextureUsage.Staging, usage.RequiredTextureUsage);
-        Assert.Equal("texture", usage.ResourceKind);
-        var completion = Assert.IsType<GpuStagingMapStateException>(busy);
-        Assert.Equal(GpuStagingMapRefusal.CompletionNotSignaled, completion.Reason);
-        Assert.Equal(nameof(IGpuFencedReadback.MapForRead), completion.Command);
-        device.WaitForIdle();
-        MappedData map = readback.MapForRead(staging, fence);
-        try
-        {
-            Assert.NotEqual(IntPtr.Zero, map.Data);
-            Assert.Equal((byte)21, System.Runtime.InteropServices.Marshal.ReadByte(map.Data));
-        }
-        finally
-        {
             device.Unmap(staging);
         }
         AssertValidated(device);
     }
 
     [NativeFact]
-    public void SamplerFactoryAcceptsAFilteredSamplerWithIndependentAddressModes()
+    public void MappedTextureRefusalsBelongToTheCopyAndSubmitOperations()
     {
         using var device = Open();
+        using var texture = CreateTexture(device, GpuTextureUsage.Sampled);
+        using var staging = CreateTexture(device, GpuTextureUsage.Staging);
+        using var commands = device.Factory.CreateCommandList();
+        commands.Begin();
+        _ = device.Map(staging, GpuMapMode.Write);
+        try
+        {
+            var error = Assert.Throws<ArgumentException>(() => commands.CopyTexture(texture, staging));
+            Assert.Equal("dst", error.ParamName);
+        }
+        finally
+        {
+            device.Unmap(staging);
+        }
+
+        commands.CopyTexture(texture, staging);
+        commands.End();
+        _ = device.Map(staging, GpuMapMode.Write);
+        try
+        {
+            var error = Assert.Throws<ArgumentException>(() => device.Submit(commands));
+            Assert.Equal("cl", error.ParamName);
+        }
+        finally
+        {
+            device.Unmap(staging);
+        }
+        device.Submit(commands);
+        device.WaitForIdle();
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void SamplerFactoryForwardsInvalidAddressMode()
+    {
+        using var device = Open();
+        var error = Assert.Throws<ArgumentException>(() => device.Factory.CreateSampler(new(
+            GpuSamplerFilter.MinLinearMagLinearMipLinear, GpuSamplerAddress.Mirror,
+            GpuSamplerAddress.Clamp, (GpuSamplerAddress)4)));
+        Assert.Equal("d", error.ParamName);
         using var sampler = device.Factory.CreateSampler(new(GpuSamplerFilter.MinLinearMagLinearMipLinear,
             GpuSamplerAddress.Mirror, GpuSamplerAddress.Clamp, GpuSamplerAddress.Border));
         AssertValidated(device);
+    }
+
+    static IGpuTexture CreateTexture(IGpuDevice device, GpuTextureUsage usage)
+        => device.Factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1, GpuPixelFormat.R8G8B8A8UNorm, usage));
+
+    static void RecordTextureUpload(IGpuDevice device, IGpuCommandList commands, IGpuTexture staging)
+    {
+        using var source = CreateTexture(device, GpuTextureUsage.Sampled);
+        device.UpdateTexture(source, [21, 34, 55, 255], 0, 0, 1, 1);
+        commands.Begin();
+        commands.CopyTexture(source, staging);
+        commands.End();
+    }
+
+    static byte ReadTexture(IGpuDevice device, IGpuTexture staging, MappedData map)
+    {
+        try
+        {
+            return Marshal.ReadByte(map.Data);
+        }
+        finally
+        {
+            device.Unmap(staging);
+        }
     }
 }

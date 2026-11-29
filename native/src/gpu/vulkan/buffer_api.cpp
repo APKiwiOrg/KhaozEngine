@@ -50,17 +50,17 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_h
         auto target = buffer_for(owner, id);
         require_map_mode(mode);
         require_staging(*target, id);
-        require_unmapped(*target, id);
+        require_map_closed(registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER).map_mode(), {id, mode});
 
         do {
             if (!device.wait(lock, std::numeric_limits<uint64_t>::max()))
                 refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "Could not drain GPU work before mapping", id);
             device.require_live();
             target = buffer_for(owner, id);
-            require_unmapped(*target, id);
+            require_map_closed(registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER).map_mode(), {id, mode});
         } while (target->last_use > device.completed());
         *data = target->map(mode);
-        registry().set_mapped(id, true);
+        registry().set_map(id, mode);
     });
 }
 
@@ -72,13 +72,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu
         if (!target->mapped) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The buffer is not mapped", id);
         }
-        try {
-            target->unmap();
-        } catch (...) {
-            registry().set_mapped(id, target->mapped);
-            throw;
-        }
-        registry().set_mapped(id, false);
+        registry().set_map(id, std::nullopt);
+        target->unmap();
     });
 }
 

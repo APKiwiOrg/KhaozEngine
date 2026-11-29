@@ -8,6 +8,9 @@ internal sealed class CandidateFixture : IDisposable
     internal enum Command : byte
     {
         FailNextIdle = 1,
+        HoldBlockingWait = 2,
+        AwaitBlockingWait = 3,
+        ReleaseBlockingWait = 4,
         ReportValidationError = 5,
         NoDevices = 6,
         RejectAdapters = 7,

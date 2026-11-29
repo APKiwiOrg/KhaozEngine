@@ -21,7 +21,7 @@ struct refusal_error final : std::exception {
 
 [[noreturn]] inline void refuse(khaoz_status status, khaoz_gpu_reason reason, const char* message,
                                 khaoz_gpu_handle subject = 0, int32_t driver_result = 0) {
-    throw refusal_error{status, {abi_u32(reason), driver_result, subject, 0, 0, 0, 0}, message};
+    throw refusal_error{status, {abi_u32(reason), driver_result, subject, 0, 0, 0, 0, 0, 0}, message};
 }
 
 template <class T> T& output(T* value) {

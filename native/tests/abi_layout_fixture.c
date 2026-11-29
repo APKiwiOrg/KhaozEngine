@@ -52,6 +52,8 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_refusal, actual_owner),
         offsetof(khaoz_gpu_refusal, expected_kind),
         offsetof(khaoz_gpu_refusal, actual_kind),
+        offsetof(khaoz_gpu_refusal, existing_map_mode),
+        offsetof(khaoz_gpu_refusal, requested_map_mode),
         sizeof(khaoz_gpu_device_info),
         offsetof(khaoz_gpu_device_info, adapter_name),
         offsetof(khaoz_gpu_device_info, validation_armed),

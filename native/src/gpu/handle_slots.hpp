@@ -16,6 +16,9 @@ enum class handle_flag : uint16_t {
     mapped = 1u << 9u,
 };
 
+inline constexpr uint32_t map_mode_shift = 10;
+inline constexpr uint64_t map_mode_mask = 3u << map_mode_shift;
+
 struct handle_record {
     khaoz_gpu_handle owner;
     uint64_t properties;
@@ -23,6 +26,11 @@ struct handle_record {
     uint32_t kind() const noexcept { return static_cast<uint32_t>(properties & 0xffu); }
     uint32_t payload() const noexcept { return static_cast<uint32_t>(properties >> 32u); }
     bool has(handle_flag flag) const noexcept { return (properties & static_cast<uint16_t>(flag)) != 0; }
+    std::optional<uint32_t> map_mode() const noexcept {
+        if (!has(handle_flag::mapped))
+            return std::nullopt;
+        return static_cast<uint32_t>((properties & map_mode_mask) >> map_mode_shift);
+    }
 };
 
 class handle_slots {
@@ -52,13 +60,11 @@ class handle_slots {
 
     std::shared_ptr<void> remove(khaoz_gpu_handle id) noexcept { return recycle(index_of(id)); }
 
-    void set_flag(khaoz_gpu_handle id, handle_flag flag, bool enabled) noexcept {
+    void set_map(khaoz_gpu_handle id, std::optional<uint32_t> mode) noexcept {
+        constexpr auto mapped = static_cast<uint16_t>(handle_flag::mapped);
         auto& bits = at(index_of(id)).properties;
-        const auto mask = uint64_t{static_cast<uint16_t>(flag)};
-        if (enabled)
-            bits.fetch_or(mask);
-        else
-            bits.fetch_and(~mask);
+        const auto map_bits = mode ? mapped | (uint64_t{*mode} << map_mode_shift) : 0;
+        bits.store((bits.load() & ~(map_mode_mask | mapped)) | map_bits);
     }
 
     std::atomic_uint64_t& properties(khaoz_gpu_handle id) noexcept { return at(index_of(id)).properties; }

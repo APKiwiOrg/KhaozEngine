@@ -46,8 +46,12 @@ internal static unsafe class CppGpuCall
                 RequiredBufferUsage = kind == "buffer" ? GpuBufferUsage.Staging : null,
                 RequiredTextureUsage = kind == "texture" ? GpuTextureUsage.Staging : null,
             },
-            KHAOZ_GPU_REASON_MAPPED => MapState(GpuStagingMapRefusal.AlreadyMapped, operation, message),
-            KHAOZ_GPU_REASON_TEXTURE_BUSY => MapState(GpuStagingMapRefusal.CompletionNotSignaled, operation, message),
+            KHAOZ_GPU_REASON_ALREADY_MAPPED => new GpuStagingMapStateException(GpuStagingMapRefusal.AlreadyMapped, message)
+            {
+                Backend = GpuBackendKind.VulkanNative,
+                ExistingMode = (GpuMapMode)refusal.existing_map_mode,
+                RequestedMode = (GpuMapMode)refusal.requested_map_mode,
+            },
             KHAOZ_GPU_REASON_NOT_MAPPED => MapState(GpuStagingMapRefusal.NotMapped, operation, message),
             KHAOZ_GPU_REASON_UNSUPPORTED => Unsupported(operation),
             KHAOZ_GPU_REASON_FENCE_BUSY => new VulkanResultException(VulkanResultRefusal.CompletionFenceArmed, message)

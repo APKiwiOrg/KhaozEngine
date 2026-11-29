@@ -14,15 +14,15 @@ public sealed class PostProgramWiringTests
 {
     const string GradeProgramId = "post.tonemap/grade";
 
-    public static TheoryData<string, string?> ChainSettings => new()
+    public static TheoryData<string, string[]> ChainSettings => new()
     {
-        { "defaults", PostProgramIds.Tonemap },
-        { "hdr-off", null },
-        { "color-grade", GradeProgramId },
+        { "defaults", [PostProgramIds.Tonemap] },
+        { "hdr-off", [] },
+        { "color-grade", [GradeProgramId] },
     };
 
     [Theory, MemberData(nameof(ChainSettings))]
-    public void Each_post_pass_draws_with_its_bundled_program(string settingsName, string? expectedToneProgram)
+    public void Each_post_pass_draws_with_its_bundled_program(string settingsName, string[] expectedToneProgramIds)
     {
         using var rig = new HeadlessSceneRig();
         if (settingsName == "hdr-off")
@@ -36,18 +36,17 @@ public sealed class PostProgramWiringTests
         rig.Scene.PassObserver = post;
         rig.Frame(commands: commands);
 
-        Assert.NotEmpty(post.Blit);
-        Assert.All(post.Blit, draw => Assert.Equal(PostProgramIds.Blit, ProgramId(draw)));
-        if (expectedToneProgram is null)
-        {
-            Assert.Empty(post.Tone);
+        AssertDrawPrograms(post.Blit, [PostProgramIds.Blit]);
+        AssertDrawPrograms(post.Tone, expectedToneProgramIds);
+        if (expectedToneProgramIds.Length == 0)
             Assert.DoesNotContain(trace, draw => draw.Kind == "draw" && ProgramId(draw) is PostProgramIds.Tonemap or GradeProgramId);
-        }
-        else
-        {
-            Assert.NotEmpty(post.Tone);
-            Assert.All(post.Tone, draw => Assert.Equal(expectedToneProgram, ProgramId(draw)));
-        }
+    }
+
+    static void AssertDrawPrograms(IEnumerable<RecordingGpuCommandList.Command> draws, string[] expectedIds)
+    {
+        HashSet<string?> observedIds = draws.Select(ProgramId).ToHashSet();
+        Assert.True(observedIds.SetEquals(expectedIds),
+            $"Expected program IDs [{string.Join(", ", expectedIds)}], observed [{string.Join(", ", observedIds.Select(id => id ?? "<unbundled>"))}].");
     }
 
     static string? ProgramId(RecordingGpuCommandList.Command draw) => (draw.Pipeline as FakePipeline)?.Request?.ProgramId;

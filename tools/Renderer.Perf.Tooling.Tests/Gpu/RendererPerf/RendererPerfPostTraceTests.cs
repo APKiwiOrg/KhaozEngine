@@ -38,6 +38,14 @@ public sealed class RendererPerfPostTraceTests
         Assert.NotEmpty(blits);
         Assert.All(blits, e => Assert.Equal(PostProgramIds.Blit, ProgramId(e)));
         Assert.All(draws.Where(e => ProgramId(e) == PostProgramIds.Blit), e => Assert.Equal("post.blit", e.Owner?.Id));
+        if (mode != "legacy")
+        {
+            const string tonePass = "post.tonemap";
+            var tones = draws.Where(e => ProgramId(e) == PostProgramIds.Tonemap).ToArray();
+            Assert.NotEmpty(tones);
+            Assert.All(tones, e => Assert.Equal(tonePass, e.Owner?.Id));
+            Assert.All(draws.Where(e => e.Owner?.Id == tonePass), e => Assert.Equal(PostProgramIds.Tonemap, ProgramId(e)));
+        }
         foreach (var (shader, owner) in new[]
         {
             (ShaderSources.BloomBrightFrag, "post.bloom.bright"),
@@ -76,7 +84,6 @@ public sealed class RendererPerfPostTraceTests
                     .Concat(mode == "split" ? new[] { "temporal.prepare", "temporal.accumulate" }
                         : new[] { "temporal.resolve", "temporal.depth-store" }))
                     Assert.Contains(observer.Passes, p => p.Key.Id == id);
-            if (mode != "legacy") Assert.Contains(observer.Passes, p => p.Key.Id == "post.tonemap");
             if (mode == "msaa-blob")
             {
                 Assert.Contains(observer.Passes, p => p.Key.Id == "copy.blob-depth-resolve");

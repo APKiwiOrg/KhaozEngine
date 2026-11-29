@@ -24,12 +24,7 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
         self.interop = self.root / "KhaozEngine.Physics.Jolt/Interop"
         for directory in (self.headers, self.exports, self.interop):
             directory.mkdir(parents=True)
-        core = ("#include <stdint.h>\n"
-                "#define KHAOZ_API __declspec(dllexport)\n"
-                "#define KHAOZ_CALL __cdecl\n"
-                "typedef int32_t khaoz_status;\n"
-                "KHAOZ_API uint32_t KHAOZ_CALL khaoz_native_abi_version(void);\n"
-                "KHAOZ_API uint32_t KHAOZ_CALL khaoz_last_error_message(char* dst, uint32_t cap);\n")
+        core = (ROOT / "native/include/khaoz/khaoz_core.h").read_text()
         includes = []
         for area in AREAS:
             name = f"khaoz_{area}.h"
@@ -102,13 +97,48 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
                 finally:
                     path.write_text(clean)
 
+    def test_rejects_unlisted_public_conditionals(self):
+        world = self.headers / "khaoz_world.h"
+        clean = world.read_text()
+        bridge = self.headers / "platform_bridge.h"
+        self.assert_passed(self.run_guard("--source"))
+        for opening, content, extra in (
+            ("#ifdef __linux__", "typedef int EMotionType;", None),
+            ("#ifdef __linux__", '#include "platform_bridge.h"', "typedef int EMotionType;"),
+            ("#ifdef KHAOZ_EXPERIMENTAL", "typedef int khaoz_test_experimental;", None),
+        ):
+            with self.subTest(opening=opening, content=content):
+                if extra is not None:
+                    bridge.write_text(extra + "\n")
+                world.write_text(f"{clean}{opening}\n{content}\n#endif\n")
+                try:
+                    self.assert_rejected(self.run_guard("--source"), "public-conditional")
+                finally:
+                    world.write_text(clean)
+                    bridge.unlink(missing_ok=True)
+
+    def test_rejects_vendor_alias_in_non_windows_branch(self):
+        self.assert_passed(self.run_guard("--source"))
+        with (self.headers / "khaoz_world.h").open("a") as header:
+            header.write("#ifndef _WIN32\ntypedef int EMotionType;\n#endif\n")
+        self.assert_rejected(self.run_guard("--source"), "vendor-declaration")
+
+    def test_requires_every_header_in_each_target(self):
+        self.assert_passed(self.run_guard("--source"))
+        (self.headers / "platform_bridge.h").write_text("#pragma once\n")
+        with (self.headers / "khaoz_world.h").open("a") as header:
+            header.write('#ifndef _WIN32\n#include "platform_bridge.h"\n#endif\n')
+        self.assert_rejected(self.run_guard("--source"), "win-x64: missing public headers")
+
     def test_source_requires_a_clang_ast(self):
         with self.subTest("compiler missing"):
             self.assert_rejected(self.run_guard("--source", clang=self.root / "missing-clang"), "missing-clang")
         with self.subTest("compiler cannot parse a header"):
+            self.assert_passed(self.run_guard("--source"))
             with (self.headers / "khaoz_world.h").open("a") as header:
                 header.write("#error invalid ABI header\n")
-            self.assert_rejected(self.run_guard("--source"), "error:")
+            result = self.run_guard("--source")
+            self.assertEqual(result.returncode, 1, result.stderr)
 
     def test_extra_linked_export(self):
         system = platform.system()

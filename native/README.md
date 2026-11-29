@@ -44,9 +44,10 @@ registers its sources and tests in its own `src/physics/<area>/CMakeLists.txt`, 
 `khaoz_native_objects` and `khaoz_native_tests` targets. ABI translations belong in `src/abi`.
 The root adds each physics area when its module list exists. ABI types use the `khaoz_` prefix.
 Enum members and constants use `KHAOZ_`. The source check needs Clang (`clang` on PATH or
-`CLANG` set to its executable). It reads the C11 declarations for the same x64 Windows target used
-to generate bindings, then checks the generated C# separately. Keep vendor types and IDs inside
-`src/physics`.
+`CLANG` set to its executable). It parses the C11 umbrella for each supported RID and requires
+each parse to reach every public header. Public preprocessor conditionals are limited to
+include guards, Windows checks, C++ linkage and fixture export decoration. The guard checks the
+generated C# separately. Keep vendor types and IDs inside `src/physics`.
 
 Restore local tools with `dotnet tool restore` before generating bindings. ClangSharp 23.1.5 runs
 on .NET 11. The adapter targets .NET 10. Run `sh native/scripts/generate-bindings.sh` for all active

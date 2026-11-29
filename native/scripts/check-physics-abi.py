@@ -11,7 +11,12 @@ from pathlib import Path
 
 
 AREAS = ("core", "world", "shapes", "dynamics", "cloth", "checkpoint")
-RIDS = ("osx-arm64", "win-x64", "linux-x64", "linux-arm64")
+C_TARGETS = {
+    "osx-arm64": "arm64-apple-macosx15.0",
+    "win-x64": "x86_64-pc-windows-msvc",
+    "linux-x64": "x86_64-unknown-linux-gnu",
+    "linux-arm64": "aarch64-unknown-linux-gnu",
+}
 ENGINE_NAME = re.compile(r"khaoz_[a-z0-9_]+")
 VENDOR_NAME = re.compile(
     r"\b\w*(?:jolt|jph)\w*\b|\b(?:BodyID|SubShapeID|ObjectLayer|BroadPhaseLayer|RVec3|RMat44|PhysicsSystem)\b",
@@ -20,6 +25,11 @@ VENDOR_NAME = re.compile(
 COMMENTS_OR_STRINGS = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
 DIRECTIVE = re.compile(r"^\s*(?:#|%:|\?\?=)\s*(\w+)\b(.*)$", re.M)
 INCLUDE = re.compile(r'(?:"([^"]+)"|<([^>]+)>)')
+INCLUDE_TRACE = re.compile(r"^\.+ (.+)$", re.M)
+INCLUDE_GUARD = re.compile(r"KHAOZ_[A-Z0-9_]+_H")
+PRESENCE_TEST = re.compile(r"!?\s*defined(?:\s*\(\s*(\w+)\s*\)|\s+(\w+))")
+FIXTURE_MACRO = "KHAOZ_NATIVE_FIXTURE_BUILD"
+CONDITIONAL_MACROS = {"_WIN32", "__cplusplus", FIXTURE_MACRO}
 ENGINE_CONSTANT = re.compile(r"KHAOZ_[A-Z0-9_]+")
 C_NAMED_DECLARATIONS = {"TypedefDecl", "RecordDecl", "EnumDecl", "EnumConstantDecl", "FunctionDecl", "VarDecl"}
 CS_TYPE = re.compile(r"\b(class|struct|enum|interface|record(?:\s+(?:class|struct))?)\s+(@?[A-Za-z_]\w*)")
@@ -107,16 +117,26 @@ def clang_nodes(node):
         yield from clang_nodes(child)
 
 
-def c_exports(include_root, header):
-    # The Windows fixture view makes export visibility and Cdecl explicit.
+def c_declarations(include_root, umbrella, public_headers, rid, target):
     clang = os.environ.get("CLANG") or "clang"
-    output = tool_output(
-        clang, "-x", "c", "-std=c11", "-pedantic-errors", "-ffreestanding",
-        "--target=x86_64-pc-windows-msvc", "-DKHAOZ_NATIVE_FIXTURE_BUILD",
-        "-fsyntax-only", "-Xclang", "-ast-dump=json", "-I", include_root, header,
+    windows = rid == "win-x64"
+    fixture = [f"-D{FIXTURE_MACRO}"] if windows else []
+    result = subprocess.run(
+        [clang, "-x", "c", "-std=c11", "-pedantic-errors", "-ffreestanding", f"--target={target}", *fixture,
+         "-fsyntax-only", "-fno-color-diagnostics", "-H", "-Xclang", "-ast-dump=json", "-I", include_root, umbrella],
+        check=True, capture_output=True, text=True, errors="replace",
     )
+    # This parse's include trace also records headers with no declarations in the JSON AST.
+    visited = {umbrella}
+    visited.update(Path(file).resolve() for file in INCLUDE_TRACE.findall(result.stderr))
+    missing = ", ".join(str(path.relative_to(include_root)) for path in sorted(public_headers - visited))
+    if missing:
+        raise ValueError(f"{rid}: missing public headers from the Clang parse: {missing}")
+
+    declarations = set()
     exports = {}
-    for decl in clang_nodes(parse_clang_ast(output)):
+    export_attribute = "DLLExportAttr" if windows else "VisibilityAttr"
+    for decl in clang_nodes(parse_clang_ast(result.stdout)):
         kind = decl.get("kind")
         name = decl.get("name")
         if kind not in C_NAMED_DECLARATIONS or not name or decl.get("isImplicit"):
@@ -129,14 +149,15 @@ def c_exports(include_root, header):
         if not path.is_relative_to(include_root):
             continue
 
-        require_engine_name(path, name, ENGINE_CONSTANT if kind == "EnumConstantDecl" else ENGINE_NAME)
-        if not any(child.get("kind") == "DLLExportAttr" for child in decl.get("inner", ())):
+        declarations.add((path, kind, name))
+        if not any(child.get("kind") == export_attribute for child in decl.get("inner", ())):
             continue
         names = exports.setdefault(path, set())
-        if kind != "FunctionDecl" or not decl["type"]["qualType"].endswith("__attribute__((cdecl))") or name in names:
-            raise ValueError(f"unrecognized or duplicate C export declaration: {path}: {name}")
+        if (kind != "FunctionDecl" or name in names
+                or (windows and not decl["type"]["qualType"].endswith("__attribute__((cdecl))"))):
+            raise ValueError(f"{rid}: unrecognized or duplicate C export declaration: {path}: {name}")
         names.add(name)
-    return exports
+    return declarations, exports
 
 
 def check_cs_type_names(path, source):
@@ -181,34 +202,87 @@ def compare(label, expected, actual):
         raise ValueError(f"{label}: missing [{missing}], extra [{extra}]")
 
 
-def scan_headers(include_root, path, headers):
-    if path in headers:
-        return
+def opening_macro(directive, argument):
+    if directive == "if":
+        match = PRESENCE_TEST.fullmatch(argument)
+        return (match[1] or match[2]) if match else None
+    return argument
+
+
+def check_public_conditionals(path, source, directives):
+    guard = None
+    if len(directives) >= 2:
+        opening, definition = directives[:2]
+        macro = opening[2].strip()
+        if (opening[1] == "ifndef" and INCLUDE_GUARD.fullmatch(macro)
+                and definition[1] == "define" and definition[2].strip() == macro
+                and not source[:opening.start()].strip() and not source[opening.end():definition.start()].strip()):
+            guard = macro
+
+    stack = []
+    for i, match in enumerate(directives):
+        directive, argument = match[1], match[2].strip()
+        if directive in {"if", "ifdef", "ifndef"}:
+            macro = opening_macro(directive, argument)
+            if macro not in CONDITIONAL_MACROS and not (i == 0 and guard is not None and macro == guard):
+                raise ValueError(f"public-conditional: {path}: unsupported #{directive} {argument}")
+            stack.append((macro, match.end()))
+        elif directive in {"elif", "elifdef", "elifndef"}:
+            raise ValueError(f"public-conditional: {path}: unsupported #{directive} {argument}")
+        elif directive in {"else", "endif"} and stack:
+            macro, start = stack.pop()
+            body = source[start:match.start()].strip()
+            if macro == "__cplusplus" and (directive != "endif" or not re.fullmatch(r'extern\s+"C"\s*\{|\}', body)):
+                raise ValueError(f"public-conditional: {path}: __cplusplus may only wrap C linkage")
+            if macro == FIXTURE_MACRO and not re.fullmatch(
+                r"#\s*define\s+KHAOZ_API(?:\s+__declspec\s*\(\s*dllexport\s*\))?", body
+            ):
+                raise ValueError(f"public-conditional: {path}: {FIXTURE_MACRO} may only select export decoration")
+            if macro == guard and (directive != "endif" or source[match.end():].strip()):
+                raise ValueError(f"public-conditional: {path}: the include guard must wrap the entire header")
+            if directive == "else":
+                stack.append((macro, match.end()))
+    return guard
+
+
+def validate_public_header(include_root, path):
     source = uncomment(path.read_text(encoding="utf-8"))
-    declarations = DIRECTIVE.sub("", source)
-    check_vendor_tokens(path, declarations)
-    headers.add(path)
-    for directive, argument in DIRECTIVE.findall(source):
+    check_vendor_tokens(path, DIRECTIVE.sub("", source))
+    directives = list(DIRECTIVE.finditer(source))
+    guard = check_public_conditionals(path, source, directives)
+    for i, match in enumerate(directives):
+        directive, argument = match[1], match[2].strip()
         if directive not in {"include", "include_next", "import"}:
             check_vendor_tokens(path, argument)
-            if directive == "define":
-                require_engine_name(path, argument.split()[0].split("(")[0], ENGINE_CONSTANT)
+            if directive in {"define", "undef"}:
+                names = argument.partition("(")[0].split()
+                if not names:
+                    raise ValueError(f"public-conditional: {path}: missing macro name in #{directive}")
+                name = names[0]
+                if name in CONDITIONAL_MACROS:
+                    raise ValueError(f"public-conditional: {path}: cannot change {name}")
+                if INCLUDE_GUARD.fullmatch(name) and not (i == 1 and name == guard and directive == "define"):
+                    raise ValueError(f"public-conditional: {path}: {name} must be defined by its own include guard")
+                if directive == "define":
+                    require_engine_name(path, name, ENGINE_CONSTANT)
             continue
-        match = INCLUDE.fullmatch(argument.strip()) if directive == "include" else None
-        if match is None:
-            raise ValueError(f"unrecognized public include: {path}: {argument.strip()}")
-        name = match[1] or match[2]
+
+        include = INCLUDE.fullmatch(argument) if directive == "include" else None
+        if include is None:
+            raise ValueError(f"unrecognized public include: {path}: {argument}")
+        name = include[1] or include[2]
         if VENDOR_NAME.search(name) or "third_party" in Path(name).parts:
             raise ValueError(f"vendor-include: {path}: {name}")
-        if match[2] and name in {"stddef.h", "stdint.h", "stdbool.h"}:
+        if include[2] and name in {"stddef.h", "stdint.h", "stdbool.h"}:
             continue
-        for parent in (path.parent, include_root):
+        parents = (path.parent, include_root) if include[1] else (include_root,)
+        for parent in parents:
             candidate = (parent / name).resolve()
             if candidate.is_relative_to(include_root) and candidate.is_file():
-                scan_headers(include_root, candidate, headers)
                 break
         else:
             raise ValueError(f"public include escapes the ABI header tree or is missing: {path}: {name}")
+    return guard
 
 
 def generated_exports(path):
@@ -231,32 +305,34 @@ def source_check(root, exports):
     include_root = (root / "native/include").resolve()
     interop = root / "KhaozEngine.Physics.Jolt/Interop"
     umbrella = include_root / "khaoz/khaoz_native.h"
-    headers = set()
-    scan_headers(include_root, umbrella, headers)
     area_headers = {include_root / "khaoz" / f"khaoz_{area}.h" for area in AREAS}
-    missing_headers = ", ".join(header.name for header in sorted(area_headers - headers))
-    if missing_headers:
-        raise ValueError(f"areas missing from khaoz_native.h: {missing_headers}")
+    public_headers = {path for path in include_root.rglob("*") if path.is_file()} | area_headers | {umbrella}
+    guards = {}
+    for header in sorted(public_headers):
+        guard = validate_public_header(include_root, header)
+        if guard is not None:
+            if guard in guards:
+                raise ValueError(f"public-conditional: {header}: {guard} is also used by {guards[guard]}")
+            guards[guard] = header
 
-    translation_units = [umbrella]
-    for header in sorted(include_root.rglob("*.h")):
-        if header not in headers:
-            scan_headers(include_root, header, headers)
-            translation_units.append(header)
+    declarations = set()
+    target_exports = {}
+    for rid, target in C_TARGETS.items():
+        target_declarations, target_exports[rid] = c_declarations(include_root, umbrella, public_headers, rid, target)
+        declarations.update(target_declarations)
+    for path, kind, name in sorted(declarations):
+        require_engine_name(path, name, ENGINE_CONSTANT if kind == "EnumConstantDecl" else ENGINE_NAME)
 
-    declared_exports = {}
-    for header in translation_units:
-        for path, names in c_exports(include_root, header).items():
-            declared_exports.setdefault(path, set()).update(names)
+    for rid, declared_exports in target_exports.items():
+        for area, expected in exports.items():
+            header = include_root / "khaoz" / f"khaoz_{area}.h"
+            compare(f"{rid} {area} C declarations", expected, declared_exports.get(header, set()))
+        for header in sorted(declared_exports.keys() - area_headers):
+            compare(f"{rid} exports outside the ABI areas in {header}", set(), declared_exports[header])
 
     for area, expected in exports.items():
-        header = include_root / "khaoz" / f"khaoz_{area}.h"
-        compare(f"{area} C declarations", expected, declared_exports.get(header, set()))
         managed = interop / f"KhaozNative.{area.capitalize()}.g.cs"
         compare(f"{area} generated imports", expected, generated_exports(managed))
-
-    for header in sorted(declared_exports.keys() - area_headers):
-        compare(f"exports outside the ABI areas in {header}", set(), declared_exports[header])
 
     area_bindings = {interop / f"KhaozNative.{area.capitalize()}.g.cs" for area in AREAS}
     for managed in interop.glob("*.g.cs"):
@@ -309,7 +385,7 @@ def main():
             print("Verified native headers, generated imports and export lists.")
         else:
             rid, library = args.binary
-            if rid not in RIDS:
+            if rid not in C_TARGETS:
                 raise ValueError(f"unsupported RID: {rid}")
             compare(f"{rid} linked exports", set().union(*exports.values()), binary_exports(rid, library))
             print(f"Verified {rid} linked exports.")

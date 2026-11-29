@@ -1,5 +1,8 @@
 using System;
 using System.Linq;
+using System.Numerics;
+using KhaozEngine.Gpu;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
@@ -102,6 +105,49 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
                     Assert.False(bare.Color.SequenceEqual(over.Color), $"writer {writer} must draw visible pixels");
                 output.WriteLine($"writer {writer} preserved opaque R8 at {samples} samples");
             }
+        }
+    }
+
+    [GpuTheory]
+    [InlineData(false, 0)]
+    [InlineData(false, 1)]
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    [InlineData(true, 0)]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    [InlineData(true, 3)]
+    public void CompiledEffectsPreservePrefilledAttachmentsWhileChangingColor(bool motion, int writer)
+    {
+        Identity();
+        stage.Configure(motion);
+        const byte visibilitySeed = 64;
+        var motionSeed = new Vector2(MotionMath.Sentinel, -.375f);
+        Color Prefill(IGpuFramebuffer framebuffer, uint slot, Color original)
+        {
+            if (!ShadowVisibilityTargets.HasVisibility(framebuffer.Outputs)) return original;
+            if (slot == ShadowVisibilityTargets.Attachment(motion))
+                return new Color(visibilitySeed / 255f, 0, 0, 0);
+            if (motion && slot == MotionMath.Attachment)
+                return new Color(motionSeed.X, motionSeed.Y, 0, 0);
+            return original;
+        }
+
+        var bare = stage.Capture(_ => { }, mapColorClear: Prefill);
+        Assert.Equal(LitVisibilityGpuScene.W * LitVisibilityGpuScene.H, bare.Visibility.Length);
+        Assert.All(bare.Visibility, value => Assert.Equal(visibilitySeed, value));
+        if (motion) AssertMotion();
+
+        var over = stage.Capture(s => s.Preserver(writer), begin: false, mapColorClear: Prefill);
+        Assert.False(bare.Color.SequenceEqual(over.Color));
+        Assert.Equal(bare.Visibility, over.Visibility);
+        if (motion) AssertMotion();
+
+        void AssertMotion()
+        {
+            var motionPixels = stage.Scene.ReadMotionTargetForTests().Motion;
+            Assert.Equal(bare.Visibility.Length, motionPixels.Length);
+            Assert.All(motionPixels, value => Assert.Equal(motionSeed, value));
         }
     }
 

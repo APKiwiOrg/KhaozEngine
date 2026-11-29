@@ -1,0 +1,24 @@
+{
+  "programs": [
+    {"id": "effects.line", "source": "line.slang", "vertex": "vertexMain", "fragment": "fragmentMain"},
+    {"id": "effects.billboard", "source": "billboard.slang", "vertex": "vertexMain", "fragment": "fragmentMain"},
+    {"id": "effects.particle", "source": "particle.slang", "vertex": "vertexMain", "fragment": "fragmentMain"},
+    {"id": "effects.distortion", "source": "distortion.slang", "vertex": "vertexMain", "fragment": "fragmentMain"},
+    {"id": "effects.beam", "source": "beam.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": ""}, {"name": "visibility3", "defines": {"KHAOZ_VISIBILITY_SLOT": "3"}}] },
+    {"id": "effects.beam-motion", "source": "beam.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "", "defines": {"KHAOZ_MOTION_OUTPUT": "1"}}, {"name": "visibility4", "defines": {"KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_MOTION_OUTPUT": "1"}}] },
+    {"id": "effects.textured-billboard", "source": "textured-billboard.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": ""}, {"name": "visibility3", "defines": {"KHAOZ_VISIBILITY_SLOT": "3"}}] },
+    {"id": "effects.textured-billboard-motion", "source": "textured-billboard.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "", "defines": {"KHAOZ_MOTION_OUTPUT": "1"}}, {"name": "visibility4", "defines": {"KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_MOTION_OUTPUT": "1"}}] },
+    {"id": "effects.trail", "source": "trail.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": ""}, {"name": "visibility3", "defines": {"KHAOZ_VISIBILITY_SLOT": "3"}}] },
+    {"id": "effects.trail-motion", "source": "trail.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "", "defines": {"KHAOZ_MOTION_OUTPUT": "1"}}, {"name": "visibility4", "defines": {"KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_MOTION_OUTPUT": "1"}}] },
+    {"id": "effects.overlay-mesh", "source": "overlay-mesh.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": ""}, {"name": "visibility3", "defines": {"KHAOZ_VISIBILITY_SLOT": "3"}}] },
+    {"id": "effects.overlay-mesh-motion", "source": "overlay-mesh.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "", "defines": {"KHAOZ_MOTION_OUTPUT": "1"}}, {"name": "visibility4", "defines": {"KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_MOTION_OUTPUT": "1"}}] }
+  ]
+}

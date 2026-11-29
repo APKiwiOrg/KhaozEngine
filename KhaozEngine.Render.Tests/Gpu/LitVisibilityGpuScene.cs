@@ -169,7 +169,8 @@ public sealed class LitVisibilityGpuScene : IDisposable
         }
     }
 
-    internal (byte[] Visibility, byte[] Color) Capture(Action<LitVisibilityGpuScene> draw, bool begin = true, bool cameraCut = true)
+    internal (byte[] Visibility, byte[] Color) Capture(Action<LitVisibilityGpuScene> draw, bool begin = true,
+        bool cameraCut = true, Func<IGpuFramebuffer, uint, Color, Color>? mapColorClear = null)
     {
         Scene3D s = Scene;
         if (begin)
@@ -180,8 +181,11 @@ public sealed class LitVisibilityGpuScene : IDisposable
         s.EffectTimeSeconds = 1;
         draw(this);
         s.PrepareFrame();
+        IGpuCommandList commands = _commands!;
+        if (mapColorClear is not null)
+            commands = new RecordingGpuCommandList(commands) { MapColorClear = mapColorClear };
         using (GpuRecording.Open(Device, _commands!, nameof(LitVisibilityGpuScene)))
-            s.RenderInternal(_commands!, W, H, _target!);
+            s.RenderInternal(commands, W, H, _target!);
         Device.Submit(_commands!);
         Device.WaitForIdle();
         byte[] visibility = s.ResolvedVisibilityTarget is { } target ? ReadR8(Device, target) : [];

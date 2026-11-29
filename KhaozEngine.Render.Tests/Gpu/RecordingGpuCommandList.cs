@@ -157,8 +157,12 @@ namespace KhaozEngine.Tests.Gpu
             NoteFramebuffer(fb);
             Inner.SetFramebuffer(fb);
         }
+        internal Func<IGpuFramebuffer, uint, Color, Color>? MapColorClear { get; init; }
+
         public void ClearColorTarget(uint index, Color rgba)
         {
+            if (MapColorClear is { } map && FramebufferBindings.Count > 0)
+                rgba = map(FramebufferBindings[^1], index, rgba);
             _colourClears.Add(new ColourClear(index, rgba));
             _colourClearTargets.Add(FramebufferBindings.Count > 0 ? FramebufferBindings[^1] : null);
             Inner.ClearColorTarget(index, rgba);

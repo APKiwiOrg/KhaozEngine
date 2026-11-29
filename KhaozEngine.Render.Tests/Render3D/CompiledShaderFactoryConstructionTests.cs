@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 using RecordingDevice = KhaozEngine.Tests.Render2D.SpriteBatchMaskedTestRig.RecordingDevice;
@@ -54,6 +55,40 @@ public sealed class CompiledShaderFactoryConstructionTests
         ConstructSceneHost(gpu, factory, preview: false);
 
         AssertNoLiveResources((FakeGpuResourceFactory)gpu.Factory, factory);
+    }
+
+    [Fact]
+    public void SceneReleasesResourcesWhenAnEffectRefusesAfterPostPreflight()
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var factory = new CompiledFactory(gpu.Factory, refusedProgramId: "effects.distortion");
+
+        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(() => ConstructSceneHost(gpu, factory, preview: false));
+
+        Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
+        Assert.Equal("effects.distortion", refusal.ProgramId);
+        Assert.Empty(refusal.Variant);
+        var handles = (FakeGpuResourceFactory)gpu.Factory;
+        Assert.Contains(handles.ShaderSets, shaders => shaders.Program?.Id == "post.palette");
+        AssertNoLiveResources(handles, factory);
+    }
+
+    [Fact]
+    public void StandaloneEffectReleasesItsDefaultWhenAMotionProgramIsRefused()
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var factory = new CompiledFactory(gpu.Factory, refusedProgramId: "effects.beam-motion");
+        using var device = new RecordingDevice(gpu, factory);
+
+        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(
+            () => new BeamRenderer(device, TemporalVisibilityLayoutTests.Layout(true, true)));
+
+        Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
+        Assert.Equal("effects.beam-motion", refusal.ProgramId);
+        Assert.Equal("visibility4", refusal.Variant);
+        var handles = (FakeGpuResourceFactory)gpu.Factory;
+        Assert.Contains(handles.ShaderSets, shaders => shaders.Program?.Id == "effects.beam");
+        AssertNoLiveResources(handles, factory);
     }
 
     [Fact]

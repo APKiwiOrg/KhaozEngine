@@ -31,12 +31,12 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             var factory = gd.Factory;
+            _shaders = factory.CreateShaders(Render3DShaderBundle.Get("effects.line"));
 
             _ubo = factory.CreateBuffer(new GpuBufferDescription(64, GpuBufferUsage.UniformBuffer)); // mat4 ViewProj
             _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex)));
             _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _ubo));
-            _shaders = factory.CreateShadersFromSpirv(ShaderSources.LineVert, ShaderSources.LineFrag);
 
             _pipeline = BuildPipeline(factory, targetOutput);
         }

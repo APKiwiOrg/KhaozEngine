@@ -31,14 +31,13 @@ namespace KhaozEngine.Render3D.Rendering
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
-        /// <summary>Build the overlay pipeline(s). One pipeline is created per entry in <paramref name="blends"/>
-        /// (e.g. billboards pass alpha then additive); index 0 is the default used by <see cref="Draw"/>.</summary>
-        public OverlayRenderer(IGpuDevice gd, GpuOutputDescription targetOutput, string vertSpirv, string fragSpirv,
+        /// <summary>Builds an overlay pipeline for each supplied blend.</summary>
+        public OverlayRenderer(IGpuDevice gd, GpuOutputDescription targetOutput, GpuShaderProgram program,
             GpuVertexLayoutDescription vertexLayout, uint stride, GpuPrimitiveTopology topology,
             params GpuBlendAttachment[] blends)
-            : this(gd, targetOutput, vertSpirv, fragSpirv, vertexLayout, stride, topology, null, blends) { }
+            : this(gd, targetOutput, program, vertexLayout, stride, topology, null, blends) { }
 
-        public OverlayRenderer(IGpuDevice gd, GpuOutputDescription targetOutput, string vertSpirv, string fragSpirv,
+        public OverlayRenderer(IGpuDevice gd, GpuOutputDescription targetOutput, GpuShaderProgram program,
             GpuVertexLayoutDescription vertexLayout, uint stride, GpuPrimitiveTopology topology,
             AtmosphereBindings? atmosphere = null, params GpuBlendAttachment[] blends)
         {
@@ -48,6 +47,7 @@ namespace KhaozEngine.Render3D.Rendering
             _gd = gd;
             _stride = stride;
             var factory = gd.Factory;
+            _shaders = factory.CreateShaders(program);
 
             _atmosphere = atmosphere;
             var uniform = new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer,
@@ -69,8 +69,6 @@ namespace KhaozEngine.Render3D.Rendering
                 _sets[i] = factory.CreateResourceSet(new GpuResourceSetDescription(_layout,
                     atmosphere is null ? new IGpuBindableResource[] { _ubos[i] } : atmosphere.AppendResources(_ubos[i])));
             }
-
-            _shaders = factory.CreateShadersFromSpirv(vertSpirv, fragSpirv);
 
             _pipelines = new IGpuPipeline[blends.Length];
             for (int i = 0; i < blends.Length; i++)

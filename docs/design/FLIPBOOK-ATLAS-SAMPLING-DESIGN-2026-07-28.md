@@ -19,9 +19,9 @@ into one float and documents itself as having no spare bit: the maximum is exact
 the last integer float32 represents exactly. The fragment shader decodes it with mirror `mod`/`floor`
 math.
 
-The carrier is `vFlip.w`, and **no varying in `ShaderSources.Effects.cs` carried a `flat` qualifier**.
-There was no `flat` anywhere in the engine's Render3D shaders at all. So a value that is identical at
-every vertex of the quad was still handed to perspective-correct interpolation.
+The carrier is `vFlip.w`. The original shader handed that value to perspective-correct interpolation
+even though it is identical at every vertex of the quad. The compiled particle program marks it
+`nointerpolation` in both stages.
 
 That is exact in infinite precision and not guaranteed exact in float32. Hardware that evaluates a
 plane equation (`v0 + dvdx*x + dvdy*y`, both gradients exactly zero for a constant) reproduces the

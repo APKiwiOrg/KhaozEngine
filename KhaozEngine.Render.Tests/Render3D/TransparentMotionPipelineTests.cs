@@ -13,13 +13,11 @@ namespace KhaozEngine.Tests.Render3D;
 /// builds exactly what it always did.</summary>
 public sealed class TransparentMotionPipelineTests
 {
-    // Each pass's pipelines built from `vertex` and `fragment`, in build order: attachment 0 takes that pipeline's
-    // colour blend, and every later attachment keeps its destination whole, the motion one included.
-    static void AssertBlends(FakeGpuResourceFactory factory, string vertex, string fragment, int attachments,
+    static void AssertBlends(FakeGpuResourceFactory factory, Func<FakeGraphicsPipelineRequest, bool> match, int attachments,
         params GpuBlendAttachment[] colours)
     {
         FakeGraphicsPipelineRequest[] built = factory.GraphicsPipelines
-            .Where(p => p.VertexGlsl == vertex && p.FragmentGlsl == fragment).ToArray();
+            .Where(match).ToArray();
         Assert.Equal(colours.Length, built.Length);
         for (int p = 0; p < built.Length; p++)
         {
@@ -38,16 +36,16 @@ public sealed class TransparentMotionPipelineTests
         GpuBlendAttachment alpha = GpuBlendAttachment.AlphaBlend, additive = GpuBlendAttachment.Additive;
 
         using (new TexturedBillboardRenderer(device, ModelTargets.Temporal))
-            AssertBlends(factory, ShaderSources.BillboardVert, ShaderSources.TexturedBillboardMotionFrag, 4,
+            AssertBlends(factory, p => p.ProgramId == "effects.textured-billboard-motion", 4,
                 alpha, additive);
         using (new BeamRenderer(device, ModelTargets.Temporal))
-            AssertBlends(factory, ShaderSources.BeamVert, ShaderSources.BeamMotionFrag, 4, additive);
+            AssertBlends(factory, p => p.ProgramId == "effects.beam-motion", 4, additive);
         using (new TrailRenderer(device, ModelTargets.Temporal))
-            AssertBlends(factory, ShaderSources.TrailVert, ShaderSources.TrailMotionFrag, 4, additive, alpha);
+            AssertBlends(factory, p => p.ProgramId == "effects.trail-motion", 4, additive, alpha);
         using (new OverlayMeshRenderer(device, ModelTargets.Temporal))
-            AssertBlends(factory, ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitMotionFrag, 4, alpha);
+            AssertBlends(factory, p => p.ProgramId == "effects.overlay-mesh-motion", 4, alpha);
         using (new SilhouetteRenderer(device, ModelTargets.Temporal))
-            AssertBlends(factory, ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag, 4, alpha);
+            AssertBlends(factory, p => p.FragmentGlsl == ShaderSources.SilhouetteMotionFrag, 4, alpha);
     }
 
     [Fact]
@@ -63,24 +61,17 @@ public sealed class TransparentMotionPipelineTests
         using (new OverlayMeshRenderer(device, ModelTargets.Base))
         using (new SilhouetteRenderer(device, ModelTargets.Base))
         {
-            Assert.Equal(7, factory.GraphicsPipelines.Count);
-            AssertBlends(factory, ShaderSources.BillboardVert, ShaderSources.TexturedBillboardFrag, 3,
+            AssertBlends(factory, p => p.ProgramId == "effects.textured-billboard", 3,
                 alpha, additive);
-            AssertBlends(factory, ShaderSources.BeamVert, ShaderSources.BeamFrag, 3, additive);
-            AssertBlends(factory, ShaderSources.TrailVert, ShaderSources.TrailFrag, 3, additive, alpha);
-            AssertBlends(factory, ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitFrag, 3, alpha);
-            AssertBlends(factory, ShaderSources.SilhouetteVert, ShaderSources.SilhouetteFrag, 3, alpha);
-            Assert.All(factory.GraphicsPipelines, p =>
+            AssertBlends(factory, p => p.ProgramId == "effects.beam", 3, additive);
+            AssertBlends(factory, p => p.ProgramId == "effects.trail", 3, additive, alpha);
+            AssertBlends(factory, p => p.ProgramId == "effects.overlay-mesh", 3, alpha);
+            AssertBlends(factory, p => p.FragmentGlsl == ShaderSources.SilhouetteFrag, 3, alpha);
+            Assert.All(factory.GraphicsPipelines.Where(p => p.Program is null), p =>
                 Assert.DoesNotContain("oMotion", p.FragmentGlsl, StringComparison.Ordinal));
 
-            // Nothing compiled the motion programs either, whether or not a pipeline would have used them.
-            string[] motion =
-            {
-                ShaderSources.TexturedBillboardMotionFrag, ShaderSources.BeamMotionFrag, ShaderSources.TrailMotionFrag,
-                ShaderSources.OverlayUnlitMotionFrag, ShaderSources.SilhouetteMotionFrag,
-            };
             Assert.NotEmpty(factory.ShaderRequests);
-            Assert.DoesNotContain(factory.ShaderRequests, r => motion.Contains(r.FragmentGlsl)
+            Assert.DoesNotContain(factory.ShaderRequests, r => r.Program?.Id.EndsWith("-motion", StringComparison.Ordinal) == true
                 || r.FragmentGlsl.Contains("oMotion", StringComparison.Ordinal));
         }
     }

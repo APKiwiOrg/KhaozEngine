@@ -51,9 +51,18 @@ solar disc in `khaoz.atmosphere`. Its physical branch selects discs from uniform
 feather derivatives run before the planet-limb test discards radiance. The starfield hashes a fixed cell
 grid in screen space. Both renderers load their programs at construction and reuse the shader sets when
 the output pipeline is rebuilt.
-The Effects shaders use `TonemapCommonGlsl` for display-space overlays. Render3D's remaining GLSL fullscreen
-stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, target outlines and the
-temporal resolve and its supporting passes. GLSL graphics programs go through
+Render3D loads the `effects` family at construction. Line, fill and depth-line renderers share
+`effects.line` and keep their own depth tests and topology. The display billboard, particle and distortion
+passes have their own programs. Distortion writes its offset field for `post.distortionApply`.
+The textured billboard, beam, trail and overlay mesh pairs select ordinary or motion programs from the
+framebuffer. Their `visibility3` and `visibility4` variants write zero to the visibility slot while the
+pipeline preserves the destination. The normal, depth and motion attachments use the same preserve blend.
+
+Billboards after post use `khaoz.tonemap` to map haze into display space before combining it with the
+billboard's source colour. Particles use premultiplied fog and scale haze by coverage and the
+non-additive fraction. Textured billboards, beams and trails use the shared linear fog composition.
+The remaining GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, target
+outlines and the temporal resolve and its supporting passes. GLSL graphics programs go through
 `CreateShadersFromSpirv`. The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Ocean FFT
@@ -158,7 +167,8 @@ on a compute entry, or any `computePreciseMath` field is invalid.
   built-in through a `__target_switch` (see `KhaozEngine.Gpu/Shaders/scaledCopy.slang`). On SPIR-V slangc lowers
   `SV_VertexID` to `VertexIndex` minus `BaseVertex`, which declares the `DrawParameters` capability the engine's
   Vulkan device does not enable, so Vulkan validation refuses the module.
-  `khaoz.fullscreen` force-inlines the triangle function so the imported call does not retain that capability.
+  `khaoz.fullscreen` force-inlines its triangle and instanced quad functions so imported calls retain no
+  `DrawParameters` capability.
 
 ### Model framebuffer outputs
 
@@ -171,8 +181,8 @@ Render3D owners pass `Render3DShaderBundle.Source` and cache extra sets by progr
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
 matching literal `SV_TargetN`. Visibility is a `float` at 3 or 4. Ambient diffuse is a `float4` at the
-last color attachment, 3, 4 or 5. For a preserving pass, pair the visibility output with the
-destination-preserving blend attachment.
+last color attachment, 3, 4 or 5. For a preserving pass, emit zero for each preserved output and assign it
+the destination-preserving blend attachment.
 
 ### Shared modules
 
@@ -188,7 +198,7 @@ because it requires no pipeline binding.
 |---|---|
 | `khaoz.atmosphere` | `AtmosphereParameters` mirrors the host's 384-byte uniform block. Geometry and transmittance integration need only that value. Single scattering takes the transmittance texture, and sky scattering takes both LUTs. Sky lookup and fog accept the caller's sky-view texture and sampler. `shadeAtmosphereFog` returns RGB and the transmission for the caller's other outputs. |
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
-| `khaoz.fullscreen` | `fullscreenTriangle` generates the shared `FullscreenVaryings` from the vertex index. UV is at `TEXCOORD0` before `SV_Position`, and the triangle uses the backend-specific vertex-index path described above. |
+| `khaoz.fullscreen` | `fullscreenTriangle` generates UV at `TEXCOORD0` before `SV_Position`. `instancedQuadUv` generates the six quad corners in draw order. Both use the backend-specific vertex index. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |
 

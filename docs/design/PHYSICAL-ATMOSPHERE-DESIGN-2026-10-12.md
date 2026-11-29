@@ -204,10 +204,9 @@ One shared GLSL chunk, `AtmosphereFogGlsl`, with its bindings chunk, spliced by 
   arithmetic for byte identity. Uncovered taps count as lit, so distant shadowed valley haze beyond the atlas
   and fog on non-lit consumers remain uncorrected. The volume in #1364 also leaves a separate ground-mist
   layer with its own base height open. Haze extinguishes only and takes the Earth air's colour.
-- **Where it applies.** `ModelFrag`, `ModelDissolveFrag`, `SkinnedModelFrag`, `SkinnedModelDissolveFrag`,
-  `SplatFrag`, `TileGroundFrag`, the foliage path, `WaterFrag`, `DecalFrag`, `BillboardFrag`,
-  `TexturedBillboardFrag`, `ParticleFrag`, `TrailFrag` and `BeamFrag`. Debug lines and `DistortionFrag` are left
-  alone.
+- **Where it applies.** Opaque model, skinned, splat, tile-ground and foliage receivers, plus water and
+  ground decals. Within the compiled effects family, billboards, textured billboards, particles, trails
+  and beams apply fog to their colour. Debug lines and distortion have no atmosphere bindings.
 - **Blend handling.** Opaque and alpha-blended draws use the full blend. Decals fog their own colour so their blend
   over an already fogged surface stays correct. Additive effects are attenuated by `T` only, so sparks do not turn
   into glowing fog.

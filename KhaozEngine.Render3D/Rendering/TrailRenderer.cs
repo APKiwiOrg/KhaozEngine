@@ -39,8 +39,8 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceSet _set;
         readonly IGpuResourceSet _additiveSet;
         readonly IGpuShaderSet _shaders;
-        readonly ModelVisibilityShaders _visibilityShaders = new();
-        IGpuShaderSet? _motionShaders;   // TrailMotionFrag, built only for a temporal model target
+        readonly CompiledModelOutputShaders _shaderVariants;
+        IGpuShaderSet? _motionShaders;
         IGpuPipeline _additive;                // rebuilt by SetOutputs when the MRT sample count (MSAA) changes
         IGpuPipeline _alpha;
         IGpuBuffer? _vb;
@@ -49,9 +49,22 @@ namespace KhaozEngine.Render3D.Rendering
         public TrailRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
+            var factory = gd.Factory;
+            _shaderVariants = new(factory, Render3DShaderBundle.Source);
+            _shaders = factory.CreateShaders(Render3DShaderBundle.Get("effects.trail"));
+            IGpuShaderSet shaders;
+            try
+            {
+                shaders = SelectShaders(modelOutputs);
+            }
+            catch
+            {
+                _shaders.Dispose();
+                throw;
+            }
+
             _ownsAtmosphere = atmosphere is null;
             _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
-            var factory = gd.Factory;
 
             _ubo = factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer));
             _additiveUbo = factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer));
@@ -63,21 +76,20 @@ namespace KhaozEngine.Render3D.Rendering
                 new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment))));
             _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo)));
             _additiveSet = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_additiveUbo)));
-            _shaders = factory.CreateShadersFromSpirv(ShaderSources.TrailVert, ShaderSources.TrailFrag);
 
-            _additive = BuildPipeline(factory, modelOutputs, GpuBlendAttachment.Additive);
-            _alpha = BuildPipeline(factory, modelOutputs, GpuBlendAttachment.AlphaBlend);
+            _additive = BuildPipeline(factory, modelOutputs, shaders, GpuBlendAttachment.Additive);
+            _alpha = BuildPipeline(factory, modelOutputs, shaders, GpuBlendAttachment.AlphaBlend);
         }
 
-        /// <summary>Rebuild both pipelines for a new model-MRT output description (e.g. multisampled for MSAA - a
-        /// pipeline's sample count must match its framebuffer). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Rebuild both pipelines for a new model-MRT output description.</summary>
         public void SetOutputs(GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null)
         {
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _visibilityShaders.Release(retired);
+            IGpuShaderSet shaders = SelectShaders(modelOutputs);
+            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _shaderVariants.Release(retired);
             ResourceRetirement.Free(_additive, retired);
             ResourceRetirement.Free(_alpha, retired);
-            _additive = BuildPipeline(_gd.Factory, modelOutputs, GpuBlendAttachment.Additive);
-            _alpha = BuildPipeline(_gd.Factory, modelOutputs, GpuBlendAttachment.AlphaBlend);
+            _additive = BuildPipeline(_gd.Factory, modelOutputs, shaders, GpuBlendAttachment.Additive);
+            _alpha = BuildPipeline(_gd.Factory, modelOutputs, shaders, GpuBlendAttachment.AlphaBlend);
             if (MotionMath.IsTemporal(modelOutputs)) return;
             // The old pipelines and their temporal program share the completion boundary.
             ResourceRetirement.Free(_motionShaders, retired);
@@ -87,7 +99,11 @@ namespace KhaozEngine.Render3D.Rendering
         /// <summary>Whether the temporal program is held. For tests.</summary>
         internal bool HoldsMotionShadersForTests => _motionShaders is not null;
 
-        IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, GpuBlendAttachment color0)
+        IGpuShaderSet SelectShaders(in GpuOutputDescription outputs) =>
+            _shaderVariants.Select(outputs, "effects.trail", "effects.trail-motion", () => _shaders,
+                () => _motionShaders ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("effects.trail-motion")));
+
+        IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, IGpuShaderSet shaders, GpuBlendAttachment color0)
         {
             var vertexLayout = new GpuVertexLayoutDescription(
                 new GpuVertexElement("Position", GpuVertexElementFormat.Float3),
@@ -108,11 +124,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { _layout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.TrailVert,
-                    MotionMath.IsTemporal(modelOutputs) ? ShaderSources.TrailMotionFrag : ShaderSources.TrailFrag, preserve: true, out IGpuShaderSet visibilityShaders)
-                    ? visibilityShaders : MotionMath.IsTemporal(modelOutputs)
-                        ? _motionShaders ??= factory.CreateShadersFromSpirv(ShaderSources.TrailVert, ShaderSources.TrailMotionFrag)
-                        : _shaders,
+                ShaderSet = shaders,
                 VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout },
                 Outputs = modelOutputs,
             });
@@ -159,7 +171,7 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _additive.Dispose();
             _alpha.Dispose();
-            _shaders.Dispose(); _visibilityShaders.Dispose();
+            _shaders.Dispose(); _shaderVariants.Dispose();
             _motionShaders?.Dispose();
             _set.Dispose();
             _additiveSet.Dispose();

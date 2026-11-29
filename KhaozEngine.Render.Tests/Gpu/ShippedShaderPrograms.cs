@@ -61,10 +61,6 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("TileGroundMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundMotionFrag, 6);
             yield return new("TileGroundReliefMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefMotionFrag, 6);
             yield return new("TileGroundReliefHexMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefHexMotionFrag, 6);
-            yield return new("TexturedBillboardMotion", ShaderSources.BillboardVert, ShaderSources.TexturedBillboardMotionFrag);
-            yield return new("BeamMotion", ShaderSources.BeamVert, ShaderSources.BeamMotionFrag);
-            yield return new("TrailMotion", ShaderSources.TrailVert, ShaderSources.TrailMotionFrag);
-            yield return new("OverlayMeshMotion", ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitMotionFrag);
             // The silhouette's base pair is not in this catalog (a gap that predates this plan, see its issue). Its
             // temporal variant is, with the pipeline and layout rows the binding tests need.
             yield return new("SilhouetteMotion", ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag);
@@ -110,18 +106,7 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("PointShadowClear",
                 ShaderSources.PointShadowClearVert, ShaderSources.PointShadowClearFrag);
 
-            // Render3D effects and overlays.
-            yield return new("Beam", ShaderSources.BeamVert, ShaderSources.BeamFrag);
-            // Three call sites: DepthLineRenderer, and LineRenderer plus FillRenderer via OverlayRenderer.
-            yield return new("Line", ShaderSources.LineVert, ShaderSources.LineFrag);
-            yield return new("Billboard", ShaderSources.BillboardVert, ShaderSources.BillboardFrag);
-            yield return new("TexturedBillboard",
-                ShaderSources.BillboardVert, ShaderSources.TexturedBillboardFrag);
-            yield return new("Particle", ShaderSources.ParticleVert, ShaderSources.ParticleFrag);
-            yield return new("Trail", ShaderSources.TrailVert, ShaderSources.TrailFrag);
-            yield return new("Distortion", ShaderSources.DistortionVert, ShaderSources.DistortionFrag);
             yield return new("GroundDecal", ShaderSources.DecalVert, ShaderSources.DecalFrag);
-            yield return new("OverlayMesh", ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitFrag);
 
             // Render3D target outlines. Rigid masks cut interiors, skinned masks stay uncut, and both share a composite.
             yield return new("TargetOutlineRigidFull",

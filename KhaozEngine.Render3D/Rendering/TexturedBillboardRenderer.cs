@@ -28,8 +28,8 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceLayout _layout;   // UBO(vert) + texture(frag) + sampler(frag)
         readonly IGpuSampler _sampler;         // device built-in linear sampler (non-owning)
         readonly IGpuShaderSet _shaders;
-        readonly ModelVisibilityShaders _visibilityShaders = new();
-        IGpuShaderSet? _motionShaders;   // TexturedBillboardMotionFrag, built only for a temporal model target
+        readonly CompiledModelOutputShaders _shaderVariants;
+        IGpuShaderSet? _motionShaders;
         IGpuPipeline[] _pipelines;             // [0] alpha, [1] additive; rebuilt by SetOutputs on MSAA change
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
@@ -37,9 +37,22 @@ namespace KhaozEngine.Render3D.Rendering
         public TexturedBillboardRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
+            var factory = gd.Factory;
+            _shaderVariants = new(factory, Render3DShaderBundle.Source);
+            _shaders = factory.CreateShaders(Render3DShaderBundle.Get("effects.textured-billboard"));
+            IGpuShaderSet shaders;
+            try
+            {
+                shaders = SelectShaders(modelOutputs);
+            }
+            catch
+            {
+                _shaders.Dispose();
+                throw;
+            }
+
             _ownsAtmosphere = atmosphere is null;
             _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
-            var factory = gd.Factory;
 
             _ubo = factory.CreateBuffer(new GpuBufferDescription(2 * FrameSlotBytes, GpuBufferUsage.UniformBuffer));
             var uniforms = new AtmosphereBindings.FogBlendUniforms { ViewProj = Matrix4x4.Identity, FogBlend = Vector4.Zero };
@@ -55,18 +68,16 @@ namespace KhaozEngine.Render3D.Rendering
             // The same built-in linear sampler the model pass / Render2D use (verified on D3D11/WARP). Non-owning.
             _sampler = gd.LinearSampler;
 
-            _shaders = factory.CreateShadersFromSpirv(ShaderSources.BillboardVert, ShaderSources.TexturedBillboardFrag);
-
-            _pipelines = BuildPipelines(factory, modelOutputs);
+            _pipelines = BuildPipelines(factory, modelOutputs, shaders);
         }
 
-        /// <summary>Rebuild the pipelines for a new model-MRT output description (e.g. it became multisampled for
-        /// MSAA - a pipeline's sample count must match its framebuffer). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Rebuild the pipelines for a new model-MRT output description.</summary>
         public void SetOutputs(GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null)
         {
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _visibilityShaders.Release(retired);
+            IGpuShaderSet shaders = SelectShaders(modelOutputs);
+            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _shaderVariants.Release(retired);
             foreach (var p in _pipelines) ResourceRetirement.Free(p, retired);
-            _pipelines = BuildPipelines(_gd.Factory, modelOutputs);
+            _pipelines = BuildPipelines(_gd.Factory, modelOutputs, shaders);
             if (MotionMath.IsTemporal(modelOutputs)) return;
             // The old pipelines and their temporal program share the completion boundary.
             ResourceRetirement.Free(_motionShaders, retired);
@@ -76,7 +87,11 @@ namespace KhaozEngine.Render3D.Rendering
         /// <summary>Whether the temporal program is held. For tests.</summary>
         internal bool HoldsMotionShadersForTests => _motionShaders is not null;
 
-        IGpuPipeline[] BuildPipelines(IGpuResourceFactory factory, GpuOutputDescription modelOutputs)
+        IGpuShaderSet SelectShaders(in GpuOutputDescription outputs) =>
+            _shaderVariants.Select(outputs, "effects.textured-billboard", "effects.textured-billboard-motion", () => _shaders,
+                () => _motionShaders ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("effects.textured-billboard-motion")));
+
+        IGpuPipeline[] BuildPipelines(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, IGpuShaderSet shaders)
         {
             var vertexLayout = new GpuVertexLayoutDescription(
                 new GpuVertexElement("Position", GpuVertexElementFormat.Float3),
@@ -91,12 +106,12 @@ namespace KhaozEngine.Render3D.Rendering
 
             return new[]
             {
-                CreatePipeline(factory, modelOutputs, vertexLayout, alphaBlends),
-                CreatePipeline(factory, modelOutputs, vertexLayout, addBlends),
+                CreatePipeline(factory, modelOutputs, shaders, vertexLayout, alphaBlends),
+                CreatePipeline(factory, modelOutputs, shaders, vertexLayout, addBlends),
             };
         }
 
-        IGpuPipeline CreatePipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs,
+        IGpuPipeline CreatePipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, IGpuShaderSet shaders,
             GpuVertexLayoutDescription vertexLayout, GpuBlendAttachment[] blends) =>
             factory.CreateGraphicsPipeline(new GpuPipelineDescription
             {
@@ -108,11 +123,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { _layout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.BillboardVert,
-                    MotionMath.IsTemporal(modelOutputs) ? ShaderSources.TexturedBillboardMotionFrag : ShaderSources.TexturedBillboardFrag, preserve: true, out IGpuShaderSet visibilityShaders)
-                    ? visibilityShaders : MotionMath.IsTemporal(modelOutputs)
-                        ? _motionShaders ??= factory.CreateShadersFromSpirv(ShaderSources.BillboardVert, ShaderSources.TexturedBillboardMotionFrag)
-                        : _shaders,
+                ShaderSet = shaders,
                 VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout },
                 Outputs = modelOutputs,
             });
@@ -164,7 +175,7 @@ namespace KhaozEngine.Render3D.Rendering
         public void Dispose()
         {
             foreach (var p in _pipelines) p.Dispose();
-            _shaders.Dispose(); _visibilityShaders.Dispose();
+            _shaders.Dispose(); _shaderVariants.Dispose();
             _motionShaders?.Dispose();
             _layout.Dispose();
             _ubo.Dispose();

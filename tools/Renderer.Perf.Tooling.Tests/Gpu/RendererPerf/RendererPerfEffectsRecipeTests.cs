@@ -80,14 +80,13 @@ public sealed class RendererPerfEffectsRecipeTests
         Assert.Equal(4, rig.Scene.MeshOutlinePartCount);
         Assert.Equal(1, recipe.Facts.Schedule.Features!.TemporalOutlineDraws);
         Assert.Equal(0, rig.Scene.PointShadowedLights);
-        foreach (string fragment in new[] { ShaderSources.DecalFrag, ShaderSources.ParticleFrag,
-            ShaderSources.TexturedBillboardMotionFrag, ShaderSources.BeamMotionFrag, ShaderSources.TrailMotionFrag,
-            ShaderSources.OverlayUnlitMotionFrag, ShaderSources.SilhouetteMotionFrag, ShaderSources.DistortionFrag,
+        foreach (string fragment in new[] { ShaderSources.DecalFrag, ShaderSources.SilhouetteMotionFrag,
             ShaderSources.TargetOutlineFullMaskFrag, ShaderSources.TargetOutlineVisibleMaskFrag,
-            ShaderSources.TargetOutlineCompositeFrag,
-            ShaderSources.TemporalDepthStoreFrag, ShaderSources.TemporalSharpenFrag })
+            ShaderSources.TargetOutlineCompositeFrag, ShaderSources.TemporalDepthStoreFrag, ShaderSources.TemporalSharpenFrag })
             Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == fragment);
-        foreach (string program in new[] { PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.DistortionApply,
+        foreach (string program in new[] { "effects.particle", "effects.textured-billboard-motion", "effects.beam-motion",
+            "effects.trail-motion", "effects.overlay-mesh-motion", "effects.distortion", PostProgramIds.Blit,
+            PostProgramIds.Tonemap, PostProgramIds.DistortionApply,
             PostProgramIds.BloomBright, PostProgramIds.BloomBlur, PostProgramIds.BloomComposite })
             Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.ProgramId == program);
         Assert.Single(rig.Record.CommandTrace!, c => c.Kind == "draw"
@@ -176,15 +175,15 @@ public sealed class RendererPerfEffectsRecipeTests
         rig.Frame(recipe, 0);
         float time = 256f * (1f / 60f);
         Assert.Multiple(
-            () => Assert.Equal(time, Time(ShaderSources.DecalFrag, 512, 320)),
-            () => Assert.Equal(time, Time(ShaderSources.ParticleFrag, 192, 172)),
-            () => Assert.Equal(time, Time(ShaderSources.BeamMotionFrag, 80, 64)),
-            () => Assert.Equal(time, Time(ShaderSources.DistortionFrag, 192, 172)));
+            () => Assert.Equal(time, Time(p => p.FragmentGlsl == ShaderSources.DecalFrag, 512, 320)),
+            () => Assert.Equal(time, Time(p => p.ProgramId == "effects.particle", 192, 172)),
+            () => Assert.Equal(time, Time(p => p.ProgramId == "effects.beam-motion", 80, 64)),
+            () => Assert.Equal(time, Time(p => p.ProgramId == "effects.distortion", 192, 172)));
 
-        float Time(string fragment, uint bytes, int offset)
+        float Time(Func<FakeGraphicsPipelineRequest, bool> match, uint bytes, int offset)
         {
             var draws = rig.Record.CommandTrace!.Where(c => c.Kind is "draw" or "dispatch").ToArray();
-            int draw = Array.FindIndex(draws, c => (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == fragment);
+            int draw = Array.FindIndex(draws, c => (c.Pipeline as FakePipeline)?.Request is { } pipeline && match(pipeline));
             Assert.InRange(draw, 0, draws.Length - 1);
             var upload = rig.Record.Uploads.Last(u => u.Bytes == bytes && u.DrawsBefore <= draw);
             return BitConverter.ToSingle(upload.Data!, offset);

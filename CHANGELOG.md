@@ -76,6 +76,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Shaders](docs/SHADERS.md)
 - Render3D loads the three physical atmosphere LUT pipelines, sky and starfield from its embedded Slang
   shader bundle. [Shaders](docs/SHADERS.md#engine-programs)
+- Render3D loads lines, fills, billboards, beams, trails, overlay meshes, particles and distortion from its
+  embedded Slang shader bundle. Transparent effects preserve the opaque surface's motion and visibility.
+  [Shaders](docs/SHADERS.md#engine-programs)
 - The ocean FFT loads its Slang row and column programs from the Render3D bundle for 32, 64, 128 and 256 points.
   The column pass writes the same displacement and derivative layers for water to sample. A replacement bake
   prepares both native shaders and primes its row pass before it replaces the working bake.

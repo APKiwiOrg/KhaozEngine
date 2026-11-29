@@ -8,7 +8,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("NativeDeviceLifecycle")]
-public sealed class AtmosphereFogGoldenTests : IClassFixture<AtmosphereGoldenScene>
+public sealed partial class AtmosphereFogGoldenTests : IClassFixture<AtmosphereGoldenScene>
 {
     readonly AtmosphereGoldenScene _fixture;
 
@@ -92,6 +92,23 @@ public sealed class AtmosphereFogGoldenTests : IClassFixture<AtmosphereGoldenSce
             byte[] transparent = _fixture.CaptureEffects(Configure, scene =>
                 scene.DrawBillboard(new Vector3(0, 0, 20000), 4000, new Color(1, 0, 0, 0)));
             Assert.Equal(horizon, transparent);
+
+            void PartialFog(Scene3D scene)
+            {
+                Configure(scene);
+                scene.Post.Atmosphere.AerialDistanceScale = .1f;
+            }
+            var tint = new Vector3(.35f, .65f, .2f);
+            byte[] dark = _fixture.CaptureEffects(PartialFog, scene =>
+                scene.DrawBillboard(new Vector3(0, 0, 20000), 4000, Color.Black));
+            byte[] tinted = _fixture.CaptureEffects(PartialFog, scene =>
+                scene.DrawBillboard(new Vector3(0, 0, 20000), 4000, new Color(tint.X, tint.Y, tint.Z, 1)));
+            Vector3 transmission = AtmosphereFog.Transmittance(_fixture.Scene.Post.Atmosphere, 20000, 0, 0);
+            Assert.All(new[] { transmission.X, transmission.Y, transmission.Z }, channel => Assert.InRange(channel, .01f, .99f));
+            int x = AtmosphereGoldenScene.Width / 2, y = AtmosphereGoldenScene.Height / 2;
+            Vector3 sourceContribution = Patch(tinted, x, y) - Patch(dark, x, y);
+            Assert.InRange(Vector3.Distance(tint * transmission, sourceContribution), 0, .025f);
+
             AtmosphereGoldenScene.WriteCapture($"scene3d_atmosphere_display_billboard_fog_{(hdr ? "hdr" : "ldr")}", alpha);
         }
         VerifyDecalModes();

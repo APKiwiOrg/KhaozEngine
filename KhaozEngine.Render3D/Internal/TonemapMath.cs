@@ -2,7 +2,7 @@ using System;
 
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>CPU mirror of the <c>khaoz.tonemap</c> and <c>TonemapCommonGlsl</c> shader operators.</summary>
+    /// <summary>CPU mirror of the <c>khaoz.tonemap</c> shader operators.</summary>
     internal static class TonemapMath
     {
         /// <summary>Rec. 601 relative luma, using the same weights as the post chain.</summary>

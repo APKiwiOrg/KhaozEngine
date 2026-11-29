@@ -67,38 +67,6 @@ namespace KhaozEngine.Tests.Gpu
             => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag, "ShadowDepthDissolve");
 
         [Fact]
-        public void Line()
-            => ShaderValidation.ValidatePair(ShaderSources.LineVert, ShaderSources.LineFrag, "Line");
-
-        [Fact]
-        public void Billboard()
-            => ShaderValidation.ValidatePair(ShaderSources.BillboardVert, ShaderSources.BillboardFrag, "Billboard");
-
-        [Fact]
-        public void TexturedBillboard()
-            => ShaderValidation.ValidatePair(ShaderSources.BillboardVert, ShaderSources.TexturedBillboardFrag, "TexturedBillboard");
-
-        [Fact]
-        public void Particle()
-            => ShaderValidation.ValidatePair(ShaderSources.ParticleVert, ShaderSources.ParticleFrag, "Particle");
-
-        [Fact]
-        public void Distortion()
-            => ShaderValidation.ValidatePair(ShaderSources.DistortionVert, ShaderSources.DistortionFrag, "Distortion");
-
-        [Fact]
-        public void Trail()
-            => ShaderValidation.ValidatePair(ShaderSources.TrailVert, ShaderSources.TrailFrag, "Trail");
-
-        [Fact]
-        public void Beam()
-            => ShaderValidation.ValidatePair(ShaderSources.BeamVert, ShaderSources.BeamFrag, "Beam");
-
-        [Fact]
-        public void OverlayUnlit()
-            => ShaderValidation.ValidatePair(ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitFrag, "OverlayUnlit");
-
-        [Fact]
         public void Decal()
             => ShaderValidation.ValidatePair(ShaderSources.DecalVert, ShaderSources.DecalFrag, "Decal");
 
@@ -202,23 +170,6 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void TileGroundReliefHexMotion()
             => ShaderValidation.ValidatePair(ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefHexMotionFrag, "TileGroundReliefHexMotion");
-
-        // The transparent passes' temporal variants: each base fragment plus a zero fourth output its blend discards.
-        [Fact]
-        public void TexturedBillboardMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.BillboardVert, ShaderSources.TexturedBillboardMotionFrag, "TexturedBillboardMotion");
-
-        [Fact]
-        public void BeamMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.BeamVert, ShaderSources.BeamMotionFrag, "BeamMotion");
-
-        [Fact]
-        public void TrailMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.TrailVert, ShaderSources.TrailMotionFrag, "TrailMotion");
-
-        [Fact]
-        public void OverlayMeshMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitMotionFrag, "OverlayMeshMotion");
 
         [Fact]
         public void SilhouetteMotion()

@@ -41,10 +41,18 @@ namespace KhaozEngine.Render3D.Rendering
 
             // Two pipelines share the layout/UBO/shaders: [0] alpha, [1] additive
             // (out = src.rgb*src.a + dst*1) for glowy accumulation on sparks/flashes.
-            _overlay = new OverlayRenderer<BillboardVertex>(gd, targetOutput,
-                ShaderSources.BillboardVert, ShaderSources.BillboardFrag,
-                vertexLayout, BillboardVertex.SizeInBytes, GpuPrimitiveTopology.TriangleList,
-                _atmosphere, GpuBlendAttachment.AlphaBlend, GpuBlendAttachment.Additive);
+            try
+            {
+                _overlay = new OverlayRenderer<BillboardVertex>(gd, targetOutput,
+                    Render3DShaderBundle.Get("effects.billboard"),
+                    vertexLayout, BillboardVertex.SizeInBytes, GpuPrimitiveTopology.TriangleList,
+                    _atmosphere, GpuBlendAttachment.AlphaBlend, GpuBlendAttachment.Additive);
+            }
+            catch (GpuCompiledShaderUnsupportedException)
+            {
+                if (_ownsAtmosphere) _atmosphere.Dispose();
+                throw;
+            }
         }
 
         /// <summary>Draw <paramref name="verts"/> as a triangle list into <paramref name="target"/> (no clear;

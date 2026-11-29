@@ -21,8 +21,7 @@ namespace KhaozEngine.Render3D.Rendering
     /// </summary>
     internal sealed class ParticleRenderer : IDisposable
     {
-        /// <summary>Per-instance sprite attributes, matching the <c>I*</c> inputs of
-        /// <see cref="ShaderSources.ParticleVert"/> (6 x vec4 = 96 bytes, every member 16-byte aligned).</summary>
+        /// <summary>Per-instance attributes for the <c>effects.particle</c> vertex stage.</summary>
         public struct ParticleInstance
         {
             public Vector4 CenterSize;    // xyz world center, w half-size
@@ -36,7 +35,7 @@ namespace KhaozEngine.Render3D.Rendering
         /// <summary>The single per-frame uniform block, declared identically in both shader stages (ONE uniform
         /// buffer per pipeline, the Metal contract). 192 bytes.</summary>
         [StructLayout(LayoutKind.Sequential)]
-        struct FrameUniforms
+        internal struct FrameUniforms
         {
             public Matrix4x4 ViewProj;      // GpuClip-corrected
             public Matrix4x4 InvViewProj;   // RAW (un-clip-corrected), matching Camera.ScreenToRay
@@ -87,11 +86,11 @@ namespace KhaozEngine.Render3D.Rendering
         public ParticleRenderer(IGpuDevice gd, GpuOutputDescription colorOutput, GpuRetireQueue retired, AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
-            _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
             _retired = retired;
             var f = gd.Factory;
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.ParticleVert, ShaderSources.ParticleFrag);
+            _shaders = f.CreateShaders(Render3DShaderBundle.Get("effects.particle"));
+            _ownsAtmosphere = atmosphere is null;
+            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
             // Binding order matches the fragment shader exactly: Frame(0), DepthTex(1), Samp(2), MotionTex(3),
             // AtlasTex(4), AtlasSamp(5). Motion precedes atlas so the Metal static-sample order (binding order) lets
             // the two-tap warp read the motion vectors before offsetting the atlas taps.

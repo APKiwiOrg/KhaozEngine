@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -13,6 +16,90 @@ namespace KhaozEngine.Tests.Render3D;
 
 public sealed class EffectAtmosphereCommandTests
 {
+    [Theory]
+    [InlineData(false, false, "", "")]
+    [InlineData(false, true, "", "visibility3")]
+    [InlineData(true, false, "-motion", "")]
+    [InlineData(true, true, "-motion", "visibility4")]
+    public void TransparentEffectsSelectTheProgramForTheirActualOutputs(
+        bool motion, bool visibility, string programSuffix, string variant)
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        var outputs = TemporalVisibilityLayoutTests.Layout(motion, visibility);
+        using var beam = new BeamRenderer(device, outputs);
+        using var billboard = new TexturedBillboardRenderer(device, outputs);
+        using var trail = new TrailRenderer(device, outputs);
+        using var mesh = new OverlayMeshRenderer(device, outputs);
+
+        Assert.All(new[] { "beam", "textured-billboard", "trail", "overlay-mesh" }, effect =>
+        {
+            string id = $"effects.{effect}{programSuffix}";
+            var pipelines = factory.GraphicsPipelines.Where(p =>
+                p.Program is { } program && program.Id == id && program.Variant == variant).ToArray();
+            Assert.NotEmpty(pipelines);
+            var emitted = Assert.IsType<GpuShaderProgram>(pipelines[0].Program).Fragment.Hlsl;
+            string[] targets = Regex.Matches(emitted, @"(float4?) \w+ : SV_Target(\d+);")
+                .Select(m => $"{m.Groups[1].Value}:{m.Groups[2].Value}").ToArray();
+            string[] expected = ["float4:0", "float4:1", "float4:2"];
+            if (motion) expected = [.. expected, "float4:3"];
+            if (visibility) expected = [.. expected, motion ? "float:4" : "float:3"];
+            Assert.Equal(expected, targets);
+
+            Assert.All(pipelines, pipeline =>
+            {
+                Assert.Equal(outputs.Colour, pipeline.Description.Outputs.Colour);
+                Assert.Equal(outputs.Colour.Length, pipeline.Description.BlendAttachments.Length);
+                Assert.All(pipeline.Description.BlendAttachments.Skip(1),
+                    blend => Assert.Equal(GpuBlendAttachment.PreserveDestination, blend));
+            });
+        });
+    }
+
+    [Theory]
+    [InlineData("effects.billboard", 1)]
+    [InlineData("effects.beam", 1)]
+    [InlineData("effects.beam-motion", 1)]
+    [InlineData("effects.trail", 1)]
+    [InlineData("effects.trail-motion", 1)]
+    [InlineData("effects.textured-billboard", 3)]
+    [InlineData("effects.textured-billboard-motion", 3)]
+    [InlineData("effects.particle", 6)]
+    public void EffectProgramsBindTheSharedFogTailAtTheActualPrefix(string id, int prefix)
+    {
+        var program = Render3DShaderBundle.Get(id);
+        Assert.Equal(prefix + 3, program.Bindings.Count);
+        Assert.Equal(
+            new[]
+            {
+                (0, prefix, "Atmosphere", GpuResourceKind.UniformBuffer),
+                (0, prefix + 1, "AtmoSkyView", GpuResourceKind.TextureReadOnly),
+                (0, prefix + 2, "AtmoSkySampler", GpuResourceKind.Sampler),
+            },
+            program.Bindings.Skip(prefix).Select(b => (b.Set, b.Binding, b.Name, b.Kind)));
+    }
+
+    [Fact]
+    public void ScreenOverlaysAndDepthLinesShareTheLineProgramWithTheirOwnPipelineState()
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        var display = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
+        var scene = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt, GpuPixelFormat.R8G8B8A8UNorm);
+        using var lines = new LineRenderer(device, display);
+        using var fill = new FillRenderer(device, display);
+        using var depth = new DepthLineRenderer(device, scene);
+
+        var pipelines = factory.GraphicsPipelines.Select(p => p.Description).ToArray();
+        Assert.All(factory.GraphicsPipelines, p => Assert.Equal("effects.line", p.ProgramId));
+        Assert.Contains(pipelines, p => p.Topology == GpuPrimitiveTopology.LineList
+            && !p.DepthStencil.DepthTestEnabled && !p.DepthStencil.DepthWriteEnabled);
+        Assert.Contains(pipelines, p => p.Topology == GpuPrimitiveTopology.TriangleList
+            && !p.DepthStencil.DepthTestEnabled && !p.DepthStencil.DepthWriteEnabled);
+        Assert.Contains(pipelines, p => p.Topology == GpuPrimitiveTopology.LineList
+            && p.DepthStencil is { DepthTestEnabled: true, DepthWriteEnabled: false, Comparison: GpuComparison.LessEqual });
+    }
+
     [Theory]
     [InlineData("overlay", false, false, 2)]
     [InlineData("overlay", false, true, 2)]

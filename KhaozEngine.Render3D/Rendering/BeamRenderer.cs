@@ -43,8 +43,8 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceLayout _layout;   // UBO (vertex + fragment)
         readonly IGpuResourceSet _set;
         readonly IGpuShaderSet _shaders;
-        readonly ModelVisibilityShaders _visibilityShaders = new();
-        IGpuShaderSet? _motionShaders;   // BeamMotionFrag, built only for a temporal model target
+        readonly CompiledModelOutputShaders _shaderVariants;
+        IGpuShaderSet? _motionShaders;
         IGpuPipeline _pipeline;                // rebuilt by SetOutputs when the MRT sample count (MSAA) changes
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
@@ -52,26 +52,38 @@ namespace KhaozEngine.Render3D.Rendering
         public BeamRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
+            var factory = gd.Factory;
+            _shaderVariants = new(factory, Render3DShaderBundle.Source);
+            _shaders = factory.CreateShaders(Render3DShaderBundle.Get("effects.beam"));
+            IGpuShaderSet shaders;
+            try
+            {
+                shaders = SelectShaders(modelOutputs);
+            }
+            catch
+            {
+                _shaders.Dispose();
+                throw;
+            }
+
             _ownsAtmosphere = atmosphere is null;
             _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
-            var factory = gd.Factory;
 
             _ubo = factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer)); // mat4 + vec4
             _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
                 new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment))));
             _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo)));
-            _shaders = factory.CreateShadersFromSpirv(ShaderSources.BeamVert, ShaderSources.BeamFrag);
 
-            _pipeline = BuildPipeline(factory, modelOutputs);
+            _pipeline = BuildPipeline(factory, modelOutputs, shaders);
         }
 
-        /// <summary>Rebuild the pipeline for a new model-MRT output description (e.g. multisampled for MSAA - a
-        /// pipeline's sample count must match its framebuffer). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Rebuild the pipeline for a new model-MRT output description.</summary>
         public void SetOutputs(GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null)
         {
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _visibilityShaders.Release(retired);
+            IGpuShaderSet shaders = SelectShaders(modelOutputs);
+            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _shaderVariants.Release(retired);
             ResourceRetirement.Free(_pipeline, retired);
-            _pipeline = BuildPipeline(_gd.Factory, modelOutputs);
+            _pipeline = BuildPipeline(_gd.Factory, modelOutputs, shaders);
             if (MotionMath.IsTemporal(modelOutputs)) return;
             // The old pipeline and its temporal program share the completion boundary.
             ResourceRetirement.Free(_motionShaders, retired);
@@ -81,7 +93,11 @@ namespace KhaozEngine.Render3D.Rendering
         /// <summary>Whether the temporal program is held. For tests.</summary>
         internal bool HoldsMotionShadersForTests => _motionShaders is not null;
 
-        IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs)
+        IGpuShaderSet SelectShaders(in GpuOutputDescription outputs) =>
+            _shaderVariants.Select(outputs, "effects.beam", "effects.beam-motion", () => _shaders,
+                () => _motionShaders ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("effects.beam-motion")));
+
+        IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, IGpuShaderSet shaders)
         {
             var vertexLayout = new GpuVertexLayoutDescription(
                 new GpuVertexElement("Position", GpuVertexElementFormat.Float3),
@@ -105,11 +121,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { _layout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.BeamVert,
-                    MotionMath.IsTemporal(modelOutputs) ? ShaderSources.BeamMotionFrag : ShaderSources.BeamFrag, preserve: true, out IGpuShaderSet visibilityShaders)
-                    ? visibilityShaders : MotionMath.IsTemporal(modelOutputs)
-                        ? _motionShaders ??= factory.CreateShadersFromSpirv(ShaderSources.BeamVert, ShaderSources.BeamMotionFrag)
-                        : _shaders,
+                ShaderSet = shaders,
                 VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout },
                 Outputs = modelOutputs,
             });
@@ -153,7 +165,7 @@ namespace KhaozEngine.Render3D.Rendering
         public void Dispose()
         {
             _pipeline.Dispose();
-            _shaders.Dispose(); _visibilityShaders.Dispose();
+            _shaders.Dispose(); _shaderVariants.Dispose();
             _motionShaders?.Dispose();
             _set.Dispose();
             _layout.Dispose();

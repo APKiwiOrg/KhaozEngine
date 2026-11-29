@@ -23,8 +23,7 @@ namespace KhaozEngine.Render3D.Rendering
     /// </summary>
     internal sealed class DistortionRenderer : IDisposable
     {
-        /// <summary>Per-instance sprite attributes, matching the <c>I*</c> inputs of
-        /// <see cref="ShaderSources.DistortionVert"/> (3 x vec4 = 48 bytes, every member 16-byte aligned).</summary>
+        /// <summary>Per-instance attributes for the <c>effects.distortion</c> vertex stage.</summary>
         public struct DistortionInstance
         {
             public Vector4 CenterSize;   // xyz world center, w half-size
@@ -83,7 +82,7 @@ namespace KhaozEngine.Render3D.Rendering
             _gd = gd;
             _retired = retired;
             var f = gd.Factory;
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.DistortionVert, ShaderSources.DistortionFrag);
+            _shaders = f.CreateShaders(Render3DShaderBundle.Get("effects.distortion"));
             // Binding order matches the fragment shader exactly: Frame(0), DepthTex(1), Samp(2). The sampler is point:
             // the depth is texelFetched, no filtering.
             _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(

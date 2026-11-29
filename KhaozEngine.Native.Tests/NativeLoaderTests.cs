@@ -51,7 +51,16 @@ public sealed class NativeLoaderTests
     [InlineData("0")]
     [InlineData("1")]
     public Task NativeGateHonorsOptIn(string? value)
-        => RunProbe("native-gate", value == "1" ? null : "khaoz_native", gateValue: value);
+        => RunProbe("native-gate", value == "1" ? null : "khaoz_native", argument: value);
+
+    [NativeTheory]
+    [InlineData("empty", true)]
+    [InlineData("empty", false)]
+    [InlineData("null", true)]
+    [InlineData("throw", false)]
+    public Task DeferredNativeTheoryReportsFailure(string source, bool installed)
+        => RunProbe(installed ? "native-deferred-ready" : "native-deferred-missing",
+            installed ? "khaoz_native" : null, argument: source);
 
     [NativeTheory]
     [InlineData(0u, true)]
@@ -97,7 +106,7 @@ public sealed class NativeLoaderTests
     private static string LibraryFileName(string name) => OperatingSystem.IsWindows() ? name + ".dll"
         : OperatingSystem.IsMacOS() ? "lib" + name + ".dylib" : "lib" + name + ".so";
 
-    private static async Task RunProbe(string scenario, string? asset = null, bool flattened = false, string? gateValue = null)
+    private static async Task RunProbe(string scenario, string? asset = null, bool flattened = false, string? argument = null)
     {
         DirectoryInfo probeDirectory = Directory.CreateTempSubdirectory("ke-native-abi-");
         try
@@ -119,7 +128,7 @@ public sealed class NativeLoaderTests
                 File.Copy(AssetPath(asset), Path.Combine(nativeDirectory, nativeFile));
 
             await RunChild(probeDirectory.FullName, probeDirectory.CreateSubdirectory("working").FullName, scenario,
-                scenario == "absent" ? AssetPath("khaoz_native") : gateValue);
+                scenario == "absent" ? AssetPath("khaoz_native") : argument);
         }
         finally
         {
@@ -200,6 +209,10 @@ public sealed class NativeLoaderTests
                 break;
             case "native-gate":
                 NativeTestGateProbe.Verify(args.Length == 2 ? args[1] : null).GetAwaiter().GetResult();
+                break;
+            case "native-deferred-ready":
+            case "native-deferred-missing":
+                NativeTestGateProbe.VerifyDeferred(args[1], args[0] == "native-deferred-ready").GetAwaiter().GetResult();
                 break;
             case "current":
                 Assert.Equal(5u, KhaozNative.khaoz_native_abi_version());

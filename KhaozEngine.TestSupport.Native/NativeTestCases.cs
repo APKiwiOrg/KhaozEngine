@@ -30,5 +30,6 @@ public sealed class NativeTheoryTestCase : XunitTheoryTestCase
 
     public override Task<RunSummary> RunAsync(IMessageSink diagnostic, IMessageBus bus,
         object[] constructorArguments, ExceptionAggregator aggregator, CancellationTokenSource cancellation)
-        => base.RunAsync(diagnostic, bus, constructorArguments, NativeTestGate.Check(SkipReason, aggregator), cancellation);
+        => new NativeTheoryTestCaseRunner(this, constructorArguments, diagnostic, bus,
+            NativeTestGate.Check(SkipReason, aggregator), cancellation).RunAsync();
 }

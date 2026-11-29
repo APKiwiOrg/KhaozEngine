@@ -85,7 +85,7 @@ Reference `KhaozEngine.TestSupport.Native` from the test project and use `[Nativ
 `[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. An unset
 `KE_NATIVE_TESTS` skips them. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
 the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
-values fail the case as invalid configuration.
+values fail the case as invalid configuration. A deferred theory with no data rows fails the case.
 
 Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets)
 in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's

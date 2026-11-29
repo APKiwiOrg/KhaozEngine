@@ -1,0 +1,148 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Native.Interop;
+
+namespace KhaozEngine.Physics.Jolt;
+
+internal sealed partial class WearableClothSession
+{
+    private readonly khaoz_cloth_support[] _nativeSupports = new khaoz_cloth_support[MaxSupports];
+    private khaoz_cloth_vertex[] _nativeNodes = [];
+
+    private unsafe int BindNative(in WearableClothBind bind, ReadOnlySpan<Vector3> fitted, ulong epoch, out ulong token)
+    {
+        var nodes = new khaoz_cloth_node[bind.Nodes.Length];
+        for (int i = 0; i < nodes.Length; i++)
+        {
+            var node = bind.Nodes[i];
+            nodes[i] = new()
+            {
+                rest = PhysicsBatch.Vector(node.Rest),
+                fitted = PhysicsBatch.Vector(fitted[i]),
+                inverse_mass = node.InverseMass,
+                max_distance = node.MaxDistance,
+                backstop_distance = node.BackstopDistance,
+                backstop_radius = node.BackstopRadius,
+                source_id = node.Source,
+            };
+        }
+        var faces = Array.ConvertAll(bind.Faces, static face =>
+            new khaoz_cloth_triangle { a = (uint)face.A, b = (uint)face.B, c = (uint)face.C });
+        var edges = Array.ConvertAll(bind.Edges, static edge => new khaoz_cloth_edge
+        {
+            a = (uint)edge.A, b = (uint)edge.B, rest_length = edge.RestLength, compliance = edge.Compliance,
+        });
+        var bends = Array.ConvertAll(bind.Bends, static bend => new khaoz_cloth_bend
+        {
+            a = (uint)bend.A, b = (uint)bend.B, opposite_a = (uint)bend.OppositeA, opposite_b = (uint)bend.OppositeB,
+            rest_angle = bend.RestAngle, compliance = bend.Compliance,
+        });
+
+        ulong result = 0;
+        if (_nativeNodes.Length < nodes.Length)
+            Array.Resize(ref _nativeNodes, nodes.Length);
+        fixed (khaoz_cloth_node* n = nodes)
+        fixed (khaoz_cloth_triangle* t = faces)
+        fixed (khaoz_cloth_edge* e = edges)
+        fixed (khaoz_cloth_bend* b = bends)
+        {
+            var desc = new khaoz_cloth_bind_desc
+            {
+                nodes = n, triangles = t, edges = e, bends = b,
+                node_count = (uint)nodes.Length, triangle_count = (uint)faces.Length, edge_count = (uint)edges.Length,
+                bend_count = (uint)bends.Length, half_thickness = bind.HalfThickness, static_friction = bind.StaticFriction,
+                kinetic_friction = bind.KineticFriction,
+                damping = bind.Damping, solver_iterations = SolverIterations, epoch = epoch,
+            };
+            int status = KhaozNative.khaoz_cloth_bind(_world.ClothWorldToken, &desc, &result);
+            token = result;
+            return status;
+        }
+    }
+
+    private unsafe int StageTick(in WearableClothPose pose)
+    {
+        int count = WriteSupports(pose.Supports.Span, requireOpening: true);
+        if (count < 0)
+            return (int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT;
+        fixed (Vector3* opening = _lastSkin, closing = pose.Skin.Span)
+        fixed (khaoz_cloth_support* supports = _nativeSupports)
+        {
+            var batch = new khaoz_cloth_pose_batch
+            {
+                opening = (khaoz_vec3*)opening, closing = (khaoz_vec3*)closing,
+                supports = supports, epoch = _epoch, generation = checked(_nativeGeneration + 1),
+                node_count = (uint)_nodes.Length, support_count = (uint)count,
+            };
+            return KhaozNative.khaoz_cloth_pose(_world.ClothWorldToken, _token, &batch);
+        }
+    }
+
+    private unsafe void CancelTick()
+    {
+        var cancel = new khaoz_cloth_pose_batch { epoch = _epoch };
+        KhaozNative.khaoz_cloth_pose(_world.ClothWorldToken, _token, &cancel);
+    }
+
+    private unsafe WearableClothStatus ReadTick(in WearableClothPose pose)
+    {
+        _tick++;
+        _nativeGeneration++;
+        khaoz_counts counts = default;
+        fixed (khaoz_cloth_vertex* output = _nativeNodes)
+            PhysicsBatch.Check(KhaozNative.khaoz_cloth_read(_world.ClothWorldToken, _token, _nativeGeneration,
+                output, (uint)_nativeNodes.Length, &counts));
+
+        for (int i = 0; i < _nodes.Length; i++)
+        {
+            _previousNodes[i] = JoltPhysicsWorld.Vector(_nativeNodes[i].previous);
+            _nodes[i] = JoltPhysicsWorld.Vector(_nativeNodes[i].current);
+        }
+        RememberPose(pose);
+        var frame = new WearableClothFrame(_tick / (double)TickHz, default, pose);
+        if (_fixedProof!.TryStage(frame, _nodes, out var candidate))
+            _fixedProof.Accept(candidate, pose.Supports.Span);
+        return candidate.Status;
+    }
+
+    private unsafe int ResetNative(ulong token, in WearableClothPose pose, khaoz_cloth_reset_kind kind, Vector3 shift)
+    {
+        uint count = (uint)WriteSupports(pose.Supports.Span, requireOpening: false);
+        fixed (Vector3* targets = pose.Skin.Span)
+        fixed (khaoz_cloth_support* supports = _nativeSupports)
+        {
+            var desc = new khaoz_cloth_reset_desc
+            {
+                skin = (khaoz_vec3*)targets, supports = supports, epoch = pose.Epoch, translation = PhysicsBatch.Vector(shift),
+                kind = (uint)kind, node_count = (uint)pose.Skin.Length, support_count = count,
+            };
+            int status = KhaozNative.khaoz_cloth_reset(_world.ClothWorldToken, token, &desc);
+            if (status == 0 && count > 0)
+                _world.ClothMovedSupports();
+            return status;
+        }
+    }
+
+    private int WriteSupports(ReadOnlySpan<WearableClothSupport> supports, bool requireOpening)
+    {
+        int count = 0;
+        if (requireOpening && supports.Length != _lastSupportCount)
+            return -1;
+        for (int i = 0; i < supports.Length; i++)
+        {
+            var close = supports[i];
+            var open = requireOpening ? _lastSupports[i] : close;
+            if (open.Body != close.Body)
+                return -1;
+            if (close.Body != 0)
+                _nativeSupports[count++] = new khaoz_cloth_support
+                {
+                    body = close.Body, opening = PhysicsBatch.Pose(open.Pose), closing = PhysicsBatch.Pose(close.Pose),
+                };
+        }
+        return count;
+    }
+
+    private void ReleaseNative(ulong token) =>
+        PhysicsBatch.Check(KhaozNative.khaoz_cloth_release(_world.ClothWorldToken, token));
+}

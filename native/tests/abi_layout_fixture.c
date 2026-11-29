@@ -1,3 +1,4 @@
+#include "khaoz/khaoz_cloth.h"
 #include "khaoz/khaoz_shapes.h"
 
 #include <stddef.h>
@@ -62,38 +63,66 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_shapes_layout(uint32_t record, uint32_t
     static const uint32_t layouts[][13] = {
         {7, SIZE(shape_leaf_desc), OFFSET(shape_leaf_desc, kind), OFFSET(shape_leaf_desc, first_vertex),
          OFFSET(shape_leaf_desc, vertex_count), OFFSET(shape_leaf_desc, first_index),
-         OFFSET(shape_leaf_desc, index_count), OFFSET(shape_leaf_desc, pose),
-         OFFSET(shape_leaf_desc, parameters)},
-        {6, SIZE(shape_desc), OFFSET(shape_desc, leaves), OFFSET(shape_desc, vertices),
-         OFFSET(shape_desc, indices), OFFSET(shape_desc, leaf_count), OFFSET(shape_desc, vertex_count),
-         OFFSET(shape_desc, index_count)},
+         OFFSET(shape_leaf_desc, index_count), OFFSET(shape_leaf_desc, pose), OFFSET(shape_leaf_desc, parameters)},
+        {6, SIZE(shape_desc), OFFSET(shape_desc, leaves), OFFSET(shape_desc, vertices), OFFSET(shape_desc, indices),
+         OFFSET(shape_desc, leaf_count), OFFSET(shape_desc, vertex_count), OFFSET(shape_desc, index_count)},
         {7, SIZE(body_install), OFFSET(body_install, logical_id), OFFSET(body_install, pose),
          OFFSET(body_install, mobility), OFFSET(body_install, layer_mask), OFFSET(body_install, friction),
          OFFSET(body_install, restitution), OFFSET(body_install, mass)},
         {3, SIZE(installed_shape), OFFSET(installed_shape, body), OFFSET(installed_shape, shape),
          OFFSET(installed_shape, generation)},
         {6, SIZE(geometry_leaf), OFFSET(geometry_leaf, leaf_id), OFFSET(geometry_leaf, kind),
-         OFFSET(geometry_leaf, pose), OFFSET(geometry_leaf, parameters),
-         OFFSET(geometry_leaf, convex_radius), OFFSET(geometry_leaf, max_vertex_error)},
+         OFFSET(geometry_leaf, pose), OFFSET(geometry_leaf, parameters), OFFSET(geometry_leaf, convex_radius),
+         OFFSET(geometry_leaf, max_vertex_error)},
         {5, SIZE(geometry_face), OFFSET(geometry_face, leaf_id), OFFSET(geometry_face, feature_id),
-         OFFSET(geometry_face, first_vertex), OFFSET(geometry_face, vertex_count),
-         OFFSET(geometry_face, normal)},
+         OFFSET(geometry_face, first_vertex), OFFSET(geometry_face, vertex_count), OFFSET(geometry_face, normal)},
         {2, SIZE(geometry_vertex), OFFSET(geometry_vertex, feature_id), OFFSET(geometry_vertex, position)},
-        {5, SIZE(geometry_triangle), OFFSET(geometry_triangle, leaf_id),
-         OFFSET(geometry_triangle, feature_id), OFFSET(geometry_triangle, a), OFFSET(geometry_triangle, b),
-         OFFSET(geometry_triangle, c)},
+        {5, SIZE(geometry_triangle), OFFSET(geometry_triangle, leaf_id), OFFSET(geometry_triangle, feature_id),
+         OFFSET(geometry_triangle, a), OFFSET(geometry_triangle, b), OFFSET(geometry_triangle, c)},
         {9, SIZE(leaf_bounds), OFFSET(leaf_bounds, logical_id), OFFSET(leaf_bounds, shape),
          OFFSET(leaf_bounds, generation), OFFSET(leaf_bounds, leaf_id), OFFSET(leaf_bounds, mobility),
          OFFSET(leaf_bounds, pose), OFFSET(leaf_bounds, minimum), OFFSET(leaf_bounds, maximum),
          OFFSET(leaf_bounds, layer_mask)},
         {5, SIZE(selection), OFFSET(selection, excluded_ids), OFFSET(selection, expected_generation),
          OFFSET(selection, excluded_count), OFFSET(selection, mobility_mask), OFFSET(selection, layer_mask)},
-        {7, SIZE(query), OFFSET(query, kind), OFFSET(query, flags), OFFSET(query, pose),
-         OFFSET(query, direction), OFFSET(query, max_distance), OFFSET(query, radius), OFFSET(query, length)},
+        {7, SIZE(query), OFFSET(query, kind), OFFSET(query, flags), OFFSET(query, pose), OFFSET(query, direction),
+         OFFSET(query, max_distance), OFFSET(query, radius), OFFSET(query, length)},
         {9, SIZE(query_result), OFFSET(query_result, logical_id), OFFSET(query_result, generation),
          OFFSET(query_result, fields), OFFSET(query_result, mobility), OFFSET(query_result, leaf_id),
          OFFSET(query_result, feature_id), OFFSET(query_result, distance), OFFSET(query_result, normal),
          OFFSET(query_result, witness)},
+    };
+    if (record >= sizeof(layouts) / sizeof(layouts[0]) || member >= sizeof(layouts[0]) / sizeof(layouts[0][0]))
+        return UINT32_MAX;
+    return layouts[record][member];
+}
+
+KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_cloth_layout(uint32_t record, uint32_t member) {
+    static const uint32_t layouts[][16] = {
+        {7, SIZE(cloth_node), OFFSET(cloth_node, rest), OFFSET(cloth_node, fitted), OFFSET(cloth_node, inverse_mass),
+         OFFSET(cloth_node, max_distance), OFFSET(cloth_node, backstop_distance), OFFSET(cloth_node, backstop_radius),
+         OFFSET(cloth_node, source_id)},
+        {3, SIZE(cloth_triangle), OFFSET(cloth_triangle, a), OFFSET(cloth_triangle, b), OFFSET(cloth_triangle, c)},
+        {4, SIZE(cloth_edge), OFFSET(cloth_edge, a), OFFSET(cloth_edge, b), OFFSET(cloth_edge, rest_length),
+         OFFSET(cloth_edge, compliance)},
+        {6, SIZE(cloth_bend), OFFSET(cloth_bend, a), OFFSET(cloth_bend, b), OFFSET(cloth_bend, opposite_a),
+         OFFSET(cloth_bend, opposite_b), OFFSET(cloth_bend, rest_angle), OFFSET(cloth_bend, compliance)},
+        {14, SIZE(cloth_bind_desc), OFFSET(cloth_bind_desc, nodes), OFFSET(cloth_bind_desc, triangles),
+         OFFSET(cloth_bind_desc, edges), OFFSET(cloth_bind_desc, bends), OFFSET(cloth_bind_desc, node_count),
+         OFFSET(cloth_bind_desc, triangle_count), OFFSET(cloth_bind_desc, edge_count),
+         OFFSET(cloth_bind_desc, bend_count), OFFSET(cloth_bind_desc, half_thickness),
+         OFFSET(cloth_bind_desc, static_friction), OFFSET(cloth_bind_desc, kinetic_friction),
+         OFFSET(cloth_bind_desc, damping), OFFSET(cloth_bind_desc, solver_iterations), OFFSET(cloth_bind_desc, epoch)},
+        {3, SIZE(cloth_support), OFFSET(cloth_support, body), OFFSET(cloth_support, opening),
+         OFFSET(cloth_support, closing)},
+        {7, SIZE(cloth_pose_batch), OFFSET(cloth_pose_batch, opening), OFFSET(cloth_pose_batch, closing),
+         OFFSET(cloth_pose_batch, supports), OFFSET(cloth_pose_batch, epoch), OFFSET(cloth_pose_batch, generation),
+         OFFSET(cloth_pose_batch, node_count), OFFSET(cloth_pose_batch, support_count)},
+        {7, SIZE(cloth_reset_desc), OFFSET(cloth_reset_desc, skin), OFFSET(cloth_reset_desc, supports),
+         OFFSET(cloth_reset_desc, epoch), OFFSET(cloth_reset_desc, translation), OFFSET(cloth_reset_desc, kind),
+         OFFSET(cloth_reset_desc, node_count), OFFSET(cloth_reset_desc, support_count)},
+        {3, SIZE(cloth_vertex), OFFSET(cloth_vertex, previous), OFFSET(cloth_vertex, current),
+         OFFSET(cloth_vertex, source_id)},
     };
     if (record >= sizeof(layouts) / sizeof(layouts[0]) || member >= sizeof(layouts[0]) / sizeof(layouts[0][0]))
         return UINT32_MAX;

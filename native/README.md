@@ -49,6 +49,27 @@ their visible geometry and physical bounds using only managed code. From the rep
 build-slot --label m3-cloth-packet -- dotnet test KhaozEngine.Physics.Jolt.Tests -c Release --filter FullyQualifiedName~ClothFixturePacketTests
 ```
 
+## Wearable cloth candidate
+
+The opt-in client adapter stages one pose per live cloth for each shared world tick. Cloth uses
+one rigid collision step at 120 Hz and 16 soft-body solver iterations per tick. Rendering at an
+off-grid time extrapolates material positions between completed ticks and uses the requested
+pose for the fixed band. The adapter validates the reconstructed lining, outer skin and rim
+against continuous support motion and checks non-neighbor proxy faces for folds. The posed
+fallback can blend out of cloth and reverse using the same continuous checks. A refusal leaves
+the previous visible generation available.
+
+The native cloth token owns copied topology and material inputs. Poses and support commands
+are staged before the world steps. Publish updates the native material history in source order.
+Coordinate re-expression translates history, while teleport resamples the skin and clears
+velocity. The server does not install cloth. Cloth supplies no rigid contact impulse or
+authoritative replay record. A kinematic contact can add up to 1 mm per tick of tangential
+correction when the solver reports contact. The visible clearance check covers that correction.
+
+The frozen cape qualification remains on hold. The headless suite reports the refused generation
+and the physical gates from the fixture packet. Set `KE_JOLT_CLOTH_QUALIFY=1` when running
+`WearableClothTests` to require a clear bind and a passing frozen score on both underlayers.
+
 ## Private package and smoke
 
 `sh native/scripts/stage-library.sh <build-dir> <rid> <stage>` stages a stripped library in

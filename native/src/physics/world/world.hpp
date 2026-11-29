@@ -1,6 +1,7 @@
 #pragma once
 
 #include "handle_table.hpp"
+#include "khaoz/khaoz_cloth.h"
 #include "physics/shapes/shape_store.hpp"
 
 #include <Jolt/Jolt.h>
@@ -19,6 +20,8 @@
 namespace khaoz::physics {
 
 class WorldRuntime;
+struct WearableCloth;
+class CosmeticContacts;
 WorldRuntime& runtime();
 
 inline JPH::Vec3 to_vec(khaoz_vec3 value) noexcept { return {value.x, value.y, value.z}; }
@@ -109,8 +112,15 @@ class World {
     khaoz_token install_body(const PreparedShape& shape, const BodyInstall& install);
     khaoz_status move_kinematic(khaoz_token token, const khaoz_pose& pose, float dt);
     khaoz_status shape_geometry(khaoz_token shape, uint32_t kind, void* dst, uint32_t cap, khaoz_counts& counts) const;
-    khaoz_status query(const khaoz_selection& selection, std::span<const khaoz_query> requests,
-                       khaoz_query_result* dst, uint32_t cap, khaoz_counts& counts) const;
+    khaoz_status query(const khaoz_selection& selection, std::span<const khaoz_query> requests, khaoz_query_result* dst,
+                       uint32_t cap, khaoz_counts& counts) const;
+
+    khaoz_status bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& token);
+    khaoz_status pose_cloth(khaoz_token token, const khaoz_cloth_pose_batch& pose);
+    khaoz_status read_cloth(khaoz_token token, uint64_t generation, khaoz_cloth_vertex* dst, uint32_t cap,
+                            khaoz_counts& counts) const;
+    khaoz_status reset_cloth(khaoz_token token, const khaoz_cloth_reset_desc& desc);
+    khaoz_status release_cloth(khaoz_token token);
 
     static khaoz_status create(const khaoz_world_desc& desc, khaoz_token& token);
     static khaoz_status destroy(khaoz_token token);
@@ -119,6 +129,10 @@ class World {
     bool destroyed = false;
 
   private:
+    khaoz_status check_cloth_supports(std::span<const khaoz_cloth_support> supports, bool moving) const;
+    khaoz_status start_cloth_tick(float dt, uint32_t collision_steps);
+    bool capture_cloth_tick();
+    void finish_cloth_tick(bool accept) noexcept;
     khaoz_status update(float dt, uint32_t collision_steps);
     bool capture_bodies();
     bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation) const;
@@ -139,6 +153,9 @@ class World {
     HandleTable<BodyEntry, HandleKind::body> bodies_;
     std::unordered_map<uint64_t, khaoz_token> logical_ids_;
     uint32_t identity_;
+    HandleTable<std::shared_ptr<WearableCloth>, HandleKind::cloth> cloth_{identity_};
+    std::vector<std::shared_ptr<WearableCloth>> wearable_cloth_;
+    std::shared_ptr<CosmeticContacts> cloth_contacts_;
     uint64_t generation_ = 0;
     JPH::BodyIDVector body_ids_;
     uint32_t body_capacity_;

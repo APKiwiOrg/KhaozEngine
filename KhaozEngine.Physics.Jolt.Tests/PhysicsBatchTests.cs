@@ -14,7 +14,7 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 public sealed class PhysicsBatchTests
 {
     [Fact]
-    public unsafe void WorldAndShapeRecordsMatchC11SizeAndFieldOffsets()
+    public unsafe void WorldShapeAndClothRecordsMatchC11SizeAndFieldOffsets()
     {
         const string name = "khaoz_native_abi_layout_fixture";
         string file = OperatingSystem.IsWindows() ? name + ".dll"
@@ -51,6 +51,17 @@ public sealed class PhysicsBatchTests
             CheckLayout<khaoz_selection>(layout, 9);
             CheckLayout<khaoz_query>(layout, 10);
             CheckLayout<khaoz_query_result>(layout, 11);
+
+            layout = (delegate* unmanaged[Cdecl]<uint, uint, uint>)NativeLibrary.GetExport(fixture, "khaoz_test_cloth_layout");
+            CheckLayout<khaoz_cloth_node>(layout, 0);
+            CheckLayout<khaoz_cloth_triangle>(layout, 1);
+            CheckLayout<khaoz_cloth_edge>(layout, 2);
+            CheckLayout<khaoz_cloth_bend>(layout, 3);
+            CheckLayout<khaoz_cloth_bind_desc>(layout, 4);
+            CheckLayout<khaoz_cloth_support>(layout, 5);
+            CheckLayout<khaoz_cloth_pose_batch>(layout, 6);
+            CheckLayout<khaoz_cloth_reset_desc>(layout, 7);
+            CheckLayout<khaoz_cloth_vertex>(layout, 8);
         }
         finally
         {

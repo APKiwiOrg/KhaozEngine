@@ -29,6 +29,9 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_DRIVER = 21,
     KHAOZ_GPU_REASON_VALIDATION = 22,
     KHAOZ_GPU_REASON_INVALID_ARGUMENT = 23,
+    KHAOZ_GPU_REASON_NO_DEVICES = 24,
+    KHAOZ_GPU_REASON_LOADER_ENTRY_POINT = 25,
+    KHAOZ_GPU_REASON_LOADER_VERSION = 26,
 }
 
 internal enum khaoz_gpu_kind
@@ -82,6 +85,47 @@ internal partial struct khaoz_gpu_refusal
     public uint actual_kind;
 }
 
+internal enum khaoz_gpu_validation_mode
+{
+    KHAOZ_GPU_VALIDATION_OFF = 0,
+    KHAOZ_GPU_VALIDATION_ON = 1,
+    KHAOZ_GPU_VALIDATION_STRICT = 2,
+    KHAOZ_GPU_VALIDATION_SYNC = 3,
+}
+
+internal enum khaoz_gpu_adapter_class
+{
+    KHAOZ_GPU_ADAPTER_OTHER = 0,
+    KHAOZ_GPU_ADAPTER_INTEGRATED = 1,
+    KHAOZ_GPU_ADAPTER_DISCRETE = 2,
+    KHAOZ_GPU_ADAPTER_VIRTUAL = 3,
+    KHAOZ_GPU_ADAPTER_CPU = 4,
+}
+
+internal unsafe partial struct khaoz_gpu_adapter
+{
+    [NativeTypeName("const char *")]
+    public sbyte* name;
+
+    [NativeTypeName("const char *")]
+    public sbyte* rejection;
+
+    [NativeTypeName("uint8_t[16]")]
+    public _persistent_id_e__FixedBuffer persistent_id;
+
+    [NativeTypeName("uint32_t")]
+    public uint adapter_class;
+
+    [NativeTypeName("uint32_t")]
+    public uint software_adapter;
+
+    [InlineArray(16)]
+    public partial struct _persistent_id_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
 internal unsafe partial struct khaoz_gpu_device_desc
 {
     [NativeTypeName("uint32_t")]
@@ -95,6 +139,16 @@ internal unsafe partial struct khaoz_gpu_device_desc
 
     [NativeTypeName("const char *")]
     public sbyte* adapter_name;
+
+    [NativeTypeName("khaoz_gpu_select_adapter")]
+    public delegate* unmanaged[Cdecl]<khaoz_gpu_adapter*, uint, void*, int> select_adapter;
+
+    public void* selection_context;
+
+    [NativeTypeName("khaoz_gpu_validation_sink")]
+    public delegate* unmanaged[Cdecl]<void*, uint, int, sbyte*, sbyte*, void> validation_sink;
+
+    public void* validation_context;
 }
 
 internal partial struct khaoz_gpu_device_info
@@ -214,6 +268,6 @@ internal static unsafe partial class KhaozNative
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_buffer_try_read([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong buffer, [NativeTypeName("khaoz_gpu_handle")] ulong fence, [NativeTypeName("uint32_t")] uint offset, void* data, [NativeTypeName("uint32_t")] uint length, [NativeTypeName("uint32_t *")] uint* completed, khaoz_gpu_refusal* refusal);
 
-    [NativeTypeName("#define KHAOZ_GPU_DESCRIPTOR_VERSION 1u")]
-    public const uint KHAOZ_GPU_DESCRIPTOR_VERSION = 1U;
+    [NativeTypeName("#define KHAOZ_GPU_DESCRIPTOR_VERSION 2u")]
+    public const uint KHAOZ_GPU_DESCRIPTOR_VERSION = 2U;
 }

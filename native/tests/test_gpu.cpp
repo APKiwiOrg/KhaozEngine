@@ -4,9 +4,11 @@
 #include "khaoz/khaoz_gpu.h"
 
 #include <array>
+#include <atomic>
 #include <cstdlib>
 #include <limits>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -22,10 +24,20 @@ void ok(khaoz_status status) {
 
 struct headless {
     khaoz_gpu_handle id{};
+    std::atomic_uint32_t validation_errors{};
 
     headless() {
         const char* requested = std::getenv("KE_VULKAN_DEVICE");
-        const khaoz_gpu_device_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, requested};
+        khaoz_gpu_device_desc desc{};
+        desc.size = sizeof(desc);
+        desc.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        desc.validation = KHAOZ_GPU_VALIDATION_ON;
+        desc.adapter_name = requested;
+        desc.validation_sink = [](void* context, uint32_t error, int32_t, const char*, const char*) {
+            if (error != 0)
+                ++*static_cast<std::atomic_uint32_t*>(context);
+        };
+        desc.validation_context = &validation_errors;
         ok(khaoz_gpu_device_create(&desc, &id, nullptr));
     }
 
@@ -41,6 +53,7 @@ struct headless {
         CHECK(info.validation_errors == 0);
         ok(khaoz_gpu_device_destroy(id, nullptr));
         id = 0;
+        CHECK(validation_errors.load() == 0);
     }
 
     khaoz_gpu_handle buffer(uint32_t usage) const {
@@ -74,7 +87,8 @@ TEST_SUITE("GpuAbi") {
     }
 
     TEST_CASE("DescriptorVersion") {
-        const khaoz_gpu_device_desc desc{sizeof(desc), 0, 0, nullptr};
+        khaoz_gpu_device_desc desc{};
+        desc.size = sizeof(desc);
         khaoz_gpu_handle device{};
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_device_create(&desc, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
@@ -91,7 +105,9 @@ TEST_SUITE("GpuAbi") {
     }
 
     TEST_CASE("LoaderUnavailable") {
-        const khaoz_gpu_device_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, nullptr};
+        khaoz_gpu_device_desc desc{};
+        desc.size = sizeof(desc);
+        desc.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
         khaoz_gpu_handle device{};
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_device_create(&desc, &device, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
@@ -230,3 +246,131 @@ TEST_SUITE("GpuWait") {
         device.verify_and_close();
     }
 }
+
+#ifndef _WIN32
+#include "gpu_fixture_control.hpp"
+
+#include <dlfcn.h>
+#include <future>
+
+namespace {
+
+class wait_control {
+  public:
+    wait_control() : module_(dlopen(std::getenv("KHAOZ_NATIVE_VULKAN_LOADER"), RTLD_NOW | RTLD_LOCAL)) {
+        REQUIRE(module_ != nullptr);
+    }
+
+    ~wait_control() { dlclose(module_); }
+
+    void invoke(gpu_fixture_command command) const {
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto control = reinterpret_cast<void (*)(gpu_fixture_command)>(dlsym(module_, "gpu_fixture_control"));
+        REQUIRE(control != nullptr);
+        control(command);
+    }
+
+  private:
+    void* module_;
+};
+
+struct transfer_destination {
+    khaoz_gpu_handle staging;
+    khaoz_gpu_handle completion;
+};
+
+void submit_transfer(const headless& device, const transfer_destination& target) {
+    const auto buffer = device.buffer(KHAOZ_GPU_BUFFER_VERTEX);
+    const auto list = device.recording();
+    const uint32_t contents = 0xfeed;
+    ok(khaoz_gpu_commands_update_buffer(device.id, list, buffer, 0, &contents, sizeof(contents), nullptr));
+    ok(khaoz_gpu_commands_copy_buffer(device.id, list, buffer, 0, target.staging, 0, sizeof(contents), nullptr));
+    ok(khaoz_gpu_commands_end(device.id, list, nullptr));
+    ok(khaoz_gpu_submit(device.id, list, &target.completion, 1, nullptr));
+    ok(khaoz_gpu_resource_destroy(device.id, list, nullptr));
+    ok(khaoz_gpu_resource_destroy(device.id, buffer, nullptr));
+}
+
+} // namespace
+
+TEST_SUITE("GpuWait") {
+    TEST_CASE("LossRetainsAcceptedUploadUntilIdleIsEstablished") {
+        const wait_control control;
+        headless device;
+        const auto buffer = device.buffer(KHAOZ_GPU_BUFFER_VERTEX);
+        const uint32_t contents = 0xfeed;
+        khaoz_gpu_refusal refusal{};
+        control.invoke(gpu_fixture_command::lose_next_submit);
+        REQUIRE(khaoz_gpu_buffer_update(device.id, buffer, 0, &contents, sizeof(contents), &refusal) ==
+                KHAOZ_ERROR_FAULTED);
+        REQUIRE(refusal.reason == KHAOZ_GPU_REASON_DEVICE_LOST);
+        khaoz_gpu_device_info info{};
+        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        CHECK(info.device_lost == 1);
+        CHECK(info.validation_errors == 0);
+
+        control.invoke(gpu_fixture_command::fail_next_idle);
+        REQUIRE(khaoz_gpu_device_destroy(device.id, &refusal) == KHAOZ_ERROR_OUT_OF_MEMORY);
+        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        CHECK(info.validation_errors == 0);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("DestroyDrainsWorkHeldInFlight") {
+        const wait_control control;
+        headless device;
+        const auto target = device.buffer(KHAOZ_GPU_BUFFER_STAGING);
+        khaoz_gpu_handle completion{};
+        ok(khaoz_gpu_fence_create(device.id, &completion, nullptr));
+        submit_transfer(device, {target, completion});
+        control.invoke(gpu_fixture_command::hold_blocking_wait);
+        auto destruction =
+            std::async(std::launch::async, [id = device.id] { return khaoz_gpu_device_destroy(id, nullptr); });
+        control.invoke(gpu_fixture_command::await_blocking_wait);
+        uint32_t signaled{};
+        const auto poll = khaoz_gpu_fence_signaled(device.id, completion, &signaled, nullptr);
+        control.invoke(gpu_fixture_command::release_blocking_wait);
+        ok(destruction.get());
+        const auto retired_device = std::exchange(device.id, 0);
+        ok(poll);
+        CHECK(signaled == 0);
+        CHECK(device.validation_errors.load() == 0);
+        khaoz_gpu_device_info info{};
+        CHECK(khaoz_gpu_device_describe(retired_device, &info, nullptr) == KHAOZ_ERROR_STALE_HANDLE);
+    }
+
+    TEST_CASE("PollAndReadDoNotWaitBehindAnActiveDrain") {
+        const wait_control control;
+        headless device;
+        const auto target = device.buffer(KHAOZ_GPU_BUFFER_STAGING);
+        khaoz_gpu_handle completion{};
+        ok(khaoz_gpu_fence_create(device.id, &completion, nullptr));
+        submit_transfer(device, {target, completion});
+        control.invoke(gpu_fixture_command::hold_blocking_wait);
+        uint32_t drained{};
+        auto drain = std::async(std::launch::async,
+                                [&] { return khaoz_gpu_device_wait(device.id, forever, &drained, nullptr); });
+        control.invoke(gpu_fixture_command::await_blocking_wait);
+        uint32_t signaled{};
+        uint32_t completed{};
+        uint32_t destination = 0x68;
+        const auto poll = khaoz_gpu_fence_signaled(device.id, completion, &signaled, nullptr);
+        const auto read = khaoz_gpu_buffer_try_read(device.id, target, completion, 0, &destination, sizeof(destination),
+                                                    &completed, nullptr);
+        control.invoke(gpu_fixture_command::release_blocking_wait);
+        ok(drain.get());
+        ok(poll);
+        ok(read);
+        CHECK(signaled == 0);
+        CHECK(completed == 0);
+        CHECK(destination == 0x68);
+        REQUIRE(drained == 1);
+        ok(khaoz_gpu_buffer_try_read(device.id, target, completion, 0, &destination, sizeof(destination), &completed,
+                                     nullptr));
+        REQUIRE(completed == 1);
+        CHECK(destination == 0xfeed);
+        device.verify_and_close();
+    }
+}
+#endif

@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 public sealed class CandidateCollection;
 
 [Collection("Vulkan candidate")]
-public sealed class CandidateTests
+public sealed partial class CandidateTests
 {
     const uint BufferSize = 16;
     const uint Data = 0x1fe2d3c4;
@@ -96,6 +96,7 @@ public sealed class CandidateTests
     }
 
     [NativeFact]
+    [Trait("VulkanFixture", "Required")]
     public void InconclusiveWaitPreservesWorkForTheNextDrain()
     {
         using var device = Open();

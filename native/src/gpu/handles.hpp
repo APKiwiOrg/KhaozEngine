@@ -1,101 +1,90 @@
 #pragma once
 
-#include "vulkan/device.hpp"
+#include "abi.hpp"
 
-#include <limits>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 namespace khaoz::gpu {
 
 class handles {
   public:
-    khaoz_gpu_handle add_device(std::unique_ptr<vulkan::device> device) {
-        const auto id = next_handle();
-        devices_.emplace(id, std::move(device));
-        return id;
-    }
-
-    vulkan::device& device(khaoz_gpu_handle id) {
-        if (auto entry = devices_.find(id); entry != devices_.end())
-            return *entry->second;
-        if (auto entry = resources_.find(id); entry != resources_.end())
-            wrong_kind(id, KHAOZ_GPU_KIND_DEVICE, entry->second.kind);
-        stale(id);
-    }
-
-    void remove_device(khaoz_gpu_handle id) {
-        device(id).close();
-        std::erase_if(resources_, [id](const auto& entry) { return entry.second.owner == id; });
-        const uint32_t validation_errors = device(id).release();
-        devices_.erase(id);
-        if (validation_errors != 0) {
-            refuse(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_VALIDATION, "Validation reported GPU errors", id);
-        }
-    }
-
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
-        const auto id = next_handle();
-        resources_.emplace(id, resource{owner, kind, std::move(value)});
+        std::lock_guard lock(mutex_);
+        if (next_ == 0x4800000000000000ULL)
+            refuse(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_GPU_REASON_STALE, "The GPU handle namespace is exhausted");
+        const auto id = next_++;
+        entries_.emplace(id, entry{owner, kind, std::move(value)});
         return id;
     }
 
     template <class T> std::shared_ptr<T> get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) {
-        const auto& entry = require_resource(owner, id);
-        if (entry.kind != kind)
-            wrong_kind(id, kind, entry.kind);
-        return std::static_pointer_cast<T>(entry.value);
+        std::lock_guard lock(mutex_);
+        return std::static_pointer_cast<T>(require(owner, id, kind).value);
     }
 
-    void remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
-        require_resource(owner, id);
-        resources_.erase(id);
+    std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
+        std::lock_guard lock(mutex_);
+        require(owner, id, static_cast<khaoz_gpu_kind>(0));
+        return entries_.extract(id).mapped().value;
     }
 
-    std::mutex mutex;
+    std::vector<std::shared_ptr<void>> detach_device(khaoz_gpu_handle id) {
+        std::vector<std::shared_ptr<void>> children;
+        std::lock_guard lock(mutex_);
+        size_t count = 0;
+        for (const auto& item : entries_)
+            count += item.second.owner == id;
+        children.reserve(count);
+        for (auto current = entries_.begin(); current != entries_.end();) {
+            if (current->second.owner == id) {
+                children.push_back(std::move(current->second.value));
+                current = entries_.erase(current);
+            } else {
+                ++current;
+            }
+        }
+        entries_.erase(id);
+        return children;
+    }
 
   private:
-    struct resource {
+    struct entry {
         khaoz_gpu_handle owner;
         khaoz_gpu_kind kind;
         std::shared_ptr<void> value;
     };
 
-    const resource& require_resource(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
-        const auto entry = resources_.find(id);
-        if (entry == resources_.end()) {
-            if (devices_.contains(id))
-                wrong_kind(id, static_cast<khaoz_gpu_kind>(0), KHAOZ_GPU_KIND_DEVICE);
-            stale(id);
+    const entry& require(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) {
+        const auto found = entries_.find(id);
+        if (found == entries_.end())
+            refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The GPU handle is invalid or has been released",
+                   id);
+        const auto& item = found->second;
+        if ((kind != 0 && item.kind != kind) || (owner != 0 && item.kind == KHAOZ_GPU_KIND_DEVICE)) {
+            throw refusal_error{KHAOZ_ERROR_WRONG_KIND,
+                                {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, kind, item.kind},
+                                "The GPU handle has the wrong kind"};
         }
-        const auto& item = entry->second;
         if (item.owner != owner) {
             throw refusal_error{KHAOZ_ERROR_WRONG_OWNER,
-                                {KHAOZ_GPU_REASON_OWNER, 0, id, owner, item.owner, item.kind, item.kind},
+                                {KHAOZ_GPU_REASON_OWNER, 0, id, owner, item.owner, kind, item.kind},
                                 "The resource belongs to another device"};
         }
         return item;
     }
 
-    [[noreturn]] static void stale(khaoz_gpu_handle id) {
-        refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The GPU handle is invalid or has been released", id);
-    }
-
-    [[noreturn]] static void wrong_kind(khaoz_gpu_handle id, khaoz_gpu_kind expected, khaoz_gpu_kind actual) {
-        throw refusal_error{KHAOZ_ERROR_WRONG_KIND,
-                            {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, expected, actual},
-                            "The GPU handle has the wrong kind"};
-    }
-
-    khaoz_gpu_handle next_handle() {
-        if (next_ == 0x4800000000000000ULL)
-            refuse(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_GPU_REASON_STALE, "The GPU handle namespace is exhausted");
-        return next_++;
-    }
-
+    std::mutex mutex_;
     khaoz_gpu_handle next_{0x4700000000000001ULL};
-    std::unordered_map<khaoz_gpu_handle, std::unique_ptr<vulkan::device>> devices_;
-    std::unordered_map<khaoz_gpu_handle, resource> resources_;
+    std::unordered_map<khaoz_gpu_handle, entry> entries_;
 };
+
+inline handles& registry() {
+    // Explicit teardown proves queued work is idle before releasing children.
+    static auto* const value = new handles;
+    return *value;
+}
 
 } // namespace khaoz::gpu

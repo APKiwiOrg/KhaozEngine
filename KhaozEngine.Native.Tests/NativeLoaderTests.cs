@@ -99,7 +99,13 @@ public sealed class NativeLoaderTests
             uint member = 0;
             CheckGpuLayout<khaoz_gpu_device_desc>(native, ref member,
                 [nameof(khaoz_gpu_device_desc.size), nameof(khaoz_gpu_device_desc.version),
-                 nameof(khaoz_gpu_device_desc.validation), nameof(khaoz_gpu_device_desc.adapter_name)]);
+                 nameof(khaoz_gpu_device_desc.validation), nameof(khaoz_gpu_device_desc.adapter_name),
+                 nameof(khaoz_gpu_device_desc.select_adapter), nameof(khaoz_gpu_device_desc.selection_context),
+                 nameof(khaoz_gpu_device_desc.validation_sink), nameof(khaoz_gpu_device_desc.validation_context)]);
+            CheckGpuLayout<khaoz_gpu_adapter>(native, ref member,
+                [nameof(khaoz_gpu_adapter.name), nameof(khaoz_gpu_adapter.rejection),
+                 nameof(khaoz_gpu_adapter.persistent_id), nameof(khaoz_gpu_adapter.adapter_class),
+                 nameof(khaoz_gpu_adapter.software_adapter)]);
             CheckGpuLayout<khaoz_gpu_buffer_desc>(native, ref member,
                 [nameof(khaoz_gpu_buffer_desc.size), nameof(khaoz_gpu_buffer_desc.version),
                  nameof(khaoz_gpu_buffer_desc.size_bytes), nameof(khaoz_gpu_buffer_desc.usage)]);

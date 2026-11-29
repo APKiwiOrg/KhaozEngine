@@ -75,8 +75,9 @@ python3 native/scripts/check-native-abi.py --source
 The `gpu` domain implements the headless C++ Vulkan transfer profile. Product CI builds it into
 all four RIDs. The library loads without a Vulkan driver. Device creation resolves the system
 loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
-host-visible memory. An explicit adapter name restricts device selection. The qualification
-job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
+host-visible memory. A caller can pass a name or a synchronous selection callback. The managed
+candidate applies the same environment selector and frozen adapter pin as the managed provider.
+The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
 
 GPU ABI 6 uses size and shape version fields on creation descriptors. Device, buffer, command
 list and fence handles are opaque 64-bit tokens. They are valid only in the creating process.
@@ -84,11 +85,17 @@ The refusal record supplies a reason and, for ownership and kind refusals, the o
 handle and the expected and actual identifiers. Vulkan call failures carry the driver result.
 The core thread-local error buffer also carries a human-readable diagnostic.
 
-The candidate supports buffer upload, copy, staging map and fenced readback. Native calls and
-queue submission are serialized. Recordings keep buffer references from recording through
-submission. The backend releases submitted references in timeline order as completion is
-observed. A timed-out wait leaves the work pending. Polling a fence and fenced readback avoid
-a blocking wait.
+The candidate supports buffer upload, copy, staging map and fenced readback. Submission and
+recording operations serialize per device. A drain snapshots the submitted timeline and releases
+the device lock before waiting. Fence polls and fenced readback can observe completion during
+a drain. Recordings retain their resources through observed completion, including a submission
+that reports device loss after it may have accepted the work. Teardown waits for device idle
+even after loss. An inconclusive teardown leaves the device and child handles available for retry.
+
+Validation can be off, logging, strict or synchronization validation. A validation callback
+borrows the message ID, name and UTF-8 diagnostic for the duration of delivery. The managed
+candidate logs warnings and errors through the shared pump, which reports a strict error at
+creation, submission or wait. The native error count remains available in every armed mode.
 
 The internal Vulkan candidate uses the existing managed provider slot. The package's public
 registration selects the managed Vulkan provider. The candidate requires the shared native

@@ -35,9 +35,7 @@ internal static unsafe class CppGpuCall
                     : GpuRecordingStateRefusal.CommandOutsideRecording, operation, message),
             KHAOZ_GPU_REASON_ALREADY_SEALED => Recording(GpuRecordingStateRefusal.RecordingAlreadySealed, operation, message),
             KHAOZ_GPU_REASON_NOT_SEALED => Recording(GpuRecordingStateRefusal.SubmissionWithoutSeal, operation, message),
-            KHAOZ_GPU_REASON_VALIDATION => new VulkanValidationException(
-                operation == nameof(IDisposable.Dispose) ? VulkanValidationRefusal.StrictErrorLatched
-                    : VulkanValidationRefusal.MessengerUnavailable, message)
+            KHAOZ_GPU_REASON_VALIDATION => new VulkanValidationException(VulkanValidationRefusal.MessengerUnavailable, message)
             { Site = operation, Diagnostic = message },
             KHAOZ_GPU_REASON_STAGING => new GpuStagingMapArgumentException(
                 GpuStagingMapRefusal.StagingUsageRequired, message, paramName)

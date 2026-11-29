@@ -4,17 +4,26 @@
 
 namespace khaoz::vulkan {
 
+void device::require_open() const {
+    if (closing_)
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "The GPU device is closing");
+}
+
 void device::require_live() const {
+    require_open();
     if (lost_) {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, "The GPU device is lost", 0,
                     VK_ERROR_DEVICE_LOST);
     }
+    if (uncertain_submission_ != VK_SUCCESS)
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "A previous GPU submit has an unknown outcome", 0,
+                    uncertain_submission_);
 }
 
 void device::queue_check(VkResult result, const char* message) {
     if (result == VK_ERROR_DEVICE_LOST) {
         lost_ = true;
-        require_live();
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, message, 0, result);
     }
     check(result, message);
 }
@@ -40,7 +49,11 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
     pending_.push_back(work);
     const VkResult result = api.vkQueueSubmit2(queue_, 1, &submit, VK_NULL_HANDLE);
     if (result != VK_SUCCESS) {
-        pending_.pop_back();
+        // Out-of-memory failures guarantee that the queue did not consume the recording.
+        if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+            pending_.pop_back();
+        else
+            uncertain_submission_ = result;
         queue_check(result, "Could not submit GPU work");
     }
 
@@ -51,7 +64,7 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
 }
 
 uint64_t device::poll() {
-    if (completed_ != submitted_) {
+    if (!closing_ && uncertain_submission_ == VK_SUCCESS && completed_ != submitted_) {
         uint64_t through{};
         queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through), "Could not poll GPU completion");
         collect(through);
@@ -59,18 +72,28 @@ uint64_t device::poll() {
     return completed_;
 }
 
-bool device::wait(uint64_t timeout_ns) {
-    if (lost_ || completed_ == submitted_)
+bool device::wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
+    require_open();
+    if (lost_)
+        return true;
+    require_live();
+    if (completed_ == submitted_)
         return true;
     auto wait_info = info<VkSemaphoreWaitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO);
     wait_info.semaphoreCount = 1;
     wait_info.pSemaphores = &timeline_;
-    wait_info.pValues = &submitted_;
+    const uint64_t cutoff = submitted_;
+    wait_info.pValues = &cutoff;
+    ++active_waits_;
+    lock.unlock();
     const VkResult result = api.vkWaitSemaphores(handle, &wait_info, timeout_ns);
+    lock.lock();
+    if (--active_waits_ == 0)
+        waits_drained_.notify_all();
     if (result == VK_TIMEOUT)
         return false;
     queue_check(result, "Could not wait for GPU completion");
-    collect(submitted_);
+    collect(cutoff);
     return true;
 }
 

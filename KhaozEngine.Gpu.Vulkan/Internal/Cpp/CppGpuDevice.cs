@@ -11,10 +11,12 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
 {
     ulong _handle;
     readonly bool _softwareAdapter;
+    readonly CppValidationDelivery? _validation;
 
-    internal CppGpuDevice(ulong handle)
+    internal CppGpuDevice(ulong handle, CppValidationDelivery? validation)
     {
         _handle = handle;
+        _validation = validation;
         var info = Describe();
         string name = Marshal.PtrToStringUTF8((nint)(&info.adapter_name.e0)) ?? string.Empty;
         Capabilities = new GpuCapabilities(clipSpaceYInverted: true, depthRangeZeroToOne: true, deviceName: name,
@@ -52,8 +54,12 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
     {
         get
         {
-            var info = Describe();
-            return (info.validation_armed != 0, info.validation_errors);
+            lock (Lifetime)
+            {
+                if (IsDisposed) return (_validation is not null, (uint)(_validation?.ErrorCount ?? 0));
+                var info = Describe();
+                return (info.validation_armed != 0, info.validation_errors);
+            }
         }
     }
 
@@ -71,10 +77,9 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
         {
             if (IsDisposed) return;
             khaoz_gpu_refusal refusal;
-            int status = khaoz_gpu_device_destroy(Handle, &refusal);
-            if (status == 0 || refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_VALIDATION)
-                _handle = 0;
-            Check(status, in refusal, nameof(Dispose));
+            Check(khaoz_gpu_device_destroy(Handle, &refusal), in refusal, nameof(Dispose));
+            _handle = 0;
+            _validation?.Dispose();
         }
     }
 
@@ -91,20 +96,21 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
         uint completed;
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_device_wait(Handle, timeoutNanoseconds, &completed, &refusal), in refusal, nameof(WaitForIdle));
+        _validation?.ThrowIfLatched(nameof(WaitForIdle));
         return completed != 0;
     }
 
     public void Submit(IGpuCommandList cl)
     {
         var commands = CppGpuResource.Require<CppGpuCommands>(cl, nameof(cl), nameof(Submit));
-        Submit(commands, []);
+        Submit(commands, [], null);
     }
 
     public void Submit(IGpuCommandList cl, IGpuFence fence)
     {
         var commands = CppGpuResource.Require<CppGpuCommands>(cl, nameof(cl), nameof(Submit));
         var completion = CppGpuResource.Require<CppGpuFence>(fence, nameof(fence), nameof(Submit));
-        Submit(commands, [completion.Handle]);
+        Submit(commands, [completion.Handle], nameof(fence));
     }
 
     public void Submit(IGpuCommandList cl, ReadOnlySpan<IGpuFence> completions)
@@ -114,15 +120,25 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
         Span<ulong> ids = completions.Length <= 16 ? stackalloc ulong[completions.Length] : new ulong[completions.Length];
         for (int i = 0; i < completions.Length; i++)
             ids[i] = CppGpuResource.Require<CppGpuFence>(completions[i], nameof(completions), nameof(Submit)).Handle;
-        Submit(commands, ids);
+        Submit(commands, ids, nameof(completions));
     }
 
-    void Submit(CppGpuCommands commands, ReadOnlySpan<ulong> fences)
+    void Submit(CppGpuCommands commands, ReadOnlySpan<ulong> fences, string? completionParameter)
     {
+        ulong commandHandle = commands.Handle;
         khaoz_gpu_refusal refusal;
         fixed (ulong* fenceIds = fences)
-            Check(khaoz_gpu_submit(Handle, commands.Handle, fenceIds, (uint)fences.Length, &refusal),
-                in refusal, nameof(Submit));
+        {
+            int status = khaoz_gpu_submit(Handle, commandHandle, fenceIds, (uint)fences.Length, &refusal);
+            string? parameter = ((khaoz_gpu_kind)refusal.actual_kind, refusal.subject) switch
+            {
+                (khaoz_gpu_kind.KHAOZ_GPU_KIND_COMMANDS, var subject) when subject == commandHandle => "cl",
+                (khaoz_gpu_kind.KHAOZ_GPU_KIND_FENCE, var subject) when fences.Contains(subject) => completionParameter,
+                _ => null,
+            };
+            Check(status, in refusal, nameof(Submit), parameter);
+        }
+        _validation?.ThrowIfLatched(nameof(Submit));
     }
 
     public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged
@@ -169,9 +185,15 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
         GpuReadWindow.Require(buffer.SizeInBytes, offsetBytes, destination.Length);
         uint completed;
         khaoz_gpu_refusal refusal;
+        ulong completionHandle = fence.Handle;
         fixed (byte* target = destination)
-            Check(khaoz_gpu_buffer_try_read(Handle, buffer.Handle, fence.Handle, offsetBytes, target,
-                (uint)destination.Length, &completed, &refusal), in refusal, nameof(TryReadBuffer), nameof(staging));
+        {
+            int status = khaoz_gpu_buffer_try_read(Handle, buffer.Handle, completionHandle, offsetBytes, target,
+                (uint)destination.Length, &completed, &refusal);
+            string parameter = refusal.subject == completionHandle
+                && refusal.actual_kind == (uint)khaoz_gpu_kind.KHAOZ_GPU_KIND_FENCE ? nameof(completion) : nameof(staging);
+            Check(status, in refusal, nameof(TryReadBuffer), parameter);
+        }
         return completed != 0;
     }
 

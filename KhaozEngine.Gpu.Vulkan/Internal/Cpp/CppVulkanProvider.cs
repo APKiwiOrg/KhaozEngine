@@ -1,13 +1,16 @@
 using System;
-using System.Text;
 using System.Runtime.InteropServices;
+using KhaozEngine.Diagnostics;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider
+internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider
 {
+    static readonly ILogger LogSink = Log.For<CppVulkanProvider>();
+
     public bool IsSupported()
     {
         try
@@ -25,67 +28,103 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider
         => throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.CandidateHeadlessOnly,
             "The native Vulkan candidate supports headless creation.") { WindowKind = request.Window.Kind };
 
+    public IGpuHeadlessDiagnosticSettings ResolveHeadlessSettings(GpuPipelineDiagnosticRequest request)
+    {
+        if (request.CompilerMetadata || request.RuntimeInvocations)
+            throw CppGpuCall.Unsupported("pipeline diagnostics");
+        return VulkanHeadlessDiagnosticSettings.Resolve(request, Environment.GetEnvironmentVariable);
+    }
+
+    public GpuProviderDevice CreateHeadless(IGpuHeadlessDiagnosticSettings settings)
+    {
+        if (settings is not VulkanHeadlessDiagnosticSettings frozen)
+            throw new GpuBackendCreationArgumentException(GpuBackendCreationRefusal.ForeignDiagnosticSettings,
+                "Settings are not owned by this backend.", nameof(settings))
+            {
+                ActualType = settings?.GetType(),
+                ExpectedBackend = GpuBackendKind.VulkanNative,
+            };
+        if (frozen.Diagnostics.CompilerMetadata || frozen.Diagnostics.RuntimeInvocations)
+            throw CppGpuCall.Unsupported("pipeline diagnostics");
+        return Open(frozen.Device, frozen.AdapterKey, frozen.Validation);
+    }
+
     public GpuProviderDevice CreateHeadless()
     {
-        try
-        {
-            nint library = NativeLibraryGate.Require();
-            if (!NativeLibrary.TryGetExport(library, nameof(KhaozNative.khaoz_gpu_device_create), out _))
-                throw new NativeLibraryUnavailableException(NativeLibraryGate.Probe() with { Status = NativeProbeStatus.MissingExport });
-        }
-        catch (NativeLibraryUnavailableException ex)
-        {
-            throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.NativeLibraryUnavailable,
-                "The native Vulkan candidate cannot load the shared native runtime.", ex)
-            {
-                RuntimeIdentifier = ex.RuntimeIdentifier,
-                ExpectedAbi = ex.ExpectedAbi,
-                ActualAbi = ex.ActualAbi,
-            };
-        }
+        var mode = VulkanValidation.FromEnvironment(out string? unrecognized);
+        if (unrecognized is not null) LogSink.Warn(VulkanValidation.UnrecognizedWarning(unrecognized));
+        return Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null, mode);
+    }
 
-        string? name = Environment.GetEnvironmentVariable(VulkanPhysicalDeviceSelection.EnvVarName)?.Trim();
-        byte[]? bytes = string.IsNullOrEmpty(name) ? null : Encoding.UTF8.GetBytes(name + "\0");
-        uint validation = VulkanValidation.FromEnvironment(out _) == VulkanValidationMode.Off ? 0u : 1u;
-        ulong handle;
-        khaoz_gpu_refusal refusal;
-        fixed (byte* adapter = bytes)
+    static GpuProviderDevice Open(VulkanDeviceRequest request, string? adapterKey, VulkanValidationMode mode)
+    {
+        CppNativeExports.Require();
+        var selection = new CppAdapterSelection(request, adapterKey);
+        GCHandle context = GCHandle.Alloc(selection);
+        ulong handle = 0;
+        CppValidationDelivery? validation = null;
+        try
         {
             var desc = new khaoz_gpu_device_desc
             {
                 size = (uint)sizeof(khaoz_gpu_device_desc),
                 version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
-                validation = validation,
-                adapter_name = (sbyte*)adapter,
+                validation = (uint)mode,
             };
+            if (VulkanValidation.WantsMessenger(mode))
+            {
+                validation = new CppValidationDelivery(mode);
+                validation.Attach(ref desc);
+            }
+            selection.Attach(ref desc, context);
+            khaoz_gpu_refusal refusal;
             int status = KhaozNative.khaoz_gpu_device_create(&desc, &handle, &refusal);
-            if (status != 0) RefuseCreation(status, in refusal, name);
-        }
-
-        try
-        {
-            return new(new CppGpuDevice(handle), new GpuThreadingCaps(true, false), null);
+            if (status != 0) RefuseCreation(status, in refusal, selection);
+            validation?.ThrowIfLatched(nameof(CreateHeadless));
+            return new(new CppGpuDevice(handle, validation), new GpuThreadingCaps(true, false), null);
         }
         catch
         {
-            KhaozNative.khaoz_gpu_device_destroy(handle, &refusal);
+            khaoz_gpu_refusal refusal;
+            if (handle == 0 || KhaozNative.khaoz_gpu_device_destroy(handle, &refusal) == 0)
+                validation?.Dispose();
             throw;
+        }
+        finally
+        {
+            context.Free();
         }
     }
 
-    static void RefuseCreation(int status, in khaoz_gpu_refusal refusal, string? pinned)
+    static void RefuseCreation(int status, in khaoz_gpu_refusal refusal, CppAdapterSelection selection)
     {
-        var reason = (khaoz_gpu_reason)refusal.reason switch
+        switch ((khaoz_gpu_reason)refusal.reason)
         {
-            KHAOZ_GPU_REASON_LOADER => VulkanBackendCreationRefusal.LoaderUnavailable,
-            KHAOZ_GPU_REASON_NO_DRIVER => VulkanBackendCreationRefusal.PhysicalDevicesMissing,
-            KHAOZ_GPU_REASON_ADAPTER when !string.IsNullOrEmpty(pinned) => VulkanBackendCreationRefusal.PinnedAdapterUnavailable,
-            KHAOZ_GPU_REASON_ADAPTER => VulkanBackendCreationRefusal.EligibleDeviceMissing,
-            _ => (VulkanBackendCreationRefusal?)null,
-        };
-        if (reason is { } creationReason)
-            throw new VulkanBackendCreationUnsupportedException(creationReason, CppGpuCall.Message(nameof(CreateHeadless)))
-            { MissingRequirement = pinned };
+            case KHAOZ_GPU_REASON_LOADER:
+            case KHAOZ_GPU_REASON_LOADER_ENTRY_POINT:
+                throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.LoaderUnavailable,
+                    CppGpuCall.Message(nameof(CreateHeadless)))
+                {
+                    Probe = "GpuBackendSelector.IsBackendSupported",
+                    LoaderExceptionType = refusal.reason == (uint)KHAOZ_GPU_REASON_LOADER
+                        ? typeof(DllNotFoundException) : typeof(EntryPointNotFoundException),
+                };
+            case KHAOZ_GPU_REASON_LOADER_VERSION:
+            case KHAOZ_GPU_REASON_NO_DRIVER:
+                throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.MachineUnsupported,
+                    CppGpuCall.Message(nameof(CreateHeadless)))
+                {
+                    MissingRequirement = refusal.reason == (uint)KHAOZ_GPU_REASON_LOADER_VERSION
+                        ? "A Vulkan 1.3 loader" : "A compatible Vulkan driver",
+                    Probe = "GpuBackendSelector.IsBackendSupported",
+                };
+            case KHAOZ_GPU_REASON_NO_DEVICES:
+                VulkanBackendCreationChecks.RequirePhysicalDevicesForTests(0);
+                break;
+            case KHAOZ_GPU_REASON_ADAPTER:
+                selection.RequireEligible();
+                break;
+        }
         CppGpuCall.Check(status, in refusal, nameof(CreateHeadless));
     }
 }

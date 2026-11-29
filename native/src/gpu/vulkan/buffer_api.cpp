@@ -5,6 +5,7 @@
 namespace {
 
 using namespace khaoz::gpu;
+using namespace khaoz::vulkan;
 
 void require_map_mode(uint32_t mode) {
     if (mode > KHAOZ_GPU_MAP_READ_WRITE) {
@@ -16,7 +17,7 @@ void require_map_mode(uint32_t mode) {
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const khaoz_gpu_buffer_desc* desc,
                                                 khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) {
+    return with_device(owner, refusal, [&](auto& device, auto&) {
         output(id) = 0;
         const auto& request = descriptor(desc);
         if (request.size_bytes == 0 || (request.usage & ~uint32_t{255}) != 0) {
@@ -34,10 +35,10 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const kh
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t offset,
                                                 const void* data, uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) {
-        auto target = buffer(owner, id);
+    return with_device(owner, refusal, [&](auto& device, auto&) {
+        auto target = buffer_for(owner, id);
         require_data(data, length);
-        require_range(*target, id, {offset, length});
+        require_range(target->size, {offset, length}, id);
         require_unmapped(*target, id);
         if (length == 0)
             return;
@@ -53,24 +54,28 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gp
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t mode, void** data,
                                              khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) {
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(data) = nullptr;
-        auto target = buffer(owner, id);
+        auto target = buffer_for(owner, id);
         require_map_mode(mode);
         require_staging(*target, id);
         require_unmapped(*target, id);
 
-        if (!device.wait(std::numeric_limits<uint64_t>::max())) {
-            refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "Could not drain GPU work before mapping", id);
-        }
+        do {
+            if (!device.wait(lock, std::numeric_limits<uint64_t>::max()))
+                refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "Could not drain GPU work before mapping", id);
+            device.require_live();
+            target = buffer_for(owner, id);
+            require_unmapped(*target, id);
+        } while (target->last_use > device.completed());
         *data = target->map(mode);
     });
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&) {
-        auto target = buffer(owner, id);
+    return with_device(owner, refusal, [&](auto&, auto&) {
+        auto target = buffer_for(owner, id);
         require_staging(*target, id);
         if (!target->mapped) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The buffer is not mapped", id);
@@ -84,19 +89,24 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                   khaoz_gpu_handle fence_id, uint32_t offset, void* data,
                                                   uint32_t length, uint32_t* completed, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) {
+    return call(refusal, [&] {
+        const auto device = device_for(owner);
+        std::lock_guard lock(device->mutex);
         output(completed) = 0;
-        auto target = buffer(owner, id);
-        auto completion = fence(owner, fence_id);
+        auto target = buffer_for(owner, id);
+        auto completion = fence_for(owner, fence_id);
         require_data(data, length);
-        require_range(*target, id, {offset, length});
+        require_range(target->size, {offset, length}, id);
         require_staging(*target, id);
         require_unmapped(*target, id);
         if (offset % 4 != 0) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALIGNMENT, "The read offset must be aligned", id);
         }
 
-        const auto through = device.poll();
+        if (device->is_closing())
+            return;
+        device->require_live();
+        const auto through = device->poll();
         if (completion->completion == 0 || completion->completion > through || target->last_use > through)
             return;
         if (length != 0)

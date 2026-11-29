@@ -1,7 +1,11 @@
 #include "gpu/vulkan/loader.hpp"
+#include "gpu_fixture_control.hpp"
 
+#include <condition_variable>
 #include <cstdlib>
+#include <mutex>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -11,9 +15,29 @@ loader system_loader;
 PFN_vkGetInstanceProcAddr instance_proc{};
 PFN_vkGetDeviceProcAddr device_proc{};
 VkDevice held_device{};
+VkInstance held_instance{};
 VkSemaphore gate{};
 uint64_t submitted{};
 uint64_t released{};
+std::mutex control;
+std::condition_variable changed;
+bool lose_submit{};
+bool fail_idle{};
+bool hold_wait{};
+bool wait_entered{};
+bool no_devices{};
+bool reject_adapters{};
+bool reject_next_adapters{};
+bool require_sync_validation{};
+bool require_validation_off{};
+
+void await_permission(std::unique_lock<std::mutex>& lock) {
+    if (!hold_wait)
+        return;
+    wait_entered = true;
+    changed.notify_all();
+    changed.wait(lock, [] { return !hold_wait; });
+}
 
 template <class Target, class Source> Target entry_point(Source address) {
     // Vulkan dispatch returns erased function pointers for the named Vulkan signatures.
@@ -37,6 +61,7 @@ VkResult release(VkDevice device) {
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSubmitInfo2* submits, VkFence fence) {
+    std::lock_guard lock(control);
     if (count != 1 || submits->waitSemaphoreInfoCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
     if (gate == VK_NULL_HANDLE) {
@@ -61,13 +86,18 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
     work.waitSemaphoreInfoCount = 1;
     work.pWaitSemaphoreInfos = &hold;
     const auto result = find<PFN_vkQueueSubmit2>(held_device, "vkQueueSubmit2")(queue, 1, &work, fence);
-    if (result == VK_SUCCESS)
+    if (result == VK_SUCCESS) {
         ++submitted;
+        if (std::exchange(lose_submit, false))
+            return VK_ERROR_DEVICE_LOST;
+    }
     return result;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* info, uint64_t timeout) {
     if (timeout != 0) {
+        std::unique_lock lock(control);
+        await_permission(lock);
         const auto result = release(device);
         if (result != VK_SUCCESS)
             return result;
@@ -76,9 +106,15 @@ VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* 
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
-    const auto result = release(device);
-    if (result != VK_SUCCESS)
-        return result;
+    {
+        std::unique_lock lock(control);
+        if (std::exchange(fail_idle, false))
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
+        await_permission(lock);
+        const auto result = release(device);
+        if (result != VK_SUCCESS)
+            return result;
+    }
     return find<PFN_vkDeviceWaitIdle>(device, "vkDeviceWaitIdle")(device);
 }
 
@@ -90,6 +126,68 @@ VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks*
     find<PFN_vkDestroyDevice>(device, "vkDestroyDevice")(device, allocator);
     held_device = VK_NULL_HANDLE;
     submitted = released = 0;
+}
+
+void report_validation_error() {
+    const auto emit =
+        entry_point<PFN_vkSubmitDebugUtilsMessageEXT>(instance_proc(held_instance, "vkSubmitDebugUtilsMessageEXT"));
+    VkDebugUtilsMessengerCallbackDataEXT diagnostic{};
+    diagnostic.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT;
+    diagnostic.messageIdNumber = 42;
+    diagnostic.pMessageIdName = "KE-fixture-message";
+    diagnostic.pMessage = "The GPU fixture emitted a validation error.";
+    emit(held_instance, VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT,
+         &diagnostic);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL enumerate_devices(VkInstance instance, uint32_t* count, VkPhysicalDevice* devices) {
+    const auto enumerate =
+        entry_point<PFN_vkEnumeratePhysicalDevices>(instance_proc(instance, "vkEnumeratePhysicalDevices"));
+    if (std::exchange(no_devices, false)) {
+        *count = 0;
+        return VK_SUCCESS;
+    }
+    return enumerate(instance, count, devices);
+}
+
+VKAPI_ATTR void VKAPI_CALL features(VkPhysicalDevice device, VkPhysicalDeviceFeatures2* features) {
+    const auto query =
+        entry_point<PFN_vkGetPhysicalDeviceFeatures2>(instance_proc(held_instance, "vkGetPhysicalDeviceFeatures2"));
+    query(device, features);
+    if (!reject_adapters)
+        return;
+    for (auto* extension = static_cast<VkBaseOutStructure*>(features->pNext); extension != nullptr;
+         extension = extension->pNext) {
+        if (extension->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) {
+            // Vulkan pNext headers identify the concrete structure before it is accessed.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            reinterpret_cast<VkPhysicalDeviceVulkan12Features*>(extension)->timelineSemaphore = VK_FALSE;
+        }
+    }
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc, const VkAllocationCallbacks* allocator,
+                                               VkInstance* result) {
+    reject_adapters = std::exchange(reject_next_adapters, false);
+    if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    if (std::exchange(require_sync_validation, false)) {
+        bool enabled = false;
+        for (auto* entry = static_cast<const VkBaseInStructure*>(desc->pNext); entry != nullptr; entry = entry->pNext) {
+            if (entry->sType != VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT)
+                continue;
+            // Vulkan pNext headers identify the concrete structure before it is accessed.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            const auto& validation = *reinterpret_cast<const VkValidationFeaturesEXT*>(entry);
+            for (uint32_t i = 0; i < validation.enabledValidationFeatureCount; ++i)
+                enabled |= validation.pEnabledValidationFeatures[i] ==
+                           VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+        }
+        if (!enabled)
+            return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    const auto create = entry_point<PFN_vkCreateInstance>(instance_proc(VK_NULL_HANDLE, "vkCreateInstance"));
+    return create(desc, allocator, result);
 }
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
@@ -109,6 +207,44 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
 
 } // namespace
 
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_fixture_command command) {
+    std::unique_lock lock(control);
+    switch (command) {
+    case gpu_fixture_command::lose_next_submit:
+        lose_submit = true;
+        break;
+    case gpu_fixture_command::fail_next_idle:
+        fail_idle = true;
+        break;
+    case gpu_fixture_command::hold_blocking_wait:
+        hold_wait = true;
+        wait_entered = false;
+        break;
+    case gpu_fixture_command::await_blocking_wait:
+        changed.wait(lock, [] { return wait_entered; });
+        break;
+    case gpu_fixture_command::release_blocking_wait:
+        hold_wait = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::report_validation_error:
+        report_validation_error();
+        break;
+    case gpu_fixture_command::no_devices:
+        no_devices = true;
+        break;
+    case gpu_fixture_command::reject_adapters:
+        reject_next_adapters = true;
+        break;
+    case gpu_fixture_command::require_sync_validation:
+        require_sync_validation = true;
+        break;
+    case gpu_fixture_command::require_validation_off:
+        require_validation_off = true;
+        break;
+    }
+}
+
 extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
 vkGetInstanceProcAddr(VkInstance instance, const char* name) {
     if (instance_proc == nullptr)
@@ -116,6 +252,14 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
     if (instance_proc == nullptr)
         return nullptr;
     const std::string_view symbol{name};
+    if (instance != VK_NULL_HANDLE)
+        held_instance = instance;
+    if (symbol == "vkCreateInstance")
+        return entry_point<PFN_vkVoidFunction>(create_instance);
+    if (symbol == "vkEnumeratePhysicalDevices")
+        return entry_point<PFN_vkVoidFunction>(enumerate_devices);
+    if (symbol == "vkGetPhysicalDeviceFeatures2")
+        return entry_point<PFN_vkVoidFunction>(features);
     if (symbol == "vkGetDeviceProcAddr" && instance != VK_NULL_HANDLE) {
         device_proc = entry_point<PFN_vkGetDeviceProcAddr>(instance_proc(instance, name));
         return entry_point<PFN_vkVoidFunction>(device_dispatch);

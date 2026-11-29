@@ -1,0 +1,68 @@
+#include "dispatch.hpp"
+
+using namespace khaoz::gpu;
+using khaoz::vulkan::device_for;
+
+khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* desc, khaoz_gpu_handle* id,
+                                                khaoz_gpu_refusal* refusal) {
+    return call(refusal, [&] {
+        output(id) = 0;
+        const auto& request = descriptor(desc);
+        if (request.validation > KHAOZ_GPU_VALIDATION_SYNC) {
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown GPU validation mode");
+        }
+        auto device = std::make_shared<khaoz::vulkan::device>();
+        device->open(request);
+        *id = registry().add(0, KHAOZ_GPU_KIND_DEVICE, std::move(device));
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle id, khaoz_gpu_device_info* info,
+                                                  khaoz_gpu_refusal* refusal) {
+    return call(refusal, [&] {
+        const auto device = device_for(id);
+        std::lock_guard lock(device->mutex);
+        output(info) = device->describe();
+    });
+}
+
+// The C ABI fixes the widths of the handle and timeout, which carry distinct units.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t timeout_ns, uint32_t* completed,
+                                              khaoz_gpu_refusal* refusal) {
+    return call(refusal, [&] {
+        output(completed) = 0;
+        const auto device = device_for(id);
+        std::unique_lock lock(device->mutex);
+        *completed = device->wait(lock, timeout_ns);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
+    return call(refusal, [&] {
+        const auto device = device_for(id);
+        std::unique_lock lock(device->mutex);
+        device->close(lock);
+        auto children = [&] {
+            try {
+                return registry().detach_device(id);
+            } catch (...) {
+                device->cancel_close();
+                throw;
+            }
+        }();
+        lock.unlock();
+        children.clear();
+        device->release();
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_resource_destroy(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                   khaoz_gpu_refusal* refusal) {
+    return call(refusal, [&] {
+        const auto device = device_for(owner);
+        std::lock_guard lock(device->mutex);
+        device->require_open();
+        registry().remove(owner, id);
+    });
+}

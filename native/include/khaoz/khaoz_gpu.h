@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-#define KHAOZ_GPU_DESCRIPTOR_VERSION 1u
+#define KHAOZ_GPU_DESCRIPTOR_VERSION 2u
 
 typedef uint64_t khaoz_gpu_handle;
 
@@ -35,7 +35,10 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_DEVICE_LOST = 20,
     KHAOZ_GPU_REASON_DRIVER = 21,
     KHAOZ_GPU_REASON_VALIDATION = 22,
-    KHAOZ_GPU_REASON_INVALID_ARGUMENT = 23
+    KHAOZ_GPU_REASON_INVALID_ARGUMENT = 23,
+    KHAOZ_GPU_REASON_NO_DEVICES = 24,
+    KHAOZ_GPU_REASON_LOADER_ENTRY_POINT = 25,
+    KHAOZ_GPU_REASON_LOADER_VERSION = 26
 };
 
 enum khaoz_gpu_kind {
@@ -68,11 +71,46 @@ typedef struct khaoz_gpu_refusal {
     uint32_t actual_kind;
 } khaoz_gpu_refusal;
 
+enum khaoz_gpu_validation_mode {
+    KHAOZ_GPU_VALIDATION_OFF = 0,
+    KHAOZ_GPU_VALIDATION_ON = 1,
+    KHAOZ_GPU_VALIDATION_STRICT = 2,
+    KHAOZ_GPU_VALIDATION_SYNC = 3
+};
+
+enum khaoz_gpu_adapter_class {
+    KHAOZ_GPU_ADAPTER_OTHER = 0,
+    KHAOZ_GPU_ADAPTER_INTEGRATED = 1,
+    KHAOZ_GPU_ADAPTER_DISCRETE = 2,
+    KHAOZ_GPU_ADAPTER_VIRTUAL = 3,
+    KHAOZ_GPU_ADAPTER_CPU = 4
+};
+
+typedef struct khaoz_gpu_adapter {
+    const char* name;
+    const char* rejection;
+    uint8_t persistent_id[16];
+    uint32_t adapter_class;
+    uint32_t software_adapter;
+} khaoz_gpu_adapter;
+
+/* The adapter array and its strings are borrowed only during selection. Return -1 to decline all candidates. */
+typedef int32_t(KHAOZ_CALL* khaoz_gpu_select_adapter)(const khaoz_gpu_adapter* adapters, uint32_t count, void* context);
+
+/* The sink and context remain valid through device destruction. */
+/* The sink borrows the text during delivery and must avoid reentering GPU calls. */
+typedef void(KHAOZ_CALL* khaoz_gpu_validation_sink)(void* context, uint32_t is_error, int32_t message_id,
+                                                    const char* message_name, const char* diagnostic);
+
 typedef struct khaoz_gpu_device_desc {
     uint32_t size;
     uint32_t version;
     uint32_t validation;
     const char* adapter_name;
+    khaoz_gpu_select_adapter select_adapter;
+    void* selection_context;
+    khaoz_gpu_validation_sink validation_sink;
+    void* validation_context;
 } khaoz_gpu_device_desc;
 
 typedef struct khaoz_gpu_device_info {

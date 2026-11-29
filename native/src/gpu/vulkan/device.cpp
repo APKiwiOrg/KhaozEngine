@@ -10,6 +10,9 @@ namespace {
 
 using gpu::refuse;
 
+// Volk's bootstrap entry points are global while its instance and device tables are populated.
+std::mutex loader_setup;
+
 constexpr const char* portability_subset = "VK_KHR_portability_subset";
 
 bool has_extension(const std::vector<VkExtensionProperties>& extensions, const char* name) {
@@ -20,14 +23,19 @@ bool has_extension(const std::vector<VkExtensionProperties>& extensions, const c
 } // namespace
 
 void device::open(const khaoz_gpu_device_desc& desc) {
+    std::lock_guard setup(loader_setup);
     auto path = loader_environment();
     get_instance_proc_ = module_.open(path ? path->c_str() : nullptr);
     if (get_instance_proc_ == nullptr) {
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_LOADER, "The system GPU loader is unavailable");
+        refuse(KHAOZ_ERROR_UNSUPPORTED,
+               module_.loaded() ? KHAOZ_GPU_REASON_LOADER_ENTRY_POINT : KHAOZ_GPU_REASON_LOADER,
+               "The system GPU loader or its entry point is unavailable");
     }
     volkInitializeCustom(get_instance_proc_);
-    create_instance(desc.validation != 0);
-    select_adapter(desc.adapter_name);
+    validation_.sink = desc.validation_sink;
+    validation_.context = desc.validation_context;
+    create_instance(desc.validation);
+    select_adapter(desc);
     create_device();
 
     VmaVulkanFunctions functions{};
@@ -44,11 +52,12 @@ void device::open(const khaoz_gpu_device_desc& desc) {
         "Could not create the GPU allocator");
 }
 
-void device::create_instance(bool enable_validation) {
+void device::create_instance(uint32_t validation_mode) {
+    const bool enable_validation = validation_mode != KHAOZ_GPU_VALIDATION_OFF;
     const uint32_t loader_version = volkGetInstanceVersion();
     if (loader_version < api_version || vkCreateInstance == nullptr ||
         vkEnumerateInstanceExtensionProperties == nullptr) {
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_LOADER, "The loader does not expose Vulkan 1.3");
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_LOADER_VERSION, "The loader does not expose Vulkan 1.3");
     }
 
     std::vector<VkExtensionProperties> available;
@@ -58,7 +67,7 @@ void device::create_instance(bool enable_validation) {
                     }),
           "Could not enumerate instance extensions");
 
-    std::array<const char*, 2> extensions{};
+    std::array<const char*, 3> extensions{};
     uint32_t extension_count{};
     auto desc = info<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
     if (has_extension(available, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {
@@ -67,6 +76,8 @@ void device::create_instance(bool enable_validation) {
     }
 
     auto debug = validation_.create_info();
+    const VkValidationFeatureEnableEXT sync = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+    auto features = info<VkValidationFeaturesEXT>(VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT);
     if (enable_validation) {
         std::vector<VkLayerProperties> layers;
         if (vkEnumerateInstanceLayerProperties != nullptr) {
@@ -82,6 +93,22 @@ void device::create_instance(bool enable_validation) {
         desc.enabledLayerCount = 1;
         desc.ppEnabledLayerNames = &validation_layer;
         desc.pNext = &debug;
+        if (validation_mode == KHAOZ_GPU_VALIDATION_SYNC) {
+            std::vector<VkExtensionProperties> layer_extensions;
+            check(enumerate(layer_extensions,
+                            [](auto* count, auto* entries) {
+                                return vkEnumerateInstanceExtensionProperties(validation_layer, count, entries);
+                            }),
+                  "Could not enumerate validation-layer extensions");
+            if (!has_extension(layer_extensions, VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME))
+                refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION,
+                       "The validation layer does not provide synchronization validation");
+            extensions.at(extension_count++) = VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME;
+            features.enabledValidationFeatureCount = 1;
+            features.pEnabledValidationFeatures = &sync;
+            features.pNext = &debug;
+            desc.pNext = &features;
+        }
     }
 
     auto application = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
@@ -105,10 +132,15 @@ void device::create_instance(bool enable_validation) {
     volkLoadInstanceTable(&instance_api_, instance_);
 
     if (enable_validation) {
+        if (instance_api_.vkCreateDebugUtilsMessengerEXT == nullptr ||
+            instance_api_.vkDestroyDebugUtilsMessengerEXT == nullptr)
+            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION,
+                   "The loader cannot create a validation messenger");
         create_handle(
             validation_.messenger,
             [&](auto* out) { return instance_api_.vkCreateDebugUtilsMessengerEXT(instance_, &debug, nullptr, out); },
             "Could not create the validation messenger");
+        validation_.armed = true;
     }
 }
 
@@ -151,30 +183,32 @@ khaoz_gpu_device_info device::describe() const {
     khaoz_gpu_device_info description{};
     std::memcpy(description.adapter_name, physical.properties.deviceName, sizeof(description.adapter_name));
     description.adapter_name[sizeof(description.adapter_name) - 1] = '\0';
-    description.validation_armed = validation_.messenger != VK_NULL_HANDLE;
+    description.validation_armed = validation_.armed;
     description.validation_errors = validation_.errors.load(std::memory_order_relaxed);
     description.software_adapter = physical.llvmpipe;
     description.device_lost = lost_;
     return description;
 }
 
-void device::close() {
-    if (!lost_ && handle != VK_NULL_HANDLE) {
-        const VkResult result = api.vkDeviceWaitIdle(handle);
-        if (result == VK_ERROR_DEVICE_LOST)
-            lost_ = true;
-        else
-            check(result, "Could not drain the device for teardown");
+void device::close(std::unique_lock<std::mutex>& lock) {
+    require_open();
+    closing_ = true;
+    lock.unlock();
+    const VkResult result = api.vkDeviceWaitIdle(handle);
+    lock.lock();
+    if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST) {
+        cancel_close();
+        check(result, "Could not drain the device for teardown");
     }
-    pending_.clear();
+
+    lost_ = lost_ || result == VK_ERROR_DEVICE_LOST;
+    waits_drained_.wait(lock, [&] { return active_waits_ == 0; });
 }
 
 device::~device() { release(); }
 
-uint32_t device::release() noexcept {
+void device::release() noexcept {
     if (handle != VK_NULL_HANDLE) {
-        if (!pending_.empty() && !lost_)
-            api.vkDeviceWaitIdle(handle);
         pending_.clear();
         if (allocator != nullptr)
             vmaDestroyAllocator(allocator);
@@ -191,7 +225,6 @@ uint32_t device::release() noexcept {
         instance_api_.vkDestroyInstance(instance_, nullptr);
         instance_ = VK_NULL_HANDLE;
     }
-    return validation_.errors.load(std::memory_order_relaxed);
 }
 
 } // namespace khaoz::vulkan

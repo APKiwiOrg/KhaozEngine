@@ -4,8 +4,11 @@
 #include "memory.hpp"
 #include "validation.hpp"
 
+#include <array>
+#include <condition_variable>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <span>
 
 namespace khaoz::vulkan {
@@ -16,6 +19,8 @@ struct adapter {
     uint32_t queue_family{};
     bool llvmpipe{};
     bool portability_subset{};
+    std::array<uint8_t, 16> persistent_id{};
+    const char* rejection{};
 };
 
 class device;
@@ -61,22 +66,27 @@ class device {
     void open(const khaoz_gpu_device_desc& desc);
     khaoz_gpu_device_info describe() const;
     void require_live() const;
+    void require_open() const;
+    bool is_closing() const { return closing_; }
+    uint64_t completed() const { return completed_; }
     bool is_lost() const { return lost_; }
     void queue_check(VkResult result, const char* message);
     uint64_t submit(const std::shared_ptr<recording>& work);
     uint64_t poll();
-    bool wait(uint64_t timeout_ns);
-    void close();
-    uint32_t release() noexcept;
+    bool wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns);
+    void close(std::unique_lock<std::mutex>& lock);
+    void cancel_close() { closing_ = false; }
+    void release() noexcept;
 
+    std::mutex mutex;
     VolkDeviceTable api{};
     VkDevice handle{};
     VmaAllocator allocator{};
     adapter physical{};
 
   private:
-    void create_instance(bool enable_validation);
-    void select_adapter(const char* name);
+    void create_instance(uint32_t validation_mode);
+    void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
     void collect(uint64_t through);
 
@@ -90,7 +100,11 @@ class device {
     uint64_t submitted_{};
     uint64_t completed_{};
     std::deque<std::shared_ptr<recording>> pending_;
+    std::condition_variable waits_drained_;
+    size_t active_waits_{};
+    bool closing_{};
     bool lost_{};
+    VkResult uncertain_submission_{VK_SUCCESS};
 };
 
 } // namespace khaoz::vulkan

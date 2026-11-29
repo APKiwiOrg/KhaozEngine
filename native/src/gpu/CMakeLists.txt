@@ -8,13 +8,13 @@ target_compile_definitions(khaoz_native_gpu_deps PUBLIC
 target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
-    gpu_api.cpp buffer_api.cpp queue_api.cpp
+    vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/adapter.cpp vulkan/device.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/validation.cpp)
 
 if(BUILD_TESTING)
     add_executable(khaoz_native_gpu_tests ../../tests/test_gpu.cpp)
-    target_link_libraries(khaoz_native_gpu_tests PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings)
+    target_link_libraries(khaoz_native_gpu_tests PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings Threads::Threads)
     set_target_properties(khaoz_native_gpu_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     set(portable_ctest "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake")
@@ -40,11 +40,17 @@ if(BUILD_TESTING)
     add_gpu_suite(gpu.Device GpuDevice HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal)
 
     if(UNIX)
+        target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
+        add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
+        target_include_directories(khaoz_gpu_partial_fixture PRIVATE "${PROJECT_SOURCE_DIR}/include")
+        target_link_libraries(khaoz_gpu_partial_fixture PRIVATE khaoz_native_warnings)
+        set_target_properties(khaoz_gpu_partial_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_library(khaoz_gpu_wait_fixture SHARED ../../tests/gpu_wait_fixture.cpp vulkan/loader.cpp)
         target_include_directories(khaoz_gpu_wait_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
-        target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings)
+        target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
-        add_gpu_suite(gpu.Wait GpuWait InconclusiveWait)
+        add_gpu_suite(gpu.Wait GpuWait InconclusiveWait LossRetainsAcceptedUploadUntilIdleIsEstablished
+            DestroyDrainsWorkHeldInFlight PollAndReadDoNotWaitBehindAnActiveDrain)
         set_tests_properties(gpu.Wait PROPERTIES ENVIRONMENT
             "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

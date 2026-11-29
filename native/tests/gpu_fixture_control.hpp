@@ -1,0 +1,16 @@
+#pragma once
+
+#include <cstdint>
+
+enum class gpu_fixture_command : uint8_t {
+    lose_next_submit,
+    fail_next_idle,
+    hold_blocking_wait,
+    await_blocking_wait,
+    release_blocking_wait,
+    report_validation_error,
+    no_devices,
+    reject_adapters,
+    require_sync_validation,
+    require_validation_off,
+};

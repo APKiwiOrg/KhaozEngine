@@ -188,18 +188,6 @@ namespace KhaozEngine.Tests.Gpu
                 "TemporalAccumulate");
 
         [Fact]
-        public void TransitionSolid()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.TransitionSolidFrag, "TransitionSolid");
-
-        [Fact]
-        public void TransitionCrossfade()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.TransitionCrossfadeFrag, "TransitionCrossfade");
-
-        [Fact]
-        public void MotionVectorsView()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.MotionVectorsViewFrag, "MotionVectorsView");
-
-        [Fact]
         public void ModelDissolve()
             => ShaderValidation.ValidatePair(ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag, "ModelDissolve");
 

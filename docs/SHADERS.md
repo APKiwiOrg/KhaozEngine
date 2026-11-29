@@ -15,6 +15,7 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
 | `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
+| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.transitionSolid`, `post.transitionCrossfade`, `post.motionVectorsView` | `TransitionRenderer`, `MotionVectorsView` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
 set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
@@ -32,6 +33,9 @@ Both outline programs use `khaoz.edge` for normal creases, depth discontinuities
 `post.edgeTemporal` uses internal pixel centres to keep both images upright for the resolve. One edge weight
 outlines the lit colour and the opaque copy before the resolve, keeping the reactive estimate from classifying
 the outlines as transparent content. Both programs preserve the alpha of each source image.
+The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
+with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
+the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
 The Effects shaders still splice `TonemapCommonGlsl` for display-space overlays. The remaining GLSL
 programs go through `CreateShadersFromSpirv`.
 

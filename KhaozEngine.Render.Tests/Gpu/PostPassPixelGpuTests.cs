@@ -56,6 +56,94 @@ public sealed class PostPassPixelGpuTests
         Assert.True(observed.SetEquals(expected));
     }
 
+    [GpuFact]
+    public void A_hard_blink_at_half_cover_blends_the_fill_over_the_frame()
+    {
+        Color color = new(0.8f, 0.4f, 0.2f, 1f);
+        byte[][] images = new byte[2][];
+        Render3DSnapshot.CaptureSequence(Width, Height, scene =>
+        {
+            ConfigureTransitionScene(scene);
+            scene.Post.BackgroundColor = color;
+        }, (scene, frame) =>
+        {
+            if (frame == 0) return;
+            var blink = new HardBlink(coverSeconds: 1f, color: Color.Black);
+            blink.Begin();
+            blink.Update(0.5f, destinationReady: false);
+            scene.ScreenTransition = blink;
+        }, frames: images.Length, (frame, image) => images[frame] = image.Rgba);
+
+        var (r, g, b) = Rgb8(color);
+        Assert.Equal(Width * Height * 4, images[0].Length);
+        for (int i = 0; i < images[0].Length; i += 4)
+        {
+            Assert.Equal((r, g, b), RgbAt(images[0], i));
+            AssertRgbNear(images[1], i, r * 0.5f, g * 0.5f, b * 0.5f);
+        }
+    }
+
+    [GpuFact]
+    public void A_camera_dissolve_draws_the_frozen_frame_upright_at_its_cover()
+    {
+        MeshHandle marker = default;
+        byte[][] images = new byte[2][];
+        Render3DSnapshot.CaptureSequence(Width, Height, scene =>
+        {
+            ConfigureTransitionScene(scene);
+            marker = scene.LoadMesh(MeshPrimitives.Box());
+        }, (scene, frame) =>
+        {
+            if (frame == 0)
+            {
+                scene.Post.BackgroundColor = new Color(1f, 0f, 0f, 1f);
+                scene.Draw(marker, Matrix4x4.CreateScale(0.35f) * Matrix4x4.CreateTranslation(0f, 0.6f, 0f),
+                    Color.Black, Material.Glowing(new Color(0f, 1f, 0f, 1f)));
+                return;
+            }
+
+            scene.Post.BackgroundColor = new Color(0f, 0f, 1f, 1f);
+            var dissolve = new CameraDissolve(holdTimeoutSeconds: 0f, revealSeconds: 1f);
+            dissolve.Begin();
+            dissolve.Update(0f, destinationReady: true);
+            dissolve.Update(0.75f, destinationReady: true);
+            scene.ScreenTransition = dissolve;
+        }, frames: images.Length, (frame, image) => images[frame] = image.Rgba);
+
+        byte[] frozen = images[0], blended = images[1];
+        Assert.Equal(Width * Height * 4, frozen.Length);
+        Assert.Equal(((byte)255, (byte)0, (byte)0), RgbAt(frozen, 0));
+        var markerRows = Enumerable.Range(0, Height)
+            .Where(y => Enumerable.Range(0, Width).Any(x => frozen[PixelOffset(x, y) + 1] > 0)).ToArray();
+        Assert.NotEmpty(markerRows);
+        Assert.All(markerRows, y => Assert.InRange(y, 0, Height / 2 - 1));
+
+        for (int i = 0; i < frozen.Length; i += 4)
+            AssertRgbNear(blended, i, frozen[i] * 0.25f, frozen[i + 1] * 0.25f, frozen[i + 2] * 0.25f + 255 * 0.75f);
+    }
+
+    static void ConfigureTransitionScene(Scene3D scene)
+    {
+        scene.CameraOverride = new FlyCamera3D { Position = new Vector3(0, 0, -3) };
+        scene.Post.RenderScale = RenderScale.MatchViewport;
+        scene.Post.Background = BackgroundMode.Solid;
+        scene.Post.Hdr.Enabled = false;
+        scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+    }
+
+    static void AssertRgbNear(byte[] image, int offset, float r, float g, float b)
+    {
+        AssertChannel(image[offset], r);
+        AssertChannel(image[offset + 1], g);
+        AssertChannel(image[offset + 2], b);
+
+        static void AssertChannel(byte actual, float expected)
+        {
+            int rounded = (int)MathF.Round(expected);
+            Assert.InRange((int)actual, rounded - 1, rounded + 1);
+        }
+    }
+
     static (byte[] Source, byte[] Quantized) CapturePalette(Palette palette, bool dither)
     {
         MeshHandle box = default;

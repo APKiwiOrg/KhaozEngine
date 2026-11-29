@@ -48,6 +48,7 @@ public sealed class RendererPerfPostTraceTests
         AssertBundledDraws(draws, PostProgramIds.Fxaa, retroOrMsaa, "post.fxaa");
         AssertBundledDraws(draws, PostProgramIds.Edge, retroOrMsaa, "post.edge");
         AssertBundledDraws(draws, PostProgramIds.EdgeTemporal, mode != "outdoors" && !retroOrMsaa, "temporal.outline-inputs");
+        AssertBundledDraws(draws, PostProgramIds.TransitionCrossfade, mode != "outdoors", "display.transition");
         foreach (var (shader, owner) in new[]
         {
             (ShaderSources.TemporalDepthStoreFrag, "temporal.depth-store"),
@@ -255,7 +256,12 @@ public sealed class RendererPerfPostTraceTests
         var observer = new PostTraceObserver(rig.Commands);
         rig.Scene.PassObserver = observer;
         rig.Frame(64);
-        Assert.Contains(rig.Commands.Events, e => e.Op == "draw" && e.Owner == new RenderPassKey("display.debug"));
+        var draws = rig.Commands.Events.Where(e => e.Op.StartsWith("draw", StringComparison.Ordinal)).ToArray();
+        AssertBundledDraws(draws, PostProgramIds.TransitionSolid, true, "display.transition");
+        if (view == SceneDebugView.MotionVectors)
+            AssertBundledDraws(draws, PostProgramIds.MotionVectorsView, true, "display.debug");
+        else
+            Assert.Contains(draws, e => e.Owner == new RenderPassKey("display.debug"));
         Assert.All(rig.Commands.Events.Where(e => e.Op is not ("begin" or "end")), e => Assert.NotNull(e.Owner));
     }
 

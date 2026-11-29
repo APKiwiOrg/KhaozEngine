@@ -1,6 +1,6 @@
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>GLSL overlay and transition shaders and the shared legacy fullscreen vertex stage.</summary>
+    /// <summary>GLSL overlay shaders and the shared legacy fullscreen vertex stage.</summary>
     internal static partial class ShaderSources
     {
 
@@ -66,33 +66,6 @@ void main() {
     vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
     vUv = p;
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}";
-
-        // ---- Teleport transition: solid fullscreen fill (HardBlink) ----
-        // A fullscreen quad of Fill.rgb at opacity Fill.a, drawn OVER the final image with standard src-alpha blend
-        // (so result = fill*a + dst*(1-a)). Orientation-independent (no texture sample). Only ever drawn when a
-        // transition is active with Cover > 0, so a frame with no active transition is byte-identical to before.
-        public const string TransitionSolidFrag = @"#version 450
-layout(set=0, binding=0) uniform Fill { vec4 ColorAlpha; }; // rgb = fill colour, a = opacity (the transition's Cover)
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-void main() { oColor = ColorAlpha; }";
-
-        // ---- Teleport transition: frozen-frame crossfade (CameraDissolve) ----
-        // Samples the captured pre-teleport frame (a raw copy of the resolved ColorTex) and draws it OVER the live
-        // final image at opacity Params.x (the frozen weight = Cover), with src-alpha blend: result = frozen*Cover +
-        // live*(1-Cover). The V flip is constant: the frozen texture is a ColorTex copy, and a fullscreen pass reading
-        // ColorTex needs the same single flip the final blit applies to a ColorTex source so it lands upright.
-        public const string TransitionCrossfadeFrag = @"#version 450
-layout(set=0, binding=0) uniform texture2D Src;
-layout(set=0, binding=1) uniform sampler Samp;
-layout(set=0, binding=2) uniform Params { vec4 P; }; // P.x = frozen-frame opacity (the transition's Cover)
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-void main() {
-    vec2 suv = vec2(vUv.x, 1.0 - vUv.y);   // match the blit's ColorTex flip so the frozen frame aligns with the target
-    vec4 s = texture(sampler2D(Src, Samp), suv);
-    oColor = vec4(s.rgb, P.x);
 }";
     }
 }

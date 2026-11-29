@@ -178,9 +178,6 @@ namespace KhaozEngine.Tests.Gpu
 
                 ["PostTemporalSharpen"] = "TemporalSharpenPass",
 
-                ["TransitionSolid"] = "TransitionRenderer solid",
-                ["TransitionCrossfade"] = "TransitionRenderer cross",
-                ["MotionVectorsView"] = "MotionVectorsView",
 
                 ["TemporalResolve"] = "TemporalResolveRenderer resolve",
                 ["TemporalDepthStore"] = "TemporalResolveRenderer depth store",
@@ -368,6 +365,9 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", PostProgramIds.BloomComposite, "", "PixelPostProcess composite"),
             ("KhaozEngine.Render3D", PostProgramIds.DistortionApply, "", "PixelPostProcess apply"),
             ("KhaozEngine.Render3D", PostProgramIds.Palette, "", "PixelPostProcess pal"),
+            ("KhaozEngine.Render3D", PostProgramIds.TransitionSolid, "", "TransitionRenderer solid"),
+            ("KhaozEngine.Render3D", PostProgramIds.TransitionCrossfade, "", "TransitionRenderer cross"),
+            ("KhaozEngine.Render3D", PostProgramIds.MotionVectorsView, "", "MotionVectorsView"),
         ];
 
         public static TheoryData<string, string, string, string> BundledPrograms

@@ -23,64 +23,44 @@ ISA_FLOORS = {
     "linux-arm64": "ARMv8-A with NEON",
     "osx-arm64": "Apple arm64",
 }
-TARGET_SELECTORS = {"-arch", "-march", "-mcpu", "-target-cpu", "-target-feature"}
-X64_EXTENSIONS = re.compile(r"^(?:sse[34]|ssse|avx|fma|bmi|f16c|lzcnt|popcnt|aes|pclmul|sha|adx|rdrnd|rdseed)")
+LINUX_BASELINES = {
+    "linux-x64": "-march=x86-64",
+    "linux-arm64": "-march=armv8-a+simd",
+}
+ALLOWED_MACHINE_OPTIONS = {
+    "linux-x64": {LINUX_BASELINES["linux-x64"], "-msse2", "-mfpmath=sse", "-m64"},
+    "linux-arm64": {LINUX_BASELINES["linux-arm64"]},
+    "osx-arm64": {"-arch=arm64", "-mmacosx-version-min=15.0", "-march=armv8-a+simd"},
+    "win-x64": {"/arch:sse2"},
+}
+TARGET_SELECTORS = {
+    "-arch", "-march", "-mcpu", "-mtune", "-target", "--target",
+    "-target-cpu", "-target-feature", "-triple", "-tune-cpu",
+}
 
 
-def target_flags(options):
-    arguments = iter(option for option in options if option != "-Xclang")
+def machine_options(options):
+    arguments = iter(option.removeprefix("-Xclang=") for option in options if option != "-Xclang")
     for option in arguments:
         key, separator, value = option.partition("=")
         if key in TARGET_SELECTORS:
-            yield key, value if separator else next(arguments, "")
+            yield f"{key}={value if separator else next(arguments, '')}"
         elif option.casefold().startswith(("/arch:", "-arch:")):
-            yield "/arch", option.split(":", 1)[1]
-        elif option.startswith(("-m", "+")):
-            yield "", option
-
-
-def target_flag_supported(rid, key, value):
-    value = value.casefold()
-    if not value:
-        return False
-    if rid.endswith("-x64"):
-        if key in {"-march", "-mcpu", "-target-cpu"}:
-            return value == "x86-64"
-        if key == "/arch":
-            return value == "sse2"
-        if key == "-arch":
-            return value == "x86_64"
-        feature = value[2:] if value.startswith("-m") else value.removeprefix("+")
-        return not X64_EXTENSIONS.match(feature)
-
-    if key in {"-march", "-mcpu", "-target-cpu"}:
-        name, *features = value.split("+")
-        baseline = {"armv8-a"} if key == "-march" else {"generic", "armv8-a"}
-        if rid == "osx-arm64" and key != "-march":
-            baseline.add("apple-m1")
-        return name in baseline and all(arm_feature_supported(feature) for feature in features)
-    if key in {"-arch", "/arch"}:
-        return key == "-arch" and value in {"aarch64", "arm64"}
-    if value.startswith("+"):
-        return arm_feature_supported(value[1:])
-    return True
-
-
-def arm_feature_supported(feature):
-    return feature in {"neon", "simd", "fp", "fp-armv8"} or feature.startswith("no")
+            yield "/arch:" + option.split(":", 1)[1].casefold()
+        elif option.startswith(("-m", "-target", "--target", "+")):
+            yield option
 
 
 def audit_target_flags(rid, entries):
     require(entries, "expected a nonempty compilation database")
+    allowed = ALLOWED_MACHINE_OPTIONS[rid]
+    baseline = LINUX_BASELINES.get(rid)
     for entry in entries:
-        flags = list(target_flags(compiler_options(entry, rid)))
-        for key, value in flags:
-            flag = f"{key}={value}" if key else value
-            require(target_flag_supported(rid, key, value),
-                    f"{entry['file']}: {flag} exceeds the {ISA_FLOORS[rid]} target floor")
-        if rid in LINUX_MACHINES:
-            require(any(key in {"-march", "-mcpu", "-target-cpu"} for key, _ in flags),
-                    f"{entry['file']}: expected an explicit Linux baseline architecture")
+        flags = list(machine_options(compiler_options(entry, rid)))
+        for flag in flags:
+            require(flag in allowed, f"{entry['file']}: {flag} is not allowed for the {ISA_FLOORS[rid]} target floor")
+        if baseline is not None:
+            require(baseline in flags, f"{entry['file']}: expected the Linux baseline option {baseline}")
 
 
 def require(condition, text):

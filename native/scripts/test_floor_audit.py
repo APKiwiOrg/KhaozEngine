@@ -106,7 +106,8 @@ class FloorAuditRejectsWrongArchOrUnexpectedRuntime(unittest.TestCase):
     def test_compile_commands_reject_above_floor_even_with_clean_metadata(self):
         cases = [
             ("linux-x64", ("-march=x86-64", "-msse2"), ("-msse3", "-mssse3", "-msse4.2", "-mavx2",
-             "-mfma", "-mbmi2", "-mf16c", "-mlzcnt", "-mpopcnt", "-march=x86-64-v2")),
+             "-mfma", "-mbmi2", "-mf16c", "-mlzcnt", "-mpopcnt", "-mxop", "-mfoo", "-march=x86-64-v2",
+             "-mtune=znver4")),
             ("linux-arm64", ("-march=armv8-a+simd",),
              ("-march=armv8-a+sve", "-march=armv8.2-a", "-mcpu=neoverse-v1", "+lse")),
             ("osx-arm64", ("-arch", "arm64"),
@@ -128,6 +129,23 @@ class FloorAuditRejectsWrongArchOrUnexpectedRuntime(unittest.TestCase):
             for option in higher:
                 with self.subTest(rid=rid, option=option), self.assertRaises(ValueError):
                     AUDIT["audit_target_flags"](rid, [clean, compile_entry("second.c", (*baseline, option))])
+
+    def test_refuses_forwarded_x64_features_and_suffixed_targets(self):
+        baseline = ("-march=x86-64", "-msse2")
+        clean = compile_entry("baseline.cpp", baseline)
+        AUDIT["audit_target_flags"]("linux-x64", [clean])
+        for flags in (
+            ("-Xclang", "-target-feature", "-Xclang", "+avx"),
+            ("-Xclang=-target-feature", "-Xclang=+avx"),
+            ("-target", "x86_64h-unknown-linux-gnu"),
+            ("--target=x86_64-unknown-linux-gnu+avx",),
+        ):
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                AUDIT["audit_target_flags"]("linux-x64", [clean, compile_entry("second.c", (*baseline, *flags))])
+
+    def test_accepts_release_x64_toolchain_options(self):
+        entry = compile_entry("library.cpp", ("-march=x86-64", "-msse2", "-mfpmath=sse", "-m64"))
+        AUDIT["audit_target_flags"]("linux-x64", [entry])
 
     def test_absent_compile_evidence_cannot_use_elf_note_as_proof(self):
         AUDIT["audit_linux"]("linux-x64", ELF)

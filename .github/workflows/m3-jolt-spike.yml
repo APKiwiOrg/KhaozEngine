@@ -90,12 +90,7 @@ jobs:
             test "$(ls /sys/class/net)" = lo
             printf "Docker network none, only loopback present\n" > /src/stage/receipt/no-egress.txt
             export PATH="$PATH:/root/.local/bin"
-            case "$PRESET" in
-              linux-x64) flags="-march=x86-64 -msse2" ;;
-              linux-arm64) flags="-march=armv8-a+simd" ;;
-              *) exit 1 ;;
-            esac
-            cmake --preset "$PRESET" -C /src/stage/offline.cmake -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
+            cmake --preset "$PRESET" -C /src/stage/offline.cmake
             cmake --build --preset "$PRESET"
             ctest --preset "$PRESET" --no-tests=error --timeout 300 --output-junit /src/stage/receipt/ctest.xml
           ' 2>&1 | tee stage/receipt/native-build.log
@@ -164,8 +159,7 @@ jobs:
               }
             }
             cmake -DEXPECT_CONNECTED=OFF -P $probe | Tee-Object ../stage/receipt/no-egress.txt
-            cmake --preset $env:PRESET -C ../stage/offline.cmake `
-              -DCMAKE_C_FLAGS=/arch:SSE2 -DCMAKE_CXX_FLAGS=/arch:SSE2
+            cmake --preset $env:PRESET -C ../stage/offline.cmake
             python scripts/test_physics_fp_scope.py
             python scripts/check-physics-fp-scope.py "out/build/$env:PRESET/compile_commands.json"
             cmake --build --preset $env:PRESET

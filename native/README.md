@@ -37,8 +37,8 @@ set on each supported RID and publishes the stripped libraries and separate debu
 Native configure and build run with vendored sources and outbound networking denied. Build receipts
 record the compiler, target flags, no-egress check, runtime dependencies and separate library and symbol
 hashes. The floor audit checks per-file target flags against a RID-specific allowlist and records the
-SHA-256 of both the library and its compilation database. Linux builds declare the baseline
-architecture explicitly, and macOS uses the default Apple arm64 target. The audit accepts macOS
+SHA-256 of both the library and its compilation database. The Linux and Windows configure presets
+declare the baseline architecture, and macOS uses the default Apple arm64 target. The audit accepts macOS
 Clang forwarding for CMake-generated precompiled headers and requires compiler options directly
 in the database. The audit also checks
 system libc++ and macOS 15.0, system-only Windows imports and the glibc 2.28 ceiling on Linux.
@@ -76,7 +76,8 @@ NuGet runtime asset, probes for the expected RID and calls the generated ABI bin
 
 The Clang sanitizer job runs native CTest with address, undefined behavior and leak checks. The
 managed stage preloads ASan into VSTest and its child processes. It disables leak scanning for
-those processes because the .NET host keeps allocations until process exit.
+those processes because the .NET host keeps allocations until process exit. UBSan's vptr check is off
+because Jolt builds without RTTI, so its classes carry no type information to check.
 
 ## ABI and area ownership
 

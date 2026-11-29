@@ -31,6 +31,7 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
     internal object Lifetime { get; } = new();
     internal ulong Handle => _handle != 0 ? _handle : throw new ObjectDisposedException(nameof(CppGpuDevice));
     internal bool IsDisposed => _handle == 0;
+    internal bool IsDisposing { get; private set; }
     public GpuBackendKind Backend => GpuBackendKind.VulkanNative;
     public GpuCapabilities Capabilities { get; }
     public GpuDeviceDiagnostics Diagnostics
@@ -39,7 +40,7 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
         {
             lock (Lifetime)
             {
-                string? loss = !IsDisposed && Describe().device_lost != 0 ? "Vulkan device lost" : null;
+                string? loss = !IsDisposed && !IsDisposing && Describe().device_lost != 0 ? "Vulkan device lost" : null;
                 return new GpuDeviceDiagnostics(_softwareAdapter, loss);
             }
         }
@@ -56,7 +57,7 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
         {
             lock (Lifetime)
             {
-                if (IsDisposed) return (_validation is not null, (uint)(_validation?.ErrorCount ?? 0));
+                if (IsDisposed || IsDisposing) return (_validation is not null, (uint)(_validation?.ErrorCount ?? 0));
                 var info = Describe();
                 return (info.validation_armed != 0, info.validation_errors);
             }
@@ -73,13 +74,24 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
 
     public void Dispose()
     {
+        ulong handle;
         lock (Lifetime)
         {
-            if (IsDisposed) return;
+            if (IsDisposed || IsDisposing) return;
+            handle = _handle;
+            IsDisposing = true;
+        }
+
+        try
+        {
             khaoz_gpu_refusal refusal;
-            Check(khaoz_gpu_device_destroy(Handle, &refusal), in refusal, nameof(Dispose));
-            _handle = 0;
+            Check(khaoz_gpu_device_destroy(handle, &refusal), in refusal, nameof(Dispose));
+            lock (Lifetime) _handle = 0;
             _validation?.Dispose();
+        }
+        finally
+        {
+            lock (Lifetime) IsDisposing = false;
         }
     }
 

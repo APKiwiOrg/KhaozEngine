@@ -3,6 +3,8 @@
 #include "vulkan.hpp"
 
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
 
 namespace khaoz::vulkan {
 
@@ -16,6 +18,20 @@ struct validation {
     [[nodiscard]] VkDebugUtilsMessengerCreateInfoEXT create_info() noexcept;
     void report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                 const VkDebugUtilsMessengerCallbackDataEXT& data) noexcept;
+    void deliver() noexcept;
+    void finish() noexcept;
+
+  private:
+    struct message;
+    static_assert(std::atomic<message*>::is_always_lock_free);
+
+    void drain(bool finishing) noexcept;
+
+    std::atomic<message*> pending_{};
+    std::mutex delivery_mutex_;
+    std::condition_variable delivery_finished_;
+    bool delivering_{};
+    bool closed_{};
 };
 
 inline constexpr const char* validation_layer = "VK_LAYER_KHRONOS_validation";

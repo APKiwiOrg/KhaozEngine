@@ -77,6 +77,7 @@ class device {
     void close(std::unique_lock<std::mutex>& lock);
     void cancel_close() { closing_ = false; }
     void release() noexcept;
+    void deliver_validation() noexcept { validation_.deliver(); }
 
     std::mutex mutex;
     VolkDeviceTable api{};
@@ -88,7 +89,7 @@ class device {
     void create_instance(uint32_t validation_mode);
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
-    void collect(uint64_t through);
+    void retire_completed();
 
     loader module_;
     PFN_vkGetInstanceProcAddr get_instance_proc_{};
@@ -99,6 +100,7 @@ class device {
     VkSemaphore timeline_{};
     uint64_t submitted_{};
     uint64_t completed_{};
+    uint64_t retired_{};
     std::deque<std::shared_ptr<recording>> pending_;
     std::condition_variable waits_drained_;
     size_t active_waits_{};

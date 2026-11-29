@@ -8,9 +8,19 @@ namespace khaoz::vulkan {
 
 inline auto device_for(khaoz_gpu_handle id) { return gpu::registry().get<device>(0, id, KHAOZ_GPU_KIND_DEVICE); }
 
+inline auto try_device_for(khaoz_gpu_handle id) {
+    return gpu::registry().try_get<device>(0, id, KHAOZ_GPU_KIND_DEVICE);
+}
+
+struct deliver_validation_on_exit {
+    device& owner;
+    ~deliver_validation_on_exit() { owner.deliver_validation(); }
+};
+
 template <class F> khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
     return gpu::call(refusal, [&] {
         const auto device = device_for(owner);
+        const deliver_validation_on_exit delivery{*device};
         std::unique_lock lock(device->mutex);
         device->require_live();
         try {

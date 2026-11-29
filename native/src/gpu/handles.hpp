@@ -25,6 +25,13 @@ class handles {
         return std::static_pointer_cast<T>(require(owner, id, kind).value);
     }
 
+    template <class T> std::shared_ptr<T> try_get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) {
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock)
+            return {};
+        return std::static_pointer_cast<T>(require(owner, id, kind).value);
+    }
+
     std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
         std::lock_guard lock(mutex_);
         require(owner, id, static_cast<khaoz_gpu_kind>(0));

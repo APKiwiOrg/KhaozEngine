@@ -29,7 +29,7 @@ internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, 
     {
         lock (Owner.Lifetime)
         {
-            if (_handle == 0) return;
+            if (_handle == 0 || Owner.IsDisposing) return;
             if (!Owner.IsDisposed)
             {
                 khaoz_gpu_refusal refusal;

@@ -37,7 +37,7 @@ if(BUILD_TESTING)
     endfunction()
 
     add_gpu_suite(gpu.Abi GpuAbi DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable)
-    add_gpu_suite(gpu.Device GpuDevice HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal)
+    add_gpu_suite(gpu.Device GpuDevice HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal SelectorCanCreateAnotherDevice)
 
     if(UNIX)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
@@ -50,7 +50,8 @@ if(BUILD_TESTING)
         target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(gpu.Wait GpuWait InconclusiveWait LossRetainsAcceptedUploadUntilIdleIsEstablished
-            DestroyDrainsWorkHeldInFlight PollAndReadDoNotWaitBehindAnActiveDrain)
+            DestroyDrainsWorkHeldInFlight PollAndReadDoNotWaitBehindAnActiveDrain
+            PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock)
         set_tests_properties(gpu.Wait PROPERTIES ENVIRONMENT
             "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

@@ -1,5 +1,6 @@
 #include "device.hpp"
 
+#include <algorithm>
 #include <limits>
 
 namespace khaoz::vulkan {
@@ -33,6 +34,7 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "The GPU completion timeline is exhausted");
     }
     poll();
+    retire_completed();
     const uint64_t index = submitted_ + 1;
     auto signal = info<VkSemaphoreSubmitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO);
     signal.semaphore = timeline_;
@@ -67,7 +69,7 @@ uint64_t device::poll() {
     if (!closing_ && uncertain_submission_ == VK_SUCCESS && completed_ != submitted_) {
         uint64_t through{};
         queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through), "Could not poll GPU completion");
-        collect(through);
+        completed_ = std::max(completed_, through);
     }
     return completed_;
 }
@@ -77,8 +79,10 @@ bool device::wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
     if (lost_)
         return true;
     require_live();
-    if (completed_ == submitted_)
+    if (completed_ == submitted_) {
+        retire_completed();
         return true;
+    }
     auto wait_info = info<VkSemaphoreWaitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO);
     wait_info.semaphoreCount = 1;
     wait_info.pSemaphores = &timeline_;
@@ -93,14 +97,15 @@ bool device::wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
     if (result == VK_TIMEOUT)
         return false;
     queue_check(result, "Could not wait for GPU completion");
-    collect(cutoff);
+    completed_ = std::max(completed_, cutoff);
+    retire_completed();
     return true;
 }
 
-void device::collect(uint64_t through) {
-    while (completed_ < through) {
+void device::retire_completed() {
+    while (retired_ < completed_) {
         pending_.pop_front();
-        ++completed_;
+        ++retired_;
     }
 }
 

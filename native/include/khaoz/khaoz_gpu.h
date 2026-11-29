@@ -95,9 +95,11 @@ typedef struct khaoz_gpu_adapter {
 } khaoz_gpu_adapter;
 
 /* The adapter array and its strings are borrowed only during selection. Return -1 to decline all candidates. */
+/* The selector may create another device. */
 typedef int32_t(KHAOZ_CALL* khaoz_gpu_select_adapter)(const khaoz_gpu_adapter* adapters, uint32_t count, void* context);
 
 /* The sink and context remain valid through device destruction. */
+/* Messages are delivered at blocking API boundaries. */
 /* The sink borrows the text during delivery and must avoid reentering GPU calls. */
 typedef void(KHAOZ_CALL* khaoz_gpu_validation_sink)(void* context, uint32_t is_error, int32_t message_id,
                                                     const char* message_name, const char* diagnostic);

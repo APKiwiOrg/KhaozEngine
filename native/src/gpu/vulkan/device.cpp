@@ -23,7 +23,6 @@ bool has_extension(const std::vector<VkExtensionProperties>& extensions, const c
 } // namespace
 
 void device::open(const khaoz_gpu_device_desc& desc) {
-    std::lock_guard setup(loader_setup);
     auto path = loader_environment();
     get_instance_proc_ = module_.open(path ? path->c_str() : nullptr);
     if (get_instance_proc_ == nullptr) {
@@ -31,10 +30,13 @@ void device::open(const khaoz_gpu_device_desc& desc) {
                module_.loaded() ? KHAOZ_GPU_REASON_LOADER_ENTRY_POINT : KHAOZ_GPU_REASON_LOADER,
                "The system GPU loader or its entry point is unavailable");
     }
-    volkInitializeCustom(get_instance_proc_);
     validation_.sink = desc.validation_sink;
     validation_.context = desc.validation_context;
-    create_instance(desc.validation);
+    {
+        std::lock_guard setup(loader_setup);
+        volkInitializeCustom(get_instance_proc_);
+        create_instance(desc.validation);
+    }
     select_adapter(desc);
     create_device();
 
@@ -166,7 +168,11 @@ void device::create_device() {
     create_handle(
         handle, [&](auto* out) { return instance_api_.vkCreateDevice(physical.handle, &desc, nullptr, out); },
         "Could not create the GPU device");
-    volkLoadDeviceTable(&api, handle);
+    {
+        std::lock_guard setup(loader_setup);
+        vkGetDeviceProcAddr = instance_api_.vkGetDeviceProcAddr;
+        volkLoadDeviceTable(&api, handle);
+    }
     api.vkGetDeviceQueue(handle, physical.queue_family, 0, &queue_);
 
     auto type = info<VkSemaphoreTypeCreateInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO);
@@ -225,6 +231,7 @@ void device::release() noexcept {
         instance_api_.vkDestroyInstance(instance_, nullptr);
         instance_ = VK_NULL_HANDLE;
     }
+    validation_.finish();
 }
 
 } // namespace khaoz::vulkan

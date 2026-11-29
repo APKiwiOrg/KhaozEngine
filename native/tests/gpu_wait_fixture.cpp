@@ -30,6 +30,11 @@ bool reject_adapters{};
 bool reject_next_adapters{};
 bool require_sync_validation{};
 bool require_validation_off{};
+bool hold_submit{};
+bool submit_entered{};
+bool report_during_submit{};
+
+void report_validation_error();
 
 void await_permission(std::unique_lock<std::mutex>& lock) {
     if (!hold_wait)
@@ -61,7 +66,14 @@ VkResult release(VkDevice device) {
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSubmitInfo2* submits, VkFence fence) {
-    std::lock_guard lock(control);
+    std::unique_lock lock(control);
+    if (hold_submit) {
+        submit_entered = true;
+        changed.notify_all();
+        changed.wait(lock, [] { return !hold_submit; });
+    }
+    if (std::exchange(report_during_submit, false))
+        report_validation_error();
     if (count != 1 || submits->waitSemaphoreInfoCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
     if (gate == VK_NULL_HANDLE) {
@@ -241,6 +253,20 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::require_validation_off:
         require_validation_off = true;
+        break;
+    case gpu_fixture_command::hold_submit:
+        hold_submit = true;
+        submit_entered = false;
+        break;
+    case gpu_fixture_command::await_submit:
+        changed.wait(lock, [] { return submit_entered; });
+        break;
+    case gpu_fixture_command::release_submit:
+        hold_submit = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::report_during_submit:
+        report_during_submit = true;
         break;
     }
 }

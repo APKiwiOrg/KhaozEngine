@@ -13,4 +13,8 @@ enum class gpu_fixture_command : uint8_t {
     reject_adapters,
     require_sync_validation,
     require_validation_off,
+    hold_submit,
+    await_submit,
+    release_submit,
+    report_during_submit,
 };

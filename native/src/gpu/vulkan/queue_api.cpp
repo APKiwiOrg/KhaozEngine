@@ -149,10 +149,16 @@ khaoz_status KHAOZ_CALL khaoz_gpu_fence_signaled(khaoz_gpu_handle owner, khaoz_g
                                                  khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
         output(signaled) = 0;
-        const auto device = device_for(owner);
-        std::lock_guard lock(device->mutex);
-        const auto completion = fence_for(owner, id)->completion;
-        *signaled = device->is_lost() || (completion != 0 && device->poll() >= completion);
+        const auto device = try_device_for(owner);
+        if (device == nullptr)
+            return;
+        std::unique_lock lock(device->mutex, std::try_to_lock);
+        if (!lock)
+            return;
+        const auto fence = registry().try_get<khaoz::vulkan::fence>(owner, id, KHAOZ_GPU_KIND_FENCE);
+        if (fence == nullptr)
+            return;
+        *signaled = device->is_lost() || (fence->completion != 0 && device->poll() >= fence->completion);
     });
 }
 

@@ -90,12 +90,20 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle owner, khaoz_
                                                   khaoz_gpu_handle fence_id, uint32_t offset, void* data,
                                                   uint32_t length, uint32_t* completed, khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
-        const auto device = device_for(owner);
-        std::lock_guard lock(device->mutex);
         output(completed) = 0;
-        auto target = buffer_for(owner, id);
-        auto completion = fence_for(owner, fence_id);
         require_data(data, length);
+        const auto device = try_device_for(owner);
+        if (device == nullptr)
+            return;
+        std::unique_lock lock(device->mutex, std::try_to_lock);
+        if (!lock)
+            return;
+        const auto target = registry().try_get<khaoz::vulkan::buffer>(owner, id, KHAOZ_GPU_KIND_BUFFER);
+        if (target == nullptr)
+            return;
+        const auto completion = registry().try_get<khaoz::vulkan::fence>(owner, fence_id, KHAOZ_GPU_KIND_FENCE);
+        if (completion == nullptr)
+            return;
         require_range(target->size, {offset, length}, id);
         require_staging(*target, id);
         require_unmapped(*target, id);

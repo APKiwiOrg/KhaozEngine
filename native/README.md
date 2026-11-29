@@ -77,6 +77,7 @@ all four RIDs. The library loads without a Vulkan driver. Device creation resolv
 loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
 host-visible memory. A caller can pass a name or a synchronous selection callback. The managed
 candidate applies the same environment selector and frozen adapter pin as the managed provider.
+Selection uses an enumerated snapshot and may create another device before returning.
 The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
 
 GPU ABI 6 uses size and shape version fields on creation descriptors. Device, buffer, command
@@ -87,15 +88,18 @@ The core thread-local error buffer also carries a human-readable diagnostic.
 
 The candidate supports buffer upload, copy, staging map and fenced readback. Submission and
 recording operations serialize per device. A drain snapshots the submitted timeline and releases
-the device lock before waiting. Fence polls and fenced readback can observe completion during
-a drain. Recordings retain their resources through observed completion, including a submission
+the device lock before waiting. Fence polls and fenced readback return not-ready if the registry
+or device is busy. A busy readback leaves its destination untouched. Probes observe completion
+without destroying resources. Submit and drain retire completed recordings. Recordings retain
+their resources through observed completion, including a submission
 that reports device loss after it may have accepted the work. Teardown waits for device idle
 even after loss. An inconclusive teardown leaves the device and child handles available for retry.
 
-Validation can be off, logging, strict or synchronization validation. A validation callback
-borrows the message ID, name and UTF-8 diagnostic for the duration of delivery. The managed
-candidate logs warnings and errors through the shared pump, which reports a strict error at
-creation, submission or wait. The native error count remains available in every armed mode.
+Validation can be off, logging, strict or synchronization validation. The driver callback copies
+diagnostics, and the ABI delivers them outside native locks at blocking call boundaries. A
+validation sink borrows the message ID, name and UTF-8 text for the duration of delivery. The
+managed candidate logs warnings and errors through the shared pump, which reports a strict
+error at creation, submission or wait. The native error count remains available in every armed mode.
 
 The internal Vulkan candidate uses the existing managed provider slot. The package's public
 registration selects the managed Vulkan provider. The candidate requires the shared native

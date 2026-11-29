@@ -6,6 +6,7 @@
 #include <array>
 #include <atomic>
 #include <cstdlib>
+#include <future>
 #include <limits>
 #include <string_view>
 #include <utility>
@@ -22,22 +23,27 @@ void ok(khaoz_status status) {
     REQUIRE(status == KHAOZ_OK);
 }
 
+khaoz_gpu_device_desc headless_request() {
+    khaoz_gpu_device_desc request{};
+    request.size = sizeof(request);
+    request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    request.validation = KHAOZ_GPU_VALIDATION_ON;
+    request.adapter_name = std::getenv("KE_VULKAN_DEVICE");
+    return request;
+}
+
 struct headless {
     khaoz_gpu_handle id{};
     std::atomic_uint32_t validation_errors{};
 
-    headless() {
-        const char* requested = std::getenv("KE_VULKAN_DEVICE");
-        khaoz_gpu_device_desc desc{};
-        desc.size = sizeof(desc);
-        desc.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-        desc.validation = KHAOZ_GPU_VALIDATION_ON;
-        desc.adapter_name = requested;
-        desc.validation_sink = [](void* context, uint32_t error, int32_t, const char*, const char*) {
-            if (error != 0)
-                ++*static_cast<std::atomic_uint32_t*>(context);
-        };
-        desc.validation_context = &validation_errors;
+    explicit headless(khaoz_gpu_device_desc desc = headless_request()) {
+        if (desc.validation_sink == nullptr) {
+            desc.validation_sink = [](void* context, uint32_t error, int32_t, const char*, const char*) {
+                if (error != 0)
+                    ++*static_cast<std::atomic_uint32_t*>(context);
+            };
+            desc.validation_context = &validation_errors;
+        }
         ok(khaoz_gpu_device_create(&desc, &id, nullptr));
     }
 
@@ -117,6 +123,35 @@ TEST_SUITE("GpuAbi") {
 }
 
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("SelectorCanCreateAnotherDevice") {
+        struct attempt {
+            std::promise<khaoz_status> created;
+            khaoz_status destroyed{KHAOZ_ERROR_INTERNAL};
+        } nested;
+        auto completed = nested.created.get_future();
+
+        auto request = headless_request();
+        request.select_adapter = [](const khaoz_gpu_adapter* adapters, uint32_t count, void* context) -> int32_t {
+            auto& nested = *static_cast<attempt*>(context);
+            auto inner = headless_request();
+            khaoz_gpu_handle id{};
+            const auto status = khaoz_gpu_device_create(&inner, &id, nullptr);
+            if (status == KHAOZ_OK)
+                nested.destroyed = khaoz_gpu_device_destroy(id, nullptr);
+            nested.created.set_value(status);
+            for (uint32_t i = 0; i < count; ++i)
+                if (adapters[i].rejection == nullptr)
+                    return static_cast<int32_t>(i);
+            return -1;
+        };
+        request.selection_context = &nested;
+
+        headless device(request);
+        ok(completed.get());
+        ok(nested.destroyed);
+        device.verify_and_close();
+    }
+
     TEST_CASE("HeadlessDevice") {
         headless device;
         khaoz_gpu_device_info info{};
@@ -251,7 +286,6 @@ TEST_SUITE("GpuWait") {
 #include "gpu_fixture_control.hpp"
 
 #include <dlfcn.h>
-#include <future>
 
 namespace {
 
@@ -371,6 +405,83 @@ TEST_SUITE("GpuWait") {
         REQUIRE(completed == 1);
         CHECK(destination == 0xfeed);
         device.verify_and_close();
+    }
+
+    TEST_CASE("PollAndReadDoNotWaitBehindSubmission") {
+        const wait_control control;
+        headless device;
+        const auto staging = device.buffer(KHAOZ_GPU_BUFFER_STAGING);
+        const auto list = device.recording();
+        khaoz_gpu_handle fence{};
+        ok(khaoz_gpu_fence_create(device.id, &fence, nullptr));
+        const uint32_t contents = 0xfeed;
+        ok(khaoz_gpu_commands_update_buffer(device.id, list, staging, 0, &contents, sizeof(contents), nullptr));
+        ok(khaoz_gpu_commands_end(device.id, list, nullptr));
+
+        control.invoke(gpu_fixture_command::hold_submit);
+        auto submission =
+            std::async(std::launch::async, [&] { return khaoz_gpu_submit(device.id, list, &fence, 1, nullptr); });
+        control.invoke(gpu_fixture_command::await_submit);
+        uint32_t signaled = 1;
+        uint32_t completed = 1;
+        uint32_t destination = 0x68;
+        const auto poll = khaoz_gpu_fence_signaled(device.id, fence, &signaled, nullptr);
+        const auto read = khaoz_gpu_buffer_try_read(device.id, staging, fence, 0, &destination, sizeof(destination),
+                                                    &completed, nullptr);
+        control.invoke(gpu_fixture_command::release_submit);
+        ok(submission.get());
+
+        ok(poll);
+        ok(read);
+        CHECK(signaled == 0);
+        CHECK(completed == 0);
+        CHECK(destination == 0x68);
+        ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
+        ok(khaoz_gpu_buffer_try_read(device.id, staging, fence, 0, &destination, sizeof(destination), &completed,
+                                     nullptr));
+        REQUIRE(completed == 1);
+        CHECK(destination == contents);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("ValidationSinkRunsOutsideSubmissionLock") {
+        struct delivery {
+            std::promise<void> entered;
+            std::shared_future<void> resume;
+            int32_t message_id{};
+        };
+        std::promise<void> resume;
+        delivery message{std::promise<void>{}, resume.get_future().share(), 0};
+        auto entered = message.entered.get_future();
+        const wait_control control;
+
+        auto request = headless_request();
+        request.validation_context = &message;
+        request.validation_sink = [](void* context, uint32_t, int32_t id, const char* name, const char*) {
+            if (name == nullptr || std::string_view{name} != "KE-fixture-message")
+                return;
+            auto& message = *static_cast<delivery*>(context);
+            message.message_id = id;
+            message.entered.set_value();
+            message.resume.wait();
+        };
+        headless device(request);
+        const auto list = device.recording();
+        ok(khaoz_gpu_commands_end(device.id, list, nullptr));
+        control.invoke(gpu_fixture_command::report_during_submit);
+        auto submission =
+            std::async(std::launch::async, [&] { return khaoz_gpu_submit(device.id, list, nullptr, 0, nullptr); });
+
+        entered.get();
+        khaoz_gpu_device_info info{};
+        const auto describe = khaoz_gpu_device_describe(device.id, &info, nullptr);
+        resume.set_value();
+        ok(submission.get());
+        ok(describe);
+        CHECK(info.validation_errors == 1);
+        CHECK(message.message_id == 42);
+        ok(khaoz_gpu_device_destroy(device.id, nullptr));
+        device.id = 0;
     }
 }
 #endif

@@ -81,6 +81,14 @@ internal static unsafe partial class KhaozNative
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_image_visual_decode([NativeTypeName("const uint8_t *")] byte* encoded, [NativeTypeName("uint64_t")] ulong encoded_bytes, [NativeTypeName("const khaoz_image_limits *")] khaoz_image_limits* limits, [NativeTypeName("uint8_t *")] byte* rgba, [NativeTypeName("uint64_t")] ulong rgba_capacity, khaoz_image_info* out_info);
 
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_image_jpeg_thumbnail_probe([NativeTypeName("const uint8_t *")] byte* encoded, [NativeTypeName("uint64_t")] ulong encoded_bytes, khaoz_image_info* out_info);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_image_jpeg_thumbnail_decode([NativeTypeName("const uint8_t *")] byte* encoded, [NativeTypeName("uint64_t")] ulong encoded_bytes, [NativeTypeName("uint8_t *")] byte* rgba, [NativeTypeName("uint64_t")] ulong rgba_capacity, khaoz_image_info* out_info);
+
     [NativeTypeName("#define KHAOZ_IMAGE_RECORD_VERSION 1u")]
     public const uint KHAOZ_IMAGE_RECORD_VERSION = 1U;
 }

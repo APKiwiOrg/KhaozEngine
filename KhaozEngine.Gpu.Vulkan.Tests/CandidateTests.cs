@@ -161,6 +161,10 @@ public sealed partial class CandidateTests
     {
         var validation = Assert.IsType<CppGpuDevice>(device).ValidationState;
         Assert.True(validation.Armed);
-        Assert.Equal(0u, validation.Errors);
+        if (validation.Errors != 0)
+        {
+            Assert.Fail($"{validation.Errors} validation error(s). Recent warning and error lines:{Environment.NewLine}"
+                + string.Join(Environment.NewLine, CandidateValidationLog.RecentLines));
+        }
     }
 }

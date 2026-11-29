@@ -132,8 +132,6 @@ namespace KhaozEngine.Tests.Gpu
                 ["PointShadowSkinnedDissolveInverted"] = "PointShadowRenderer skinned dissolve inverted",
                 ["PointShadowClear"] = "PointShadowRenderer",
 
-                ["GroundDecal"] = "GroundDecalRenderer",
-
                 ["TargetOutlineRigidFull"] = "TargetOutlineRenderer rigid full",
                 ["TargetOutlineRigidVisible"] = "TargetOutlineRenderer rigid visible",
                 ["TargetOutlineComposite"] = "TargetOutlineRenderer composite",
@@ -352,6 +350,8 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "sky.starfield", "", "StarfieldRenderer"),
             ("KhaozEngine.Render3D", "ao.horizon", "", "OpaqueAmbientOcclusion horizon"),
             ("KhaozEngine.Render3D", "ao.composite", "", "OpaqueAmbientOcclusion composite"),
+            ("KhaozEngine.Render3D", "decal.ground", "", "GroundDecalRenderer"),
+            ("KhaozEngine.Render3D", "decal.ground", "ambient-blob", "GroundDecalRenderer ambient blob"),
         ];
 
         public static TheoryData<string, string, string, string> BundledPrograms

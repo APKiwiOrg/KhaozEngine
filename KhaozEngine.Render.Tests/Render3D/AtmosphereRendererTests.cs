@@ -51,7 +51,6 @@ public sealed class AtmosphereRendererTests
     [InlineData("Splat", 3)]
     [InlineData("TileGround", 3)]
     [InlineData("Water", 7)]
-    [InlineData("Decal", 4)]
     public void ConsumerReflection_PinsSharedSlots(string program, int prefix)
     {
         var (vertex, fragment) = program switch
@@ -64,7 +63,6 @@ public sealed class AtmosphereRendererTests
             "Splat" => (ShaderSources.SplatVert, ShaderSources.SplatFrag),
             "TileGround" => (ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag),
             "Water" => (ShaderSources.WaterVert, ShaderSources.WaterFrag),
-            "Decal" => (ShaderSources.DecalVert, ShaderSources.DecalFrag),
             _ => throw new ArgumentOutOfRangeException(nameof(program)),
         };
         var vertexBytes = SpirvFrontEnd.ToSpirv(vertex, GpuShaderStages.Vertex, program);

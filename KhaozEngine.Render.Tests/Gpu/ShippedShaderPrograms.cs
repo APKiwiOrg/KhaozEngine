@@ -106,7 +106,6 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("PointShadowClear",
                 ShaderSources.PointShadowClearVert, ShaderSources.PointShadowClearFrag);
 
-            yield return new("GroundDecal", ShaderSources.DecalVert, ShaderSources.DecalFrag);
 
             // Render3D target outlines. Rigid masks cut interiors, skinned masks stay uncut, and both share a composite.
             yield return new("TargetOutlineRigidFull",

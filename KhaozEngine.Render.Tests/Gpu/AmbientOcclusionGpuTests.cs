@@ -90,6 +90,72 @@ public sealed class AmbientOcclusionGpuTests(ITestOutputHelper output)
         }
     }
 
+    [GpuFact]
+    public void BlobAttenuatesAmbientRgbByItsEmittedAlphaAndPreservesCoverage()
+    {
+        using var gpu = GpuDeviceContext.CreateHeadless();
+        var device = gpu.GpuDevice;
+        using var targets = new RenderResources(device, Width, Height, hdrColor: true);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        using var decals = new GroundDecalRenderer(device, targets.ColorDepthFB.Outputs, retired);
+        using var ao = new OpaqueAmbientOcclusion(device, targets);
+        decals.EnsureAmbientBlobPipeline(ao.BlobFramebuffer.Outputs);
+        targets.AmbientOcclusion = ao;
+        try
+        {
+            var ambient = new Color(.75f, .5f, .25f, .625f);
+            var decal = new GroundDecal
+            {
+                Center = new Vector3(0f, 0f, .5f),
+                Shape = DecalShape.Circle,
+                Size = new Vector4(.5f, 0f, 0f, 0f),
+                FillColor = new Color(0f, 0f, 0f, .375f),
+                FillFraction = 1f,
+                InteriorDim = .5f,
+                EdgeThickness = .05f,
+                YTolerance = .125f,
+                MaxStep = .25f,
+            };
+            var depth = new float[Width * Height];
+            Array.Fill(depth, .5f);
+            TemporalTextureIo.Upload(device, targets.DepthColorTex, depth);
+            using var commands = device.Factory.CreateCommandList();
+            var diffuse = ao.DiffuseTexture;
+            var (clearColor, clearAmbient) = Capture(drawBlob: false);
+            var (blobColor, blobAmbient) = Capture(drawBlob: true);
+            int center = (Height / 2 * Width + Width / 2) * 4;
+            Assert.Equal(new Vector3(ambient.R, ambient.G, ambient.B), Rgb(clearAmbient, center));
+            Assert.Equal(ambient.A, clearAmbient[center + 3]);
+            float transmittance = blobColor[center] / clearColor[center];
+            Assert.Equal(1f - decal.FillColor.A * (1f - decal.InteriorDim), transmittance);
+            Assert.Equal(Rgb(clearAmbient, center) * transmittance, Rgb(blobAmbient, center));
+            Assert.Equal(clearAmbient[center + 3], blobAmbient[center + 3]);
+            Assert.Equal(Rgb(clearAmbient, 0), Rgb(blobAmbient, 0));
+            Assert.Equal(clearAmbient[3], blobAmbient[3]);
+
+            (float[] Color, float[] Ambient) Capture(bool drawBlob)
+            {
+                using (GpuRecording.Open(device, commands, nameof(BlobAttenuatesAmbientRgbByItsEmittedAlphaAndPreservesCoverage)))
+                {
+                    commands.SetFramebuffer(ao.BlobFramebuffer);
+                    commands.ClearDepthStencil(.5f);
+                    commands.ClearColorTarget(0, new Color(1f, .5f, .25f, .75f));
+                    commands.ClearColorTarget(1, ambient);
+                    if (drawBlob)
+                        decals.Draw(commands, targets, Matrix4x4.Identity, 0f, GroundDecalQuality.Full, true,
+                            GroundDecalRenderer.FramePass.BlobShadow, Vector3.Zero, [decal]);
+                }
+                device.Submit(commands);
+                device.WaitForIdle();
+                return (TemporalTextureIo.Read(device, targets.ColorTex), TemporalTextureIo.Read(device, diffuse));
+            }
+        }
+        finally
+        {
+            targets.AmbientOcclusion = null;
+        }
+    }
+
     static Vector3 Rgb(float[] pixels, int offset) => new(pixels[offset], pixels[offset + 1], pixels[offset + 2]);
 
     static void AssertLossNear(string comparison, Vector3 actual, Vector3 expected)

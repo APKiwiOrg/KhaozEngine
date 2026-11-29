@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 using DecalRun = KhaozEngine.Render3D.Rendering.GroundDecalRenderer.DecalRun;
 
@@ -30,10 +33,50 @@ namespace KhaozEngine.Tests.Render3D
                 GroundDecalRenderer.AcceptsGroundReceiver(surfaceY, groundY, tolerance, maxStep, normalY));
 
         [Fact]
-        public void Decal_shader_applies_the_normal_gate_to_every_geometry_receiver()
+        public void RefusedOutputReplacementKeepsTheWorkingDecalPipelines()
         {
-            Assert.Contains("if (isGround && TimeQ.w > 0.5) {", ShaderSources.DecalFrag, StringComparison.Ordinal);
-            Assert.DoesNotContain("if (isGround && Extra.w > 0.5)", ShaderSources.DecalFrag, StringComparison.Ordinal);
+            using var device = new FakeGpuDevice();
+            var factory = (FakeGpuResourceFactory)device.Factory;
+            using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+            using var ordinary = new RenderResources(device, 32, 16, hdrColor: false);
+            using var replacement = new RenderResources(device, 32, 16, hdrColor: true);
+            using var renderer = new GroundDecalRenderer(device, ordinary.ColorDepthFB.Outputs, retired);
+            GpuOutputDescription newOutput = replacement.ColorDepthFB.Outputs;
+            var original = Draw(ordinary);
+            Assert.Equal(4, original.Count);
+            var refusal = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, "Decal pipeline refused.")
+            { Label = "decal.ground", Set = 0, Binding = 2 };
+            factory.PipelineCreationFailure = description => description.Outputs.Colour[0] == newOutput.Colour[0]
+                && description.DepthStencil.Comparison == GpuComparison.Equal
+                && description.BlendAttachments[0].Equals(GpuBlendAttachment.Additive) ? refusal : null;
+
+            Assert.Same(refusal, Assert.Throws<ShaderValidationException>(() => renderer.SetOutputs(newOutput)));
+            var candidates = factory.Pipelines.Where(p => p.Request?.Description.Outputs.Colour[0] == newOutput.Colour[0]).ToArray();
+            Assert.NotEmpty(candidates);
+            Assert.All(candidates, p => Assert.True(p.Disposed));
+            retired.FlushAll();
+            Assert.All(original, p => Assert.False(p.Disposed));
+            Assert.True(original.SetEquals(Draw(ordinary)));
+
+            factory.PipelineCreationFailure = null;
+            renderer.SetOutputs(newOutput);
+            var current = Draw(replacement);
+            Assert.Equal(original.Count, current.Count);
+            Assert.All(current, p => Assert.Equal(newOutput.Colour[0], p.Request!.Value.Description.Outputs.Colour[0]));
+            Assert.All(original, p => Assert.False(p.Disposed));
+            retired.FlushAll();
+            Assert.All(original, p => Assert.True(p.Disposed));
+
+            HashSet<FakePipeline> Draw(RenderResources targets)
+            {
+                using var commands = new RecordingGpuCommandList(factory.CreateCommandList()) { Steps = [] };
+                commands.Begin();
+                renderer.Draw(commands, targets, Matrix4x4.Identity, 0f, GroundDecalQuality.Full,
+                    targets.HdrColor, GroundDecalRenderer.FramePass.Main, Vector3.Zero,
+                    [VoidCircle(0, 0), VoidCircle(1, 1, DecalBlend.Additive)]);
+                commands.End();
+                return commands.Steps!.Select(step => Assert.IsType<FakePipeline>(step.Pipeline)).ToHashSet();
+            }
         }
 
         static GroundDecal Circle(float cx, float cz, float radius, DecalBlend blend = DecalBlend.Alpha) => new()

@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -18,7 +19,8 @@ public sealed class AmbientOcclusionLifecycleTests
         using var commands = new RecordingGpuCommandList(rig.Factory.CreateCommandList()) { Steps = [] };
         rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
         rig.Scene.Post.AmbientOcclusion.Enabled = true;
-        rig.Frame(width, height, commands: commands);
+        rig.Scene.Post.Quality.Shadows.Mode = ShadowMode.Blob;
+        rig.Frame(width, height, scene => scene.AddShadowBlob(new ShadowBlob(Vector3.Zero, 0f, 1f)), commands);
 
         Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
         var (horizon, horizonSet) = FindDraw(commands, "ao.horizon", "AO.horizon");
@@ -39,12 +41,17 @@ public sealed class AmbientOcclusionLifecycleTests
         Assert.Same(diffuse, compositeSet.Resources[2]);
         Assert.Contains(commands.FramebufferBindings.OfType<FakeFramebuffer>(), fb =>
             fb.Colour.Length == 4 && ReferenceEquals(fb.Colour[0], color) && ReferenceEquals(fb.Colour[3], diffuse));
-        Assert.Contains(rig.Factory.Framebuffers, fb => fb.Colour.Length == 2
-            && ReferenceEquals(fb.Colour[0], color) && ReferenceEquals(fb.Colour[1], diffuse));
+        var (blob, _) = FindDraw(commands, "decal.ground", "GroundDecal", "ambient-blob");
+        Assert.Collection(blob.Colour,
+            attachment => Assert.Same(color, attachment),
+            attachment => Assert.Same(diffuse, attachment));
+        Assert.NotNull(blob.Outputs.Depth);
     }
 
-    [Fact]
-    public void CompositePipelineRefusalFreesTheCandidateAndAllowsAnOrdinaryFrameBeforeRetry()
+    [Theory]
+    [InlineData("ao.composite", "")]
+    [InlineData("decal.ground", "ambient-blob")]
+    public void AoPipelineRefusalFreesTheCandidateAndAllowsAnOrdinaryFrameBeforeRetry(string id, string variant)
     {
         using var rig = new HeadlessSceneRig();
         var factory = rig.Factory;
@@ -53,11 +60,12 @@ public sealed class AmbientOcclusionLifecycleTests
         rig.Frame(commands: commands);
         var ordinaryTarget = Assert.IsType<FakeFramebuffer>(commands.Steps![^1].Framebuffer);
         var failure = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch,
-            "The fake refused the composite layout.") { Label = "ao.composite", Set = 0, Binding = 5 };
+            "The fake refused the AO pipeline layout.") { Label = id, Set = 0, Binding = 5 };
         int textures = factory.Textures.Count, sets = factory.ResourceSets.Count, buffers = factory.Buffers.Count;
         int framebuffers = factory.Framebuffers.Count, shaders = factory.ShaderSets.Count;
         factory.PipelineCreationFailure = description =>
-            description.ShaderSet is FakeShaderSet { Program: { Id: "ao.composite", Variant: "" } } ? failure : null;
+            description.ShaderSet is FakeShaderSet { Program: { } program }
+            && program.Id == id && program.Variant == variant ? failure : null;
 
         rig.Scene.Post.AmbientOcclusion.Enabled = true;
         commands.Clear();
@@ -94,10 +102,12 @@ public sealed class AmbientOcclusionLifecycleTests
         Assert.Null(rig.Scene.AmbientOcclusionFailure);
     }
 
-    static (FakeFramebuffer Target, FakeResourceSet Set) FindDraw(RecordingGpuCommandList commands, string id, string layoutId)
+    static (FakeFramebuffer Target, FakeResourceSet Set) FindDraw(
+        RecordingGpuCommandList commands, string id, string layoutId, string variant = "")
     {
         var draw = Assert.Single(commands.Steps!, step =>
-            step.Pipeline is FakePipeline { Request: { Program: { Variant: "" } program } } && program.Id == id);
+            step.Pipeline is FakePipeline { Request: { Program: { } program } }
+            && program.Id == id && program.Variant == variant);
         var pipeline = Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value.Description;
         var bound = Assert.IsType<FakeResourceSet>(draw.Set0);
         var layout = Assert.IsType<FakeResourceLayout>(Assert.Single(pipeline.ResourceLayouts));

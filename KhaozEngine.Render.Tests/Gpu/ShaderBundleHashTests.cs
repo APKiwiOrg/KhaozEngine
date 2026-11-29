@@ -25,6 +25,7 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Gpu", "scaledCopy"),
             ("KhaozEngine.Render2D", "sprite"),
             ("KhaozEngine.Render3D", "ao"),
+            ("KhaozEngine.Render3D", "decal"),
             ("KhaozEngine.Render3D", "effects"),
             ("KhaozEngine.Render3D", "ocean"),
             ("KhaozEngine.Render3D", "post"),

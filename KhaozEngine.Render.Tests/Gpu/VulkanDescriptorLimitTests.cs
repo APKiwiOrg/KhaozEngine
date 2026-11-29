@@ -316,6 +316,7 @@ namespace KhaozEngine.Tests.Gpu
             ("DepthLineRenderer", ["DepthLine"]),
             ("DistortionRenderer", ["Distortion"]),
             ("GroundDecalRenderer", ["GroundDecal"]),
+            ("GroundDecalRenderer ambient blob", ["GroundDecal"]),
             ("ModelRenderer", ["Model"]),
             ("ModelRenderer foliage", ["Model", "Foliage"]),
             ("ModelRenderer foliage opaque", ["Model.foliageOpaque", "Foliage"]),
@@ -422,15 +423,8 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void EveryShippedPipeline_StaysWithinTheRequiredMinimumDynamicUniformBuffers()
         {
-            // Masked SpriteBatch adds one layout and pipeline. Main adds certified temporal resolve and accumulation layouts and four pipeline shapes.
-            // R8a adds bounded water and prepared foliage colour, motion, opaque cascade, cutout cascade
-            // and point shadow, with BoundedWater, SceneAnchor and the empty opaque material gap.
-            // The three caustic programs each add one dense layout and pipeline row.
-            // T8-R1 keeps completeness independent of the catalogs themselves.
-            // The tile-ground relief variants add their material layout and their plain and motion pipelines, two each.
-            // The detail history adds four layouts and six pipelines.
             Assert.Equal(83, ShippedLayouts.Count);
-            Assert.Equal(101, ShippedPipelines.Count);
+            Assert.Equal(102, ShippedPipelines.Count);
             Assert.Equal(ShippedPipelines.Count,
                 ShippedPipelines.Select(p => p.Pipeline).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(ShippedLayouts.Keys.Order(StringComparer.Ordinal),

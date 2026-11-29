@@ -58,18 +58,20 @@ public sealed class CompiledShaderFactoryConstructionTests
         AssertNoLiveResources((FakeGpuResourceFactory)gpu.Factory, factory);
     }
 
-    [Fact]
-    public void LateEffectRefusalReleasesResourcesAndLetsTheCallerAdjustShadowSettings()
+    [Theory]
+    [InlineData("effects.distortion")]
+    [InlineData("decal.ground")]
+    public void LateShaderRefusalReleasesResourcesAndLetsTheCallerAdjustShadowSettings(string program)
     {
         using var gpu = new FakeGpuDevice(Backend);
-        var factory = new CompiledFactory(gpu.Factory, refusedProgramId: "effects.distortion");
+        var factory = new CompiledFactory(gpu.Factory, refusedProgramId: program);
         var shadows = new ShadowSettings { ShadowMapResolution = 256 };
 
         var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(
             () => ConstructSceneHost(gpu, factory, preview: false, shadows));
 
         Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
-        Assert.Equal("effects.distortion", refusal.ProgramId);
+        Assert.Equal(program, refusal.ProgramId);
         Assert.Empty(refusal.Variant);
         var handles = (FakeGpuResourceFactory)gpu.Factory;
         Assert.Contains(handles.ShaderSets, shaders => shaders.Program?.Id == "post.palette");
@@ -109,6 +111,8 @@ public sealed class CompiledShaderFactoryConstructionTests
     [InlineData("billboard", "effects.billboard", true)]
     [InlineData("billboard", "effects.billboard", true, true)]
     [InlineData("distortion", "effects.distortion")]
+    [InlineData("ground-decal", "decal.ground", true)]
+    [InlineData("ground-decal", "decal.ground", true, true)]
     public void InitialEffectPipelineRefusalReleasesAllOwnedResources(
         string owner, string program, bool additive = false, bool borrowAtmosphere = false)
     {
@@ -311,6 +315,7 @@ public sealed class CompiledShaderFactoryConstructionTests
             "depth-line" => new DepthLineRenderer(device, scene),
             "billboard" => new BillboardRenderer(device, screen, atmosphere),
             "distortion" => new DistortionRenderer(device, retired),
+            "ground-decal" => new GroundDecalRenderer(device, scene, retired, atmosphere),
             "beam" => new BeamRenderer(device, ModelTargets.Base),
             "textured-billboard" => new TexturedBillboardRenderer(device, ModelTargets.Base),
             "trail" => new TrailRenderer(device, ModelTargets.Base),

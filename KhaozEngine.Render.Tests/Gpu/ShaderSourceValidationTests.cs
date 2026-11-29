@@ -67,10 +67,6 @@ namespace KhaozEngine.Tests.Gpu
             => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag, "ShadowDepthDissolve");
 
         [Fact]
-        public void Decal()
-            => ShaderValidation.ValidatePair(ShaderSources.DecalVert, ShaderSources.DecalFrag, "Decal");
-
-        [Fact]
         public void LegacyAtmosphereSolarClippingMirrorsCpuHorizonCosine()
         {
             Assert.Contains("float planetRatio = Atmo.Planet.x / cameraRadius;", ShaderSources.AtmosphereSkyConsumersGlsl);

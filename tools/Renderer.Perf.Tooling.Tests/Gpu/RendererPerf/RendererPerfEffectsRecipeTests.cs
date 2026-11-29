@@ -80,7 +80,7 @@ public sealed class RendererPerfEffectsRecipeTests
         Assert.Equal(4, rig.Scene.MeshOutlinePartCount);
         Assert.Equal(1, recipe.Facts.Schedule.Features!.TemporalOutlineDraws);
         Assert.Equal(0, rig.Scene.PointShadowedLights);
-        foreach (string fragment in new[] { ShaderSources.DecalFrag, ShaderSources.SilhouetteMotionFrag,
+        foreach (string fragment in new[] { ShaderSources.SilhouetteMotionFrag,
             ShaderSources.TargetOutlineFullMaskFrag, ShaderSources.TargetOutlineVisibleMaskFrag,
             ShaderSources.TargetOutlineCompositeFrag, ShaderSources.TemporalDepthStoreFrag, ShaderSources.TemporalSharpenFrag })
             Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == fragment);
@@ -92,6 +92,7 @@ public sealed class RendererPerfEffectsRecipeTests
             ("effects.trails", "effects.trail-motion"),
             ("effects.overlay-meshes", "effects.overlay-mesh-motion"),
             ("effects.distortion", "effects.distortion"),
+            ("effects.decals", "decal.ground"),
             ("post.distortion-apply", PostProgramIds.DistortionApply),
         })
             Assert.Contains(rig.PassTrace.Events, e => IsDraw(e) && e.Owner?.Id == pass
@@ -185,7 +186,7 @@ public sealed class RendererPerfEffectsRecipeTests
         rig.Frame(recipe, 0, tracePasses: true);
         float time = 256f * (1f / 60f);
         Assert.Multiple(
-            () => Assert.Equal(time, Time("effects.decals", p => p.FragmentGlsl == ShaderSources.DecalFrag, 512, 320)),
+            () => Assert.Equal(time, Time("effects.decals", p => p.ProgramId == "decal.ground", 512, 320)),
             () => Assert.Equal(time, Time("effects.particles", p => p.ProgramId == "effects.particle", 192, 172)),
             () => Assert.Equal(time, Time("effects.beams", p => p.ProgramId == "effects.beam-motion", 80, 64)),
             () => Assert.Equal(time, Time("effects.distortion", p => p.ProgramId == "effects.distortion", 192, 172)));

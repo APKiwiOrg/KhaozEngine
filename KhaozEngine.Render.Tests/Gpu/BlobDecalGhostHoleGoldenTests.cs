@@ -16,8 +16,7 @@ namespace KhaozEngine.Tests.Gpu
     /// three engine-owned native backends the ring handed the blob pass the MAIN pass's <c>TimeQ.w = 1</c>, which is
     /// the dynamic-geometry reject turned on. The blob pass runs at <c>Scene3D.cs:1903</c> after a DEPTH-ONLY
     /// resolve, so under MSAA the normal target it would sample is the PREVIOUS frame's resolve, and the reject
-    /// discards every pixel that frame tagged dynamic (<c>ShaderSources.Decal.cs</c>, the
-    /// <c>TimeQ.w &gt; 0.5 &amp;&amp; NormalTex.a &lt; 0.03</c> line). A skinned character therefore punches a
+    /// discards every pixel that frame tagged dynamic. A skinned character therefore punches a
     /// character-shaped GHOST HOLE in this frame's blob, one frame late and in the place the character has already
     /// left.</para>
     ///

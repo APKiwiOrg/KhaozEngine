@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -56,9 +55,7 @@ namespace KhaozEngine.Render3D.Rendering
                 && surfaceY <= groundY + maxStep
                 && normalY >= GroundNormalMinY;
 
-        /// <summary>Per-instance decal attributes, matching the <c>I*</c> inputs of <see cref="ShaderSources.DecalVert"/>
-        /// (12 x vec4 = 192 bytes, every member 16-byte aligned). One entry per queued decal, streamed into the
-        /// instance vertex buffer each frame.</summary>
+        /// <summary>The twelve 16-byte instance attributes of <c>decal.ground</c>.</summary>
         public struct DecalInstance
         {
             public Vector4 ScreenRect;    // ndc footprint rect (minX, minY, maxX, maxY)
@@ -138,41 +135,39 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
             _retired = retired;
             var f = gd.Factory;
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.DecalVert, ShaderSources.DecalFrag);
-            // Still ONE uniform buffer (the Metal invariant when this was written, retired by #604), and the extra TEXTURE is fine. NormalTex is appended last so
-            // the existing bindings do not renumber. Every MAIN-pass decal reads it to reject a near-vertical face
-            // as ground because the Y band alone cannot tell the top of a cliff from a terrain dip.
-            _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _shaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("decal.ground")));
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
                 new GpuResourceLayoutElement("DepthTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Frame", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment, dynamic: true),
-                new GpuResourceLayoutElement("NormalTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment))));
-            _frameUbo = f.CreateBuffer(new GpuBufferDescription(FrameUboBytes, GpuBufferUsage.UniformBuffer));
-            BuildPipelines(f, colorOutput);
+                new GpuResourceLayoutElement("NormalTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment)))));
+            _frameUbo = construction.Own(f.CreateBuffer(new GpuBufferDescription(FrameUboBytes, GpuBufferUsage.UniformBuffer)));
+            (_alphaPipe, _additivePipe, _voidAlphaPipe, _voidAdditivePipe) = BuildPipelines(f, colorOutput, construction);
+            construction.Commit();
         }
 
-        /// <summary>Rebuild the pipelines for a new colour-target output description (e.g. the MRT became multisampled
-        /// for MSAA - a pipeline's sample count must match its framebuffer). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Replace all four ordinary pipelines for the new framebuffer output.</summary>
         public void SetOutputs(GpuOutputDescription colorOutput)
         {
-            _retired.Retire(_alphaPipe); _retired.Retire(_additivePipe);
-            _retired.Retire(_voidAlphaPipe); _retired.Retire(_voidAdditivePipe);
-            BuildPipelines(_gd.Factory, colorOutput);
+            using var construction = new ResourceConstruction();
+            var replacement = BuildPipelines(_gd.Factory, colorOutput, construction);
+            var outgoing = (Alpha: _alphaPipe, Additive: _additivePipe, VoidAlpha: _voidAlphaPipe, VoidAdditive: _voidAdditivePipe);
+            (_alphaPipe, _additivePipe, _voidAlphaPipe, _voidAdditivePipe) = replacement;
+            construction.Commit();
+            _retired.Retire(outgoing.Alpha, outgoing.Additive, outgoing.VoidAlpha);
+            _retired.Retire(outgoing.VoidAdditive);
         }
 
-        /// <summary>The four pipelines: {alpha, additive} x {Greater = geometry, Equal = background}. The Equal pair is
-        /// created unconditionally but bound only when the frame carries a flagged decal.</summary>
-        [MemberNotNull(nameof(_alphaPipe), nameof(_additivePipe), nameof(_voidAlphaPipe), nameof(_voidAdditivePipe))]
-        void BuildPipelines(IGpuResourceFactory f, GpuOutputDescription colorOutput)
-        {
-            _alphaPipe = Pipe(f, colorOutput, GpuBlendAttachment.AlphaBlend, GpuComparison.Greater);
-            _additivePipe = Pipe(f, colorOutput, GpuBlendAttachment.Additive, GpuComparison.Greater);
-            _voidAlphaPipe = Pipe(f, colorOutput, GpuBlendAttachment.AlphaBlend, GpuComparison.Equal);
-            _voidAdditivePipe = Pipe(f, colorOutput, GpuBlendAttachment.Additive, GpuComparison.Equal);
-        }
+        (IGpuPipeline, IGpuPipeline, IGpuPipeline, IGpuPipeline) BuildPipelines(
+            IGpuResourceFactory f, GpuOutputDescription colorOutput, ResourceConstruction construction) =>
+            (construction.Own(Pipe(f, colorOutput, GpuBlendAttachment.AlphaBlend, GpuComparison.Greater)),
+                construction.Own(Pipe(f, colorOutput, GpuBlendAttachment.Additive, GpuComparison.Greater)),
+                construction.Own(Pipe(f, colorOutput, GpuBlendAttachment.AlphaBlend, GpuComparison.Equal)),
+                construction.Own(Pipe(f, colorOutput, GpuBlendAttachment.Additive, GpuComparison.Equal)));
 
         IGpuPipeline Pipe(IGpuResourceFactory f, GpuOutputDescription outputs, GpuBlendAttachment blend, GpuComparison depth,
             IGpuShaderSet? shaders = null, GpuBlendAttachment? auxiliaryBlend = null) =>
@@ -180,14 +175,7 @@ namespace KhaozEngine.Render3D.Rendering
             {
                 BlendFactor = Vector4.Zero,
                 BlendAttachments = auxiliaryBlend is { } aux ? [blend, aux] : [blend],
-                // Read-only depth test on the far-plane quad (DecalVert emits z=1), one of an exact complementary pair:
-                //   Greater - stored depth is NEARER than the far plane, i.e. scene GEOMETRY only (background rejected).
-                //   Equal   - stored depth still EQUALS the cleared far plane, i.e. BACKGROUND only (geometry rejected),
-                //             the same selection SkyRenderer and StarfieldRenderer use for their background passes.
-                // Together they partition the screen with no overlap and no gaps, which is what lets a flagged decal be
-                // drawn twice (once per pass) without any double-blending. GreaterEqual would be wrong for the void
-                // pipeline: 1 >= any storedZ, so it would paint over ALL geometry. No depth write in either, so the
-                // scene depth is untouched for any later pass.
+                // At the far plane, Greater and Equal partition geometry and background without double-blending.
                 DepthStencil = new GpuDepthStencilState(depthTestEnabled: true, depthWriteEnabled: false, depth),
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: false, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,

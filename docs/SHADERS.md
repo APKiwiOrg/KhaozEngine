@@ -21,6 +21,7 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.background` | `SkyRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.starfield` | `StarfieldRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/ao/programs.json` | `ao.horizon`, `ao.composite` | `OpaqueAmbientOcclusion` |
+| `KhaozEngine.Render3D` | `Shaders/decal/programs.json` | `decal.ground` (default and `ambient-blob`) | `GroundDecalRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
 
@@ -28,7 +29,7 @@ Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBun
 `CreateShaders(bundle.Get(id, variant))`. The ocean producer calls `CreateComputeShader(bundle.GetCompute(id, variant))`
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
-transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion and effects.
+transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals and effects.
 The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
 with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
@@ -74,6 +75,19 @@ binding 3 to match the runtime layout even though integer loads bypass it. The 1
 binding 4 stores the inverse jittered projection, view matrix, projection scale and AO parameters in that
 order. The composite also binds the half-resolution loss texture at binding 5.
 The [render pipeline](RENDER-PIPELINE.md#opaque-ambient-occlusion) describes the attachments, blend and scheduling.
+
+### Ground decals
+
+`decal.ground` expands each instance into a bounded quad using the target-safe index helper in
+`khaoz.fullscreen`. The fragment reconstructs world position from top-left pixel centres and mip-zero
+depth. Its layout binds depth, point sampler, the 96-byte dynamic frame block and normals at set 0,
+bindings 0 through 3, followed by the atmosphere buffer, sky-view texture and sampler at bindings 4
+through 6. The main and early blob passes bind separate frame slots so the early pass can skip the normal
+gate before MSAA normals resolve.
+
+The default writes colour at attachment 0. When AO is active, `ambient-blob` draws into the separate
+colour and ambient-diffuse framebuffer. It emits the same fragment alpha at attachment 1 with zero RGB.
+The second blend multiplies the destination RGB by one minus that alpha and preserves its coverage alpha.
 
 ### Effects and overlays
 

@@ -690,14 +690,20 @@ namespace KhaozEngine.Tests.Render3D
                     $"WaterClipmapVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's.");
         }
 
-        [Fact]
-        public void GroundDecalFrameUbo_MatchesItsPayloadAndShaderBlock()
+        [Theory]
+        [InlineData("")]
+        [InlineData("ambient-blob")]
+        public void GroundDecalFrameUbo_MatchesItsPayloadAndShaderBlock(string variant)
         {
             Assert.Equal((int)GroundDecalRenderer.FramePayloadBytes,
                 Marshal.SizeOf<GroundDecalRenderer.FrameUniforms>());
             Assert.Equal(64 + 2 * 16, (int)GroundDecalRenderer.FramePayloadBytes);
-            foreach (string member in new[] { "mat4 InvViewProj;", "vec4 TimeQ;", "vec4 RenderOrigin;" })
-                Assert.Contains(member, ShaderSources.DecalFrag);
+            Assert.Equal(0, Marshal.OffsetOf<GroundDecalRenderer.FrameUniforms>(nameof(GroundDecalRenderer.FrameUniforms.InvViewProj)).ToInt32());
+            Assert.Equal(64, Marshal.OffsetOf<GroundDecalRenderer.FrameUniforms>(nameof(GroundDecalRenderer.FrameUniforms.TimeQ)).ToInt32());
+            Assert.Equal(80, Marshal.OffsetOf<GroundDecalRenderer.FrameUniforms>(nameof(GroundDecalRenderer.FrameUniforms.RenderOrigin)).ToInt32());
+            var program = Render3DShaderBundle.Get("decal.ground", variant);
+            AssertBlock(program.Fragment.Hlsl, "DecalFrameParameters", ["float4x4 InvViewProj", "float4 TimeQ", "float4 RenderOrigin"]);
+            Assert.DoesNotContain("DecalFrameParameters", program.Vertex.Hlsl, StringComparison.Ordinal);
         }
 
         [Fact]

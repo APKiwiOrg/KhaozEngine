@@ -9,7 +9,7 @@
 # corpus.veldrid-spirv.txt sibling are that comparison, taken in two processes.
 #
 # Rebuild: KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
-# Rows: 976
+# Rows: 968
 BoundedWater.fragment.hlsl f46daedf914443edc5ee0b968f21093b2d20358dc183c66a6f8f2ac119321a34 151398
 BoundedWater.fragment.msl d1e9220be733036744f12bf15f0b1fcd6d6b47eaadba65a6b2ec6824f87e9bd8 149396
 BoundedWater.fragment.spirv 0effebd2ffe52fe9ae4a7a5c69e21a5a3893b6aff6d6865d961ef4d391252faa 113752
@@ -98,14 +98,6 @@ FoliageVisibility.layout.msl 62f187cec912bb9a3dc4806748684605c209e2ad1188c359e47
 FoliageVisibility.vertex.hlsl 1103c853a4293bc4f8924dd361070f4d8e842d4572ce2c96e549571cdebe7e02 8250
 FoliageVisibility.vertex.msl b0c1caf6a6e6a5482e2c1e2932cc30088722400bd0a6f4a7a3e09ea63d768baf 6718
 FoliageVisibility.vertex.spirv a29c44a0a7b1ecce631ead51d062f1ba31a3500c2b9f355188800a2f98883b52 10400
-GroundDecal.fragment.hlsl 34fc144ad00c4c5748dcd1505fcf4da6af6732fd9e85ed66184106e8718b0d19 45648
-GroundDecal.fragment.msl 7994791d3f3ca554e646cdf723d227bb620ec141081d874ae916b4a69eef2d05 45069
-GroundDecal.fragment.spirv 61641a8fed68840ccf762b9eaa4ba315b40cbe0f2e367e5e1f3cc691bf2a1b45 45396
-GroundDecal.layout.hlsl 3f8ef2d5e53ef6941279637443de471d6bd7f08fc856d7a76dbd37b2bf137a75 19 in[<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-GroundDecal.layout.msl 3f8ef2d5e53ef6941279637443de471d6bd7f08fc856d7a76dbd37b2bf137a75 19 in[<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-GroundDecal.vertex.hlsl 1aa68bbfa1ea17bb8a998fc37aa7d1a50f799b9bbde0ece9a2a2ca04477029e3 2993
-GroundDecal.vertex.msl 71bf4a073f77def5b37296d5ec46dfe3d26f635752030c383865e5a8b38d7767 1998
-GroundDecal.vertex.spirv 7aedf513e5c9581801746f1b7038ada7c95dc8d8db82e2afc9a15d6b1447b565 2548
 Model.fragment.hlsl e347d3c1643bdd4de09c32ac45e872fb4f6b68372189a2add34333ae101ff39c 162619
 Model.fragment.msl 65d595688fec333bb7d529707afce6740da3f69aecbe8f1f872c8e0ec4644dde 162902
 Model.fragment.spirv e298916d8e499967eee8f44cf93599cf267b1a1e3b4e5bc465bd8c792a6f35ca 116492

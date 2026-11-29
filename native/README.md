@@ -133,34 +133,40 @@ body and query results, and orders them by logical index. The receipt records th
 digest and observed work for each case. The warmed window excludes installation. Product CI
 compiles both cost projects and keeps its ordinary tests on Bepu.
 
+Build the detached fallback host before running the cloth smoke or the cost receipt tests.
+The host uses the pinned reference checkout and fake GPU resources. Product projects retain
+their existing dependencies.
+
 ```sh
+sh tools/JoltSpike/cloth/export-reference.sh "$PWD" "$fallback_host" --fallback-host
 KhaozNativeLibPath="$PWD/native/out/build/$rid_preset" build-slot --label m3-cost-smoke -- dotnet run --project tools/JoltSpike/Cost -c Release -- --mode smoke --workload physics --fixture tools/JoltSpike/Cost/Fixtures/physics-ticks.json --output "$physics_receipt"
-KhaozNativeLibPath="$PWD/native/out/build/$rid_preset" build-slot --label m3-cost-smoke -- dotnet run --project tools/JoltSpike/Cost -c Release -- --mode smoke --workload cloth --fixture tools/JoltSpike/Cost/Fixtures/wearer-32.json --output "$cloth_receipt"
+KE_JOLT_FALLBACK_HOST="$fallback_host" KhaozNativeLibPath="$PWD/native/out/build/$rid_preset" build-slot --label m3-cost-smoke -- dotnet run --project tools/JoltSpike/Cost -c Release -- --mode smoke --workload cloth --fixture tools/JoltSpike/Cost/Fixtures/wearer-32.json --output "$cloth_receipt"
 ```
 
 The cloth smoke runs the 1, 2, 4, 8, 16 and 32-wearer rungs at 144 and 60 Hz. Each rung
 executes body-only, full fallback and mixed cohorts with the same frozen body poses. The 32-wearer
-mixed cohort retains one cloth, 15 swing and 16 held wearers. Every equipped wearer advances
-the authored cape guides and packs its fitted fallback using the frozen mesh's actual joint
-weights and inverse binds. The mixed wearer supplies that live fallback to the handoff proof.
-The receipt reports any refusal and the retained display generation, including the witness that
-prompted a fractional display retry and the compatible replacement's own result.
+mixed cohort retains one cloth, 15 swing and 16 held wearers. The host runs the pinned outfit
+binding, contact-fitted rest, shared layer collision, guide simulation and draw preparation.
+The owner wears the original two-piece outfit, matching the Jolt fixture's two posed supports.
+Other equipped wearers use the archived armour and plate sets in the same outfit binding, with
+their host capsules and four lower-tail chains.
 
-The headless caller window covers the actual body skinning, cape skinning, shading frame rebuild,
-draw vertex packing and Jolt adapter preparation. Its phase spans are exclusive on the caller
-clock. Nested contact and transport scopes pause their caller phase. The fixed native update
-span includes the solver's internal contact and material work. Smoke records phase execution
-with null clock bounds. An admitted cloth attribution pass can emit clock bounds for the
-archived warm and observation schedule. The matched renderer window remains held while the
-archived outfit binding, layered contacts, production draw descriptors and upload preparation
-are absent from the common path. The [frozen reference smoke](../tools/JoltSpike/cloth/README.md#single-cape-cost-smoke)
-runs the pinned managed one-cape preparation.
+The zero-weight handoff uses the preceding pose and material tick. That is the pinned
+reference's stationary switch, and it supplies the reference-certified proxy and detailed
+surface together. The candidate's skin, strain, support and fold gates still qualify the whole
+display transition. A held handoff reports the rejected gate and retains its generation and
+vertices. An accepted handoff compares the published vertex sequence with the actual fallback.
+The receipt includes both digests, the fixed and display outcomes and the compatible replacement.
 
-The lower tails use the same four-chain, three-joint shape and short-tail tuning as the
-archived layered sheet fixture. The detached rig uses synthetic anchors and the two hanging
-panel capsule supports. The archived fixture binds the tails and garment plates onto a
-posed hip and knee rig, with four hip-attached capsules in the armour set, another four
-knee-attached capsules in the plate set, body regions and renderer-owned fit and draw data.
+The caller clock starts after the host poses are set. The detached host separates its chain
+contact fitting and projection from material work and draw preparation. Native material
+prediction and bridge-owned support motion and particle friction have separate spans.
+Jolt's parallel vendor update remains unattributed on the caller clock because its internal
+worker jobs interleave collision and solver work. Count-only smoke records phase coverage with
+null bounds. The complete cost window remains held while moving lower-layer outputs for the
+Jolt owner, production Jolt detailed-surface draw and upload preparation, and inside-solver
+contact attribution remain unavailable. The 60 Hz reference-certified handoff still fails the
+candidate visible-material strain gate.
 
 Physics measurement requires an exact approved hosted workflow dispatch. Configure cost
 artifacts with `-DKHAOZ_COST_SOURCE_SHA=<detached-head>`. The build embeds the full digest of
@@ -180,8 +186,11 @@ separate window from first-use runtime and JIT work.
 
 Use `--pass scoring` or `--pass attribution` in the admitted CLI and
 `--mode combine --scoring <receipt> --attribution <receipt> --output <receipt>` to pair the
-results. The combine step requires matching workload digest, tick identity, runtime,
-fixture and runner. Only the deterministic combined receipt can contribute to go scoring.
+results. Supply `--fixture <packet>` when combining a replay that used a different permitted
+physics recipe. The combine step requires the exact case, backend and tick sequence from the
+approved fixture in each pass, including the alternating backend order. It also checks the
+workload digests, runtime and runner. Only the deterministic combined receipt can contribute
+to go scoring.
 
 ## Private package and smoke
 

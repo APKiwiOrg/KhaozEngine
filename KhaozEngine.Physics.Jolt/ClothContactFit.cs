@@ -156,7 +156,7 @@ internal sealed class ClothContactFit
             candidate[i] += _push[i];
         if (!changed)
             failure = WearableClothFitFailure.NoCorrection;
-        else if (!KeepsStrain(candidate))
+        else if (FirstExcessStrain(candidate) >= 0)
             failure = WearableClothFitFailure.ExcessStrain;
         return failure == WearableClothFitFailure.None;
     }
@@ -464,22 +464,28 @@ internal sealed class ClothContactFit
 
     private float InverseMass(int node) => _bind.Nodes[node].MaxDistance > 0 ? _bind.Nodes[node].InverseMass : 0;
 
-    internal bool KeepsStrain(ReadOnlySpan<Vector3> nodes)
+    internal int FirstExcessStrain(ReadOnlySpan<Vector3> nodes)
     {
         if (_bind.Edges.Length > 0)
         {
-            foreach (var edge in _bind.Edges)
+            for (int i = 0; i < _bind.Edges.Length; i++)
+            {
+                var edge = _bind.Edges[i];
                 if (!Fits(nodes[edge.A], nodes[edge.B], edge.RestLength))
-                    return false;
+                    return i;
+            }
         }
         else
         {
-            foreach (var face in _bind.Faces)
+            for (int i = 0; i < _bind.Faces.Length; i++)
+            {
+                var face = _bind.Faces[i];
                 if (!FitsRest(nodes, face.A, face.B) || !FitsRest(nodes, face.B, face.C) ||
                     !FitsRest(nodes, face.C, face.A))
-                    return false;
+                    return i;
+            }
         }
-        return true;
+        return -1;
 
         static bool Fits(Vector3 a, Vector3 b, float length) => Vector3.DistanceSquared(a, b) <=
             (1.02f * length) * (1.02f * length);

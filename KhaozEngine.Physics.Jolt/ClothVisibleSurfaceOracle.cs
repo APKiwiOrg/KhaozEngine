@@ -104,13 +104,17 @@ internal sealed class ClothVisibleSurfaceOracle
     internal bool Valid(in WearableClothPose pose)
     {
         if (pose.Skin.Length != _bind.Nodes.Length || pose.Fallback.Length != _stage.Length ||
-            pose.Supports.Length > MaxSupports)
+            pose.Supports.Length > MaxSupports ||
+            (!pose.FallbackProxy.IsEmpty && pose.FallbackProxy.Length != _bind.Nodes.Length))
             return false;
         foreach (Vector3 node in pose.Skin.Span)
             if (!Finite(node))
                 return false;
         foreach (Vector3 vertex in pose.Fallback.Span)
             if (!Finite(vertex))
+                return false;
+        foreach (Vector3 node in pose.FallbackProxy.Span)
+            if (!Finite(node))
                 return false;
         foreach (var support in pose.Supports.Span)
             if (!ValidSupport(support))
@@ -134,12 +138,13 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private bool CheckFinalState(ReadOnlySpan<Vector3> skin, ref WearableClothSurface candidate)
     {
-        var failure = Bounded(_stagedProxies, skin);
+        var failure = Bounded(_stagedProxies, skin, out var witness);
         if (failure == WearableClothFitFailure.None)
             return true;
         candidate = candidate with { Status = candidate.Status with
         {
             FitFailure = failure,
+            GateWitness = witness,
             Reason = failure == WearableClothFitFailure.SkinConstraint ?
                 WearableClothRefusal.SkinConstraint : WearableClothRefusal.ExcessStrain,
         } };
@@ -157,7 +162,8 @@ internal sealed class ClothVisibleSurfaceOracle
             _status = _status with { Reason = WearableClothRefusal.WorkLimit };
             clear = false;
         }
-        else if (nodes.Length != _bind.Nodes.Length || !(frame.ClothWeight is >= 0 and <= 1) || !Valid(pose) || !TryReconstruct(nodes, pose.Fallback.Span))
+        else if (nodes.Length != _bind.Nodes.Length || !(frame.ClothWeight is >= 0 and <= 1) || !Valid(pose) ||
+            (frame.ClothWeight != 0 && !TryReconstruct(nodes, pose.Fallback.Span)))
         {
             _status = _status with { Reason = WearableClothRefusal.InvalidInput };
             clear = false;
@@ -165,12 +171,18 @@ internal sealed class ClothVisibleSurfaceOracle
         else
         {
             ReadOnlySpan<Vector3> fallback = pose.Fallback.Span;
-            if (frame.ClothWeight < 1)
+            ReadOnlySpan<Vector3> fallbackProxy = pose.FallbackProxy.IsEmpty ? pose.Skin.Span : pose.FallbackProxy.Span;
+            if (frame.ClothWeight == 0)
             {
-                Span<Vector3> skin = _stagedProxies;
-                pose.Skin.Span.CopyTo(skin);
-                for (int i = 0; i < skin.Length; i++)
-                    skin[i] = Vector3.Lerp(skin[i], nodes[i], frame.ClothWeight);
+                using var phase = ClothPhaseTrace.Enter(ClothPhase.Surface);
+                fallbackProxy.CopyTo(_stagedProxies);
+                fallback.CopyTo(_stage);
+            }
+            else if (frame.ClothWeight < 1)
+            {
+                using var phase = ClothPhaseTrace.Enter(ClothPhase.Surface);
+                for (int i = 0; i < _stagedProxies.Length; i++)
+                    _stagedProxies[i] = Vector3.Lerp(fallbackProxy[i], nodes[i], frame.ClothWeight);
                 for (int i = 0; i < _stage.Length; i++)
                     _stage[i] = Vector3.Lerp(fallback[i], _stage[i], frame.ClothWeight);
             }
@@ -236,7 +248,8 @@ internal sealed class ClothVisibleSurfaceOracle
             if (clear)
             {
                 if (!CheckFinalState(frame.Pose.Skin.Span, ref candidate))
-                    return Restore(nodes, raw, candidate.Status.FitFailure, out candidate);
+                    return Restore(nodes, raw with { GateWitness = candidate.Status.GateWitness },
+                        candidate.Status.FitFailure, out candidate);
                 if (FinishVelocity(particles, ref candidate))
                     return true;
                 return Restore(nodes, raw, WearableClothFitFailure.WorkLimit, out candidate);
@@ -247,16 +260,30 @@ internal sealed class ClothVisibleSurfaceOracle
         return Restore(nodes, raw, WearableClothFitFailure.UnresolvedSurface, out candidate);
     }
 
-    private WearableClothFitFailure Bounded(ReadOnlySpan<Vector3> nodes, ReadOnlySpan<Vector3> skin)
+    private WearableClothFitFailure Bounded(ReadOnlySpan<Vector3> nodes, ReadOnlySpan<Vector3> skin,
+        out WearableClothGateWitness? witness)
     {
         using var phase = ClothPhaseTrace.Enter(ClothPhase.Contact);
         if (!SkinClear(nodes, skin))
+        {
+            witness = new(WearableClothGate.Skin, -1);
             return WearableClothFitFailure.SkinConstraint;
-        if (!_fit.KeepsStrain(nodes))
+        }
+        int proxy = _fit.FirstExcessStrain(nodes);
+        if (proxy >= 0)
+        {
+            witness = new(WearableClothGate.ProxyStrain, proxy);
             return WearableClothFitFailure.ExcessStrain;
-        foreach (var face in _bind.Material.AsSpan())
-            if (!face.KeepsStrain(_stage))
+        }
+        var material = _bind.Material.AsSpan();
+        for (int i = 0; i < material.Length; i++)
+            if (!material[i].KeepsStrain(_stage))
+            {
+                witness = new(WearableClothGate.VisibleMaterialStrain, i);
                 return WearableClothFitFailure.ExcessStrain;
+            }
+
+        witness = null;
         return WearableClothFitFailure.None;
     }
 

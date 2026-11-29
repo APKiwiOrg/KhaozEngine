@@ -17,6 +17,7 @@ on:
       - native/**
       - tools/JoltSpike/Cost/**
       - tools/JoltSpike/Cost.Tests/**
+      - tools/JoltSpike/cloth/**
 
 concurrency:
   group: m3-jolt-spike-pr-${{ github.event.pull_request.number }}
@@ -199,6 +200,9 @@ jobs:
         if: matrix.rid == 'linux-x64'
         shell: bash
         run: |
+          git fetch --no-tags origin refs/heads/feature/equipment-fit-simulated-cloth-design
+          export KE_JOLT_FALLBACK_HOST="$RUNNER_TEMP/khaoz-pinned-cloth-host"
+          sh tools/JoltSpike/cloth/export-reference.sh "$PWD" "$KE_JOLT_FALLBACK_HOST" --fallback-host
           dotnet test tools/JoltSpike/Cost.Tests -c Release -p:KhaozNativeLibPath="$PWD/$BUILD_DIR" \
             --logger 'trx;LogFileName=cost-smoke.trx' --results-directory stage/receipt
           python native/scripts/check-required-tests.py stage/receipt/cost-smoke.trx \
@@ -207,7 +211,9 @@ jobs:
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.ColdLedgerCountsRealNativeCooksAndExplainsBepuUnmanagedAttribution' \
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.ClothSmokeExecutesEveryRungAndCohortAtBothRates' \
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.CertifiedZeroSubstepRetryRetainsTheExtrapolationWitness' \
-            --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.ClothSmokeReportsUntimedPhaseCoverageAcrossTheCallerWindow'
+            --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.ClothSmokeReportsUntimedPhaseCoverageAcrossTheCallerWindow' \
+            --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.HandoffCertifiesTheRealFallbackOrShowsTheDeclaredRefusal' \
+            --require 'KhaozEngine.Tests.Physics.Jolt.Cost.PhysicsCostBundleTests.CombineRequiresEveryApprovedCaseBackendAndTick*'
 
       - name: Stage cloth qualification fixtures
         if: matrix.rid == 'linux-x64'

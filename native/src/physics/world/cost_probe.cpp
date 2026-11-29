@@ -32,6 +32,7 @@ struct Observation {
 
 thread_local Observation storage;
 thread_local Observation* caller = nullptr;
+thread_local khaoz_cloth_cost_observer cloth_observer = nullptr;
 thread_local bool cost_worker = false;
 std::atomic<Observation*> workers = nullptr;
 JPH::AllocateFunction allocate_original;
@@ -128,6 +129,18 @@ std::pair<khaoz_cost_metric, khaoz_cost_metric> metrics(CostPhase phase) noexcep
 }
 
 } // namespace
+
+void set_cloth_cost_observer(khaoz_cloth_cost_observer observer) noexcept { cloth_observer = observer; }
+
+ClothCostPhaseScope::ClothCostPhaseScope(ClothCostPhase phase) noexcept : observer_(cloth_observer) {
+    if (observer_)
+        previous_ = observer_(static_cast<int32_t>(phase));
+}
+
+ClothCostPhaseScope::~ClothCostPhaseScope() {
+    if (observer_)
+        observer_(previous_);
+}
 
 bool begin_cost_observation(bool timed) noexcept {
     if (caller)

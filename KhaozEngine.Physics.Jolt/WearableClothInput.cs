@@ -49,7 +49,7 @@ internal readonly record struct WearableClothSupport(ulong Body, Pose Pose, Vect
     ImmutableArray<Vector3> HullVertices = default, ImmutableArray<WearableClothTriangle> HullFaces = default,
     uint Leaf = 0, ImmutableArray<ClothSweptGeometry.Triangle> Mesh = default);
 internal readonly record struct WearableClothPose(ulong Epoch, ReadOnlyMemory<Vector3> Skin, ReadOnlyMemory<Vector3> Fallback,
-    ReadOnlyMemory<WearableClothSupport> Supports, bool SceneOverflow = false);
+    ReadOnlyMemory<WearableClothSupport> Supports, bool SceneOverflow = false, ReadOnlyMemory<Vector3> FallbackProxy = default);
 internal readonly record struct WearableClothFrame(double Time, ReadOnlyMemory<WearableClothPose> Ticks,
     WearableClothPose Pose, float ClothWeight = 1);
 
@@ -75,9 +75,13 @@ internal readonly record struct WearableClothWitness(int Face, int OtherFace, ul
 
 internal enum WearableClothFitFailure { None, NoCorrection, ExcessStrain, UnresolvedSurface, WorkLimit, SkinConstraint }
 
+internal enum WearableClothGate { Skin, ProxyStrain, VisibleMaterialStrain }
+internal readonly record struct WearableClothGateWitness(WearableClothGate Gate, int Ordinal);
+
 internal readonly record struct WearableClothStatus(WearableClothRefusal Reason, ulong Source, ulong Epoch,
     int BroadVisits = 0, int NarrowCandidates = 0, WearableClothWitness Witness = default, bool Recovered = false,
-    int Tick = 0, WearableClothFitFailure FitFailure = WearableClothFitFailure.None, int NativeStatus = 0);
+    int Tick = 0, WearableClothFitFailure FitFailure = WearableClothFitFailure.None, int NativeStatus = 0,
+    WearableClothGateWitness? GateWitness = null);
 
 internal readonly record struct WearableClothSurface(ulong Generation, ReadOnlyMemory<Vector3> Previous,
     ReadOnlyMemory<Vector3> Current, WearableClothStatus Status)

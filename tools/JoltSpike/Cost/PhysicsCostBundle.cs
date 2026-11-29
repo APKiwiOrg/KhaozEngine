@@ -1,14 +1,22 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace JoltSpike.Cost;
 
 internal static class PhysicsCostBundle
 {
-    internal static void Combine(string scoring, string attribution, string output)
+    private static readonly string[] Backends = ["Bepu", "Jolt"];
+
+    internal static void Combine(string scoring, string attribution, string output, string? fixturePath = null)
     {
+        string fixture = fixturePath ?? CostFixtures.PathFor("physics-ticks.json");
+        byte[] source = File.ReadAllBytes(fixture);
+        var recipe = PhysicsCostRecipe.Read(source);
+        string fixtureHash = Convert.ToHexStringLower(SHA256.HashData(source));
         using var score = JsonDocument.Parse(File.ReadAllBytes(scoring));
         using var detail = JsonDocument.Parse(File.ReadAllBytes(attribution));
         var a = Read(score.RootElement, "scoring");
@@ -22,17 +30,8 @@ internal static class PhysicsCostBundle
             b.Result.GetProperty("scoringSamples").GetArrayLength() != 0)
             throw new InvalidDataException("Scoring and attribution receipts differ in workload or probe profile.");
 
-        var scored = a.Result.GetProperty("scoringSamples");
-        var measured = b.Result.GetProperty("attributionSamples");
-        int rows = a.Result.GetProperty("observations").GetArrayLength();
-        int count = score.RootElement.GetProperty("approval").GetProperty("samples").GetInt32();
-        if (rows == 0 || count is < 1 or > 600 || scored.GetArrayLength() != rows * count ||
-            measured.GetArrayLength() != rows * count)
-            throw new InvalidDataException("Both passes must include every approved tick.");
-        string[] sampleIdentity = ["case", "backend", "tick"];
-        foreach (var pair in scored.EnumerateArray().Zip(measured.EnumerateArray()))
-            if (!sampleIdentity.All(key => Equal(pair.First, pair.Second, key)))
-                throw new InvalidDataException("Scored and attributed ticks are not paired.");
+        ValidateSchedule(a, "scoringSamples", recipe, fixtureHash);
+        ValidateSchedule(b, "attributionSamples", recipe, fixtureHash);
 
         using var destination = File.Create(output);
         JsonSerializer.Serialize(destination, new
@@ -44,7 +43,50 @@ internal static class PhysicsCostBundle
         }, CostFixtures.Json);
     }
 
-    private static (JsonElement Request, JsonElement Result) Read(JsonElement receipt, string pass)
+    private static void ValidateSchedule(PassReceipt pass, string sampleProperty, PhysicsCostRecipe recipe, string fixtureHash)
+    {
+        if (pass.Request.GetProperty("fixtureHash").GetString() != fixtureHash ||
+            pass.Count is < 1 or > 600 ||
+            !int.TryParse(pass.Request.GetProperty("count").GetString(), NumberStyles.None,
+                CultureInfo.InvariantCulture, out int approved) || approved != pass.Count)
+            throw new InvalidDataException("The receipt does not match the approved physics fixture and sample count.");
+
+        var observations = pass.Result.GetProperty("observations");
+        if (observations.GetArrayLength() != recipe.Cases.Length * Backends.Length)
+            throw new InvalidDataException("The receipt does not include every physics case and backend.");
+        int row = 0;
+        foreach (string @case in recipe.Cases)
+            foreach (string backend in Backends)
+            {
+                var observation = observations[row++];
+                if (!Matches(observation, "case", @case) || !Matches(observation, "backend", backend))
+                    throw new InvalidDataException("The receipt does not include the approved physics case and backend order.");
+            }
+
+        var samples = pass.Result.GetProperty(sampleProperty);
+        if (samples.GetArrayLength() != row * pass.Count)
+            throw new InvalidDataException("The receipt does not include every approved physics tick.");
+
+        int index = 0;
+        foreach (string @case in recipe.Cases)
+            for (int offset = 0; offset < pass.Count; offset++)
+                for (int ordinal = 0; ordinal < Backends.Length; ordinal++)
+                {
+                    string backend = Backends[(offset + ordinal) % Backends.Length];
+                    var sample = samples[index++];
+                    if (!Matches(sample, "case", @case) || !Matches(sample, "backend", backend) ||
+                        !sample.TryGetProperty("tick", out var tick) || tick.ValueKind != JsonValueKind.Number ||
+                        !tick.TryGetInt32(out int actual) || actual != recipe.WarmTicks + offset)
+                        throw new InvalidDataException("The receipt repeats, omits or reorders an approved physics tick.");
+                }
+    }
+
+    private static bool Matches(JsonElement row, string key, string expected) =>
+        row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String && value.ValueEquals(expected);
+
+    private sealed record PassReceipt(JsonElement Request, JsonElement Result, int Count);
+
+    private static PassReceipt Read(JsonElement receipt, string pass)
     {
         var approval = receipt.GetProperty("approval");
         var request = approval.GetProperty("request");
@@ -59,7 +101,7 @@ internal static class PhysicsCostBundle
             receipt.GetProperty("managedProbes").GetBoolean() != instrumented ||
             (flags & CostBuildAudit.Release) == 0 || ((flags & CostBuildAudit.Probes) != 0) != instrumented)
             throw new InvalidDataException("The supplied receipt does not carry the required cost pass.");
-        return (request, result);
+        return new(request, result, approval.GetProperty("samples").GetInt32());
     }
 
     private static bool Equal(JsonElement left, JsonElement right, string key) =>

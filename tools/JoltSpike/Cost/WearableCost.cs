@@ -1,11 +1,11 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text.Json;
-using System.Text.Json.Nodes;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using KhaozEngine.Attachments;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
@@ -43,7 +43,8 @@ internal sealed record ClothObservation(int RateHz, string Control, int Frame, s
     int FixedSteps, int Owner, ulong Generation, string? Refusal, ClothProofObservation? FixedProof,
     ClothProofObservation? DisplayProof, ClothProofObservation? ReplacementProof, JoltCostObservation? NativeWork,
     bool? HandoffPreservedSurface, bool? HandoffUsedFittedFallback, int FallbackWearers, int PackedCapeVertices,
-    ClothPhaseWindow? Window, int PackedBodyVertices);
+    ClothPhaseWindow? Window, int PackedBodyVertices, bool? HandoffReferenceCertified,
+    string? HandoffFallbackDigest, string? PublishedSurfaceDigest);
 internal sealed record ClothCostSummary(ClothObservation[] Observations, ClothFrameSample[] Samples,
     string ReferenceMesh, int ReferenceDetailedVertices, string[] UnavailablePhases,
     ClothCostSchedule[] ArchivedSchedules, int[] WearerSearch)
@@ -52,13 +53,17 @@ internal sealed record ClothCostSummary(ClothObservation[] Observations, ClothFr
 }
 
 internal sealed record ClothProofObservation(string Status, int BroadVisits, int NarrowCandidates,
-    WearableClothWitness Witness, string FitFailure, bool Retried, ClothPredictionRefusal? RefusedPrediction)
+    WearableClothWitness Witness, string FitFailure, bool Retried, ClothPredictionRefusal? RefusedPrediction,
+    ClothGateObservation? RejectedGate)
 {
     internal static ClothProofObservation? From(WearableClothStatus? status, WearableClothStatus? prediction = null) =>
         status is { } outcome ? new(outcome.Reason.ToString(), outcome.BroadVisits, outcome.NarrowCandidates,
             outcome.Witness, outcome.FitFailure.ToString(), prediction.HasValue,
-            prediction is { } refused ? new(refused.Reason.ToString(), refused.Witness) : null) : null;
+            prediction is { } refused ? new(refused.Reason.ToString(), refused.Witness) : null,
+            outcome.GateWitness is { } gate ? new(gate.Gate.ToString(), gate.Ordinal) : null) : null;
 }
+
+internal sealed record ClothGateObservation(string Field, int Ordinal);
 
 internal sealed record ClothPredictionRefusal(string Status, WearableClothWitness Witness);
 
@@ -71,9 +76,9 @@ internal static class WearableCost
 
     private static readonly string[] MissingPhases =
     [
-        "Matched underlayer, body palette and lower-tail contact coupling from the archived renderer outfit",
-        "Production body and wearable draw descriptors and upload preparation",
-        "The archived renderer's own material and contact capture on the same crowd inputs",
+        "The Jolt cape's native supports still need the archived lower-layer chain outputs",
+        "Production draw descriptors and upload preparation for the Jolt detailed surface",
+        "The parallel vendor update interleaves solver and collision work that cannot be separated on the caller clock",
         "Worker CPU and native allocator attribution across the whole frame",
     ];
 
@@ -95,8 +100,7 @@ internal static class WearableCost
         }
         manifest.Position = 0;
         var fixture = ClothFixturePacket.Read(packet, manifest).Single(row => !row.Flat);
-        var fallback = ReadFallbackRig(fixture);
-        var lower = HeadlessCostWardrobe.BuildLowerRig();
+        using var fallback = new PinnedFallbackHost(recipe.ReferenceCommit);
         var observations = new List<ClothObservation>();
         string recipeDigest = CostFixtures.Digest(recipe);
         var archived = new List<ClothCostSchedule>(recipe.Rates.Length);
@@ -115,7 +119,7 @@ internal static class WearableCost
                     bool sample = index >= singleSchedule.FirstObservedFrame;
                     var plan = new ClothFramePlan(sample ? "screen" : "screen-prime", index, 0, 1);
                     bool observe = !timed || sample;
-                    using var capture = observe ? trace.Begin(timed) : default;
+                    using var capture = observe ? trace.Begin(timed, native: true) : default;
                     var cape = screen.Prepare(plan, timed: timed && sample);
                     if (observe)
                         observations.Add(Observe(rate, "single-cape", plan, singleDigest, 1, 0, 0, 0, 0,
@@ -128,7 +132,7 @@ internal static class WearableCost
             {
                 string digest = CostFixtures.Digest(new { recipeDigest, rate, wearers = count });
                 foreach (string control in recipe.Controls)
-                    RunCrowd(recipe, fixture, fallback, lower, crowdSchedule, count, control, digest, observations, trace, timed);
+                    RunCrowd(recipe, fixture, fallback, crowdSchedule, count, control, digest, observations, trace, timed);
             }
         }
         ClothFrameSample[] samples = timed ? observations.Select(row => new ClothFrameSample(row.RateHz, row.Control,
@@ -137,56 +141,64 @@ internal static class WearableCost
             (string[])MissingPhases.Clone(), archived.ToArray(), sizes);
     }
 
-    private static void RunCrowd(in ClothCostRecipe recipe, ClothFixtureCase fixture, CapeFallback fallback, ChainRig lower,
+    private static void RunCrowd(in ClothCostRecipe recipe, ClothFixtureCase fixture, PinnedFallbackHost fallback,
         ClothCostSchedule schedule, int count, string control, string digest, List<ClothObservation> observations,
         ClothPhaseTrace trace, bool timed)
     {
         int rate = schedule.RateHz;
         int budget = Math.Min(recipe.Cloth + recipe.Swing, Math.Max(1, count / 2));
-        var models = new Matrix4x4[count];
-        var body = new HeadlessBodyDraw();
         var positions = new Vector3[count];
         var levels = new MotionLevel[count];
         var selection = new int[budget];
         bool equipped = control != "body-only";
         using CapeSlot? slot = control == "mixed" ? new CapeSlot(fixture, schedule) : null;
-        var wardrobes = equipped ? new HeadlessCostWardrobe[count] : [];
-        for (int i = 0; i < wardrobes.Length; i++)
-            wardrobes[i] = new(fallback, lower, fixture);
-
-        foreach (var frame in schedule.Frames(recipe.Frames))
+        var wardrobes = new PinnedFallbackHost.Wearer[count];
+        try
         {
-            double time = schedule.PoseSeconds(frame.Frame);
-            var pose = PoseAt(fixture, time);
-            for (int i = 0; i < count; i++)
-            {
-                positions[i] = new(i * 2, 0, 0);
-                models[i] = pose.Chest * pose.Wearer * Matrix4x4.CreateTranslation(positions[i]);
-            }
-
-            bool observe = frame.Frame >= schedule.FirstObservedFrame;
-            using var capture = observe ? trace.Begin(timed) : default;
-            int simulated = equipped ? MotionLevels.Assign(positions, Vector3.Zero, count * 2, budget, selection, levels) : 0;
-            if (equipped && (simulated != budget || levels[frame.Owner] != MotionLevel.Simulated))
-                throw new InvalidOperationException("The fallback scene lost a scheduled wearer.");
-
-            int lowerJoints = 0, packed = 0;
             for (int i = 0; i < wardrobes.Length; i++)
             {
-                var prepared = wardrobes[i].Prepare(pose, positions[i], frame.Frame == 0 ? 0 : 1f / rate,
-                    levels[i], slot is not null && i == frame.Owner);
-                lowerJoints += prepared.LowerJoints;
-                packed += prepared.PackedVertices;
+                positions[i] = new(i * 2, 0, 0);
+                wardrobes[i] = fallback.Create(equipped, layered: i != 0, fixture.Patch.Fitted.Length,
+                    fixture.Surface.Source.Length);
             }
-            int bodyVertices = 0;
-            foreach (var model in models)
-                bodyVertices += body.Prepare(model);
 
-            CapeObservation cape = slot?.Prepare(frame, wardrobes[frame.Owner].Fallback, timed && observe) ?? default;
-            if (observe)
-                observations.Add(Observe(rate, control, frame, digest, count, simulated - (slot is null ? 0 : 1),
-                    equipped ? count - simulated : 0, lowerJoints, wardrobes.Length, packed + cape.Packed,
-                    cape, trace.Finish(), bodyVertices));
+            foreach (var frame in schedule.Frames(recipe.Frames))
+            {
+                int poseFrame = ClothCostSchedule.CrowdPoseFrame(frame);
+                double time = schedule.PoseSeconds(poseFrame);
+                for (int i = 0; i < count; i++)
+                    wardrobes[i].Pose(time, positions[i]);
+
+                bool observe = frame.Frame >= schedule.FirstObservedFrame;
+                using var capture = observe ? trace.Begin(timed, native: slot is not null) : default;
+                int simulated = equipped ? MotionLevels.Assign(positions, Vector3.Zero, count * 2, budget, selection, levels) : 0;
+                if (equipped && (simulated != budget || levels[frame.Owner] != MotionLevel.Simulated))
+                    throw new InvalidOperationException("The fallback scene lost a scheduled wearer.");
+
+                int lowerJoints = 0, packed = 0, bodyVertices = 0;
+                FallbackEndpoint endpoint = default;
+                for (int i = 0; i < wardrobes.Length; i++)
+                {
+                    bool owner = slot is not null && i == frame.Owner;
+                    var prepared = wardrobes[i].Prepare(frame.Frame == 0 || frame.Phase == "handoff" ? 0 : 1f / rate,
+                        levels[i] == MotionLevel.Held, owner && frame.Phase == "handoff");
+                    lowerJoints += wardrobes[i].LowerTailJoints;
+                    packed += wardrobes[i].CapeVertices;
+                    bodyVertices += wardrobes[i].BodyVertices;
+                    if (owner)
+                        endpoint = prepared;
+                }
+                CapeObservation cape = slot?.Prepare(frame, endpoint, timed && observe, poseFrame) ?? default;
+                if (observe)
+                    observations.Add(Observe(rate, control, frame, digest, count, simulated - (slot is null ? 0 : 1),
+                        equipped ? count - simulated : 0, lowerJoints, equipped ? wardrobes.Length : 0, packed + cape.Packed,
+                        cape, trace.Finish(), bodyVertices));
+            }
+        }
+        finally
+        {
+            foreach (var wardrobe in wardrobes)
+                wardrobe?.Dispose();
         }
     }
 
@@ -198,7 +210,8 @@ internal static class WearableCost
             cape.Generation == 0 ? -1 : frame.Owner, cape.Generation, cape.Refusal,
             ClothProofObservation.From(cape.Fixed), ClothProofObservation.From(cape.Display, cape.RefusedPrediction),
             ClothProofObservation.From(cape.Replacement), cape.NativeWork, cape.HandoffPreservedSurface,
-            cape.HandoffUsedFittedFallback, fallbackWearers, packed, window, packedBodyVertices);
+            cape.HandoffUsedFittedFallback, fallbackWearers, packed, window, packedBodyVertices, cape.ReferenceCertified,
+            cape.HandoffFallbackDigest, cape.PublishedSurfaceDigest);
 
     private static ClothPose PoseAt(ClothFixtureCase fixture, double time)
     {
@@ -223,44 +236,11 @@ internal static class WearableCost
         }
     }
 
-    private static CapeFallback ReadFallbackRig(ClothFixtureCase fixture)
-    {
-        var document = JsonNode.Parse(fixture.Surface.Definition)!;
-        var original = document["parts"]![0]!;
-        var cloth = original["motion"]!;
-        if (cloth["kind"]!.GetValue<string>() != "cloth")
-            throw new InvalidDataException("The pinned garment did not declare a cloth fallback.");
-        document["formatVersion"] = AttachmentSetJson.FootprintFormatVersion;
-        original["motion"] = cloth["fallback"]!.DeepClone();
-        var definition = AttachmentSetJson.Parse(JsonSerializer.SerializeToUtf8Bytes(document), "frozen hanging panel fallback");
-        var part = (SkinnedAttachmentPartDefinition)definition.Parts.Single();
-        var motion = (ChainMotionDefinition)part.Motion!;
-        var mesh = fixture.Surface.Mesh;
-        int length = BinaryPrimitives.ReadInt32LittleEndian(mesh.AsSpan(12, 4));
-        using var glb = JsonDocument.Parse(mesh.AsMemory(20, length));
-        var joints = glb.RootElement.GetProperty("nodes").EnumerateArray()
-            .Where(node => node.TryGetProperty("name", out _)).ToDictionary(
-            node => node.GetProperty("name").GetString()!, node => ReadTranslation(node), StringComparer.Ordinal);
-        var chains = motion.Chains.Select(chain => new ChainRigChain(0, chain.Joints.Select(name =>
-            new ChainJointRest(joints[name], Quaternion.Identity, Vector3.One)).ToArray(), chain.Tip, chain.Settings)
-        {
-            Layer = definition.Layer,
-        });
-        var rig = new ChainRig(1, chains, motion.Links.Select(link => link with { Stretch = link.Stretch ?? motion.LinkStretch }));
-        return new(rig, CapeFallbackSkin.Read(fixture.Surface, motion.Chains.SelectMany(chain => chain.Joints).ToArray()));
-
-        static Vector3 ReadTranslation(JsonElement node)
-        {
-            if (!node.TryGetProperty("translation", out var value))
-                return Vector3.Zero;
-            return new(value[0].GetSingle(), value[1].GetSingle(), value[2].GetSingle());
-        }
-    }
-
     private readonly record struct CapeObservation(int Detail, int Faces, int Steps, ulong Generation, string? Refusal,
         WearableClothStatus? Fixed, WearableClothStatus? Display, WearableClothStatus? Replacement,
         JoltCostObservation? NativeWork, bool? HandoffPreservedSurface, bool? HandoffUsedFittedFallback, int Packed,
-        WearableClothStatus? RefusedPrediction);
+        WearableClothStatus? RefusedPrediction, bool? ReferenceCertified, string? HandoffFallbackDigest,
+        string? PublishedSurfaceDigest);
 
     private sealed class CapeSlot : IDisposable
     {
@@ -293,7 +273,8 @@ internal static class WearableCost
             _world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { WorkerMode = JoltWorkerMode.Pool });
         }
 
-        internal CapeObservation Prepare(ClothFramePlan frame, ReadOnlyMemory<Vector3> fittedFallback = default, bool timed = false)
+        internal CapeObservation Prepare(ClothFramePlan frame, FallbackEndpoint fittedFallback = default,
+            bool timed = false, int? poseFrame = null)
         {
             using var work = new JoltCostScope(enabled: true, timed);
             WearableClothStatus? replacement = null;
@@ -323,18 +304,23 @@ internal static class WearableCost
                 replacement = result;
             }
 
-            var closing = ToInput(PoseAt(_fixture, _schedule.PoseSeconds(frame.Frame)), frame.Owner, _closingInput);
+            int sourceFrame = poseFrame ?? frame.Frame;
+            var closing = ToInput(PoseAt(_fixture, _schedule.PoseSeconds(sourceFrame)), frame.Owner, _closingInput);
             bool handoff = frame.Phase == "handoff";
             ReadOnlyMemory<Vector3> openingDisplay = session.Surface.Current;
+            ulong openingGeneration = session.Surface.Generation;
             if (handoff)
             {
-                if (fittedFallback.Length != _fixture.Surface.Source.Length)
-                    throw new InvalidOperationException("The cloth handoff requires the live fitted fallback.");
-                closing = closing with { Fallback = fittedFallback };
+                if (fittedFallback.Vertices.Length != _fixture.Surface.Source.Length ||
+                    fittedFallback.Proxy.Length != _bind.Nodes.Length)
+                    throw new InvalidOperationException("The cloth handoff requires the paired live fallback endpoint.");
+                closing = closing with { Fallback = fittedFallback.Vertices, FallbackProxy = fittedFallback.Proxy };
             }
-            double elapsed = ClothCostRecipe.ClothClockSeconds(frame.Frame, _schedule.RateHz);
+            double elapsed = ClothCostRecipe.ClothClockSeconds(sourceFrame, _schedule.RateHz);
             int target = (int)Math.Floor(elapsed * WearableClothSession.TickHz + 1e-9);
             int steps = target - _tick;
+            if (handoff && steps != 0)
+                throw new InvalidOperationException("The fallback handoff must use the previous pose and material tick.");
             for (int i = 0; i < steps; i++)
             {
                 double elapsedTick = (_tick + i + 1) / (double)WearableClothSession.TickHz;
@@ -343,8 +329,11 @@ internal static class WearableCost
             }
             _tick = target;
             ulong before = _world.CompletedTick;
-            WearableClothStatus status = elapsed == 0 ? session.Surface.Status :
-                session.Advance(new(elapsed, _ticks.AsMemory(0, steps), closing, frame.Weight));
+            bool submitted = !handoff || fittedFallback.ReferenceCertified;
+            bool advancedFrame = elapsed != 0 && submitted;
+            WearableClothStatus status = advancedFrame
+                ? session.Advance(new(elapsed, _ticks.AsMemory(0, steps), closing, frame.Weight))
+                : session.Surface.Status;
             int advanced = checked((int)(_world.CompletedTick - before));
             if (advanced > 0)
                 _tickInputs[advanced - 1].CopyTo(_lastFixedInput);
@@ -357,12 +346,22 @@ internal static class WearableCost
                 if (!float.IsFinite(vertex.LengthSquared()))
                     throw new InvalidOperationException("The spike returned nonfinite detailed cloth.");
 
+            bool? usedFallback = handoff ? submitted && status.Reason == WearableClothRefusal.None &&
+                surface.Generation > openingGeneration && vertices.SequenceEqual(fittedFallback.Vertices.Span) : null;
             return new(vertices.Length, _bind.VisibleFaces.Length, advanced, surface.Generation,
-                status.Reason == WearableClothRefusal.None ? null : status.Reason.ToString(),
-                session.LastFixedOutcome, session.LastPresentationOutcome, replacement, work.Finish(),
-                handoff ? vertices.SequenceEqual(openingDisplay.Span) : null, handoff ? true : null,
-                _draw.Prepare(vertices), session.LastRefusedPrediction);
+                !submitted ? "ReferenceTransferRefused" :
+                    status.Reason == WearableClothRefusal.None ? null : status.Reason.ToString(),
+                advancedFrame ? session.LastFixedOutcome : null,
+                advancedFrame ? session.LastPresentationOutcome : null, replacement, work.Finish(),
+                handoff ? surface.Generation == openingGeneration && vertices.SequenceEqual(openingDisplay.Span) : null,
+                usedFallback, _draw.Prepare(vertices), advancedFrame ? session.LastRefusedPrediction : null,
+                handoff ? fittedFallback.ReferenceCertified : null,
+                handoff ? SurfaceDigest(fittedFallback.Vertices.Span) : null,
+                frame.Phase is "steady" or "handoff" ? SurfaceDigest(vertices) : null);
         }
+
+        private static string SurfaceDigest(ReadOnlySpan<Vector3> vertices) =>
+            Convert.ToHexStringLower(SHA256.HashData(MemoryMarshal.AsBytes(vertices)));
 
         private ulong Install(ClothCapsule capsule, int owner, ulong id) => _world.InstallClothSupport(
             new CapsuleShape(capsule.Radius, Vector3.Distance(capsule.A, capsule.B)),

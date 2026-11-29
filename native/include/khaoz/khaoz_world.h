@@ -159,6 +159,9 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_physics_cost_database(uint8_t* dst, uint32_t
 /* One scope per calling thread. Count-only scopes never read clocks. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_cost_begin(uint32_t timed);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_cost_end(uint64_t* values, uint32_t cap);
+typedef int32_t(KHAOZ_CALL* khaoz_cloth_cost_observer)(int32_t phase);
+/* Borrows a caller-thread phase observer until replaced or cleared with null. */
+KHAOZ_API void KHAOZ_CALL khaoz_physics_cost_cloth_observer(khaoz_cloth_cost_observer observer);
 
 /* Right-handed Y-up SI coordinates with XYZW quaternions. Zero tokens are invalid. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_world_create(const khaoz_world_desc* desc, khaoz_token* world);

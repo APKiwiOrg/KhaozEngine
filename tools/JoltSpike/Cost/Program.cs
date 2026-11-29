@@ -23,10 +23,12 @@ internal static class Program
                 string scoring = Take(options, "--scoring");
                 string attribution = Take(options, "--attribution");
                 string combined = Take(options, "--output");
+                options.Remove("--fixture", out string? combinedFixture);
                 if (options.Count != 0 || Path.GetFullPath(combined) == Path.GetFullPath(scoring) ||
-                    Path.GetFullPath(combined) == Path.GetFullPath(attribution))
-                    throw new ArgumentException("Provide distinct receipt and output paths.");
-                PhysicsCostBundle.Combine(scoring, attribution, combined);
+                    Path.GetFullPath(combined) == Path.GetFullPath(attribution) ||
+                    Path.GetFullPath(combined) == Path.GetFullPath(combinedFixture ?? CostFixtures.PathFor("physics-ticks.json")))
+                    throw new ArgumentException("Provide distinct input and output paths.");
+                PhysicsCostBundle.Combine(scoring, attribution, combined, combinedFixture);
                 return 0;
             }
             string workload = Take(options, "--workload");

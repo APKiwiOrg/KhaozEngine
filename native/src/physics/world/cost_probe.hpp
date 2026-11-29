@@ -12,6 +12,7 @@
 namespace khaoz::physics {
 
 enum class CostPhase : std::uint8_t { update, capture, copy, publish, cook };
+enum class ClothCostPhase : std::uint8_t { material = 0, contact = 1, unattributed = 5 };
 
 #if KHAOZ_COST_PROBES
 class CostPhaseScope {
@@ -40,6 +41,21 @@ class CostWorkerScope {
     uint64_t start_ = 0;
     bool timed_ = false;
 };
+
+class ClothCostPhaseScope {
+  public:
+    explicit ClothCostPhaseScope(ClothCostPhase phase) noexcept;
+    ~ClothCostPhaseScope();
+
+    ClothCostPhaseScope(const ClothCostPhaseScope&) = delete;
+    ClothCostPhaseScope& operator=(const ClothCostPhaseScope&) = delete;
+
+  private:
+    khaoz_cloth_cost_observer observer_;
+    int32_t previous_ = -1;
+};
+
+void set_cloth_cost_observer(khaoz_cloth_cost_observer observer) noexcept;
 
 bool begin_cost_observation(bool timed) noexcept;
 bool end_cost_observation(uint64_t* values) noexcept;
@@ -78,6 +94,13 @@ class CostWorkerScope {
     constexpr ~CostWorkerScope() {}
 };
 
+class ClothCostPhaseScope {
+  public:
+    explicit constexpr ClothCostPhaseScope(ClothCostPhase) noexcept {}
+    constexpr ~ClothCostPhaseScope() {}
+};
+
+inline void set_cloth_cost_observer(khaoz_cloth_cost_observer) noexcept {}
 inline bool begin_cost_observation(bool) noexcept { return false; }
 inline bool end_cost_observation(uint64_t*) noexcept { return false; }
 inline void register_cost_worker(int) noexcept {}

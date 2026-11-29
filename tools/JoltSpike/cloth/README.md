@@ -60,3 +60,18 @@ detailed surface. The output `reference-cost-smoke.json` contains no timing samp
 ```sh
 sh tools/JoltSpike/cloth/export-reference.sh "$PWD" /tmp/khaozengine-m3-jolt-spike/reference-cost --cost-smoke
 ```
+
+## Detached fallback host
+
+`export-reference.sh <repo> <output-dir> --fallback-host` builds the pinned renderer fixture in
+an archive with fake GPU resources. The cost tool loads that host from
+`KE_JOLT_FALLBACK_HOST` in an isolated assembly context. It uses the host's bound outfit,
+contact-fitted rest, material reconstruction and actual CPU draw descriptor writes. The
+generated probe adds only observation scopes to the copied renderer and attachment sources.
+The cost tool and all product projects keep their existing compile dependencies.
+
+The mixed owner and matching fallback wearer use the frozen two-support hanging outfit.
+Other equipped wearers use the archived layered tails and plates in the same bound outfit.
+The stationary handoff carries the paired proxy nodes and detailed vertices returned by the
+pinned reference. The candidate applies its own unchanged final gates. A reference refusal
+keeps the previous candidate publication without submitting an uncertified endpoint.

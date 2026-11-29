@@ -76,6 +76,49 @@ public sealed class CostRoundTwoTests
     }
 
     [Fact]
+    public void HandoffCertifiesTheRealFallbackOrShowsTheDeclaredRefusal()
+    {
+        using var receipt = JsonDocument.Parse(CostSmokeReceipts.Read("cloth"));
+        var rows = receipt.RootElement.GetProperty("result").GetProperty("observations").EnumerateArray().ToArray();
+        foreach (int rate in new[] { 60, 144 })
+            foreach (int size in new[] { 1, 2, 4, 8, 16, 32 })
+            {
+                var cohort = rows.Where(row => row.GetProperty("rateHz").GetInt32() == rate &&
+                    row.GetProperty("posedWearers").GetInt32() == size &&
+                    row.GetProperty("control").GetString() == "mixed").ToArray();
+                var previous = Assert.Single(cohort, row => row.GetProperty("phase").GetString() == "steady");
+                var handoff = Assert.Single(cohort, row => row.GetProperty("phase").GetString() == "handoff");
+                Assert.Equal(0, handoff.GetProperty("fixedSteps").GetInt32());
+                var proof = handoff.GetProperty("displayProof");
+                string? status = proof.GetProperty("status").GetString();
+                Assert.True(handoff.GetProperty("handoffReferenceCertified").GetBoolean());
+                Assert.Equal(4, handoff.GetProperty("frame").GetInt32());
+                if (rate == 144)
+                {
+                    Assert.Equal("None", status);
+                    Assert.True(handoff.GetProperty("handoffUsedFittedFallback").GetBoolean());
+                    Assert.Equal(handoff.GetProperty("handoffFallbackDigest").GetString(),
+                        handoff.GetProperty("publishedSurfaceDigest").GetString());
+                    Assert.True(handoff.GetProperty("generation").GetUInt64() >
+                        previous.GetProperty("generation").GetUInt64());
+                }
+                else
+                {
+                    Assert.Equal("ExcessStrain", status);
+                    Assert.Equal(status, handoff.GetProperty("refusal").GetString());
+                    Assert.Equal("VisibleMaterialStrain", proof.GetProperty("rejectedGate").GetProperty("field").GetString());
+                    Assert.True(proof.GetProperty("rejectedGate").GetProperty("ordinal").GetInt32() >= 0);
+                    Assert.False(handoff.GetProperty("handoffUsedFittedFallback").GetBoolean());
+                    Assert.True(handoff.GetProperty("handoffPreservedSurface").GetBoolean());
+                    Assert.Equal(previous.GetProperty("generation").GetUInt64(),
+                        handoff.GetProperty("generation").GetUInt64());
+                    Assert.Equal(previous.GetProperty("publishedSurfaceDigest").GetString(),
+                        handoff.GetProperty("publishedSurfaceDigest").GetString());
+                }
+            }
+    }
+
+    [Fact]
     public void CertifiedZeroSubstepRetryRetainsTheExtrapolationWitness()
     {
         using var receipt = JsonDocument.Parse(CostSmokeReceipts.Read("cloth"));
@@ -104,13 +147,21 @@ public sealed class CostRoundTwoTests
         Assert.Equal(JsonValueKind.Null, window.GetProperty("start").ValueKind);
         Assert.Equal(JsonValueKind.Null, window.GetProperty("end").ValueKind);
         var spans = window.GetProperty("spans").EnumerateArray().ToArray();
-        Assert.Equal(new[] { "contact", "draw", "material", "surface", "transport" },
+        Assert.Equal(new[] { "contact", "draw", "material", "surface", "transport", "unattributed" },
             spans.Select(span => span.GetProperty("phase").GetString()).Distinct().Order());
         Assert.All(spans, span =>
         {
             Assert.Equal(JsonValueKind.Null, span.GetProperty("start").ValueKind);
             Assert.Equal(JsonValueKind.Null, span.GetProperty("end").ValueKind);
         });
+
+        var fallback = Assert.Single(receipt.RootElement.GetProperty("result").GetProperty("observations").EnumerateArray(),
+            row => row.GetProperty("control").GetString() == "full-fallback" &&
+                row.GetProperty("posedWearers").GetInt32() == 32 && row.GetProperty("rateHz").GetInt32() == 60 &&
+                row.GetProperty("phase").GetString() == "steady");
+        var phases = fallback.GetProperty("window").GetProperty("spans").EnumerateArray()
+            .Select(span => span.GetProperty("phase").GetString()).Distinct().Order();
+        Assert.Equal(new[] { "contact", "draw", "material", "surface" }, phases);
     }
 
 }

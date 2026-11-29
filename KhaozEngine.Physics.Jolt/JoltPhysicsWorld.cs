@@ -144,7 +144,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         ulong pending = 0;
 #if KHAOZ_MANAGED_COST_PROBES
         int status;
-        using (sessions.IsEmpty ? default : ClothPhaseTrace.Enter(ClothPhase.Material))
+        using (sessions.IsEmpty ? default : ClothPhaseTrace.Enter(ClothPhase.Unattributed))
             status = _native.Prepare(dt, collisionSteps, &pending);
 #else
         int status = _native.Prepare(dt, collisionSteps, &pending);

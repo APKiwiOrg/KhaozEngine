@@ -111,6 +111,7 @@ khaoz_status World::update(float dt, uint32_t collision_steps) {
     physics_.SetPhysicsSettings(settings);
     auto& jobs = runtime_.jobs(worker_mode_);
     const CostWorkerScope cost;
+    const ClothCostPhaseScope solver(ClothCostPhase::unattributed);
     const auto error = physics_.Update(dt, int(collision_steps), &scratch_, &jobs);
     if (error == JPH::EPhysicsUpdateError::None && !scratch_.exceeded())
         return KHAOZ_OK;

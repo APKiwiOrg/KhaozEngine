@@ -14,6 +14,9 @@ internal sealed record ClothCostSchedule(int RateHz, int HoldFrames, int SettleF
     internal static ClothCostSchedule Smoke(int rate, int warmFrames, int observedFrames) =>
         new(rate, 0, 0, warmFrames, observedFrames);
 
+    internal static int CrowdPoseFrame(ClothFramePlan frame) =>
+        frame.Phase is "handoff" or "replacement" ? frame.Frame - 1 : frame.Frame;
+
     internal double PoseSeconds(int frame) => (double)Math.Max(0, frame - HoldFrames) / RateHz;
 
     internal IEnumerable<ClothFramePlan> Frames(IReadOnlyList<ClothFramePlan> transitions)

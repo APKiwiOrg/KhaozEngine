@@ -41,18 +41,3 @@ internal sealed class HeadlessSurfaceDraw(int vertexCount, ClothTriangle[] faces
 
     private readonly record struct PreparedVertex(Vector3 Position, Vector3 Normal);
 }
-
-internal sealed class HeadlessBodyDraw
-{
-    private readonly Vector3[] _positions = new Vector3[6];
-    private readonly HeadlessSurfaceDraw _draw = new(6,
-        [new(0, 1, 2), new(2, 1, 3), new(2, 3, 4), new(4, 3, 5)]);
-
-    internal int Prepare(in Matrix4x4 model)
-    {
-        using (ClothPhaseTrace.Enter(ClothPhase.Surface))
-            for (int i = 0; i < _positions.Length; i++)
-                _positions[i] = Vector3.Transform(new Vector3(i / 2 * .5f, i % 2 * .5f, 0), model);
-        return _draw.Prepare(_positions);
-    }
-}

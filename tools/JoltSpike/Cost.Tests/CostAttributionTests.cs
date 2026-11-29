@@ -140,18 +140,9 @@ public sealed class CostAttributionTests
             Assert.Equal(32, row.GetProperty("posedWearers").GetInt32());
             Assert.Equal(15, row.GetProperty("swingWearers").GetInt32());
             Assert.Equal(16, row.GetProperty("heldWearers").GetInt32());
-            Assert.Equal(32 * 4 * 3, row.GetProperty("lowerTailJoints").GetInt32());
+            Assert.Equal(31 * 4 * 3, row.GetProperty("lowerTailJoints").GetInt32());
             Assert.True(row.GetProperty("nominalFaces").GetInt32() > 0);
             Assert.True(row.GetProperty("detailedVertices").GetInt32() > 0);
-        });
-        var handoffs = crowd.Where(row => row.GetProperty("phase").GetString() == "handoff").ToArray();
-        Assert.Equal(2, handoffs.Length);
-        Assert.All(handoffs, row =>
-        {
-            Assert.True(row.GetProperty("handoffUsedFittedFallback").GetBoolean());
-            var status = row.GetProperty("displayProof").GetProperty("status").GetString();
-            if (status != "None")
-                Assert.True(row.GetProperty("handoffPreservedSurface").GetBoolean());
         });
         Assert.Contains(crowd, row => row.GetProperty("nativeWork").GetProperty("updates").GetUInt64() > 0);
         Assert.Contains(crowd, row => row.GetProperty("displayProof").ValueKind == JsonValueKind.Object &&

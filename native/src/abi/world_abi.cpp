@@ -58,6 +58,10 @@ khaoz_status KHAOZ_CALL khaoz_physics_cost_end(uint64_t* values, uint32_t cap) {
     return khaoz::physics::end_cost_observation(values) ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
+void KHAOZ_CALL khaoz_physics_cost_cloth_observer(khaoz_cloth_cost_observer observer) {
+    khaoz::physics::set_cloth_cost_observer(observer);
+}
+
 khaoz_status KHAOZ_CALL khaoz_physics_world_create(const khaoz_world_desc* desc, khaoz_token* world) {
     if (!world)
         return KHAOZ_ERROR_INVALID_ARGUMENT;

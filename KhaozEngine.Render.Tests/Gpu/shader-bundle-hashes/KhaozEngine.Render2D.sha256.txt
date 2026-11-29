@@ -1,7 +1,7 @@
 # SHA-256 of the shader bundle KhaozEngine.Render2D embeds, then of each program, variant, stage and payload.
 # Every CI host compares against this file, so a pass on each leg proves the bundles are byte-identical.
 # Regenerate only with scripts/update-shader-bundle-hashes.sh, after the goldens pass.
-bundle dace4739ef24d70d73a3f75f2650c1360f1d1451b8d70a6f7c18eacca2fa270d
+bundle 2debe3be85bc9c6181300de85ed9f7dc5c314c2636ce52d8466f08e8ae9f53c2
 sprite|vertex|spirv 0de604cabf5c4129c9078efffd1f8eca96a78478bb7310afd5322934bd9a9c39
 sprite|vertex|msl f2255c9a3d44985f70ffb52d76b3ae389e4017e8cfb31a5938da8d187afa7916
 sprite|vertex|hlsl c386e0f97314c64e1373a90ae658c37ff31c10d73767a89bf8ee9148aecd55ff

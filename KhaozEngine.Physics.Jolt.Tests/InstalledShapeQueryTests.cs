@@ -66,21 +66,58 @@ public sealed class InstalledShapeQueryTests
     }
 
     [Fact]
-    public void DecodedMeshDriftHasADistinctRefusalAndKeepsTheSceneGeneration()
+    public unsafe void DecodedMeshDriftHasADistinctRefusalAndKeepsTheSceneGeneration()
     {
-        using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
-        StaticHandle existing = world.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
-        ulong generation = Assert.Single(world.CopyLiveLeafBounds()).generation;
+        using NativeWorldHandle world = NativeWorldHandle.Create(new khaoz_world_desc
+        {
+            byte_size = (uint)sizeof(khaoz_world_desc),
+            abi_version = KhaozNative.KHAOZ_NATIVE_ABI_VERSION,
+            body_capacity = 16,
+            pair_capacity = 64,
+            contact_capacity = 64,
+            scratch_capacity = 1024 * 1024,
+            worker_mode = (uint)khaoz_worker_mode.KHAOZ_WORKER_SINGLE,
+        });
+        const ulong existingId = 17;
+        const ulong refusedId = 93;
+        khaoz_installed_shape existing = Install(new BoxShape(Vector3.One), existingId);
+        ulong generation = ReadSingleLeaf(existing.generation).generation;
         var mesh = new TriangleMeshShape(
             [Vector3.Zero, new Vector3(16384, 0, 0), new Vector3(0.00390625f, 0, 4)], [0, 1, 2]);
 
-        var failure = Assert.Throws<PhysicsWorldException>(() => world.AddStatic(mesh, Pose.Identity));
+        var failure = Assert.Throws<PhysicsWorldException>(() => Install(mesh, refusedId));
         Assert.Equal(PhysicsWorldFailureReason.ShapeGeometryAuditFailed, failure.Reason);
         Assert.Equal(0u, failure.OperationIndex);
-        Assert.Equal((ulong)existing.Value + 1, failure.LogicalId);
-        khaoz_leaf_bounds unchanged = Assert.Single(world.CopyLiveLeafBounds());
-        Assert.Equal((ulong)existing.Value, unchanged.logical_id);
+        Assert.Equal(refusedId, failure.LogicalId);
+        khaoz_leaf_bounds unchanged = ReadSingleLeaf(generation);
+        Assert.Equal(existingId, unchanged.logical_id);
         Assert.Equal(generation, unchanged.generation);
+
+        khaoz_installed_shape Install(PhysicsShape shape, ulong logicalId)
+        {
+            var body = new khaoz_body_install
+            {
+                logical_id = logicalId,
+                pose = PhysicsBatch.Pose(Pose.Identity),
+                mobility = (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC,
+                layer_mask = 1,
+                friction = PhysicsMaterial.Default.Friction,
+            };
+            khaoz_installed_shape result = default;
+            khaoz_operation_error error = default;
+            PhysicsBatch.Check(new JoltShapeInput(shape).Install(world, &body, &result, &error), error);
+            return result;
+        }
+
+        khaoz_leaf_bounds ReadSingleLeaf(ulong expectedGeneration)
+        {
+            khaoz_leaf_bounds leaf = default;
+            khaoz_counts counts = default;
+            PhysicsBatch.Check(world.Read(expectedGeneration,
+                (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS, &leaf, 1, &counts));
+            Assert.Equal(1u, counts.written);
+            return leaf;
+        }
     }
 
     [Fact]

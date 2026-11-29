@@ -32,6 +32,8 @@ internal sealed class CapsuleFeaturePolyhedron
         Vertices = vertices;
         Faces = faces;
         AuthoredFaces = authoredFaces;
+        AuthoredTopology = null;
+        AuthoredHullUnresolved = false;
         _transform = transform;
         Edges = [];
         Normals = [];
@@ -40,6 +42,10 @@ internal sealed class CapsuleFeaturePolyhedron
 
     internal Pose InstalledWorldPose { get; private set; }
     internal int LeafId { get; private set; }
+    internal AuthoredHullAddresses? AuthoredTopology { get; set; }
+    internal bool AuthoredHullUnresolved { get; set; }
+    internal int AuthoredId(int feature) => AuthoredHullUnresolved ? -1 : AuthoredTopology?.Feature(feature) ??
+        (feature < Faces.Length ? FaceId(feature) : feature);
     internal ReadOnlyMemory<int> AuthoredFaces { get; private set; }
     internal int FaceId(int slot) => AuthoredFaces.IsEmpty ? slot : AuthoredFaces.Span[slot];
     internal Vector3[] LocalVertices { get; private set; } = [];

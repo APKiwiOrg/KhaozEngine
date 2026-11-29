@@ -30,7 +30,12 @@ public enum CapsuleFeatureKind : byte
 /// The normal is geometric, not a smoothed collision-manifold normal. In backend-published output,
 /// incidence describes this face's participation in the shared classified witness.</summary>
 public readonly record struct CapsuleIncidentFace(int FaceId, Vector3 Normal, float NormalError,
-    CapsuleFeatureKind Incidence);
+    CapsuleFeatureKind Incidence)
+{
+    internal int? AuthoredFace { get; init; }
+    /// <summary>The authored incident face address, or -1 when correspondence is unproved.</summary>
+    public int AuthoredFaceId => AuthoredFace ?? FaceId;
+}
 
 /// <summary>Immutable query data. A refusal has no usable witness, lease or written face prefix.
 /// Structural values alone do not certify geometry or permit movement.</summary>
@@ -47,6 +52,9 @@ public readonly struct CapsuleFeatureResult
     public StaticHandle Target { get; }
     public int LeafId { get; }
     public int FeatureId { get; }
+    internal int? AuthoredFeature { get; init; }
+    /// <summary>The authored face, edge or vertex address, or -1 when correspondence is unproved.</summary>
+    public int AuthoredFeatureId => AuthoredFeature ?? FeatureId;
     public CapsuleFeatureKind Kind { get; }
     public Vector3 AxisPoint { get; }
     public Vector3 GeometryPoint { get; }

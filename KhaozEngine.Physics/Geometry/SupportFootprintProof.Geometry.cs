@@ -33,7 +33,8 @@ internal partial class SupportFootprintProof
                     if (!_belowBandPass && !ContactHeight(polygon, proposal, sourceHeight: true)) return CapsuleFeatureStatus.Unsupported;
                 }
             }
-            CapsuleFeatureStatus retained = Retain(new(polygon, default, 0, value with { ProposalMask = mask }));
+            CapsuleFeatureStatus retained = Retain(new(polygon, default, 0, value with { ProposalMask = mask, AuthoredElement = polygon.AuthoredElementId == polygon.ElementId
+                ? null : polygon.AuthoredElementId }));
             if (retained != CapsuleFeatureStatus.Complete) return retained;
         }
         return CapsuleFeatureStatus.Complete;

@@ -65,6 +65,7 @@ internal static class CapsuleFeatureMeshQuery
         return CapsuleFeatureGeometryQuery.Publish(mesh.LeafId, selected.FeatureId < mesh.Faces.Length
             ? mesh.FaceId(selected.FeatureId) : selected.FeatureId, selected.Kind, selected.Axis,
             selected.Geometry, selected.SquaredDistance, selected.IncidentFaces, mesh.Normals,
-            CapsuleFeatureMesh.MaximumTriangles, receiver, lease, target, radius, destination, mesh.AuthoredFaces.Span);
+            CapsuleFeatureMesh.MaximumTriangles, receiver, lease, target, radius, destination, mesh.AuthoredFaces.Span,
+            authoredFeature: mesh.AuthoredFeatureId(selected.FeatureId));
     }
 }

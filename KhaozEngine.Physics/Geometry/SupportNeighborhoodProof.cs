@@ -111,7 +111,8 @@ internal class SupportNeighborhoodProof
         if (!normal.IsResolved || !witness.IsResolved) return GeometrySign.Unresolved;
         SupportQueryDiagnostics.Record(SupportQueryCounter.Members);
         _members.Add(new(polygon, new SupportElement(polygon.Static, SupportElementKind.Polygon, polygon.ElementId,
-            normal.Value, normal.Error, witness.Value, witness.Error, separation.Lower, separation.Upper)));
+            normal.Value, normal.Error, witness.Value, witness.Error, separation.Lower, separation.Upper)
+            { AuthoredElement = polygon.AuthoredElementId == polygon.ElementId ? null : polygon.AuthoredElementId }));
         return GeometrySign.Positive;
     }
 

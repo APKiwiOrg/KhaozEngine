@@ -20,6 +20,8 @@ internal static class SupportPolygons
             int[] indices = leaf.Faces[face];
             SupportPolygon polygon = pool.Rent();
             polygon.Begin(owner, ElementId(leaf.LeafId, leaf.FaceId(face)), indices.Length);
+            int authoredFace = leaf.AuthoredId(face);
+            polygon.AuthoredElementId = authoredFace < 0 ? -1 : ElementId(leaf.LeafId, authoredFace);
             polygon.BeginSource(leaf.SourceMap);
             for (int i = 0; i < indices.Length; i++)
             {

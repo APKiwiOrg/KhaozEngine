@@ -67,12 +67,14 @@ internal static class CapsuleFeatureGeometryQuery
         Publish(selected.Leaf.LeafId, selected.FeatureId < selected.Leaf.Faces.Length
             ? selected.Leaf.FaceId(selected.FeatureId) : selected.FeatureId, selected.Kind, selected.Axis, selected.Geometry,
             selected.SquaredDistance, selected.IncidentFaces, selected.Leaf.Normals,
-            CapsuleFeatureTopology.MaximumFaces, receiver, lease, target, radius, destination, selected.Leaf.AuthoredFaces.Span);
+            CapsuleFeatureTopology.MaximumFaces, receiver, lease, target, radius, destination, selected.Leaf.AuthoredFaces.Span,
+            selected.Leaf.AuthoredTopology, selected.FeatureId, selected.Leaf.AuthoredId(selected.FeatureId));
 
     internal static CapsuleFeatureResult Publish(int leafId, int featureId, CapsuleFeatureKind kind,
         FeaturePoint axisPoint, FeaturePoint geometryPoint, FeatureNumber squaredDistance, int[] incidentFaces,
         FeaturePoint[] normals, int faceIdStride, IPhysicsWorld receiver, IPhysicsQueryLease lease,
-        StaticHandle target, FeatureNumber radius, Span<CapsuleIncidentFace> destination, ReadOnlySpan<int> authoredFaces = default)
+        StaticHandle target, FeatureNumber radius, Span<CapsuleIncidentFace> destination, ReadOnlySpan<int> authoredFaces = default,
+        AuthoredHullAddresses? authoredTopology = null, int topologySlot = 0, int? authoredFeature = null)
     {
         if (!axisPoint.Within(2048) || !geometryPoint.Within(2048))
             return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unsupported);
@@ -103,7 +105,11 @@ internal static class CapsuleFeatureGeometryQuery
             GeometryVectorOutput face = GeometryVectorOperations.Publish(faceNormal);
             if (!face.IsResolved || !WithinCeiling(face.Error, 100000))
                 return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unresolved);
-            scratch[i] = new(leafId * faceIdStride + (authoredFaces.IsEmpty ? id : authoredFaces[id]), face.Value, face.Error, kind);
+            int slot = leafId * faceIdStride + (authoredFaces.IsEmpty ? id : authoredFaces[id]);
+            scratch[i] = new(slot, face.Value, face.Error, kind);
+            int canonicalFace = authoredFeature == -1 ? -1 :
+                authoredTopology is null ? slot : leafId * faceIdStride + authoredTopology.Feature(id);
+            if (canonicalFace != slot) scratch[i] = scratch[i] with { AuthoredFace = canonicalFace };
         }
         if (!authoredFaces.IsEmpty) Array.Sort(scratch, static (a, b) => a.FaceId.CompareTo(b.FaceId));
         if (destination.Length < required)
@@ -112,6 +118,8 @@ internal static class CapsuleFeatureGeometryQuery
         CapsuleFeatureResult result = CapsuleFeatureResult.Completed(receiver, lease, target, leafId,
             featureId, kind, axis.Value, geometry.Value, normal.Value, separation.Lower, separation.Upper,
             Math.Max(axis.Error, geometry.Error), normal.Error, scratch);
+        int canonical = authoredTopology?.Feature(topologySlot) ?? authoredFeature ?? featureId;
+        if (canonical != featureId) result = result with { AuthoredFeature = canonical };
         scratch.AsSpan().CopyTo(destination);
         return result;
     }

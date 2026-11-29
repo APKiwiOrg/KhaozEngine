@@ -2,9 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Native.Interop;
-using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
 using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 using Bounds = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
@@ -13,140 +12,141 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 internal static class SupportDecisionOracle
 {
-    internal static string Compare(SupportEquivalenceQueryAnchor question, SupportEquivalenceQueryAnchors.Scene scene,
-        IPhysicsQueryLease candidateLease)
+    internal readonly record struct Audit(CapsuleFeatureStatus Expected, CapsuleFeatureStatus Actual, string? NumericFailure);
+
+    internal static Audit Check(SupportEquivalenceQueryAnchor question, AuthoredSupportScene scene,
+        IPhysicsWorld world, IPhysicsQueryLease lease, StaticHandle owner, bool mesh)
     {
-        var owner = new StaticHandle(0);
-        var candidateOwner = scene.CandidateHandle!.Value;
-        var candidate = (JoltPhysicsWorld)scene.Receiver;
-        using var read = scene.Control.AcquireQueryReadLease();
-        List<OracleFace>? controlFaces = scene.AuthoredShape switch
+        var probe = new CapsuleShape(question.Radius, question.Length);
+        V centre = V.From(question.Pose.Position), offset = V.UnitY * R.From(question.Length / 2d);
+        R radius = R.From(question.Radius), band = R.From(question.Band);
+        if (question.TargetId.HasValue)
         {
-            BoxShape box => SupportNeighborhoodOracle.Box(owner, box.HalfExtents, scene.AuthoredPose),
-            ConvexHullShape => SupportNeighborhoodOracle.InstalledHull(scene.Control, owner),
-            TriangleMeshShape => SupportNeighborhoodOracle.InstalledMesh(scene.Control, owner),
-            _ => null,
-        };
-        if (controlFaces is null)
-            return CurvedDecision(question, scene, read, candidate, candidateLease);
-        var candidateFaces = JoltFootprintOracle.CaptureUnderRead(candidate, candidateOwner).Select(face => face.Face).ToArray();
-        bool mesh = scene.AuthoredShape is TriangleMeshShape;
-        string Check(IPhysicsWorld world, IPhysicsQueryLease lease, StaticHandle target, IReadOnlyList<OracleFace> faces)
-        {
-            var probe = new CapsuleShape(question.Radius, question.Length);
-            V centre = V.From(question.Pose.Position), offset = V.UnitY * R.From(question.Length / 2d);
-            R radius = R.From(question.Radius), band = R.From(question.Band);
-            var geometry = faces.Select(face => ReadFace(face, centre - offset, centre + offset)).ToArray();
-            if (question.TargetId.HasValue)
-            {
-                var incident = new CapsuleIncidentFace[256];
-                var result = ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(lease, target, probe,
-                    question.Pose, question.Band, incident, QueryFilter.StaticsOnly);
-                return Feature(geometry, radius, band, mesh, result, incident);
-            }
-            var elements = new SupportElement[256];
-            var joins = new ulong[1024];
-            var observed = ((IPhysicsSupportNeighborhood)world).QuerySupportNeighborhood(lease, probe,
-                question.Pose, question.Band, elements, joins, QueryFilter.StaticsOnly);
-            return Neighborhood(geometry, radius, band, observed, elements);
+            var incident = new CapsuleIncidentFace[256];
+            var result = ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(lease, owner, probe,
+                question.Pose, question.Band, incident, QueryFilter.StaticsOnly);
+            var geometry = scene.Faces.Select(face => ReadFace(face, centre - offset, centre + offset)).ToArray();
+            return Feature(geometry, radius, band, mesh, result, incident);
         }
-        return $"Bepu {Check(scene.Control, read, owner, controlFaces)} | Jolt {Check(candidate, candidateLease, candidateOwner, candidateFaces)}";
+        var elements = new SupportElement[256];
+        var joins = new ulong[1024];
+        var receiver = (IPhysicsSupportNeighborhood)world;
+        var observed = receiver.QuerySupportNeighborhood(lease, probe, question.Pose, question.Band, elements,
+            joins, QueryFilter.StaticsOnly);
+        if (scene.Tangents.Count > 0)
+            return Curved(question, scene.Tangents, receiver, lease, observed, elements, joins);
+        var faces = scene.Faces.Select(face => ReadFace(face, centre - offset, centre + offset)).ToArray();
+        return Neighborhood(question, scene.Faces, faces, receiver, lease, radius, band, observed, elements, joins);
     }
 
     static R Min(R a, R b) => a < b ? a : b;
 
-    static string CurvedDecision(SupportEquivalenceQueryAnchor question, SupportEquivalenceQueryAnchors.Scene scene,
-        IPhysicsQueryLease controlLease, JoltPhysicsWorld world, IPhysicsQueryLease candidateLease)
+    static Audit Curved(SupportEquivalenceQueryAnchor question, IReadOnlyList<OracleTangent> geometry,
+        IPhysicsSupportNeighborhood receiver, IPhysicsQueryLease lease, SupportNeighborhoodResult result,
+        SupportElement[] elements, ulong[] joins)
     {
-        StaticHandle owner = scene.CandidateHandle!.Value;
-        ulong shape = world.InstalledStatics[owner.Value].shape;
-        var rows = world.CopyShapeLeaves(shape);
-        var tangents = new List<OracleTangent>();
-        foreach (var placed in world.CopyLiveLeafBounds().Where(row => row.logical_id == (ulong)owner.Value))
+        var centre = OracleVector.From(question.Pose.Position);
+        var half = new OracleVector(0, question.Length * 0.5, 0);
+        var contacts = geometry.ToDictionary(tangent => tangent.ElementId,
+            tangent => SupportNeighborhoodOracle.TangentContact(tangent, centre - half, centre + half));
+        if (result.Status != CapsuleFeatureStatus.Complete)
+            return new(CapsuleFeatureStatus.Complete, result.Status, null);
+        foreach (var element in elements.AsSpan(0, result.Elements))
         {
-            var leaf = rows[placed.leaf_id];
-            var quaternion = new Quaternion(placed.pose.orientation.x, placed.pose.orientation.y,
-                placed.pose.orientation.z, placed.pose.orientation.w);
-            var frame = JoltRepresented(quaternion);
-            var centre = new OracleVector(placed.pose.position.x, placed.pose.position.y, placed.pose.position.z);
-            var axis = new OracleVector(SupportFootprintExactOracle.AsDouble(frame.Y.X),
-                SupportFootprintExactOracle.AsDouble(frame.Y.Y), SupportFootprintExactOracle.AsDouble(frame.Y.Z)).Unit;
-            int id = checked((int)placed.leaf_id * 256);
-            double radius = leaf.parameters.x, half = leaf.parameters.y * 0.5;
-            if (leaf.kind == (uint)khaoz_shape_kind.KHAOZ_SHAPE_CYLINDER)
+            if (!contacts.TryGetValue(element.AuthoredElementId, out var hit) ||
+                (OracleVector.From(element.Witness) - hit.Witness).Length > element.PositionErrorMetres ||
+                (OracleVector.From(element.Normal) - hit.Normal).Length > element.NormalError ||
+                hit.Distance - question.Radius < element.SeparationLower ||
+                hit.Distance - question.Radius > element.SeparationUpper)
+                return new(CapsuleFeatureStatus.Complete, result.Status, $"curved element {element.AuthoredElementId}");
+        }
+        var contributions = new SupportContribution[256];
+        foreach (float slope in new[] { question.Slope, question.AlternateSlope })
+        {
+            int count = SupportCertification.CertifyNeighborhood(receiver, lease, result, elements, joins,
+                question.Axis, slope, contributions);
+            for (int i = 0; i < count; i++)
             {
-                tangents.Add(new(owner, id, OracleSurface.CylinderSide, centre, axis, radius, half));
-                tangents.Add(new(owner, id + 1, OracleSurface.CylinderTop, centre, axis, radius, half));
-                tangents.Add(new(owner, id + 2, OracleSurface.CylinderBottom, centre, axis, radius, half));
-            }
-            else
-            {
-                if (leaf.kind == (uint)khaoz_shape_kind.KHAOZ_SHAPE_SPHERE) half = 0;
-                tangents.Add(new(owner, id, OracleSurface.Round, centre, axis, radius, half));
+                if (contributions[i].Kind == CertifiedSupportKind.Refused) continue;
+                var hit = contacts[elements[i].AuthoredElementId];
+                var n = hit.Normal;
+                var w = hit.Witness;
+                double height = w.Y + (n.X * (w.X - question.Axis.X) + n.Z * (w.Z - question.Axis.Y)) / n.Y;
+                if (Math.Min(height, w.Y) < contributions[i].Lower || Math.Min(height, w.Y) > contributions[i].Upper)
+                    return new(CapsuleFeatureStatus.Complete, result.Status, $"curved contribution {elements[i].AuthoredElementId}");
             }
         }
-
-        string Check(IPhysicsWorld receiver, IPhysicsQueryLease lease, IReadOnlyList<OracleTangent> geometry)
-        {
-            var elements = new SupportElement[256];
-            var joins = new ulong[1024];
-            var probe = new CapsuleShape(question.Radius, question.Length);
-            var result = ((IPhysicsSupportNeighborhood)receiver).QuerySupportNeighborhood(lease, probe,
-                question.Pose, question.Band, elements, joins, QueryFilter.StaticsOnly);
-            var centre = OracleVector.From(question.Pose.Position);
-            var half = new OracleVector(0, question.Length * 0.5, 0);
-            if (result.Status != CapsuleFeatureStatus.Complete)
-                return $"refused {result.Status} (curved source cannot prove the refusal independently)";
-            try
-            {
-                SupportNeighborhoodOracle.AssertTangentsMatch(elements.AsSpan(0, result.Elements), geometry,
-                    centre - half, centre + half, question.Radius, question.Band);
-                foreach (var element in elements.AsSpan(0, result.Elements))
-                {
-                    var part = geometry.Single(row => row.ElementId == element.ElementId);
-                    var witness = SupportNeighborhoodOracle.TangentContact(part, centre - half, centre + half);
-                    if ((OracleVector.From(element.Witness) - witness.Witness).Length > element.PositionErrorMetres ||
-                        (OracleVector.From(element.Normal) - witness.Normal).Length > element.NormalError)
-                        return $"differs (curved element {element.ElementId} misses its stated enclosure)";
-                }
-                return "agrees";
-            }
-            catch (Xunit.Sdk.XunitException exception)
-            {
-                return $"differs ({exception.Message.ReplaceLineEndings(" ")})";
-            }
-        }
-        return $"Bepu {Check(scene.Control, controlLease, SupportNeighborhoodOracle.InstalledCurved(scene.Control, new(0)))} | " +
-            $"Jolt {Check(world, candidateLease, tangents)}";
+        return new(CapsuleFeatureStatus.Complete, result.Status, null);
     }
 
-    static string Neighborhood(FaceDistance[] faces, R radius, R band, SupportNeighborhoodResult observed,
-        SupportElement[] elements)
+    static Audit Neighborhood(SupportEquivalenceQueryAnchor question, IReadOnlyList<OracleFace> polygons,
+        FaceDistance[] faces, IPhysicsSupportNeighborhood receiver, IPhysicsQueryLease lease, R radius, R band,
+        SupportNeighborhoodResult observed, SupportElement[] elements, ulong[] joins)
     {
         var required = faces.Where(face =>
             face.Matches.Any(pair => Front(pair, face, band) && pair.Distance <= (radius + band).Square())).ToArray();
         CapsuleFeatureStatus status = required.Length <= elements.Length
             ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.CapacityExceeded;
-        if (observed.Status != status)
-            return $"differs (expected {status} with {required.Length}, observed {observed.Status})";
-        if (status == CapsuleFeatureStatus.CapacityExceeded)
-            return observed.RequiredElements == required.Length ? "agrees" : $"differs (expected {required.Length} members)";
-        if (observed.Elements != required.Length)
-            return $"differs (expected {required.Length} members, observed {observed.Elements})";
-        var map = required.ToDictionary(face => face.Identity);
+        if (observed.Status != CapsuleFeatureStatus.Complete)
+            return new(status, observed.Status, null);
+        string? failure = null;
+        var map = faces.ToDictionary(face => face.Identity);
         foreach (var element in elements.AsSpan(0, observed.Elements))
         {
-            if (!map.Remove(element.ElementId, out var face))
-                return $"differs (unexpected element {element.ElementId})";
+            if (!map.TryGetValue(element.AuthoredElementId, out var face))
+            {
+                failure ??= $"unknown authored element {element.AuthoredElementId}";
+                continue;
+            }
             if (!WithinNormal(element.Normal, element.NormalError, face.Normal) ||
                 !face.Matches.Any(pair => Within(element.Witness, element.PositionErrorMetres, pair.Geometry) &&
                     WithinSeparation(element.SeparationLower, element.SeparationUpper, pair.Distance, radius)))
-                return $"differs (element {element.ElementId} misses its stated enclosure)";
+                failure ??= $"element {element.AuthoredElementId} misses its enclosure";
         }
-        return "agrees";
+        if (observed.Elements != required.Length)
+            failure ??= $"expected {required.Length} authored members, observed {observed.Elements}";
+
+        var contributions = new SupportContribution[SupportNeighborhoodResult.MaximumElements];
+        var sourceNormals = new Dictionary<int, V>();
+        foreach (var face in faces) sourceNormals.Add(face.Identity, face.Normal);
+        var polygonMap = polygons.ToDictionary(face => face.ElementId);
+        foreach (float slope in new[] { question.Slope, question.AlternateSlope })
+        {
+            int count = SupportCertification.CertifyNeighborhood(receiver, lease, observed, elements, joins,
+                question.Axis, slope, contributions);
+            for (int i = 0; i < count; i++)
+            {
+                var contribution = contributions[i];
+                if (contribution.Kind == CertifiedSupportKind.Refused) continue;
+                int id = elements[i].AuthoredElementId;
+                if (!polygonMap.TryGetValue(id, out var face) || !sourceNormals.TryGetValue(id, out var normal) ||
+                    normal.Y <= R.Zero) continue;
+                var heights = new List<(R Height, int Row)> { (SupportFootprintExactOracle.Plane(face,
+                    question.Axis.X, question.Axis.Y).Lower, i) };
+                for (int j = 0; j < observed.Elements; j++)
+                {
+                    if (j == i || !polygonMap.TryGetValue(elements[j].AuthoredElementId, out var other)) continue;
+                    var n = sourceNormals[other.ElementId];
+                    if (n.Y <= R.Zero) continue;
+                    bool walkable = n.Y.Square() >= R.From(slope).Square() * n.LengthSquared;
+                    if (walkable != (contribution.Kind == CertifiedSupportKind.Walkable) ||
+                        !SupportFootprintOracle.Joined(face, other, question.Band)) continue;
+                    heights.Add((SupportFootprintExactOracle.Plane(other, question.Axis.X, question.Axis.Y).Lower, j));
+                }
+                R plane = heights.Select(row => row.Height).Aggregate(Min);
+                var witnesses = map[id].Matches;
+                if (!witnesses.Any(pair => Within(contribution.Witness, elements[i].PositionErrorMetres, pair.Geometry) &&
+                    R.From(contribution.Lower) <= Min(plane, pair.Geometry.Y) &&
+                    R.From(contribution.Upper) >= Min(plane, pair.Geometry.Y)) ||
+                    !heights.Any(row => row.Height == plane && WithinNormal(contribution.Normal,
+                        elements[row.Row].NormalError, sourceNormals[elements[row.Row].AuthoredElementId])))
+                    failure ??= $"contribution {id} at slope {slope:R} misses its enclosure";
+            }
+        }
+        return new(status, observed.Status, failure);
     }
 
-    static string Feature(FaceDistance[] faces, R radius, R band, bool mesh, CapsuleFeatureResult observed,
+    static Audit Feature(FaceDistance[] faces, R radius, R band, bool mesh, CapsuleFeatureResult observed,
         CapsuleIncidentFace[] incident)
     {
         var contacts = faces.SelectMany(face => face.Matches.Where(pair => !mesh || Front(pair, face, R.Zero)))
@@ -156,23 +156,23 @@ internal static class SupportDecisionOracle
         CapsuleFeatureStatus status = contacts.Length == 0 ? CapsuleFeatureStatus.NoFeature :
             first.Length > 1 ? CapsuleFeatureStatus.Ambiguous :
             least == R.Zero || least < (radius - band).Square() ? CapsuleFeatureStatus.Unresolved : CapsuleFeatureStatus.Complete;
-        if (observed.Status != status)
-            return $"differs (expected {status}, observed {observed.Status})";
-        if (status != CapsuleFeatureStatus.Complete) return "agrees";
-        var hit = first[0];
-        var errors = new List<string>();
-        if (!Within(observed.AxisPoint, observed.PositionErrorMetres, hit.Axis)) errors.Add("axis point");
-        if (!Within(observed.GeometryPoint, observed.PositionErrorMetres, hit.Geometry)) errors.Add("geometry point");
-        if (!WithinNormal(observed.SeparationNormal, observed.NormalError, hit.Axis - hit.Geometry)) errors.Add("separation normal");
-        if (!WithinSeparation(observed.SeparationLower, observed.SeparationUpper, hit.Distance, radius)) errors.Add("separation interval");
-        if (errors.Count != 0)
-            return $"eligibility agrees, enclosure differs ({string.Join(", ", errors)})";
-        var expected = faces.Where(face => face.Contains(hit.Geometry)).Select(face => face.Identity).Order().ToArray();
-        if (!expected.SequenceEqual(incident.Take(observed.Written).Select(face => face.FaceId).Order()))
-            return "differs (incident features)";
-        return incident.Take(observed.Written).All(face =>
-            WithinNormal(face.Normal, face.NormalError, faces.Single(candidate => candidate.Identity == face.FaceId).Normal))
-            ? "agrees" : "differs (incident normal misses its stated enclosure)";
+        if (observed.Status != CapsuleFeatureStatus.Complete)
+            return new(status, observed.Status, null);
+        if (first.Length == 0) return new(status, observed.Status, "no authored witness in the contact band");
+        bool Encloses(Pair hit) => Within(observed.AxisPoint, observed.PositionErrorMetres, hit.Axis) &&
+            Within(observed.GeometryPoint, observed.PositionErrorMetres, hit.Geometry) &&
+            WithinNormal(observed.SeparationNormal, observed.NormalError, hit.Axis - hit.Geometry) &&
+            WithinSeparation(observed.SeparationLower, observed.SeparationUpper, hit.Distance, radius);
+        if (!first.Any(Encloses))
+            return new(status, observed.Status, "closest witness misses its stated enclosure");
+        var expected = faces.Where(face => first.Any(hit => face.Contains(hit.Geometry))).Select(face => face.Identity)
+            .Order().ToArray();
+        if (!expected.SequenceEqual(incident.Take(observed.Written).Select(face => face.AuthoredFaceId).Order()))
+            return new(status, observed.Status, "incident authored faces differ");
+        string? failure = incident.Take(observed.Written).All(face =>
+            WithinNormal(face.Normal, face.NormalError, faces.Single(candidate => candidate.Identity == face.AuthoredFaceId).Normal))
+            ? null : "incident normal misses its stated enclosure";
+        return new(status, observed.Status, failure);
     }
 
     static bool Front(Pair pair, FaceDistance face, R band)

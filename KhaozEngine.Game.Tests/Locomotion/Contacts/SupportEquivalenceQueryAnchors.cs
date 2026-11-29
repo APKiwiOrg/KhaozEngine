@@ -32,6 +32,8 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
         internal StaticHandle? CandidateHandle { get; private set; }
         internal PhysicsShape AuthoredShape { get; private set; } = null!;
         internal Pose AuthoredPose { get; private set; }
+        AuthoredSupportScene? _oracle;
+        internal AuthoredSupportScene Oracle => _oracle ??= new(AuthoredShape, AuthoredPose);
         SupportFeatureCorrespondence? _correspondence;
         internal SupportFeatureCorrespondence Correspondence => _correspondence ??= SupportFeatureCorrespondence.Capture(this);
 

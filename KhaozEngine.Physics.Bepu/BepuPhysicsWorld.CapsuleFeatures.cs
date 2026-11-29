@@ -76,6 +76,9 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleFeatures
         CapsuleFeatureStatus captured = CapsuleFeatureGeometry.Capture(_sim, description.Shape, description.Pose,
             out CapsuleFeaturePolyhedron[] leaves);
         if (captured != CapsuleFeatureStatus.Complete) return CapsuleFeatureResult.Refused(captured);
+        if (_authoredStatics.TryGetValue(target.Value, out var authored))
+            foreach (CapsuleFeaturePolyhedron leaf in leaves)
+                authored.Attach(_sim, description.Shape, leaf);
         return CapsuleFeatureGeometryQuery.Query(leaves, receiver, lease, target, capsule, pose,
             maximumSeparationMetres, faces);
     }

@@ -28,6 +28,7 @@ internal sealed class SupportPolygon
 
     internal StaticHandle Static { get; private set; }
     internal int ElementId { get; private set; }
+    internal int AuthoredElementId { get; set; }
     internal ReadOnlySpan<FeaturePoint> Vertices => _vertices.AsSpan(0, _count);
     internal ReadOnlySpan<FeaturePoint> Edges => _edges.AsSpan(0, _count);
     internal FeaturePoint Normal { get; private set; }
@@ -102,6 +103,7 @@ internal sealed class SupportPolygon
         ClearDerived();
         Static = owner;
         ElementId = elementId;
+        AuthoredElementId = elementId;
         HasSource = false;
         if (_vertices.Length < count)
         {

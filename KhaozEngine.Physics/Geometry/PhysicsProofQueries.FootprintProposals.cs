@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Physics.FloatSteps;
 
 namespace KhaozEngine.Physics.Geometry;
 
@@ -42,7 +43,7 @@ internal static partial class PhysicsProofQueries
         readonly double _radiusSquared;
         readonly PhysicsAabb _initial;
         GeometryInterval _firstHeight;
-        bool _invalidStart;
+        bool _invalidStart, _hasExactStart;
 
         internal DownwardProposal(SupportFootprintProposal proposal)
         {
@@ -70,38 +71,73 @@ internal static partial class PhysicsProofQueries
         internal bool Collect(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch,
             CapsuleSweepProofScratch sweep, ref CapsuleSweepWork work)
         {
-            if (_initial.Intersects(leaf.Bounds))
-            {
-                var dimensions = new CapsuleQueryDimensions(_proposal.Probe.Radius, _proposal.Probe.Length);
-                var stationary = SweepLeaf(leaf, dimensions, _proposal.Start.Position, Vector3.Zero,
-                    QueryFilter.StaticsOnly with { CullBackFaces = true }, ref work, sweep);
-                if (stationary.Status == CapsuleSweepStatus.Unresolved) return false;
-                _invalidStart |= stationary.Status == CapsuleSweepStatus.Hit;
-            }
-
-            if (_invalidStart || _proposal.Distance == 0) return true;
+            bool identityBox = leaf.Represented is BoxShape && IdentityBox(leaf);
+            bool needsInitialContact = false, exactLeafStart = false, earlierLeafContact = false;
+            if (_initial.Intersects(leaf.Bounds) &&
+                !ClassifyStart(leaf, identityBox, sweep, ref work, out needsInitialContact)) return false;
+            if (_invalidStart) return true;
             foreach (var polygon in scratch.Polygons)
             {
                 if (!SupportRectangleContact.TryLowest(polygon, _proposal, out var sign, out var height))
                     sign = SupportFootprintProposalGeometry.Lowest(polygon, _proposal, out height, sourceHeight: true);
-                if (!Include(sign, height)) return false;
+                if (!Include(sign, height, ref exactLeafStart, ref earlierLeafContact)) return false;
             }
             foreach (var curved in scratch.Curves)
                 for (int part = 0; part < curved.Parts; part++)
                 {
                     var sign = scratch.CurvedProposalHeight(curved, part, _proposal, out var height);
-                    if (!Include(sign, height)) return false;
+                    if (!Include(sign, height, ref exactLeafStart, ref earlierLeafContact)) return false;
                 }
+            _hasExactStart |= exactLeafStart;
+            return !needsInitialContact || exactLeafStart && !earlierLeafContact;
+        }
+
+        bool ClassifyStart(in AdmittedColliderLeaf leaf, bool identityBox,
+            CapsuleSweepProofScratch sweep, ref CapsuleSweepWork work, out bool needsInitialContact)
+        {
+            needsInitialContact = false;
+            if (identityBox && leaf.Represented is BoxShape box)
+            {
+                var sign = ClosedBoxProposal.Classify(_proposal, leaf.Pose.Position, box.HalfExtents, 0);
+                _invalidStart |= sign == GeometrySign.Negative;
+                return sign != GeometrySign.Unresolved;
+            }
+            var dimensions = new CapsuleQueryDimensions(_proposal.Probe.Radius, _proposal.Probe.Length);
+            var pose = _proposal.Start.Position;
+            var filter = QueryFilter.StaticsOnly with { CullBackFaces = true };
+            var stationary = SweepLeaf(leaf, dimensions, pose, Vector3.Zero, filter, ref work, sweep);
+            if (stationary.Status == CapsuleSweepStatus.Clear) return true;
+            if (stationary.Status == CapsuleSweepStatus.Unresolved) return false;
+            var inner = new CapsuleQueryDimensions(FloatUlp.Down(dimensions.Radius), dimensions.Length);
+            _invalidStart |= SweepLeaf(leaf, inner, pose, Vector3.Zero, filter, ref work, sweep).Status == CapsuleSweepStatus.Hit;
+            // A same-radius hit alone can only establish closed contact. The forward strata must prove its endpoint.
+            needsInitialContact = !_invalidStart;
             return true;
         }
 
-        bool Include(GeometrySign sign, GeometryInterval height)
+        bool Include(GeometrySign sign, GeometryInterval height, ref bool exactLeafStart, ref bool earlierLeafContact)
         {
             if (sign == GeometrySign.Negative) return true;
             if (sign != GeometrySign.Positive || !height.IsResolved) return false;
             var distance = _startLowest.Subtract(height);
-            if (distance.Upper < 0 || distance.Lower > _proposal.Distance) return true;
-            if (distance.Lower < 0 || distance.Upper > _proposal.Distance) return false;
+            if (distance.Upper < 0)
+            {
+                earlierLeafContact = true;
+                return true;
+            }
+            if (distance.Lower > _proposal.Distance) return true;
+            if (distance.Lower < 0 || distance.Upper > _proposal.Distance)
+            {
+                if (height.Lower != height.Upper) return false;
+                var exact = FeatureNumber.Exact(_proposal.Start.Position.Y)
+                    .Subtract(FeatureNumber.Exact(_proposal.Probe.Length * 0.5))
+                    .Subtract(FeatureNumber.Exact(_proposal.Probe.Radius))
+                    .Subtract(FeatureNumber.Exact(height.Lower));
+                if (exact.Compare(FeatureNumber.Exact(0)) == GeometrySign.Zero)
+                    exactLeafStart = true;
+                else if (exact.Compare(FeatureNumber.Exact(_proposal.Distance)) != GeometrySign.Zero)
+                    return false;
+            }
             _firstHeight = _firstHeight.IsResolved
                 ? GeometryInterval.Enclose(Math.Max(height.Lower, _firstHeight.Lower), Math.Max(height.Upper, _firstHeight.Upper))
                 : height;
@@ -115,7 +151,7 @@ internal static partial class PhysicsProofQueries
             else if (_firstHeight.IsResolved)
             {
                 var distance = _startLowest.Subtract(_firstHeight);
-                float sample = (float)(distance.Lower + (distance.Upper - distance.Lower) * 0.5);
+                float sample = _hasExactStart ? 0 : (float)(distance.Lower + (distance.Upper - distance.Lower) * 0.5);
                 double centre = _proposal.Start.Position.Y - sample;
                 double offset = (double)_proposal.Probe.Length * 0.5 + _proposal.Probe.Radius;
                 if (Math.Max(Math.Abs(centre - offset - _firstHeight.Lower),

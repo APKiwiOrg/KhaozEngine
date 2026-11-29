@@ -13,6 +13,17 @@ internal readonly record struct CapsuleFeatureMeshEdge(int A, int B, int FirstFa
 internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[] vertices, int[][] faces,
     InstalledPoseOperator transform, int leafId = 0, ReadOnlyMemory<int> authoredFaces = default)
 {
+    int[] _vertexAddresses = [];
+    List<int> _edgeAddresses = [];
+
+    internal int AuthoredFeatureId(int slot)
+    {
+        if (slot < Faces.Length) return FaceId(slot);
+        int edge = slot - Faces.Length;
+        if (edge < Edges.Length) return MaximumTriangles + _edgeAddresses[edge];
+        return 4 * MaximumTriangles + _vertexAddresses[edge - Edges.Length];
+    }
+
     internal int LeafId => leafId;
     internal ReadOnlyMemory<int> AuthoredFaces => authoredFaces;
     internal int FaceId(int slot) => authoredFaces.IsEmpty ? slot : authoredFaces.Span[slot];
@@ -46,6 +57,9 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
         var edges = new List<CapsuleFeatureMeshEdge>();
         var faceEdges = new int[Faces.Length][];
         var incident = new List<int>[Vertices.Length];
+        _vertexAddresses = new int[Vertices.Length];
+        Array.Fill(_vertexAddresses, int.MaxValue);
+        _edgeAddresses = [];
         for (int i = 0; i < incident.Length; i++) incident[i] = [];
         Normals = new FeaturePoint[Faces.Length];
         for (int id = 0; id < Faces.Length; id++)
@@ -66,6 +80,8 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
             for (int j = 0; j < 3; j++)
             {
                 int a = face[j], b = face[(j + 1) % 3];
+                int source = FaceId(id) * 3 + j;
+                _vertexAddresses[a] = Math.Min(_vertexAddresses[a], source);
                 var key = a < b ? (a, b) : (b, a);
                 if (edgeIds.TryGetValue(key, out int edgeId))
                 {
@@ -73,12 +89,14 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
                     if (edge.SecondFace >= 0 || edge.A != b || edge.B != a)
                         return CapsuleFeatureStatus.Ambiguous;
                     edges[edgeId] = edge with { SecondFace = id };
+                    _edgeAddresses[edgeId] = Math.Min(_edgeAddresses[edgeId], source);
                 }
                 else
                 {
                     edgeId = edges.Count;
                     edgeIds.Add(key, edgeId);
                     edges.Add(new(a, b, id, -1, CapsuleFeatureKind.OpenBoundary));
+                    _edgeAddresses.Add(source);
                 }
                 faceEdges[id][j] = edgeId;
                 if (incident[a].Count == MaximumIncidentFaces) return CapsuleFeatureStatus.CapacityExceeded;

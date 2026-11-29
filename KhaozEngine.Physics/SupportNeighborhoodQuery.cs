@@ -13,7 +13,12 @@ public enum SupportElementKind : byte { Polygon, Tangent }
 /// probe segment, enclosed by <c>PositionErrorMetres</c>.</summary>
 public readonly record struct SupportElement(StaticHandle Static, SupportElementKind Kind, int ElementId,
     Vector3 Normal, float NormalError, Vector3 Witness, float PositionErrorMetres,
-    double SeparationLower, double SeparationUpper);
+    double SeparationLower, double SeparationUpper)
+{
+    internal int? AuthoredElement { get; init; }
+    /// <summary>The authored element address, or -1 when correspondence is unproved.</summary>
+    public int AuthoredElementId => AuthoredElement ?? ElementId;
+}
 
 /// <summary>Immutable support neighborhood query data. A refusal has no lease and no written prefix. A complete
 /// result names how many elements were committed and the row stride of the join matrix committed with them.

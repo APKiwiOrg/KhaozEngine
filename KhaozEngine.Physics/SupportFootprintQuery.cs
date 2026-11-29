@@ -47,7 +47,12 @@ public readonly record struct SupportFootprintWitness(SupportWitnessRole Role, V
 public readonly record struct SupportFootprintMember(StaticHandle Static, SupportElementKind Kind, int ElementId,
     Vector3 PlanePoint, float PlanePointErrorMetres, Vector3 Normal, float NormalError, double UpwardLower, bool HasDiscMaximum,
     double DiscHeightLower, double DiscHeightUpper, byte ProposalMask, byte WitnessCount,
-    SupportFootprintWitness First, SupportFootprintWitness Second);
+    SupportFootprintWitness First, SupportFootprintWitness Second)
+{
+    internal int? AuthoredElement { get; init; }
+    /// <summary>The authored element address, or -1 when correspondence is unproved.</summary>
+    public int AuthoredElementId => AuthoredElement ?? ElementId;
+}
 
 /// <summary>An atomic complete footprint query. Members counts raw pairs, Witnesses counts their occupied
 /// slots. Joins is a symmetric bit matrix indexed by raw members, row i at i*JoinWordsPerRow, column j at

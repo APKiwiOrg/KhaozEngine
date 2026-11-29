@@ -196,6 +196,7 @@ JPH::EMotionType motion_type(uint32_t mobility) {
     switch (mobility) {
     case KHAOZ_MOBILITY_STATIC:
         return JPH::EMotionType::Static;
+    case KHAOZ_MOBILITY_COSMETIC_SUPPORT:
     case KHAOZ_MOBILITY_KINEMATIC:
         return JPH::EMotionType::Kinematic;
     case KHAOZ_MOBILITY_DYNAMIC:
@@ -355,12 +356,14 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
     if (!shape.solver || !shape.geometry || (motion == JPH::EMotionType::Dynamic && shape.solver->MustBeStatic()))
         throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE};
 
+    const bool cosmetic = install.mobility == KHAOZ_MOBILITY_COSMETIC_SUPPORT;
+    const auto layer =
+        cosmetic ? cloth_support_layer : (motion == JPH::EMotionType::Static ? static_layer : moving_layer);
     JPH::BodyCreationSettings settings(shape.solver.GetPtr(), to_vec(install.pose.position),
-                                       to_quat(install.pose.orientation).Normalized(), motion,
-                                       motion == JPH::EMotionType::Static ? static_layer : moving_layer);
+                                       to_quat(install.pose.orientation).Normalized(), motion, layer);
     settings.mFriction = install.friction;
     settings.mRestitution = install.restitution;
-    settings.mUserData = install.logical_id;
+    settings.mUserData = cosmetic ? 0 : install.logical_id;
     settings.mLinearDamping = 0;
     settings.mAngularDamping = 0;
     settings.mAllowSleeping = motion == JPH::EMotionType::Dynamic && (!initial || initial->sleep_threshold != 0);
@@ -429,8 +432,9 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
     try {
         const auto* body = staged.release();
         const auto id = body->GetID();
-        const auto token = bodies_.insert(
-            {id, install.logical_id, shape, install.layer_mask, initial ? initial->sleep_threshold : -1.0f});
+        const auto token = bodies_.insert({id, install.logical_id, shape, install.layer_mask,
+                                           initial ? initial->sleep_threshold : -1.0f,
+                                           install.mobility == KHAOZ_MOBILITY_COSMETIC_SUPPORT});
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
         solver.AddBody(id, install.mobility != KHAOZ_MOBILITY_STATIC ? JPH::EActivation::Activate

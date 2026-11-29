@@ -84,12 +84,15 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     {
         snapshot = null;
         const uint stationary = (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC;
+        const uint kinematic = (uint)khaoz_mobility.KHAOZ_MOBILITY_KINEMATIC;
         var shapeTokens = new HashSet<ulong>();
         var expected = new Dictionary<(ulong Body, uint Leaf), ExpectedLeaf>();
         foreach (var (id, install) in owner.InstalledStatics)
             if (!Register(id, install, stationary)) return false;
         foreach (var (id, installed) in owner.InstalledDynamics)
             if (!Register(id, installed.Shape, installed.Mobility)) return false;
+        foreach (var (id, install) in owner.InstalledSharedClothSupports)
+            if (!Register(id, install, kinematic)) return false;
 
         foreach (ulong token in new List<ulong>(_shapes.Keys))
             if (!shapeTokens.Contains(token))

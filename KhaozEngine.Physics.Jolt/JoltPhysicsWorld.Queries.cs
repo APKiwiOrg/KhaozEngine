@@ -142,7 +142,7 @@ internal sealed partial class JoltPhysicsWorld
     private static StaticHandle? StaticIdentity(khaoz_query_result result) =>
         result.mobility == (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC ? new StaticHandle(checked((int)result.logical_id)) : null;
 
-    private static Vector3 Vector(khaoz_vec3 value) => new(value.x, value.y, value.z);
+    internal static Vector3 Vector(khaoz_vec3 value) => new(value.x, value.y, value.z);
 
     public IPhysicsQueryLease AcquireQueryReadLease()
     {

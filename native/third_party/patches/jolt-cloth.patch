@@ -1,0 +1,97 @@
+diff --git a/jolt/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp b/jolt/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp
+index cfb95e281..3d208c120 100644
+--- a/jolt/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp
++++ b/jolt/Jolt/Physics/SoftBody/SoftBodyMotionProperties.cpp
+@@ -370,4 +370,5 @@ void SoftBodyMotionProperties::ApplyDihedralBendConstraints(const SoftBodyUpdate
+ 
+ 	float inv_dt_sq = 1.0f / Square(inContext.mSubStepDeltaTime);
++	float damping = mKhaozConstraintDamping / inContext.mSubStepDeltaTime;
+ 
+ 	for (const DihedralBend *b = mSettings->mDihedralBendConstraints.data() + inStartIndex, *b_end = mSettings->mDihedralBendConstraints.data() + inEndIndex; b < b_end; ++b)
+@@ -443,7 +444,10 @@ void SoftBodyMotionProperties::ApplyDihedralBendConstraints(const SoftBodyUpdate
+ 
+ 		// Calculate -lambda
+-		float denom = w0 * d0c.LengthSq() + w1 * d1c.LengthSq() + w2 * d2c.LengthSq() + w3 * d3c.LengthSq() + b->mCompliance * inv_dt_sq;
++		float denom = (1.0f + damping) * (w0 * d0c.LengthSq() + w1 * d1c.LengthSq() + w2 * d2c.LengthSq() + w3 * d3c.LengthSq()) + b->mCompliance * inv_dt_sq;
+ 		if (denom < 1.0e-12f)
+ 			continue;
++		if (damping > 0.0f)
++			c += damping * (d0c.Dot(x0 - v0.mPreviousPosition) + d1c.Dot(x1 - v1.mPreviousPosition)
++				+ d2c.Dot(x2 - v2.mPreviousPosition) + d3c.Dot(x3 - v3.mPreviousPosition));
+ 		float minus_lambda = c / denom;
+ 
+@@ -576,4 +580,5 @@ void SoftBodyMotionProperties::ApplyEdgeConstraints(const SoftBodyUpdateContext
+ 
+ 	float inv_dt_sq = 1.0f / Square(inContext.mSubStepDeltaTime);
++	float damping = mKhaozConstraintDamping / inContext.mSubStepDeltaTime;
+ 
+ 	// Satisfy edge constraints
+@@ -592,8 +597,11 @@ void SoftBodyMotionProperties::ApplyEdgeConstraints(const SoftBodyUpdateContext
+ 
+ 		// Apply correction
+-		float denom = length * (v0.mInvMass + v1.mInvMass + e->mCompliance * inv_dt_sq);
++		float denom = length * ((1.0f + damping) * (v0.mInvMass + v1.mInvMass) + e->mCompliance * inv_dt_sq);
+ 		if (denom < 1.0e-12f)
+ 			continue;
+-		Vec3 correction = delta * (length - e->mRestLength) / denom;
++		float error = length - e->mRestLength;
++		if (damping > 0.0f)
++			error += damping * (delta.Dot(delta - (v1.mPreviousPosition - v0.mPreviousPosition)) / length);
++		Vec3 correction = delta * error / denom;
+ 		v0.mPosition = x0 + v0.mInvMass * correction;
+ 		v1.mPosition = x1 - v1.mInvMass * correction;
+@@ -732,4 +740,5 @@ void SoftBodyMotionProperties::ApplyCollisionConstraintsAndUpdateVelocities(cons
+ 					Vec3 contact_normal = v.mCollisionPlane.GetNormal();
+ 					v.mPosition += contact_normal * projected_distance;
++					v.mKhaozContactProjection += projected_distance;
+ 
+ 					// Apply friction as described in Detailed Rigid Body Simulation with Extended Position Based Dynamics - Matthias Muller et al.
+@@ -1137,4 +1146,14 @@ SoftBodyMotionProperties::EStatus SoftBodyMotionProperties::ParallelUpdate(SoftB
+ }
+ 
++void SoftBodyMotionProperties::RefreshKhaozContactBounds(float inDeltaTime, Vec3Arg inGravityDisplacement)
++{
++	mLocalPredictedBounds = mLocalBounds = { };
++	for (const Vertex &v : mVertices)
++	{
++		mLocalBounds.Encapsulate(v.mPosition);
++		mLocalPredictedBounds.Encapsulate(v.mPosition + v.mVelocity * inDeltaTime + inGravityDisplacement);
++	}
++}
++
+ void SoftBodyMotionProperties::SkinVertices([[maybe_unused]] RMat44Arg inCenterOfMassTransform, const Mat44 *inJointMatrices, [[maybe_unused]] uint inNumJoints, bool inHardSkinAll, TempAllocator &ioTempAllocator)
+ {
+diff --git a/jolt/Jolt/Physics/SoftBody/SoftBodyMotionProperties.h b/jolt/Jolt/Physics/SoftBody/SoftBodyMotionProperties.h
+index b25382627..7ca488463 100644
+--- a/jolt/Jolt/Physics/SoftBody/SoftBodyMotionProperties.h
++++ b/jolt/Jolt/Physics/SoftBody/SoftBodyMotionProperties.h
+@@ -106,4 +106,7 @@ public:
+ 	const AABox &						GetLocalBounds() const						{ return mLocalBounds; }
+ 
++	void								RefreshKhaozContactBounds(float inDeltaTime, Vec3Arg inGravityDisplacement);
++	void								SetKhaozConstraintDamping(float inSeconds) { mKhaozConstraintDamping = inSeconds; }
++
+ 	/// Get the volume of the soft body. Note can become negative if the shape is inside out!
+ 	float								GetVolume() const							{ return GetVolumeTimesSix() / 6.0f; }
+@@ -344,4 +347,5 @@ private:
+ 	bool								mEnableSkinConstraints = true;				///< If skin constraints are enabled
+ 	bool								mSkinStatePreviousPositionValid = false;	///< True if the skinning was updated in the last update so that the previous position of the skin state is valid
++	float								mKhaozConstraintDamping = 0.0f;
+ };
+ 
+diff --git a/jolt/Jolt/Physics/SoftBody/SoftBodyVertex.h b/jolt/Jolt/Physics/SoftBody/SoftBodyVertex.h
+index 261362ef7..9ed1bbc62 100644
+--- a/jolt/Jolt/Physics/SoftBody/SoftBodyVertex.h
++++ b/jolt/Jolt/Physics/SoftBody/SoftBodyVertex.h
+@@ -20,4 +20,5 @@ public:
+ 	{
+ 		mLargestPenetration = -FLT_MAX;
++		mKhaozContactProjection = 0.0f;
+ 		mCollidingShapeIndex = -1;
+ 		mHasContact = false;
+@@ -39,4 +40,5 @@ public:
+ 	bool			mHasContact;						///< True if the vertex has collided with anything in the last update
+ 	float			mLargestPenetration;				///< Internal use only. Used while finding the collision plane, stores the largest penetration found so far
++	float			mKhaozContactProjection;
+ 	float			mInvMass;							///< Inverse mass (1 / mass)
+ };

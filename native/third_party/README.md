@@ -16,6 +16,10 @@ the broadphase between updates. The upstream position setters restart the sleep 
 is suppressed. The pinned upstream inventory stays in the Jolt manifest. The separate
 [post-patch inventory](patches/jolt-rebase.files.sha256) covers each changed file.
 
+The [cloth patch](patches/jolt-cloth.patch) reports plane-projection distances, applies authored
+damping in the edge and bend solves and refreshes bounds after validated vertex corrections. Its [post-patch inventory](patches/jolt-cloth.files.sha256)
+covers the three changed source files.
+
 Run `sh native/scripts/refresh-third-party.sh --check` to verify the complete inventory and hashes
 offline, including reverse application of the patch against the upstream hashes. To restore a component, pass `jolt` or `doctest` instead. The refresh verifies the downloaded
 archive and every selected file, applies and verifies the Jolt patch, then copies the result into the checkout.
@@ -32,4 +36,6 @@ a58efc9446d70ddd5dd3b7724ebb8742882860f36f46da64d62993b02911fb6f  doctest/doctes
 ```text
 0f833980909b0ac0f8423f42ce1a1c9064a3ed42f2349df40f19953e37b06294  patches/jolt-rebase.patch
 fdd71f529316e430c7c0c441994a2cdc2d2f9ffffae0947a4b974c14ad7789e1  patches/jolt-rebase.files.sha256
+cc1a2421991e8879be675e3075a4bba9bc093d2838268dca2f85dd4c810023ff  patches/jolt-cloth.patch
+089b4dfe602f5b576c4a334e1a4cce20cf58e5ef416d257111dc0fb1dc971271  patches/jolt-cloth.files.sha256
 ```

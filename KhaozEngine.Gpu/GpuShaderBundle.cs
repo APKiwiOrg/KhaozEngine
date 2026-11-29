@@ -58,7 +58,7 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
         ArgumentNullException.ThrowIfNull(origin);
         try
         {
-            using var document = JsonDocument.Parse(utf8Json);
+            using var document = JsonDocument.Parse(utf8Json, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var root = document.RootElement;
             RequireFormat(root, origin);
             var programs = ImmutableArray.CreateBuilder<GpuShaderProgram>();
@@ -148,7 +148,6 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
 
     static void RequireProgramFields(JsonElement element, GpuShaderStages stages)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())
         {
             var name = property.Name;
@@ -156,8 +155,8 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
                 || (stages == GraphicsStages
                     ? name is "vertexPreciseMath" or "vertex" or "fragment"
                     : name is "workgroupSize" or "compute");
-            if (!known || !seen.Add(name))
-                throw new FormatException($"Program field '{name}' is unexpected or repeated.");
+            if (!known)
+                throw new FormatException($"Program field '{name}' is unexpected.");
         }
     }
 

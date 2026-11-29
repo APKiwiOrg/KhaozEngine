@@ -100,6 +100,9 @@ namespace KhaozEngine.Tests.Gpu
         [Theory]
         [InlineData(null, null)]
         [InlineData("stale version", ShaderValidationRefusal.BundleFormatUnsupported)]
+        [InlineData("duplicate version", ShaderValidationRefusal.BundleCorrupt)]
+        [InlineData("duplicate compute entry point", ShaderValidationRefusal.BundleCorrupt)]
+        [InlineData("duplicate binding slot", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("mixed stages", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("vertex precision", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("compute precision", ShaderValidationRefusal.BundleCorrupt)]
@@ -149,7 +152,15 @@ namespace KhaozEngine.Tests.Gpu
                 case "disagreement": program["workgroupSize"]![2] = 3; break;
             }
 
-            using var stream = Utf8(json.ToJsonString());
+            string wire = json.ToJsonString();
+            wire = defect switch
+            {
+                "duplicate version" => wire.Replace("\"version\":2", "\"version\":1,\"version\":2", StringComparison.Ordinal),
+                "duplicate compute entry point" => wire.Replace("\"entryPoint\":\"computeMain\"", "\"entryPoint\":\"other\",\"entryPoint\":\"computeMain\"", StringComparison.Ordinal),
+                "duplicate binding slot" => wire.Replace("\"name\":\"Tex\",\"set\":0", "\"name\":\"Tex\",\"set\":1,\"set\":0", StringComparison.Ordinal),
+                _ => wire,
+            };
+            using var stream = Utf8(wire);
             if (reason is null)
             {
                 Assert.Single(GpuShaderBundle.Load(stream, "test").ComputePrograms);

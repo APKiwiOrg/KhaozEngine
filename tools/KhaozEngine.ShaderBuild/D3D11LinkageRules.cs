@@ -92,6 +92,17 @@ public static class D3D11LinkageRules
         }
     }
 
+    internal static void RequireGraphicsBindings(IReadOnlyList<BundleBinding> bindings)
+    {
+        foreach (var binding in bindings)
+        {
+            if (RegisterFileFor(binding.Kind).Letter != 'u') continue;
+            throw new ShaderBuildException(ShaderBuildFailure.ManifestInvalid,
+                $"Graphics shader parameter '{binding.Name}' requires a UAV, which the Direct3D 11 backend binds only for compute.")
+            { Parameter = binding.Name };
+        }
+    }
+
     internal static (char Letter, string Category) RegisterFileFor(BundleResourceKind kind) => kind switch
     {
         BundleResourceKind.UniformBuffer => ('b', "constantBuffer"),

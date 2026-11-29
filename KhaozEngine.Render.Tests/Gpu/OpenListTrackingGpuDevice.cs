@@ -124,6 +124,7 @@ namespace KhaozEngine.Tests.Gpu
         public GpuBackendKind Backend => _inner.Backend;
         public GpuCapabilities Capabilities { get; }
         public IGpuResourceFactory Factory => _factory;
+        internal FakeGpuResourceFactory Resources => (FakeGpuResourceFactory)_inner.Factory;
         public IGpuFramebuffer? SwapchainFramebuffer => _swapchain ?? _inner.SwapchainFramebuffer;
         public IGpuSampler PointSampler => _inner.PointSampler;
         public IGpuSampler LinearSampler => _inner.LinearSampler;

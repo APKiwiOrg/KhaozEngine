@@ -75,7 +75,9 @@ public static class ShaderBundleBuilder
         ManifestProgram program, ManifestVariant variant, ManifestGraphicsStages graphics)
     {
         var vertex = BuildStage(compiler, validator, program.Source, graphics.Vertex, "vertex", variant, graphics.VertexPreciseMath);
+        D3D11LinkageRules.RequireGraphicsBindings(vertex.Bindings);
         var fragment = BuildStage(compiler, validator, program.Source, graphics.Fragment, "fragment", variant, preciseMath: false);
+        D3D11LinkageRules.RequireGraphicsBindings(fragment.Bindings);
         if (!vertex.Bindings.SequenceEqual(fragment.Bindings))
             throw new ShaderBuildException(
                 ShaderBuildFailure.ManifestInvalid, "The vertex and fragment reflection give different bindings.");

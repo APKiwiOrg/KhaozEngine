@@ -654,8 +654,9 @@ the emission gave it. `CreateComputeShaderFromSpirv` is the single-stage sibling
 size read out of the module, because MSL does not carry it and `dispatchThreadgroups` needs those exact numbers.
 
 `CreateShaders(GpuShaderProgram)` and `CreateComputeShader(GpuComputeProgram)` compile the bundle's MSL at
-runtime with `MslCompilePin` options and resolve each function by its Slang entry point. Compute uses default
-math and takes its dispatch dimensions from the bundle. The bundle also supplies buffer, texture and sampler
+runtime with `MslCompilePin` options and resolve each function by its Slang entry point. Bundled compute uses
+default math. At dispatch Metal takes validated threads per workgroup from the bundle and the number of
+workgroups along each axis from the caller. The bundle also supplies buffer, texture and sampler
 indices in independent argument tables. Buffer indices above 15 are reserved from bundled resources to leave
 room for vertex streams, which count down from 30. [Shader loading](../docs/SHADERS.md#loading-a-program)
 covers validation and refusals.

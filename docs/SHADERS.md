@@ -71,6 +71,8 @@ UAV load. For `C` cascades, the array's first `C` layers carry displacement and 
 carry slope, foam and Jacobian. The water shaders sample this array through the existing GLSL path.
 The column dispatch and sampling draw share the scene's command list. When water uses mipmaps, the
 producer copies the output layers to a sampled array and builds its mip chain on that list before the draw.
+A shape change installs a replacement after its pipeline build, spectrum upload and priming dispatch
+succeed. If preparation fails, it releases the candidate and retains the last completed bake.
 
 ## The manifest
 
@@ -223,8 +225,8 @@ The vertex and fragment stages of a program must reflect the same table.
 | `BundleVariantUnknown` | The lookup names a variant the program lacks. | `Label` (the program id) |
 | `BundleProgramKindMismatch` | An existing key belongs to the other getter. | `Label` (the program id), `Stages` (the program's actual stage mask) |
 
-The reader checks the format and version before parsing any program entries. Rebuild assemblies with embedded
-v1 bundles to load them with the v2 reader.
+The reader rejects duplicate JSON members at any depth, then checks the format and version before reading
+program entries. Rebuild assemblies with embedded v1 bundles to load them with the v2 reader.
 
 ### Bundle hashes
 
@@ -405,6 +407,10 @@ The rule is exact so a program and layout pair that creates a pipeline on one ba
 backend. Without it Vulkan would accept an unread element that Metal's layout-shape check refuses.
 
 ### Direct3D 11 registers
+
+Writable texture and structured-buffer bindings are compute-only. Direct3D 11 graphics UAV binding is
+tracked in [#490](https://github.com/APKiwiOrg/KhaozEngine/issues/490). The build refuses a graphics program
+that declares a writable binding with `ManifestInvalid`, `ProgramId` and `Parameter`.
 
 Direct3D 11 binds by register, and a program's HLSL names the registers slangc assigned, so a pipeline also
 checks that they agree with the engine's register rule (`D3D11RegisterScheme`): each kind takes the next

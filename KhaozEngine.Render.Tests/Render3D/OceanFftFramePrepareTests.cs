@@ -116,6 +116,82 @@ namespace KhaozEngine.Tests.Render3D
             return settings;
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Column_refusal_preserves_the_current_resources_and_allows_retry(bool replacing)
+        {
+            using var device = new OpenListTrackingGpuDevice();
+            bool refuse = false;
+            using var decorator = new ShaderOverrideGpuDevice(device, source => source, computeRefusal: program =>
+                refuse && program.Id == "ocean.column"
+                    ? new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
+                        program.Id, program.Variant, typeof(ShaderOverrideGpuDevice))
+                    : null);
+            using var producer = new OceanFftProducer(decorator);
+            using var frameList = device.Factory.CreateCommandList();
+            var settings = OceanSettings();
+            if (replacing)
+                Frame(device, producer, settings, 0f, frameList);
+            else
+                producer.Prepare(settings, 0f, wantOcean: false);
+            var originalMap = producer.Map;
+            var originalResources = LiveResources(device.Resources);
+            settings.SeaState.CascadeResolution = 64;
+
+            refuse = true;
+            var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(
+                () => producer.Prepare(settings, Dt, wantOcean: true));
+            Assert.Equal((GpuCompiledShaderRefusal.CompiledProgramsUnavailable, "ocean.column", "n64", typeof(ShaderOverrideGpuDevice)),
+                (refusal.Reason, refusal.ProgramId, refusal.Variant, refusal.FactoryType));
+            Assert.Same(originalMap, producer.Map);
+            Assert.Equal(originalResources, LiveResources(device.Resources));
+
+            refuse = false;
+            Frame(device, producer, settings, Dt, frameList);
+            Assert.Equal(64, producer.Resolution);
+            Assert.NotSame(originalMap, producer.Map);
+            producer.Dispose();
+            Assert.Empty(LiveResources(device.Resources));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_failure_while_allocating_or_priming_discards_only_the_replacement(bool duringPrime)
+        {
+            using var device = new OpenListTrackingGpuDevice();
+            using var producer = new OceanFftProducer(device);
+            using var frameList = device.Factory.CreateCommandList();
+            var settings = OceanSettings();
+            Frame(device, producer, settings, 0f, frameList);
+            var originalMap = producer.Map;
+            var originalResources = LiveResources(device.Resources);
+
+            settings.SeaState.CascadeResolution = 64;
+            if (duringPrime)
+                device.BeforeBegin = () => throw new InvalidOperationException("planned priming failure");
+            else
+                device.Resources.FailResourceSetCreationAfter(successfulCreates: 1);
+            Assert.Throws<InvalidOperationException>(() => producer.Prepare(settings, Dt, wantOcean: true));
+
+            Assert.Same(originalMap, producer.Map);
+            Assert.Equal(originalResources, LiveResources(device.Resources));
+            device.BeforeBegin = null;
+            device.Resources.ThrowOnResourceSetCreate = 0;
+            Frame(device, producer, settings, Dt, frameList);
+            Assert.Equal(64, producer.Resolution);
+            producer.Dispose();
+            Assert.Empty(LiveResources(device.Resources));
+        }
+
+        static IDisposable[] LiveResources(FakeGpuResourceFactory factory) =>
+        [
+            .. factory.Buffers.Where(b => !b.Disposed),
+            .. factory.Textures.Where(t => !t.Disposed),
+            .. factory.ResourceSets.Where(s => !s.Disposed),
+        ];
+
         // One frame the way the water renderer drives it: prepare with nothing open, then record into the frame's
         // list, which is already recording (that is the whole point - Record must be safe there).
         static void Frame(OpenListTrackingGpuDevice device, OceanFftProducer producer, WaterSettings settings,

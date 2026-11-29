@@ -540,10 +540,11 @@ What it owns today:
     about the GPU, so those members reported FALSE. Keep the gate: `CreateFence()` throws on a backend that
     answers false rather than return a fence that lies, and a caller that cannot get one keeps whatever it did
     before.
-- **Compiled shader programs.** `GpuShaderBundle.FromAssembly(assembly)` reads the Slang bundle an engine
-  assembly embeds, `Get(id, variant)` returns a `GpuShaderProgram` (its stages and binding table), and
-  `IGpuResourceFactory.CreateShaders(program)` turns it into a shader set any graphics pipeline can name. The
-  interface default throws `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`.
+- **Compiled shader programs.** `GpuShaderBundle.FromAssembly(assembly)` loads the embedded Slang v2 bundle.
+  Rebuild assemblies that embed v1. Use `Get(id, variant)` with `CreateShaders(GpuShaderProgram)` for graphics
+  and `GetCompute(id, variant)` with `CreateComputeShader(GpuComputeProgram)` for compute. Compute programs
+  carry a binding table and validated workgroup dimensions. Either inherited factory default throws
+  `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`.
   Pipeline creation requires the program's bindings and the pipeline's layouts to match one to one, refused with
   `BundleLayoutMismatch`. [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
 - **A shader source is compiled to SPIR-V once per process** (since 17.37.0,
@@ -583,9 +584,11 @@ What it owns today:
   [Equipment coverage](../docs/EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history) requests this
   policy for its carry and pulling graphics variants. Its native correctness and cost acceptance remain
   separate from headless compiler and scheduling evidence.
-- **Native graphics-pipeline readiness.** `IGpuPipeline.EnsureDeviceReady()` completes any deferred
-  native creation without recording commands. Use it before publishing an optional pipeline whose
-  refusal should leave a working fallback. Eager backend factories already complete this step.
+- **Native readiness.** `IGpuPipeline.EnsureDeviceReady()` realizes a deferred graphics pipeline, and
+  `IGpuComputeShader.EnsureDeviceReady()` realizes a deferred compute shader. Both complete native creation
+  without recording commands. Use them before publishing a replacement that needs to preserve a working
+  fallback on refusal. Eager backend factories already complete this step. Handle decorators around a deferred
+  backend forward the readiness call.
 - **Explicit CPU compilation readiness** - `IGpuShaderSet.EnsureCompilationReady()` and
   `IGpuComputeShader.EnsureCompilationReady()` finish deferred CPU compiler work and deliver its original
   failure without creating or binding native device objects. Queue the complete cold shader/pipeline batch
@@ -607,11 +610,10 @@ What it owns today:
     letting the same call succeed on three and throw on the fourth
     ([#602](https://github.com/APKiwiOrg/KhaozEngine/issues/602)). An offset that is not is an
     `ArgumentOutOfRangeException` naming the side it came from. The size is unconstrained.
-  - **The workgroup size comes from the shader, not from you.** `IGpuComputeShader.ThreadGroupSizeX/Y/Z` is read
-    out of the compiled SPIR-V module's `LocalSize` execution mode and is what the pipeline is built with, so there
-    is no second copy of `layout(local_size_x = ...)` to drift (which would be invisible on Vulkan/D3D11 and
-    silently wrong on Metal, the only backend that reads it). Do declare it: omitting the layout is legal GLSL and
-    compiles in the 1x1x1 default, which dispatches one invocation per group rather than failing.
+  - **Read workgroup dimensions from the shader.** `IGpuComputeShader.ThreadGroupSizeX/Y/Z` reports the
+    validated bundle triple for a compiled program or the SPIR-V module's `LocalSize` for a GLSL program.
+    Metal uses the dimensions at dispatch, so C# needs no copy of them. Omitting the workgroup layout from
+    GLSL compiles in a 1x1x1 default and dispatches one invocation per group.
   - **Ordering rules, since there is no barrier call.** Compute writes a storage texture that a graphics pass then
     samples: record BOTH in the SAME command list and create the texture `Storage | Sampled`. A dispatch or a draw
     that reads a storage buffer an earlier dispatch in the SAME command list wrote sees the write, with no drain
@@ -655,9 +657,8 @@ What it owns today:
   uniform buffers validates clean now.
 
   It degrades rather than false-positives: an index space carrying an argument the join cannot resolve is
-  dropped silently instead of guessed at. The engine's own shader-source tests use this to validate every
-  embedded production shader, and games can validate their custom shaders the same way in their own fast test
-  suites.
+  dropped silently instead of guessed at. The engine's shader-source tests and custom GLSL tests can use
+  this device-free check. Bundled Slang goes through the shader build step and exact pipeline layout checks.
 
 This package builds NO device since 18.0.0, and the containment is complete: the resource, command and device
 surface is the engine-owned `IGpuDevice` / `IGpuResourceFactory` / `IGpuCommandList` interface set, the backend
@@ -709,11 +710,12 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` | Refuses a framebuffer-dependent command when no framebuffer is bound. | `Command` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.DepthAttachmentMissing` | Refuses a depth clear when the bound framebuffer declares no depth attachment. | `Command` |
 | `GpuDynamicBindingException`, `GpuDynamicBindingRefusal.DynamicElementMissing` | Refuses a nonzero dynamic offset on a set with no dynamic layout element, on all three native backends. | `ParamName`, `Backend`, `Set`, `DynamicOffset` |
-| `GpuCompiledShaderUnsupportedException`, `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` | Refuses a compiled graphics program when the factory inherits the default `CreateShaders` implementation. | `ProgramId`, `Variant` (empty for the default variant), `FactoryType` |
+| `GpuCompiledShaderUnsupportedException`, `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` | Refuses compiled graphics or compute when the factory inherits the default `CreateShaders` or `CreateComputeShader` implementation. | `ProgramId`, `Variant` (empty for the default variant), `FactoryType` |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleCorrupt` | Refuses a shader bundle that is not JSON or has a malformed field, a resource kind that is not a `GpuResourceKind` member name or a repeated program variant. Also refuses a program whose bindings in a set do not run from 0 without a gap, or that puts two bindings on one set and binding. | `Label` (the bundle origin or resource name) and `InnerException` for a malformed bundle. For a program's bindings, `Label` (the program id), `Set` and `Binding` (the first binding out of place in set then binding order). |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleFormatUnsupported` | Refuses a shader bundle whose `format` is not `khaoz-shader-bundle` or whose `version` is not `GpuShaderBundle.FormatVersion`. | `Label` (the bundle origin), `FormatVersion` (the version found, null when absent) |
-| `ShaderValidationException`, `ShaderValidationRefusal.BundleLayoutMismatch` | Refuses a pipeline whose resource layouts do not match its compiled program one to one: a binding with no layout element of its kind at its set and binding, a declared element no binding reads, or two bindings on one set and binding. Empty layouts, trailing or for a set the program does not read, are allowed. | `Label` (the program id), `Set`, `Binding` (the first unmatched position in set then binding order) |
+| `ShaderValidationException`, `ShaderValidationRefusal.BundleLayoutMismatch` | Refuses a pipeline whose resource layouts do not match its compiled program one to one: a binding with no layout element of its kind at its set and binding, a declared element no binding reads, or two bindings on one set and binding. Empty layouts, trailing or for a set the program does not read, are allowed. | `Label` (the program id), `Set`, `Binding` (the first unmatched position in set then binding order), `Stage` for compute |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleMissing` | Refuses `GpuShaderBundle.FromAssembly` on an assembly that embeds no `<AssemblyName>.khaoz.shaders.json` resource, a build misconfiguration rather than corrupt data. | `Label` (the resource name) |
+| `ShaderValidationException`, `ShaderValidationRefusal.BundleProgramKindMismatch` | Refuses an existing program and variant when the getter expects the other program kind. | `Label` (the program id), `Stages` (the program's actual stage mask) |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleProgramUnknown` | Refuses a bundle lookup of a program id the bundle does not contain. | `Label` (the program id) |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleVariantUnknown` | Refuses a bundle lookup of a variant the program does not have. | `Label` (the program id) |
 | `ShaderValidationException`, `ShaderValidationRefusal.ComputeLocalSizeMissing` | Refuses a compute module without a literal local-size execution mode. | `Label` |
@@ -721,9 +723,9 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationException`, `ShaderValidationRefusal.CrossCompileFailed` | Refuses a shader translation after a structured cross-compiler failure is caught. | `Label`, `Stage`, `Target`, `InnerException` |
 | `ShaderValidationException`, `ShaderValidationRefusal.CrossContextCreationFailed` | Refuses a SPIRV-Cross context that cannot be created. | `Label`, `Operation`, `ResultCode` |
 | `ShaderValidationException`, `ShaderValidationRefusal.CrossNativeCallFailed` | Refuses a failed SPIRV-Cross native operation. | `Label`, `Operation`, `ResultCode`, `Diagnostic` |
-| `ShaderValidationException`, `ShaderValidationRefusal.D3D11FxcOutputEmpty` | Refuses successful FXC compilation that produced no bytecode. | `Label`, `Profile` |
-| `ShaderValidationException`, `ShaderValidationRefusal.D3D11FxcRejected` | Refuses emitted HLSL rejected by FXC. | `Label`, `Profile`, `HResult`, `Diagnostic` |
-| `ShaderValidationException`, `ShaderValidationRefusal.D3D11RegisterMismatch` | Refuses a Direct3D 11 graphics pipeline whose compiled program names an HLSL register for a binding other than the one the layout rule gives its set and binding. Runs after the `BundleLayoutMismatch` check passes. | `Label` (the program id), `Set`, `Binding` (the first mismatched binding in set then binding order) |
+| `ShaderValidationException`, `ShaderValidationRefusal.D3D11FxcOutputEmpty` | Refuses successful FXC compilation that produced no bytecode. | `Label`, `Profile`, `Stage` |
+| `ShaderValidationException`, `ShaderValidationRefusal.D3D11FxcRejected` | Refuses emitted HLSL rejected by FXC. | `Label`, `Profile`, `Stage`, `HResult`, `Diagnostic` |
+| `ShaderValidationException`, `ShaderValidationRefusal.D3D11RegisterMismatch` | Refuses a Direct3D 11 pipeline whose compiled program names an HLSL register for a binding other than the one the layout rule gives its set and binding. Runs after the `BundleLayoutMismatch` check passes. | `Label` (the program id), `Set`, `Binding` (the first mismatched binding in set then binding order), `Stage` for compute |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11UserSemanticHole` | Refuses a holed user-semantic sequence that the native compiler can miscompile. | `Label`, `Semantic`, `FirstMissingIndex`, `RepairSourcePaths` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11VertexModuleEmpty` | Refuses reflection of an empty compiled vertex module. | `Label` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11VertexReflectionFailed` | Refuses a vertex module whose compiled signature cannot be reflected. | `Label`, `Diagnostic`, `InnerException` |
@@ -735,6 +737,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalBindingIndexInvalid` | Refuses an emitted resource use naming an undeclared binding. | `Label`, `Stage`, `Set`, `Binding`, `ElementCount` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalBindingOrderMismatch` | Refuses a Metal resource argument whose index disagrees with authored binding order. | `Label`, `Stage`, `Space`, `ArgumentIndex`, `DeclaredSet`, `DeclaredBinding`, `EmittedSet`, `EmittedBinding`, `ExpectedIndex` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalBufferKindOrderMismatch` | Refuses emitted Metal buffer kinds that disagree with reflected binding order. | `Label`, `Slot`, `DeclaredBufferKind`, `EmittedKind` |
+| `ShaderValidationException`, `ShaderValidationRefusal.MetalBundleBufferIndexOutOfRange` | Refuses a bundled Metal buffer index outside 0 through 15. | `Label` (program id), `Set`, `Binding`, `ArgumentIndex`, `Stage` for bundled compute |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalCachedStageMissing` | Refuses a cached resource use whose stage has no source payload. | `Label`, `Stage`, `Set`, `Binding` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalComputePipelineRejected` | Refuses a compute pipeline rejected by the native Metal device. | `PipelineKind`, `Diagnostic`, `NativeDiagnosticMissing` |
 | `ShaderValidationStateException`, `ShaderValidationRefusal.MetalDepthStateUnavailable` | Refuses a nil native depth-stencil state during pipeline construction. | `NativeClass` |
@@ -752,7 +755,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationStateException`, `ShaderValidationRefusal.MetalNativeClassUnavailable` | Refuses shader or pipeline descriptor creation when the Objective-C class is unavailable. | `NativeClass` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalProgramStageMissing` | Refuses a Metal program stage that the program does not contain. | `Stage` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalProgramStageShapeInvalid` | Refuses a Metal program that is neither a compute stage nor a vertex and fragment pair. | `Label`, `StageCount`, `Stages` |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalResourceUseDuplicate` | Refuses a repeated resource use in one Metal stage. | `Label`, `Stage`, `Set`, `Binding` |
+| `ShaderValidationException`, `ShaderValidationRefusal.MetalResourceUseDuplicate` | Refuses a repeated logical resource use or two bundled bindings that share one Metal argument slot. | `Label`, `Set`, `Binding`, `Stage` for emitted per-stage uses and bundled compute. Physical slot collisions also carry `Space` and `ArgumentIndex`. |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalResourceUseListMissing` | Refuses a cross-compiled Metal stage with no resource-use list. | `Label`, `Stage` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalSetIndexInvalid` | Refuses an emitted resource use naming an undeclared set. | `Label`, `Stage`, `Set`, `LayoutCount`, `Binding` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalVertexBufferCollision` | Refuses a reflected vertex resource buffer colliding with vertex stream indices. | `Label`, `Set`, `Binding`, `ArgumentIndex`, `StreamCount`, `LowestStreamIndex`, `BufferTableSize`, `Policy` |

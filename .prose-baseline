@@ -40,9 +40,9 @@
 21 docs/SECURITY-BASELINE.md
 21 KhaozEngine.Updates/README.md
 18 KhaozEngine.Windowing/README.md
-18 KhaozEngine.Render3D/README.md
-18 KhaozEngine.Render3D/README.md
 16 KhaozEngine.Gui/README.md
+15 KhaozEngine.Render3D/README.md
+15 KhaozEngine.Render3D/README.md
 14 KhaozEngine.Game.Render3D/README.md
 13 docs/UPDATER.md
 13 KhaozEngine.Physics.Bepu/README.md
@@ -54,7 +54,6 @@
 6 tools/proxy-authoring/README.md
 6 docs/design/WATER-CLIPMAP-DESIGN-2026-07-27.md
 6 docs/design/NAV-LAYERED-SURFACES-DESIGN.md
-6 NOTICE.md
 6 KhaozEngine.Render2D/README.md
 5 docs/design/WATER-STYLIZED-OCEAN-DESIGN-2026-07-25.md
 5 docs/design/WATER-SAMPLING-FRAME-DESIGN-2026-07-26.md
@@ -73,6 +72,7 @@
 4 KhaozEngine.Game/README.md
 4 KhaozEngine.Audio/README.md
 3 docs/design/GUI-DRAG-AND-DROP-DESIGN-2026-07-28.md
+3 NOTICE.md
 3 docs/CROSS-PLATFORM.md
 3 KhaozEngine.Primitives/README.md
 3 KhaozEngine.MapEdit.Tool/README.md

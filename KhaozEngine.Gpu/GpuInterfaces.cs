@@ -129,6 +129,8 @@ namespace KhaozEngine.Gpu
         /// whole cold batch before joining. Deferred compiler failures are thrown here. Synchronous backends
         /// need no additional work. This is a preparation operation, not a per-dispatch readiness poll.</summary>
         void EnsureCompilationReady() { }
+        /// <summary>Finish deferred native compute shader creation without recording commands.</summary>
+        void EnsureDeviceReady() { }
         /// <summary>Workgroup size on X, read from the shader's own <c>layout(local_size_x = ...)</c>. Cover N
         /// threads with <c>(N + ThreadGroupSizeX - 1) / ThreadGroupSizeX</c> groups in
         /// <see cref="IGpuCommandList.Dispatch"/>.</summary>
@@ -167,6 +169,13 @@ namespace KhaozEngine.Gpu
                 : CreateShadersFromSpirv(vertGlsl, fragGlsl);
         /// <summary>Create a backend shader set from a compiled program, such as one read from a <see cref="GpuShaderBundle"/>.</summary>
         IGpuShaderSet CreateShaders(GpuShaderProgram program)
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            throw new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
+                program.Id, program.Variant, GetType());
+        }
+        /// <summary>Create a backend compute shader from a compiled program, such as one read from a <see cref="GpuShaderBundle"/>.</summary>
+        IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
             throw new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,

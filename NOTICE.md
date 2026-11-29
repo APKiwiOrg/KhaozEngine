@@ -15,14 +15,13 @@ adapted, not just the project.
 
 - **Project:** https://github.com/2Retr0/GodotOceanWaves
 - **Licence:** MIT
-- **Used by:** `KhaozEngine.Render3D` FFT ocean (16.3.0): `Internal/OceanSpectrum.cs`,
-  `Internal/OceanComputeShaders.cs`, `Rendering/OceanFftProducer.cs`. Design rationale:
-  `docs/design/FFT-OCEAN-DESIGN-2026-07-26.md`.
-- **What was adapted:** the structure and parameterization of a compute-shader Tessendorf ocean, specifically
-  (a) the TMA spectrum shaping - JONSWAP with the Kitaigorodskii depth attenuation, driven by wind speed, fetch
-  and depth rather than a magic amplitude; (b) the mixed directional spreading, a Hasselmann `cos^2s` lobe with
-  the `16 tanh(omega_p / omega) * swell^2` swell-sharpening term; (c) the octave-separated cascade approach, one
-  FFT per tile size with the wave-number range split between them; and (d) the Jacobian-driven foam model, where
+- **Used by** the `KhaozEngine.Render3D` FFT ocean in `Internal/OceanSpectrum.cs`, `Shaders/ocean/`,
+  `Shaders/khaoz/oceanFft.slang` and `Rendering/OceanFftProducer.cs`. The
+  [FFT ocean design](docs/design/FFT-OCEAN-DESIGN-2026-07-26.md) describes the rationale.
+- **The adapted structure** uses TMA spectrum shaping with JONSWAP and Kitaigorodskii depth attenuation, driven
+  by wind speed, fetch and depth. Directional spreading uses a Hasselmann `cos^2s` lobe with the
+  `16 tanh(omega_p / omega) * swell^2` swell-sharpening term. The wave-number range is split across
+  octave-separated cascades with one FFT per tile size. In the Jacobian-driven foam model,
   the determinant of the horizontal displacement gradient injects foam that then accumulates and dissipates over
   time.
 - **What is NOT from it:** no source was copied. The kernels here are a different decomposition (in-place

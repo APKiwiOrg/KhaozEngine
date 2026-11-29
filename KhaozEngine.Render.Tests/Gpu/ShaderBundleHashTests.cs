@@ -24,6 +24,7 @@ namespace KhaozEngine.Tests.Gpu
         [
             ("KhaozEngine.Gpu", "scaledCopy"),
             ("KhaozEngine.Render2D", "sprite"),
+            ("KhaozEngine.Render3D", "ocean"),
             ("KhaozEngine.Render3D", "post"),
             ("KhaozEngine.Render3D", "sky"),
         ];
@@ -74,10 +75,10 @@ namespace KhaozEngine.Tests.Gpu
         [Theory, MemberData(nameof(Bundles))]
         public void Every_shipped_bundle_has_exact_family_coverage(string assemblyName)
         {
-            var programs = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assemblyName)).Programs;
+            var programs = Programs(assemblyName);
             string[] expected = FamilyRoster.Where(row => row.Assembly == assemblyName).Select(row => row.Family)
                 .Order(StringComparer.Ordinal).ToArray();
-            Assert.Equal(expected, programs.Select(FamilyOf).Distinct().Order(StringComparer.Ordinal));
+            Assert.Equal(expected, programs.Select(program => FamilyOf(program.Id)).Distinct().Order(StringComparer.Ordinal));
 
             if (!IsUpdating())
             {
@@ -91,17 +92,28 @@ namespace KhaozEngine.Tests.Gpu
         [Theory, MemberData(nameof(Families))]
         public void Every_shipped_family_matches_its_recorded_payloads(string assemblyName, string family)
         {
-            var programs = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assemblyName)).Programs
-                .Where(program => FamilyOf(program) == family).ToArray();
+            var programs = Programs(assemblyName)
+                .Where(program => FamilyOf(program.Id) == family).ToArray();
             Assert.NotEmpty(programs);
             CheckTable(Path.Combine(TablesRoot(), assemblyName, family + ".sha256.txt"),
                 $"SHA-256 of each {assemblyName}/{family} program, variant, stage and payload.", PayloadLines(programs));
         }
 
-        static string FamilyOf(GpuShaderProgram program)
+        static IEnumerable<(string Id, string Variant, (string Stage, GpuShaderStageCode Code)[] Stages)>
+            Programs(string assemblyName)
         {
-            int separator = program.Id.IndexOf('.');
-            return separator < 0 ? program.Id : program.Id[..separator];
+            var bundle = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assemblyName));
+            return bundle.Programs
+                .Select(program => (program.Id, program.Variant,
+                    new[] { ("vertex", program.Vertex), ("fragment", program.Fragment) }))
+                .Concat(bundle.ComputePrograms.Select(program => (program.Id, program.Variant,
+                    new[] { ("compute", program.Compute) })));
+        }
+
+        static string FamilyOf(string id)
+        {
+            int separator = id.IndexOf('.');
+            return separator < 0 ? id : id[..separator];
         }
 
         static void CheckTable(string path, string description, string[] actual)
@@ -124,14 +136,15 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(recorded, actual);
         }
 
-        static string[] PayloadLines(IEnumerable<GpuShaderProgram> programs)
+        static string[] PayloadLines(
+            IEnumerable<(string Id, string Variant, (string Stage, GpuShaderStageCode Code)[] Stages)> programs)
         {
             var lines = new List<string>();
-            foreach (GpuShaderProgram program in programs.OrderBy(p => p.Id, StringComparer.Ordinal)
-                         .ThenBy(p => p.Variant, StringComparer.Ordinal))
+            foreach (var (id, variant, stages) in programs
+                         .OrderBy(p => p.Id, StringComparer.Ordinal).ThenBy(p => p.Variant, StringComparer.Ordinal))
             {
-                string key = program.Variant.Length == 0 ? program.Id : program.Id + ":" + program.Variant;
-                foreach ((string stage, GpuShaderStageCode code) in new[] { ("vertex", program.Vertex), ("fragment", program.Fragment) })
+                string key = variant.Length == 0 ? id : id + ":" + variant;
+                foreach (var (stage, code) in stages)
                 {
                     lines.Add($"{key}|{stage}|spirv {Sha256(code.Spirv.ToArray())}");
                     lines.Add($"{key}|{stage}|msl {Sha256(Encoding.UTF8.GetBytes(code.Msl))}");

@@ -30,9 +30,6 @@ internal static class RendererPerfExecutable
             .Where(f => f.FieldType == typeof(string) && (f.IsLiteral || f.IsInitOnly)))
             result.Add(typeof(ShaderSources).FullName + "." + field.Name, (string)field.GetValue(null)!);
         RendererPerfShaderVariants.AddTo(result);
-        // The frozen outdoors recipe builds these two specialized FFT kernels at 256 points.
-        result.Add("ocean.row/256", OceanComputeShaders.RowPass(256));
-        result.Add("ocean.column/256", OceanComputeShaders.ColumnPass(256));
         foreach (string name in new[] { "chain.comp", "stream.comp", "fma.comp", "dependent.comp", "fullscreen.vert", "fullscreen.frag", "depth-read.frag" })
             result.Add("control." + name, RendererPerfControlShaders.Source(name));
         var bytes = ShaderBundlesByName();

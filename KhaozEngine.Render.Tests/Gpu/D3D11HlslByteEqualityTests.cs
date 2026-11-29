@@ -116,23 +116,15 @@ namespace KhaozEngine.Tests.Gpu
         public void TheCatalogCoversEveryShippedProgram()
         {
             var graphics = ShippedShaderPrograms.GraphicsPrograms().ToArray();
-            var compute = ShippedShaderPrograms.ComputeKernels().ToArray();
 
-            // The catalog deduplicates identical source pairs such as Line while retaining every target-outline
-            // mask and composite pair. The count moves with every GLSL pipeline the renderers gain or move to a
-            // compiled bundle. Two compute kernels span the four reachable cascade resolutions.
             Assert.Equal(142, graphics.Length);
-            Assert.Equal(8, compute.Length);
 
             Assert.Equal(graphics.Length, graphics.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count());
-            Assert.Equal(compute.Length, compute.Select(k => k.Name).Distinct(StringComparer.Ordinal).Count());
             Assert.All(graphics, p =>
             {
                 Assert.StartsWith("#version 450", p.VertexGlsl.TrimStart(), StringComparison.Ordinal);
                 Assert.StartsWith("#version 450", p.FragmentGlsl.TrimStart(), StringComparison.Ordinal);
             });
-            Assert.All(compute, k =>
-                Assert.StartsWith("#version 450", k.ComputeGlsl.TrimStart(), StringComparison.Ordinal));
         }
 
         // ---- emission ------------------------------------------------------------------------------------
@@ -146,11 +138,6 @@ namespace KhaozEngine.Tests.Gpu
                     program.VertexGlsl, program.FragmentGlsl, program.Name);
                 emitted[program.Name + ".vertex"] = Sha256(pair.VertexSource);
                 emitted[program.Name + ".fragment"] = Sha256(pair.FragmentSource);
-            }
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                CrossCompiledCompute compute = SpirvCrossCompile.GlslComputeToHlsl(kernel.ComputeGlsl, kernel.Name);
-                emitted[kernel.Name + ".compute"] = Sha256(compute.ComputeSource);
             }
             return emitted;
         }
@@ -172,11 +159,6 @@ namespace KhaozEngine.Tests.Gpu
                 CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
                     program.VertexGlsl, program.FragmentGlsl, program.Name);
                 return stage == "vertex" ? pair.VertexSource : pair.FragmentSource;
-            }
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                if (string.Equals(kernel.Name, name, StringComparison.Ordinal))
-                    return SpirvCrossCompile.GlslComputeToHlsl(kernel.ComputeGlsl, kernel.Name).ComputeSource;
             }
             return string.Empty;
         }

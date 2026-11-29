@@ -9,7 +9,7 @@ namespace KhaozEngine.ShaderBuild;
 /// <summary>A project's shader programs, read from its root and included manifests.</summary>
 public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
 {
-    private static readonly Regex Identifier = new("^[A-Za-z_][A-Za-z0-9_]*$");
+    private static readonly Regex Identifier = new(@"^[A-Za-z_][A-Za-z0-9_]*\z");
 
     /// <summary>Reads and validates a manifest and its family manifests, returning sources relative to the root folder.</summary>
     public static ShaderManifest Load(string path)
@@ -110,10 +110,7 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
             throw new FormatException($"'source' {source} must be a .slang file");
         if (!File.Exists(Path.Combine(folder, source)))
             throw new FormatException($"'source' {source} does not exist");
-        var vertex = RequiredIdentifier(element, "vertex");
-        var fragment = RequiredIdentifier(element, "fragment");
-        var precise = element.TryGetProperty("vertexPreciseMath", out var preciseElement) && Boolean(preciseElement, "vertexPreciseMath");
-        return new ManifestProgram(id, source, vertex, fragment, precise, ReadVariants(element));
+        return new ManifestProgram(id, source, ManifestProgramStages.Read(element), ReadVariants(element));
     }
 
     private static List<ManifestVariant> ReadVariants(JsonElement element)
@@ -149,14 +146,7 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
         return variants;
     }
 
-    private static bool Boolean(JsonElement value, string name) => value.ValueKind switch
-    {
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        _ => throw new FormatException($"'{name}' must be true or false"),
-    };
-
-    private static string RequiredIdentifier(JsonElement element, string name)
+    internal static string RequiredIdentifier(JsonElement element, string name)
     {
         var value = RequiredString(element, name);
         return Identifier.IsMatch(value) ? value : throw new FormatException($"'{name}' must be an identifier");
@@ -176,9 +166,9 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
     }
 }
 
-/// <summary>One program: a Slang source, its vertex and fragment entry points and the variants to compile.</summary>
+/// <summary>A program's Slang source, entry points and variants.</summary>
 public sealed record ManifestProgram(
-    string Id, string Source, string Vertex, string Fragment, bool VertexPreciseMath, IReadOnlyList<ManifestVariant> Variants);
+    string Id, string Source, ManifestProgramStages Stages, IReadOnlyList<ManifestVariant> Variants);
 
 /// <summary>One compiled variant of a program and the preprocessor defines that select it.</summary>
 public sealed record ManifestVariant(string Name, IReadOnlyDictionary<string, string> Defines);

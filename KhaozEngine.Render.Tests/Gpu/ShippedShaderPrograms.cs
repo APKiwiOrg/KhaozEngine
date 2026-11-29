@@ -13,18 +13,9 @@ namespace KhaozEngine.Tests.Gpu
     public readonly record struct ShippedGraphicsProgram(string Name, string VertexGlsl, string FragmentGlsl,
         int? WaterVolumeBinding = null);
 
-    /// <summary>One shipped compute kernel.</summary>
-    /// <param name="Name">A stable name for the kernel, used as the hash-table key.</param>
-    /// <param name="ComputeGlsl">The compute source.</param>
-    public readonly record struct ShippedComputeKernel(string Name, string ComputeGlsl);
-
-    /// <summary>Catalogs the distinct shipped GLSL graphics pairs and compute kernels.</summary>
+    /// <summary>Distinct shipped GLSL sources used by the hash and binding-table checks.</summary>
     public static partial class ShippedShaderPrograms
     {
-        /// <summary>The cascade resolutions <c>OceanFftProducer</c> can compile a kernel for.</summary>
-        public static readonly int[] OceanResolutions = { 32, 64, 128, 256 };
-
-        // The raw hash tables follow this catalog. ShaderBundleHashTests covers compiled programs.
         /// <summary>Every distinct shipped vertex and fragment pair.</summary>
         static IEnumerable<ShippedGraphicsProgram> BaseGraphicsPrograms()
         {
@@ -183,16 +174,6 @@ namespace KhaozEngine.Tests.Gpu
                 ShaderSources.TemporalAccumulateAtDisplaySizeFrag);
             yield return new("TemporalAccumulateAtDisplaySizeHalf", ShaderSources.FullscreenVert,
                 ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag);
-        }
-
-        /// <summary>Every shipped compute kernel, across the four reachable cascade resolutions.</summary>
-        public static IEnumerable<ShippedComputeKernel> ComputeKernels()
-        {
-            foreach (int n in OceanResolutions)
-            {
-                yield return new($"OceanFftRowPass{n}", OceanComputeShaders.RowPass(n));
-                yield return new($"OceanFftColumnPass{n}", OceanComputeShaders.ColumnPass(n));
-            }
         }
     }
 }

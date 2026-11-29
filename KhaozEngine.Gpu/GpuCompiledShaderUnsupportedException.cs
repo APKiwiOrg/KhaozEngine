@@ -2,14 +2,14 @@ using System;
 
 namespace KhaozEngine.Gpu;
 
-/// <summary>Why a resource factory cannot create a shader set from a compiled program.</summary>
+/// <summary>Why a resource factory cannot create shaders from a compiled program.</summary>
 public enum GpuCompiledShaderRefusal
 {
     /// <summary>The factory does not implement compiled program creation.</summary>
     CompiledProgramsUnavailable,
 }
 
-/// <summary>A refusal to create a shader set for a compiled program.</summary>
+/// <summary>A refusal to create shaders from a compiled program.</summary>
 public sealed class GpuCompiledShaderUnsupportedException : NotSupportedException
 {
     public GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal reason, string programId, string variant, Type factoryType)

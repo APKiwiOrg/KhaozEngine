@@ -6411,8 +6411,9 @@ are reported by `scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. S
     keeps some residual regularity, and three releases of hiding one coherent structure only let the eye find the
     next. Everything else about the surface (absorption, the reflected sky, the glint, the graphic foam, the shore
     fade) is the same code reading the same knobs, so switching modes changes the surface and not the look.
-    - **Requires `GpuCapabilities.SupportsCompute`** and degrades to `Procedural` silently without it, so it is
-      safe to set unconditionally. There is no failure mode to handle.
+    - **Requires `GpuCapabilities.SupportsCompute`** and falls back to `Procedural` without it. With compute
+      available, the renderer loads the two [bundled FFT passes](SHADERS.md#ocean-fft) for the chosen
+      resolution. A custom factory serving this path must forward compiled compute creation.
     - **The sea state is oceanographic, not a wave table** (`Post.Water.SeaState`, a `WaterSeaState`):
       `DepthMetres` is the bake-time reference depth for the whole spectrum. A bound `Bathymetry` field
       supplies spatial depths for local shelves, bars and shores, so it need not equal that scalar.
@@ -27201,9 +27202,9 @@ overload `AssertComplete(IEnumerable<string> keys, rm, cultures...)` takes an ex
 ## Compiled shader bundles (`GpuShaderBundle`, `CreateShaders`, 24.12.0)
 
 `SpriteBatch` and `GpuScaledCopy` use Slang programs, as do the post passes in `Render3DSurface`,
-`Render3DPreview` and `Render3DSnapshot`. The engine compiles these programs into bundles embedded in their
-owning assemblies, and the renderers load them directly. A game needs no shader tool. Custom renderers and
-factory decorators can use the same API.
+`Render3DPreview` and `Render3DSnapshot`. The same Render3D bundle includes the ocean FFT compute variants.
+The engine embeds the bundles in their owning assemblies. Custom renderers and factory decorators can use
+the same API without a shader tool.
 
 ```csharp
 var bundle = GpuShaderBundle.FromAssembly(typeof(SpriteBatch).Assembly);
@@ -27212,20 +27213,26 @@ using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
 // Name `shaders` in a GpuPipelineDescription like any GLSL shader set.
 ```
 
+Resolve compute with `bundle.GetCompute(id, variant)` and pass its `GpuComputeProgram` to
+`device.Factory.CreateComputeShader(program)`. Use the returned shader in a `GpuComputePipelineDescription`.
+Its `ThreadGroupSizeX/Y/Z` come from the validated bundle.
+
 - The pipeline's resource layouts must match `program.Bindings` one to one: element M of the layout at set N is
   binding M of set N, of the binding's `GpuResourceKind`, with nothing extra. Anything else throws
   `ShaderValidationException` with `BundleLayoutMismatch` and the first unmatched `Set` and `Binding`. Direct3D 11
   also refuses a program whose HLSL registers differ from its layout rule with `D3D11RegisterMismatch`.
 - A missing, stale or malformed bundle refuses at load with `BundleMissing`, `BundleFormatUnsupported` (with
   `FormatVersion`) or `BundleCorrupt`, and an unknown id or variant with `BundleProgramUnknown` or
-  `BundleVariantUnknown`. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the identifiers.
+  `BundleVariantUnknown`. Looking up a key through the wrong typed getter refuses with
+  `BundleProgramKindMismatch`. The reader accepts v2 and requires rebuilding assemblies that embed v1.
+  The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the identifiers.
 - A factory serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
-  must implement or forward `CreateShaders(GpuShaderProgram)`. The interface default throws
+  must implement or forward `CreateShaders(GpuShaderProgram)`, including when optional post effects are
+  disabled. A factory serving the FFT ocean must implement or forward `CreateComputeShader(GpuComputeProgram)`.
+  Either inherited factory default throws
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`, with reason
-  `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`. Render3D scene construction requires
-  compiled programs even with optional post effects disabled.
-- A game's own GLSL keeps going through `CreateShadersFromSpirv`, unchanged. Authoring Slang bundles is an
-  engine build step today, not a consumer one.
+  `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
+- Custom GLSL continues through `CreateShadersFromSpirv` or `CreateComputeShaderFromSpirv`.
 
 [docs/SHADERS.md](SHADERS.md) covers authoring, the manifest, the build step and per-backend loading.
 
@@ -27256,9 +27263,9 @@ public void MyShaderCompilesEverywhere()
     => ShaderValidation.ValidatePair(MyShaders.WaterVert, MyShaders.WaterFrag, "Water");
 ```
 
-This is exactly what the engine's own `ShaderSourceValidationTests` do for every embedded production shader.
-Validate your game's custom shaders the same way in a plain `[Fact]` (no `[GpuFact]`, no device) and a broken
-shader fails CI instead of surfacing only when a player on that backend loads the scene.
+The engine's `ShaderSourceValidationTests` use this path for GLSL. A plain `[Fact]` can validate custom GLSL
+without a GPU. Slang goes through the [shader build step](SHADERS.md#the-build-step) and the
+[bundle hash tests](SHADERS.md#bundle-hashes).
 
 `ShaderValidation.ValidateCompute(computeGlsl, label?)` is the single-stage sibling for a compute shader
 (see the next section).
@@ -27307,12 +27314,16 @@ identical transcendental or denormal behavior across devices. Coverage kernels m
 position arithmetic as `precise`. External factories that have not implemented precision reject a precise
 request with `NotSupportedException` rather than silently ignoring it.
 
+Bundled compute uses default math. Slang graphics can opt in to
+[precise vertex math](SHADERS.md#precise-vertex-math).
+
 ### A shader source is compiled to SPIR-V once per process (17.37.0)
 
 Nothing to call and nothing to configure, but worth knowing about if you have ever wondered why standing up a
 scene was slow. Every GLSL-to-SPIR-V compile in the engine, whichever backend you are on and whether it comes
 through `CreateShadersFromSpirv`, `CreateComputeShaderFromSpirv` or `ShaderValidation`, now goes through a
 process-wide memo keyed on the source, the stage and the compile options. A repeat is a dictionary lookup.
+Bundled programs bypass that memo and load their build-time payloads.
 
 That matters because shader sources are constants and the engine compiled them again for every object that wanted
 one. `new Scene3D(...)` asks its device for 34 shader sets, which is 68 stage compiles, and on an M-series Mac
@@ -27403,7 +27414,8 @@ if (!gd.Capabilities.SupportsCompute)
     return;   // fall back to a non-compute path
 ```
 
-A compute pass is a shader, a pipeline, a resource layout + set, and a dispatch:
+A compute pass uses a shader, a pipeline, a resource layout and set, and a dispatch. The shader comes
+from GLSL or a [compiled program](#compiled-shader-bundles-gpushaderbundle-createshaders-24120). A GLSL example follows.
 
 ```csharp
 const string Blur = @"#version 450
@@ -27433,8 +27445,8 @@ cl.Dispatch(groups, groups, 1);
 
 `Dispatch` takes WORKGROUP counts, not thread counts, so divide by the workgroup size and bounds-check in the
 shader (the tail group runs on out-of-range indices). **You never restate the workgroup size in C#**:
-`IGpuComputeShader.ThreadGroupSizeX/Y/Z` is read out of the compiled shader's own
-`layout(local_size_x = ...)`, and that is what the pipeline is built with. Do declare it, though: omitting the
+`IGpuComputeShader.ThreadGroupSizeX/Y/Z` reports the compiled shader's size. For Slang this is the bundle's
+validated literal triple. For GLSL it comes from `layout(local_size_x = ...)`. Omitting the
 layout is legal GLSL, and the 1x1x1 default it compiles in dispatches one invocation per group, so the shader
 is quietly hundreds of times slower rather than broken. Nothing can flag that for you, since a deliberate 1x1x1
 is legal.

@@ -1,4 +1,4 @@
 # SHA-256 of the exact shader bundle KhaozEngine.Gpu embeds.
 # Every CI host compares against this file.
 # Regenerate only with scripts/update-shader-bundle-hashes.sh, after the goldens pass.
-bundle f87720d2f24a086b01f528f5b7a66bc71547ab71cf8d5a4a5cb612abfc767c1c
+bundle 288ba5a2174253e607816066badfdc69820e98241c754cd6c644ea0026cdc751

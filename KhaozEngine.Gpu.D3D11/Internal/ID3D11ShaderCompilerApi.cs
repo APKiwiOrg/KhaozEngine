@@ -5,6 +5,8 @@ internal interface ID3D11ShaderBuildApi
 {
     D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache);
     D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache);
+    D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? cache)
+        => throw new System.NotSupportedException();
     D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache);
     D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache, GpuShaderCompileOptions options)
         => options.PreciseMath ? throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, GpuShaderStages.Vertex) : Pair(vertex, pixel, flags, cache);

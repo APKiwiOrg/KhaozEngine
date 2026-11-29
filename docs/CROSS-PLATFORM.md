@@ -7,7 +7,7 @@ incumbent that used to sit behind all three was deleted in `18.0.0`
 swapped out in the same release ([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)). `Veldrid.SPIRV`
 is gone. The runtime toolchain for GLSL shaders is `Silk.NET.Shaderc` (glslang, the GLSL to SPIR-V front end)
 plus `Silk.NET.SPIRV.Cross` (the MSL and HLSL back end), confined to `KhaozEngine.Gpu`. Slang programs,
-including Render3D's bundled post-processing passes, compile at build time into bundles the owning
+including Render3D's post-processing passes and ocean FFT, compile at build time into bundles the owning
 assemblies embed. [SHADERS.md](SHADERS.md) lists the bundled programs.
 
 ## Equipment coverage verification boundary
@@ -1272,9 +1272,9 @@ first attempt. Reruns and pushes to main each use their own run group.
 
 ## Authoring shaders that pass on all three backends
 
-Slang programs follow [SHADERS.md](SHADERS.md#writing-a-program): its writing rules, the binding rule and the
-Direct3D 11 register and varying rules, which the build step checks on every host so a program that breaks one
-fails the build instead of the Direct3D 11 leg. The rest of this section is about GLSL shaders.
+Slang programs follow the [shader authoring rules](SHADERS.md#writing-a-program) for exact resource layouts,
+Metal buffer indices and Direct3D 11 registers and graphics varyings. Bundled compute also requires the same
+literal workgroup size on all three targets. The rest of this section is about GLSL shaders.
 
 Shaderc compiles GLSL to SPIR-V for Vulkan. SPIRV-Cross translates that SPIR-V to MSL for Metal and HLSL
 for Direct3D 11, where FXC compiles the HLSL.

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 using RecordingDevice = KhaozEngine.Tests.Render2D.SpriteBatchMaskedTestRig.RecordingDevice;
@@ -53,6 +54,33 @@ public sealed class CompiledShaderFactoryConstructionTests
         ConstructSceneHost(gpu, factory, preview: false);
 
         AssertNoLiveResources((FakeGpuResourceFactory)gpu.Factory, factory);
+    }
+
+    [Fact]
+    public void LegacyFactoryRefusesCompiledComputeWithProgramAndFactoryIdentity()
+    {
+        using var gpu = new OpenListTrackingGpuDevice();
+        IGpuResourceFactory factory = new LegacyFactory(gpu.Factory);
+        GpuComputeProgram program = Render3DShaderBundle.GetCompute("ocean.row", "n64");
+
+        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(() => factory.CreateComputeShader(program));
+
+        Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
+        Assert.Equal("ocean.row", refusal.ProgramId);
+        Assert.Equal("n64", refusal.Variant);
+        Assert.Equal(typeof(LegacyFactory), refusal.FactoryType);
+    }
+
+    [Fact]
+    public void FactoryThatForwardsCompiledComputeReturnsAUsableShader()
+    {
+        using var gpu = new OpenListTrackingGpuDevice();
+        IGpuResourceFactory factory = new CompiledFactory(gpu.Factory);
+        GpuComputeProgram program = Render3DShaderBundle.GetCompute("ocean.row", "n64");
+
+        using IGpuComputeShader shader = factory.CreateComputeShader(program);
+
+        Assert.Equal((32u, 1u, 1u), (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
     }
 
     static void ConstructSceneHost(FakeGpuDevice gpu, IGpuResourceFactory factory, bool preview)
@@ -113,5 +141,6 @@ public sealed class CompiledShaderFactoryConstructionTests
         public IGpuShaderSet CreateShaders(GpuShaderProgram program) => program.Id == refusedProgramId
             ? ((IGpuResourceFactory)new LegacyFactory(Inner)).CreateShaders(program)
             : Inner.CreateShaders(program);
+        public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => Inner.CreateComputeShader(program);
     }
 }

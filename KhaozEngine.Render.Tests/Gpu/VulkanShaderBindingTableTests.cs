@@ -217,9 +217,6 @@ namespace KhaozEngine.Tests.Gpu
         static readonly IReadOnlyDictionary<string, ShippedGraphicsProgram> GraphicsByName =
             ShippedShaderPrograms.GraphicsPrograms().ToDictionary(p => p.Name, StringComparer.Ordinal);
 
-        static readonly IReadOnlyDictionary<string, ShippedComputeKernel> ComputeByName =
-            ShippedShaderPrograms.ComputeKernels().ToDictionary(k => k.Name, StringComparer.Ordinal);
-
         /// <summary>
         /// EVERY DECLARED <c>(set, binding)</c> IS A REAL INDEX PAIR, and the kind at it matches. This is the
         /// assertion the decision asks for: N indexes the pipeline's layout array and M indexes that layout's
@@ -299,21 +296,6 @@ namespace KhaozEngine.Tests.Gpu
                 .OrderBy(d => d.Binding).ToArray());
         }
 
-        /// <summary>The compute half, over all four cascade resolutions of both ocean kernels.</summary>
-        [Theory]
-        [MemberData(nameof(ComputePrograms))]
-        public void EveryShippedComputeKernel_DeclaresSetAndBindingAtTheArrayIndices(string name)
-        {
-            ShippedComputeKernel kernel = ComputeByName[name];
-            var problems = new List<string>();
-            string[] slots = SlotsOf(PipelineOf(kernel.Name), problems, kernel.Name);
-            Assert.NotEmpty(slots);
-            Declaration[] declarations = Parse(kernel.ComputeGlsl).ToArray();
-            Assert.NotEmpty(declarations);
-            foreach (Declaration d in declarations) Check(kernel.Name, slots, d, problems);
-            Assert.True(problems.Count == 0, Report(problems));
-        }
-
         /// <summary>
         /// AND THE DECLARATIONS COVER THE LAYOUTS COMPLETELY, which is the half the per-declaration check above
         /// cannot see. A layout element nothing declares is a descriptor the engine writes and no stage reads,
@@ -321,10 +303,12 @@ namespace KhaozEngine.Tests.Gpu
         /// in range at every index a shader names.
         /// </summary>
         [Theory]
-        [MemberData(nameof(AllPrograms))]
+        [MemberData(nameof(GraphicsPrograms))]
         public void EveryLayoutElementOfEveryShippedPipeline_IsDeclaredBySomeStageOfItsProgram(string name)
         {
-            var (slots, declarations) = LayoutProgram(name);
+            ShippedGraphicsProgram program = GraphicsByName[name];
+            string[] slots = SlotsOf(name, null);
+            var declarations = Parse(program.VertexGlsl).Concat(Parse(program.FragmentGlsl));
             Assert.NotEmpty(slots);
             var declared = declarations.Select(d => (d.Set, d.Binding)).ToHashSet();
             var problems = new List<string>();
@@ -420,10 +404,7 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Equal(ProgramPipelines.Keys.OrderBy(n => n, StringComparer.Ordinal),
                 catalog.OrderBy(n => n, StringComparer.Ordinal));
-            Assert.Equal(ComputeRoster.OrderBy(n => n, StringComparer.Ordinal),
-                ComputeByName.Keys.OrderBy(n => n, StringComparer.Ordinal));
-            foreach (string pipeline in ProgramPipelines.Values.Concat(["OceanFftProducer row",
-                         "OceanFftProducer col"]))
+            foreach (string pipeline in ProgramPipelines.Values)
             {
                 Assert.True(pipelines.Contains(pipeline),
                     $"This map names the pipeline {pipeline}, which VulkanDescriptorLimitTests.ShippedPipelines "
@@ -431,21 +412,7 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        static readonly string[] ComputeRoster =
-        [
-            "OceanFftRowPass32", "OceanFftColumnPass32", "OceanFftRowPass64", "OceanFftColumnPass64",
-            "OceanFftRowPass128", "OceanFftColumnPass128", "OceanFftRowPass256", "OceanFftColumnPass256",
-        ];
-
-        public static TheoryData<string> GraphicsPrograms => Names(
-            GraphicsByName.Keys);
-
-        public static TheoryData<string> ComputePrograms => Names(
-            ComputeByName.Keys);
-
-        public static TheoryData<string> AllPrograms => Names(
-            GraphicsByName.Keys
-                .Concat(ComputeByName.Keys));
+        public static TheoryData<string> GraphicsPrograms => Names(GraphicsByName.Keys);
 
         public static TheoryData<string, int> OpaquePrograms
         {
@@ -484,21 +451,6 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         // ---- the join ------------------------------------------------------------------------------------
-
-        static (string[] Slots, IEnumerable<Declaration> Declarations) LayoutProgram(string name)
-        {
-            if (GraphicsByName.TryGetValue(name, out ShippedGraphicsProgram program))
-                return (SlotsOf(name, null), Parse(program.VertexGlsl).Concat(Parse(program.FragmentGlsl)));
-            ShippedComputeKernel kernel = ComputeByName[name];
-            return (SlotsOf(PipelineOf(name), null), Parse(kernel.ComputeGlsl));
-        }
-
-        // The ocean kernels are compiled per cascade resolution, so the four names of each pass share one
-        // pipeline shape. The separate compute roster checks every admitted resolution independently of this join.
-        static string PipelineOf(string kernelName)
-            => kernelName.StartsWith("OceanFftRowPass", StringComparison.Ordinal)
-                ? "OceanFftProducer row"
-                : "OceanFftProducer col";
 
         internal static string[] SlotsOf(string program, List<string>? problems, string? reportAs = null)
         {

@@ -7,6 +7,7 @@
     { "id": "atmosphere-horizon", "source": "atmosphereHorizon.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "atmosphere-lut-view", "source": "atmosphereLutView.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
       "variants": [{ "name": "" }, { "name": "compressed", "defines": { "COMPRESS_RADIANCE": "1" } }] },
-    { "id": "atmosphere-ubo-layout", "source": "atmosphereUboLayout.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+    { "id": "atmosphere-ubo-layout", "source": "atmosphereUboLayout.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "shared-scratch", "source": "sharedScratch.slang", "compute": "computeMain" }
   ]
 }

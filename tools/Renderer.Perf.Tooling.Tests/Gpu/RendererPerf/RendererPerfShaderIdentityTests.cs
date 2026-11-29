@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 
@@ -32,13 +34,17 @@ public sealed class RendererPerfShaderIdentityTests
     }
 
     [Theory]
-    [InlineData("ocean.row/256", true)]
-    [InlineData("ocean.column/256", false)]
-    public void Specialized_ocean_source_is_hashed_after_composition(string name, bool row)
+    [InlineData("ocean.row", "ocean.row/256")]
+    [InlineData("ocean.column", "ocean.column/256")]
+    public void Hashed_render3d_bundle_contains_the_wide_ocean_program(string id, string oldKey)
     {
-        string source = row ? OceanComputeShaders.RowPass(256) : OceanComputeShaders.ColumnPass(256);
-        Assert.True(RendererPerfExecutable.ShaderHashes.ContainsKey(name), "Specialized GPU source is absent: " + name);
-        Assert.Equal(Hash(source), RendererPerfExecutable.ShaderHashes[name]);
+        string key = RendererPerfExecutable.Render3DBundleKey;
+        byte[] bytes = RendererPerfExecutable.ShaderBundlesByName()[key];
+        Assert.Equal(RendererPerfRecipe.Hash(bytes), RendererPerfExecutable.ShaderHashes[key]);
+        using var stream = new MemoryStream(bytes);
+        var program = GpuShaderBundle.Load(stream, key).GetCompute(id, "n256");
+        Assert.Equal((128u, 1u, 1u), (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ));
+        Assert.DoesNotContain(oldKey, RendererPerfExecutable.ShaderHashes.Keys);
     }
 
     static string Hash(string source) => RendererPerfRecipe.Hash(Encoding.UTF8.GetBytes(source));

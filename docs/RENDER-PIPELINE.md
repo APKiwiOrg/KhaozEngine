@@ -75,12 +75,14 @@ flowchart LR
 
 **Shaders are authored once and every backend gets its own form from that one source.** The owning assemblies
 embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
-The Render3D bundle supplies post processing and the three physical atmosphere LUT pipelines.
-The remaining Render3D GLSL lives in the `ShaderSources` partials and cross-compiles at load.
+The Render3D bundle supplies graphics programs for post processing, the three physical atmosphere LUTs,
+sky and starfield. `OceanFftProducer` uses its compiled compute variants for the row and column passes.
+The column pass writes the map that the water draw samples on the same list. The remaining Render3D GLSL
+lives in the `ShaderSources` partials and cross-compiles at load.
 
 ```mermaid
 flowchart LR
-    SLANG["Slang<br/>(authored once)"] -->|slangc at build time| BUNDLE["Embedded bundle<br/>SPIR-V + MSL + HLSL + bindings"]
+    SLANG["Slang<br/>(authored once)"] -->|slangc at build time| BUNDLE["Embedded graphics and compute bundle<br/>SPIR-V + MSL + HLSL + bindings<br/>Workgroup size for compute"]
     BUNDLE --> BSPV["SPIR-V (Vulkan)"]
     BUNDLE -->|newLibraryWithSource| BMSL["MSL (Metal)"]
     BUNDLE -->|FXC| BHLSL["HLSL (D3D11)"]

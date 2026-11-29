@@ -81,12 +81,52 @@ namespace KhaozEngine.Tests.Gpu
         [Theory]
         [InlineData(0, 2)]
         [InlineData(2, 0)]
+        [InlineData(int.MaxValue, 0)]
         public void Refuses_a_binding_past_the_declared_layout(int set, int binding)
         {
             var past = new GpuShaderBinding("Extra", set, binding, GpuResourceKind.UniformBuffer, 0, 0);
             var ex = Assert.Throws<ShaderValidationException>(() => GpuShaderBindingCheck.RequireMatches(
                 Sprite(Tex, Samp, Vp, past), [SpriteTextureLayout, SpriteViewLayout]));
             Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, ex.Reason);
+            Assert.Equal(set, ex.Set);
+            Assert.Equal(binding, ex.Binding);
+        }
+
+        [Theory]
+        [InlineData(null, 0, 0)]
+        [InlineData("missing set", 1, 0)]
+        [InlineData("extra slot", 0, 1)]
+        [InlineData("wrong kind", 1, 0)]
+        public void The_compute_layout_reports_the_first_missing_extra_or_wrong_kind_slot(string? defect, int set, int binding)
+        {
+            var compute = new GpuComputeProgram("step", "", new GpuShaderStageCode("computeMain", ReadOnlyMemory<byte>.Empty, "", ""),
+                [
+                    new("Config", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+                    new("Input", 1, 0, GpuResourceKind.StructuredBufferReadOnly, 1, 0),
+                    new("Output", 1, 1, GpuResourceKind.StructuredBufferReadWrite, 2, 0),
+                ], 8, 4, 2);
+            GpuResourceLayoutElement config = new("Config", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute);
+            GpuResourceLayoutElement input = new("Input", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute);
+            GpuResourceLayoutElement output = new("Output", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute);
+            var configLayout = new GpuResourceLayoutDescription(config);
+            var storageLayout = new GpuResourceLayoutDescription(input, output);
+            GpuResourceLayoutDescription[] layouts = defect switch
+            {
+                "missing set" => [configLayout],
+                "extra slot" => [new(config, new("Extra", GpuResourceKind.Sampler, GpuShaderStages.Compute)), storageLayout],
+                "wrong kind" => [configLayout, new(new("Input", GpuResourceKind.TextureReadOnly, GpuShaderStages.Compute), output)],
+                _ => [configLayout, storageLayout],
+            };
+
+            if (defect is null)
+            {
+                GpuShaderBindingCheck.RequireMatches(compute, layouts);
+                return;
+            }
+
+            var ex = Assert.Throws<ShaderValidationException>(() => GpuShaderBindingCheck.RequireMatches(compute, layouts));
+            Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, ex.Reason);
+            Assert.Equal("step", ex.Label);
             Assert.Equal(set, ex.Set);
             Assert.Equal(binding, ex.Binding);
         }

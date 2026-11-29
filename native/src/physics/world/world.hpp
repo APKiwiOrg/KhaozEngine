@@ -1,6 +1,7 @@
 #pragma once
 
 #include "handle_table.hpp"
+#include "khaoz/khaoz_cloth.h"
 #include "physics/dynamics/constraint_entry.hpp"
 
 #include <Jolt/Jolt.h>
@@ -19,6 +20,8 @@
 namespace khaoz::physics {
 
 class WorldRuntime;
+struct WearableCloth;
+class CosmeticContacts;
 WorldRuntime& runtime();
 
 inline JPH::Vec3 to_vec(khaoz_vec3 value) noexcept { return {value.x, value.y, value.z}; }
@@ -27,24 +30,40 @@ bool finite(khaoz_vec3 value) noexcept;
 
 inline constexpr JPH::ObjectLayer static_layer = 0;
 inline constexpr JPH::ObjectLayer moving_layer = 1;
+inline constexpr JPH::ObjectLayer cloth_layer = 2;
+inline constexpr JPH::ObjectLayer cloth_support_layer = 3;
 
 class WorldLayers final : public JPH::BroadPhaseLayerInterface,
                           public JPH::ObjectVsBroadPhaseLayerFilter,
                           public JPH::ObjectLayerPairFilter {
   public:
-    JPH::uint GetNumBroadPhaseLayers() const override { return 2; }
+    JPH::uint GetNumBroadPhaseLayers() const override { return 4; }
     JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override {
         return JPH::BroadPhaseLayer(JPH::BroadPhaseLayer::Type(layer));
     }
     bool ShouldCollide(JPH::ObjectLayer a, JPH::BroadPhaseLayer b) const override {
-        return a == moving_layer || b.GetValue() == moving_layer;
+        return ShouldCollide(a, static_cast<JPH::ObjectLayer>(b.GetValue()));
     }
+    // The collision pair is symmetric. NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override {
+        if (a == cloth_support_layer || b == cloth_support_layer)
+            return a == cloth_layer || b == cloth_layer;
+        if (a == cloth_layer || b == cloth_layer)
+            return a != b;
         return a == moving_layer || b == moving_layer;
     }
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
     const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer layer) const override {
-        return layer.GetValue() == static_layer ? "Static" : "Moving";
+        switch (layer.GetValue()) {
+        case static_layer:
+            return "Static";
+        case cloth_layer:
+            return "Cloth";
+        case cloth_support_layer:
+            return "ClothSupport";
+        default:
+            return "Moving";
+        }
     }
 #endif
 };
@@ -86,6 +105,7 @@ struct BodyEntry {
     PreparedShape shape;
     uint32_t layer_mask = 0;
     float sleep_threshold = -1;
+    bool cosmetic = false;
 
     PlacedGeometry place(const JPH::Body& body, khaoz_token token) const;
 };
@@ -123,6 +143,17 @@ class World {
     khaoz_status read_dynamic(khaoz_token token, khaoz_body_record& record) const;
     khaoz_status rebase(khaoz_vec3 new_origin);
 
+    khaoz_status bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& token);
+    khaoz_status pose_cloth(khaoz_token token, const khaoz_cloth_pose_batch& pose);
+    khaoz_status read_cloth(khaoz_token token, khaoz_cloth_vertex* dst, uint64_t generation, khaoz_counts& counts,
+                            uint32_t cap) const;
+    khaoz_status reset_cloth(khaoz_token token, const khaoz_cloth_reset_desc& desc);
+    khaoz_status release_cloth(khaoz_token token);
+    khaoz_status correct_cloth(khaoz_token token, std::span<const khaoz_vec3> positions, uint64_t generation,
+                               std::span<const khaoz_cloth_face_response> response = {});
+    khaoz_status reject_cloth_tick(khaoz_token token, uint64_t generation);
+    khaoz_status remove_cloth_support(khaoz_token token);
+
     static khaoz_status create(const khaoz_world_desc& desc, khaoz_token& token);
     static khaoz_status destroy(khaoz_token token);
     static khaoz_status acquire(khaoz_token token, std::shared_ptr<World>& world);
@@ -136,6 +167,11 @@ class World {
     void update_drives(float dt);
     void remove_constraint(const ConstraintEntry& entry);
     void remove_body_constraints(khaoz_token body);
+    khaoz_status check_cloth_supports(std::span<const khaoz_cloth_support> supports, bool moving) const;
+    khaoz_status start_cloth_tick(float dt, uint32_t collision_steps);
+    bool capture_cloth_tick();
+    bool owns_pending_tick() const noexcept;
+    void finish_cloth_tick(bool accept) noexcept;
     khaoz_status update(float dt, uint32_t collision_steps);
     bool capture_bodies();
     bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
@@ -162,6 +198,9 @@ class World {
     khaoz_vec3 origin_{};
     std::vector<std::pair<JPH::BodyID, JPH::Vec3>> incoming_bounces_;
     uint32_t identity_;
+    HandleTable<std::shared_ptr<WearableCloth>, HandleKind::cloth> cloth_{identity_};
+    std::vector<std::shared_ptr<WearableCloth>> wearable_cloth_;
+    std::shared_ptr<CosmeticContacts> cloth_contacts_;
     uint64_t generation_ = 0;
     JPH::BodyIDVector body_ids_;
     uint32_t body_capacity_;

@@ -369,6 +369,7 @@ void SoftBodyMotionProperties::ApplyDihedralBendConstraints(const SoftBodyUpdate
 	JPH_PROFILE_FUNCTION();
 
 	float inv_dt_sq = 1.0f / Square(inContext.mSubStepDeltaTime);
+	float damping = mKhaozConstraintDamping / inContext.mSubStepDeltaTime;
 
 	for (const DihedralBend *b = mSettings->mDihedralBendConstraints.data() + inStartIndex, *b_end = mSettings->mDihedralBendConstraints.data() + inEndIndex; b < b_end; ++b)
 	{
@@ -442,9 +443,12 @@ void SoftBodyMotionProperties::ApplyDihedralBendConstraints(const SoftBodyUpdate
 		float w3 = v3.mInvMass;
 
 		// Calculate -lambda
-		float denom = w0 * d0c.LengthSq() + w1 * d1c.LengthSq() + w2 * d2c.LengthSq() + w3 * d3c.LengthSq() + b->mCompliance * inv_dt_sq;
+		float denom = (1.0f + damping) * (w0 * d0c.LengthSq() + w1 * d1c.LengthSq() + w2 * d2c.LengthSq() + w3 * d3c.LengthSq()) + b->mCompliance * inv_dt_sq;
 		if (denom < 1.0e-12f)
 			continue;
+		if (damping > 0.0f)
+			c += damping * (d0c.Dot(x0 - v0.mPreviousPosition) + d1c.Dot(x1 - v1.mPreviousPosition)
+				+ d2c.Dot(x2 - v2.mPreviousPosition) + d3c.Dot(x3 - v3.mPreviousPosition));
 		float minus_lambda = c / denom;
 
 		// Apply correction
@@ -575,6 +579,7 @@ void SoftBodyMotionProperties::ApplyEdgeConstraints(const SoftBodyUpdateContext 
 	JPH_PROFILE_FUNCTION();
 
 	float inv_dt_sq = 1.0f / Square(inContext.mSubStepDeltaTime);
+	float damping = mKhaozConstraintDamping / inContext.mSubStepDeltaTime;
 
 	// Satisfy edge constraints
 	for (const Edge *e = mSettings->mEdgeConstraints.data() + inStartIndex, *e_end = mSettings->mEdgeConstraints.data() + inEndIndex; e < e_end; ++e)
@@ -591,10 +596,13 @@ void SoftBodyMotionProperties::ApplyEdgeConstraints(const SoftBodyUpdateContext 
 		float length = delta.Length();
 
 		// Apply correction
-		float denom = length * (v0.mInvMass + v1.mInvMass + e->mCompliance * inv_dt_sq);
+		float denom = length * ((1.0f + damping) * (v0.mInvMass + v1.mInvMass) + e->mCompliance * inv_dt_sq);
 		if (denom < 1.0e-12f)
 			continue;
-		Vec3 correction = delta * (length - e->mRestLength) / denom;
+		float error = length - e->mRestLength;
+		if (damping > 0.0f)
+			error += damping * (delta.Dot(delta - (v1.mPreviousPosition - v0.mPreviousPosition)) / length);
+		Vec3 correction = delta * error / denom;
 		v0.mPosition = x0 + v0.mInvMass * correction;
 		v1.mPosition = x1 - v1.mInvMass * correction;
 	}
@@ -731,6 +739,7 @@ void SoftBodyMotionProperties::ApplyCollisionConstraintsAndUpdateVelocities(cons
 					CollidingShape &cs = mCollidingShapes[v.mCollidingShapeIndex];
 					Vec3 contact_normal = v.mCollisionPlane.GetNormal();
 					v.mPosition += contact_normal * projected_distance;
+					v.mKhaozContactProjection += projected_distance;
 
 					// Apply friction as described in Detailed Rigid Body Simulation with Extended Position Based Dynamics - Matthias Muller et al.
 					// See section 3.6:
@@ -1133,6 +1142,16 @@ SoftBodyMotionProperties::EStatus SoftBodyMotionProperties::ParallelUpdate(SoftB
 	default:
 		JPH_ASSERT(false);
 		return EStatus::NoWork;
+	}
+}
+
+void SoftBodyMotionProperties::RefreshKhaozContactBounds(float inDeltaTime, Vec3Arg inGravityDisplacement)
+{
+	mLocalPredictedBounds = mLocalBounds = { };
+	for (const Vertex &v : mVertices)
+	{
+		mLocalBounds.Encapsulate(v.mPosition);
+		mLocalPredictedBounds.Encapsulate(v.mPosition + v.mVelocity * inDeltaTime + inGravityDisplacement);
 	}
 }
 

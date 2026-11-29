@@ -52,6 +52,74 @@ their visible geometry and physical bounds using only managed code. From the rep
 build-slot --label m3-cloth-packet -- dotnet test KhaozEngine.Physics.Jolt.Tests -c Release --filter FullyQualifiedName~ClothFixturePacketTests
 ```
 
+## Wearable cloth candidate
+
+The opt-in client adapter stages one pose per live cloth for each shared world tick. Cloth uses
+one rigid collision step at 120 Hz. Patches with material coordinates predict once per tick and solve four coupled material iterations before one Jolt particle step. Distance-spring patches use 16 Jolt substeps. Binding uses the
+authored fitted material as its seed and validates intrinsic lining, outer and rim geometry
+against the posed supports. The fixed band follows separate skin targets.
+
+The proof reads represented leaf geometry and live or pending transforms for ordinary world
+colliders, including statics installed by gameplay. Meshes use represented triangle surfaces
+and cylinders have an outward convex approximation. Conservative swept bounds discard distant
+statics and cap the tracked scene to 64 leaves. Each sweep includes its previous visible endpoint and the closing reconstructed geometry. Registered moving supports use the same geometry as their installed
+colliders and a complete pose set. Cosmetic-only supports collide with cloth and stay out of
+rigid queries and replay evidence. Outfit swaps can retire them through the cloth support
+removal command. A shared gameplay support keeps its ordinary rigid behavior.
+
+The visible proof tests actual adjacent fixed intervals and the requested presentation. It
+checks moving supports and non-neighbor folds. Supports are proven in ascending engine token and leaf
+order, so the order of the caller's support list never changes a tick. The native support list is sorted the
+same way. One traversal of each interval gathers every crossing face and support pair and every closing
+contact before any correction, so a correction for one support cannot hide another support's hit. Each
+gathered crossing becomes a contact row in the position and velocity solves, and a crossing that cannot
+become one refuses the fit. The bounded face solver projects the active
+capsule contact inequalities together through the detailed mapping to free material nodes.
+It limits total node displacement to 4 mm, checks skin and strains and proves the resulting
+sweep under shared candidate and subdivision budgets. The fit can visit at most 32,768 strain edges across all projection passes. The projection uses the closest face or edge witness and validates
+the free nodes against the posed skin, max distance and backstop. The world writer applies
+validated positions and a bounded normal velocity correction to Jolt's pending cloth state
+before publishing the tick. The next tick starts from those positions. During a refused
+interval the last published surface stays readable. Publication resumes after an endpoint refit
+and a clear continuous tick. The posed fallback uses the same checks during handoff.
+
+Every fixed tick, bind and teleport passes one final check before it is accepted, whether or not a
+correction ran: pins, max distance, backstop, edge and material strain, the support sweep and folds.
+A clear tick outside its skin bound reports `SkinConstraint` and one outside its strain bound reports
+`ExcessStrain`. Both keep the last accepted generation.
+
+Native publish copies accepted material in source order. Refused endpoints advance the private
+solver recovery history while rigid publication completes. A failed material prediction holds that cloth at
+its last solver state while other cloth and rigid bodies advance. Reading its pending generation returns
+`KHAOZ_ERROR_UNSUPPORTED` and the session reports `InvalidMaterial`. The next valid pose seeds both skin
+buffers and starts interval revalidation. The previous sample of a new publication comes from the last accepted generation. Coordinate re-expression translates
+material, proof and published histories with the epoch and keeps any refused interval active.
+Teleport recreates the solver body from the fitted reset positions so Jolt computes
+both local bounds before discovering destination contacts. The soft-body contact callback records the contacted rigid and its material witness.
+After rigid stepping, particle friction uses the motion of that world-space point. Posed supports
+supply their authored transform pair and ordinary colliders supply their actual rigid transforms.
+Stock cloth friction is zero. Face contact uses individual normals, support motion and physical closing
+loads. Every interior sweep witness survives position reproof and transfers its impulse even when the
+closing surfaces have separated. Box, hull and mesh face contacts use the closest represented facet.
+Clearance missing at the opening supplies no friction. The ABI writes velocity changes to the pending
+particles. The 1 mm
+tangential cap applies to particle displacement and velocity changes. Particle friction projects its
+displacement onto the max distance and backstop bound and scales its velocity change by the share of the
+displacement that survived. A displacement that cannot be brought inside the bound is dropped, and the
+final check refuses a tick whose material is still outside. The ABI exposes
+the pre-friction position, normal response and applied deltas for qualification receipts.
+
+A material triangle constrains its two tangent lengths and their cosine independently. The membrane compliance uses rest area and the three authored stiffnesses. Hinges and membranes share a skyline Cholesky solve with per-tick multipliers and strain damping. Skin and long-range constraints run in Jolt on the predicted material. Authored normal
+air drag projects the gravity-predicted velocity along rest-area weighted current face
+normals and decays the projected velocity at the coefficient divided by density. Contact discovery bounds include this prediction.
+
+The ordinary headless suite checks the complete frozen gate result and generation retention. The spike workflow's
+`Test: cloth-qualification` job runs the four cape rows with `KE_JOLT_CLOTH_QUALIFY=1`. That
+route requires zero refusals across warm-up and measurement and a passing frozen score.
+Its receipt records the first refusal, failed gates, and material and contact captures at loaded bearing, re-entry deadlines, withdrawal and final plumb.
+On refusal, `ReturnedVisible` is the restored raw surface and `AttemptedMaterial` retains the
+projection that failed validation.
+
 ## Private package and smoke
 
 `sh native/scripts/stage-library.sh <build-dir> <rid> <stage>` stages a stripped library in

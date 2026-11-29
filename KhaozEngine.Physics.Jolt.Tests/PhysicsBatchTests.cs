@@ -60,6 +60,19 @@ public sealed class PhysicsBatchTests
             CheckLayout<khaoz_constraint_end>(layout, 3);
             CheckLayout<khaoz_constraint_desc>(layout, 4);
             CheckLayout<khaoz_constraint_target>(layout, 5);
+
+            layout = (delegate* unmanaged[Cdecl]<uint, uint, uint>)NativeLibrary.GetExport(fixture, "khaoz_test_cloth_layout");
+            CheckLayout<khaoz_cloth_node>(layout, 0);
+            CheckLayout<khaoz_cloth_triangle>(layout, 1);
+            CheckLayout<khaoz_cloth_edge>(layout, 2);
+            CheckLayout<khaoz_cloth_bend>(layout, 3);
+            CheckLayout<khaoz_cloth_bind_desc>(layout, 4);
+            CheckLayout<khaoz_cloth_support>(layout, 5);
+            CheckLayout<khaoz_cloth_pose_batch>(layout, 6);
+            CheckLayout<khaoz_cloth_reset_desc>(layout, 7);
+            CheckLayout<khaoz_cloth_vertex>(layout, 8);
+            CheckLayout<khaoz_cloth_contact>(layout, 9);
+            CheckLayout<khaoz_cloth_face_response>(layout, 10);
         }
         finally
         {

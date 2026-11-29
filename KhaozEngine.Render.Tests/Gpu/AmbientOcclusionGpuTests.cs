@@ -21,7 +21,8 @@ public sealed class AmbientOcclusionGpuTests(ITestOutputHelper output)
     {
         using var gpu = GpuDeviceContext.CreateHeadless();
         var device = gpu.GpuDevice;
-        using var targets = new RenderResources(device, Width, Height, hdrColor: false);
+        using var targets = new RenderResources(device, Width, Height, hdrColor: true);
+        Assert.Equal(GpuPixelFormat.R16G16B16A16Float, targets.ColorTex.Format);
         using var ao = new OpaqueAmbientOcclusion(device, targets);
         var projection = Matrix4x4.CreateOrthographicOffCenter(-1.2f, .8f, -.8f, .6f, 0f, 1f);
         var view = Matrix4x4.CreateRotationY(-MathF.PI / 2);
@@ -41,32 +42,31 @@ public sealed class AmbientOcclusionGpuTests(ITestOutputHelper output)
 
         Vector3 ambient = new(.75f, .5f, .25f), transmission = new(.4f, .25f, .6f);
         Vector3 transmitted = ambient * transmission;
-        Color destination = new(200f / 255, 180f / 255, 160f / 255, 93f / 255);
-        byte[] baseline = Capture(Vector3.Zero, .75f, composite: false);
-        byte[] unattenuated = Capture(ambient, .75f);
-        byte[] fogged = Capture(transmitted, .75f);
+        Color destination = new(1.5f, .3125f, .1875f, .375f);
+        float[] baseline = Capture(Vector3.Zero, .75f, composite: false);
+        float[] unattenuated = Capture(ambient, .75f);
+        float[] fogged = Capture(transmitted, .75f);
         Assert.Equal(baseline, Capture(transmitted, .25f));
         Assert.Equal(baseline, Capture(Vector3.Zero, .75f));
 
         int sample = (6 * Width + 7) * 4;
-        output.WriteLine($"Receiver RGB before AO: {Rgb(baseline, sample)}, unattenuated: {Rgb(unattenuated, sample)}, fogged: {Rgb(fogged, sample)}");
+        Assert.Equal(new Vector3(destination.R, destination.G, destination.B), Rgb(baseline, sample));
         Vector3 fullLoss = Rgb(baseline, sample) - Rgb(unattenuated, sample);
         Vector3 foggedLoss = Rgb(baseline, sample) - Rgb(fogged, sample);
+        output.WriteLine($"Receiver RGB loss before fog: {fullLoss}, fog-transmitted: {foggedLoss}, fogged alpha: {fogged[sample + 3]}");
         Assert.True(fullLoss.X > 0 && fullLoss.Y > 0 && fullLoss.Z > 0, $"Unattenuated RGB loss: {fullLoss}");
         Assert.True(foggedLoss.X > 0 && foggedLoss.Y > 0 && foggedLoss.Z > 0, $"Fogged RGB loss: {foggedLoss}");
-        Vector3 legacyDelta = Vector3.Abs(Rgb(unattenuated, sample) - new Vector3(195, 176, 158));
-        Assert.True(legacyDelta.X <= 1 && legacyDelta.Y <= 1 && legacyDelta.Z <= 1,
-            $"Difference from the GLSL receiver readback in byte values: {legacyDelta}");
-        Vector3 error = Vector3.Abs(foggedLoss - fullLoss * transmission);
-        Assert.True(error.X <= 1 && error.Y <= 1 && error.Z <= 1, $"RGB transmission error in byte values: {error}");
+        AssertLossNear("Unattenuated GLSL reference", fullLoss, new(.021484375f, .01416015625f, .007080078125f));
+        AssertLossNear("Fog-transmitted GLSL reference", foggedLoss, new(.0087890625f, .003662109375f, .0042724609375f));
+        AssertLossNear("Fog transmission", foggedLoss, fullLoss * transmission);
         for (int i = 3; i < baseline.Length; i += 4)
         {
-            Assert.Equal((byte)93, baseline[i]);
+            Assert.Equal(destination.A, baseline[i]);
             Assert.Equal(baseline[i], fogged[i]);
             Assert.Equal(baseline[i], unattenuated[i]);
         }
 
-        byte[] Capture(Vector3 diffuse, float coverage, bool composite = true)
+        float[] Capture(Vector3 diffuse, float coverage, bool composite = true)
         {
             using var commands = device.Factory.CreateCommandList();
             using (GpuRecording.Open(device, commands, nameof(AmbientOcclusionGpuTests)))
@@ -83,9 +83,18 @@ public sealed class AmbientOcclusionGpuTests(ITestOutputHelper output)
             }
             device.Submit(commands);
             device.WaitForIdle();
-            return GpuReadback.ToRgba(device, targets.ColorTex, Width, Height);
+            return TemporalTextureIo.Read(device, targets.ColorTex);
         }
     }
 
-    static Vector3 Rgb(byte[] pixels, int offset) => new(pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+    static Vector3 Rgb(float[] pixels, int offset) => new(pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+
+    static void AssertLossNear(string comparison, Vector3 actual, Vector3 expected)
+    {
+        // Allow a few half-float steps at the three destination values.
+        var tolerance = new Vector3(2f / 1024, 4f / 4096, 4f / 8192);
+        Vector3 error = Vector3.Abs(actual - expected);
+        Assert.True(error.X <= tolerance.X && error.Y <= tolerance.Y && error.Z <= tolerance.Z,
+            $"{comparison} expected loss {expected}, read {actual}");
+    }
 }

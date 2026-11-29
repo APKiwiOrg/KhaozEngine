@@ -34,7 +34,7 @@ internal sealed class MaskedSpriteBatchResources : IDisposable
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Mask", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("MaskSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
-            shaders = _factory.CreateShadersFromSpirv(SpriteBatch.VertSrc, MaskedSpriteShader.FragmentSource);
+            shaders = _factory.CreateShaders(SpriteBatch.ShaderBundle.Value.Get("sprite.masked"));
             GpuPipelineDescription Describe(GpuBlendAttachment blend) => new()
             {
                 BlendFactor = Vector4.Zero,

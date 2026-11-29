@@ -58,6 +58,9 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// 13.</summary>
         internal MetalShaderIndexTable Table { get; }
 
+        /// <summary>The compiled program this set was loaded from, or null for a GLSL pair.</summary>
+        internal GpuShaderProgram? Program { get; init; }
+
         /// <summary>Every compiled stage, for the pipeline descriptor. Empty after disposal.</summary>
         internal ImmutableArray<MetalShaderEvidence> Evidence { get; }
 

@@ -58,6 +58,7 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
     }
     public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => inner.Factory.CreateResourceSet(setRewrite?.Invoke(d) ?? d);
     public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => inner.Factory.CreateShadersFromSpirv(rewrite(vertex), rewrite(fragment));
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => inner.Factory.CreateShaders(program);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.Factory.CreateComputeShaderFromSpirv(rewrite(source));
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => inner.Factory.CreateGraphicsPipeline(d);
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => inner.Factory.CreateComputePipeline(d);

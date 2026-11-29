@@ -40,7 +40,7 @@ internal sealed class D3D11PipelineDiagnostics
             .Select((s, i) => s is null ? $"Stage {i}: shader compiler metadata was not retained."
                 : s.Status != GpuDiagnosticStatus.Available ? $"{s.Stage}: {s.Reason}" : null).OfType<string>());
         var executables = known.Select(s => new GpuPipelineExecutableReport("DXBC SHA256 " + s.Artifact,
-            s.Stage, "main", s.Stage == "compute" ? x : 0, s.Stage == "compute" ? y : 0, s.Stage == "compute" ? z : 0,
+            s.Stage, s.StageIdentity?.EntryPoint ?? "main", s.Stage == "compute" ? x : 0, s.Stage == "compute" ? y : 0, s.Stage == "compute" ? z : 0,
             s.Statistics, Missing("registers", "DXBC temporary slots are not physical registers."),
             Missing("bytes", "D3D11 shader reflection does not report physical spills."),
             Missing("ratio", "Compiler reflection does not measure achieved runtime occupancy."),

@@ -123,6 +123,7 @@ public sealed partial class RendererPerfDiagnosticConfigurationTests
         { Flags = flags; return new([1], [2]); }
         public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache)
         { Flags = flags; return new([1], 1, 1, 1); }
+        public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
         public object CreateShader(byte[] dxbc, D3D11ShaderStage stage) => new ShaderHandle();
         sealed class ShaderHandle : IDisposable { public void Dispose() { } }
     }

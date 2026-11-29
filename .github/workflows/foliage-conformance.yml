@@ -69,6 +69,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - uses: ./.github/actions/slangc-cache
+
       - name: Build
         shell: bash
         run: |

@@ -34,13 +34,20 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
             (self.exports / f"{area}.txt").write_text(
                 "khaoz_native_abi_version\nkhaoz_last_error_message\n" if area == "core" else "")
         (self.headers / "khaoz_native.h").write_text("".join(includes))
+        (self.headers / "khaoz_world.h").write_text(
+            "typedef uint32_t khaoz_test_count;\n"
+            "typedef void (KHAOZ_CALL *khaoz_test_callback)(khaoz_test_count count);\n"
+            "typedef enum { KHAOZ_TEST_EMPTY, KHAOZ_TEST_FULL = (1 << 2) } khaoz_test_mode;\n")
         (self.interop / "KhaozNative.Core.g.cs").write_text(
             "namespace KhaozEngine.Native.Interop;\n"
             "internal static unsafe partial class KhaozNative {\n"
             '    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]\n'
             "    internal static extern uint khaoz_native_abi_version();\n"
             '    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]\n'
-            "    internal static extern uint khaoz_last_error_message(sbyte* dst, uint cap);\n}\n")
+            "    internal static extern uint khaoz_last_error_message(sbyte* dst, uint cap);\n}\n"
+            "internal struct khaoz_test_record {\n"
+            "    [InlineArray(2)] internal struct _items_e__FixedBuffer { public uint e0; }\n"
+            "}\n")
 
     def run_guard(self, *args):
         return subprocess.run(
@@ -65,12 +72,18 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
         self.assert_rejected(self.run_guard("--source"), "vendor-include")
 
     def test_vendor_named_public_declaration(self):
-        for surface in ("c", "csharp"):
-            with self.subTest(surface=surface):
-                self.assert_passed(self.run_guard("--source"))
+        for surface, declaration in (
+            ("c", "typedef int JPH_BodyID;"),
+            ("c", "typedef int EMotionType;"),
+            ("c", "enum khaoz_test_mode { Static = 0 };"),
+            ("csharp", "internal struct JoltBodyID { }"),
+            ("csharp", "internal enum EMotionType { KHAOZ_MOTION_STATIC }"),
+            ("csharp", "internal enum khaoz_test_mode { Static = 0 }"),
+        ):
+            with self.subTest(surface=surface, declaration=declaration):
                 path = self.headers / "khaoz_world.h" if surface == "c" else self.interop / "KhaozNative.Core.g.cs"
                 clean = path.read_text()
-                declaration = "typedef int JPH_BodyID;" if surface == "c" else "internal struct JoltBodyID { }"
+                self.assert_passed(self.run_guard("--source"))
                 path.write_text(clean + "\n" + declaration + "\n")
                 try:
                     self.assert_rejected(self.run_guard("--source"), "vendor-declaration")

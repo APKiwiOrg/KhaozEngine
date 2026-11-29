@@ -10,7 +10,7 @@ from pathlib import Path
 
 AREAS = ("core", "world", "shapes", "dynamics", "cloth", "checkpoint")
 RIDS = ("osx-arm64", "win-x64", "linux-x64", "linux-arm64")
-ENGINE_EXPORT = re.compile(r"khaoz_[a-z0-9_]+")
+ENGINE_NAME = re.compile(r"khaoz_[a-z0-9_]+")
 VENDOR_NAME = re.compile(
     r"\b\w*(?:jolt|jph)\w*\b|\b(?:BodyID|SubShapeID|ObjectLayer|BroadPhaseLayer|RVec3|RMat44|PhysicsSystem)\b",
     re.IGNORECASE,
@@ -18,6 +18,22 @@ VENDOR_NAME = re.compile(
 COMMENTS_OR_STRINGS = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
 DIRECTIVE = re.compile(r"^\s*(?:#|%:|\?\?=)\s*(\w+)\b(.*)$", re.M)
 INCLUDE = re.compile(r'(?:"([^"]+)"|<([^>]+)>)')
+ENGINE_CONSTANT = re.compile(r"KHAOZ_[A-Z0-9_]+")
+C_TAG = re.compile(r"\b(?:struct|union|enum)\s+([A-Za-z_]\w*)")
+C_ALIAS = re.compile(r"\b([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)*$")
+C_FUNCTION_POINTER_ALIAS = re.compile(
+    r"\(\s*(?:KHAOZ_CALL\s+)?\*\s*([A-Za-z_]\w*)\s*\)\s*\([^;{}]*\)\s*$"
+)
+C_FUNCTION_ALIAS = re.compile(r"\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*$")
+CS_TYPE = re.compile(r"\b(class|struct|enum|interface|record(?:\s+(?:class|struct))?)\s+(@?[A-Za-z_]\w*)")
+CS_ALIAS = re.compile(r"\b(?:using\s+(@?[A-Za-z_]\w*)\s*=|delegate\s+[\w.*]+\s+(@?[A-Za-z_]\w*)\s*\()")
+CS_CONSTANT = re.compile(r"\bconst\s+[\w.]+\s+(@?[A-Za-z_]\w*)\s*=")
+ENUM_BODY = re.compile(r"\benum\b\s*(?:@?[A-Za-z_]\w*\s*)?(?::\s*[\w.]+\s*)?\{([^{}]*)\}")
+ENUM_MEMBER = re.compile(r"\s*(?:\[[^\]]*\]\s*)*(@?[A-Za-z_]\w*)\s*(?:=|$)")
+CS_HELPER_CLASSES = {"KhaozNative", "NativeTypeNameAttribute", "NativeAnnotationAttribute"}
+CS_FIXED_BUFFER = re.compile(
+    r"\[InlineArray\(\d+\)\]\s+(?:\w+\s+)*struct\s+(_[A-Za-z_]\w*_e__FixedBuffer)\b"
+)
 C_EXPORT = re.compile(r"\bKHAOZ_API\s+[^;{}]+?\bKHAOZ_CALL\s+(\w+)\s*\(")
 CS_IMPORT = re.compile(
     r'\[DllImport\(([^\]]+)\)\]\s*(?:\[[^\]]+\]\s*)*'
@@ -37,6 +53,70 @@ def check_vendor_tokens(path, source):
         raise ValueError(f"vendor-declaration: {path}: {match[0]}")
 
 
+
+def require_engine_name(path, identifier, pattern):
+    if not pattern.fullmatch(identifier.removeprefix("@")):
+        raise ValueError(f"vendor-declaration: {path}: {identifier} needs an engine-owned name")
+
+
+def split_outer(source, separator, terminator=None):
+    depth = 0
+    start = 0
+    for i, char in enumerate(source):
+        if depth == 0:
+            if char == terminator:
+                yield source[start:i]
+                return
+            if char == separator:
+                yield source[start:i]
+                start = i + 1
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+    if terminator is not None:
+        raise ValueError("unterminated ABI declaration")
+    yield source[start:]
+
+
+def check_enum_members(path, declarations):
+    for body in ENUM_BODY.findall(declarations):
+        for member in split_outer(body, ","):
+            if not member.strip():
+                continue
+            match = ENUM_MEMBER.match(member)
+            if match is None:
+                raise ValueError(f"unrecognized ABI enum member: {path}: {member.strip()}")
+            require_engine_name(path, match[1], ENGINE_CONSTANT)
+
+
+def check_c_type_names(path, declarations):
+    for name in C_TAG.findall(declarations):
+        require_engine_name(path, name, ENGINE_NAME)
+    for start in re.finditer(r"\btypedef\b", declarations):
+        for part in split_outer(declarations[start.end():], ",", ";"):
+            alias = C_FUNCTION_POINTER_ALIAS.search(part) or C_FUNCTION_ALIAS.search(part) or C_ALIAS.search(part)
+            if alias is None:
+                raise ValueError(f"unrecognized ABI typedef: {path}: {part.strip()}")
+            require_engine_name(path, alias[1], ENGINE_NAME)
+    check_enum_members(path, declarations)
+
+
+def check_cs_type_names(path, source):
+    declarations = COMMENTS_OR_STRINGS.sub(" ", source)
+    fixed_buffers = set(CS_FIXED_BUFFER.findall(declarations))
+    for kind, name in CS_TYPE.findall(declarations):
+        if kind == "class" and name in CS_HELPER_CLASSES:
+            continue
+        if kind == "struct" and name in fixed_buffers:
+            continue
+        require_engine_name(path, name, ENGINE_NAME)
+    for alias, delegate in CS_ALIAS.findall(declarations):
+        require_engine_name(path, alias or delegate, ENGINE_NAME)
+    for name in CS_CONSTANT.findall(declarations):
+        require_engine_name(path, name, ENGINE_CONSTANT)
+    check_enum_members(path, declarations)
+
 def export_lists(root):
     areas = {}
     all_exports = set()
@@ -45,7 +125,7 @@ def export_lists(root):
         entries = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         for name in entries:
             check_vendor_tokens(path, name)
-            if not ENGINE_EXPORT.fullmatch(name):
+            if not ENGINE_NAME.fullmatch(name):
                 raise ValueError(f"invalid engine export: {path}: {name}")
             if name in all_exports:
                 raise ValueError(f"duplicate export: {path}: {name}")
@@ -69,10 +149,13 @@ def scan_headers(include_root, path, headers):
     source = uncomment(path.read_text(encoding="utf-8"))
     declarations = DIRECTIVE.sub("", source)
     check_vendor_tokens(path, declarations)
+    check_c_type_names(path, COMMENTS_OR_STRINGS.sub(" ", declarations))
     headers[path] = declarations
     for directive, argument in DIRECTIVE.findall(source):
         if directive not in {"include", "include_next", "import"}:
             check_vendor_tokens(path, argument)
+            if directive == "define":
+                require_engine_name(path, argument.split()[0].split("(")[0], ENGINE_CONSTANT)
             continue
         match = INCLUDE.fullmatch(argument.strip()) if directive == "include" else None
         if match is None:
@@ -103,6 +186,7 @@ def generated_exports(path):
         return set()
     source = uncomment(path.read_text(encoding="utf-8"))
     check_vendor_tokens(path, source)
+    check_cs_type_names(path, source)
     imports = CS_IMPORT.findall(source)
     names = {name for _, name in imports}
     if len(imports) != len(names) or len(imports) != len(re.findall(r"\bextern\b", source)):

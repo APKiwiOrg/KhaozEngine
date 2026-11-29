@@ -42,8 +42,9 @@ Core, world, shapes, dynamics, cloth and checkpoint each own a header and an
 `exports/<area>.txt` fragment. Their union controls the platform linker maps. Each physics area
 registers its sources and tests in its own `src/physics/<area>/CMakeLists.txt`, using the
 `khaoz_native_objects` and `khaoz_native_tests` targets. ABI translations belong in `src/abi`.
-The root adds each physics area when its module list exists. Guard public headers and generated
-imports against vendor names and keep vendor types and IDs inside `src/physics`.
+The root adds each physics area when its module list exists. ABI types use the `khaoz_` prefix.
+Enum members and constants use `KHAOZ_`. The source guard checks both public headers and generated
+bindings. Keep vendor types and IDs inside `src/physics`.
 
 Restore local tools with `dotnet tool restore` before generating bindings. ClangSharp 23.1.5 runs
 on .NET 11. The adapter targets .NET 10. Run `sh native/scripts/generate-bindings.sh` for all active

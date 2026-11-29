@@ -51,8 +51,9 @@ TEST_CASE("guard passes through a body's own error code unchanged") {
 TEST_CASE("khaoz_last_error_message returns the full length when the buffer is too small and NUL-terminates") {
     const std::out_of_range error(std::string(2048, 'x'));
     REQUIRE(khaoz::abi::guard([&error]() -> khaoz_status { throw error; }) == KHAOZ_ERROR_INTERNAL);
-    const uint32_t length = khaoz_last_error_message(nullptr, 0);
+    const auto length = static_cast<uint32_t>(std::strlen(error.what()));
     REQUIRE(length > 3u);
+    REQUIRE(khaoz_last_error_message(nullptr, 0) == length);
     std::string full_message(length + 1, '#');
     REQUIRE(khaoz_last_error_message(full_message.data(), length + 1u) == length);
     CHECK(full_message[length - 1] != '#');

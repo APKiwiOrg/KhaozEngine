@@ -106,7 +106,7 @@ internal static class WearableCost
         string recipeDigest = CostFixtures.Digest(recipe);
         var layeredControls = new List<LayeredBindControl>();
         var archived = new List<ClothCostSchedule>(recipe.Rates.Length);
-        int[] sizes = timed ? [recipe.WearerCeiling] : ClothCostSchedule.WearerCounts(recipe.WearerCeiling);
+        int[] sizes = ClothCostSchedule.WearerCounts(recipe.WearerCeiling);
         var trace = new ClothPhaseTrace();
         foreach (int rate in recipe.Rates)
         {

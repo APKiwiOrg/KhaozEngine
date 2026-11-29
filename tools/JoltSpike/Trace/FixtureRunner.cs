@@ -98,7 +98,7 @@ internal static class FixtureRunner
 
             if (restoreTick is { } tick && (!restored || ticks[^1].Tick == tick))
                 throw new InvalidDataException("The restore point must precede a later tick in the fixture.");
-            return new TraceFile(ticks.ToArray());
+            return new TraceFile(ticks.ToArray(), restored ? restoreTick : null);
         }
         finally
         {

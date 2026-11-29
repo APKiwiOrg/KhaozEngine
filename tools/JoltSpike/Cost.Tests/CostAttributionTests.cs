@@ -20,9 +20,11 @@ public sealed class CostAttributionTests
     [InlineData("binary-database")]
     [InlineData("wrong-probe-mode")]
     [InlineData("runner")]
-    [InlineData("dispatch-missing")]
-    [InlineData("dispatch-mode")]
-    public void MeasurementBindsActualFlagsToTheDispatchedArtifact(string? difference)
+    [InlineData("campaign-host")]
+    [InlineData("campaign-attempt")]
+    [InlineData("campaign-ref")]
+    [InlineData("campaign-mode")]
+    public void MeasurementBindsActualFlagsToTheCampaignArtifact(string? difference)
     {
         string sha = new('a', 40);
         string hash = new('b', 64);
@@ -31,11 +33,16 @@ public sealed class CostAttributionTests
         string mode = difference == "on-binary-as-off" ? "off" : "on";
         var request = new CostRequest(sha, "physics", "linux-x64", mode, "120", hash, flagsHash, hash, runner);
         var audit = new CostBuildAudit(sha, "linux-x64", hash, flagsHash, mode, "SSE2", "precise/no-contraction", runner);
-        var inputs = request.Inputs().ToDictionary();
-        if (difference == "dispatch-missing")
-            inputs.Remove("cost_host");
-        if (difference == "dispatch-mode")
-            inputs["cost_determinism"] = "off";
+        var campaign = new CostCampaign(sha, $"refs/heads/m3-campaign/physics/linux-x64/{mode}/120/w1",
+            "physics", "linux-x64", mode, 120, 1, 101, 1, hash);
+        campaign = difference switch
+        {
+            "campaign-host" => campaign with { Host = "osx-arm64" },
+            "campaign-mode" => campaign with { Determinism = "off" },
+            "campaign-attempt" => campaign with { Attempt = 2 },
+            "campaign-ref" => campaign with { Ref = "refs/heads/m3-campaign/physics/linux-x64/on/120/w2" },
+            _ => campaign,
+        };
         if (difference == "head")
             audit = audit with { Sha = new('f', 40) };
         if (difference == "runner")
@@ -50,11 +57,10 @@ public sealed class CostAttributionTests
         string compiledDatabase = difference == "binary-database" ? new('d', 64) : flagsHash;
         string actual = difference == "artifact" ? flagsHash : hash;
         string binarySha = difference == "binary-sha" ? new('e', 40) : sha;
-        JsonElement dispatch = JsonSerializer.SerializeToElement(inputs);
         if (difference is null)
-            CostAdmission.Validate(request, audit, binary, binarySha, compiledDatabase, actual, sha, dispatch);
+            CostAdmission.Validate(request, audit, binary, binarySha, compiledDatabase, actual, sha, campaign);
         else
-            Assert.Throws<InvalidOperationException>(() => CostAdmission.Validate(request, audit, binary, binarySha, compiledDatabase, actual, sha, dispatch));
+            Assert.Throws<InvalidOperationException>(() => CostAdmission.Validate(request, audit, binary, binarySha, compiledDatabase, actual, sha, campaign));
     }
 
     [Fact]

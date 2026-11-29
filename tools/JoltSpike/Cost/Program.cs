@@ -117,11 +117,11 @@ internal static class Program
 #else
         if (host.Rid is not ("osx-arm64" or "linux-x64") ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
-            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") != "workflow_dispatch" ||
+            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") != "push" ||
             Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") != "APKiwiOrg/KhaozEngine" ||
             Environment.GetEnvironmentVariable("GITHUB_WORKFLOW_REF")?.StartsWith(
-                "APKiwiOrg/KhaozEngine/.github/workflows/m3-jolt-spike.yml@", StringComparison.Ordinal) != true)
-            throw new InvalidOperationException("Measurement requires an approved hosted workflow dispatch.");
+                "APKiwiOrg/KhaozEngine/.github/workflows/m3-jolt-campaign.yml@", StringComparison.Ordinal) != true)
+            throw new InvalidOperationException("Measurement requires an approved hosted campaign push.");
         var request = new CostRequest(Take(options, "--approved-sha"), workload, Take(options, "--host"),
             Take(options, "--determinism"), Take(options, "--samples"), CostAdmission.HashFile(fixture),
             Take(options, "--audit-sha256"), Take(options, "--native-sha256"), CostRunner.Hosted(),

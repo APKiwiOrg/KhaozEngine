@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics.Jolt;
 
@@ -19,17 +20,14 @@ internal sealed record CostRunner(string Run, string Attempt, string Job, string
 }
 
 internal sealed record CostRequest(string Sha, string Workload, string Rid, string Determinism, string Count,
-    string FixtureHash, string AuditHash, string ArtifactHash, CostRunner Runner, string Pass = "scoring")
+    string FixtureHash, string AuditHash, string ArtifactHash, CostRunner Runner, string Pass = "scoring");
+
+internal sealed record CostCampaign(string Sha, string Ref, string Workload, string Host, string Determinism,
+    int Samples, int Window, long Run, int Attempt,
+    [property: JsonPropertyName("recipe_sha256")] string RecipeSha256)
 {
-    internal IReadOnlyDictionary<string, string> Inputs() => new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["cost_ref"] = Sha,
-        ["cost_workload"] = Workload,
-        ["cost_host"] = Rid,
-        ["cost_determinism"] = Determinism,
-        ["cost_samples"] = Count,
-        ["cost_fixture_sha256"] = FixtureHash,
-    };
+    internal static string Branch(CostRequest request, int window) => FormattableString.Invariant(
+        $"refs/heads/m3-campaign/{request.Workload}/{request.Rid}/{request.Determinism}/{request.Count}/w{window}");
 }
 
 internal sealed record CostBuildAudit(string Sha, string Rid, string ArtifactHash, string CompileCommandsHash,
@@ -50,11 +48,16 @@ internal static class CostAdmission
     {
         string workspace = EnvironmentValue("GITHUB_WORKSPACE");
         string detachedHead = File.ReadAllText(Path.Combine(workspace, ".git", "HEAD")).Trim();
-        using var dispatch = JsonDocument.Parse(File.ReadAllBytes(EnvironmentValue("GITHUB_EVENT_PATH")));
+        using var push = JsonDocument.Parse(File.ReadAllBytes(EnvironmentValue("GITHUB_EVENT_PATH")));
+        CostCampaign campaign = JsonSerializer.Deserialize<CostCampaign>(EnvironmentValue("M3_CAMPAIGN"), CostFixtures.Json)
+            ?? throw new InvalidDataException("The campaign admission record is empty.");
         byte[] bytes = File.ReadAllBytes(auditPath);
         if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != request.AuditHash ||
-            !dispatch.RootElement.TryGetProperty("inputs", out JsonElement inputs))
-            throw new InvalidOperationException("The hosted dispatch must carry the exact audited build record.");
+            push.RootElement.GetProperty("deleted").ValueKind != JsonValueKind.False ||
+            push.RootElement.GetProperty("after").GetString() != campaign.Sha ||
+            push.RootElement.GetProperty("ref").GetString() != campaign.Ref ||
+            EnvironmentValue("GITHUB_REF") != campaign.Ref || EnvironmentValue("GITHUB_SHA") != campaign.Sha)
+            throw new InvalidOperationException("The hosted push must match the admitted source, branch and audit.");
         var audit = JsonSerializer.Deserialize<CostBuildAudit>(bytes, CostFixtures.Json)
             ?? throw new InvalidDataException("The build audit is empty.");
         if (audit.Instrumented != JoltCostScope.ProbesAvailable)
@@ -71,11 +74,11 @@ internal static class CostAdmission
             if (KhaozNative.khaoz_physics_cost_database(destination, (uint)database.Length) != database.Length)
                 throw new InvalidOperationException("The loaded cost artifact lacks a compilation database digest.");
         string binaryDatabase = Encoding.ASCII.GetString(database);
-        return Validate(request, audit, binaryFlags, binarySha, binaryDatabase, actualArtifactHash, detachedHead, inputs);
+        return Validate(request, audit, binaryFlags, binarySha, binaryDatabase, actualArtifactHash, detachedHead, campaign);
     }
 
     internal static CostApproval Validate(CostRequest request, CostBuildAudit audit, uint binaryFlags,
-        string binarySha, string binaryDatabase, string artifactHash, string detachedHead, JsonElement inputs)
+        string binarySha, string binaryDatabase, string artifactHash, string detachedHead, CostCampaign campaign)
     {
         if (request.Sha != detachedHead || request.Sha != binarySha || audit.Sha != request.Sha || audit.Rid != request.Rid ||
             audit.ArtifactHash != artifactHash || artifactHash != request.ArtifactHash || audit.Runner != request.Runner ||
@@ -86,12 +89,17 @@ internal static class CostAdmission
             audit.FloatingPoint != "precise/no-contraction" || !IsDigest(audit.CompileCommandsHash, 64) ||
             !IsDigest(request.Sha, 40) || !IsDigest(request.ArtifactHash, 64) || !IsDigest(request.FixtureHash, 64) ||
             !IsDigest(request.AuditHash, 64) || binaryFlags != audit.ExpectedFlags() ||
-            inputs.ValueKind != JsonValueKind.Object || !request.Inputs().All(row =>
-                inputs.TryGetProperty(row.Key, out JsonElement entry) && entry.ValueKind == JsonValueKind.String &&
-                entry.ValueEquals(row.Value)) ||
             !int.TryParse(request.Count, NumberStyles.None, CultureInfo.InvariantCulture, out int count) ||
-            count is < 1 or > 600)
-            throw new InvalidOperationException("The dispatch, audited build, binary flags or runner identity differ.");
+            count is < 1 or > 600 || count.ToString(CultureInfo.InvariantCulture) != request.Count ||
+            campaign.Sha != request.Sha || campaign.Workload != request.Workload ||
+            campaign.Host != request.Rid || campaign.Determinism != request.Determinism ||
+            campaign.Samples != count || campaign.RecipeSha256 != request.FixtureHash ||
+            campaign.Window is < 1 or > 999 || campaign.Ref != CostCampaign.Branch(request, campaign.Window) ||
+            campaign.Run.ToString(CultureInfo.InvariantCulture) != request.Runner.Run ||
+            campaign.Attempt.ToString(CultureInfo.InvariantCulture) != request.Runner.Attempt ||
+            request.Workload is not ("physics" or "cloth") ||
+            (request.Workload == "cloth" && (count < 3 || request.Determinism != "on")))
+            throw new InvalidOperationException("The campaign, audited build, binary flags or runner identity differ.");
         return new(request, audit, count);
     }
 

@@ -1,6 +1,9 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics.Jolt;
@@ -79,15 +82,38 @@ public sealed class ClothFixturePacketTests
     }
 
     [Fact]
-    public void PacketRefusesChangedPortableBytes()
+    public void ScorerRejectsTransientStrainDuringWithdrawal()
+    {
+        var fixture = Cases.Value.Single(item => !item.Flat);
+        double time = fixture.Motion.WithdrawalStart + fixture.Bounds.WithdrawalTime / 2;
+        ClothFrame[] frames = (ClothFrame[])fixture.Direct.Frames.Clone();
+        int index = Array.FindIndex(frames, frame => frame.Time == time);
+        Assert.True(index >= 0);
+        ClothFrame frame = frames[index];
+        Vector3[] positions = frame.Visible.ToArray();
+        ClothPoint hem = fixture.Surface.Probes.Hem;
+        Vector3 displacement = .01f * Vector3.UnitX;
+        positions[hem.Lining] += displacement;
+        positions[hem.Outer] += displacement;
+        frames[index] = frame with { Visible = positions };
+
+        ClothScore score = ClothReferenceMeasurements.Score(fixture, frames);
+
+        Assert.Equal(ClothFailure.Strain, score.Failures);
+        Assert.Equal(time, score.FirstFailureTime);
+    }
+
+    [Fact]
+    public void PacketRefusesMismatchedWholePacketDigest()
     {
         using var reference = Open("reference.json");
         using var input = Open("portable-inputs.bin");
-        using var copy = new MemoryStream();
-        input.CopyTo(copy);
-        copy.GetBuffer()[0] ^= 1;
-        copy.Position = 0;
-        Assert.Throws<InvalidDataException>(() => ClothFixturePacket.Read(copy, reference));
+        JsonNode manifest = JsonNode.Parse(reference)!;
+        const string digestKey = "portableInputSha256";
+        string digest = manifest[digestKey]!.GetValue<string>();
+        manifest[digestKey] = (digest[0] == '0' ? "1" : "0") + digest[1..];
+        using var changed = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(manifest));
+        Assert.Throws<InvalidDataException>(() => ClothFixturePacket.Read(input, changed));
     }
 
     private static System.Collections.Generic.IReadOnlyList<ClothFixtureCase> Load()

@@ -66,10 +66,12 @@ internal static class ClothReferenceMeasurements
             score.Crossings += current.Crossings;
             score.Contained += current.Contained;
             score.Seam = MathF.Max(score.Seam, current.Seam);
+            score.Strain = MathF.Max(score.Strain, current.Strain);
             score.Check(current.Clearance >= -ClothBounds.Clearance, ClothFailure.Clearance, sample);
             score.Check(score.Crossings <= bounds.Crossings, ClothFailure.Crossing, sample);
             score.Check(score.Contained <= bounds.Contained, ClothFailure.Containment, sample);
             score.Check(current.Seam <= bounds.Seam, ClothFailure.Seam, sample);
+            score.Check(current.Strain <= bounds.Strain, ClothFailure.Strain, sample);
             score.Check(!frame.Refused || ++score.Refusals <= bounds.Refusals, ClothFailure.Refusal, sample);
             score.Check(!frame.Recovered || ++score.Recoveries <= bounds.Recoveries, ClothFailure.Recovery, sample);
             score.Check(frame.BroadVisits >= 0 && frame.BroadVisits <= bounds.BroadVisits &&
@@ -94,12 +96,10 @@ internal static class ClothReferenceMeasurements
             }
 
             score.Fail(bearing.Observe(sample, current, score), sample.Time);
-            score.Strain = MathF.Max(score.Strain, current.Strain);
             score.Bridge = MathF.Min(score.Bridge, current.Bridge);
             score.HemAngle = MathF.Max(score.HemAngle, current.HemAngle);
             score.MinSlip = MathF.Min(score.MinSlip, current.Slip);
             score.MaxSlip = MathF.Max(score.MaxSlip, current.Slip);
-            score.Check(current.Strain <= bounds.Strain, ClothFailure.Strain, sample);
             score.Check(current.Bridge >= bounds.Bridge, ClothFailure.Bridge, sample);
             score.Check(current.HemAngle <= bounds.HemAngle, ClothFailure.HemAngle, sample);
             if (!fixture.Flat || sample.Closing.Phase == 0)

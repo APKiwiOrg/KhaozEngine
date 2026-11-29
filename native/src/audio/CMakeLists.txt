@@ -39,7 +39,8 @@ foreach(codec khaoz_audio_ogg khaoz_audio_vorbis khaoz_audio_miniaudio)
     set_target_properties(${codec} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endforeach()
 
-target_sources(khaoz_native_objects PRIVATE audio_abi.cpp audio_file.cpp decoder.cpp vorbis_decoder.cpp)
+target_sources(khaoz_native_objects PRIVATE audio_abi.cpp audio_file.cpp audio_tokens.cpp decoder.cpp
+    mixer.cpp mixer_abi.cpp music_track.cpp pcm_ring.cpp voice_table.cpp vorbis_decoder.cpp)
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_audio_miniaudio khaoz_audio_vorbis)
 target_link_libraries(khaoz_native PRIVATE khaoz_audio_miniaudio khaoz_audio_vorbis)
 

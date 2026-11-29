@@ -131,6 +131,33 @@ sh native/scripts/generate-bindings.sh --check
 python3 native/scripts/check-native-abi.py --source
 ```
 
+### Device-free audio mixer
+
+The [audio ABI](include/khaoz/khaoz_audio.h) owns mixer contexts with 16 one-shot voices, four
+protected loops and up to 256 decoded clips. The per-context clip table budgets 32 MiB for retained
+PCM16 storage. One-shots take idle slots first, then steal the lowest-priority voice with rotating tie
+breaks. Loop starts report capacity when all protected slots are active. Clip and playback
+tokens identify one admission in one context. A stale token cannot affect a replacement.
+
+Controls and rendering share a lock between 256-frame blocks. Successful loop stop releases
+the voice's clip reference. Clip unload detaches all voices before releasing the clip, and a
+detach refusal preserves the clip and its playback tokens for retry. Control never waits for
+the sink. Queued output carries only PCM and can drain after stop or unload.
+
+The worker mixes interleaved stereo float PCM at 48 kHz into an output ring of four blocks.
+Mono and stereo assets up to 384 kHz are linearly resampled. Stereo SFX preserve their original channel gains.
+Mono SFX use equal-power panning and, when positional, the supplied clamped inverse-distance
+curve. The host passes effective gains, including its bus and fade policy, in the start and
+update controls. The internal single-consumer sink copies available frames, zero-fills any
+shortfall and publishes counters without acquiring the control lock.
+
+Music start opens a resolved WAV, MP3 or Ogg Vorbis path and primes up to 256 source frames.
+An invalid, unreadable or empty asset returns a typed result and leaves current playback in
+place. The decode worker reads outside the mixer lock and stages PCM in a bounded source ring.
+Pause retains the source cursor. Update reports stopped, playing, paused, underrun, EOF or
+decode fault. EOF and faults appear after queued source PCM drains. Device availability is
+zero for the device-free context.
+
 ### Visual decode
 
 The `image` domain probes encoded visual headers and decodes into a caller-owned RGBA8 buffer.

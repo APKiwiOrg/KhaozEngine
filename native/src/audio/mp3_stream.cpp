@@ -1,5 +1,6 @@
 #include "mp3_stream.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace khaoz::audio {
@@ -114,17 +115,22 @@ bool is_mp3_metadata_frame(const Mp3Frame& frame) noexcept {
 
 std::span<const uint8_t> Mp3Stream::peek(size_t required) noexcept {
     if (end_ - cursor_ < required && !exhausted_) {
-        if (buffer_.size() - cursor_ < required) {
+        // Reserve a full read beside the lookahead so resync does not refill for each candidate byte.
+        if (buffer_.size() - end_ < lookahead_bytes) {
             end_ -= cursor_;
             std::memmove(buffer_.data(), buffer_.data() + cursor_, end_);
             cursor_ = 0;
         }
-        const auto space = buffer_.size() - end_;
-        const auto read = source_->read(buffer_.data() + end_, 1, space);
+        const auto read = source_->read(buffer_.data() + end_, 1, lookahead_bytes);
         end_ += read;
-        exhausted_ = read < space;
+        exhausted_ = read < lookahead_bytes || source_->faulted();
     }
     return std::span(buffer_).subspan(cursor_, end_ - cursor_);
+}
+
+std::span<const uint8_t> Mp3Stream::lookahead() noexcept {
+    const auto bytes = peek(lookahead_bytes);
+    return bytes.first(std::min(bytes.size(), lookahead_bytes));
 }
 
 std::optional<Mp3FrameHeader> Mp3Stream::header_at(size_t offset) noexcept {
@@ -140,7 +146,7 @@ bool Mp3Stream::skip_leading_id3() noexcept {
         const auto bytes = peek(10);
         const auto size = leading_id3_size(bytes);
         if (!size) {
-            return !source_->faulted();
+            return true;
         }
         if (*size <= bytes.size()) {
             cursor_ += *size;
@@ -155,7 +161,7 @@ bool Mp3Stream::skip_leading_id3() noexcept {
 }
 
 bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrames count) noexcept {
-    const auto window = peek(buffer_.size());
+    const auto window = lookahead();
     const auto minimum = static_cast<size_t>(count);
     if (count == SyncFrames::search && free_format_bytes_ != 0 &&
         measure_run(window, candidate, free_format_bytes_).complete >= minimum) {
@@ -188,8 +194,7 @@ std::optional<Mp3FrameHeader> Mp3Stream::find_frame_run() noexcept {
                 if (find_free_format_size(*header, SyncFrames::search)) {
                     return header;
                 }
-            } else if (measure_run(peek(buffer_.size()), *header, 0).complete >=
-                       static_cast<size_t>(SyncFrames::search)) {
+            } else if (measure_run(lookahead(), *header, 0).complete >= static_cast<size_t>(SyncFrames::search)) {
                 free_format_bytes_ = 0;
                 return header;
             }
@@ -231,11 +236,8 @@ Mp3Frame Mp3Stream::next_frame() noexcept {
 
     const auto length = header->frame_size(free_format_bytes_);
     const auto bytes = peek(length);
-    if (source_->faulted()) {
-        return {.reason = KHAOZ_AUDIO_DECODE_IO_FAULT};
-    }
     if (bytes.size() < length) {
-        return {.reason = KHAOZ_AUDIO_DECODE_MALFORMED_DATA};
+        return {.reason = source_->faulted() ? KHAOZ_AUDIO_DECODE_IO_FAULT : KHAOZ_AUDIO_DECODE_MALFORMED_DATA};
     }
 
     cursor_ += length;

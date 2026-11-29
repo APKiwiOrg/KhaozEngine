@@ -11,19 +11,33 @@ internal sealed class CompiledModelOutputShaders(IGpuResourceFactory factory, IG
 
     internal IGpuShaderSet Select(in GpuOutputDescription outputs, string ordinaryId, string motionId,
         Func<IGpuShaderSet> ordinary, Func<IGpuShaderSet> motion)
+        => Select(outputs, ordinaryId, motionId, ordinary, motion, static shaders => shaders);
+
+    internal TResult Select<TResult>(in GpuOutputDescription outputs, string ordinaryId, string motionId,
+        Func<IGpuShaderSet> ordinary, Func<IGpuShaderSet> motion, Func<IGpuShaderSet, TResult> build)
     {
         var output = ModelShaderOutputs.From(outputs);
         if (output.Variant.Length == 0)
-            return output.Motion ? motion() : ordinary();
+            return build(output.Motion ? motion() : ordinary());
 
         var id = output.Motion ? motionId : ordinaryId;
         var key = (id, output.Variant);
         if (_sets.TryGetValue(key, out var existing))
-            return existing.Shaders;
+            return build(existing.Shaders);
 
         var shaders = factory.CreateShaders(source.Get(id, output.Variant));
+        TResult candidate;
+        try
+        {
+            candidate = build(shaders);
+        }
+        catch
+        {
+            shaders.Dispose();
+            throw;
+        }
         _sets.Add(key, (shaders, output.AmbientSlot >= 0));
-        return shaders;
+        return candidate;
     }
 
     internal void EnsureCompilationReady()

@@ -57,6 +57,8 @@ passes have their own programs. Distortion writes its offset field for `post.dis
 The textured billboard, beam, trail and overlay mesh pairs select ordinary or motion programs from the
 framebuffer. Their `visibility3` and `visibility4` variants write zero to the visibility slot while the
 pipeline preserves the destination. The normal, depth and motion attachments use the same preserve blend.
+Each effect builds its complete replacement pipeline set before it retires the working set. A refused
+replacement releases the candidate and leaves the working set available for retry.
 
 Billboards after post use `khaoz.tonemap` to map haze into display space before combining it with the
 billboard's source colour. Particles use premultiplied fog and scale haze by coverage and the

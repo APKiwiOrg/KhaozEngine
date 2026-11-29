@@ -79,6 +79,42 @@ public sealed class EffectAtmosphereCommandTests
             program.Bindings.Skip(prefix).Select(b => (b.Set, b.Binding, b.Name, b.Kind)));
     }
 
+    [Theory]
+    [InlineData("effects.billboard", 1)]
+    [InlineData("effects.particle", 6)]
+    public void EffectDrawBindsTheSceneAtmosphereAtItsHostPrefix(string id, int prefix)
+    {
+        using var rig = new HeadlessSceneRig();
+        rig.Scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
+        rig.Scene.Camera.Frame(Vector3.Zero, new Vector3(6, 4, 6));
+        using var commands = new RecordingGpuCommandList(new NullGpuCommandList())
+        {
+            CaptureBindings = true,
+            CaptureInstancedBindings = true,
+        };
+        rig.Frame(scene =>
+        {
+            if (id == "effects.billboard")
+                scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+            else
+                scene.DrawParticle(new ParticleSprite { Position = Vector3.Zero, Size = 1f, Color = Color.White });
+        }, commands);
+
+        var draw = Assert.Single(commands.Bindings, b => (b.Pipeline as FakePipeline)?.Request?.ProgramId == id);
+        var set = Assert.IsType<FakeResourceSet>(draw.Sets[0].Set);
+        var layout = Assert.IsType<FakeResourceLayout>(set.Layout).Description.Elements;
+        Assert.Equal(prefix + 3, layout.Length);
+        Assert.Equal(prefix + 3, set.Resources.Length);
+        Assert.Equal(new[] { "Atmosphere", "AtmoSkyView", "AtmoSkySampler" }, layout.Skip(prefix).Select(e => e.Name));
+        Assert.Equal(new[] { GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler },
+            layout.Skip(prefix).Select(e => e.Kind));
+        Assert.All(layout.Skip(prefix), e => Assert.Equal(GpuShaderStages.Fragment, e.Stages));
+        var atmosphere = rig.Scene.AtmosphereForTests.Bindings;
+        Assert.Same(atmosphere.Uniforms, set.Resources[prefix]);
+        Assert.Same(atmosphere.SkyView, set.Resources[prefix + 1]);
+        Assert.Same(atmosphere.SkySampler, set.Resources[prefix + 2]);
+    }
+
     [Fact]
     public void ScreenOverlaysAndDepthLinesShareTheLineProgramWithTheirOwnPipelineState()
     {

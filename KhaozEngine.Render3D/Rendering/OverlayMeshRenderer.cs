@@ -38,11 +38,8 @@ namespace KhaozEngine.Render3D.Rendering
         const int SlotBytes = 256;
 
         readonly IGpuDevice _gd;
-        readonly IGpuShaderSet _shaders;
-        readonly CompiledModelOutputShaders _shaderVariants;
-        IGpuShaderSet? _motionShaders;
+        readonly EffectModelPipelines _pipelines;
         readonly IGpuResourceLayout _layout;
-        IGpuPipeline _pipeline;   // rebuilt by SetOutputs when the MRT sample count (MSAA) changes
         // Grown-out UBOs and their sets enter the scene retirement queue because a submitted frame may still read
         // them. This is the same lifetime rule as ModelRenderer.EnsureInstanceCapacity.
         readonly GpuRetireQueue _retired;
@@ -78,46 +75,24 @@ namespace KhaozEngine.Render3D.Rendering
             _gd = gd;
             _retired = retired;
             var f = gd.Factory;
-            _shaderVariants = new(f, Render3DShaderBundle.Source);
-            _shaders = f.CreateShaders(Render3DShaderBundle.Get("effects.overlay-mesh"));
-            IGpuShaderSet shaders;
-            try
-            {
-                shaders = SelectShaders(modelOutputs);
-            }
-            catch
-            {
-                _shaders.Dispose();
-                throw;
-            }
+            _pipelines = new(f, "effects.overlay-mesh", "effects.overlay-mesh-motion", modelOutputs, out var shaders);
 
             _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 // Dynamic-offset UBO: the set binds a 128-byte window (ViewProj + World); each draw supplies its slot's
                 // byte offset. Read in the vertex stage only.
                 new GpuResourceLayoutElement("Draw", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
 
-            _pipeline = BuildPipeline(f, modelOutputs, shaders);
+            _pipelines.Initialize(shaders, Dispose, selected => BuildPipeline(f, modelOutputs, selected));
         }
 
         /// <summary>Rebuild the pipeline for a new model-MRT output description.</summary>
         public void SetOutputs(GpuOutputDescription modelOutputs)
         {
-            IGpuShaderSet shaders = SelectShaders(modelOutputs);
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _shaderVariants.Release(_retired);
-            _retired.Retire(_pipeline);
-            _pipeline = BuildPipeline(_gd.Factory, modelOutputs, shaders);
-            if (MotionMath.IsTemporal(modelOutputs)) return;
-            // The temporal program the old pipeline used goes where this pass's grown-out buffers go.
-            _retired.Retire(_motionShaders);
-            _motionShaders = null;
+            _pipelines.Rebuild(modelOutputs, _retired, shaders => BuildPipeline(_gd.Factory, modelOutputs, shaders));
         }
 
         /// <summary>Whether the temporal program is held. For tests.</summary>
-        internal bool HoldsMotionShadersForTests => _motionShaders is not null;
-
-        IGpuShaderSet SelectShaders(in GpuOutputDescription outputs) =>
-            _shaderVariants.Select(outputs, "effects.overlay-mesh", "effects.overlay-mesh-motion", () => _shaders,
-                () => _motionShaders ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("effects.overlay-mesh-motion")));
+        internal bool HoldsMotionShadersForTests => _pipelines.HoldsMotionShaders;
 
         IGpuPipeline BuildPipeline(IGpuResourceFactory f, GpuOutputDescription modelOutputs, IGpuShaderSet shaders)
         {
@@ -174,7 +149,7 @@ namespace KhaozEngine.Render3D.Rendering
             cl.UpdateBuffer(_ubo!, 0, (ReadOnlySpan<byte>)_image);
             foreach (QueuedDraw d in _queue)
             {
-                cl.SetPipeline(_pipeline);
+                cl.SetPipeline(_pipelines.Primary);
                 cl.SetGraphicsResourceSet(0, _set!, (uint)(d.DrawIndex * SlotBytes));   // dynamic offset selects this draw's slot
                 cl.SetVertexBuffer(0, d.Vb);
                 cl.SetIndexBuffer(d.Ib, d.IndexFormat);
@@ -227,10 +202,8 @@ namespace KhaozEngine.Render3D.Rendering
         {
             if (_ownsRetired) _retired.Dispose();
             _set?.Dispose();
-            _pipeline.Dispose();
+            _pipelines.Dispose();
             _layout.Dispose();
-            _shaders.Dispose(); _shaderVariants.Dispose();
-            _motionShaders?.Dispose();
             _ubo?.Dispose();
         }
     }

@@ -58,12 +58,14 @@ public sealed class CompiledShaderFactoryConstructionTests
     }
 
     [Fact]
-    public void SceneReleasesResourcesWhenAnEffectRefusesAfterPostPreflight()
+    public void LateEffectRefusalReleasesResourcesAndLetsTheCallerAdjustShadowSettings()
     {
         using var gpu = new FakeGpuDevice(Backend);
         var factory = new CompiledFactory(gpu.Factory, refusedProgramId: "effects.distortion");
+        var shadows = new ShadowSettings { ShadowMapResolution = 256 };
 
-        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(() => ConstructSceneHost(gpu, factory, preview: false));
+        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(
+            () => ConstructSceneHost(gpu, factory, preview: false, shadows));
 
         Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
         Assert.Equal("effects.distortion", refusal.ProgramId);
@@ -71,6 +73,13 @@ public sealed class CompiledShaderFactoryConstructionTests
         var handles = (FakeGpuResourceFactory)gpu.Factory;
         Assert.Contains(handles.ShaderSets, shaders => shaders.Program?.Id == "post.palette");
         AssertNoLiveResources(handles, factory);
+
+        shadows.ShadowMapResolution = 512;
+        using var retry = new FakeGpuDevice(Backend);
+        ConstructSceneHost(retry, new CompiledFactory(retry.Factory), preview: false, shadows);
+        Assert.Equal(512, shadows.ShadowMapResolution);
+        Assert.True(shadows.AtlasCommitted);
+        Assert.Throws<InvalidOperationException>(() => shadows.ShadowMapResolution = 256);
     }
 
     [Fact]
@@ -118,17 +127,17 @@ public sealed class CompiledShaderFactoryConstructionTests
         Assert.Equal((32u, 1u, 1u), (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
     }
 
-    static void ConstructSceneHost(FakeGpuDevice gpu, IGpuResourceFactory factory, bool preview)
+    static void ConstructSceneHost(FakeGpuDevice gpu, IGpuResourceFactory factory, bool preview, ShadowSettings? shadows = null)
     {
         using var device = new RecordingDevice((IGpuDevice)gpu, factory);
         if (preview)
         {
-            using var surface = new Render3DPreview(device, 8, 8);
+            using var surface = new Render3DPreview(device, 8, 8, shadows);
             return;
         }
         using var backend = new BackendProviderScope(Backend, new FakeBackendProvider(Backend) { Device = device });
         using var env = new EnvScope(GpuBackendSelector.EnvVarName, "vulkan-native");
-        Render3DSnapshot.CaptureSequence(8, 8, _ => { }, (_, _) => { }, frames: 1, onFrame: (_, _) => { }, warmupFrames: 1);
+        Render3DSnapshot.CaptureSequence(8, 8, _ => { }, (_, _) => { }, frames: 1, onFrame: (_, _) => { }, warmupFrames: 1, shadows: shadows);
     }
 
     static void AssertNoLiveResources(FakeGpuResourceFactory handles, LegacyFactory factory)

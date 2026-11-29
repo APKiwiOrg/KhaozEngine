@@ -42,10 +42,7 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuBuffer _ubo;              // mat4 ViewProj + vec4 Time (80 bytes)
         readonly IGpuResourceLayout _layout;   // UBO (vertex + fragment)
         readonly IGpuResourceSet _set;
-        readonly IGpuShaderSet _shaders;
-        readonly CompiledModelOutputShaders _shaderVariants;
-        IGpuShaderSet? _motionShaders;
-        IGpuPipeline _pipeline;                // rebuilt by SetOutputs when the MRT sample count (MSAA) changes
+        readonly EffectModelPipelines _pipelines;
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
@@ -53,18 +50,7 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             var factory = gd.Factory;
-            _shaderVariants = new(factory, Render3DShaderBundle.Source);
-            _shaders = factory.CreateShaders(Render3DShaderBundle.Get("effects.beam"));
-            IGpuShaderSet shaders;
-            try
-            {
-                shaders = SelectShaders(modelOutputs);
-            }
-            catch
-            {
-                _shaders.Dispose();
-                throw;
-            }
+            _pipelines = new(factory, "effects.beam", "effects.beam-motion", modelOutputs, out var shaders);
 
             _ownsAtmosphere = atmosphere is null;
             _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
@@ -74,28 +60,17 @@ namespace KhaozEngine.Render3D.Rendering
                 new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment))));
             _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo)));
 
-            _pipeline = BuildPipeline(factory, modelOutputs, shaders);
+            _pipelines.Initialize(shaders, Dispose, selected => BuildPipeline(factory, modelOutputs, selected));
         }
 
         /// <summary>Rebuild the pipeline for a new model-MRT output description.</summary>
         public void SetOutputs(GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null)
         {
-            IGpuShaderSet shaders = SelectShaders(modelOutputs);
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _shaderVariants.Release(retired);
-            ResourceRetirement.Free(_pipeline, retired);
-            _pipeline = BuildPipeline(_gd.Factory, modelOutputs, shaders);
-            if (MotionMath.IsTemporal(modelOutputs)) return;
-            // The old pipeline and its temporal program share the completion boundary.
-            ResourceRetirement.Free(_motionShaders, retired);
-            _motionShaders = null;
+            _pipelines.Rebuild(modelOutputs, retired, shaders => BuildPipeline(_gd.Factory, modelOutputs, shaders));
         }
 
         /// <summary>Whether the temporal program is held. For tests.</summary>
-        internal bool HoldsMotionShadersForTests => _motionShaders is not null;
-
-        IGpuShaderSet SelectShaders(in GpuOutputDescription outputs) =>
-            _shaderVariants.Select(outputs, "effects.beam", "effects.beam-motion", () => _shaders,
-                () => _motionShaders ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("effects.beam-motion")));
+        internal bool HoldsMotionShadersForTests => _pipelines.HoldsMotionShaders;
 
         IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, IGpuShaderSet shaders)
         {
@@ -148,7 +123,7 @@ namespace KhaozEngine.Render3D.Rendering
             cl.UpdateBuffer(_vb!, 0, verts);
 
             cl.SetFramebuffer(target);
-            cl.SetPipeline(_pipeline);
+            cl.SetPipeline(_pipelines.Primary);
             cl.SetGraphicsResourceSet(0, _set);
             cl.SetVertexBuffer(0, _vb!);
             cl.Draw((uint)verts.Length, 1, 0, 0);
@@ -164,9 +139,7 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _pipeline.Dispose();
-            _shaders.Dispose(); _shaderVariants.Dispose();
-            _motionShaders?.Dispose();
+            _pipelines.Dispose();
             _set.Dispose();
             _layout.Dispose();
             _ubo.Dispose();

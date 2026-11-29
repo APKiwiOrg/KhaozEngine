@@ -218,7 +218,12 @@ public sealed partial class AtmosphereFogGoldenTests : IClassFixture<AtmosphereG
                 var expected = AtmosphereFog.Shade(scene.Post.Atmosphere, model, frame, Vector3.Zero,
                     Vector3.Zero, new Vector3(0, 0, 20000), Vector3.Zero);
                 var mapped = TonemapMath.Map(expected.X, expected.Y, expected.Z, 1, 0, scene.Post.Hdr.ChromaPreservation);
-                Vector3 error = Vector3.Abs(Patch(alpha, 240, 160) - new Vector3(mapped.R, mapped.G, mapped.B));
+                Vector3 expectedDisplay = new(mapped.R, mapped.G, mapped.B);
+                Vector3 whiteHaze = Vector3.One - AtmosphereFog.Transmittance(scene.Post.Atmosphere, 20000, 0, 0);
+                var mappedWhite = TonemapMath.Map(whiteHaze.X, whiteHaze.Y, whiteHaze.Z, 1, 0, scene.Post.Hdr.ChromaPreservation);
+                Vector3 whiteError = Vector3.Abs(expectedDisplay - new Vector3(mappedWhite.R, mappedWhite.G, mappedWhite.B));
+                Assert.True(MathF.Max(whiteError.X, MathF.Max(whiteError.Y, whiteError.Z)) > .06f);
+                Vector3 error = Vector3.Abs(Patch(alpha, 240, 160) - expectedDisplay);
                 Assert.True(MathF.Max(error.X, MathF.Max(error.Y, error.Z)) <= .03f,
                     $"{kind}, temporal={temporal}, alpha fog error {error}");
                 byte[] fogged = _fixture.CaptureEffects(Configure, s => Draw(s, BillboardBlend.Additive, Color.White), opaqueReceiver: true);

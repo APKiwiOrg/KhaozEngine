@@ -23,7 +23,6 @@ namespace KhaozEngine.Render3D
                 ShadowSettings shadow0 = Post.Quality.Shadows;
                 _model = new ModelRenderer(gd, _res.ModelFB.Outputs,
                     shadow0.ShadowMapResolution, shadow0.ResolvedCascadeCount, _retired, _atmosphere.Bindings, Post.Quality.MaterialAnisotropy);
-                shadow0.CommitAtlas();
                 _post = new PixelPostProcess(gd, _res.PingAFB.Outputs, targetOutput, postShaders);
                 _post.BindTargets(_res);
                 _lines = new LineRenderer(gd, targetOutput);
@@ -44,6 +43,7 @@ namespace KhaozEngine.Render3D
                 _overlayMeshes = new Rendering.OverlayMeshRenderer(gd, _res.ModelFB.Outputs, _retired);
                 _silhouettes = new Rendering.SilhouetteRenderer(gd, _res.ModelFB.Outputs);
                 _targetOutlines = new Rendering.TargetOutlineRenderer(gd, targetOutput);
+                shadow0.CommitAtlas();
             }
             catch (GpuCompiledShaderUnsupportedException)
             {

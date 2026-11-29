@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
@@ -75,4 +78,76 @@ public sealed class TransparentMotionPipelineTests
                 || r.FragmentGlsl.Contains("oMotion", StringComparison.Ordinal));
         }
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RefusedSecondPipelineKeepsBothWorkingBlendsAndCanBeRetried(bool billboard)
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        using var workingTarget = new RenderResources(device, 8, 8, hdrColor: true);
+        using var candidateTarget = new RenderResources(device, 8, 8, hdrColor: true);
+        candidateTarget.Resize(8, 8, false, 1, false, true, motion: true, visibility: billboard);
+        using var texture = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
+        using var billboards = billboard ? new TexturedBillboardRenderer(device, workingTarget.ModelFB.Outputs) : null;
+        using var trail = billboard ? null : new TrailRenderer(device, workingTarget.ModelFB.Outputs);
+        using var textureSet = billboards?.CreateTextureSet(texture);
+        string motionId = billboard ? "effects.textured-billboard-motion" : "effects.trail-motion";
+        var refusedBlend = billboard ? GpuBlendAttachment.Additive : GpuBlendAttachment.AlphaBlend;
+
+        FakePipeline[] DrawBlends(IGpuFramebuffer target)
+        {
+            var bound = new List<FakePipeline>();
+            using var commands = new NullGpuCommandList { PipelineBinding = pipeline => bound.Add(Assert.IsType<FakePipeline>(pipeline)) };
+            if (billboards is not null)
+            {
+                billboards.SetViewProj(commands, Matrix4x4.Identity);
+                billboards.Draw(commands, [default], target, textureSet!, additive: false);
+                billboards.Draw(commands, [default], target, textureSet!, additive: true);
+            }
+            else
+            {
+                trail!.SetFrameUniforms(commands, Matrix4x4.Identity);
+                trail.Draw(commands, [default], target, TrailBlend.Alpha);
+                trail.Draw(commands, [default], target, TrailBlend.Additive);
+            }
+            return bound.ToArray();
+        }
+
+        void Rebuild()
+        {
+            if (billboards is not null) billboards.SetOutputs(candidateTarget.ModelFB.Outputs, retired);
+            else trail!.SetOutputs(candidateTarget.ModelFB.Outputs, retired);
+        }
+
+        var working = DrawBlends(workingTarget.ModelFB);
+        var workingShaders = factory.ShaderSets.Where(shaders => !shaders.Disposed).ToArray();
+        var refusal = new InvalidOperationException();
+        factory.PipelineCreationFailure = d => (d.ShaderSet as FakeShaderSet)?.Program?.Id == motionId
+            && d.BlendAttachments[0].Equals(refusedBlend) ? refusal : null;
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(Rebuild));
+        Assert.Equal(working, DrawBlends(workingTarget.ModelFB));
+        Assert.All(working, pipeline => Assert.False(pipeline.Disposed));
+        Assert.DoesNotContain(factory.Pipelines, pipeline => !pipeline.Disposed && !working.Contains(pipeline));
+        Assert.Equal(workingShaders, factory.ShaderSets.Where(shaders => !shaders.Disposed));
+        Assert.Equal(0, retired.PendingCount);
+
+        factory.PipelineCreationFailure = null;
+        Rebuild();
+        var active = DrawBlends(candidateTarget.ModelFB);
+        Assert.Equal(working.Length, active.Length);
+        Assert.All(active, pipeline =>
+        {
+            Assert.DoesNotContain(pipeline, working);
+            Assert.False(pipeline.Disposed);
+            Assert.Equal(motionId, pipeline.Request!.Value.Program!.Id);
+        });
+        Assert.All(working, pipeline => Assert.False(pipeline.Disposed));
+        retired.BeginFrame();
+        Assert.All(working, pipeline => Assert.True(pipeline.Disposed));
+    }
+
 }

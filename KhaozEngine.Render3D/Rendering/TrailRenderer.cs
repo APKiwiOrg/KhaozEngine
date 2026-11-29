@@ -38,11 +38,7 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceLayout _layout;   // UBO (vertex)
         readonly IGpuResourceSet _set;
         readonly IGpuResourceSet _additiveSet;
-        readonly IGpuShaderSet _shaders;
-        readonly CompiledModelOutputShaders _shaderVariants;
-        IGpuShaderSet? _motionShaders;
-        IGpuPipeline _additive;                // rebuilt by SetOutputs when the MRT sample count (MSAA) changes
-        IGpuPipeline _alpha;
+        readonly EffectModelPipelines _pipelines;
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
@@ -50,18 +46,7 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             var factory = gd.Factory;
-            _shaderVariants = new(factory, Render3DShaderBundle.Source);
-            _shaders = factory.CreateShaders(Render3DShaderBundle.Get("effects.trail"));
-            IGpuShaderSet shaders;
-            try
-            {
-                shaders = SelectShaders(modelOutputs);
-            }
-            catch
-            {
-                _shaders.Dispose();
-                throw;
-            }
+            _pipelines = new(factory, "effects.trail", "effects.trail-motion", modelOutputs, out var shaders);
 
             _ownsAtmosphere = atmosphere is null;
             _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
@@ -77,31 +62,22 @@ namespace KhaozEngine.Render3D.Rendering
             _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo)));
             _additiveSet = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_additiveUbo)));
 
-            _additive = BuildPipeline(factory, modelOutputs, shaders, GpuBlendAttachment.Additive);
-            _alpha = BuildPipeline(factory, modelOutputs, shaders, GpuBlendAttachment.AlphaBlend);
+            _pipelines.Initialize(shaders, Dispose,
+                selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.Additive),
+                selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.AlphaBlend));
         }
 
         /// <summary>Rebuild both pipelines for a new model-MRT output description.</summary>
         public void SetOutputs(GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null)
         {
-            IGpuShaderSet shaders = SelectShaders(modelOutputs);
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _shaderVariants.Release(retired);
-            ResourceRetirement.Free(_additive, retired);
-            ResourceRetirement.Free(_alpha, retired);
-            _additive = BuildPipeline(_gd.Factory, modelOutputs, shaders, GpuBlendAttachment.Additive);
-            _alpha = BuildPipeline(_gd.Factory, modelOutputs, shaders, GpuBlendAttachment.AlphaBlend);
-            if (MotionMath.IsTemporal(modelOutputs)) return;
-            // The old pipelines and their temporal program share the completion boundary.
-            ResourceRetirement.Free(_motionShaders, retired);
-            _motionShaders = null;
+            var factory = _gd.Factory;
+            _pipelines.Rebuild(modelOutputs, retired,
+                shaders => BuildPipeline(factory, modelOutputs, shaders, GpuBlendAttachment.Additive),
+                shaders => BuildPipeline(factory, modelOutputs, shaders, GpuBlendAttachment.AlphaBlend));
         }
 
         /// <summary>Whether the temporal program is held. For tests.</summary>
-        internal bool HoldsMotionShadersForTests => _motionShaders is not null;
-
-        IGpuShaderSet SelectShaders(in GpuOutputDescription outputs) =>
-            _shaderVariants.Select(outputs, "effects.trail", "effects.trail-motion", () => _shaders,
-                () => _motionShaders ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("effects.trail-motion")));
+        internal bool HoldsMotionShadersForTests => _pipelines.HoldsMotionShaders;
 
         IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, IGpuShaderSet shaders, GpuBlendAttachment color0)
         {
@@ -153,7 +129,7 @@ namespace KhaozEngine.Render3D.Rendering
             cl.UpdateBuffer(_vb!, 0, verts);
 
             cl.SetFramebuffer(target);
-            cl.SetPipeline(blend == TrailBlend.Alpha ? _alpha : _additive);
+            cl.SetPipeline(blend == TrailBlend.Alpha ? _pipelines.Secondary : _pipelines.Primary);
             cl.SetGraphicsResourceSet(0, blend == TrailBlend.Alpha || !_atmosphere.Enabled ? _set : _additiveSet);
             cl.SetVertexBuffer(0, _vb!);
             cl.Draw((uint)verts.Length, 1, 0, 0);
@@ -169,10 +145,7 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _additive.Dispose();
-            _alpha.Dispose();
-            _shaders.Dispose(); _shaderVariants.Dispose();
-            _motionShaders?.Dispose();
+            _pipelines.Dispose();
             _set.Dispose();
             _additiveSet.Dispose();
             _layout.Dispose();

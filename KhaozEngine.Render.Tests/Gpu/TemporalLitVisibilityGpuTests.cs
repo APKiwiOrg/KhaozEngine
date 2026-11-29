@@ -151,6 +151,41 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
         }
     }
 
+    [GpuTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void PreserverColorMatchesWithOrdinaryAndMotionOutputs(int writer)
+    {
+        Identity();
+
+        float[] CaptureModelColor(bool motion, bool draw)
+        {
+            stage.Configure(motion);
+            stage.Scene.Post.Hdr.Enabled = true;
+            if (motion)
+            {
+                stage.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+                stage.Scene.Post.Temporal.Upscale = TemporalUpscale.Native;
+            }
+
+            stage.Capture(s => { if (draw) s.Preserver(writer); });
+            if (motion) stage.Capture(_ => { }, begin: false);
+            Assert.Equal(Vector2.Zero, stage.Scene.CurrentFrameView.JitterPixels);
+            Assert.Equal(motion, stage.Scene.MotionResourcesForTests is not null);
+            return TemporalTextureIo.Read(stage.Device, stage.Scene.ColorTargetsForTests.ColorTex);
+        }
+
+        float[] empty = CaptureModelColor(motion: false, draw: false);
+        float[] ordinary = CaptureModelColor(motion: false, draw: true);
+        var ordinaryProjection = stage.Scene.CurrentFrameView.JitteredViewProjection;
+        float[] motion = CaptureModelColor(motion: true, draw: true);
+        Assert.Equal(ordinaryProjection, stage.Scene.CurrentFrameView.JitteredViewProjection);
+        Assert.False(empty.SequenceEqual(ordinary));
+        Assert.Equal(ordinary, motion);
+    }
+
     [GpuFact]
     public void SharedSceneMatchesFreshSceneAfterLayoutAndSampleChanges()
     {

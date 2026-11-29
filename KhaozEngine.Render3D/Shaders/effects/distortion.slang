@@ -66,7 +66,6 @@ float4 fragmentMain(DistortionVaryings input) : SV_Target0
     uint width, height;
     DepthTex.GetDimensions(width, height);
     float2 depthSize = float2(width, height);
-    // Fetch scene depth before the shape and soft-fade branches.
     float depth = DepthTex.Load(int3(int2(input.position.xy * ratio), 0)).r;
 
     float2 offset;

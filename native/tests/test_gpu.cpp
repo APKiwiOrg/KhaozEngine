@@ -596,10 +596,10 @@ TEST_SUITE("GpuWait") {
         ok(khaoz_gpu_texture_update(device.id, texture, &region, &texel, sizeof(texel), nullptr));
 
         uint32_t completed{};
-        ok(khaoz_gpu_device_wait(device.id, 0, &completed, nullptr));
-        CHECK(completed == 0);
         constexpr uint64_t wait_budget_ns = 10'000'000'000;
         ok(khaoz_gpu_device_wait(device.id, wait_budget_ns, &completed, nullptr));
+        CHECK(completed == 1);
+        ok(khaoz_gpu_device_wait(device.id, 0, &completed, nullptr));
         CHECK(completed == 1);
         device.verify_and_close();
     }

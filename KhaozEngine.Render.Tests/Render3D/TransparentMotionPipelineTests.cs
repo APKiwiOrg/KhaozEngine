@@ -124,7 +124,8 @@ public sealed class TransparentMotionPipelineTests
         }
 
         var working = DrawBlends(workingTarget.ModelFB);
-        var workingShaders = factory.ShaderSets.Where(shaders => !shaders.Disposed).ToArray();
+        var workingShaders = factory.ShaderSets.Where(shaders => !shaders.Disposed)
+            .ToHashSet<FakeShaderSet>(ReferenceEqualityComparer.Instance);
         var refusal = new InvalidOperationException();
         factory.PipelineCreationFailure = d => (d.ShaderSet as FakeShaderSet)?.Program?.Id == motionId
             && d.BlendAttachments[0].Equals(refusedBlend) ? refusal : null;
@@ -132,7 +133,7 @@ public sealed class TransparentMotionPipelineTests
         Assert.Equal(working, DrawBlends(workingTarget.ModelFB));
         Assert.All(working, pipeline => Assert.False(pipeline.Disposed));
         Assert.DoesNotContain(factory.Pipelines, pipeline => !pipeline.Disposed && !working.Contains(pipeline));
-        Assert.Equal(workingShaders, factory.ShaderSets.Where(shaders => !shaders.Disposed));
+        Assert.True(workingShaders.SetEquals(factory.ShaderSets.Where(shaders => !shaders.Disposed)));
         Assert.Equal(0, retired.PendingCount);
 
         factory.PipelineCreationFailure = null;

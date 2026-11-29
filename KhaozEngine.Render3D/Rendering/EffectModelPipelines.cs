@@ -12,7 +12,7 @@ internal sealed class EffectModelPipelines : IDisposable
     readonly CompiledModelOutputShaders _variants;
     readonly IGpuShaderSet _ordinary;
     IGpuShaderSet? _motion;
-    PipelineSet _active;
+    EffectPipelineSet _active;
 
     internal EffectModelPipelines(IGpuResourceFactory factory, string ordinaryId, string motionId,
         in GpuOutputDescription outputs, out IGpuShaderSet selected)
@@ -42,7 +42,7 @@ internal sealed class EffectModelPipelines : IDisposable
     {
         try
         {
-            _active = Build(shaders, primary, secondary);
+            _active = EffectPipelineSet.Build(shaders, primary, secondary);
         }
         catch
         {
@@ -55,11 +55,11 @@ internal sealed class EffectModelPipelines : IDisposable
         Func<IGpuShaderSet, IGpuPipeline>? secondary = null)
     {
         IGpuShaderSet? pendingMotion = _motion;
-        PipelineSet candidate;
+        EffectPipelineSet candidate;
         try
         {
             candidate = _variants.Select(outputs, _ordinaryId, _motionId, () => _ordinary,
-                () => pendingMotion ??= Create(_motionId), shaders => Build(shaders, primary, secondary));
+                () => pendingMotion ??= Create(_motionId), shaders => EffectPipelineSet.Build(shaders, primary, secondary));
         }
         catch
         {
@@ -68,9 +68,7 @@ internal sealed class EffectModelPipelines : IDisposable
         }
 
         _motion = pendingMotion;
-        PipelineSet outgoing = _active;
-        _active = candidate;
-        outgoing.Release(retired);
+        candidate.Publish(ref _active, retired);
         if (!ShadowVisibilityTargets.HasVisibility(outputs)) _variants.Release(retired);
         if (MotionMath.IsTemporal(outputs)) return;
         ResourceRetirement.Free(_motion, retired);
@@ -79,35 +77,11 @@ internal sealed class EffectModelPipelines : IDisposable
 
     IGpuShaderSet Create(string id) => _factory.CreateShaders(Render3DShaderBundle.Get(id));
 
-    static PipelineSet Build(IGpuShaderSet shaders, Func<IGpuShaderSet, IGpuPipeline> primary,
-        Func<IGpuShaderSet, IGpuPipeline>? secondary)
-    {
-        IGpuPipeline first = primary(shaders);
-        try
-        {
-            return new PipelineSet(first, secondary?.Invoke(shaders));
-        }
-        catch
-        {
-            first.Dispose();
-            throw;
-        }
-    }
-
     public void Dispose()
     {
         _active.Release(null);
         _variants.Dispose();
         _motion?.Dispose();
         _ordinary.Dispose();
-    }
-
-    readonly record struct PipelineSet(IGpuPipeline? Primary, IGpuPipeline? Secondary)
-    {
-        internal void Release(GpuRetireQueue? retired)
-        {
-            ResourceRetirement.Free(Primary, retired);
-            ResourceRetirement.Free(Secondary, retired);
-        }
     }
 }

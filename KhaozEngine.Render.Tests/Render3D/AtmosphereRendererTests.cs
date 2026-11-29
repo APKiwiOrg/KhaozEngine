@@ -565,15 +565,17 @@ public sealed class AtmosphereRendererTests
     }
 
     [Theory]
+    [InlineData(1)]
     [InlineData(3)]
     [InlineData(4)]
+    [InlineData(6)]
     [InlineData(7)]
     [InlineData(11)]
     public void BindingSuffix_PreservesExistingSlots(int count)
     {
         var prefix = Enumerable.Range(0, count).Select(i => new GpuResourceLayoutElement(
             "Existing" + i, GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex)).ToArray();
-        var result = AtmosphereBindings.AppendLayout(prefix);
+        var result = AtmosphereBindings.AppendLayout(prefix.ToArray());
         Assert.Equal(count + 3, result.Length);
         Assert.Equal(prefix, result.Take(count));
         Assert.Equal(GpuResourceKind.UniformBuffer, result[count].Kind);
@@ -583,15 +585,22 @@ public sealed class AtmosphereRendererTests
 
         using var device = new FakeGpuDevice();
         using var bindings = new AtmosphereBindings(device);
-        IGpuBindableResource[] resources = Enumerable.Range(0, count).Select(_ =>
-            (IGpuBindableResource)device.PointSampler).ToArray();
-        var appended = bindings.AppendResources(resources);
-        Assert.Equal(count + 3, appended.Length);
-        Assert.Equal(resources, appended.Take(count));
-        Assert.Same(bindings.Uniforms, appended[count]);
-        Assert.Same(bindings.SkyView, appended[count + 1]);
-        Assert.Same(bindings.SkySampler, appended[count + 2]);
-        Assert.Single(((FakeGpuResourceFactory)device.Factory).Textures);
+        IGpuBuffer[] resources = Enumerable.Range(0, count).Select(_ =>
+            device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer))).ToArray();
+        try
+        {
+            var appended = bindings.AppendResources(resources.Cast<IGpuBindableResource>().ToArray());
+            Assert.Equal(count + 3, appended.Length);
+            for (int i = 0; i < count; i++) Assert.Same(resources[i], appended[i]);
+            Assert.Same(bindings.Uniforms, appended[count]);
+            Assert.Same(bindings.SkyView, appended[count + 1]);
+            Assert.Same(bindings.SkySampler, appended[count + 2]);
+            Assert.Single(((FakeGpuResourceFactory)device.Factory).Textures);
+        }
+        finally
+        {
+            foreach (var resource in resources) resource.Dispose();
+        }
     }
 
     [Fact]

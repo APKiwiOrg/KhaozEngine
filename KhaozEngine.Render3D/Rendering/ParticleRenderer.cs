@@ -50,7 +50,7 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuDevice _gd;
         readonly IGpuShaderSet _shaders;
         readonly IGpuResourceLayout _layout;
-        IGpuPipeline _pipeline;                    // rebuilt by SetOutputs when the target sample count changes
+        EffectPipelineSet _pipelines;
         readonly IGpuBuffer _frameUbo;
         readonly GpuRetireQueue _retired;
         IGpuBuffer? _instances;
@@ -104,7 +104,7 @@ namespace KhaozEngine.Render3D.Rendering
             _frameUbo = f.CreateBuffer(new GpuBufferDescription(192, GpuBufferUsage.UniformBuffer));
             _dummyAtlas = MakeSolid1x1(f, gd, 255, 255, 255, 255);
             _dummyMv = MakeSolid1x1(f, gd, 128, 128, 0, 255);
-            _pipeline = Pipe(f, colorOutput);
+            _pipelines = EffectPipelineSet.Build(_shaders, shaders => Pipe(f, colorOutput, shaders));
         }
 
         // 1x1 RGBA8 texture of a single colour, no mip chain. Backs the dummy atlas + neutral motion sheet.
@@ -115,15 +115,14 @@ namespace KhaozEngine.Render3D.Rendering
             return tex;
         }
 
-        /// <summary>Rebuild the pipeline for a new color-target output description (e.g. the target became
-        /// multisampled for MSAA). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Rebuilds the pipeline for a new color target description.</summary>
         public void SetOutputs(GpuOutputDescription colorOutput)
         {
-            _retired.Retire(_pipeline);
-            _pipeline = Pipe(_gd.Factory, colorOutput);
+            var candidate = EffectPipelineSet.Build(_shaders, shaders => Pipe(_gd.Factory, colorOutput, shaders));
+            candidate.Publish(ref _pipelines, _retired);
         }
 
-        IGpuPipeline Pipe(IGpuResourceFactory f, GpuOutputDescription outputs) =>
+        IGpuPipeline Pipe(IGpuResourceFactory f, GpuOutputDescription outputs, IGpuShaderSet shaders) =>
             f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,
@@ -134,7 +133,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: false, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { _layout },
-                ShaderSet = _shaders,
+                ShaderSet = shaders,
                 // One instance-rate vertex stream carrying the six per-sprite vec4 attributes (locations 0..5,
                 // no holes, every attribute consumed by the vertex stage: the D3D11 contiguous-input contract).
                 VertexLayouts = new List<GpuVertexLayoutDescription>
@@ -347,7 +346,7 @@ namespace KhaozEngine.Render3D.Rendering
             int runCount = BuildRuns(sorted, _runs);
 
             cl.SetFramebuffer(res.ColorDepthFB);
-            cl.SetPipeline(_pipeline);
+            cl.SetPipeline(_pipelines.Primary!);
             cl.SetVertexBuffer(0, _instances!);
             for (int r = 0; r < runCount; r++)
             {
@@ -363,7 +362,7 @@ namespace KhaozEngine.Render3D.Rendering
             ClearSets(null);   // teardown, where a stall costs nothing
             _dummyAtlas.Dispose();
             _dummyMv.Dispose();
-            _pipeline.Dispose();
+            _pipelines.Release(null);
             _layout.Dispose(); _shaders.Dispose();
             _frameUbo.Dispose();
             _instances?.Dispose();

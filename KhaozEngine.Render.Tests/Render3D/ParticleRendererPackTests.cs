@@ -1,15 +1,17 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>Headless coverage of the pure per-instance packing for the modern particle pass. The GPU-side
-    /// look is covered by the particle showcase dumps and the particles golden.</summary>
+    /// <summary>Headless coverage of particle instance packing and pipeline replacement.</summary>
     public sealed class ParticleRendererPackTests
     {
         static ParticleSprite Sprite() => new()
@@ -26,6 +28,52 @@ namespace KhaozEngine.Tests.Render3D
             Stretch = 2f,
             Blend = BillboardBlend.Alpha,
         };
+
+        [Fact]
+        public void RefusedOutputRebuildKeepsTheWorkingPipelineAndCanBeRetried()
+        {
+            using var device = new FakeGpuDevice();
+            var factory = (FakeGpuResourceFactory)device.Factory;
+            using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+            using var workingTarget = new RenderResources(device, 8, 8, hdrColor: true);
+            using var replacementTarget = new RenderResources(device, 8, 8, hdrColor: false);
+            using var particles = new ParticleRenderer(device, workingTarget.ColorDepthFB.Outputs, retired);
+
+            FakePipeline Draw(RenderResources target)
+            {
+                IGpuPipeline? bound = null;
+                using var commands = new NullGpuCommandList { PipelineBinding = pipeline => bound = pipeline };
+                particles.Draw(commands, target, Matrix4x4.Identity, Vector3.Zero, Vector3.UnitX, Vector3.UnitY,
+                    0f, 0f, ParticleQuality.Full, 1f, [Sprite()], _ => null);
+                return Assert.IsType<FakePipeline>(bound);
+            }
+
+            var working = Draw(workingTarget);
+            var shaders = Assert.Single(factory.ShaderSets, set => !set.Disposed);
+            var outputs = replacementTarget.ColorDepthFB.Outputs;
+            Assert.NotEqual(workingTarget.ColorDepthFB.Outputs.Colour[0], outputs.Colour[0]);
+            var refusal = new InvalidOperationException();
+            factory.PipelineCreationFailure = d => (d.ShaderSet as FakeShaderSet)?.Program?.Id == "effects.particle"
+                && d.Outputs.Colour[0] == outputs.Colour[0] ? refusal : null;
+
+            Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() => particles.SetOutputs(outputs)));
+            retired.BeginFrame();
+            Assert.False(working.Disposed);
+            Assert.Same(working, Draw(workingTarget));
+            Assert.Same(working, Assert.Single(factory.Pipelines, pipeline => !pipeline.Disposed));
+            Assert.Same(shaders, Assert.Single(factory.ShaderSets, set => !set.Disposed));
+
+            factory.PipelineCreationFailure = null;
+            particles.SetOutputs(outputs);
+            var replacement = Draw(replacementTarget);
+            Assert.NotSame(working, replacement);
+            Assert.Equal(outputs.Colour, replacement.Request!.Value.Description.Outputs.Colour);
+            Assert.False(working.Disposed);
+            retired.BeginFrame();
+            Assert.True(working.Disposed);
+            Assert.Same(replacement, Assert.Single(factory.Pipelines, pipeline => !pipeline.Disposed));
+            Assert.Same(shaders, Assert.Single(factory.ShaderSets, set => !set.Disposed));
+        }
 
         [Fact]
         public void PackInstance_MapsEveryField()

@@ -70,6 +70,15 @@ sh native/scripts/generate-bindings.sh --check
 python3 native/scripts/check-native-abi.py --source
 ```
 
+### Visual decode
+
+The `image` domain probes encoded visual headers and decodes into a caller-owned RGBA8 buffer.
+Probe reads metadata only. Decode checks the expected dimensions before and after pixel decoding,
+and publishes pixels only on success. Bounded decode charges live allocations, including allocator
+headers, both blocks during realloc and the used part of the caller's RGBA destination. The result
+reports the measured native and combined byte peaks, plus the attempted peak on budget refusal.
+The domain uses memory input and has no dependency on video or graphics initialization.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses

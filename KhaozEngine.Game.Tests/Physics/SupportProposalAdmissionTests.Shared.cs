@@ -11,7 +11,7 @@ public sealed partial class SupportProposalAdmissionTests
 {
     internal static bool Check(Pose pose)
     {
-        bool expected = InstalledPoseOperator.TryCreateSupport(new RigidPose(pose.Position, pose.Orientation), out _);
+        bool expected = BepuInstalledPose.TryCreateSupport(new RigidPose(pose.Position, pose.Orientation), out _);
         bool actual = SupportProposalAdmission.Admits(pose);
         Assert.Equal(expected, actual);
         return actual;

@@ -1,0 +1,23 @@
+using System;
+
+namespace KhaozEngine.Physics.Geometry;
+
+internal readonly struct AdmittedColliderLeaf(in InstalledColliderLeaf source, PhysicsShape represented)
+{
+    readonly int[] _authoredFeatureIds = source.AuthoredFeatureIds.ToArray();
+
+    internal ColliderLeafKey Key { get; } = source.Key;
+    internal Pose Pose { get; } = source.Pose;
+    internal PhysicsAabb Bounds { get; } = source.Bounds;
+    internal float ErrorMetres { get; } = source.ErrorMetres;
+    internal bool Certified { get; } = source.Certified;
+    internal RepresentedBasis? Basis { get; } = source.Basis;
+    internal InstalledPoseOperator? ExactMap { get; } = source.ExactMap;
+    internal SweepSourceSample? SweepSample { get; } = source.SweepSample;
+    internal SweepSourceError? SweepError { get; } = source.SweepError;
+    internal PhysicsShape Represented { get; } = represented;
+    internal ReadOnlySpan<int> AuthoredFeatureIds => _authoredFeatureIds;
+    internal int LogicalBodyId => Key.LogicalBodyId;
+    internal int LeafId => Key.LeafId;
+    internal bool Dynamic => Key.Dynamic;
+}

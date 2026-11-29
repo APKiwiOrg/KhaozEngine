@@ -136,8 +136,8 @@ public partial class SupportFootprintTests
                 if ((joins[first * stride + second / 64] & (1UL << (second % 64))) == 0) continue;
                 Assert.Equal(owner, members[first].Static);
                 Assert.Equal(owner, members[second].Static);
-                int firstLeaf = members[first].ElementId / SupportNeighborhoodPolyhedra.FaceStride;
-                int secondLeaf = members[second].ElementId / SupportNeighborhoodPolyhedra.FaceStride;
+                int firstLeaf = members[first].ElementId / SupportPolygons.FaceStride;
+                int secondLeaf = members[second].ElementId / SupportPolygons.FaceStride;
                 if (firstLeaf == secondLeaf) sameLeaf++;
                 else
                 {

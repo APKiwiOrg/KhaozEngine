@@ -37,8 +37,8 @@ public class SupportFootprintLargeFloorPrerequisiteTests(ITestOutputHelper outpu
         var result = world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly);
         var sample = FootSupport.Find(null, world, lease, query);
         var vertex = new Vector3(halfWidth, 0.125f, halfWidth);
-        Assert.True(InstalledPoseOperator.TryCreate(new(pose.Position, pose.Orientation), out var transform));
-        var vertexStatus = CapsuleFeatureGeometry.TransformVertex(vertex, pose, transform, out _);
+        Assert.True(BepuInstalledPose.TryCreate(new(pose.Position, pose.Orientation), out var transform));
+        var vertexStatus = CapsuleFeatureTopology.TransformVertex(vertex, pose, transform, out _);
         bool pointResolved = RepresentedGeometryTransforms.PosePoint(pose, vertex).IsResolved;
         output.WriteLine($"halfWidth={halfWidth:R} query={result.Status} members={result.Members} " +
             $"support={sample.Status} pointResolved={pointResolved} vertex={vertexStatus}");

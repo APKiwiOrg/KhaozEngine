@@ -386,7 +386,7 @@ public partial class SupportFootprintTests
         Assert.Equal(1, builds);
         Assert.Equal(SupportStatus.Walkable, rotated.Status);
         Assert.Equal(owner, rotated.Static);
-        Assert.True(rotated.FeatureId >= SupportNeighborhoodPolyhedra.FaceStride, $"Feature {rotated.FeatureId}.");
+        Assert.True(rotated.FeatureId >= SupportPolygons.FaceStride, $"Feature {rotated.FeatureId}.");
         InstalledSupportWorldForm form = scene.Form(owner)!;
         Assert.NotNull(form);
         int bound = scene.MaterializationPhases();

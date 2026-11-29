@@ -12,4 +12,7 @@
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Using Include="KhaozEngine.Physics.Geometry" />
+  </ItemGroup>
 </Project>

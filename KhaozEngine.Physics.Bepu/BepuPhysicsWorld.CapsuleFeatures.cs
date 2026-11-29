@@ -58,8 +58,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleFeatures
         if (!_handles.TryGetValue(target.Value, out var entry) || filter.Mobility == QueryMobility.Dynamics ||
             (exclusions is not null && !exclusions.Allows(new CollidableReference(entry.Handle))))
             return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unavailable);
-        if (pose.Orientation.X != 0f || pose.Orientation.Z != 0f ||
-            capsule.Radius is < 0.01f or > 2f || capsule.Length > 8f || maximumSeparationMetres > 0.01f ||
+        if (!PhysicsProofQueries.UprightProbe(capsule, pose, maximumSeparationMetres) ||
             !RepresentedGeometryTransforms.PosePoint(pose, Vector3.Zero).IsResolved)
             return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unsupported);
 
@@ -68,7 +67,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleFeatures
         _sim.Statics.GetDescription(entry.Handle, out var description);
         if (description.Shape.Type == default(Mesh).TypeId)
         {
-            CapsuleFeatureStatus meshCaptured = CapsuleFeatureMesh.Capture(_sim, description.Shape, description.Pose,
+            CapsuleFeatureStatus meshCaptured = BepuCapsuleFeatureMesh.Capture(_sim, description.Shape, description.Pose,
                 out CapsuleFeatureMesh? mesh);
             if (meshCaptured != CapsuleFeatureStatus.Complete) return CapsuleFeatureResult.Refused(meshCaptured);
             return CapsuleFeatureMeshQuery.Query(mesh!, receiver, lease, target, capsule, pose,

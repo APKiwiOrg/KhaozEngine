@@ -48,6 +48,35 @@ public sealed class ShaderManifestTests : IDisposable
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("soft_1")]
+    [InlineData("visibility4-ambient5")]
+    public void Reads_named_and_default_variants(string variant)
+    {
+        var program = Assert.Single(ShaderManifest.Load(Write($$"""
+            { "programs": [{ "id": "model", "source": "sprite.slang", "vertex": "v", "fragment": "f",
+              "variants": [{ "name": {{JsonSerializer.Serialize(variant)}} }] }] }
+            """)).Programs);
+
+        Assert.Equal(variant, Assert.Single(program.Variants).Name);
+    }
+
+    [Theory]
+    [InlineData("visibility4--ambient5")]
+    [InlineData("visibility4-ambient5\n")]
+    public void Refuses_a_variant_with_an_invalid_separator_or_trailing_newline(string variant)
+    {
+        var path = Write($$"""
+            { "programs": [{ "id": "model", "source": "sprite.slang", "vertex": "v", "fragment": "f",
+              "variants": [{ "name": {{JsonSerializer.Serialize(variant)}} }] }] }
+            """);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => ShaderManifest.Load(path));
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal("model", refusal.ProgramId);
+    }
+
+    [Theory]
     [InlineData(""" "vertex": "v", "fragment": "f" """, "graphics")]
     [InlineData(""" "compute": "computeMain" """, "compute")]
     [InlineData(""" "vertex": "v" """, null)]

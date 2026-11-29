@@ -111,10 +111,11 @@ A project lists its programs in a `programs.json` beside its sources:
 - Graphics programs may set `vertexPreciseMath`, which defaults to false. Compute programs use default
   math. [Precise vertex math](#precise-vertex-math) describes the graphics option.
 - `variants` is optional. Without it a program has one variant, the empty name. With it each variant has a
-  unique name, empty or an identifier, and optional `defines`, a map of identifier to string value that the
-  build step passes to slangc as `-D NAME=value` for every stage and target of that variant. A runtime caller
-  picks one with `bundle.Get(id, variant)` for graphics or `bundle.GetCompute(id, variant)` for compute. The
-  empty name is the default.
+  unique name and optional `defines`, a map of identifier to string value that the build step passes to
+  slangc as `-D NAME=value` for every stage and target of that variant. A nonempty name must match
+  `[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*` in full. Names are compared ordinally. A runtime caller
+  picks one with `bundle.Get(id, variant)` for graphics or `bundle.GetCompute(id, variant)`. The empty
+  name is the default.
 
 A root manifest can list `include`, `programs`, or both:
 
@@ -158,6 +159,20 @@ on a compute entry, or any `computePreciseMath` field is invalid.
   `SV_VertexID` to `VertexIndex` minus `BaseVertex`, which declares the `DrawParameters` capability the engine's
   Vulkan device does not enable, so Vulkan validation refuses the module.
   `khaoz.fullscreen` force-inlines the triangle function so the imported call does not retain that capability.
+
+### Model framebuffer outputs
+
+The compiled model output selector takes the ordinary and motion program IDs and the caller's default
+shader factories. The motion attachment selects the program ID. The remaining attachments select the variant
+using their decimal slot numbers. A visibility row uses `visibilityN`, an ambient row uses `ambientN`,
+and a row with both uses `visibilityN-ambientM`. The empty variant invokes the selected caller factory.
+Render3D owners pass `Render3DShaderBundle.Source` and cache extra sets by program ID and variant.
+
+Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
+define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
+matching literal `SV_TargetN`. Visibility is a `float` at 3 or 4. Ambient diffuse is a `float4` at the
+last color attachment, 3, 4 or 5. For a preserving pass, pair the visibility output with the
+destination-preserving blend attachment.
 
 ### Shared modules
 

@@ -1,7 +1,6 @@
 # Shaders
 
-The engine's 2D programs and the Render3D final blit are written in Slang and compiled at build time into
-one bundle per owning assembly.
+The programs listed below are written in Slang and compiled at build time into one bundle per owning assembly.
 The bundle carries SPIR-V, MSL and HLSL for every program plus its binding table, and the runtime reads it with
 `GpuShaderBundle.FromAssembly`. Game repos and players need no shader tool: the bundle ships inside the engine
 assembly. Every other engine program is still GLSL 450, compiled at load through the runtime toolchain that
@@ -15,14 +14,17 @@ holds the cross-backend rules for GLSL shaders.
 |---|---|---|---|
 | `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
-| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit` | `PixelPostProcess` |
+| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit`, `post.tonemap` (default and `grade`) | `PixelPostProcess`, `ColorGradeTonemap` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
-set with `CreateShaders(bundle.Get(id))`. `sprite` and `sprite.masked` share the sprite vertex stage through the
-`khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Render3D includes
-`Shaders/post/programs.json` from its root manifest. The post blit imports `khaoz.fullscreen` for its
-fullscreen triangle and samples the chain output with the orientation and transparency settings.
-The remaining GLSL programs go through `CreateShadersFromSpirv`.
+set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
+through the `khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Render3D includes
+`Shaders/post/programs.json` from its root manifest. The post blit and tonemap import `khaoz.fullscreen` for
+their fullscreen triangle. The blit samples the chain output with the orientation and transparency settings.
+Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
+defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
+The Effects shaders still splice `TonemapCommonGlsl` for display-space overlays. The remaining GLSL
+programs go through `CreateShadersFromSpirv`.
 
 ## The manifest
 
@@ -73,8 +75,8 @@ sets both `ProgramId` and `Parameter` to the id.
 - Every resource carries `[[vk::binding(binding, set)]]` and every user varying `[[vk::location(n)]]`, so a
   renderer's declared layouts mean the same set and binding on every backend.
 - slangc reflects every global of the compiled file into the program's bindings, used or not, and the build
-  step requires the vertex and fragment reflection to agree. So an entry file declares exactly the resources
-  its program binds, and two programs with different resources get two entry files.
+  step requires the vertex and fragment reflection to agree. Each entry file declares exactly the resources
+  its program binds. A variant that adds resources guards their declarations with its manifest define.
 - Declare resources in set then binding order, which keeps every register file in the order that rule needs.
 - A vertex output is one flat struct of varyings. slangc 2026.23 crashes emitting Metal for a vertex output
   that nests a struct of two or more varyings

@@ -193,7 +193,6 @@ namespace KhaozEngine.Tests.Gpu
             // The edge outline ahead of the temporal resolve, built only while it runs.
             yield return new("PostTemporalEdge", ShaderSources.FullscreenVert, ShaderSources.TemporalEdgeFrag);
             yield return new("PostFxaa", ShaderSources.FullscreenVert, ShaderSources.FxaaFrag);
-            yield return new("PostTonemap", ShaderSources.FullscreenVert, ShaderSources.TonemapFrag);
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);
             yield return new("PostDistortionApply",
                 ShaderSources.FullscreenVert, ShaderSources.DistortionApplyFrag);

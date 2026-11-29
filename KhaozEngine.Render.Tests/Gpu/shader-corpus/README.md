@@ -7,8 +7,7 @@ shader toolchains, in two different processes.
   `5d839de4` while it was still referenced.
 - `corpus.khaoz-shaders-migration.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
-`corpus.txt` covers the current GLSL shaders. The compiled programs, including `post.blit`,
-are pinned in the bundle hash files
+`corpus.txt` covers the current GLSL shaders. The compiled Slang programs are pinned in the bundle hash files
 ([docs/SHADERS.md](../../../docs/SHADERS.md#bundle-hashes)).
 
 The comparison had to happen this way. Section 2.3 result 4 of

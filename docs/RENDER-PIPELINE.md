@@ -73,9 +73,9 @@ flowchart LR
     GM --> LM["Scene3D.LoadMesh"] --> VB["GPU vertex + index buffers<br/>handle = MeshHandle"]
 ```
 
-**Shaders are authored once and every backend gets its own form from that one source.** The 2D programs
-and the Render3D final blit are Slang. The owning assemblies embed the bundles slangc builds from the
-[shader manifests](SHADERS.md#engine-programs). The remaining GLSL programs live in the
+**Shaders are authored once and every backend gets its own form from that one source.** The owning assemblies
+embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
+The remaining GLSL programs live in the
 `Render3D/Internal/ShaderSources` partials and cross-compile at load.
 
 ```mermaid
@@ -202,7 +202,7 @@ path does not expose per-sample opaque guides for the same subtraction.
 The optional display colour grade uses two bilinear reads into a 256 by 128 RGBA16F atlas plus
 interpolation between blue slices. This is a trilinear lookup in the 32 cubed RGB lattice.
 It uses 262,144 bytes of texels per active post chain and adds no framebuffer or fullscreen pass.
-The tonemap selects the grading shader before the sharpener, palette and GUI. No atlas is built
+The tonemap selects its `grade` variant before the sharpener, palette and GUI. No atlas is built
 by the identity and zero-strength paths. Replaced resources retire behind the scene's GPU work.
 
 ## Physical atmosphere fog
@@ -684,5 +684,5 @@ feature defines which request changes allow a retry.
 | 2D batching | `KhaozEngine.Render2D/SpriteBatch.cs` + `Render2DSurface.cs` |
 | The backend seam | `KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuBackendSelector.cs`, `GpuCapabilities.cs`, `GpuClip.cs` |
 | Backend implementations | `KhaozEngine.Gpu.Metal/`, `KhaozEngine.Gpu.D3D11/`, `KhaozEngine.Gpu.Vulkan/` |
-| Shader source | `KhaozEngine.Render3D/Internal/ShaderSources.cs` (GLSL), `KhaozEngine.Render2D/Shaders/` and `KhaozEngine.Gpu/Shaders/` (Slang) |
+| Shader source | `KhaozEngine.Render3D/Internal/ShaderSources.cs` (GLSL), [shader manifests](SHADERS.md#engine-programs) (Slang) |
 | Geometry sources | `KhaozEngine.Render3D/MeshPrimitives.cs`, `MeshBuilder.cs`, `GltfLoader` |

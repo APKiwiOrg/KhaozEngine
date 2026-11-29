@@ -184,6 +184,7 @@ namespace KhaozEngine.Tests.Gpu
                 ["Pixel.blur"] = L(T("Src"), S("Samp"), U("Blur", F)),
                 ["Pixel.composite"] = L(T("Src"), T("Bloom"), S("Samp"), U("Composite", F)),
                 ["Pixel.tone"] = L(T("Src"), S("Samp"), U("Tone", F)),
+                ["Pixel.toneGrade"] = L(T("Src"), S("Samp"), U("Tone", F), T("Grade")),
                 ["Pixel.apply"] = L(T("Src"), T("OffsetTex"), S("Samp"), U("Apply", F)),
                 // Render3D/Rendering/TemporalSharpenPass.cs, the RCAS pass PixelPostProcess builds lazily.
                 ["TemporalSharpen"] = L(T("Src"), S("Samp"), U("Sharpen", F)),
@@ -355,6 +356,7 @@ namespace KhaozEngine.Tests.Gpu
             ("PixelPostProcess blur", ["Pixel.blur"]),
             ("PixelPostProcess composite", ["Pixel.composite"]),
             ("PixelPostProcess tone", ["Pixel.tone"]),
+            ("ColorGradeTonemap", ["Pixel.toneGrade"]),
             ("PixelPostProcess apply", ["Pixel.apply"]),
             ("TemporalSharpenPass", ["TemporalSharpen"]),
             ("TemporalResolveRenderer resolve", ["Temporal.resolve"]),
@@ -422,8 +424,8 @@ namespace KhaozEngine.Tests.Gpu
             // T8-R1 keeps completeness independent of the catalogs themselves.
             // The tile-ground relief variants add their material layout and their plain and motion pipelines, two each.
             // The detail history adds four layouts and six pipelines.
-            Assert.Equal(80, ShippedLayouts.Count);
-            Assert.Equal(98, ShippedPipelines.Count);
+            Assert.Equal(81, ShippedLayouts.Count);
+            Assert.Equal(99, ShippedPipelines.Count);
             Assert.Equal(ShippedPipelines.Count,
                 ShippedPipelines.Select(p => p.Pipeline).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(ShippedLayouts.Keys.Order(StringComparer.Ordinal),

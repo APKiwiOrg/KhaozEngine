@@ -1,5 +1,9 @@
 {
   "programs": [
-    { "id": "post.blit", "source": "blit.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+    { "id": "post.blit", "source": "blit.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    {
+      "id": "post.tonemap", "source": "tonemap.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [ { "name": "" }, { "name": "grade", "defines": { "KHAOZ_COLOR_GRADE": "1" } } ]
+    }
   ]
 }

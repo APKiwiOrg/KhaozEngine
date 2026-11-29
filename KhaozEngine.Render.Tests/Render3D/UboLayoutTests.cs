@@ -374,7 +374,6 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void ToneUbo_MarshalSize_EqualsToneBufferAllocation()
         {
-            // GLSL: Tone { vec4 Params; } = 1 vec4 = 16 bytes (TonemapFrag).
             Assert.Equal(16u, PixelPostProcess.ToneBufferBytes);
             Assert.Equal(
                 (int)PixelPostProcess.ToneBufferBytes,

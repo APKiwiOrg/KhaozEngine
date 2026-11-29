@@ -224,22 +224,6 @@ void main() {
     oColor = vec4(s.rgb, P.x);
 }";
 
-        // ---- HDR tonemap: map the float16 over-range scene colour to LDR [0,1] before the retro/AA passes.
-        // Runs ONLY in HDR mode, directly after the (pre-tonemap) bloom composite. Preserves the source
-        // alpha untouched so the blit's background marker (alpha < 0.5 for transparent background) survives.
-        // Operator fit choices are pure ALU (no LUT) so cross-backend goldens stay stable.
-        public const string TonemapFrag = @"#version 450
-layout(set=0, binding=0) uniform texture2D Src;
-layout(set=0, binding=1) uniform sampler Samp;
-layout(set=0, binding=2) uniform Tone { vec4 Params; }; // Params.x = exposure, .y = operator (0 aces, 1 reinhard, 2 clamp), .z = ChromaPreservation (0..1)
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-" + TonemapCommonGlsl + @"
-void main() {
-    vec4 s = texture(sampler2D(Src, Samp), vUv);
-    oColor = vec4(tonemapColour(s.rgb, Params.xyz), s.a);
-}";
-
         // ---- FXAA (fast approximate anti-aliasing) ----
         // The classic Timothy Lottes FXAA3-console pass: read a 3x3 luma neighbourhood, skip near-flat areas
         // (contrast gate), otherwise estimate the edge direction from the luma gradient and blend two/four taps along

@@ -33,7 +33,7 @@ namespace KhaozEngine.Render3D.Rendering
         internal struct FinalUbo { public Vector4 Params; }   // .x=transparentBg, .y=flipV
         internal struct BrightUbo { public Vector4 Params; }       // .x=threshold, .y=knee
         internal struct CompositeUbo { public Vector4 Params; }    // .x=intensity
-        internal struct ToneUbo { public Vector4 Params; }         // .x=exposure, .y=operator, .z=chroma preservation
+        internal struct ToneUbo { public Vector4 Params; }         // .x=exposure, .y=operator, .z=chroma preservation, .w=grade strength
         internal struct ApplyUbo { public Vector4 Params; }        // .x=strength->UV scale, .y=max UV excursion clamp
 
         // Palette-quantize UBO sizing. The GLSL block is `vec4 Colors[MaxPaletteColors]; vec4 Info;` and the CPU
@@ -125,7 +125,7 @@ namespace KhaozEngine.Render3D.Rendering
             _brightFrag = Pair(f, ShaderSources.BloomBrightFrag);
             _blurFrag = Pair(f, ShaderSources.BloomBlurFrag);
             _compositeFrag = Pair(f, ShaderSources.BloomCompositeFrag);
-            _toneFrag = Pair(f, ShaderSources.TonemapFrag);
+            _toneFrag = Program(f, PostProgramIds.Tonemap);
             _applyFrag = Pair(f, ShaderSources.DistortionApplyFrag);
 
             _palLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(

@@ -180,7 +180,6 @@ namespace KhaozEngine.Tests.Gpu
                 ["PostEdge"] = "PixelPostProcess edge",
                 ["PostTemporalEdge"] = "PixelPostProcess temporal edge",
                 ["PostFxaa"] = "PixelPostProcess fxaa",
-                ["PostTonemap"] = "PixelPostProcess tone",
                 ["PostDistortionApply"] = "PixelPostProcess apply",
                 ["PostTemporalSharpen"] = "TemporalSharpenPass",
                 ["PostBloomBright"] = "PixelPostProcess bright",
@@ -367,6 +366,8 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render2D", "sprite.masked", "", "SpriteBatch masked"),
             ("KhaozEngine.Gpu", "scaledCopy", "", "GpuScaledCopy"),
             ("KhaozEngine.Render3D", PostProgramIds.Blit, "", "PixelPostProcess blit"),
+            ("KhaozEngine.Render3D", PostProgramIds.Tonemap, "", "PixelPostProcess tone"),
+            ("KhaozEngine.Render3D", PostProgramIds.Tonemap, PostProgramIds.TonemapGradeVariant, "ColorGradeTonemap"),
         ];
 
         public static TheoryData<string, string, string, string> BundledPrograms

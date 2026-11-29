@@ -121,17 +121,17 @@ segments, also without that floor, produced 0.059600525. Neither passes the
 specified lower bound. These were separate focused diagnostic runs, not a test
 loop. The temporary diagnostic code was removed after recording its results.
 
-The unit conversion is present once in CPU `ApplySkyControls` and GLSL
-`atmosphereSkyValue`. The GPU UBO receives the configured solar illuminance.
-Both view integrals add the multiple-scattering source times scattering, and the
-GPU sky-view producer defines `ATMO_MULTI_SCATTERING`. The hemisphere quadrature
-uses `mu * dmu * dphi`, without an extra Lambert divisor. The sky fragment writes
+The measured CPU `ApplySkyControls` and GLSL `atmosphereSkyValue` each applied the unit conversion once.
+The GPU UBO received the configured solar illuminance. Both view integrals added the multiple-scattering
+source times scattering, and the GLSL sky-view producer defined `ATMO_MULTI_SCATTERING`.
+The hemisphere quadrature uses `mu * dmu * dphi`, without an extra Lambert divisor. The sky fragment writes
 its physical value into HDR before the existing ACES pass. There is no evidenced
 missing or doubled pi, source-unit mismatch, missing multiple-scattering term or
 extra sky tonemap in these paths. Increasing the art scale cannot repair a
-unit-source sky-to-white ratio.
+unit-source sky-to-white ratio. The [current LUTs](../SHADERS.md#atmosphere-and-backgrounds) use the bundled
+Slang transport.
 
-The ground boundary in both CPU `DirectGroundBounce` and GLSL
+The ground boundary in both CPU `DirectGroundBounce` and the measured GLSL
 `AtmoDirectGroundBounce` reflects direct source illumination only. It does not
 include diffuse sky irradiation. The geometric-series response also contains
 volume scattering only. This matches the relevant portions of the

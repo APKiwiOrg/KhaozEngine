@@ -20,14 +20,17 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.transmittance`, `sky.multi-scattering`, `sky.sky-view` | `AtmosphereRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.background` | `SkyRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.starfield` | `StarfieldRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/ao/programs.json` | `ao.horizon`, `ao.composite` | `OpaqueAmbientOcclusion` |
+| `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
+| `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`. Graphics owners call
 `CreateShaders(bundle.Get(id, variant))`. The ocean producer calls `CreateComputeShader(bundle.GetCompute(id, variant))`
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
-transitions, motion-vectors view, ocean FFT, atmosphere LUTs and backgrounds. The post programs import
-`khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output with the orientation and
-transparency settings.
+transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion and effects.
+The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
+with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
 defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
 FXAA samples mip zero because the final blit generates the mip chain after FXAA. Both bloom blur axes share
@@ -42,18 +45,41 @@ the outlines as transparent content. Both programs preserve the alpha of each so
 The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
 with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
-The atmosphere LUTs use top-left pixel centres and the shared `khaoz.atmosphere` transport. Transmittance
-integrates without input textures. Multi-scattering samples transmittance, and sky view samples both static
-LUTs. Physical settings invalidate the static pair, while sky view draws each enabled frame.
-The two background programs draw at the cleared far plane with a read-only Equal depth test. Both read
-pixel centres from position, and both paint alpha 1. The sky uses the shared directional LUT lookup and
-solar disc in `khaoz.atmosphere`. Its physical branch selects discs from uniform data so the one-pixel
-feather derivatives run before the planet-limb test discards radiance. The starfield hashes a fixed cell
-grid in screen space. Both renderers load their programs at construction and reuse the shader sets when
-the output pipeline is rebuilt.
+Render3D's remaining GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves target outlines and the
+temporal resolve and its supporting passes. GLSL graphics programs go through `CreateShadersFromSpirv`.
+The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
+
+### Atmosphere and backgrounds
+
+The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosphere` at top-left
+pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
+transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
+settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
+The remaining GLSL atmosphere helpers serve consumers such as water and the fogged opaque passes.
+
+`sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
+`Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
+Both derive their coordinates from pixel position and write alpha 1. The sky selects the palette gradient
+or the physical directional LUT lookup and solar disc in `khaoz.atmosphere`. In physical mode it selects
+discs from uniform data so the one-pixel feather derivatives run before the planet-limb test discards
+radiance. The starfield hashes a fixed grid of screen-space cells. Both renderers load their programs at
+construction and reuse the shader sets when the output pipeline is rebuilt.
+
+### Opaque ambient occlusion
+
+`ao.horizon` and `ao.composite` share geometry reconstruction through `khaoz.aoGeometry` and use integer
+mip-zero loads so depth, normal and diffuse coverage come from the same pixel. Both fragment layouts bind
+device depth, geometric normals and diffuse at set 0, bindings 0 through 2. The point sampler stays at
+binding 3 to match the runtime layout even though integer loads bypass it. The 160-byte frame block at
+binding 4 stores the inverse jittered projection, view matrix, projection scale and AO parameters in that
+order. The composite also binds the half-resolution loss texture at binding 5.
+The [render pipeline](RENDER-PIPELINE.md#opaque-ambient-occlusion) describes the attachments, blend and scheduling.
+
+### Effects and overlays
+
 Render3D loads the `effects` family at construction. Line, fill and depth-line renderers share
-`effects.line` and keep their own depth tests and topology. The display billboard, particle and distortion
-passes have their own programs. Distortion writes its offset field for `post.distortionApply`.
+`effects.line` and keep their own depth tests and topology. Distortion writes its offset field for
+`post.distortionApply`.
 The textured billboard, beam, trail and overlay mesh pairs select ordinary or motion programs from the
 framebuffer. Their `visibility3` and `visibility4` variants write zero to the visibility slot while the
 pipeline preserves the destination. The normal, depth and motion attachments use the same preserve blend.
@@ -63,9 +89,6 @@ replacement releases the candidate and leaves the working set available for retr
 Billboards after post use `khaoz.tonemap` to map haze into display space before combining it with the
 billboard's source colour. Particles use premultiplied fog and scale haze by coverage and the
 non-additive fraction. Textured billboards, beams and trails use the shared linear fog composition.
-The remaining GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, target
-outlines and the temporal resolve and its supporting passes. GLSL graphics programs go through
-`CreateShadersFromSpirv`. The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Ocean FFT
 
@@ -131,7 +154,7 @@ A project lists its programs in a `programs.json` beside its sources:
 A root manifest can list `include`, `programs`, or both:
 
 ```json
-{ "include": ["ocean/programs.json", "post/programs.json", "sky/programs.json"] }
+{ "include": ["ao/programs.json", "effects/programs.json", "ocean/programs.json", "post/programs.json", "sky/programs.json"] }
 ```
 
 Each include uses `/` and points to a `programs.json` one folder below the root manifest. The family folder
@@ -158,8 +181,8 @@ on a compute entry, or any `computePreciseMath` field is invalid.
   manifest define. Shared modules declare types and functions without bound resources, since slangc numbers
   imported resources after the entry file's own and would break the Direct3D 11 register rule.
 - Declare resources in set then binding order, which keeps every register file in the order that rule needs.
-- A vertex output is one flat struct of varyings. slangc 2026.23 crashes emitting Metal for a vertex output
-  that nests a struct of two or more varyings
+- A vertex stage with user varyings returns one flat struct. slangc 2026.23 crashes emitting Metal for a
+  vertex output that nests a struct of two or more varyings
   ([shader-slang/slang#8183](https://github.com/shader-slang/slang/issues/8183)).
 - Slang lowers a scalar `?:` to a branch, so a derivative (`fwidth`, `ddx`, `ddy`) that feeds one is hoisted
   out of the select into its own statement, keeping it in uniform control flow.
@@ -198,6 +221,7 @@ because it requires no pipeline binding.
 
 | Module | Contract |
 |---|---|
+| `khaoz.aoGeometry` | `AoParameters` defines the AO frame block. Shared functions choose the full-resolution guide texel, reconstruct its view-space position and normal, and resolve its coverage. |
 | `khaoz.atmosphere` | `AtmosphereParameters` mirrors the host's 384-byte uniform block. Geometry and transmittance integration need only that value. Single scattering takes the transmittance texture, and sky scattering takes both LUTs. Sky lookup and fog accept the caller's sky-view texture and sampler. `shadeAtmosphereFog` returns RGB and the transmission for the caller's other outputs. |
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
 | `khaoz.fullscreen` | `fullscreenTriangle` generates UV at `TEXCOORD0` before `SV_Position`. `instancedQuadUv` generates the six quad corners in draw order. Both use the backend-specific vertex index. |

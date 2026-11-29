@@ -74,8 +74,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   passes load through `CreateShaders(GpuShaderProgram)`, and the renderer performance identity includes the
   Render3D bundle.
   [Shaders](docs/SHADERS.md)
-- Render3D loads the three physical atmosphere LUT pipelines, sky and starfield from its embedded Slang
-  shader bundle. [Shaders](docs/SHADERS.md#engine-programs)
+- Render3D loads the three physical atmosphere LUT pipelines, sky, starfield and both opaque ambient
+  occlusion passes from its embedded Slang shader bundle. [Shaders](docs/SHADERS.md#engine-programs)
 - Render3D loads lines, fills, billboards, beams, trails, overlay meshes, particles and distortion from its
   embedded Slang shader bundle. Transparent effects preserve the opaque surface's motion and visibility.
   [Shaders](docs/SHADERS.md#engine-programs)

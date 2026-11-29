@@ -1,6 +1,6 @@
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>Shared GLSL fullscreen vertex stage for ambient occlusion, target outlines and temporal passes.</summary>
+    /// <summary>Shared GLSL fullscreen vertex stage for target outlines and temporal passes.</summary>
     internal static partial class ShaderSources
     {
         public const string FullscreenVert = @"#version 450

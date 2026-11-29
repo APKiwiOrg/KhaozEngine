@@ -75,10 +75,10 @@ flowchart LR
 
 **Shaders are authored once and every backend gets its own form from that one source.** The owning assemblies
 embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
-The Render3D bundle supplies graphics programs for post processing, the three physical atmosphere LUTs,
-sky and starfield. `OceanFftProducer` uses its compiled compute variants for the row and column passes.
-The column pass writes the map that the water draw samples on the same list. The remaining Render3D GLSL
-lives in the `ShaderSources` partials and cross-compiles at load.
+The Render3D bundle supplies graphics programs for post processing, physical atmosphere LUTs,
+sky, starfield, opaque ambient occlusion and effects. `OceanFftProducer` uses its compiled compute variants for the
+row and column passes. The column pass writes the map that the water draw samples on the same list.
+The remaining Render3D GLSL lives in the `ShaderSources` partials and cross-compiles at load.
 
 ```mermaid
 flowchart LR
@@ -126,9 +126,9 @@ flowchart LR
 5. `GpuBackendSelector` picked the backend at startup (`KE_GRAPHICS_BACKEND` override, then the game's stored
    user preference, then the OS probe, with a fallback if that backend cannot create a device), and `GpuCapabilities`
    /`GpuClip` fold per-backend clip-Y and depth-range differences in so the renderers stay backend-agnostic.
-6. The seam drives the chosen engine-owned backend (`KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`). Each shader
-   came from one source: a 2D program from its build-time bundle, a 3D shader cross-compiled from one SPIR-V
-   blob at load.
+6. The seam drives the chosen engine-owned backend (`KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`). Bundled
+   programs load the backend payload from the owning assembly. The runtime GLSL path compiles to SPIR-V
+   at load and emits MSL or HLSL for Metal or Direct3D 11.
 7. The GPU runs the vertex shader (world x view x proj), rasterizes to triangles + fragments, runs the fragment
    shader (lit / cel / textured), and writes the framebuffer. `AppWindow` calls `Present()` to put the
    swapchain image on screen.
@@ -176,19 +176,27 @@ block, so the term adds exactly zero.
 
 ## Opaque ambient occlusion
 
-An optional final opaque MRT stores the same fragment's indirect diffuse RGB multiplied by its
-fog transmission. Alpha marks coverage, including opaque surfaces with zero indirect light.
-Rigid and skinned meshes, terrain, tile ground and foliage share the export. Early blob shadows
-attenuate the stored term by their blend coverage. Direct lights, emissive and fog in-scatter
-stay in the main colour attachment.
+An optional final opaque colour attachment stores the fragment's indirect diffuse RGB after fog
+transmission. Alpha marks coverage, including opaque surfaces with zero indirect light. Rigid and
+skinned meshes, terrain, tile ground and foliage share the export. The diffuse attachment follows colour,
+geometric normal and device depth, plus motion and lit visibility when present. It is colour attachment 3
+in the base opaque layout with neither optional guide. Early blob shadows attenuate the same texture at
+colour attachment 1 in a separate framebuffer with two colour targets, so they keep their own blend
+layout. Direct lights, emissive and fog in-scatter stay in the main colour attachment.
 
-After all opaque draws, the horizon pass reconstructs positions from the R32F zero-to-one device
-depth and the current jittered projection. The depth colour clear equals the background red
-channel. The extra attachment's coverage disambiguates geometry at that same value. The pass
-integrates four horizon slices at half internal resolution using geometric normals and a world
-radius. Joint filtering and upsampling reject unrelated depths and normals. Composition subtracts
-only the occluded fraction of stored indirect RGB through the HDR framebuffer blend and preserves
-alpha. It completes before the opaque temporal copy, later effects, water and the TAA resolve.
+After the opaque draws, `ao.horizon` reconstructs positions from R32F zero-to-one device depth and the
+jittered projection. The depth colour clears to the background's red channel. Coverage distinguishes
+geometry at that depth from the background. The pass integrates four horizon slices within a world-space
+radius using geometric normals.
+It stores loss in R8 UNorm at half internal resolution, rounded up on each axis. Each half-resolution
+texel takes its guides from the bottom-right full-resolution pixel of its 2-by-2 footprint, clamped to
+the full extent so odd dimensions retain their edge pixels.
+
+`ao.composite` filters and upsamples that loss with the same guides to keep unrelated depths and normals
+from bleeding into the result. At full-resolution HDR colour attachment 0 it reverse-subtracts the
+occluded fraction of the already fog-transmitted indirect diffuse RGB and preserves destination alpha.
+Uncovered pixels and pixels with zero indirect diffuse keep their stored colour. Composition completes
+before the opaque temporal copy, later effects, water and the TAA resolve.
 Bloom and the HDR operator receive the resulting scene. AO has no independent history. The
 temporal resolve uses its existing motion, disocclusion and camera-cut handling on the composed
 frame. A change in the active AO settings invalidates previously shaded history.
@@ -199,7 +207,10 @@ Driver alignment, framebuffer and pipeline overhead are separate. Off and zero s
 base pipeline and allocate no AO targets. The feature bypasses MSAA, the legacy UNorm chain,
 and devices with no spare colour attachment. The UNorm chain can clip direct and ambient light
 together before composition, so it cannot recover a reliable indirect-only reduction. The MSAA
-path does not expose per-sample opaque guides for the same subtraction.
+path does not expose per-sample opaque guides for the same subtraction. If AO resource or pipeline
+preparation fails, the scene releases the candidate, keeps the ordinary opaque output and reports
+`ResourceUnavailable` with `AmbientOcclusionFailure`. It retries when the requested layout changes
+or AO is turned off and back on.
 
 The optional display colour grade uses two bilinear reads into a 256 by 128 RGBA16F atlas plus
 interpolation between blue slices. This is a trilinear lookup in the 32 cubed RGB lattice.

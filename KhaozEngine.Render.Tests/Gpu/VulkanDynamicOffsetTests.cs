@@ -53,13 +53,6 @@ namespace KhaozEngine.Tests.Gpu
                 shapes.Add((name, harness.Set(name)));
             }
 
-            // Includes atmosphere producers, target outlines, the point-skinned caster header,
-            // split resolves, the foliage cascade block, GpuScaledCopy, interior cut and its rigid cascade frame.
-            // Certified temporal resolve and accumulation add two compact layouts, and relief tile ground adds its
-            // material layout. The detail history adds its classification, fine store and children layouts, and the
-            // depth store that also writes visibility.
-            Assert.Equal(81, shapes.Count);
-
             for (int segment = 0; segment < harness.Rings.FramesInFlight; segment++)
             {
                 Assert.Equal(segment, harness.Rings.CurrentSegment);

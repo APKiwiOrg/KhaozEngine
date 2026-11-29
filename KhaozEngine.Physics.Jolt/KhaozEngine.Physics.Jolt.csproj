@@ -3,6 +3,12 @@
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(KhaozNativeVersion)' != '' and '$(RestoreConfigFile)' == ''">
+    <RestoreConfigFile>$(MSBuildThisFileDirectory)../native/smoke/nuget.config</RestoreConfigFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(KhaozNativeVersion)' != ''">
+    <PackageReference Include="KhaozEngine.Native" VersionOverride="$(KhaozNativeVersion)" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>KhaozEngine.Native</PackageId>
+    <Version>$(KhaozEngineVersion)</Version>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Description>KhaozEngine native libraries for osx-arm64, win-x64, linux-x64 and linux-arm64.</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableDefaultItems>false</EnableDefaultItems>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(KhaozNativeStage)' != ''">
+    <NativeAsset Include="osx-arm64/libkhaoz_native.dylib" PackagePath="runtimes/osx-arm64/native/" />
+    <NativeAsset Include="win-x64/khaoz_native.dll" PackagePath="runtimes/win-x64/native/" />
+    <NativeAsset Include="linux-x64/libkhaoz_native.so" PackagePath="runtimes/linux-x64/native/" />
+    <NativeAsset Include="linux-arm64/libkhaoz_native.so" PackagePath="runtimes/linux-arm64/native/" />
+    <None Include="@(NativeAsset->'$(KhaozNativeStage)/%(Identity)')" Pack="true" />
+    <None Include="README.md" Pack="true" PackagePath="README.md" />
+    <None Include="third_party/jolt/LICENSE" Pack="true" PackagePath="licenses/" />
+  </ItemGroup>
+  <Target Name="ValidateKhaozNativeStage" BeforeTargets="GenerateNuspec">
+    <Error Condition="'$(KhaozNativeStage)' == ''" Code="KENATIVE001" Text="Set KhaozNativeStage to the four-RID library directory." />
+    <Error Condition="!Exists('$(KhaozNativeStage)/%(NativeAsset.Identity)')" Code="KENATIVE001"
+           Text="Missing native asset %(NativeAsset.Identity) in $(KhaozNativeStage)." />
+  </Target>
+</Project>

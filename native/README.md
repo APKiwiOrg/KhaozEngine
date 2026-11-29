@@ -26,10 +26,15 @@ build-slot --label m3-loader -- dotnet test KhaozEngine.Physics.Jolt.Tests -c Re
 sh native/scripts/refresh-third-party.sh --check
 python3 native/scripts/check-physics-abi.py --source
 python3 native/scripts/check-physics-abi.py --binary osx-arm64 "native/out/build/$rid_preset/libkhaoz_native.dylib"
+python3 native/scripts/check-runtime-floor.py osx-arm64 "native/out/build/$rid_preset/libkhaoz_native.dylib"
 ```
 
 The hosted PR workflow records the checkout head with the loader results, checks the linked export
 set on each supported RID and publishes the stripped libraries and separate debug symbols.
+Native configure and build run with vendored sources and outbound networking denied. Build receipts
+record the compiler, target flags, no-egress check, runtime dependencies and separate library and symbol
+hashes. The floor audit checks system libc++ and macOS 15.0, system-only Windows imports and the
+glibc 2.28 ceiling on Linux.
 
 The [cloth fixture packet](../tools/JoltSpike/cloth/README.md) grades both underlayers against
 their visible geometry and physical bounds using only managed code. From the repository root:
@@ -37,6 +42,32 @@ their visible geometry and physical bounds using only managed code. From the rep
 ```sh
 build-slot --label m3-cloth-packet -- dotnet test KhaozEngine.Physics.Jolt.Tests -c Release --filter FullyQualifiedName~ClothFixturePacketTests
 ```
+
+## Private package and smoke
+
+`sh native/scripts/stage-library.sh <build-dir> <rid> <stage>` stages a stripped library in
+`<stage>/lib/<rid>` and its debug information in `<stage>/symbols/<rid>`. Pack requires the four
+libraries and includes them under `runtimes/<rid>/native/`. Each PR run checks the staged hashes,
+packs the shared engine version with a `-joltspike.<run>` suffix and uploads the private feed for
+the four hosted smokes. The macOS smoke runs on macOS 15 arm64. The Windows smoke uses a fresh
+Windows Server 2025 runner without a redistributable install step.
+
+To smoke an assembled stage locally on arm64 macOS, set `m3_stage` to the staging root, `m3_feed`
+to a private feed directory and `m3_cache` to an empty package cache. From the repository root:
+
+```sh
+mkdir -p local-feed
+build-slot --heavy --label m3-native-pack -- dotnet pack native/KhaozEngine.Native.csproj -c Release -p:KhaozNativeStage="$m3_stage/lib" -p:Version=0.0.0-joltspike.local -o "$m3_feed"
+KHAOZ_NATIVE_FEED="$m3_feed" NUGET_PACKAGES="$m3_cache" KE_JOLT_SPIKE=1 build-slot --label m3-native-smoke -- dotnet run --project native/smoke/NativeSmoke.csproj -c Release -p:KhaozNativeVersion=0.0.0-joltspike.local -- osx-arm64
+```
+
+The adapter takes the package reference when `KhaozNativeVersion` is set. Product CI compiles the
+outside-solution projects without a package version or a native stage. The smoke uses the app-local
+NuGet runtime asset, probes for the expected RID and calls the generated ABI binding.
+
+The Clang sanitizer job runs native CTest with address, undefined behavior and leak checks. The
+managed stage preloads ASan into VSTest and its child processes. It disables leak scanning for
+those processes because the .NET host keeps allocations until process exit.
 
 ## ABI and area ownership
 

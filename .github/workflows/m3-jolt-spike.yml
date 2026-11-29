@@ -67,6 +67,10 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
           sh native/scripts/refresh-third-party.sh --check
+          mkdir -p stage/receipt
+          cat > stage/offline.cmake <<'CMAKE'
+          set(FETCHCONTENT_FULLY_DISCONNECTED ON CACHE BOOL "Use vendored sources")
+          CMAKE
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
@@ -77,23 +81,50 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
         run: |
-          docker run --rm -v "$PWD:/src" -w /src/native -e PRESET "$IMAGE" bash -euxo pipefail -c '
+          build_image=m3-jolt-build
+          printf 'FROM %s\nRUN command -v ninja >/dev/null || pipx install ninja==1.13.2\n' "$IMAGE" \
+            | docker build -t "$build_image" -
+          docker run --rm --network none -v "$PWD:/src" -w /src/native -e PRESET "$build_image" bash -euo pipefail -c '
+            test "$(ls /sys/class/net)" = lo
+            printf "Docker network none, only loopback present\n" > /src/stage/receipt/no-egress.txt
             export PATH="$PATH:/root/.local/bin"
-            cmake --version
-            command -v ninja >/dev/null || pipx install ninja==1.13.2
-            cmake --preset "$PRESET"
+            case "$PRESET" in
+              linux-x64) flags="-march=x86-64 -msse2" ;;
+              linux-arm64) flags="-march=armv8-a+simd" ;;
+              *) exit 1 ;;
+            esac
+            cmake --preset "$PRESET" -C /src/stage/offline.cmake -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
             cmake --build --preset "$PRESET"
-            ctest --preset "$PRESET" --no-tests=error --timeout 300
-          '
+            ctest --preset "$PRESET" --no-tests=error --timeout 300 --output-junit /src/stage/receipt/ctest.xml
+          ' 2>&1 | tee stage/receipt/native-build.log
 
       - name: 'Build: macOS ABI'
         if: runner.os == 'macOS'
         working-directory: native
         shell: bash
         run: |
-          cmake --preset "$PRESET"
-          cmake --build --preset "$PRESET"
-          ctest --preset "$PRESET" --no-tests=error --timeout 300
+          sandbox-exec -p '(version 1) (allow default) (deny network*)' /bin/bash -euo pipefail <<'OFFLINE' 2>&1 | tee ../stage/receipt/native-build.log
+            python3 - <<PY
+          import errno
+          import socket
+          try:
+              with socket.socket() as client:
+                  client.settimeout(3)
+                  client.connect(("192.0.2.1", 443))
+          except OSError as error:
+              if error.errno not in (errno.EACCES, errno.EPERM):
+                  raise
+              print("macOS sandbox denied the outbound socket")
+          else:
+              raise SystemExit("Outbound connection unexpectedly succeeded")
+          PY
+            cmake --preset "$PRESET" -C ../stage/offline.cmake \
+              -DCMAKE_C_FLAGS=-march=armv8-a+simd -DCMAKE_CXX_FLAGS=-march=armv8-a+simd
+            cmake --build --preset "$PRESET"
+            ctest --preset "$PRESET" --no-tests=error --timeout 300 \
+              --output-junit "$GITHUB_WORKSPACE/stage/receipt/ctest.xml"
+          OFFLINE
+          grep -F 'macOS sandbox denied the outbound socket' ../stage/receipt/native-build.log > ../stage/receipt/no-egress.txt
 
       - name: 'Build: Windows ABI'
         if: runner.os == 'Windows'
@@ -107,107 +138,166 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          Push-Location native
-          cmake --preset $env:PRESET
-          cmake --build --preset $env:PRESET
-          ctest --preset $env:PRESET --no-tests=error --timeout 300
-          Pop-Location
+          $dumpbin = Get-Command dumpbin.exe -CommandType Application
+          Split-Path $dumpbin.Source | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-          New-Item -ItemType Directory -Path stage/native, stage/symbols
-          Copy-Item "$env:BUILD_DIR/khaoz_native.dll" stage/native/
-          Copy-Item "$env:BUILD_DIR/khaoz_native.pdb" stage/symbols/
-          python native/scripts/check-physics-abi.py --binary $env:RID stage/native/khaoz_native.dll
-          $deps = dumpbin /NOLOGO /DEPENDENTS stage/native/khaoz_native.dll | Out-String
-          if ($deps -match 'VCRUNTIME|MSVCP|ucrtbase|api-ms-win-crt') {
-            throw "The Windows native library imports the dynamic C++ runtime."
+          $probe = Join-Path $env:RUNNER_TEMP 'm3-egress.cmake'
+          @'
+          file(DOWNLOAD "https://github.com/" STATUS status TIMEOUT 10)
+          list(GET status 0 code)
+          if(code EQUAL 0 AND NOT EXPECT_CONNECTED)
+            message(FATAL_ERROR "Outbound connection unexpectedly succeeded")
+          elseif(NOT code EQUAL 0 AND EXPECT_CONNECTED)
+            message(FATAL_ERROR "Outbound control failed: ${status}")
+          endif()
+          message(STATUS "CMake download status: ${status}")
+          '@ | Set-Content $probe
+          cmake -DEXPECT_CONNECTED=ON -P $probe
+
+          $rules = @()
+          Push-Location native
+          try {
+            foreach ($program in 'cmake', 'ninja', 'cl', 'link', 'lib', 'rc', 'mt', 'git', 'curl') {
+              $exe = Get-Command "$program.exe" -CommandType Application
+              $rules += New-NetFirewallRule -DisplayName "M3 native build $program" -Direction Outbound `
+                -Action Block -Profile Any -Program $exe.Source
+            }
+            cmake -DEXPECT_CONNECTED=OFF -P $probe | Tee-Object ../stage/receipt/no-egress.txt
+            cmake --preset $env:PRESET -C ../stage/offline.cmake `
+              -DCMAKE_C_FLAGS=/arch:SSE2 -DCMAKE_CXX_FLAGS=/arch:SSE2
+            cmake --build --preset $env:PRESET
+            ctest --preset $env:PRESET --no-tests=error --timeout 300 `
+              --output-junit (Join-Path $env:GITHUB_WORKSPACE 'stage/receipt/ctest.xml')
+          } finally {
+            Pop-Location
+            $rules | Remove-NetFirewallRule
           }
 
-      - name: 'Package: Linux symbols and library'
-        if: runner.os == 'Linux'
+      - name: Verify target flags, native tests and stripped library
         shell: bash
         run: |
-          mkdir -p stage/native stage/symbols
-          lib=stage/native/libkhaoz_native.so
-          cp "$BUILD_DIR/libkhaoz_native.so" "$lib"
-          objcopy --only-keep-debug "$lib" stage/symbols/libkhaoz_native.so.debug
-          strip --strip-unneeded "$lib"
-          objcopy --add-gnu-debuglink=stage/symbols/libkhaoz_native.so.debug "$lib"
-          python3 native/scripts/check-physics-abi.py --binary "$RID" "$lib"
-          deps=$(readelf -d "$lib")
-          if grep -Eq 'libstdc\+\+|libgcc_s' <<< "$deps"; then
-            echo "::error::$lib imports the dynamic C++ runtime"
-            exit 1
-          fi
-          newest=$(objdump -T "$lib" | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -Vu | tail -1)
-          test -n "$newest"
-          test "$(printf '%s\n2.28\n' "$newest" | sort -V | tail -1)" = 2.28
-          printf 'Highest required glibc version %s\n' "$newest"
+          python - "$RID" "$BUILD_DIR" <<'PY' | tee stage/receipt/toolchain.txt
+          import json
+          import re
+          import sys
+          from pathlib import Path
 
-      - name: 'Package: macOS symbols and library'
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          mkdir -p stage/native stage/symbols
-          lib=stage/native/libkhaoz_native.dylib
-          cp "$BUILD_DIR/libkhaoz_native.dylib" "$lib"
-          dsymutil "$lib" -o stage/symbols/libkhaoz_native.dylib.dSYM
-          strip -x "$lib"
-          python3 native/scripts/check-physics-abi.py --binary "$RID" "$lib"
-          deps=$(otool -L "$lib")
-          printf '%s\n' "$deps"
-          cxx_runtime=$(awk 'NR > 1 {
-            sub(/^[[:space:]]+/, "")
-            sub(/[[:space:]]+\(compatibility version.*$/, "")
-            name = $0
-            sub(/^.*\//, "", name)
-            if (name ~ /^libc\+\+([.].*)?[.]dylib$/) print
-          }' <<< "$deps")
-          if [ "$cxx_runtime" != /usr/lib/libc++.1.dylib ]; then
-            echo "::error::Expected only system libc++ on $lib, found '$cxx_runtime'"
-            exit 1
-          fi
-          min_os=$(otool -l "$lib" | awk '$1 == "cmd" {build = ($2 == "LC_BUILD_VERSION")} build && $1 == "minos" {print $2}')
-          if [ "$min_os" != 15.0 ]; then
-            echo "::error::Expected macOS minimum 15.0 on $lib, found '$min_os'"
-            exit 1
-          fi
+          rid, build = sys.argv[1], Path(sys.argv[2])
+          compiler, = (build / "CMakeFiles").glob("*/CMakeCXXCompiler.cmake")
+          for line in compiler.read_text(encoding="utf-8").splitlines():
+              if re.match(r"set\(CMAKE_CXX_COMPILER(?:_ID|_VERSION)? ", line):
+                  print(line)
+          flags = {
+              "linux-x64": {"-march=x86-64", "-msse2", "-ffp-contract=off"},
+              "linux-arm64": {"-march=armv8-a+simd", "-ffp-contract=off"},
+              "osx-arm64": {"-march=armv8-a+simd", "-ffp-contract=off",
+                            "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE"},
+              "win-x64": {"/arch:SSE2", "/MT", "/fp:precise"},
+          }[rid]
+          advanced = re.compile(
+              r"^(?:-m(?:arch=|cpu=|sse|ssse|avx|fma|bmi|popcnt|lzcnt|tzcnt|f16c)|/arch:|/M[DT])"
+          )
+          banned_defines = re.compile(r"^[-/]D(?:JPH_USE_(?:SSE|AVX|FMADD|LZCNT|TZCNT|F16C)|JPH_DOUBLE_PRECISION)")
+          entries = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
+          commands = [entry for entry in entries if Path(entry["file"]).suffix == ".cpp"]
+          assert commands, "No C++ compile commands"
+          defines = set()
+          for entry in commands:
+              tokens = set(entry["command"].replace('"', "").split())
+              if rid == "win-x64":
+                  tokens = {"/" + token[1:] if token.startswith(("-MT", "-MD")) else token for token in tokens}
+              missing = flags - tokens
+              if rid == "win-x64" and "/fp:strict" in tokens:
+                  missing.discard("/fp:precise")
+              assert not missing, (entry["file"], sorted(missing))
+              assert not any(advanced.match(token) and token not in flags for token in tokens), entry
+              assert not any(banned_defines.match(token) or token in
+                             ("-ffast-math", "-Ofast", "-ffp-contract=fast", "-ffp-contract=on", "/fp:fast")
+                             for token in tokens), entry
+              defines.update(token for token in tokens if re.match(r"^[-/]D(?:JPH_|_LIBCPP_|_GLIBCXX_)", token))
+          assert any(token.endswith("JPH_CROSS_PLATFORM_DETERMINISTIC") for token in defines), defines
+          print(f"{len(commands)} C++ commands, {rid} flags: {' '.join(sorted(flags))}")
+          print(f"Compile defines: {' '.join(sorted(defines))}")
+          PY
+          python native/scripts/check-required-tests.py stage/receipt/ctest.xml \
+            --require abi.AbiHeaderIsC11 --require khaoz_native_abi | tee stage/receipt/ctest-counts.txt
+          sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" stage
+          lib=$(find "stage/lib/$RID" -type f)
+          python native/scripts/check-physics-abi.py --binary "$RID" "$lib"
+          python native/scripts/check-runtime-floor.py "$RID" "$lib" | tee stage/receipt/runtime.txt
 
       - name: 'Test: managed loader'
         shell: bash
         run: |
-          mkdir -p local-feed stage/receipt
+          mkdir -p local-feed
           dotnet test KhaozEngine.Physics.Jolt.Tests -c Release -p:KhaozNativeLibPath="$PWD/$BUILD_DIR" \
             --filter FullyQualifiedName~NativeLoaderTests --logger 'trx;LogFileName=loader.trx' \
-            --results-directory stage/receipt
-          python -c '
-          from xml.etree import ElementTree
-          counts = ElementTree.parse("stage/receipt/loader.trx").find(".//{*}Counters").attrib
-          assert int(counts["total"]) >= 6 and counts["passed"] == counts["total"], counts
-          '
+            --results-directory stage/receipt 2>&1 | tee stage/receipt/loader.log
+          python native/scripts/check-required-tests.py stage/receipt/loader.trx --minimum 6 \
+            --require 'KhaozEngine.Tests.Physics.Jolt.NativeLoaderTests.*' | tee stage/receipt/loader-counts.txt
+
+      - name: Record library and symbol identities
+        shell: bash
+        run: |
           git rev-parse HEAD > stage/receipt/head.txt
+          printf 'Run %s attempt %s RID %s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$RID" > stage/receipt/identity.txt
+          python - "$RID" <<'PY' | tee stage/receipt/sizes.txt
+          import hashlib
+          import sys
+          from pathlib import Path
+
+          rid = sys.argv[1]
+          stage = Path("stage")
+          for group, manifest in [("lib", "library"), ("symbols", "symbols")]:
+              files = sorted(path for path in (stage / group / rid).rglob("*") if path.is_file())
+              assert files, f"No {group} artifacts for {rid}"
+              with (stage / "receipt" / f"{manifest}.sha256").open("w", newline="\n", encoding="utf-8") as output:
+                  for path in files:
+                      digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                      relative = path.relative_to(stage).as_posix()
+                      print(f"{digest}  {relative}", file=output)
+                      print(f"{relative}: {path.stat().st_size} bytes, SHA-256 {digest}")
+          PY
           {
             printf '| Stage | Result | Detail |\n| --- | --- | --- |\n'
-            printf '| Build | Passed | %s, head %s |\n' "$RID" "$SPIKE_HEAD"
+            printf '| Build | Passed | %s, head %s, no native build egress |\n' "$RID" "$SPIKE_HEAD"
             printf '| Test | Passed | Native CTest, linked exports and managed loader |\n'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        id: library
         with:
           name: m3-jolt-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
           path: |
-            stage/native/
+            stage/lib/${{ matrix.rid }}/
             stage/receipt/
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        id: symbols
         with:
           name: m3-jolt-symbols-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
-          path: stage/symbols/
+          path: stage/symbols/${{ matrix.rid }}/
           if-no-files-found: error
           retention-days: 7
+      - name: Summarize uploaded artifacts
+        shell: bash
+        env:
+          LIBRARY_ID: ${{ steps.library.outputs.artifact-id }}
+          LIBRARY_DIGEST: ${{ steps.library.outputs.artifact-digest }}
+          SYMBOLS_ID: ${{ steps.symbols.outputs.artifact-id }}
+          SYMBOLS_DIGEST: ${{ steps.symbols.outputs.artifact-digest }}
+        run: |
+          {
+            printf '\nLibrary artifact %s, SHA-256 %s\n' "$LIBRARY_ID" "$LIBRARY_DIGEST"
+            printf '\nSymbols artifact %s, SHA-256 %s\n' "$SYMBOLS_ID" "$SYMBOLS_DIGEST"
+            printf '\n```text\n'
+            cat stage/receipt/runtime.txt stage/receipt/sizes.txt
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   native-lint:
-    name: 'Test: native lint'
+    name: 'Test: native-lint'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -233,13 +323,19 @@ jobs:
       - name: Verify checkout and ABI guard contracts
         run: |
           test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
+          mkdir -p local-feed
+          sh native/scripts/refresh-third-party.sh --check
           python3 native/scripts/test_physics_abi.py
+          python3 native/scripts/test_floor_audit.py
+          python3 native/scripts/test_pack_rejects_missing_rid.py
           python3 native/scripts/check-physics-abi.py --source
       - name: Check first-party compile commands and sources
         working-directory: native
         run: |
           set -o pipefail
-          cmake --preset linux-x64
+          printf '%s\n' 'set(FETCHCONTENT_FULLY_DISCONNECTED ON CACHE BOOL "Use vendored sources")' > "$RUNNER_TEMP/offline.cmake"
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
+            env CC="$CC" CXX="$CXX" cmake --preset linux-x64 -C "$RUNNER_TEMP/offline.cmake"
           python3 scripts/check-vendored-includes.py -p out/build/linux-x64
           git ls-files -z -- 'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' | xargs -0 clang-format --dry-run --Werror --
           python3 -c '
@@ -258,3 +354,231 @@ jobs:
           sh native/scripts/generate-bindings.sh
           test -z "$(git status --porcelain -- KhaozEngine.Physics.Jolt/Interop)"
           printf 'Native lint passed on head %s.\n' "$SPIKE_HEAD" >> "$GITHUB_STEP_SUMMARY"
+
+  native-asan:
+    name: 'Test: native-asan'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CLANG: clang-18
+      KE_JOLT_SPIKE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SPIKE_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify checkout and prepare sanitizer tools
+        run: |
+          test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
+          sh native/scripts/refresh-third-party.sh --check
+          sudo apt-get update
+          sudo apt-get install -y clang-18 libclang-rt-18-dev
+          mkdir -p local-feed stage/asan
+      - name: Build and test Clang ASan and UBSan
+        working-directory: native
+        shell: bash
+        run: |
+          printf '%s\n' 'set(FETCHCONTENT_FULLY_DISCONNECTED ON CACHE BOOL "Use vendored sources")' > "$RUNNER_TEMP/offline.cmake"
+          clang-18 --version | tee ../stage/asan/toolchain.txt
+          sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
+            env CC=clang-18 CXX=clang++-18 bash -euo pipefail -c '
+              test "$(ls /sys/class/net)" = lo
+              echo "Isolated network namespace, only loopback present"
+              cmake --preset linux-x64-asan -C "$1"
+              cmake --build --preset linux-x64-asan
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1 \
+                UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+                ctest --preset linux-x64-asan --no-tests=error --timeout 300 --output-junit "$2"
+            ' _ "$RUNNER_TEMP/offline.cmake" "$GITHUB_WORKSPACE/stage/asan/ctest.xml" \
+            2>&1 | tee ../stage/asan/native.log
+          python3 scripts/check-vendored-includes.py -p out/build/linux-x64-asan
+          python3 - <<'PY' | tee -a ../stage/asan/toolchain.txt
+          import json
+          from pathlib import Path
+
+          commands = json.loads(Path("out/build/linux-x64-asan/compile_commands.json").read_text())
+          for directory in ("src", "third_party/jolt/Jolt"):
+              sources = [entry for entry in commands if Path(entry["file"]).is_relative_to(Path(directory).resolve())]
+              assert sources, directory
+              for source in sources:
+                  flags = source["command"].split()
+                  assert "-fsanitize=address,undefined" in flags and "-ffp-contract=off" in flags, source["file"]
+                  assert "-DJPH_CROSS_PLATFORM_DETERMINISTIC" in flags, source["file"]
+              print(f"{directory}: {len(sources)} ASan/UBSan commands with contraction off and JPH_CROSS_PLATFORM_DETERMINISTIC")
+          PY
+          python3 scripts/check-required-tests.py ../stage/asan/ctest.xml \
+            --require abi.AbiHeaderIsC11 --require khaoz_native_abi | tee ../stage/asan/ctest-counts.txt
+      - name: Run the managed candidate tests with the sanitized libraries
+        shell: bash
+        run: |
+          dotnet build KhaozEngine.Physics.Jolt.Tests -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/linux-x64-asan"
+          sh native/scripts/ci-asan-dotnet-test.sh "$PWD/stage/asan" 2>&1 | tee stage/asan/managed.log
+          echo '| Test | Passed | Native CTest with leak detection and managed ASan/UBSan |' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: m3-jolt-asan-${{ env.SPIKE_HEAD }}
+          path: stage/asan/
+          retention-days: 7
+
+  native-pack:
+    name: 'Package: native'
+    needs: native-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SPIKE_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: m3-jolt-linux-x64-${{ env.SPIKE_HEAD }}
+          path: ${{ runner.temp }}/artifacts/linux-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: m3-jolt-linux-arm64-${{ env.SPIKE_HEAD }}
+          path: ${{ runner.temp }}/artifacts/linux-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: m3-jolt-osx-arm64-${{ env.SPIKE_HEAD }}
+          path: ${{ runner.temp }}/artifacts/osx-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: m3-jolt-win-x64-${{ env.SPIKE_HEAD }}
+          path: ${{ runner.temp }}/artifacts/win-x64
+      - name: Verify asset identity and pack KhaozEngine.Native
+        id: pack
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
+          mkdir -p local-feed
+          stage="$RUNNER_TEMP/stage"
+          feed="$RUNNER_TEMP/feed"
+          mkdir -p "$stage/lib" "$feed"
+          for rid in linux-x64 linux-arm64 osx-arm64 win-x64; do
+            artifact="$RUNNER_TEMP/artifacts/$rid"
+            test "$(cat "$artifact/receipt/head.txt")" = "$SPIKE_HEAD"
+            (cd "$artifact" && sha256sum --check receipt/library.sha256)
+            cp -R "$artifact/lib/$rid" "$stage/lib/"
+          done
+          engine=$(dotnet msbuild native/KhaozEngine.Native.csproj -getProperty:KhaozEngineVersion)
+          version="$engine-joltspike.$GITHUB_RUN_NUMBER"
+          dotnet pack native/KhaozEngine.Native.csproj -c Release -p:KhaozNativeStage="$stage/lib" \
+            -p:Version="$version" -o "$feed"
+          package="KhaozEngine.Native.$version.nupkg"
+          (
+            cd "$feed"
+            sha256sum "$package" | tee package.sha256
+            printf 'KhaozEngine.Native %s, %s bytes\n' "$version" "$(stat -c %s "$package")"
+          ) | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 - "$feed/$package" "$stage/lib" <<'PY'
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          package, stage = sys.argv[1], Path(sys.argv[2])
+          expected = {
+              "runtimes/linux-arm64/native/libkhaoz_native.so",
+              "runtimes/linux-x64/native/libkhaoz_native.so",
+              "runtimes/osx-arm64/native/libkhaoz_native.dylib",
+              "runtimes/win-x64/native/khaoz_native.dll",
+          }
+          with ZipFile(package) as receipt:
+              assets = [entry for entry in receipt.namelist() if entry.startswith(("runtimes/", "lib/"))]
+              assert len(assets) == len(expected) and set(assets) == expected, assets
+              for entry in sorted(assets):
+                  _, rid, _, file = entry.split("/")
+                  assert receipt.read(entry) == (stage / rid / file).read_bytes(), entry
+                  print(entry)
+          PY
+          printf '%s\n' "$SPIKE_HEAD" > "$feed/head.txt"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}
+          path: ${{ runner.temp }}/feed/
+          if-no-files-found: error
+          retention-days: 7
+
+  native-smoke:
+    name: 'Test: native-smoke-${{ matrix.rid }}'
+    needs: native-pack
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            runner: ubuntu-24.04
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+          - rid: osx-arm64
+            runner: macos-15
+          - rid: win-x64
+            runner: windows-2025
+    env:
+      RID: ${{ matrix.rid }}
+      KE_JOLT_SPIKE: '1'
+      KHAOZ_NATIVE_VERSION: ${{ needs.native-pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SPIKE_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}
+          path: ${{ runner.temp }}/feed
+      - name: Load the private package in a clean cache
+        shell: bash
+        env:
+          KHAOZ_NATIVE_FEED: ${{ runner.temp }}/feed
+          NUGET_PACKAGES: ${{ runner.temp }}/nuget-packages
+        run: |
+          test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
+          test "$(cat "$KHAOZ_NATIVE_FEED/head.txt")" = "$SPIKE_HEAD"
+          python - "$KHAOZ_NATIVE_FEED" <<'PY'
+          import hashlib
+          import sys
+          from pathlib import Path
+
+          feed = Path(sys.argv[1])
+          expected, name = (feed / "package.sha256").read_text().split()
+          assert hashlib.sha256((feed / name).read_bytes()).hexdigest() == expected, name
+          PY
+          test ! -e "$NUGET_PACKAGES"
+          mkdir -p stage/smoke
+          {
+            printf 'Head %s, package %s, RID %s\n' "$SPIKE_HEAD" "$KHAOZ_NATIVE_VERSION" "$RID"
+            uname -m
+            if [ "$RID" = osx-arm64 ]; then
+              sw_vers
+              test "$(uname -m)" = arm64
+              [[ "$(sw_vers -productVersion)" = 15.* ]]
+            fi
+            dotnet --info
+          } | tee stage/smoke/runtime.txt
+          cp "$KHAOZ_NATIVE_FEED/package.sha256" stage/smoke/
+          unset KhaozNativeLibPath LD_LIBRARY_PATH LD_PRELOAD DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES
+          dotnet run --project native/smoke/NativeSmoke.csproj -c Release \
+            -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" -- "$RID" 2>&1 | tee stage/smoke/smoke.log
+          printf '| Test | Passed | ABI 4 from KhaozEngine.Native %s on %s |\n' "$KHAOZ_NATIVE_VERSION" "$RID" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: m3-jolt-smoke-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          path: stage/smoke/
+          retention-days: 7

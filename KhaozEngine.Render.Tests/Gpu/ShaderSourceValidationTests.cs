@@ -8,41 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// Device-free validation of every embedded production shader pair via <see cref="ShaderValidation"/>. These are
-    /// plain [Fact]s (NOT [GpuFact]), so they run in the fast GPU-free ci.yml loop on every push: a GLSL syntax error
-    /// or a backend cross-compile miscompile now fails the build instead of only surfacing at first run on a real
-    /// device of that backend. The pairs mirror how the renderers actually create pipelines from ShaderSources:
-    /// <list type="bullet">
-    /// <item>ModelVert+ModelFrag, SplatVert+SplatFrag, TileGroundVert+TileGroundFrag and TileGroundVert+TileGroundReliefFrag (ModelRenderer)</item>
-    /// <item>ShadowDepthVert+ShadowDepthFrag, ShadowDepthDissolveVert+ShadowDepthDissolveFrag and the cutout pairs
-    /// (ShadowMapRenderer's rigid depth pipelines), SkinnedShadowDepthVert and SkinnedShadowDepthDissolveVert (its
-    /// skinned ones)</item>
-    /// <item>LineVert+LineFrag (LineRenderer via OverlayRenderer)</item>
-    /// <item>BillboardVert+BillboardFrag (BillboardRenderer via OverlayRenderer)</item>
-    /// <item>BillboardVert+TexturedBillboardFrag (TexturedBillboardRenderer - reuses BillboardVert)</item>
-    /// <item>ParticleVert+ParticleFrag (ParticleRenderer modern particle sprites)</item>
-    /// <item>BeamVert+BeamFrag (BeamRenderer)</item>
-    /// <item>OverlayUnlitVert+OverlayUnlitFrag (OverlayMeshRenderer)</item>
-    /// <item>DecalVert+DecalFrag (GroundDecalRenderer)</item>
-    /// <item>SkyVert+SkyFrag (SkyRenderer background pass)</item>
-    /// <item>StarfieldVert+StarfieldFrag (StarfieldRenderer background pass)</item>
-    /// <item>WaterVert+WaterFrag (WaterRenderer animated water surface)</item>
-    /// <item>FullscreenVert paired with each post fragment PaletteFrag/EdgeFrag/FxaaFrag/BloomBrightFrag/
-    /// BloomBlurFrag/BloomCompositeFrag (PixelPostProcess)</item>
-    /// <item>FullscreenVert+TransitionSolidFrag/TransitionCrossfadeFrag (TransitionRenderer), ModelVert+ModelDissolveFrag (CharDissolve)</item>
-    /// <item>FullscreenVert+MotionVectorsViewFrag (MotionVectorsView, the MotionVectors debug view)</item>
-    /// <item>FullscreenVert+TemporalSharpenFrag (TemporalSharpenPass)</item>
-    /// <item>FullscreenVert+TemporalDebugFrag (TemporalDebugViewPass, the History, Disocclusion, Reactive and Shimmer
-    /// debug views)</item>
-    /// <item>FullscreenVert+TemporalProbeFrag (TemporalCountProbe, the on-request temporal counts)</item>
-    /// <item>FullscreenVert+TemporalPrepareFrag and FullscreenVert+TemporalAccumulateFrag (TemporalSplitResolve, the
-    /// resolve's split entry point)</item>
-    /// <item>The temporal motion variants of the model, skinned, CPU-skinned, foliage, splat and tile-ground passes
-    /// and the five motion-preserving transparent fragments (built only against a model target with the motion
-    /// attachment)</item>
-    /// </list>
-    /// </summary>
+    /// <summary>Validates shipped GLSL graphics shader pairs and rejection cases without a GPU device.</summary>
     public sealed class ShaderSourceValidationTests
     {
         [Fact]

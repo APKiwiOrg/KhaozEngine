@@ -204,19 +204,7 @@ namespace KhaozEngine.Tests.Gpu
         [GpuFact]
         public void Starfield_paints_the_background_opaque_under_transparent_background()
         {
-            // Pin StarfieldFrag's own alpha write: `oColor = vec4(BgColor.rgb + vec3(star), 1.0)`, matching the
-            // sky pass, unconditionally alpha = 1 whether or not a star landed on that fragment. The default
-            // RenderBoxScene render above (TransparentBackground = false) forces outA = 1.0 on that path
-            // regardless of the source alpha, so the starfield's own alpha
-            // write never survives to the readback there. TransparentBackground = true threads the source alpha
-            // straight through instead (outA = s.a), so it is the only way to observe what the background pass
-            // itself wrote.
-            //
-            // This also pins the near-miss recorded in the design doc: TransparentBackground = true combined
-            // with the DEFAULT Starfield = true on a raw Scene3D makes the WHOLE background opaque, which would
-            // hide whatever the caller composites it over. SpaceGame is saved only because its one 3D path
-            // (Render3DPreview) forces Starfield = false in its constructor, not because the combination is
-            // itself safe.
+            // TransparentBackground preserves the starfield's alpha so the readback can check it.
             byte[] solidTransparent = RenderBoxScene(BackgroundMode.Solid, transparentBackground: true);
             byte[] starTransparent = RenderBoxScene(BackgroundMode.Starfield, transparentBackground: true);
 

@@ -33,10 +33,11 @@ public sealed class RendererPerfPostTraceTests
             Assert.True(e.Owner.HasValue, $"Unowned {e.Op}"));
         Assert.All(rig.Commands.Events.Where(e => e.Owner.HasValue), e =>
             Assert.DoesNotContain(observer.Passes, p => p.Parent == e.Owner));
-        var blits = rig.Commands.Events.Where(e => e.Op.StartsWith("draw", StringComparison.Ordinal)
-            && (e.Pipeline as FakePipeline)?.Request?.ProgramId == PostProgramIds.Blit).ToArray();
+        var draws = rig.Commands.Events.Where(e => e.Op.StartsWith("draw", StringComparison.Ordinal));
+        var blits = draws.Where(e => e.Owner?.Id == "post.blit").ToArray();
         Assert.NotEmpty(blits);
-        Assert.All(blits, e => Assert.Equal("post.blit", e.Owner?.Id));
+        Assert.All(blits, e => Assert.Equal(PostProgramIds.Blit, ProgramId(e)));
+        Assert.All(draws.Where(e => ProgramId(e) == PostProgramIds.Blit), e => Assert.Equal("post.blit", e.Owner?.Id));
         foreach (var (shader, owner) in new[]
         {
             (ShaderSources.BloomBrightFrag, "post.bloom.bright"),
@@ -200,6 +201,8 @@ public sealed class RendererPerfPostTraceTests
 
     static GeometryTraceCommands.Event[] Trace(GeometryTraceCommands commands) =>
         commands.Events.Select(e => e with { Owner = null, Pipeline = null }).ToArray();
+
+    static string? ProgramId(GeometryTraceCommands.Event e) => (e.Pipeline as FakePipeline)?.Request?.ProgramId;
 
     static bool IsDraw(GeometryTraceCommands.Event e, string shader) =>
         e.Op.StartsWith("draw", StringComparison.Ordinal)

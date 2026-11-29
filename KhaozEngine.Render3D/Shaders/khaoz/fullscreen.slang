@@ -1,3 +1,5 @@
+module "khaoz.fullscreen";
+
 public struct FullscreenVaryings
 {
     // FXC links registers in declaration order, with TEXCOORD0 before SV_Position.

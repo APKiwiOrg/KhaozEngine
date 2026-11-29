@@ -27,6 +27,31 @@ public sealed class SupportDecisionOracleTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CertifiedLowerBoundIncludesBandEdge(bool curved)
+    {
+        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        PhysicsShape shape = curved ? new SphereShape(0.5f) : new BoxShape(new(0.5f));
+        var owner = world.AddStatic(shape, Pose.At(new(curved ? 0 : -0.5f, 0, 0)));
+        using var read = world.AcquireQueryReadLease();
+        var scene = RepresentedSupportScene.Capture(world, read, owner, shape);
+        var q = new SupportEquivalenceQueryAnchor("band edge", Pose.At(new(float.ScaleB(1, curved ? -26 : -30), 0.6328125f, 0)),
+            0.125f, 0, 0.0078125f, default, 0.8f, 0.5f, null, "");
+        var elements = new SupportElement[curved ? 1 : 2];
+        var joins = new ulong[elements.Length];
+        var result = world.QuerySupportNeighborhood(read, new(q.Radius, 0), q.Pose, q.Band, elements, joins);
+        Assert.Equal(elements.Length, result.Elements);
+        Assert.All(elements, element => Assert.InRange(q.Band, element.SeparationLower, element.SeparationUpper));
+        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, result, elements, joins).NumericFailure);
+        var shortResult = world.QuerySupportNeighborhood(read, new(q.Radius, 0), q.Pose, q.Band, [], []);
+        Assert.Equal(result.Elements, shortResult.RequiredElements);
+        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, shortResult, [], []).NumericFailure);
+    }
+
+    [Theory]
+    [InlineData(true, "authored")]
+    [InlineData(false, "authored")]
     [InlineData(true, "nan")]
     [InlineData(false, "nan")]
     [InlineData(true, "owner")]
@@ -52,6 +77,7 @@ public sealed class SupportDecisionOracleTests
         Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, result, elements, joins).NumericFailure);
         switch (fault)
         {
+            case "authored": elements[0] = elements[0] with { AuthoredElement = 99 }; break;
             case "nan": elements[0] = elements[0] with { SeparationLower = double.NaN }; break;
             case "owner": elements[0] = elements[0] with { Static = new(owner.Value + 1) }; break;
             case "duplicate":
@@ -69,6 +95,8 @@ public sealed class SupportDecisionOracleTests
     }
 
     [Theory]
+    [InlineData("authoredFeature", false)]
+    [InlineData("authoredFace", false)]
     [InlineData("slot", false)]
     [InlineData("slot", true)]
     [InlineData("kind", false)]
@@ -94,6 +122,8 @@ public sealed class SupportDecisionOracleTests
         var invalid = CapsuleFeatureResult.Completed(world, read, owner, 0, original.FeatureId + (fault == "slot" ? 1 : 0),
             kind, original.AxisPoint, original.GeometryPoint, original.SeparationNormal, original.SeparationLower,
             original.SeparationUpper, original.PositionErrorMetres, original.NormalError, incident);
+        if (fault == "authoredFeature") invalid = original with { AuthoredFeature = 99 };
+        if (fault == "authoredFace") incident[0] = incident[0] with { AuthoredFace = 99 };
         if (fault == "capacity")
         {
             var shortBuffer = Array.Empty<CapsuleIncidentFace>();

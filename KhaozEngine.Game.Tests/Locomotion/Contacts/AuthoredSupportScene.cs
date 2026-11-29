@@ -29,7 +29,7 @@ internal sealed class AuthoredSupportScene(PhysicsShape shape, Pose pose)
         return topology.Faces.Select((loop, id) =>
         {
             var exact = loop.Select(i => world[i]).ToArray();
-            return new OracleFace(new StaticHandle(0), id, exact.Select(Double).ToArray()) { ExactVertices = exact };
+            return new OracleFace(new StaticHandle(0), id, exact.Select(Double).ToArray()) { ExactVertices = exact, CornerSlots = loop };
         }).ToArray();
     }
 

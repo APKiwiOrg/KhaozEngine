@@ -33,8 +33,9 @@ public partial class SupportNeighborhoodEquivalenceTests
             using var read = scene.Control.AcquireQueryReadLease();
             StaticHandle owner = new(0);
             StaticHandle candidateOwner = scene.CandidateHandle!.Value;
-            var control = SupportEquivalenceFields.Read(q, scene.Control, read, authored: true);
-            var candidate = SupportEquivalenceFields.Read(q, scene.Receiver, lease, candidateOwner, authored: true);
+            var source = scene.Represented(read, lease);
+            var control = SupportEquivalenceFields.Read(q, scene.Control, read, geometry: source.Bepu);
+            var candidate = SupportEquivalenceFields.Read(q, scene.Receiver, lease, candidateOwner, geometry: source.Jolt);
             var reference = Decisions(control).ToArray();
             var observed = Decisions(candidate).ToArray();
             if (!reference.SequenceEqual(observed) || reference.Concat(observed).Any(field => field.Class == "identity" &&
@@ -42,10 +43,8 @@ public partial class SupportNeighborhoodEquivalenceTests
                 mismatches.Add($"{q.Row}: {control.Summary} / {candidate.Summary}");
             if (!Eligibility(control).SequenceEqual(Eligibility(candidate)))
             {
-                var bepu = SupportDecisionOracle.Check(q, RepresentedSupportScene.Capture(scene.Control, read, owner,
-                    scene.AuthoredShape), scene.Control, read, owner, mesh);
-                var jolt = SupportDecisionOracle.Check(q, RepresentedSupportScene.Capture(scene.Receiver, lease,
-                    candidateOwner, scene.AuthoredShape), scene.Receiver, lease, candidateOwner, mesh);
+                var bepu = SupportDecisionOracle.Check(q, source.Bepu, scene.Control, read, owner, mesh);
+                var jolt = SupportDecisionOracle.Check(q, source.Jolt, scene.Receiver, lease, candidateOwner, mesh);
                 string authored = q.TargetId.HasValue ? SupportDecisionOracle.AuthoredEligibility(q, scene.Oracle, mesh).ToString()
                     : "neighborhood";
                 eligibility.Add($"{q.Row} | authored {authored} | Bepu {bepu.Actual}, represented {bepu.Expected} | " +
@@ -63,7 +62,7 @@ public partial class SupportNeighborhoodEquivalenceTests
     {
         var failures = new List<string>();
         var anchors = new SupportEquivalenceQueryAnchors(candidate: true);
-        var scenes = new Dictionary<string, (RepresentedSupportScene Bepu, RepresentedSupportScene Jolt)>();
+        var scenes = new HashSet<string>();
         int bepuChecked = 0, joltChecked = 0, bepuFailures = 0, joltFailures = 0;
         double bepuDisplacement = 0, joltDisplacement = 0;
         string? bepuScene = null, joltScene = null;
@@ -71,11 +70,9 @@ public partial class SupportNeighborhoodEquivalenceTests
         {
             using var read = scene.Control.AcquireQueryReadLease();
             StaticHandle owner = new(0), candidateOwner = scene.CandidateHandle!.Value;
-            if (!scenes.TryGetValue(q.SceneDigest, out var source))
+            var source = scene.Represented(read, lease);
+            if (scenes.Add(q.SceneDigest))
             {
-                source = (RepresentedSupportScene.Capture(scene.Control, read, owner, scene.AuthoredShape),
-                    RepresentedSupportScene.Capture(scene.Receiver, lease, candidateOwner, scene.AuthoredShape));
-                scenes.Add(q.SceneDigest, source);
                 double bepuDelta = source.Bepu.Displacement(scene.Oracle);
                 double joltDelta = source.Jolt.Displacement(scene.Oracle);
                 if (bepuDelta > bepuDisplacement) (bepuDisplacement, bepuScene) = (bepuDelta, q.Row);

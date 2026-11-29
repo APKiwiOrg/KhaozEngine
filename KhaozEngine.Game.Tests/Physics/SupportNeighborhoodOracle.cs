@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
@@ -42,6 +43,7 @@ internal readonly record struct OracleVector(double X, double Y, double Z)
 /// <summary>One installed face, its vertices in the backend's order and its outward unit normal.</summary>
 internal sealed record OracleFace(StaticHandle Static, int ElementId, OracleVector[] Vertices)
 {
+    internal InstalledPoseOracle.V?[]? SourcePoints { get; init; }
     internal int[]? CornerSlots { get; init; }
     internal InstalledPoseOracle.V[]? ExactVertices { get; init; }
     internal OracleVector Normal { get; } =
@@ -136,7 +138,7 @@ internal static class SupportNeighborhoodOracle
     /// <summary>The faces of the only static in <paramref name="world"/>, a convex hull in its centroid wrapper,
     /// read from the installed shape.</summary>
     internal static List<OracleFace> InstalledHull(BepuPhysicsWorld world, StaticHandle owner,
-        Func<Pose, Pose, Vector3, OracleVector>? historical = null)
+        Func<Pose, Pose, Vector3, OracleVector>? historical = null, Vector3[]? authored = null)
     {
         BepuSim simulation = world.SimulationForTests;
         Assert.Equal(1, simulation.Statics.Count);
@@ -163,9 +165,24 @@ internal static class SupportNeighborhoodOracle
                 local[i] = point;
                 vertices[i] = historical is null ? Point(pose, point) : historical(root, localPose, point);
             }
-            faces.Add(new OracleFace(owner, face, vertices) { ExactVertices = SupportFootprintExactOracle.Transform(local, pose) });
+            faces.Add(new OracleFace(owner, face, vertices)
+            {
+                ExactVertices = SupportFootprintExactOracle.Transform(local, pose),
+                SourcePoints = authored is null ? null : local.Select(SourcePoint).ToArray(),
+            });
         }
         return faces;
+
+        InstalledPoseOracle.V? SourcePoint(Vector3 point)
+        {
+            var retained = authored!.Where(source => source - localPose.Position == point).Distinct().Take(2).ToArray();
+            return retained.Length switch
+            {
+                0 => InstalledPoseOracle.V.From(point) + InstalledPoseOracle.V.From(localPose.Position),
+                1 => InstalledPoseOracle.V.From(retained[0]),
+                _ => null,
+            };
+        }
     }
 
     /// <summary>The triangles of mesh static <paramref name="owner"/>, read from the installed shape and pose. Element

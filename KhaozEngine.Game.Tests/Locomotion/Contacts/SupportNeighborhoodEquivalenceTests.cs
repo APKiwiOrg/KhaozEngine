@@ -57,7 +57,7 @@ public partial class SupportNeighborhoodEquivalenceTests(ITestOutputHelper outpu
         output.WriteLine($"{lines.Count} rows compared, {mismatches.Count} differ.");
         output.WriteLine($"{lines.Count - mismatches.Count} exact matches.");
         output.WriteLine($"{protectedMismatches.Count} identity mesh, fan or legacy feature rows differ.");
-        if (mismatches.Count != 0) output.WriteLine($"First mismatch: {mismatches[0]}");
+        foreach (string row in mismatches) output.WriteLine(row);
         Assert.True(protectedMismatches.Count == 0, string.Join("\n", protectedMismatches));
         Assert.True(mismatches.Count == 0, string.Join("\n", mismatches.Take(20)));
     }

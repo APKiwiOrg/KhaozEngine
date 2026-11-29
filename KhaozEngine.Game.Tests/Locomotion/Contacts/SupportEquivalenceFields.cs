@@ -42,16 +42,21 @@ internal sealed class SupportEquivalenceFields
     }
 
     internal static Row Read(SupportEquivalenceQueryAnchor q, IPhysicsWorld world, IPhysicsQueryLease lease,
-        StaticHandle? candidateHandle = null, SupportFeatureCorrespondence? correspondence = null, bool authored = false)
+        StaticHandle? candidateHandle = null, SupportFeatureCorrespondence? correspondence = null, RepresentedSupportScene? geometry = null)
     {
+        bool authored = geometry is not null;
         var capture = new SupportEquivalenceFields();
         string summary;
         if (q.TargetId.HasValue)
         {
             var faces = new CapsuleIncidentFace[256];
+            if (authored) Array.Fill(faces, SupportDecisionOracle.UntouchedFace);
             var stableTarget = new StaticHandle(q.TargetId.Value);
             var r = ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(lease, candidateHandle ?? stableTarget,
                 new CapsuleShape(q.Radius, q.Length), q.Pose, q.Band, faces, QueryFilter.StaticsOnly);
+            if (geometry is not null)
+                Assert.Null(SupportDecisionOracle.AuditFeature(q, geometry, world, lease, candidateHandle ?? stableTarget,
+                    geometry.IsMesh, r, faces).NumericFailure);
             int target = r.Status == CapsuleFeatureStatus.Complete
                 ? CanonicalBody(r.Target, candidateHandle, stableTarget.Value) : r.Target.Value;
             int feature = r.Status == CapsuleFeatureStatus.Complete
@@ -74,8 +79,8 @@ internal sealed class SupportEquivalenceFields
         }
         else
         {
-            var (r, joined) = capture.Neighborhood(q, world, lease, q.Slope, "primary/", candidateHandle, correspondence, authored);
-            capture.Neighborhood(q, world, lease, q.AlternateSlope, "alternate/", candidateHandle, correspondence, authored);
+            var (r, joined) = capture.Neighborhood(q, world, lease, q.Slope, "primary/", candidateHandle, correspondence, geometry);
+            capture.Neighborhood(q, world, lease, q.AlternateSlope, "alternate/", candidateHandle, correspondence, geometry);
             summary = $"{q.Row} {r.Status} {r.Elements} {joined}";
         }
         return new(q.Row, q.SceneDigest, JsonSerializer.Serialize(SupportEquivalenceQueryAnchors.Bits.Encode(q)),
@@ -83,14 +88,18 @@ internal sealed class SupportEquivalenceFields
     }
 
     (SupportNeighborhoodResult, int) Neighborhood(SupportEquivalenceQueryAnchor q, IPhysicsWorld world,
-        IPhysicsQueryLease lease, float slope, string section, StaticHandle? candidateHandle, SupportFeatureCorrespondence? correspondence, bool authored)
+        IPhysicsQueryLease lease, float slope, string section, StaticHandle? candidateHandle, SupportFeatureCorrespondence? correspondence, RepresentedSupportScene? geometry)
     {
         var elements = new SupportElement[256];
         var joins = new ulong[1024];
         var contributions = new SupportContribution[256];
         var capability = (IPhysicsSupportNeighborhood)world;
+        if (geometry is not null) SupportDecisionOracle.MarkUnwritten(elements, joins);
         var r = capability.QuerySupportNeighborhood(lease, new CapsuleShape(q.Radius, q.Length), q.Pose, q.Band,
             elements, joins, QueryFilter.StaticsOnly);
+        bool authored = geometry is not null;
+        if (geometry is not null)
+            Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, geometry, capability, lease, r, elements, joins).NumericFailure);
         prefix = section;
         I("status", "eligibility", (int)r.Status);
         I("elements", "eligibility", r.Elements);

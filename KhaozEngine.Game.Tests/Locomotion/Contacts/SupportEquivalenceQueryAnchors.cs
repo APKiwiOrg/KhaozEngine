@@ -46,6 +46,12 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
             return handle;
         }
 
+        (RepresentedSupportScene Bepu, RepresentedSupportScene Jolt)? _represented;
+        internal (RepresentedSupportScene Bepu, RepresentedSupportScene Jolt) Represented(IPhysicsQueryLease controlRead,
+            IPhysicsQueryLease candidateRead) => _represented ??= (
+                RepresentedSupportScene.Capture(Control, controlRead, new(0), AuthoredShape),
+                RepresentedSupportScene.Capture(Receiver, candidateRead, CandidateHandle!.Value, AuthoredShape));
+
         public void Dispose()
         {
             _candidate?.Dispose();

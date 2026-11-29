@@ -11,8 +11,24 @@ using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-internal sealed record RepresentedSupportScene(IReadOnlyList<OracleFace> Faces, IReadOnlyList<OracleTangent> Tangents, bool SortedEdges = false)
+internal sealed class RepresentedSupportScene
 {
+    internal IReadOnlyList<OracleFace> Faces { get; }
+    internal IReadOnlyList<OracleTangent> Tangents { get; }
+    internal AuthoredSupportAddresses Addresses { get; }
+    internal bool SortedEdges { get; }
+    internal bool IsMesh { get; }
+
+    RepresentedSupportScene(PhysicsShape authored, IReadOnlyList<OracleFace> faces, IReadOnlyList<OracleTangent> tangents,
+        bool sortedEdges = false)
+    {
+        Faces = faces;
+        Tangents = tangents;
+        SortedEdges = sortedEdges;
+        IsMesh = authored is TriangleMeshShape;
+        Addresses = new(authored, this);
+    }
+
     internal static RepresentedSupportScene Capture(IPhysicsWorld world, IPhysicsQueryLease lease, StaticHandle owner,
         PhysicsShape authored)
     {
@@ -28,22 +44,22 @@ internal sealed record RepresentedSupportScene(IReadOnlyList<OracleFace> Faces, 
 
     static RepresentedSupportScene CaptureBepu(BepuPhysicsWorld world, StaticHandle owner, PhysicsShape authored)
     {
-        if (authored is TriangleMeshShape) return new(SupportNeighborhoodOracle.InstalledMesh(world, owner), []);
-        if (authored is ConvexHullShape) return new(SupportNeighborhoodOracle.InstalledHull(world, owner), []);
-        if (authored is not BoxShape) return new([], SupportNeighborhoodOracle.InstalledCurved(world, owner));
+        if (authored is TriangleMeshShape) return new(authored, SupportNeighborhoodOracle.InstalledMesh(world, owner), []);
+        if (authored is ConvexHullShape hull) return new(authored, SupportNeighborhoodOracle.InstalledHull(world, owner, authored: hull.Points), []);
+        if (authored is not BoxShape) return new(authored, [], SupportNeighborhoodOracle.InstalledCurved(world, owner));
 
         var installed = world.StaticHandlesForTests[owner.Value];
         var simulation = world.SimulationForTests;
         simulation.Statics.GetDescription(installed.Handle, out var description);
         var box = simulation.Shapes.GetShape<BepuPhysics.Collidables.Box>(installed.Shape.Index);
-        return new(SupportNeighborhoodOracle.Box(owner, new(box.HalfWidth, box.HalfHeight, box.HalfLength),
+        return new(authored, SupportNeighborhoodOracle.Box(owner, new(box.HalfWidth, box.HalfHeight, box.HalfLength),
             new(description.Pose.Position, description.Pose.Orientation)), []);
     }
 
     static RepresentedSupportScene CaptureJolt(JoltPhysicsWorld world, StaticHandle owner, PhysicsShape authored)
     {
         if (authored is BoxShape or ConvexHullShape or TriangleMeshShape)
-            return new(JoltFootprintOracle.CaptureUnderRead(world, owner).Select(face => face.Face).ToArray(), [], authored is ConvexHullShape);
+            return new(authored, JoltFootprintOracle.CaptureUnderRead(world, owner).Select(face => face.Face).ToArray(), [], authored is ConvexHullShape);
         ulong shape = world.InstalledStatics[owner.Value].shape;
         var rows = world.CopyShapeLeaves(shape);
         var tangents = new List<OracleTangent>();
@@ -70,7 +86,7 @@ internal sealed record RepresentedSupportScene(IReadOnlyList<OracleFace> Faces, 
                 tangents.Add(new(owner, id, OracleSurface.Round, centre, axis, radius, half));
             }
         }
-        return new([], tangents);
+        return new(authored, [], tangents);
     }
 
     internal double Displacement(AuthoredSupportScene source)

@@ -20,36 +20,21 @@ internal sealed class EffectModelPipelines : IDisposable
         _factory = factory;
         _ordinaryId = ordinaryId;
         _motionId = motionId;
-        _variants = new(factory, Render3DShaderBundle.Source);
-        _ordinary = Create(ordinaryId);
-        try
-        {
-            selected = _variants.Select(outputs, ordinaryId, motionId, () => _ordinary, () => _motion ??= Create(motionId));
-        }
-        catch
-        {
-            Dispose();
-            throw;
-        }
+        using var construction = new ResourceConstruction();
+        _variants = construction.Own(new CompiledModelOutputShaders(factory, Render3DShaderBundle.Source));
+        _ordinary = construction.Own(Create(ordinaryId));
+        selected = _variants.Select(outputs, ordinaryId, motionId, () => _ordinary,
+            () => _motion ??= construction.Own(Create(motionId)));
+        construction.Commit();
     }
 
     internal IGpuPipeline Primary => _active.Primary!;
     internal IGpuPipeline Secondary => _active.Secondary!;
     internal bool HoldsMotionShaders => _motion is not null;
 
-    internal void Initialize(IGpuShaderSet shaders, Action releaseOwner, Func<IGpuShaderSet, IGpuPipeline> primary,
+    internal void Initialize(IGpuShaderSet shaders, Func<IGpuShaderSet, IGpuPipeline> primary,
         Func<IGpuShaderSet, IGpuPipeline>? secondary = null)
-    {
-        try
-        {
-            _active = EffectPipelineSet.Build(shaders, primary, secondary);
-        }
-        catch
-        {
-            releaseOwner();
-            throw;
-        }
-    }
+        => _active = EffectPipelineSet.Build(shaders, primary, secondary);
 
     internal void Rebuild(in GpuOutputDescription outputs, GpuRetireQueue? retired, Func<IGpuShaderSet, IGpuPipeline> primary,
         Func<IGpuShaderSet, IGpuPipeline>? secondary = null)

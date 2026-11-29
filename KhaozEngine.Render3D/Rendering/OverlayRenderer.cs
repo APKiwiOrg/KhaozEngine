@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
@@ -47,33 +48,34 @@ namespace KhaozEngine.Render3D.Rendering
             _gd = gd;
             _stride = stride;
             var factory = gd.Factory;
-            _shaders = factory.CreateShaders(program);
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _shaders = construction.Own(factory.CreateShaders(program));
 
             _atmosphere = atmosphere;
             var uniform = new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer,
                 atmosphere is null ? GpuShaderStages.Vertex : GpuShaderStages.Vertex | GpuShaderStages.Fragment);
-            _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
-                atmosphere is null ? new[] { uniform } : AtmosphereBindings.AppendLayout(uniform)));
+            _layout = construction.Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(
+                atmosphere is null ? new[] { uniform } : AtmosphereBindings.AppendLayout(uniform))));
             // Fogged billboards use the existing alpha/additive pipeline indices, with immutable blend lanes.
             _ubos = new IGpuBuffer[atmosphere is null ? 1 : 2];
             _sets = new IGpuResourceSet[_ubos.Length];
             for (int i = 0; i < _ubos.Length; i++)
             {
-                _ubos[i] = factory.CreateBuffer(new GpuBufferDescription(atmosphere is null ? 64u : 80u,
-                    GpuBufferUsage.UniformBuffer));
+                _ubos[i] = construction.Own(factory.CreateBuffer(new GpuBufferDescription(atmosphere is null ? 64u : 80u,
+                    GpuBufferUsage.UniformBuffer)));
                 if (atmosphere is not null)
                 {
                     var uniforms = new AtmosphereBindings.FogBlendUniforms { ViewProj = Matrix4x4.Identity, FogBlend = new Vector4(i, 0, 0, 0) };
                     gd.UpdateBuffer(_ubos[i], 0, in uniforms);
                 }
-                _sets[i] = factory.CreateResourceSet(new GpuResourceSetDescription(_layout,
-                    atmosphere is null ? new IGpuBindableResource[] { _ubos[i] } : atmosphere.AppendResources(_ubos[i])));
+                _sets[i] = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout,
+                    atmosphere is null ? new IGpuBindableResource[] { _ubos[i] } : atmosphere.AppendResources(_ubos[i]))));
             }
 
             _pipelines = new IGpuPipeline[blends.Length];
             for (int i = 0; i < blends.Length; i++)
             {
-                _pipelines[i] = factory.CreateGraphicsPipeline(new GpuPipelineDescription
+                _pipelines[i] = construction.Own(factory.CreateGraphicsPipeline(new GpuPipelineDescription
                 {
                     BlendFactor = Vector4.Zero,
                     BlendAttachments = new[] { blends[i] },
@@ -84,8 +86,9 @@ namespace KhaozEngine.Render3D.Rendering
                     ShaderSet = _shaders,
                     VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout },
                     Outputs = targetOutput,
-                });
+                }));
             }
+            construction.Commit();
         }
 
         /// <summary>Draw <paramref name="verts"/> into <paramref name="target"/> (no clear; this is an overlay),

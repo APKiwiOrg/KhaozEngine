@@ -16,7 +16,7 @@ internal readonly record struct EffectPipelineSet(IGpuPipeline? Primary, IGpuPip
         }
         catch
         {
-            first.Dispose();
+            ResourceConstruction.TryRelease(first.Dispose);
             throw;
         }
     }

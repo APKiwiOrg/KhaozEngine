@@ -46,25 +46,27 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             var factory = gd.Factory;
-            _pipelines = new(factory, "effects.trail", "effects.trail-motion", modelOutputs, out var shaders);
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _pipelines = construction.Own(new EffectModelPipelines(factory, "effects.trail", "effects.trail-motion", modelOutputs, out var shaders));
 
             _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
 
-            _ubo = factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer));
-            _additiveUbo = factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer));
+            _ubo = construction.Own(factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer)));
+            _additiveUbo = construction.Own(factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer)));
             var uniforms = new AtmosphereBindings.FogBlendUniforms { ViewProj = Matrix4x4.Identity, FogBlend = Vector4.Zero };
             gd.UpdateBuffer(_ubo, 0, in uniforms);
             uniforms.FogBlend = Vector4.UnitX;
             gd.UpdateBuffer(_additiveUbo, 0, in uniforms);
-            _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
-                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment))));
-            _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo)));
-            _additiveSet = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_additiveUbo)));
+            _layout = construction.Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
+                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment)))));
+            _set = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo))));
+            _additiveSet = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_additiveUbo))));
 
-            _pipelines.Initialize(shaders, Dispose,
+            _pipelines.Initialize(shaders,
                 selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.Additive),
                 selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.AlphaBlend));
+            construction.Commit();
         }
 
         /// <summary>Rebuild both pipelines for a new model-MRT output description.</summary>

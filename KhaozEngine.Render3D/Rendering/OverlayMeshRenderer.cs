@@ -64,25 +64,27 @@ namespace KhaozEngine.Render3D.Rendering
         readonly List<QueuedDraw> _queue = new();
 
         internal OverlayMeshRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs)
-            : this(gd, modelOutputs,
-                GpuRetireQueue.CreateFrameCounted(gd, GpuRetireQueue.DefaultFrameDelay))
-        {
-            _ownsRetired = true;
-        }
+            : this(gd, modelOutputs, GpuRetireQueue.CreateFrameCounted(gd, GpuRetireQueue.DefaultFrameDelay), ownsRetired: true) { }
 
         public OverlayMeshRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired)
+            : this(gd, modelOutputs, retired, ownsRetired: false) { }
+
+        OverlayMeshRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired, bool ownsRetired)
         {
             _gd = gd;
-            _retired = retired;
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _ownsRetired = ownsRetired;
+            _retired = ownsRetired ? construction.Own(retired) : retired;
             var f = gd.Factory;
-            _pipelines = new(f, "effects.overlay-mesh", "effects.overlay-mesh-motion", modelOutputs, out var shaders);
+            _pipelines = construction.Own(new EffectModelPipelines(f, "effects.overlay-mesh", "effects.overlay-mesh-motion", modelOutputs, out var shaders));
 
-            _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                // Dynamic-offset UBO: the set binds a 128-byte window (ViewProj + World); each draw supplies its slot's
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                // Dynamic-offset UBO: the set binds a 128-byte window (ViewProj + World). Each draw supplies its slot's
                 // byte offset. Read in the vertex stage only.
-                new GpuResourceLayoutElement("Draw", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
+                new GpuResourceLayoutElement("Draw", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true))));
 
-            _pipelines.Initialize(shaders, Dispose, selected => BuildPipeline(f, modelOutputs, selected));
+            _pipelines.Initialize(shaders, selected => BuildPipeline(f, modelOutputs, selected));
+            construction.Commit();
         }
 
         /// <summary>Rebuild the pipeline for a new model-MRT output description.</summary>

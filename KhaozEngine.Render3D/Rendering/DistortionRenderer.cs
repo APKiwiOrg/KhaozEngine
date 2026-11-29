@@ -82,15 +82,16 @@ namespace KhaozEngine.Render3D.Rendering
             _gd = gd;
             _retired = retired;
             var f = gd.Factory;
-            _shaders = f.CreateShaders(Render3DShaderBundle.Get("effects.distortion"));
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _shaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("effects.distortion")));
             // Binding order matches the fragment shader exactly: Frame(0), DepthTex(1), Samp(2). The sampler is point:
             // the depth is texelFetched, no filtering.
-            _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Frame", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("DepthTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
-            _frameUbo = f.CreateBuffer(new GpuBufferDescription(FrameBufferBytes, GpuBufferUsage.UniformBuffer));
-            _pipeline = f.CreateGraphicsPipeline(new GpuPipelineDescription
+                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
+            _frameUbo = construction.Own(f.CreateBuffer(new GpuBufferDescription(FrameBufferBytes, GpuBufferUsage.UniformBuffer)));
+            _pipeline = construction.Own(f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,
                 BlendAttachments = new[] { Additive },
@@ -116,7 +117,8 @@ namespace KhaozEngine.Render3D.Rendering
                         }),
                 },
                 Outputs = OffsetOutput,
-            });
+            }));
+            construction.Commit();
         }
 
         void EnsureCapacity(int spriteCount)

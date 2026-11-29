@@ -100,6 +100,131 @@ public sealed class CompiledShaderFactoryConstructionTests
         AssertNoLiveResources(handles, factory);
     }
 
+    [Theory]
+    [InlineData("particle", "effects.particle")]
+    [InlineData("line", "effects.line")]
+    [InlineData("fill", "effects.line")]
+    [InlineData("depth-line", "effects.line")]
+    [InlineData("billboard", "effects.billboard", true)]
+    [InlineData("billboard", "effects.billboard", true, true)]
+    [InlineData("distortion", "effects.distortion")]
+    public void InitialEffectPipelineRefusalReleasesAllOwnedResources(
+        string owner, string program, bool additive = false, bool borrowAtmosphere = false)
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var handles = (FakeGpuResourceFactory)gpu.Factory;
+        var factory = new CompiledFactory(handles);
+        using var device = new RecordingDevice(gpu, factory);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        using var atmosphere = borrowAtmosphere ? new AtmosphereBindings(device) : null;
+        var refusal = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, "Pipeline refused.")
+        { Label = program, Set = 0, Binding = 0 };
+        handles.PipelineCreationFailure = d => (d.ShaderSet as FakeShaderSet)?.Program?.Id == program
+            && (!additive || d.BlendAttachments[0].Equals(GpuBlendAttachment.Additive)) ? refusal : null;
+
+        var caught = Assert.Throws<ShaderValidationException>(() => ConstructEffect(owner, device, retired, atmosphere));
+
+        Assert.Same(refusal, caught);
+        Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, caught.Reason);
+        Assert.Equal(program, caught.Label);
+        Assert.Equal(0, caught.Set);
+        Assert.Equal(0, caught.Binding);
+        Assert.NotEmpty(handles.Buffers);
+        Assert.NotEmpty(factory.Layouts);
+        Assert.Contains(handles.ShaderSets, set => set.Program?.Id == program);
+        if (owner == "particle")
+            Assert.Contains(handles.Textures, texture => texture.Width == 1 && texture.Height == 1);
+        AssertNoLiveResources(handles, factory, atmosphere);
+
+        handles.PipelineCreationFailure = null;
+        using (ConstructEffect(owner, device, retired, atmosphere))
+            Assert.Contains(handles.Pipelines, p => !p.Disposed && p.Request?.Program?.Id == program);
+        AssertNoLiveResources(handles, factory, atmosphere);
+    }
+
+    [Theory]
+    [InlineData("beam")]
+    [InlineData("textured-billboard")]
+    [InlineData("trail")]
+    [InlineData("standalone-overlay-mesh")]
+    public void EffectLayoutRefusalReleasesResourcesBeforeTheFirstPipeline(string owner)
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var handles = (FakeGpuResourceFactory)gpu.Factory;
+        var factory = new CompiledFactory(handles);
+        using var device = new RecordingDevice(gpu, factory);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        var refusal = new InvalidOperationException();
+        handles.ResourceLayoutCreationFailure = _ => refusal;
+
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() => ConstructEffect(owner, device, retired)));
+        Assert.NotEmpty(handles.ShaderSets);
+        AssertNoLiveResources(handles, factory);
+
+        handles.ResourceLayoutCreationFailure = null;
+        using (ConstructEffect(owner, device, retired))
+            Assert.Contains(handles.Pipelines, p => !p.Disposed);
+        AssertNoLiveResources(handles, factory);
+    }
+
+    [Fact]
+    public void OwnedAtmosphereReleasesItsUniformBufferIfSkyTextureCreationIsRefused()
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var handles = (FakeGpuResourceFactory)gpu.Factory;
+        var factory = new CompiledFactory(handles);
+        using var device = new RecordingDevice(gpu, factory);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        var refusal = new InvalidOperationException();
+        handles.TextureCreationFailure = _ => refusal;
+
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() => ConstructEffect("billboard", device, retired)));
+        Assert.NotEmpty(handles.Buffers);
+        AssertNoLiveResources(handles, factory);
+
+        handles.TextureCreationFailure = null;
+        using (ConstructEffect("billboard", device, retired))
+            Assert.Contains(handles.Pipelines, p => !p.Disposed);
+        AssertNoLiveResources(handles, factory);
+    }
+
+    [Fact]
+    public void ParticlePipelineRefusalInSceneReleasesCompletedOwners()
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var handles = (FakeGpuResourceFactory)gpu.Factory;
+        var factory = new CompiledFactory(handles);
+        var refusal = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, "Particle pipeline refused.")
+        { Label = "effects.particle", Set = 0, Binding = 0 };
+        handles.PipelineCreationFailure = d => (d.ShaderSet as FakeShaderSet)?.Program?.Id == "effects.particle"
+            ? refusal : null;
+
+        Assert.Same(refusal, Assert.Throws<ShaderValidationException>(() => ConstructSceneHost(gpu, factory, preview: false)));
+        Assert.Contains(handles.Pipelines, p => p.Request?.Program?.Id == "effects.beam");
+        AssertNoLiveResources(handles, factory);
+    }
+
+    static IDisposable ConstructEffect(string owner, IGpuDevice device, GpuRetireQueue retired,
+        AtmosphereBindings? atmosphere = null)
+    {
+        var screen = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
+        var scene = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt, GpuPixelFormat.R16G16B16A16Float);
+        return owner switch
+        {
+            "particle" => new ParticleRenderer(device, scene, retired),
+            "line" => new LineRenderer(device, screen),
+            "fill" => new FillRenderer(device, screen),
+            "depth-line" => new DepthLineRenderer(device, scene),
+            "billboard" => new BillboardRenderer(device, screen, atmosphere),
+            "distortion" => new DistortionRenderer(device, retired),
+            "beam" => new BeamRenderer(device, ModelTargets.Base),
+            "textured-billboard" => new TexturedBillboardRenderer(device, ModelTargets.Base),
+            "trail" => new TrailRenderer(device, ModelTargets.Base),
+            "standalone-overlay-mesh" => new OverlayMeshRenderer(device, ModelTargets.Base),
+            _ => throw new ArgumentOutOfRangeException(nameof(owner)),
+        };
+    }
+
     [Fact]
     public void LegacyFactoryRefusesCompiledComputeWithProgramAndFactoryIdentity()
     {
@@ -140,12 +265,18 @@ public sealed class CompiledShaderFactoryConstructionTests
         Render3DSnapshot.CaptureSequence(8, 8, _ => { }, (_, _) => { }, frames: 1, onFrame: (_, _) => { }, warmupFrames: 1, shadows: shadows);
     }
 
-    static void AssertNoLiveResources(FakeGpuResourceFactory handles, LegacyFactory factory)
+    static void AssertNoLiveResources(FakeGpuResourceFactory handles, LegacyFactory factory, AtmosphereBindings? borrowed = null)
     {
-        Assert.DoesNotContain(handles.Textures, texture => !texture.Disposed);
+        Assert.DoesNotContain(handles.Textures, texture => !texture.Disposed && !ReferenceEquals(texture, borrowed?.SkyView));
         Assert.DoesNotContain(handles.Framebuffers, framebuffer => !framebuffer.Disposed);
-        Assert.DoesNotContain(handles.Buffers, buffer => !buffer.Disposed);
-        Assert.DoesNotContain(handles.Samplers, sampler => !sampler.Disposed);
+        Assert.DoesNotContain(handles.Buffers, buffer => !buffer.Disposed && !ReferenceEquals(buffer, borrowed?.Uniforms));
+        Assert.DoesNotContain(handles.Samplers, sampler => !sampler.Disposed && !ReferenceEquals(sampler, borrowed?.SkySampler));
+        if (borrowed is not null)
+        {
+            Assert.False(Assert.IsType<FakeTexture>(borrowed.SkyView).Disposed);
+            Assert.False(Assert.IsType<FakeBuffer>(borrowed.Uniforms).Disposed);
+            Assert.False(Assert.IsType<FakeSampler>(borrowed.SkySampler).Disposed);
+        }
         Assert.DoesNotContain(handles.ResourceSets, set => !set.Disposed);
         Assert.DoesNotContain(handles.Pipelines, pipeline => !pipeline.Disposed);
         Assert.DoesNotContain(handles.ShaderSets, shaders => !shaders.Disposed);

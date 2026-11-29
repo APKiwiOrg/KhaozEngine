@@ -88,29 +88,32 @@ namespace KhaozEngine.Render3D.Rendering
             _gd = gd;
             _retired = retired;
             var f = gd.Factory;
-            _shaders = f.CreateShaders(Render3DShaderBundle.Get("effects.particle"));
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _shaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("effects.particle")));
             _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
             // Binding order matches the fragment shader exactly: Frame(0), DepthTex(1), Samp(2), MotionTex(3),
             // AtlasTex(4), AtlasSamp(5). Motion precedes atlas so the Metal static-sample order (binding order) lets
             // the two-tap warp read the motion vectors before offsetting the atlas taps.
-            _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
                 new GpuResourceLayoutElement("Frame", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("DepthTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("MotionTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("AtlasTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("AtlasSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
-            _frameUbo = f.CreateBuffer(new GpuBufferDescription(192, GpuBufferUsage.UniformBuffer));
-            _dummyAtlas = MakeSolid1x1(f, gd, 255, 255, 255, 255);
-            _dummyMv = MakeSolid1x1(f, gd, 128, 128, 0, 255);
+                new GpuResourceLayoutElement("AtlasSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)))));
+            _frameUbo = construction.Own(f.CreateBuffer(new GpuBufferDescription(192, GpuBufferUsage.UniformBuffer)));
+            _dummyAtlas = MakeSolid1x1(construction, f, gd, 255, 255, 255, 255);
+            _dummyMv = MakeSolid1x1(construction, f, gd, 128, 128, 0, 255);
             _pipelines = EffectPipelineSet.Build(_shaders, shaders => Pipe(f, colorOutput, shaders));
+            construction.Commit();
         }
 
         // 1x1 RGBA8 texture of a single colour, no mip chain. Backs the dummy atlas + neutral motion sheet.
-        static IGpuTexture MakeSolid1x1(IGpuResourceFactory f, IGpuDevice gd, byte r, byte g, byte b, byte a)
+        static IGpuTexture MakeSolid1x1(ResourceConstruction construction, IGpuResourceFactory f, IGpuDevice gd,
+            byte r, byte g, byte b, byte a)
         {
-            IGpuTexture tex = f.CreateTexture(new GpuTextureDescription(1u, 1u, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled, 1u));
+            IGpuTexture tex = construction.Own(f.CreateTexture(new GpuTextureDescription(1u, 1u, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled, 1u)));
             gd.UpdateTexture(tex, new byte[] { r, g, b, a }, 0, 0, 1, 1);
             return tex;
         }

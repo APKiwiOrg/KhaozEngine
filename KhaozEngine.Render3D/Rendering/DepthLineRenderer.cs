@@ -31,14 +31,16 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             var factory = gd.Factory;
-            _shaders = factory.CreateShaders(Render3DShaderBundle.Get("effects.line"));
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _shaders = construction.Own(factory.CreateShaders(Render3DShaderBundle.Get("effects.line")));
 
-            _ubo = factory.CreateBuffer(new GpuBufferDescription(64, GpuBufferUsage.UniformBuffer)); // mat4 ViewProj
-            _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
-                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex)));
-            _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _ubo));
+            _ubo = construction.Own(factory.CreateBuffer(new GpuBufferDescription(64, GpuBufferUsage.UniformBuffer))); // mat4 ViewProj
+            _layout = construction.Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(
+                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex))));
+            _set = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _ubo)));
 
-            _pipeline = BuildPipeline(factory, targetOutput);
+            _pipeline = construction.Own(BuildPipeline(factory, targetOutput));
+            construction.Commit();
         }
 
         /// <summary>Rebuild the pipeline for a new target output description (e.g. multisampled for MSAA - a

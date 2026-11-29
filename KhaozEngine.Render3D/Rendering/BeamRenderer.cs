@@ -50,17 +50,19 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             var factory = gd.Factory;
-            _pipelines = new(factory, "effects.beam", "effects.beam-motion", modelOutputs, out var shaders);
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _pipelines = construction.Own(new EffectModelPipelines(factory, "effects.beam", "effects.beam-motion", modelOutputs, out var shaders));
 
             _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
 
-            _ubo = factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer)); // mat4 + vec4
-            _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
-                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment))));
-            _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo)));
+            _ubo = construction.Own(factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer))); // mat4 + vec4
+            _layout = construction.Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
+                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment)))));
+            _set = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo))));
 
-            _pipelines.Initialize(shaders, Dispose, selected => BuildPipeline(factory, modelOutputs, selected));
+            _pipelines.Initialize(shaders, selected => BuildPipeline(factory, modelOutputs, selected));
+            construction.Commit();
         }
 
         /// <summary>Rebuild the pipeline for a new model-MRT output description.</summary>

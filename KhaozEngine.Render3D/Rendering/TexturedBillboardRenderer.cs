@@ -33,28 +33,30 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             var factory = gd.Factory;
-            _pipelines = new(factory, "effects.textured-billboard", "effects.textured-billboard-motion", modelOutputs, out var shaders);
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _pipelines = construction.Own(new EffectModelPipelines(factory, "effects.textured-billboard", "effects.textured-billboard-motion", modelOutputs, out var shaders));
 
             _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
 
-            _ubo = factory.CreateBuffer(new GpuBufferDescription(2 * FrameSlotBytes, GpuBufferUsage.UniformBuffer));
+            _ubo = construction.Own(factory.CreateBuffer(new GpuBufferDescription(2 * FrameSlotBytes, GpuBufferUsage.UniformBuffer)));
             var uniforms = new AtmosphereBindings.FogBlendUniforms { ViewProj = Matrix4x4.Identity, FogBlend = Vector4.Zero };
             gd.UpdateBuffer(_ubo, 0, in uniforms);
             uniforms.FogBlend = Vector4.UnitX;
             gd.UpdateBuffer(_ubo, FrameSlotBytes, in uniforms);
 
-            _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
+            _layout = construction.Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
                 new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true),
                 new GpuResourceLayoutElement("Tex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
+                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)))));
 
             // The same built-in linear sampler the model pass / Render2D use (verified on D3D11/WARP). Non-owning.
             _sampler = gd.LinearSampler;
 
-            _pipelines.Initialize(shaders, Dispose,
+            _pipelines.Initialize(shaders,
                 selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.AlphaBlend),
                 selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.Additive));
+            construction.Commit();
         }
 
         /// <summary>Rebuild the pipelines for a new model-MRT output description.</summary>

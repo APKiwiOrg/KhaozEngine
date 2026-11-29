@@ -136,7 +136,9 @@ class Mp3Decoder final : public Decoder {
         if (frame_bytes <= 0 || static_cast<size_t>(frame_bytes) > mp3_.dataConsumed) {
             return false;
         }
-        return is_vbri_frame(std::span(mp3_.pData, mp3_.dataConsumed).last(static_cast<size_t>(frame_bytes)));
+        const auto buffered = std::span(mp3_.pData, mp3_.dataConsumed).last(static_cast<size_t>(frame_bytes));
+        const auto frame_start = mp3_.streamCursor - mp3_.dataSize - buffered.size();
+        return frame_start < mp3_.streamLength && is_vbri_frame(buffered, mp3_.streamLength - frame_start);
     }
 
     bool open_codec() noexcept {
@@ -215,6 +217,33 @@ template <typename T> OpenResult open_miniaudio(std::unique_ptr<AudioSource> fil
 }
 
 } // namespace
+
+bool ends_on_mp3_frame(std::span<const uint8_t> bytes) noexcept {
+    const auto size = static_cast<int>(bytes.size());
+    int free_format_size = 0;
+    int frame_bytes = 0;
+    const auto start = ma_dr_mp3d_find_frame(bytes.data(), size, &free_format_size, &frame_bytes);
+    if (frame_bytes == 0) {
+        return false;
+    }
+
+    const auto* first = bytes.data() + start;
+    if (MA_DR_MP3_HDR_GET_LAYER(first) != 1) {
+        return false;
+    }
+    for (auto cursor = start; cursor < size;) {
+        const auto* header = bytes.data() + cursor;
+        if (size - cursor < MA_DR_MP3_HDR_SIZE || !ma_dr_mp3_hdr_compare(first, header)) {
+            return false;
+        }
+        const auto length = ma_dr_mp3_hdr_frame_bytes(header, free_format_size) + ma_dr_mp3_hdr_padding(header);
+        if (length < MA_DR_MP3_HDR_SIZE || length > size - cursor) {
+            return false;
+        }
+        cursor += length;
+    }
+    return true;
+}
 
 OpenResult open_wav(std::unique_ptr<AudioSource> file) { return open_miniaudio<WavDecoder>(std::move(file)); }
 

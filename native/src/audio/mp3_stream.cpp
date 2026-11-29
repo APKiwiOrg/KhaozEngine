@@ -8,58 +8,107 @@
 namespace khaoz::audio {
 namespace {
 
+using Id3Header = std::array<uint8_t, 10>;
+constexpr auto id3_header_size = static_cast<int64_t>(Id3Header{}.size());
+
+std::optional<int64_t> id3_body_size(const Id3Header& header) noexcept {
+    uint32_t size = 0;
+    for (const auto byte : std::span(header).last<4>()) {
+        if ((static_cast<unsigned>(byte) & 0x80u) != 0) {
+            return std::nullopt;
+        }
+        size = (size << 7u) | static_cast<uint32_t>(byte);
+    }
+    return size;
+}
+
+int64_t leading_id3_end(AudioSource& source) noexcept {
+    Id3Header header{};
+    if (!source.seek(0, SeekOrigin::begin) || source.read(header.data(), 1, header.size()) != header.size() ||
+        std::memcmp(header.data(), "ID3", 3) != 0) {
+        return 0;
+    }
+    const auto size = id3_body_size(header);
+    const bool has_footer = (static_cast<unsigned>(header[5]) & 0x10u) != 0;
+    return size ? id3_header_size + *size + (has_footer ? id3_header_size : 0) : 0;
+}
+
+bool has_audio_boundary(AudioSource& source, int64_t end) noexcept {
+    // Eight KiB holds several Layer III frames even at the maximum free-format frame size.
+    constexpr int64_t window_size = 8192;
+    const auto start = std::max(leading_id3_end(source), end - window_size);
+    if (start >= end || !source.seek(start, SeekOrigin::begin)) {
+        return false;
+    }
+    std::array<uint8_t, window_size> window{};
+    const auto size = static_cast<size_t>(end - start);
+    return source.read(window.data(), 1, size) == size && ends_on_mp3_frame(std::span(window).first(size));
+}
+
 std::optional<int64_t> id3v24_start(AudioSource& source, int64_t end) noexcept {
-    constexpr int64_t tag_end_bytes = 10;
     constexpr int minimum_body_bytes = 11;
-    if (end < 2 * tag_end_bytes + minimum_body_bytes) {
+    if (end < 2 * id3_header_size + minimum_body_bytes) {
         return std::nullopt;
     }
 
-    std::array<uint8_t, tag_end_bytes> footer{};
-    if (!source.seek(end - tag_end_bytes, SeekOrigin::begin) ||
+    Id3Header footer{};
+    if (!source.seek(end - id3_header_size, SeekOrigin::begin) ||
         source.read(footer.data(), 1, footer.size()) != footer.size() || std::memcmp(footer.data(), "3DI", 3) != 0 ||
         footer[3] != 4 || footer[4] == 0xff || (static_cast<unsigned>(footer[5]) & 0x1fu) != 0x10u) {
         return std::nullopt;
     }
 
-    uint32_t body_size = 0;
-    for (const auto byte : std::span(footer).last<4>()) {
-        if ((static_cast<unsigned>(byte) & 0x80u) != 0) {
-            return std::nullopt;
-        }
-        body_size = (body_size << 7u) | static_cast<uint32_t>(byte);
-    }
-    const auto body_bytes = static_cast<int64_t>(body_size);
-    if (body_bytes < minimum_body_bytes || body_bytes > end - 2 * tag_end_bytes) {
+    const auto body_bytes = id3_body_size(footer);
+    if (!body_bytes || *body_bytes < minimum_body_bytes || *body_bytes > end - 2 * id3_header_size) {
         return std::nullopt;
     }
 
-    const auto start = end - 2 * tag_end_bytes - body_bytes;
-    std::array<uint8_t, tag_end_bytes> header{};
+    const auto start = end - 2 * id3_header_size - *body_bytes;
+    Id3Header header{};
     if (!source.seek(start, SeekOrigin::begin) || source.read(header.data(), 1, header.size()) != header.size() ||
         std::memcmp(header.data(), "ID3", 3) != 0 ||
         !std::ranges::equal(std::span(header).subspan<3>(), std::span(footer).subspan<3>())) {
         return std::nullopt;
     }
-    return start;
+    return has_audio_boundary(source, start) ? std::optional{start} : std::nullopt;
 }
 
-size_t big_endian_u16(std::span<const uint8_t, 2> bytes) noexcept {
-    return (static_cast<size_t>(bytes[0]) << 8u) | static_cast<size_t>(bytes[1]);
+uint32_t big_endian_value(std::span<const uint8_t> bytes) noexcept {
+    uint32_t value = 0;
+    for (const auto byte : bytes) {
+        value = (value << 8u) | static_cast<uint32_t>(byte);
+    }
+    return value;
 }
 
 } // namespace
 
-bool is_vbri_frame(std::span<const uint8_t> frame) noexcept {
+bool is_vbri_frame(std::span<const uint8_t> frame, uint64_t stream_bytes) noexcept {
     // NLayer locates the VBRI header 36 bytes into the first MPEG frame.
     constexpr size_t tag_offset = 36;
     constexpr size_t header_bytes = 26;
-    if (frame.size() < tag_offset + header_bytes) {
+    constexpr uint32_t mpeg_header_bytes = 4;
+    if (frame.size() < tag_offset + header_bytes || stream_bytes < frame.size() + mpeg_header_bytes) {
         return false;
     }
+
     const auto tag = frame.subspan<tag_offset>();
-    return std::memcmp(tag.data(), "VBRI", 4) == 0 &&
-           big_endian_u16(tag.subspan<18, 2>()) * big_endian_u16(tag.subspan<22, 2>()) <= tag.size() - header_bytes;
+    if (std::memcmp(tag.data(), "VBRI", 4) != 0 || big_endian_value(tag.subspan<4, 2>()) != 1) {
+        return false;
+    }
+
+    const auto bytes = big_endian_value(tag.subspan<10, 4>());
+    const auto frames = big_endian_value(tag.subspan<14, 4>());
+    if (frames == 0 || frames > bytes / mpeg_header_bytes || bytes > stream_bytes) {
+        return false;
+    }
+
+    const auto entries = big_endian_value(tag.subspan<18, 2>());
+    const auto scale = big_endian_value(tag.subspan<20, 2>());
+    const auto entry_size = big_endian_value(tag.subspan<22, 2>());
+    const auto frames_per_entry = big_endian_value(tag.subspan<24, 2>());
+    return entries != 0 && scale != 0 && entry_size >= 1 && entry_size <= 4 &&
+           entries <= (tag.size() - header_bytes) / entry_size && entries * frames_per_entry >= frames;
 }
 
 bool Mp3Stream::initialize() noexcept {

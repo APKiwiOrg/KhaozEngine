@@ -85,6 +85,36 @@ public sealed class NativePcmDecoderTests(ITestOutputHelper output)
     }
 
     [NativeTheory]
+    [InlineData("VBRI")]
+    [InlineData("ID3v2.4")]
+    public void Mp3AncillaryMarkersPreserveEverySample(string marker)
+    {
+        using var scratch = new AudioTestFiles();
+        string clean = Path.Combine(AppContext.BaseDirectory, "AudioFixtures", "silence-tone-silence.mp3");
+        byte[] marked = File.ReadAllBytes(clean);
+        if (marker == "VBRI")
+        {
+            Span<byte> ancillary = marked.AsSpan(36, 26);
+            ancillary.Clear();
+            "VBRI"u8.CopyTo(ancillary);
+        }
+        else
+        {
+            ReadOnlySpan<byte> tag = "ID3\x04\0\x10\0\0\0\x0fTIT2\0\0\0\x05\0\0\x03Tone3DI\x04\0\x10\0\0\0\x0f"u8;
+            tag.CopyTo(marked.AsSpan(marked.Length - tag.Length));
+        }
+
+        string changed = scratch.PathFor("ancillary.mp3");
+        File.WriteAllBytes(changed, marked);
+        using var control = NativePcmDecoder.Open(clean);
+        using var actual = NativePcmDecoder.Open(changed);
+        const int samples = 16128 * 2;
+        short[] expected = ReadAll(control, 193 * 2, samples);
+        Assert.Equal(samples, expected.Length);
+        Assert.Equal(expected, ReadAll(actual, 193 * 2, samples));
+    }
+
+    [NativeTheory]
     [InlineData(1)]
     [InlineData(5)]
     public void WavReadCanSplitAStereoFrame(int count)

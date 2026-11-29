@@ -6,7 +6,8 @@
 
 namespace khaoz::audio {
 
-bool is_vbri_frame(std::span<const uint8_t> frame) noexcept;
+bool is_vbri_frame(std::span<const uint8_t> frame, uint64_t stream_bytes) noexcept;
+bool ends_on_mp3_frame(std::span<const uint8_t> bytes) noexcept;
 
 class Mp3Stream {
     AudioSource& source_;

@@ -311,16 +311,20 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
-      - name: Build and test Linux
+      - name: Provision pinned Linux build image
         if: runner.os == 'Linux'
         shell: bash
         env:
           IMAGE: ${{ matrix.image }}
         run: |
-          docker run --rm -v "$PWD:/src" -w /src/native -e PRESET -e DOMAINS "$IMAGE" bash -euxo pipefail -c '
-            export PATH="$PATH:/root/.local/bin"
-            bash scripts/install-linux-build-packages.sh "$DOMAINS"
-            command -v ninja >/dev/null || pipx install ninja==1.13.2
+          docker build --build-arg BASE_IMAGE="$IMAGE" --build-arg DOMAINS \
+            --tag khaoz-native-manylinux --file native/ci/manylinux.Dockerfile native
+      - name: Build and test Linux offline
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          docker run --rm --network none --pull never -v "$PWD:/src" -w /src/native -e PRESET -e DOMAINS \
+            khaoz-native-manylinux bash -euxo pipefail -c '
             for tool in pkg-config pkgconf; do
               while executable=$(type -P "$tool"); do mv -- "$executable" "$executable.disabled"; done
               if command -v "$tool"; then exit 1; fi
@@ -330,7 +334,7 @@ jobs:
             ctest --preset "$PRESET" --no-tests=error
             /opt/python/cp312-cp312/bin/python scripts/report-sdl-build.py "out/build/$PRESET"
           '
-          platform_test="$BUILD_DIR/src/platform/tests/khaoz_native_platform_tests"
+          platform_test="$BUILD_DIR/src/platform/tests/khaoz_native_sdl_dependency_probe"
           platform_deps=$(readelf -d "$platform_test")
           awk '/\(NEEDED\)/ {print}' <<< "$platform_deps"
           unexpected=$(awk '/\(NEEDED\)/ && $NF !~ /^\[(lib(c|m|dl|pthread|rt)[.]so[.][0-9]+|ld-linux-[[:alnum:]_-]+[.]so[.][0-9]+)\]$/ {print}' <<< "$platform_deps")
@@ -354,9 +358,9 @@ jobs:
         run: |
           (cd native && cmake --preset "$PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS" &&
             cmake --build --preset "$PRESET" && ctest --preset "$PRESET" --no-tests=error)
-          platform_test="$BUILD_DIR/src/platform/tests/khaoz_native_platform_tests"
+          platform_test="$BUILD_DIR/src/platform/tests/khaoz_native_sdl_dependency_probe"
           otool -L "$platform_test"
-          ninja -C "$BUILD_DIR" -t commands khaoz_native_platform_tests | tail -1
+          ninja -C "$BUILD_DIR" -t commands khaoz_native_sdl_dependency_probe | tail -1
           library="$BUILD_DIR/libkhaoz_native.dylib"
           python3 native/scripts/check-native-abi.py --binary "$RID" "$library" --domains "$DOMAINS"
           deps=$(otool -L "$library")
@@ -382,8 +386,8 @@ jobs:
           ctest --preset $env:PRESET --no-tests=error
           Pop-Location
 
-          dumpbin /NOLOGO /DEPENDENTS "$env:BUILD_DIR/src/platform/tests/khaoz_native_platform_tests.exe"
-          ninja -C $env:BUILD_DIR -t commands khaoz_native_platform_tests | Select-Object -Last 1
+          dumpbin /NOLOGO /DEPENDENTS "$env:BUILD_DIR/src/platform/tests/khaoz_native_sdl_dependency_probe.exe"
+          ninja -C $env:BUILD_DIR -t commands khaoz_native_sdl_dependency_probe | Select-Object -Last 1
 
           $library = "$env:BUILD_DIR/khaoz_native.dll"
           python native/scripts/check-native-abi.py --binary $env:RID $library "--domains=$env:DOMAINS"
@@ -431,6 +435,8 @@ jobs:
       CC: clang-18
       CXX: clang++-18
       DOMAINS: platform
+      ASAN_OPTIONS: detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -440,47 +446,52 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - name: Install LLVM tools
+      - name: Provision pinned sanitizer image
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang-18 libwayland-dev libegl-dev libxkbcommon-dev libdbus-1-dev libudev-dev \
-            libx11-dev libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev libxss-dev libxtst-dev
-          pipx install clang-format==23.1.5
-          pipx install clang-tidy==23.1.4
-      - name: Verify ABI declarations and vendored bytes
+          docker build --build-context host-ca=/etc/ssl/certs \
+            --tag khaoz-native-sanitizer --file native/ci/sanitizer.Dockerfile native/ci
+      - name: Check and test native sources offline
         run: |
-          sh native/scripts/refresh-third-party.sh --check
-          python3 native/scripts/check-native-abi.py --source
-          python3 native/scripts/test_native_abi.py
-      - name: Check first-party compile commands and sources
-        working-directory: native
-        run: |
-          for tool in pkg-config pkgconf; do
-            while executable=$(type -P "$tool"); do sudo mv -- "$executable" "$executable.disabled"; done
-            if command -v "$tool"; then exit 1; fi
-          done
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -w /src/native \
+            -e CC -e CXX -e CLANG -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS \
+            khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          if command -v pkg-config || command -v pkgconf; then exit 1; fi
+          wayland-scanner --version
+          dpkg-query -W libwayland-bin libwayland-dev
+          sh scripts/refresh-third-party.sh --check
+          python3 scripts/check-native-abi.py --source
+          python3 scripts/test_native_abi.py
+          python3 scripts/test-sdl-generated-includes.py
+          cmake -S src/platform/tests/pkg-config-isolation -B out/build/pkg-config-isolation -G Ninja \
+            -DPKG_CONFIG_EXECUTABLE=/opt/native-tools/pkg-config-fixture/pkgconf
           cmake --preset linux-x64-asan -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           python3 scripts/check-vendored-includes.py -p out/build/linux-x64-asan
-          git ls-files -z -- 'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
+          git -c safe.directory=/src ls-files -z -- \
+            'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --
           python3 -c '
           import json
           from pathlib import Path
+          import sys
+          sys.path.insert(0, "scripts")
+          from native_compile_sources import is_sdl_generated_source
+
           vendor = Path("third_party").resolve()
           build = Path("out/build/linux-x64-asan").resolve()
           commands = json.loads((build / "compile_commands.json").read_text())
-          for source in sorted({Path(c["file"]).resolve() for c in commands}):
-              if not (source.is_relative_to(vendor) or source.is_relative_to(build / "src/platform/sdl")):
-                  print(source)
+          sources = set()
+          for command in commands:
+              directory = (build / command["directory"]).resolve()
+              source = (directory / command["file"]).resolve()
+              if not source.is_relative_to(vendor) and not is_sdl_generated_source(build, directory, source, command):
+                  sources.add(source)
+          for source in sorted(sources):
+              print(source)
           ' | xargs -n 1 -P 4 clang-tidy -quiet -p out/build/linux-x64-asan --config-file="$PWD/.clang-tidy"
-      - name: Test with ASan and UBSan
-        working-directory: native
-        env:
-          ASAN_OPTIONS: detect_leaks=1
-          UBSAN_OPTIONS: halt_on_error=1
-        run: |
           cmake --build --preset linux-x64-asan
           ctest --preset linux-x64-asan --no-tests=error
+          sh scripts/refresh-third-party.sh --check
+          OFFLINE
       - name: Check generated bindings
         run: |
           mkdir -p local-feed

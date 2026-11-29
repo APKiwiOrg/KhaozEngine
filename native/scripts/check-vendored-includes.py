@@ -20,6 +20,8 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
+from native_compile_sources import is_sdl_generated_source
+
 
 LINEMARKER = re.compile(rb'^#\s+\d+\s+"((?:\\.|[^"\\])*)"((?:\s+\d+)*)\s*$')
 # These options take a separate operand. The value is the separator for their
@@ -226,7 +228,6 @@ def main():
     parser.add_argument("-p", required=True, type=Path, metavar="BUILD_DIR")
     build = parser.parse_args().p.resolve()
     vendor = (Path(__file__).resolve().parents[1] / "third_party").resolve()
-    generated_sdl = build / "src" / "platform" / "sdl"
 
     subject = build / "compile_commands.json"
     try:
@@ -237,7 +238,7 @@ def main():
         for entry in entries:
             directory = (build / entry["directory"]).resolve()
             source = (directory / entry["file"]).resolve()
-            if source.is_relative_to(vendor) or source.is_relative_to(generated_sdl):
+            if source.is_relative_to(vendor) or is_sdl_generated_source(build, directory, source, entry):
                 continue
             subject = source
             checked += 1

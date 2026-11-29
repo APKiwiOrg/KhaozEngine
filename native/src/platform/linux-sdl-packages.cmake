@@ -1,7 +1,3 @@
-# SDL's Wayland and D-Bus probes expect these FindPkgConfig results.
-set(PkgConfig_FOUND TRUE)
-set(PKG_CONFIG_FOUND TRUE)
-
 function(khaoz_sdl_pc_version module library minimum result)
     get_filename_component(directory "${library}" DIRECTORY)
     set(metadata "${directory}/pkgconfig/${module}.pc")
@@ -16,7 +12,7 @@ function(khaoz_sdl_pc_version module library minimum result)
     set(${result} "${CMAKE_MATCH_1}" PARENT_SCOPE)
 endfunction()
 
-function(pkg_check_modules prefix)
+function(khaoz_sdl_pkg_check_modules prefix)
     if(NOT prefix STREQUAL "PC_WAYLAND" OR NOT ARGN STREQUAL
        "IMPORTED_TARGET;wayland-client>=1.18;wayland-egl;wayland-cursor;egl;xkbcommon>=0.5.0")
         message(FATAL_ERROR "Unsupported SDL module lookup: ${prefix} ${ARGN}")
@@ -37,15 +33,15 @@ function(pkg_check_modules prefix)
     khaoz_sdl_pc_version(xkbcommon "${XKBCOMMON_LIB}" 0.5.0 xkbcommon_version)
     message(STATUS "SDL Wayland headers: client ${wayland_version}, xkbcommon ${xkbcommon_version}")
 
-    add_library(PkgConfig::PC_WAYLAND INTERFACE IMPORTED)
-    target_include_directories(PkgConfig::PC_WAYLAND SYSTEM INTERFACE
+    add_library(khaoz_sdl_wayland_headers INTERFACE IMPORTED)
+    target_include_directories(khaoz_sdl_wayland_headers SYSTEM INTERFACE
         "${wayland_include}" "${wayland_egl_include}" "${wayland_cursor_include}"
         "${egl_include}" "${xkbcommon_include}")
     set(PC_WAYLAND_xkbcommon_VERSION "${xkbcommon_version}" PARENT_SCOPE)
     set(PC_WAYLAND_FOUND TRUE PARENT_SCOPE)
 endfunction()
 
-function(pkg_search_module prefix)
+function(khaoz_sdl_pkg_search_module prefix)
     if(NOT prefix STREQUAL "DBUS" OR NOT ARGN STREQUAL "dbus-1;dbus")
         message(FATAL_ERROR "Unsupported SDL module lookup: ${prefix} ${ARGN}")
     endif()

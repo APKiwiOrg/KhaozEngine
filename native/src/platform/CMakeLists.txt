@@ -1,4 +1,5 @@
 set(sdl_source "${PROJECT_SOURCE_DIR}/third_party/sdl3")
+set(sdl_config_source "${sdl_source}")
 set(sdl_build "${CMAKE_CURRENT_BINARY_DIR}/sdl")
 
 foreach(option IN ITEMS STATIC VIDEO JOYSTICK HIDAPI HIDAPI_JOYSTICK DUMMYVIDEO OFFSCREEN VULKAN)
@@ -22,7 +23,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(linux-sdl.cmake)
 endif()
 
-add_subdirectory("${sdl_source}" "${sdl_build}")
+add_subdirectory("${sdl_config_source}" "${sdl_build}")
 set_target_properties(SDL3-static PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     C_VISIBILITY_PRESET hidden

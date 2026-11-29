@@ -13,6 +13,8 @@
 #include <string_view>
 #include <thread>
 
+TEST_SUITE_BEGIN("abi");
+
 TEST_CASE("guard returns KHAOZ_OK when the body returns KHAOZ_OK") {
     CHECK(khaoz::abi::guard([] { return KHAOZ_OK; }) == KHAOZ_OK);
 }
@@ -85,3 +87,5 @@ TEST_CASE("khaoz_last_error_message keeps errors on their originating thread") {
     CHECK(worker_error_length == std::strlen(worker_error.what()));
     CHECK(khaoz_last_error_message(nullptr, 0) == std::strlen(main_error.what()));
 }
+
+TEST_SUITE_END();

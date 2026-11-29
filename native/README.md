@@ -39,16 +39,17 @@ Pass `-DKHAOZ_NATIVE_DOMAINS=platform` to configure the vendored SDL3 static lib
 video, events, joystick and gamepad support with HIDAPI, including offscreen and dummy video
 drivers. It retains Vulkan surface and macOS Metal view support for the engine's render backends.
 The SDL audio, render, GPU, camera, dialog, tray, haptic, sensor, process and storage backends are
-disabled. SDL's dynamic API is disabled. The platform CTests link SDL privately and run on each RID.
+disabled. SDL's dynamic API is disabled. The platform registers both headless CTest cases through
+`khaoz_native_tests`. A separate C executable links SDL for runtime dependency inspection.
 
 Linux builds X11 and Wayland. X11 client libraries, Wayland client, cursor and EGL, xkbcommon,
 udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The build excludes
 KMSDRM, libdecor and the Linux console keyboard path. X11 and Wayland handle their own keyboard
 input, and the Linux joystick backend retains its evdev timestamps.
 
-The scoped CMake `FindPkgConfig` module provides the pinned SDL checks with verified header and
-library paths and installed version metadata. It lets the manylinux build omit pkg-config and
-pkgconf while retaining SDL's Wayland discovery and protocol generation. The image's
+The Linux build-tree CMake adaptation gives SDL its own Wayland and D-Bus package queries. They
+use verified header and library paths and installed version metadata. The vendor sources stay
+unchanged, and other domains can use CMake's normal pkg-config commands. The image's
 `wayland-scanner` reads the vendored XML into the build directory. Configuration requires the
 offscreen, dummy, X11 and Wayland drivers on Linux and requires the X11 and Wayland runtime
 loading paths.
@@ -111,3 +112,8 @@ RID jobs runs CTest, checks the runtime floor and exact linked exports, and runs
 managed loader tests against its own build. `Test: native-lint` checks declaration and export guard
 fixtures, vendoring, compile-command includes, formatting, clang-tidy, generated bindings and the
 sanitizer build. These jobs contribute to `CI passed`.
+
+The Linux RID jobs and sanitizer leg provision their build images before running CMake, Ninja and
+CTest in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
+snapshot, including the Wayland scanner in `libwayland-bin`. Its isolated configure fixture
+verifies that an unrelated pkg-config lookup works before and after SDL is configured.

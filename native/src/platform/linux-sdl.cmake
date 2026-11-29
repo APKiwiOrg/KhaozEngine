@@ -1,4 +1,7 @@
-list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/linux-cmake")
+include(linux-sdl-configure.cmake)
+set(khaoz_sdl_vendor_source "${sdl_source}")
+set(khaoz_sdl_package_checks "${CMAKE_CURRENT_LIST_DIR}/linux-sdl-packages.cmake")
+khaoz_sdl_prepare_linux_configure(sdl_config_source)
 foreach(option IN ITEMS DEPS_SHARED X11 X11_SHARED WAYLAND WAYLAND_SHARED LIBUDEV DBUS)
     set(SDL_${option} ON)
 endforeach()

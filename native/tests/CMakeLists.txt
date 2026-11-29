@@ -10,7 +10,7 @@ target_include_directories(khaoz_native_doctest SYSTEM INTERFACE "${PROJECT_SOUR
 add_executable(khaoz_native_tests test_abi_guard.cpp)
 target_include_directories(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_tests PRIVATE khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
-add_test(NAME khaoz_native_abi COMMAND khaoz_native_tests)
+add_test(NAME khaoz_native_abi COMMAND khaoz_native_tests --test-suite=abi)
 
 add_library(khaoz_native_stale_abi_fixture SHARED stale_abi_fixture.cpp)
 add_library(khaoz_native_abi_layout_fixture SHARED abi_layout_fixture.c)

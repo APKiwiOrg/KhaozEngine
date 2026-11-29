@@ -3,7 +3,7 @@
 
 import argparse
 from collections import defaultdict
-from datetime import datetime
+from fnmatch import fnmatchcase
 import io
 import json
 from pathlib import Path
@@ -15,15 +15,15 @@ from zipfile import BadZipFile, ZipFile
 from receipt_io import FIXTURES, NATIVE_FILES, package_hashes, sha256, source_digest
 
 
-class EvidenceError(ValueError):
-    def __init__(self, reason, detail):
-        super().__init__(detail)
-        self.reason = reason
-
-
-def require(condition, reason, detail):
-    if not condition:
-        raise EvidenceError(reason, detail)
+from campaign import parse_ref
+from candidate_inventory import SUITES, required_cases
+from evidence_checks import (
+    EvidenceError, approval_entries, approved_runs, cloth_controls, cloth_score, physics_attribution,
+    physics_schedule, reference_endpoint_refusal, require, timing, trace_recipe_ticks, verify_trace,
+)
+from pr_attribution import (
+    WORKFLOW_PATH, attribution, pr_entry, pr_identity, require_complete_jobs, select_pr_runs, within_run_attribution, workflow_path,
+)
 
 
 def packaged_sources(run, head, packages):
@@ -33,44 +33,6 @@ def packaged_sources(run, head, packages):
     require(len(rids) == len(NATIVE_FILES) and set(rids) == NATIVE_FILES.keys(),
             "missing_rid", "Packaged evidence must cover each of the four RIDs once")
     return rids
-
-
-def union_seconds(intervals):
-    total = 0
-    end = float("-inf")
-    for start, stop in sorted(intervals):
-        total += max(0, stop - max(start, end))
-        end = max(end, stop)
-    return total
-
-
-def within_run_attribution(timeline):
-    spike = [job for job in timeline if job["spike"]]
-    baseline = [job for job in timeline if not job["spike"]]
-    require(baseline and spike, "missing_timeline", "PR attribution requires spike and baseline jobs")
-    start = min(job["start"] for job in timeline)
-    end = max(job["end"] for job in timeline)
-    without = max(job["end"] for job in baseline) - min(job["start"] for job in baseline)
-    critical = [job for job in baseline if job["end"] == max(row["end"] for row in baseline)]
-    require(all(job.get("pool") and job.get("created") is not None for job in critical)
-            and all(job.get("pool") for job in spike),
-            "missing_pool", "The runner pool or queue interval is unknown")
-    shared = [(max(job["created"], other.get("hold_start", other["start"])),
-               min(job.get("hold_start", job["start"]), other.get("hold_end", other["end"])))
-              for job in critical for other in spike if job["pool"] == other["pool"]]
-    contention = union_seconds((low, high) for low, high in shared if high > low)
-    direct = end - start - without
-    return {
-        "raw_wall_seconds": end - start,
-        "baseline_window_seconds": without,
-        "direct_extension_seconds": direct,
-        "contention_upper_bound_seconds": contention,
-        "attributed_upper_bound_seconds": direct + contention,
-        "spike_runner_minutes": sum(job.get("hold_end", job["end"]) -
-                                    job.get("hold_start", job["start"]) for job in spike) / 60,
-        "critical_job_ids": [job["id"] for job in critical],
-        "jobs": timeline,
-    }
 
 
 def gh(*args):
@@ -97,7 +59,7 @@ class Actions:
     def workflow(self, identifier, event):
         run = self.get(f"actions/runs/{identifier}")
         require(run["head_sha"] == self.head, "foreign_head", f"Run {identifier} has a different head")
-        require(run["event"] == event and run["path"].split("@")[0] == ".github/workflows/m3-jolt-spike.yml",
+        require(run["event"] == event and workflow_path(run) == WORKFLOW_PATH,
                 "wrong_workflow", f"Run {identifier} is not the selected spike event")
         require(run["status"] == "completed", "incomplete_run", f"Run {identifier} is still in progress")
         return run
@@ -106,59 +68,32 @@ class Actions:
         artifacts = self.pages(f"actions/runs/{run['id']}/artifacts?per_page=100", "artifacts")
         return RunArtifacts(self, run, jobs, artifacts)
 
+    def pr_number(self, run):
+        matches = [pr["number"] for pr in run["pull_requests"] if pr["head"]["sha"] == self.head]
+        require(len(matches) == 1, "foreign_head", "The run lacks a unique PR at the requested head")
+        return matches[0]
+
+    def event_sha(self, run, number):
+        selected = pr_entry(run, number)
+        suite = self.get(f"check-suites/{run['check_suite_id']}")
+        require(pr_identity(pr_entry(suite, number)) == pr_identity(selected), "foreign_head",
+                "The check suite belongs to a different PR source or base")
+        return suite["head_sha"]
+
+    def validate_pr_event(self, run, manifest):
+        number = self.pr_number(run)
+        expected = self.event_sha(run, number)
+        actual = manifest["event_sha"]
+        require(manifest.get("pr_number") == number and actual != self.head and
+                (expected == self.head or expected == actual),
+                "foreign_head", "The receipt names a different PR or merge revision")
+        commit = self.get(f"git/commits/{actual}")
+        require([parent["sha"] for parent in commit["parents"]] ==
+                [pr_entry(run, number)["base"]["sha"], self.head],
+                "foreign_head", "The receipt's PR merge parents differ from the selected PR")
+
     def attribution(self, spike_run):
-        runs = self.pages(f"actions/runs?head_sha={self.head}&event=pull_request&per_page=100", "workflow_runs")
-        runs = [run for run in runs if run["head_sha"] == self.head and run["event"] == "pull_request"
-                and run["head_branch"] == spike_run["head_branch"]
-                and run["head_repository"]["id"] == spike_run["head_repository"]["id"]]
-        suites = set()
-        timeline = []
-        for run in runs:
-            require(run["status"] == "completed", "incomplete_run", f"PR run {run['id']} is still in progress")
-            suite = self.get(f"check-suites/{run['check_suite_id']}")
-            suites.add(suite["head_sha"])
-            checks = self.pages(f"check-suites/{run['check_suite_id']}/check-runs?filter=all&per_page=100", "check_runs")
-            by_id = {check["id"]: check for check in checks if check["app"]["slug"] == "github-actions"}
-            for job in self.jobs(run):
-                if job["conclusion"] == "skipped" or not job["runner_name"]:
-                    continue
-                check_id = int(job["check_run_url"].rsplit("/", 1)[-1])
-                check = by_id.get(check_id)
-                require(check and check["status"] == "completed" and check["head_sha"] == suite["head_sha"],
-                        "missing_timeline", f"Missing completed check for job {job['id']}")
-                created, start, end = map(seconds, (job.get("created_at"), check["started_at"], check["completed_at"]))
-                hold_start, hold_end = map(seconds, (job["started_at"], job["completed_at"]))
-                require(start is not None and end is not None and start <= end
-                        and hold_start is not None and hold_end is not None and hold_start <= hold_end
-                        and (created is None or created <= hold_start),
-                        "missing_timeline", f"Invalid job times for {job['id']}")
-                timeline.append({
-                    "id": job["id"], "name": job["name"], "run": run["id"], "attempt": run["run_attempt"],
-                    "spike": run["id"] == spike_run["id"], "pool": runner_pool(job["labels"]),
-                    "labels": job["labels"], "created": created, "start": start, "end": end,
-                    "hold_start": hold_start, "hold_end": hold_end,
-                    "queue_seconds": hold_start - created if created is not None else None,
-                })
-        result = within_run_attribution(timeline)
-        result["check_suite_heads"] = sorted(suites)
-        return result
-
-
-def seconds(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() if value else None
-
-
-def runner_pool(labels):
-    if len(labels) != 1:
-        return None
-    label = labels[0].lower()
-    if re.fullmatch(r"macos-(latest|15|26)(-intel)?", label):
-        return "macos-x64" if label.endswith("-intel") else "macos-arm64"
-    if re.fullmatch(r"ubuntu-(latest|22\.04|24\.04|26\.04)(-arm)?", label):
-        return "linux-arm64" if label.endswith("-arm") else "linux-x64"
-    if re.fullmatch(r"windows-(latest|2022|2025|2025-vs2026)", label):
-        return "win-x64"
-    return None
+        return attribution(self, spike_run)
 
 
 class RunArtifacts:
@@ -171,9 +106,11 @@ class RunArtifacts:
             self.artifacts[artifact["name"]].append(artifact)
         self.proof = {}
         self.package = None
+        self.pr_event = None
+        self.campaign = parse_ref("refs/heads/" + run["head_branch"]) if run["event"] == "push" else None
 
     def open(self, name):
-        artifacts = self.artifacts[f"m3-jolt-{name}-{self.api.head}"]
+        artifacts = self.artifacts[f"m3-jolt-{name}-{self.api.head}-a{self.run['run_attempt']}"]
         require(len(artifacts) == 1, "missing_artifact", f"Expected one {name} artifact")
         artifact, = artifacts
         require(not artifact["expired"] and artifact["workflow_run"]["id"] == self.run["id"]
@@ -182,25 +119,43 @@ class RunArtifacts:
         archive = gh(f"{self.api.prefix}/actions/artifacts/{artifact['id']}/zip")
         digest = sha256(archive)
         require(artifact["digest"] == f"sha256:{digest}", "bad_digest", f"Artifact {artifact['id']} SHA-256 differs")
-        self.proof[name] = {
-            "artifact_id": artifact["id"], "sha256": digest, "bytes": artifact["size_in_bytes"],
-            "run": self.run["id"], "attempt": self.run["run_attempt"],
-        }
+        self.proof.setdefault(name, {}).update(
+            artifact_id=artifact["id"], sha256=digest, bytes=artifact["size_in_bytes"],
+            run=self.run["id"], attempt=self.run["run_attempt"],
+        )
         return ZipFile(io.BytesIO(archive))
 
     def manifest(self, name, archive, path, kind, job_name, rid=None):
         manifest = json.loads(archive.read(path))
         require(manifest["source"] == self.api.head, "foreign_head", f"{name} has a different source")
         job = self.jobs.get(job_name)
-        require(job and manifest["runner"] == job["runner_name"] and manifest["run"] == self.run["id"]
+        producer = {
+            "native": "native-build", "feed": "native-pack", "smoke": "native-smoke",
+            "lint": "native-lint", "asan": "native-asan", "candidate": "candidate-fixtures",
+            "trace-smoke": "candidate-fixtures", "trace-repeat": "trace-repeat",
+            "cloth": "native-smoke" if rid == "osx-arm64" else "cloth-qualification",
+            "cost-physics": "cost", "cost-cloth": "cost",
+        }[kind]
+        require(job and manifest.get("job") == producer and job["run_id"] == self.run["id"]
+                and job.get("run_attempt", self.run["run_attempt"]) == self.run["run_attempt"]
+                and job["head_sha"] in (self.api.head, manifest["event_sha"]) and manifest["runner"] == job["runner_name"] and manifest["run"] == self.run["id"]
                 and manifest["attempt"] == self.run["run_attempt"] and manifest["kind"] == kind
                 and manifest["configuration"] == "Release" and manifest["rid"] == rid,
                 "wrong_build", f"{name} is missing a matching Release job or run attempt")
         if rid:
             require(manifest["arch"].lower() == rid.split("-")[1], "wrong_build", f"{name} architecture differs")
-        require(re.fullmatch("[0-9a-f]{40}", manifest["event_sha"])
-                and (self.run["event"] == "pull_request" or manifest["event_sha"] == self.api.head),
-                "foreign_head", f"{name} has a different event source")
+        require(re.fullmatch("[0-9a-f]{40}", manifest["event_sha"]), "foreign_head", f"{name} has no event SHA")
+        if self.campaign is None:
+            identity = manifest.get("pr_number"), manifest["event_sha"]
+            if self.pr_event is None:
+                self.api.validate_pr_event(self.run, manifest)
+                self.pr_event = identity
+            require(self.pr_event == identity, "foreign_head", f"{name} names a different PR event")
+        else:
+            expected = {**self.campaign, "sha": self.api.head, "ref": "refs/heads/" + self.run["head_branch"],
+                        "run": self.run["id"], "attempt": self.run["run_attempt"], "recipe_sha256": self.recipe}
+            require(manifest["event_sha"] == self.api.head and manifest.get("campaign") == expected,
+                    "wrong_fixture", f"{name} differs from the approved campaign checkout, recipe or attempt")
         require(manifest["input_sha256"] == self.api.input_sha256, "wrong_fixture", f"{name} input digest differs")
         self.proof[name].update(job_id=job["id"], job=job_name)
         self.proof[name].setdefault("manifests", {})[path] = manifest
@@ -233,19 +188,20 @@ def counts(archive, path, required=(), minimum=1):
     root = ElementTree.fromstring(archive.read(path))
     if root.tag == "testsuite":
         results = [(test.attrib["name"], test.get("status") == "run" and
-                    all(test.find(tag) is None for tag in ("error", "failure", "skipped")))
+                    all(test.find(tag) is None for tag in ("error", "failure", "skipped")), "")
                    for test in root.findall("testcase")]
     else:
         results = []
         for test in root.findall(".//{*}UnitTestResult"):
             name = test.attrib["testName"]
-            message = test.findtext("{*}Output/{*}ErrorInfo/{*}Message")
-            results.append((f"{name}: {message}" if message else name, test.get("outcome") == "Passed"))
-    require(len(results) >= minimum, "missing_tests", f"{path}: fewer than {minimum} results")
-    missing = set(required) - {name for name, _ in results}
-    require(not missing, "missing_tests", f"{path}: missing {', '.join(sorted(missing))}")
-    first_failure = next((name for name, passed in results if not passed), None)
+            details = [test.findtext(f"{{*}}Output/{part}") for part in ("{*}ErrorInfo/{*}Message", "{*}StdOut")]
+            results.append((name, test.get("outcome") == "Passed", "\n".join(filter(None, details))))
+
+    first_failure = next((f"{name}: {detail}" for name, passed, detail in results if not passed), None)
     require(not first_failure, "test_failed", f"{path}: {first_failure}")
+    require(len(results) >= minimum, "missing_tests", f"{path}: fewer than {minimum} results")
+    missing = {pattern for pattern in required if not any(fnmatchcase(name, pattern) for name, _, _ in results)}
+    require(not missing, "missing_tests", f"{path}: missing {', '.join(sorted(missing))}")
     return len(results)
 
 
@@ -298,7 +254,7 @@ def verify_package_run(evidence, package, smoke):
                 "native_bytes": len(native_bytes),
                 "runtime_audit": native.read("receipt/runtime.txt").decode().strip(),
                 "ctest_passed": counts(native, "receipt/ctest.xml", required=NATIVE_TESTS),
-                "loader_passed": counts(native, "receipt/loader.trx", minimum=6),
+                "loader_passed": counts(native, "receipt/loader.trx", ("*.NativeLoaderTests.*",), minimum=6),
             })
         evidence.success(f"Build: native-{rid}")
         if smoke:
@@ -314,28 +270,34 @@ def verify_package_run(evidence, package, smoke):
     packaged_sources(evidence.run, evidence.api.head, manifests)
 
 
-def verify_candidate(evidence, package, recipe):
+def verify_candidate(evidence, package, recipe, expected_ticks):
     name = "candidate"
     job = "Test: packaged candidate fixtures"
     with evidence.open(name) as archive:
+        observed, managed_receipts = {}, []
+        evidence.proof[name]["managed_movement_receipts"] = managed_receipts
+        for suite in SUITES:
+            path = f"fixtures/{suite}.trx"
+            try:
+                manifest = evidence.manifest(name, archive, f"fixtures/{suite}-identity.json", "candidate", job, "linux-x64")
+                link_package(manifest, package, "linux-x64")
+                for suffix in (".dll", ".trx", "-adapter.dll"):
+                    verified_member(archive, manifest, f"{suite}{suffix}", f"fixtures/{suite}{suffix}")
+                if suite != "installed-shapes":
+                    verified_member(archive, manifest, f"{suite}-bepu.dll", f"fixtures/{suite}-bepu.dll")
+                    managed_receipts.append(path)
+                required, minimum = required_cases(suite)
+                observed[suite] = counts(archive, path, required, minimum)
+            except (EvidenceError, KeyError, ElementTree.ParseError) as error:
+                observed[suite] = str(error)
+        evidence.proof[name]["fixture_results"] = observed
         manifest = evidence.manifest(name, archive, "trace/identity.json", "trace-smoke", job, "linux-x64")
         link_package(manifest, package, "linux-x64")
         require(manifest["files"]["recipe"] == recipe, "wrong_fixture", "The packaged trace recipe differs")
         verified_member(archive, manifest, "managed", "trace/JoltSpike.Trace.dll")
         verified_member(archive, manifest, "adapter", "trace/KhaozEngine.Physics.Jolt.dll")
         trace = json.loads(verified_member(archive, manifest, "single-1.json", "trace/single-1.json"))
-        require(trace["Ticks"], "missing_tests", "The packaged trace smoke produced no ticks")
-        observed = {}
-        for suite in ("game", "movement", "tile"):
-            manifest = evidence.manifest(name, archive, f"fixtures/{suite}-identity.json", "candidate", job, "linux-x64")
-            link_package(manifest, package, "linux-x64")
-            for suffix in (".dll", ".trx", "-adapter.dll"):
-                verified_member(archive, manifest, f"{suite}{suffix}", f"fixtures/{suite}{suffix}")
-            try:
-                observed[suite] = counts(archive, f"fixtures/{suite}.trx")
-            except EvidenceError as error:
-                observed[suite] = str(error)
-        evidence.proof[name]["fixture_results"] = observed
+        verify_trace(trace, expected_ticks, 32)
         failures = [result for result in observed.values() if isinstance(result, str)]
         require(not failures, "test_failed", failures[0] if failures else "")
     evidence.success(job)
@@ -351,7 +313,17 @@ def verify_guards(evidence):
         verified_member(archive, manifest, "managed", "KhaozEngine.Physics.Jolt.Tests.dll")
         evidence.proof["asan"].update({
             "ctest_passed": counts(archive, "ctest.xml", required=NATIVE_TESTS),
-            "managed_passed": counts(archive, "asan.trx", minimum=6),
+            "managed_passed": counts(archive, "asan.trx", (
+                "*.PhysicsLeaseTests.DisposalWaitsForAdmittedReaderAndReaderCannotWrite",
+                "*.PhysicsBatchTests.RejectedStaticCapacityLeavesTheWorldUsable",
+            ), minimum=6),
+            "guard_evidence_paths": {
+                "stale_handles": "ctest.xml: physics_world/InvalidTokenRefusesOnlyItsBrokenRule (stale subcase)",
+                "read_leases": "asan.trx: PhysicsLeaseTests.DisposalWaitsForAdmittedReaderAndReaderCannotWrite",
+                "capacity_and_partial_publication": "ctest.xml: physics_world/CapacityFaultDoesNotPublishTick, "
+                                                   "wearable_cloth. "
+                                                   "asan.trx: PhysicsBatchTests.RejectedStaticCapacityLeavesTheWorldUsable",
+            },
         })
     evidence.success("Test: native-asan")
     for rid in NATIVE_FILES:
@@ -362,7 +334,8 @@ def verify_cloth(evidence, package):
     failures = []
     for rid in NATIVE_FILES:
         name = f"cloth-qualification-{rid}"
-        job = "Test: cloth-qualification" if rid == "linux-x64" else f"Test: {name}"
+        job = {"osx-arm64": "Test: native-smoke-osx-arm64", "linux-x64": "Test: cloth-qualification"}.get(
+            rid, f"Test: {name}")
         try:
             with evidence.open(name) as archive:
                 manifest = evidence.manifest(name, archive, "identity.json", "cloth", job, rid)
@@ -376,20 +349,26 @@ def verify_cloth(evidence, package):
                         summary = {key: value for key, value in row.items() if key not in ("Captures", "GateWindows")}
                         summary["sha256"] = sha256(data)
                         evidence.proof[name].setdefault("qualification", {})[path] = summary
-                evidence.proof[name]["passed"] = counts(archive, "cloth-qualification.trx", minimum=4)
-            evidence.success(job)
+                evidence.proof[name]["passed"] = counts(archive, "cloth-qualification.trx",
+                                                        ("*.DetailedCapeMeetsFrozenGates*",), minimum=4)
+                require(json.loads(archive.read("result.json"))["exit"] == 0,
+                        "cloth_qualification", f"{rid} independent cloth check failed")
+            if rid != "osx-arm64":
+                evidence.success(job)
         except (EvidenceError, KeyError) as error:
             failures.append(f"{rid}: {error}")
     require(not failures, "cloth_qualification", failures[0] if failures else "")
 
 
-def approved_recipe(manifest, workload, recipe, rid):
-    approval = manifest["approval"]
-    require(approval["cost_ref"] == manifest["source"] and approval["cost_workload"] == workload
-            and approval["cost_host"] == rid and approval["cost_fixture_sha256"] == recipe
-            and manifest["files"]["recipe"] == recipe,
-            "wrong_fixture", f"{workload}: the dispatch and executed recipe differ")
-    return approval
+def verify_cloth_control(evidence):
+    name = "linux-x64"
+    with evidence.open(name) as archive:
+        manifest = evidence.manifest(name, archive, "receipt/manifest.json", "native", f"Build: native-{name}", name)
+        receipt = json.loads(verified_member(archive, manifest, "cloth-control.json", "receipt/cloth-control.json"))
+        require(receipt["mode"] == "smoke" and receipt["workload"] == "cloth" and not receipt["result"]["samples"],
+                "wrong_fixture", "The R38 and R39 controls need the real untimed cloth smoke")
+        evidence.proof[name]["cloth_control"] = cloth_controls(receipt["result"])
+    evidence.success(f"Build: native-{name}")
 
 
 def first_tick_difference(expected, actual):
@@ -405,30 +384,28 @@ def first_tick_difference(expected, actual):
     return None
 
 
-def verify_traces(evidence, recipe):
+def verify_traces(evidence, recipe, expected_ticks, reference=None):
     package = validate_feed(evidence)
     verify_package_run(evidence, package, smoke=False)
-    reference = None
     for rid in NATIVE_FILES:
         name = f"trace-repeat-{rid}"
         job = f"Test: {name}"
         with evidence.open(name) as archive:
             manifest = evidence.manifest(name, archive, "identity.json", "trace-repeat", job, rid)
             link_package(manifest, package, rid)
-            approval = approved_recipe(manifest, "trace", recipe, "all")
-            require(approval["cost_samples"] == "3" and approval["cost_determinism"] == "on",
-                    "wrong_fixture", "Expected three approved deterministic trials per worker mode")
+            require(manifest["files"]["recipe"] == recipe, "wrong_fixture", "The trace recipe differs")
             verified_member(archive, manifest, "managed", "JoltSpike.Trace.dll")
             verified_member(archive, manifest, "adapter", "KhaozEngine.Physics.Jolt.dll")
             for trial in TRACE_TRIALS:
-                ticks = json.loads(verified_member(archive, manifest, f"{trial}.json"))["Ticks"]
-                require(ticks, "missing_tests", f"{rid} {trial}: no ticks")
+                trace = json.loads(verified_member(archive, manifest, f"{trial}.json"))
+                ticks = verify_trace(trace, expected_ticks, 32 if trial.endswith("-restore") else None)
                 if reference is None:
                     reference = ticks
                 difference = first_tick_difference(reference, ticks)
                 require(not difference, "trace_mismatch", f"{rid} {trial}: {difference}")
             evidence.proof[name]["ticks_per_trial"] = len(reference)
         evidence.success(job)
+    return reference
 
 
 def verify_cost(evidence, workload, rid, variant, recipe):
@@ -436,10 +413,8 @@ def verify_cost(evidence, workload, rid, variant, recipe):
     job = f"Test: {name}"
     with evidence.open(name) as archive:
         manifest = evidence.manifest(name, archive, "identity.json", f"cost-{workload}", job, rid)
-        approval = approved_recipe(manifest, workload, recipe, rid)
-        samples = int(approval["cost_samples"])
-        require(1 <= samples <= 600 and approval["cost_determinism"] == variant,
-                "wrong_fixture", f"{name}: approved count or determinism differs")
+        samples = evidence.campaign["samples"]
+        require(manifest["files"]["recipe"] == recipe, "wrong_fixture", f"{name}: executed recipe differs")
         if workload == "cloth":
             verified_member(archive, manifest, "fallback-host.dll")
         observed = {}
@@ -454,13 +429,18 @@ def verify_cost(evidence, workload, rid, variant, recipe):
             verified_member(archive, manifest, f"{mode}-runtime.txt")
             receipt = json.loads(verified_member(archive, manifest, f"{mode}.json"))
             request = receipt["approval"]["request"]
-            require(audit["sha"] == manifest["source"] == request["sha"] and audit["rid"] == rid == request["rid"]
+            flags = (int(variant == "on") | 2 | (8 if rid == "osx-arm64" else 4)
+                     | 16 | (32 if mode == "attribution" else 0))
+            require(receipt["binaryFlags"] == flags and audit["floatingPoint"] == "precise/no-contraction"
+                    and audit["instructionSet"] == ("NEON" if rid == "osx-arm64" else "SSE2")
+                    and receipt["host"]["rid"] == rid
+                    and audit["sha"] == manifest["source"] == request["sha"] and audit["rid"] == rid == request["rid"]
                     and audit["compileCommandsHash"] == sha256(database)
                     and audit["artifactHash"] == sha256(binary) == request["artifactHash"]
                     and audit["runner"] == request["runner"]
                     and audit["runner"]["run"] == str(manifest["run"])
                     and audit["runner"]["attempt"] == str(manifest["attempt"])
-                    and audit["runner"]["name"] == manifest["runner"]
+                    and audit["runner"]["name"] == manifest["runner"] and audit["runner"]["job"] == manifest["job"]
                     and audit["determinism"] == variant == request["determinism"]
                     and audit["instrumented"] == receipt["managedProbes"] == (mode == "attribution")
                     and receipt["approval"]["build"] == audit and request["auditHash"] == sha256(audit_bytes)
@@ -485,58 +465,102 @@ def verify_cost(evidence, workload, rid, variant, recipe):
     return observed
 
 
-def variant_costs(manual, workload, recipes):
-    results = []
-    missing = []
+def variant_costs(campaigns, entries, workload, recipes):
     variants = ("on", "off") if workload == "physics" else ("on",)
-    for rid in COST_HOSTS:
-        for variant in variants:
-            name = f"Test: cost-{workload}-{rid}-{variant}"
-            matching = [run for run in manual if run.has_job(name)]
-            if not matching:
-                missing.append(f"{workload} {rid} determinism {variant}")
-            for run in matching:
-                observed = verify_cost(run, workload, rid, variant, recipes[workload])
-                results.append((rid, variant, observed))
-    require(not missing, "missing_campaign", "Missing approved runs for " + ", ".join(missing))
-    return results
+    selected = approved_runs(workload, entries, campaigns)
+    require({(run.campaign["host"], run.campaign["determinism"]) for run in selected} ==
+            {(rid, variant) for rid in COST_HOSTS for variant in variants},
+            "missing_campaign", f"{workload}: approval must cover both hosts and required determinism variants")
+    for run in selected:
+        rid, variant = run.campaign["host"], run.campaign["determinism"]
+        yield run, verify_cost(run, workload, rid, variant, recipes[workload])
 
 
-def grade_physics(manual, recipes):
-    results = variant_costs(manual, "physics", recipes)
-    for rid, variant, observed in results:
-        if variant != "on":
-            continue
+def grade_physics(campaigns, entries, recipes, warm, deltas):
+    matched = defaultdict(dict)
+    failures = []
+    for run, observed in variant_costs(campaigns, entries, "physics", recipes):
+        campaign = run.campaign
+        rid, variant, window = campaign["host"], campaign["determinism"], campaign["window"]
+        name = f"cost-physics-{rid}-{variant}"
         scoring = observed["scoring"]["result"]
-        pairs = {pair["identity"]["recipe"]: pair["ratios"] for pair in scoring["pairs"]}
-        require(pairs.keys() == {"tile", "active-dynamics"}, "missing_tests", f"{rid}: missing a paired workload")
-        for case, ratio in pairs.items():
-            p50, p95 = ratio["p50Ratio"], ratio["p95Ratio"]
-            require(0 <= p50 <= 1 and 0 <= p95 <= 1.10,
-                    "cost_bar", f"{rid} {case}: median {p50:.3f}x and p95 {p95:.3f}x Bepu")
+        physics_schedule(scoring["scoringSamples"], campaign["samples"], warm)
+        summary = physics_attribution(observed["attribution"]["result"], campaign["samples"], warm)
+        run.proof[name]["attribution_summary"] = summary
+        require(scoring["matched"] is True and observed["attribution"]["result"]["matched"] is True and
+                scoring["observations"] == observed["attribution"]["result"]["observations"],
+                "wrong_fixture", f"{rid} window {window}: scoring and attribution inputs differ")
+        frequency = observed["scoring"]["clockFrequencyHz"]
+        require(type(frequency) is int and frequency > 0, "missing_attribution", "The scoring clock frequency is missing")
+        observations = {(row["case"], row["backend"]): row["digest"] for row in scoring["observations"]}
+        for case in ("tile", "active-dynamics"):
+            require(observations.get((case, "Bepu")) and observations[(case, "Bepu")] == observations.get((case, "Jolt")),
+                    "wrong_fixture", f"{rid} {case}: Bepu and Jolt command digests differ")
+            clocks = {}
+            for backend in ("Bepu", "Jolt"):
+                raw = [row["wallTicks"] for row in scoring["scoringSamples"] if row["case"] == case and row["backend"] == backend]
+                require(all(type(value) is int and value >= 0 for value in raw),
+                        "missing_attribution", f"{rid} {case}: invalid scoring samples")
+                clocks[backend] = timing(value * 1_000_000_000 / frequency for value in raw)
+            base, candidate = clocks["Bepu"], clocks["Jolt"]
+            require(base["median"] > 0 and base["p95"] > 0, "missing_attribution", f"{rid} {case}: empty baseline")
+            p50, p95 = candidate["median"] / base["median"], candidate["p95"] / base["p95"]
+            manifest = run.proof[name]["manifests"]["identity.json"]
+            match_input = (observations[(case, "Jolt")], campaign["samples"], observed["scoring"]["host"],
+                           manifest["image"], manifest["image_version"])
+            matched[(rid, window, case)][variant] = candidate, match_input
+            run.proof[name].setdefault("scoring_summary", {})[case] = {
+                "nanoseconds": clocks, "medianRatio": p50, "p95Ratio": p95,
+            }
+            if variant == "on" and (p50 > 1 or p95 > 1.10):
+                failures.append(f"{rid} {case} window {window}: median {p50:.3f}x and p95 {p95:.3f}x Bepu")
+    for (rid, window, case), variants in matched.items():
+        require(variants.keys() == {"on", "off"} and variants["on"][1] == variants["off"][1],
+                "wrong_fixture", f"{rid} {case} window {window}: flag comparison inputs or hosted images differ")
+        deltas[f"{rid}/{case}/w{window}"] = {field: variants["on"][0][field] - variants["off"][0][field]
+                                            for field in ("median", "p95")}
+    require(not failures, "cost_bar", failures[0] if failures else "")
 
 
-def grade_cloth(manual, recipes):
-    results = variant_costs(manual, "cloth", recipes)
-    for rid, _, observed in results:
+def grade_cloth(campaigns, entries, recipes):
+    failures = []
+    for run, observed in variant_costs(campaigns, entries, "cloth", recipes):
+        rid, variant = run.campaign["host"], run.campaign["determinism"]
+        name = f"cost-cloth-{rid}-{variant}"
         result = observed["attribution"]["result"]
-        require(result["samples"], "missing_tests", f"{rid}: no approved cloth samples")
-        require(result["wholeWindowAvailable"], "missing_cost_window", f"{rid}: " + " ".join(result["unavailablePhases"]))
-    raise EvidenceError("cloth_blockers", "Known rebind, closing-contact velocity and backstop friction defects require a fix")
+        require(result["ownerOutfit"] == "two-support" and result["otherWearersOutfit"] == "layered",
+                "wrong_fixture", "The cost campaign differs from the R39 cohort")
+        run.proof[name]["reference_endpoint_refusals"] = [
+            row for row in result["observations"] if reference_endpoint_refusal(row)
+        ]
+        try:
+            run.proof[name]["score"] = cloth_score(result, run.campaign["samples"])
+        except EvidenceError as error:
+            failures.append(error)
+    if failures:
+        raise failures[0]
 
 
-def collect(api, pr_id, manual_ids):
-    def load(run_id, event):
-        run = api.workflow(run_id, event)
-        return api.artifacts(run, api.jobs(run))
-
-    primary = load(pr_id, "pull_request")
-    manual = [load(run_id, "workflow_dispatch") for run_id in manual_ids]
-    recipes = {
-        kind: sha256(gh("-H", "Accept: application/vnd.github.raw+json",
-                        f"{api.prefix}/contents/{path}?ref={api.head}"))
+def collect(api, pr_id, campaign_ids, approval=None):
+    fixture_data = {
+        kind: gh("-H", "Accept: application/vnd.github.raw+json",
+                 f"{api.prefix}/contents/{path}?ref={api.head}")
         for kind, path in FIXTURES.items()
     }
+    recipes = {kind: sha256(data) for kind, data in fixture_data.items()}
+    expected_ticks = trace_recipe_ticks(fixture_data["trace"])
+    warm = json.loads(fixture_data["physics"])["warmTicks"]
+    entries = approval_entries(approval, api.head, recipes) if approval is not None else []
+
+    def load(run_id, event):
+        run = api.workflow(run_id, event)
+        evidence = api.artifacts(run, api.jobs(run))
+        if evidence.campaign:
+            evidence.recipe = recipes[evidence.campaign["workload"]]
+        return evidence
+
+    primary = load(pr_id, "pull_request")
+    campaigns = [load(run_id, "push") for run_id in campaign_ids]
     rows = []
     details = {}
 
@@ -564,24 +588,31 @@ def collect(api, pr_id, manual_ids):
                 f"Attributed PR wall time was {result['attributed_upper_bound_seconds']:.0f} seconds")
 
     def traces():
-        repeats = [run for run in manual
-                   if any(run.jobs.get(f"Test: trace-repeat-{rid}", {}).get("runner_name") for rid in NATIVE_FILES)]
-        require(len(repeats) == 1, "missing_campaign", "Supply one approved four-RID trace repeat run")
-        verify_traces(repeats[0], recipes["trace"])
+        reference = None
+        for run in approved_runs("trace", entries, campaigns):
+            reference = verify_traces(run, recipes["trace"], expected_ticks, reference)
 
-    bar(1, "tools/JoltSpike/evidence/test-candidate.sh", lambda: verify_candidate(primary, validate_feed(primary), recipes["trace"]))
-    bar(2, "Approved physics dispatches and tools/JoltSpike/evidence/run-cost.sh", lambda: grade_physics(manual, recipes))
-    bar(3, "Approved trace dispatch and tools/JoltSpike/evidence/run-trace.sh", traces)
+    def cloth_blockers():
+        raise EvidenceError("cloth_blockers", "Closing-contact velocity and backstop friction defects still require a fix")
+
+    def packaged_candidate():
+        verify_candidate(primary, validate_feed(primary), recipes["trace"], expected_ticks)
+
+    bar(1, "tools/JoltSpike/evidence/test-candidate.sh", packaged_candidate)
+    bar(2, "Approved physics campaign refs and tools/JoltSpike/evidence/run-cost.sh",
+        lambda: grade_physics(campaigns, entries, recipes, warm, details.setdefault("flag_on_minus_off_ns", {})))
+    bar(3, "Approved trace campaign refs and tools/JoltSpike/evidence/run-trace.sh", traces)
     bar(4, "Offline build, native package and clean RID smoke jobs in m3-jolt-spike.yml", packages, attribution)
     bar(5, "Native lint and native ASan/UBSan jobs in m3-jolt-spike.yml", lambda: verify_guards(primary))
-    bar(6, "Strict cape qualification and approved cloth dispatches",
-        lambda: verify_cloth(primary, validate_feed(primary)), lambda: grade_cloth(manual, recipes))
+    bar(6, "Strict cape qualification and approved cloth campaign refs",
+        lambda: verify_cloth(primary, validate_feed(primary)), lambda: verify_cloth_control(primary),
+        lambda: grade_cloth(campaigns, entries, recipes), cloth_blockers)
 
     runs = {}
-    for run in [primary, *manual]:
+    for run in [primary, *campaigns]:
         runs[str(run.run["id"])] = {
             "url": run.run["html_url"], "event": run.run["event"], "attempt": run.run["run_attempt"],
-            "conclusion": run.run["conclusion"], "artifacts": run.proof,
+            "conclusion": run.run["conclusion"], "artifacts": run.proof, "campaign": run.campaign,
         }
     pr_heads = set(details.get("pr_attribution", {}).get("check_suite_heads", []))
     pr_heads.update(manifest["event_sha"] for artifact in primary.proof.values()
@@ -607,12 +638,17 @@ def markdown(receipt):
         evidence = []
         for run in receipt["runs"].values():
             for name, artifact in run["artifacts"].items():
-                if not belongs_to_bar(number, name):
+                if not belongs_to_bar(number, name, run):
                     continue
                 manifest = next(iter(artifact.get("manifests", {}).values()), {})
                 image = "/".join(manifest.get(key, "?") for key in ("image", "image_version", "arch"))
-                evidence.append(f"{image}, {artifact['run']}/{artifact.get('job_id', '?')}/{artifact['attempt']}, "
-                                f"{artifact['artifact_id']} {artifact['sha256']}")
+                identifier = artifact["artifact_id"]
+                url = f"https://github.com/{receipt['repository']}/actions/runs/{artifact['run']}/artifacts/{identifier}"
+                item = (f"{image}, {artifact['run']}/{artifact.get('job_id', '?')}/{artifact['attempt']}, "
+                        f"[artifact {identifier}]({url}) {artifact['sha256']}")
+                if number == 3 and not run["campaign"] and name == "candidate":
+                    item += " (managed movement TRX: " + ", ".join(artifact["managed_movement_receipts"]) + ")"
+                evidence.append(item)
         row = (number, bar["status"], source, "<br>".join(evidence) or "Missing",
                bar["reproduction"], bar.get("first_failure_or_missing_proof", ""))
         rows.append("| " + " | ".join(map(cell, row)) + " |")
@@ -625,18 +661,22 @@ def markdown(receipt):
             + "```json\n" + json.dumps(receipt, indent=2) + "\n```\n")
 
 
-def belongs_to_bar(bar, artifact):
+def belongs_to_bar(bar, artifact, run):
+    campaign = (run["campaign"] or {}).get("workload")
+    if campaign:
+        return (bar == 2 and campaign == "physics" and artifact.startswith("cost-physics-")
+                or bar == 6 and campaign == "cloth" and artifact.startswith("cost-cloth-")
+                or bar == 3 and campaign == "trace" and
+                (artifact in (*NATIVE_FILES, "feed") or artifact.startswith(("trace-repeat-", "symbols-"))))
     if bar == 1:
         return artifact in ("candidate", "feed")
-    if bar == 2:
-        return artifact.startswith("cost-physics-")
     if bar == 3:
-        return artifact == "feed" or artifact.startswith("trace-repeat-")
+        return artifact == "candidate" and bool(run["artifacts"][artifact].get("managed_movement_receipts"))
     if bar == 4:
         return artifact in (*NATIVE_FILES, "feed") or artifact.startswith(("symbols-", "smoke-"))
     if bar == 5:
         return artifact in ("lint", "asan") or artifact in NATIVE_FILES
-    return artifact.startswith(("cloth-qualification-", "cost-cloth-"))
+    return bar == 6 and (artifact == "linux-x64" or artifact.startswith("cloth-qualification-"))
 
 
 def main():
@@ -644,18 +684,23 @@ def main():
     parser.add_argument("--repo", required=True)
     parser.add_argument("--head", required=True)
     parser.add_argument("--run", required=True, type=int, help="The ordinary spike PR run")
-    parser.add_argument("--manual-run", action="append", default=[], type=int, help="Approved run, repeatable")
+    parser.add_argument("--campaign-run", "--manual-run", action="append", default=[], type=int,
+                        help="Approved campaign push run, repeatable")
+    parser.add_argument("--approval", type=Path, help="Controller manifest with the approved campaign windows")
     parser.add_argument("--output", required=True, type=Path, help="Receipt path (.md or .json)")
     args = parser.parse_args()
     if not re.fullmatch("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repo):
         parser.error("--repo must be OWNER/REPO")
     if not re.fullmatch("[0-9a-f]{40}", args.head):
         parser.error("--head must be a full lower-case Git SHA")
-    if len(set(args.manual_run)) != len(args.manual_run):
-        parser.error("A manual run can only be supplied once")
+    if len(set(args.campaign_run)) != len(args.campaign_run):
+        parser.error("A campaign run can only be supplied once")
+    if args.campaign_run and not args.approval:
+        parser.error("Campaign runs require --approval")
 
     try:
-        receipt = collect(Actions(args.repo, args.head), args.run, args.manual_run)
+        approval = json.loads(args.approval.read_bytes()) if args.approval else None
+        receipt = collect(Actions(args.repo, args.head), args.run, args.campaign_run, approval)
         output = markdown(receipt) if args.output.suffix == ".md" else json.dumps(receipt, indent=2) + "\n"
         args.output.write_text(output, encoding="utf-8")
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:

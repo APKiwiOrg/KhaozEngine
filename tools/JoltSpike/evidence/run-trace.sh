@@ -4,7 +4,7 @@ set -euo pipefail
 mode=$1
 out=$2
 if [ "$mode" = trace-repeat ]; then
-    python tools/JoltSpike/evidence/receipt_io.py admit
+    python tools/JoltSpike/evidence/receipt_io.py verify-campaign
 fi
 recipe=tools/JoltSpike/Trace/Fixtures/ordered-world.bin
 python tools/JoltSpike/evidence/receipt_io.py verify-feed "$KHAOZ_NATIVE_FEED"
@@ -32,8 +32,8 @@ run_trace() {
     stamp+=(--file "$name.json=$out/$name.json")
 }
 
-run_trace single-1 single
 if [ "$mode" = trace-repeat ]; then
+    run_trace single-1 single
     run_trace single-2 single
     run_trace single-restore single --restore-tick 32
     run_trace bounded-1 bounded
@@ -43,6 +43,8 @@ if [ "$mode" = trace-repeat ]; then
     for trial in single-2 single-restore bounded-1 bounded-2 bounded-restore; do
         dotnet "$trace" compare "$out/single-1.json" "$out/$trial.json" > "$out/$trial.compare.log" 2>&1 || failed=1
     done
+else
+    run_trace single-1 single --restore-tick 32
 fi
 python tools/JoltSpike/evidence/receipt_io.py stamp "$mode" "$out/identity.json" "${stamp[@]}"
 exit "${failed:-0}"

@@ -8,6 +8,8 @@ from pathlib import Path
 import subprocess
 from zipfile import ZipFile
 
+from campaign import admit
+
 
 NATIVE_FILES = {
     "linux-x64": "libkhaoz_native.so",
@@ -59,27 +61,16 @@ def verified_package(feed, head):
     return package, digest, package_hashes(package)
 
 
-def verify_dispatch(head):
-    inputs = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())["inputs"]
-    workload = inputs["cost_workload"]
-    rid = inputs["cost_host"]
-    variant = inputs["cost_determinism"]
-    samples = inputs["cost_samples"]
-    if (os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"
-            or os.environ["RUNNER_ENVIRONMENT"] != "github-hosted"
-            or head != inputs["cost_ref"]
-            or head != os.environ["GITHUB_SHA"] or not samples.isascii() or not samples.isdecimal()
-            or str(int(samples)) != samples or not 1 <= int(samples) <= 600
-            or file_sha(FIXTURES[workload]) != inputs["cost_fixture_sha256"]):
-        raise ValueError("The source, sample count or recipe differs from the approved dispatch")
-    if workload == "trace":
-        if rid != "all" or variant != "on" or samples != "3":
-            raise ValueError("Trace repeat requires all RIDs, determinism on and three trials per worker mode")
-    elif rid not in ("linux-x64", "osx-arm64") or variant not in ("on", "off"):
-        raise ValueError("Cost requires an approved matching host and determinism variant")
-    elif workload == "cloth" and (variant != "on" or int(samples) < 3):
-        raise ValueError("Cloth cost requires determinism on and at least three frames")
-    return inputs
+def campaign_record(head):
+    return admit(head, lambda workload: file_sha(FIXTURES[workload]))
+
+
+def verified_campaign(head):
+    current = campaign_record(head)
+    encoded = json.loads(os.environ["M3_CAMPAIGN"])
+    if encoded != current:
+        raise ValueError("The campaign differs from the admitted checkout, recipe or attempt")
+    return current
 
 
 def stamp(args, head):
@@ -107,8 +98,11 @@ def stamp(args, head):
         record["package_native_sha256"] = natives
         if args.rid and "native" in record["files"] and record["files"]["native"] != natives[args.rid]:
             raise ValueError("The runtime asset does not match the verified package")
-    if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
-        record["approval"] = verify_dispatch(head)
+    if os.environ["GITHUB_EVENT_NAME"] == "push":
+        record["campaign"] = verified_campaign(head)
+    else:
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+        record["pr_number"] = event["number"]
     path = Path(args.output)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -118,6 +112,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("admit")
+    commands.add_parser("verify-campaign")
     package = commands.add_parser("verify-feed")
     package.add_argument("feed")
     manifest = commands.add_parser("stamp")
@@ -132,7 +127,13 @@ def main():
         if head != os.environ["SPIKE_HEAD"]:
             raise ValueError("The checkout differs from the workflow source")
         if args.command == "admit":
-            verify_dispatch(head)
+            record = campaign_record(head)
+            with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+                print("record=" + json.dumps(record, separators=(",", ":")), file=output)
+                for key in ("workload", "host", "determinism", "samples"):
+                    print(f"{key}={record[key]}", file=output)
+        elif args.command == "verify-campaign":
+            verified_campaign(head)
         elif args.command == "verify-feed":
             verified_package(args.feed, head)
         else:

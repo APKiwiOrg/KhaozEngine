@@ -2,7 +2,7 @@
 set -euo pipefail
 
 out=$1
-python tools/JoltSpike/evidence/receipt_io.py admit
+python tools/JoltSpike/evidence/receipt_io.py verify-campaign
 mkdir -p local-feed "$out"
 unset KhaozNativeLibPath LD_LIBRARY_PATH LD_PRELOAD DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES
 

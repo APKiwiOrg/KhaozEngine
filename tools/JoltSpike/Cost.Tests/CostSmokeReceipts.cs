@@ -19,7 +19,10 @@ internal static class CostSmokeReceipts
         {
             Assert.Equal(0, Program.Main(["--mode", "smoke", "--workload", workload, "--fixture",
                 CostFixtures.PathFor(fixture), "--output", path]));
-            return File.ReadAllText(path);
+            string receipt = File.ReadAllText(path);
+            if (workload == "cloth" && Environment.GetEnvironmentVariable("KE_JOLT_CLOTH_CONTROL_RECEIPT") is { Length: > 0 } output)
+                File.WriteAllText(output, receipt);
+            return receipt;
         }
         finally
         {

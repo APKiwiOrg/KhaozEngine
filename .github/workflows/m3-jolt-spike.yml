@@ -25,40 +25,13 @@ on:
       - KhaozEngine.Game.Tests/Physics/**
       - KhaozEngine.Movement.Tests/LowLipTraversalTests.cs
       - KhaozEngine.TileWorld.Physics.Tests/**
-  workflow_dispatch:
-    inputs:
-      cost_workload:
-        description: Approved campaign
-        required: true
-        type: choice
-        options: [physics, cloth, trace]
-      cost_ref:
-        description: Approved full source SHA
-        required: true
-        type: string
-      cost_fixture_sha256:
-        description: Approved recipe SHA-256
-        required: true
-        type: string
-      cost_host:
-        description: Approved cost RID or all four trace RIDs
-        required: true
-        type: choice
-        options: [linux-x64, osx-arm64, all]
-      cost_determinism:
-        description: Approved Jolt determinism mode
-        required: true
-        type: choice
-        options: ['on', 'off']
-      cost_samples:
-        description: Approved observations per case or trace trials per worker mode
-        required: true
-        type: string
+  push:
+    branches: ['m3-campaign/**']
 
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request' && format('m3-jolt-spike-pr-{0}', github.event.pull_request.number) ||
-        format('m3-jolt-spike-manual-{0}', github.run_id) }}
+        format('m3-jolt-spike-campaign-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -71,21 +44,28 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
 
 jobs:
-  manual-inputs:
+  campaign-inputs:
     name: Scope
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      record: ${{ steps.admit.outputs.record }}
+      workload: ${{ steps.admit.outputs.workload }}
+      host: ${{ steps.admit.outputs.host }}
+      determinism: ${{ steps.admit.outputs.determinism }}
+      samples: ${{ steps.admit.outputs.samples }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SPIKE_HEAD }}
           persist-credentials: false
-      - run: python3 tools/JoltSpike/evidence/receipt_io.py admit
+      - id: admit
+        run: python3 tools/JoltSpike/evidence/receipt_io.py admit
 
   native-build:
-    needs: manual-inputs
-    if: always() && !cancelled() && (github.event_name == 'pull_request' || (needs.manual-inputs.result == 'success' && inputs.cost_workload == 'trace'))
+    needs: campaign-inputs
+    if: always() && !cancelled() && ((github.event_name == 'pull_request' && !startsWith(github.head_ref, 'm3-campaign/')) || (needs.campaign-inputs.result == 'success' && needs.campaign-inputs.outputs.workload == 'trace'))
     name: 'Build: native-${{ matrix.rid }}'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -110,6 +90,7 @@ jobs:
             preset: windows-x64
             image: ''
     env:
+      M3_CAMPAIGN: ${{ needs.campaign-inputs.outputs.record }}
       BUILD_DIR: native/out/build/${{ matrix.preset }}
       PRESET: ${{ matrix.preset }}
       RID: ${{ matrix.rid }}
@@ -255,9 +236,11 @@ jobs:
         run: |
           git fetch --no-tags origin refs/heads/feature/equipment-fit-simulated-cloth-design
           export KE_JOLT_FALLBACK_HOST="$RUNNER_TEMP/khaoz-pinned-cloth-host"
+          export KE_JOLT_CLOTH_CONTROL_RECEIPT="$PWD/stage/receipt/cloth-control.json"
           sh tools/JoltSpike/cloth/export-reference.sh "$PWD" "$KE_JOLT_FALLBACK_HOST" --fallback-host
           dotnet test tools/JoltSpike/Cost.Tests -c Release -p:KhaozNativeLibPath="$PWD/$BUILD_DIR" \
             --logger 'trx;LogFileName=cost-smoke.trx' --results-directory stage/receipt
+          test -s "$KE_JOLT_CLOTH_CONTROL_RECEIPT"
           python native/scripts/check-required-tests.py stage/receipt/cost-smoke.trx \
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostAttributionTests.RealReceiptSmokeUsesPairedPhysicsAndVisibleClothWithoutClocks' \
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.PhysicsReceiptDistinguishesScoreAndAttributionWithoutTakingSamplesInSmoke' \
@@ -270,7 +253,7 @@ jobs:
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.PhysicsCostBundleTests.CombineRequiresEveryApprovedCaseBackendAndTick*'
 
       - name: Stage cloth qualification fixtures
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'm3-campaign/')
         shell: bash
         run: |
           case "$RID" in
@@ -303,9 +286,13 @@ jobs:
                       print(f"{digest}  {relative}", file=output)
                       print(f"{relative}: {path.stat().st_size} bytes, SHA-256 {digest}")
           PY
+          control=()
+          if [ -f stage/receipt/cloth-control.json ]; then
+            control=(--file cloth-control.json=stage/receipt/cloth-control.json)
+          fi
           python tools/JoltSpike/evidence/receipt_io.py stamp native stage/receipt/manifest.json --rid "$RID" \
             --file "native=$(find "stage/lib/$RID" -type f)" --file "library.sha256=stage/receipt/library.sha256" \
-            --file "symbols.sha256=stage/receipt/symbols.sha256"
+            --file "symbols.sha256=stage/receipt/symbols.sha256" "${control[@]}"
           {
             printf '| Stage | Result | Detail |\n| --- | --- | --- |\n'
             printf '| Build | Passed | %s, head %s, no native build egress |\n' "$RID" "$SPIKE_HEAD"
@@ -315,7 +302,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         id: library
         with:
-          name: m3-jolt-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: |
             stage/lib/${{ matrix.rid }}/
             stage/receipt/
@@ -325,7 +312,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         id: symbols
         with:
-          name: m3-jolt-symbols-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-symbols-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: stage/symbols/${{ matrix.rid }}/
           if-no-files-found: error
           retention-days: 7
@@ -348,7 +335,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: failure()
         with:
-          name: m3-jolt-receipt-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-receipt-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: stage/receipt/
           if-no-files-found: ignore
           retention-days: 7
@@ -356,7 +343,7 @@ jobs:
   cloth-qualification:
     name: >-
       ${{ matrix.rid == 'linux-x64' && 'Test: cloth-qualification' || format('Test: cloth-qualification-{0}', matrix.rid) }}
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'm3-campaign/')
     needs: native-pack
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -366,10 +353,8 @@ jobs:
         include:
           - {rid: linux-x64, runner: ubuntu-24.04}
           - {rid: linux-arm64, runner: ubuntu-24.04-arm}
-          - {rid: osx-arm64, runner: macos-26}
           - {rid: win-x64, runner: windows-2025}
     env:
-      KE_JOLT_CLOTH_QUALIFY: '1'
       RID: ${{ matrix.rid }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -381,54 +366,29 @@ jobs:
           dotnet-version: '10.0.x'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: m3-jolt-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: stage/native
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/feed
       - name: Grade all cape rows with the strict gates
         shell: bash
         env:
           KHAOZ_NATIVE_FEED: ${{ runner.temp }}/feed
-        run: |
-          set -o pipefail
-          test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
-          export KE_JOLT_CLOTH_RECEIPT="$PWD/stage/cloth-qualification"
-          mkdir -p local-feed "$KE_JOLT_CLOTH_RECEIPT"
-          asset_dir="$PWD/stage/native/lib/$RID"
-          native_asset=$(find "$asset_dir" -type f)
-          cp stage/native/cloth-assets/* "$asset_dir/"
-          status=0
-          dotnet test KhaozEngine.Physics.Jolt.Tests -c Release -p:KhaozNativeLibPath="$asset_dir" \
-            --filter FullyQualifiedName~DetailedCapeMeetsFrozenGates \
-            --logger 'trx;LogFileName=cloth-qualification.trx' --results-directory "$KE_JOLT_CLOTH_RECEIPT" \
-            2>&1 | tee "$KE_JOLT_CLOTH_RECEIPT/cloth-qualification.log" || status=$?
-          cp KhaozEngine.Physics.Jolt.Tests/bin/Release/net10.0/KhaozEngine.Physics.Jolt.Tests.dll "$KE_JOLT_CLOTH_RECEIPT/"
-          python tools/JoltSpike/evidence/receipt_io.py stamp cloth "$KE_JOLT_CLOTH_RECEIPT/identity.json" \
-            --rid "$RID" --feed "$KHAOZ_NATIVE_FEED" --file "native=$native_asset" \
-            --file "managed=$KE_JOLT_CLOTH_RECEIPT/KhaozEngine.Physics.Jolt.Tests.dll" \
-            --file recipe=KhaozEngine.Physics.Jolt.Tests/Fixtures/Cloth/reference.json
-          for underlayer in flat raised; do
-            for submission in direct batch; do
-              test -s "$KE_JOLT_CLOTH_RECEIPT/cloth-$underlayer-$submission.json"
-            done
-          done
-          if [ "$status" -ne 0 ]; then exit "$status"; fi
-          python native/scripts/check-required-tests.py "$KE_JOLT_CLOTH_RECEIPT/cloth-qualification.trx" --minimum 4 \
-            --require 'KhaozEngine.Tests.Physics.Jolt.WearableClothTests.DetailedCapeMeetsFrozenGates*'
+        run: bash tools/JoltSpike/evidence/test-cloth.sh "$PWD/stage/cloth-qualification"
       - name: Upload the cloth qualification receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: m3-jolt-cloth-qualification-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-cloth-qualification-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: stage/cloth-qualification/
           if-no-files-found: error
           retention-days: 7
 
   native-lint:
     name: 'Test: native-lint'
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'm3-campaign/')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -493,14 +453,14 @@ jobs:
           python3 tools/JoltSpike/evidence/receipt_io.py stamp lint stage/lint/identity.json
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: m3-jolt-lint-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-lint-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: stage/lint/
           if-no-files-found: error
           retention-days: 7
 
   native-asan:
     name: 'Test: native-asan'
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'm3-campaign/')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -571,13 +531,16 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: m3-jolt-asan-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-asan-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: stage/asan/
           retention-days: 7
 
   native-pack:
     name: 'Package: native'
-    needs: native-build
+    needs: [native-build, campaign-inputs]
+    if: always() && !cancelled() && needs.native-build.result == 'success'
+    env:
+      M3_CAMPAIGN: ${{ needs.campaign-inputs.outputs.record }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -592,19 +555,19 @@ jobs:
           dotnet-version: '10.0.x'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: m3-jolt-linux-x64-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-linux-x64-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/artifacts/linux-x64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: m3-jolt-linux-arm64-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-linux-arm64-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/artifacts/linux-arm64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: m3-jolt-osx-arm64-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-osx-arm64-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/artifacts/osx-arm64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: m3-jolt-win-x64-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-win-x64-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/artifacts/win-x64
       - name: Verify asset identity and pack KhaozEngine.Native
         id: pack
@@ -656,14 +619,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/feed/
           if-no-files-found: error
           retention-days: 7
 
   native-smoke:
     name: 'Test: native-smoke-${{ matrix.rid }}'
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'm3-campaign/')
     needs: native-pack
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -693,7 +656,7 @@ jobs:
           dotnet-version: '10.0.x'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/feed
       - name: Load the private package in a clean cache
         shell: bash
@@ -729,12 +692,37 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: m3-jolt-smoke-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-smoke-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: stage/smoke/
+          retention-days: 7
+      - name: Stage macOS strict cloth inputs
+        if: matrix.rid == 'osx-arm64'
+        id: mac-cloth-inputs
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: m3-jolt-osx-arm64-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
+          path: stage/native
+      - name: Grade macOS cape rows independently of the package smoke
+        if: matrix.rid == 'osx-arm64' && steps.mac-cloth-inputs.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          KHAOZ_NATIVE_FEED: ${{ runner.temp }}/feed
+        run: bash tools/JoltSpike/evidence/test-cloth.sh "$PWD/stage/cloth-qualification"
+      - name: Upload macOS strict cloth evidence
+        if: always() && matrix.rid == 'osx-arm64'
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: m3-jolt-cloth-qualification-osx-arm64-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
+          path: stage/cloth-qualification/
+          if-no-files-found: error
           retention-days: 7
   candidate-fixtures:
     name: 'Test: packaged candidate fixtures'
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'm3-campaign/')
     needs: native-pack
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -752,7 +740,7 @@ jobs:
           dotnet-version: '10.0.x'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/feed
       - name: Exercise the packaged world and checkpoint driver once
         env:
@@ -768,7 +756,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: m3-jolt-candidate-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-candidate-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: |
             stage/trace/
             stage/fixtures/
@@ -777,8 +765,8 @@ jobs:
 
   trace-repeat:
     name: 'Test: trace-repeat-${{ matrix.rid }}'
-    if: github.event_name == 'workflow_dispatch' && inputs.cost_workload == 'trace'
-    needs: [manual-inputs, native-pack]
+    if: github.event_name == 'push' && !github.event.deleted && needs.campaign-inputs.outputs.workload == 'trace'
+    needs: [campaign-inputs, native-pack]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -790,6 +778,7 @@ jobs:
           - {rid: osx-arm64, runner: macos-15}
           - {rid: win-x64, runner: windows-2025}
     env:
+      M3_CAMPAIGN: ${{ needs.campaign-inputs.outputs.record }}
       RID: ${{ matrix.rid }}
       KHAOZ_NATIVE_VERSION: ${{ needs.native-pack.outputs.version }}
     steps:
@@ -802,7 +791,7 @@ jobs:
           dotnet-version: '10.0.x'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-feed-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/feed
       - name: Compare repeated packaged native traces and restore controls
         shell: bash
@@ -813,22 +802,23 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: m3-jolt-trace-repeat-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-trace-repeat-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: stage/trace/
           if-no-files-found: error
           retention-days: 7
 
   cost:
-    name: 'Test: cost-${{ inputs.cost_workload }}-${{ inputs.cost_host }}-${{ inputs.cost_determinism }}'
-    if: github.event_name == 'workflow_dispatch' && (inputs.cost_workload == 'physics' || inputs.cost_workload == 'cloth')
-    needs: manual-inputs
-    runs-on: ${{ inputs.cost_host == 'osx-arm64' && 'macos-26' || 'ubuntu-24.04' }}
+    name: 'Test: cost-${{ needs.campaign-inputs.outputs.workload }}-${{ needs.campaign-inputs.outputs.host }}-${{ needs.campaign-inputs.outputs.determinism }}'
+    if: github.event_name == 'push' && !github.event.deleted && (needs.campaign-inputs.outputs.workload == 'physics' || needs.campaign-inputs.outputs.workload == 'cloth')
+    needs: campaign-inputs
+    runs-on: ${{ needs.campaign-inputs.outputs.host == 'osx-arm64' && 'macos-26' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
-      RID: ${{ inputs.cost_host }}
-      WORKLOAD: ${{ inputs.cost_workload }}
-      VARIANT: ${{ inputs.cost_determinism }}
-      SAMPLES: ${{ inputs.cost_samples }}
+      M3_CAMPAIGN: ${{ needs.campaign-inputs.outputs.record }}
+      RID: ${{ needs.campaign-inputs.outputs.host }}
+      WORKLOAD: ${{ needs.campaign-inputs.outputs.workload }}
+      VARIANT: ${{ needs.campaign-inputs.outputs.determinism }}
+      SAMPLES: ${{ needs.campaign-inputs.outputs.samples }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -843,7 +833,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: m3-jolt-cost-${{ inputs.cost_workload }}-${{ inputs.cost_host }}-${{ inputs.cost_determinism }}-${{ env.SPIKE_HEAD }}
+          name: m3-jolt-cost-${{ needs.campaign-inputs.outputs.workload }}-${{ needs.campaign-inputs.outputs.host }}-${{ needs.campaign-inputs.outputs.determinism }}-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
           path: stage/cost/
           if-no-files-found: error
           retention-days: 7

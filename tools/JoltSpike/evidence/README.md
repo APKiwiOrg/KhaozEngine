@@ -1,54 +1,78 @@
 # Jolt spike evidence
 
-Collect the six adoption bars from the spike pull request and its approved manual runs. Use a
-checkout containing the full source commit, an authenticated GitHub CLI and artifact IDs that
-are still within their retention period.
+Collect the six adoption bars from the spike pull request and its approved hosted campaigns.
+Use a checkout containing the full source commit, an authenticated GitHub CLI and artifact IDs
+within their retention period.
 
 ```sh
 python3 tools/JoltSpike/evidence/collect-ci.py --repo APKiwiOrg/KhaozEngine --head "$head" --run "$pr_run" --output "$receipt"
 ```
 
-Choose an output ending in `.md` for the table and detailed receipt, or `.json` for structured
-data alone. Add `--manual-run <run-id>` for each approved measurement or trace run. The collector
-exits 1 when a bar is held. Read the receipt for the first failure or missing proof. A different
-run head or event is rejected before collection.
+A `.md` output contains the evidence table and detailed receipt. A `.json` output contains the
+structured receipt. Add `--approval "$approval_file"` and one `--campaign-run <run-id>` per
+approved campaign window. Held bars give exit 1 with the first failure or missing proof.
+Collection rejects a foreign run head or workflow.
 
-The receipt records the pushed source SHA, any separate PR check-suite SHA, the source tree and
-recipe digests, and verified ZIP, runtime and managed assembly identities. Each artifact is
-joined to the matching run attempt and runner. Fetch the named artifact by ID for full TRX,
-cloth witness or cost sample data. Cost audits bind each staged configuration to its compilation
-database and the loaded native bytes. Package smoke and trace receipts bind the managed executable
-to the packaged RID asset verified against the four staged libraries.
+Each artifact joins the exact source tree, event revision, producer job and run attempt.
+The receipt records the verified ZIP, packaged runtime, managed assembly and recipe hashes.
+The candidate artifact carries the paired movement TRX separately from the native trace
+comparison. The cost receipts keep allocators, phase distributions and cold-cook and flag
+comparisons. Artifact links lead to the full samples, TRX and physical witness data.
 
-PR wall time uses the span from the earliest check start to the last completion across the
-selected head and pull request event. The collector removes the spike jobs from that timeline
-and adds the union of runner occupancy that overlaps a terminal baseline job's queue for the
-same hosted pool. The contention term is an upper bound. The receipt keeps each queue interval,
-raw elapsed time and total spike runner minutes.
+PR elapsed time uses one coherent pull request check set and measures the span from the earliest
+running check to the last completion. The collector removes the spike jobs and adds the union of
+matching hosted runner occupancy during the terminal baseline job's queue. Runner-less or partial
+attempts hold the attribution when they leave an incomplete baseline. Known background occupancy
+is reported separately from the scored PR interval.
 
-## Manual inputs
+## Campaign branches and approval
 
-Each campaign requires the full checkout SHA in `cost_ref` and the selected fixture SHA-256
-in `cost_fixture_sha256`. The dispatch selects the branch or tag at that SHA. GitHub requires a
-workflow on the default branch for manual dispatch. [GitHub Actions dispatch rules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
+A campaign runs when a branch under `m3-campaign/` is pushed at the approved source commit.
+The ref suffix encodes the workload, RID, determinism, samples and one-based window number.
 
-| Campaign | `cost_workload` | `cost_host` | `cost_determinism` | `cost_samples` | Recipe |
-| --- | --- | --- | --- | --- | --- |
-| Physics | `physics` | `linux-x64` or `osx-arm64` | `on` or `off` | 1 to 600 ticks per case and backend | [physics-ticks.json](../Cost/Fixtures/physics-ticks.json) |
-| Wearable cloth | `cloth` | `linux-x64` or `osx-arm64` | `on` | 3 to 600 frames per cohort and rate | [wearer-32.json](../Cost/Fixtures/wearer-32.json) |
-| Determinism | `trace` | `all` | `on` | 3 trials per worker mode and RID | [ordered-world.bin](../Trace/Fixtures/ordered-world.bin) |
+```text
+m3-campaign/<workload>/<host>/<determinism>/<samples>/w<window>
+m3-campaign/physics/linux-x64/on/120/w1
+m3-campaign/cloth/osx-arm64/on/120/w1
+m3-campaign/trace/all/on/3/w1
+```
 
-Physics builds separate probe-free scoring and instrumented attribution configurations on the
-same runner. The off variant records diagnostic cost. Cloth uses the detached reference host
-for the two-support owner and layered peers. The 60 Hz handoff reference refusal and layered
-frame-zero controls remain evidence. The full cloth bar also requires a complete preparation
-window and resolution of the rebind, closing-contact and friction defects.
+Physics accepts `linux-x64` or `osx-arm64`, `on` or `off`, and 1 to 600 ticks per case and
+backend. Cloth accepts the same hosts with `on` and 3 to 600 observed frames per cohort and
+rate. Trace uses `all/on/3` and runs all four packaged RIDs. A window is 1 to 999. The workflow
+checks the non-deletion push, exact checkout and attempt before it admits the campaign. PR jobs exclude campaign refs. It
+computes the recipe hash from the checked-out bytes. Every cost or trace job checks the admitted
+record again before doing its work.
 
-The trace job uses two uninterrupted trials and one restore at tick 32 for each worker mode
-on each RID. Hosted comparisons check within each package, and the collector compares all
-24 traces against one reference. Ordinary PRs run one packaged trace and the selected
-movement, tile and game fixtures. The strict cape jobs grade both underlayers and submission
-modes on each packaged RID.
+The controller's JSON approval file lives outside the repository. It has the full `sha`, a
+`recipe_sha256` object with full lowercase SHA-256 digests for `physics`, `cloth` and `trace`,
+and a `campaigns` array. Each entry has `workload`, `host` and `determinism` strings, plus
+`samples` and `windows` integers. For example, a campaign entry for two windows is:
+
+```json
+{"workload":"physics","host":"linux-x64","determinism":"on","samples":120,"windows":2}
+```
+
+The collector expects windows `w1` through `w2` for that entry. A bar holds for a missing,
+repeated or unapproved window. The three recipes are
+[physics-ticks.json](../Cost/Fixtures/physics-ticks.json),
+[wearer-32.json](../Cost/Fixtures/wearer-32.json) and
+[ordered-world.bin](../Trace/Fixtures/ordered-world.bin).
+
+## Build configurations
+
+Physics builds probe-free scoring and instrumented attribution on the same runner.
+The determinism-off variant provides the flag comparison. Cloth uses the detached reference
+host for the two-support owner and 31 layered peers in the 32-wearer cost cohort. The untimed
+receipt keeps the six wearer counts, distinct layered frame-zero controls and 60 Hz reference
+endpoint refusal. The refusal stays out of candidate samples. Qualification also needs the
+full renderer preparation window and the closing-contact velocity and backstop friction fixes.
+
+The trace campaign runs two uninterrupted trials and one restore at tick 32 for each worker mode
+on each RID. Each trace must cover the complete fixture tick count. Ordinary PRs run one packaged
+trace with the restore control, the selected Game, Movement and TileWorld fixture cases, and the
+installed-shape query suite against the same packaged library. Strict cape grades cover both
+underlayers and submission modes on each RID, including the independent result in the macOS smoke.
 
 Run the collector contracts offline with Python 3.11 or later.
 

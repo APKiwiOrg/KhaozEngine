@@ -172,7 +172,7 @@ Worker records sum phase counts and thread CPU independently of the caller wall 
 The combined contact and velocity function and the remainder of the vendor update stay unattributed. Count-only smoke reads no clocks.
 GPU submission and T4 cost require a renderer.
 
-Physics measurement requires an exact approved hosted workflow dispatch. Configure cost
+Physics measurement requires an approved hosted campaign branch at the exact source SHA. Configure cost
 artifacts with `-DKHAOZ_COST_SOURCE_SHA=<detached-head>`. The build embeds the full digest of
 the compilation database that generated it. The audit checks the exact staged library,
 Release configuration, compiler database digest, FP, ISA, variant and runner identity.

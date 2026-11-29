@@ -49,8 +49,12 @@ internal static class Program
             return Usage();
 
         using var fixture = File.OpenRead(fixturePath);
-        TraceFile result = FixtureRunner.Run(PhysicsFixtureStream.Read(fixture),
+        var operations = PhysicsFixtureStream.Read(fixture);
+        TraceFile result = FixtureRunner.Run(operations,
             workers == "single" ? JoltWorkerMode.Single : JoltWorkerMode.Pool, restore);
+        int expected = System.Linq.Enumerable.Count(operations, operation => operation is Sample);
+        if (result.Ticks.Length != expected || result.RestoredTick != restore)
+            throw new InvalidDataException("The trace did not sample the complete recipe and requested restore.");
         using var trace = File.Create(output);
         JsonSerializer.Serialize(trace, result);
         Console.WriteLine(FormattableString.Invariant($"ticks={result.Ticks.Length}"));
@@ -73,7 +77,7 @@ internal static class Program
         return 1;
     }
 
-    private sealed record EncodedTrace(EncodedTick[] Ticks);
+    private sealed record EncodedTrace(EncodedTick[] Ticks, ulong? RestoredTick);
     private sealed record EncodedTick(ulong Tick, TraceScalar[] Fields, byte[]? Hash);
 
     internal static TraceFile ReadTrace(Stream input)
@@ -97,7 +101,7 @@ internal static class Program
                 throw new InvalidDataException(FormattableString.Invariant($"The trace digest differs at tick {tick.Tick}."));
             ticks[index] = tick;
         }
-        return new TraceFile(ticks);
+        return new TraceFile(ticks, trace.RestoredTick);
     }
 
     private static string Bits(ulong? bits) => bits is { } value

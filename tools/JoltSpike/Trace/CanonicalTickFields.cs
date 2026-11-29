@@ -18,7 +18,7 @@ internal readonly record struct PhysicsTickRecord(ulong Tick, TraceScalar[] Fiel
     public byte[] Hash => CanonicalTickFields.Hash(this);
 }
 
-internal sealed record TraceFile(PhysicsTickRecord[] Ticks);
+internal sealed record TraceFile(PhysicsTickRecord[] Ticks, ulong? RestoredTick = null);
 internal readonly record struct TraceDifference(ulong Tick, string Path, ulong? Expected, ulong? Actual);
 
 internal static class CanonicalTickFields

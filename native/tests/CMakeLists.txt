@@ -1,6 +1,7 @@
 add_executable(khaoz_native_abi_header abi_header.c)
 target_link_libraries(khaoz_native_abi_header PRIVATE khaoz_native)
 add_test(NAME abi.AbiHeaderIsC11 COMMAND khaoz_native_abi_header)
+set_tests_properties(abi.AbiHeaderIsC11 PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:khaoz_native>")
 
 add_library(khaoz_native_doctest INTERFACE)
 target_include_directories(khaoz_native_doctest SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/third_party/doctest")

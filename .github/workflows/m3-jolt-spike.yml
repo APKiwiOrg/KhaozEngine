@@ -83,7 +83,7 @@ jobs:
             command -v ninja >/dev/null || pipx install ninja==1.13.2
             cmake --preset "$PRESET"
             cmake --build --preset "$PRESET"
-            ctest --preset "$PRESET" --no-tests=error
+            ctest --preset "$PRESET" --no-tests=error --timeout 300
           '
 
       - name: 'Build: macOS ABI'
@@ -93,7 +93,7 @@ jobs:
         run: |
           cmake --preset "$PRESET"
           cmake --build --preset "$PRESET"
-          ctest --preset "$PRESET" --no-tests=error
+          ctest --preset "$PRESET" --no-tests=error --timeout 300
 
       - name: 'Build: Windows ABI'
         if: runner.os == 'Windows'
@@ -110,7 +110,7 @@ jobs:
           Push-Location native
           cmake --preset $env:PRESET
           cmake --build --preset $env:PRESET
-          ctest --preset $env:PRESET --no-tests=error
+          ctest --preset $env:PRESET --no-tests=error --timeout 300
           Pop-Location
 
           New-Item -ItemType Directory -Path stage/native, stage/symbols

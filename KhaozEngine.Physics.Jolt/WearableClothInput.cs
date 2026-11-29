@@ -45,7 +45,8 @@ internal readonly record struct WearableClothBind(ulong Source, WearableClothNod
     float HalfThickness, float StaticFriction, float KineticFriction, float Damping,
     ImmutableArray<WearableClothMaterialTriangle> Material = default);
 internal readonly record struct WearableClothSupport(ulong Body, Pose Pose, Vector3 Extents, float Radius = 0,
-    ImmutableArray<Vector3> HullVertices = default, ImmutableArray<WearableClothTriangle> HullFaces = default);
+    ImmutableArray<Vector3> HullVertices = default, ImmutableArray<WearableClothTriangle> HullFaces = default,
+    uint Leaf = 0, bool ConservativeBounds = false);
 internal readonly record struct WearableClothPose(ulong Epoch, ReadOnlyMemory<Vector3> Skin, ReadOnlyMemory<Vector3> Fallback,
     ReadOnlyMemory<WearableClothSupport> Supports);
 internal readonly record struct WearableClothFrame(double Time, ReadOnlyMemory<WearableClothPose> Ticks,
@@ -61,12 +62,14 @@ internal enum WearableClothRefusal
     VisibleFold,
     WorkLimit,
     RefusedInterval,
+    SkinConstraint,
+    SupportValidation,
 }
 
 internal readonly record struct WearableClothWitness(int Face, int OtherFace, ulong Support, float SignedDistance,
     float Fraction);
 
-internal enum WearableClothFitFailure { None, NoCorrection, ExcessStrain, UnresolvedSurface, WorkLimit }
+internal enum WearableClothFitFailure { None, NoCorrection, ExcessStrain, UnresolvedSurface, WorkLimit, SkinConstraint }
 
 internal readonly record struct WearableClothStatus(WearableClothRefusal Reason, ulong Source, ulong Epoch,
     int BroadVisits = 0, int NarrowCandidates = 0, WearableClothWitness Witness = default, bool Recovered = false,

@@ -42,11 +42,12 @@ internal sealed class ClothContactFit
             while (count > 0)
             {
                 int index = stack[--count];
-                if (++broad > ClothVisibleSurfaceOracle.MaxBroadVisits)
+                if (broad == ClothVisibleSurfaceOracle.MaxBroadVisits)
                 {
                     failure = WearableClothFitFailure.WorkLimit;
                     return false;
                 }
+                broad++;
                 if (!bounds.Overlaps(tree.BranchBounds(index)))
                     continue;
                 ref readonly var branch = ref tree.At(index);
@@ -62,19 +63,18 @@ internal sealed class ClothContactFit
                     ref readonly Bounds faceBounds = ref tree.FaceBounds(faceId);
                     if (!bounds.Overlaps(faceBounds) || !MayReach(faceBounds, support, support, Clearance))
                         continue;
-                    if (++narrow > ClothVisibleSurfaceOracle.MaxNarrowCandidates)
+                    if (narrow == ClothVisibleSurfaceOracle.MaxNarrowCandidates)
                     {
                         failure = WearableClothFitFailure.WorkLimit;
                         return false;
                     }
 
+                    narrow++;
                     var face = _faces[faceId];
-                    float signed = CapsuleSeparation(Read(surface, face), support, out Vector3 outward);
+                    float signed = CapsuleSeparation(Read(surface, face), support, out Vector3 outward, out Vector3 weights);
                     if (signed >= Clearance)
                         continue;
-                    Add(face.A, Clearance - signed, outward);
-                    Add(face.B, Clearance - signed, outward);
-                    Add(face.C, Clearance - signed, outward);
+                    AddWitness(face, weights, Clearance - signed, outward);
                 }
             }
         }
@@ -97,36 +97,64 @@ internal sealed class ClothContactFit
         return failure == WearableClothFitFailure.None;
     }
 
-    private void Add(int vertex, float depth, Vector3 normal)
+    private void AddWitness(WearableClothTriangle face, Vector3 weights, float depth, Vector3 normal)
+    {
+        Span<int> indices = stackalloc int[9];
+        Span<float> coefficients = stackalloc float[9];
+        int count = 0;
+        Map(face.A, weights.X, indices, coefficients, ref count);
+        Map(face.B, weights.Y, indices, coefficients, ref count);
+        Map(face.C, weights.Z, indices, coefficients, ref count);
+
+        float effectiveMass = 0;
+        float prior = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int node = indices[i];
+            float weight = coefficients[i];
+            effectiveMass += InverseMass(node) * weight * weight;
+            prior += weight * Vector3.Dot(_push[node], normal);
+        }
+        if (!(effectiveMass > 0) || depth <= prior)
+            return;
+        float step = (depth - prior) / effectiveMass;
+        for (int i = 0; i < count; i++)
+        {
+            int node = indices[i];
+            _push[node] += (step * coefficients[i] * InverseMass(node)) * normal;
+        }
+    }
+
+    private void Map(int vertex, float weight, Span<int> indices, Span<float> coefficients, ref int count)
     {
         if (_embedding[vertex] is { } map)
         {
             var face = _bind.Faces[map.Face];
-            float attached = FreeWeight(face.A, map.Weights.X) + FreeWeight(face.B, map.Weights.Y) +
-                FreeWeight(face.C, map.Weights.Z);
-            if (attached <= 0)
-                return;
-            float step = depth / attached;
-            if (map.Weights.X > 0) AddNode(face.A, step, normal);
-            if (map.Weights.Y > 0) AddNode(face.B, step, normal);
-            if (map.Weights.Z > 0) AddNode(face.C, step, normal);
+            Merge(face.A, weight * map.Weights.X, indices, coefficients, ref count);
+            Merge(face.B, weight * map.Weights.Y, indices, coefficients, ref count);
+            Merge(face.C, weight * map.Weights.Z, indices, coefficients, ref count);
         }
         else if (_bind.Detail.Length == 0 && vertex < _push.Length)
         {
-            AddNode(vertex, depth, normal);
+            Merge(vertex, weight, indices, coefficients, ref count);
         }
     }
 
-    private float FreeWeight(int node, float weight) => _bind.Nodes[node].MaxDistance > 0 && _bind.Nodes[node].InverseMass > 0 ? weight : 0;
-
-    private void AddNode(int node, float depth, Vector3 normal)
+    private static void Merge(int node, float weight, Span<int> indices, Span<float> coefficients, ref int count)
     {
-        if (_bind.Nodes[node].MaxDistance == 0 || _bind.Nodes[node].InverseMass == 0)
+        if (weight <= 0)
             return;
-        float missing = depth - Vector3.Dot(_push[node], normal);
-        if (missing > 0)
-            _push[node] += missing * normal;
+        int index = indices[..count].IndexOf(node);
+        if (index < 0)
+        {
+            index = count++;
+            indices[index] = node;
+            coefficients[index] = 0;
+        }
+        coefficients[index] += weight;
     }
+
+    private float InverseMass(int node) => _bind.Nodes[node].MaxDistance > 0 ? _bind.Nodes[node].InverseMass : 0;
 
     private bool KeepsStrain(ReadOnlySpan<Vector3> nodes)
     {

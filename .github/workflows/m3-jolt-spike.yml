@@ -274,7 +274,6 @@ jobs:
     timeout-minutes: 15
     env:
       KE_JOLT_CLOTH_QUALIFY: '1'
-      KE_JOLT_CLOTH_RECEIPT: stage/cloth-qualification
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -292,11 +291,23 @@ jobs:
         run: |
           set -o pipefail
           test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
+          export KE_JOLT_CLOTH_RECEIPT="$PWD/stage/cloth-qualification"
           mkdir -p local-feed "$KE_JOLT_CLOTH_RECEIPT"
           asset_dir="$PWD/stage/native/lib/linux-x64"
           cp stage/native/cloth-assets/*.so "$asset_dir/"
-          dotnet test KhaozEngine.Physics.Jolt.Tests -c Release -p:KhaozNativeLibPath="$asset_dir"             --filter FullyQualifiedName~DetailedCapeMeetsFrozenGates             --logger 'trx;LogFileName=cloth-qualification.trx' --results-directory "$KE_JOLT_CLOTH_RECEIPT"             2>&1 | tee "$KE_JOLT_CLOTH_RECEIPT/cloth-qualification.log"
-          python native/scripts/check-required-tests.py "$KE_JOLT_CLOTH_RECEIPT/cloth-qualification.trx" --minimum 4             --require 'KhaozEngine.Tests.Physics.Jolt.WearableClothTests.DetailedCapeMeetsFrozenGates*'
+          status=0
+          dotnet test KhaozEngine.Physics.Jolt.Tests -c Release -p:KhaozNativeLibPath="$asset_dir" \
+            --filter FullyQualifiedName~DetailedCapeMeetsFrozenGates \
+            --logger 'trx;LogFileName=cloth-qualification.trx' --results-directory "$KE_JOLT_CLOTH_RECEIPT" \
+            2>&1 | tee "$KE_JOLT_CLOTH_RECEIPT/cloth-qualification.log" || status=$?
+          for underlayer in flat raised; do
+            for submission in direct batch; do
+              test -s "$KE_JOLT_CLOTH_RECEIPT/cloth-$underlayer-$submission.json"
+            done
+          done
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          python native/scripts/check-required-tests.py "$KE_JOLT_CLOTH_RECEIPT/cloth-qualification.trx" --minimum 4 \
+            --require 'KhaozEngine.Tests.Physics.Jolt.WearableClothTests.DetailedCapeMeetsFrozenGates*'
       - name: Upload the cloth qualification receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

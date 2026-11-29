@@ -47,8 +47,7 @@ struct WearableCloth {
 
 class CosmeticContacts final : public JPH::SoftBodyContactListener {
   public:
-    CosmeticContacts(const std::vector<std::shared_ptr<WearableCloth>>& cloth, const JPH::PhysicsSystem& physics)
-        : cloth_(cloth), physics_(physics) {}
+    explicit CosmeticContacts(const std::vector<std::shared_ptr<WearableCloth>>& cloth) : cloth_(cloth) {}
 
   private:
     JPH::SoftBodyValidateResult OnSoftBodyContactValidate(const JPH::Body&, const JPH::Body& other,
@@ -56,7 +55,6 @@ class CosmeticContacts final : public JPH::SoftBodyContactListener {
     void OnSoftBodyContactAdded(const JPH::Body& body, const JPH::SoftBodyManifold& manifold) override;
 
     const std::vector<std::shared_ptr<WearableCloth>>& cloth_;
-    const JPH::PhysicsSystem& physics_;
 };
 
 } // namespace khaoz::physics

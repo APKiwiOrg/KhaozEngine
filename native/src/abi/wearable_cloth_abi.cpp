@@ -42,3 +42,18 @@ khaoz_status KHAOZ_CALL khaoz_cloth_release(khaoz_token world, khaoz_token cloth
     return khaoz::abi::with_world<std::unique_lock<std::shared_mutex>>(
         world, [&](auto& value) { return value.release_cloth(cloth); });
 }
+
+// World and cloth tokens occupy fixed ABI slots. NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_cloth_correct(khaoz_token world, khaoz_token cloth, uint64_t generation,
+                                            const khaoz_vec3* positions, uint32_t count) {
+    if (positions == nullptr || count == 0 || count > 4096)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    return khaoz::abi::with_world<std::unique_lock<std::shared_mutex>>(
+        world, [&](auto& value) { return value.correct_cloth(cloth, std::span(positions, count), generation); });
+}
+
+// World and support tokens occupy fixed ABI slots. NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_cloth_remove_support(khaoz_token world, khaoz_token support) {
+    return khaoz::abi::with_world<std::unique_lock<std::shared_mutex>>(
+        world, [&](auto& value) { return value.remove_cloth_support(support); });
+}

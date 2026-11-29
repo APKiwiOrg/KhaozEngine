@@ -59,31 +59,38 @@ one rigid collision step at 120 Hz and 16 soft-body iterations per tick. Binding
 authored fitted material as its seed and validates intrinsic lining, outer and rim geometry
 against the posed supports. The fixed band follows separate skin targets.
 
-The support registry reads represented geometry from the installed shapes and requires a
-complete set of registered supports for each pose. Cosmetic-only supports collide with cloth
-and stay out of rigid queries and replay evidence. A shared gameplay support can register
-through the same registry and keep its ordinary rigid behavior.
+The proof reads represented leaf geometry and live or pending transforms for ordinary world
+colliders, including statics installed by gameplay. For other represented leaf types it uses
+conservative bounds. Registered moving supports use the same geometry as their installed
+colliders and a complete pose set. Cosmetic-only supports collide with cloth and stay out of
+rigid queries and replay evidence. Outfit swaps can retire them through the cloth support
+removal command. A shared gameplay support keeps its ordinary rigid behavior.
 
 The visible proof tests actual adjacent fixed intervals and the requested presentation. It
 checks moving supports and non-neighbor folds, and can project a capsule witness back through
 the detailed mapping to free material nodes. Each projection pass fits within a total 4 mm
 per-node displacement, checks pins and material strain, and proves the resulting sweep under
-the existing work budgets. The projection changes the presented material sample. The native
-solver keeps its own material history. During a refused interval the last published generation
-stays readable. Publication resumes once a current endpoint refit and a subsequent continuous
-tick have cleared. The posed fallback uses the same checks during handoff.
+one shared work budget. The projection uses the closest face or edge witness and validates
+the free nodes against the posed skin, max distance and backstop. The world writer applies
+validated positions and a bounded normal velocity correction to Jolt's pending cloth state
+before publishing the tick. The next tick starts from those positions. During a refused
+interval the last published surface stays readable. Publication resumes after an endpoint refit
+and a clear continuous tick. The posed fallback uses the same checks during handoff.
 
 Native publish copies material history in source order. Coordinate re-expression translates
-history. Teleport recreates the solver body from the fitted reset positions so Jolt computes
+material, proof and published histories with the epoch and keeps any refused interval active.
+Teleport recreates the solver body from the fitted reset positions so Jolt computes
 both local bounds before discovering destination contacts. The solver's kinematic contact
-callback measures net normal response against the unconstrained particle displacement and
+callback reads the normal displacement accumulated at the plane constraints and
 caps both added position and velocity changes to a 1 mm equivalent per tick. The ABI exposes
 the pre-friction position, normal response and applied deltas for qualification receipts.
 
-The ordinary headless suite verifies refusals and generation retention. The spike workflow's
+The ordinary headless suite verifies the named holds and generation retention. The spike workflow's
 `Test: cloth-qualification` job runs the four cape rows with `KE_JOLT_CLOTH_QUALIFY=1`. That
 route requires zero refusals across warm-up and measurement and a passing frozen score.
 Its receipt records the first refusal, failed gates and matched material and contact captures.
+On refusal, `ReturnedVisible` is the restored raw surface and `AttemptedMaterial` retains the
+projection that failed validation.
 
 ## Private package and smoke
 

@@ -93,12 +93,8 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         string evidence = $"{receipt.Score} First candidate refusal {receipt.FirstRefusal}";
         if (requireQualification)
             Assert.True(receipt.Passed, evidence);
-        else if (!receipt.Passed && receipt.FirstRefusal is { } first)
-            Assert.Contains(first.Status.Reason, new[]
-            {
-                WearableClothRefusal.VisibleSupport, WearableClothRefusal.VisibleFold,
-                WearableClothRefusal.WorkLimit, WearableClothRefusal.RefusedInterval,
-            });
+        else if (!receipt.Passed)
+            AssertExpectedHold(flat, receipt, evidence);
 
         ulong InstallCapsule(ClothCapsule capsule, ulong id) => world.InstallClothSupport(
             new CapsuleShape(capsule.Radius, Vector3.Distance(capsule.A, capsule.B)), RigidPose(capsule), id, .5f);
@@ -109,6 +105,24 @@ public sealed class WearableClothTests(ITestOutputHelper output)
             return new(1, Array.ConvertAll(fixture.Patch.Fitted, point => Vector3.Transform(point, chest)),
                 Array.ConvertAll(fixture.Surface.Source, point => Vector3.Transform(point, chest)),
                 new[] { world.ClothSupportAt(lip, RigidPose(sample.Lip)), world.ClothSupportAt(recess, RigidPose(sample.Recess)) });
+        }
+    }
+
+    private static void AssertExpectedHold(bool flat, ClothQualificationReceipt receipt, string evidence)
+    {
+        Assert.NotNull(receipt.Score);
+        ClothFailure expected = flat ? ClothFailure.Bearing | ClothFailure.Plumb | ClothFailure.HemAngle :
+            ClothFailure.Withdrawal | ClothFailure.Plumb | ClothFailure.Tangent;
+        Assert.Equal(expected, receipt.Score.Failures);
+        if (flat)
+        {
+            Assert.NotNull(receipt.FirstRefusal);
+            Assert.Equal(WearableClothRefusal.VisibleSupport, receipt.FirstRefusal.Value.Status.Reason);
+            Assert.True(receipt.FirstRefusal.Value.Status.Witness.SignedDistance < 0, evidence);
+        }
+        else
+        {
+            Assert.Null(receipt.FirstRefusal);
         }
     }
 
@@ -231,15 +245,29 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         Assert.False(session.TryRebind(bind, pose, out status));
         Assert.Equal(WearableClothRefusal.StaleEpoch, status.Reason);
 
+        var live = next with { Epoch = 6 };
+        Assert.Equal(WearableClothRefusal.None, session.Advance(new(1d / 120, new[] { live }, live)).Reason);
+        var beforeRebase = session.NativeContactEvidence[0];
+        Assert.True(beforeRebase.current.y < beforeRebase.previous.y);
+
         Vector3 shift = new(12, -1, 3);
         Vector3[] shifted = Array.ConvertAll(acrossOldSupport, node => node + shift);
         var rebased = new WearableClothPose(7, shifted, shifted,
             new[] { nextSupport with { Pose = new(nextSupport.Pose.Position + shift, nextSupport.Pose.Orientation) } });
         Assert.Equal(WearableClothRefusal.None, session.Rebase(shift, rebased).Reason);
-        Assert.All(session.Surface.Current.ToArray().Zip(acrossOldSupport), pair =>
-            Assert.InRange(Vector3.Distance(pair.First - shift, pair.Second), 0, .0005f));
-        Assert.Equal(WearableClothRefusal.None, session.Teleport(pose with { Epoch = 8 }).Reason);
+        Assert.Equal(WearableClothRefusal.None, session.Advance(new(2d / 120, new[] { rebased }, rebased)).Reason);
+        var afterRebase = session.NativeContactEvidence[0];
+        Assert.InRange(Vector3.Distance(JoltPhysicsWorld.Vector(beforeRebase.current) + shift,
+            JoltPhysicsWorld.Vector(afterRebase.previous)), 0, .000002f);
+        Assert.True(afterRebase.current.y < afterRebase.previous.y);
+
+        var teleported = pose with { Epoch = 8 };
+        Assert.Equal(WearableClothRefusal.None, session.Teleport(teleported).Reason);
         Assert.Equal(session.Surface.Current.ToArray(), session.Surface.Previous.ToArray());
+        Assert.Equal(WearableClothRefusal.None, session.Advance(new(3d / 120, new[] { teleported }, teleported)).Reason);
+        var afterTeleport = session.NativeContactEvidence[0];
+        Assert.Equal(nodes[0], JoltPhysicsWorld.Vector(afterTeleport.previous));
+        Assert.True(JoltPhysicsWorld.Vector(afterTeleport.current).Y < nodes[0].Y);
         Assert.True(session.TryRebind(bind, pose with { Epoch = 9 }, out status), status.ToString());
         Assert.All(session.Surface.Current.ToArray().Zip(settled), pair =>
             Assert.InRange(Vector3.Distance(pair.First, pair.Second), 0, .0005f));
@@ -249,20 +277,16 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         Vector3[] conflicted = Array.ConvertAll(nodes, point => point + 2 * Vector3.UnitX);
         ulong beforeHandoff = session.Surface.Generation;
         Assert.Equal(WearableClothRefusal.VisibleSupport,
-            session.Advance(new(0, default, handoff with { Fallback = conflicted, Skin = conflicted }, 0)).Reason);
+            session.Advance(new(3d / 120, default, handoff with { Fallback = conflicted, Skin = conflicted }, 0)).Reason);
         Assert.Equal(beforeHandoff, session.Surface.Generation);
         foreach (float weight in new[] { .5f, 0, .5f, 1 })
         {
-            Assert.Equal(WearableClothRefusal.None, session.Advance(new(0, default, handoff, weight)).Reason);
+            Assert.Equal(WearableClothRefusal.None, session.Advance(new(3d / 120, default, handoff, weight)).Reason);
             ReadOnlySpan<Vector3> current = session.Surface.Current.Span;
             for (int i = 0; i < fallback.Length; i++)
                 Assert.InRange(Vector3.Distance(current[i], Vector3.Lerp(fallback[i], settled[i], weight)), 0, .0005f);
         }
-        var ticking = pose with { Epoch = 9 };
-        Assert.Equal(WearableClothRefusal.None, session.Advance(new(1d / 120, new[] { ticking }, ticking)).Reason);
-        var observed = session.NativeContactEvidence[0];
-        Assert.Equal(nodes[0], JoltPhysicsWorld.Vector(observed.previous));
-        Assert.True(JoltPhysicsWorld.Vector(observed.current).Y < nodes[0].Y);
+
     }
 
     [Theory]

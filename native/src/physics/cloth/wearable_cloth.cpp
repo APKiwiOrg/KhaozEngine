@@ -76,9 +76,11 @@ khaoz_status World::read_cloth(khaoz_token token, khaoz_cloth_vertex* dst, uint6
     if (const auto status = cloth_.find(token, entry); status != KHAOZ_OK)
         return status;
     const auto& cloth = **entry;
-    if (cloth.generation != generation)
-        return KHAOZ_ERROR_STALE_HANDLE;
-    return copy_records(std::span<const khaoz_cloth_vertex>(cloth.accepted), dst, cap, counts);
+    if (cloth.generation == generation)
+        return copy_records(std::span<const khaoz_cloth_vertex>(cloth.accepted), dst, cap, counts);
+    if (cloth.staged == generation && owns_pending_tick())
+        return copy_records(std::span<const khaoz_cloth_vertex>(cloth.candidate), dst, cap, counts);
+    return KHAOZ_ERROR_STALE_HANDLE;
 }
 
 khaoz_status World::release_cloth(khaoz_token token) {

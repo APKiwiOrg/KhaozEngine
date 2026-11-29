@@ -44,13 +44,10 @@ void CosmeticContacts::OnSoftBodyContactAdded(const JPH::Body& body, const JPH::
         const auto support =
             std::ranges::find_if(cloth.support_motion, [&](const auto& row) { return row.id == rigid; });
         const auto normal = -manifold.GetContactNormal(particle);
-        const auto gravity = inverse.Multiply3x3(physics_.GetGravity());
         const auto opening = inverse * to_vec(cloth.accepted[i].current);
         const auto prior_motion = cloth.prior_velocity[i] * cloth_tick_seconds;
-        const auto ballistic =
-            prior_motion + (0.5f * (1 + 1.0f / float(cloth.iterations)) * JPH::Square(cloth_tick_seconds)) * gravity;
         const auto stock_delta = particle.mPosition - opening;
-        const auto load = std::max(0.0f, (stock_delta - ballistic).Dot(normal));
+        const auto load = particle.mKhaozContactProjection * float(cloth.iterations);
         auto& contact = cloth.contacts[i];
         contact = {support == cloth.support_motion.end() ? khaoz_token(0) : support->token,
                    from_vec(transform.Multiply3x3(normal)),

@@ -149,6 +149,8 @@ class World {
                             uint32_t cap) const;
     khaoz_status reset_cloth(khaoz_token token, const khaoz_cloth_reset_desc& desc);
     khaoz_status release_cloth(khaoz_token token);
+    khaoz_status correct_cloth(khaoz_token token, std::span<const khaoz_vec3> positions, uint64_t generation);
+    khaoz_status remove_cloth_support(khaoz_token token);
 
     static khaoz_status create(const khaoz_world_desc& desc, khaoz_token& token);
     static khaoz_status destroy(khaoz_token token);
@@ -166,6 +168,7 @@ class World {
     khaoz_status check_cloth_supports(std::span<const khaoz_cloth_support> supports, bool moving) const;
     khaoz_status start_cloth_tick(float dt, uint32_t collision_steps);
     bool capture_cloth_tick();
+    bool owns_pending_tick() const noexcept;
     void finish_cloth_tick(bool accept) noexcept;
     khaoz_status update(float dt, uint32_t collision_steps);
     bool capture_bodies();

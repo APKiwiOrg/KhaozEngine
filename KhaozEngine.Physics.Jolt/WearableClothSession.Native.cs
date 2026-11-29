@@ -84,7 +84,7 @@ internal sealed partial class WearableClothSession
         KhaozNative.khaoz_cloth_pose(_world.ClothWorldToken, _token, &cancel);
     }
 
-    private unsafe WearableClothStatus ReadTick(in WearableClothPose pose)
+    internal unsafe WearableClothStatus ReadTick(in WearableClothPose pose, ReadOnlySpan<khaoz_leaf_bounds> supports)
     {
         _tick++;
         _nativeGeneration++;
@@ -98,7 +98,8 @@ internal sealed partial class WearableClothSession
             _nodes[i] = JoltPhysicsWorld.Vector(_nativeNodes[i].current);
 
         RememberPose(pose);
-        var frame = new WearableClothFrame(_tick / (double)TickHz, default, pose);
+        var scene = _world.WithInstalledClothScene(pose, supports);
+        var frame = new WearableClothFrame(_tick / (double)TickHz, default, scene);
         var proof = _fixedProof!;
         bool refitting = _refusedSince != 0 && !_recoveredEndpoint;
         if (refitting)
@@ -108,12 +109,26 @@ internal sealed partial class WearableClothSession
             RawContact = raw with { Tick = _tick };
 
         WearableClothStatus result = candidate.Status with { Tick = _tick };
+        if (clear && raw.Reason != WearableClothRefusal.None)
+        {
+            fixed (Vector3* positions = _nodes)
+            {
+                int status = KhaozNative.khaoz_cloth_correct(_world.ClothWorldToken, _token, _nativeGeneration,
+                    (khaoz_vec3*)positions, (uint)_nodes.Length);
+                if (status != 0)
+                {
+                    clear = false;
+                    result = result with { Reason = WearableClothRefusal.SkinConstraint };
+                    proof.RestoreRawEndpoint(_nodes);
+                }
+            }
+        }
         if (raw.Reason != WearableClothRefusal.None)
             Evidence?.Record(frame, raw with { Tick = _tick }, result, NativeContactEvidence, _nodes,
                 proof.AttemptedMaterial, proof.RawVisible, candidate.Current.Span);
         if (clear)
         {
-            proof.Accept(candidate, pose.Supports.Span);
+            proof.Accept(candidate, scene.Supports.Span);
             if (refitting)
             {
                 _recoveredEndpoint = true;
@@ -130,7 +145,7 @@ internal sealed partial class WearableClothSession
             _refusedSince = _tick;
         _validatedAfterRefusal = false;
         _recoveredEndpoint = false;
-        proof.TrackRefusedEndpoint(pose.Supports.Span);
+        proof.TrackRefusedEndpoint(scene.Supports.Span);
         return result;
     }
 

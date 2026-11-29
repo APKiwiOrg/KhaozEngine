@@ -161,13 +161,30 @@ internal static class ClothSweptGeometry
     }
 
     internal static float CapsuleSeparation(in Triangle triangle, in WearableClothSupport shape,
-        out Vector3 normal)
+        out Vector3 normal, out Vector3 weights)
     {
         Vector3 axis = Vector3.Transform(shape.Extents, shape.Pose.Orientation);
         Vector3 a = shape.Pose.Position - axis, b = shape.Pose.Position + axis;
         float squared = SegmentTriangle(a, b, triangle, out Vector3 axisPoint, out Vector3 facePoint);
         normal = squared > 0 ? (facePoint - axisPoint) / MathF.Sqrt(squared) : Vector3.Zero;
+        weights = Barycentric(triangle, facePoint);
         return MathF.Sqrt(squared) - shape.Radius;
+    }
+
+    private static Vector3 Barycentric(in Triangle triangle, Vector3 point)
+    {
+        Vector3 u = triangle.B - triangle.A, v = triangle.C - triangle.A, w = point - triangle.A;
+        double uu = WearableClothMaterialTriangle.Dot(u, u), uv = WearableClothMaterialTriangle.Dot(u, v);
+        double vv = WearableClothMaterialTriangle.Dot(v, v), uw = WearableClothMaterialTriangle.Dot(u, w);
+        double vw = WearableClothMaterialTriangle.Dot(v, w);
+        double determinant = uu * vv - uv * uv;
+        if (!(determinant > 0))
+            return Vector3.Zero;
+
+        float b = (float)((vv * uw - uv * vw) / determinant);
+        float c = (float)((uu * vw - uv * uw) / determinant);
+        Vector3 weights = Vector3.Clamp(new(1 - b - c, b, c), Vector3.Zero, Vector3.One);
+        return weights / (weights.X + weights.Y + weights.Z);
     }
 
     private static float SignedDistance(in Triangle world, WearableClothSupport shape)

@@ -213,6 +213,14 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_cloth_correct([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("khaoz_token")] ulong cloth, [NativeTypeName("uint64_t")] ulong generation, [NativeTypeName("const khaoz_vec3 *")] khaoz_vec3* positions, [NativeTypeName("uint32_t")] uint count);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_cloth_remove_support([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("khaoz_token")] ulong support);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_cloth_reset([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("khaoz_token")] ulong cloth, [NativeTypeName("const khaoz_cloth_reset_desc *")] khaoz_cloth_reset_desc* desc);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

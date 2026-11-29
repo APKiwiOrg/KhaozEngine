@@ -105,6 +105,8 @@ public:
 	/// Get local bounding box
 	const AABox &						GetLocalBounds() const						{ return mLocalBounds; }
 
+	void								RefreshKhaozContactBounds(float inDeltaTime, Vec3Arg inGravityDisplacement);
+
 	/// Get the volume of the soft body. Note can become negative if the shape is inside out!
 	float								GetVolume() const							{ return GetVolumeTimesSix() / 6.0f; }
 

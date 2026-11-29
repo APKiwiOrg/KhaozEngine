@@ -3,3 +3,5 @@ khaoz_cloth_pose
 khaoz_cloth_read
 khaoz_cloth_reset
 khaoz_cloth_release
+khaoz_cloth_correct
+khaoz_cloth_remove_support

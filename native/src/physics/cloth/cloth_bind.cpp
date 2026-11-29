@@ -139,7 +139,7 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
     wearable_cloth_.reserve(wearable_cloth_.size() + 1);
     auto& bodies = physics_.GetBodyInterface();
     if (!cloth_contacts_) {
-        cloth_contacts_ = std::make_shared<CosmeticContacts>(wearable_cloth_, physics_);
+        cloth_contacts_ = std::make_shared<CosmeticContacts>(wearable_cloth_);
         physics_.SetSoftBodyContactListener(cloth_contacts_.get());
     }
     auto body = cloth->create_body(bodies, cloth->opening);

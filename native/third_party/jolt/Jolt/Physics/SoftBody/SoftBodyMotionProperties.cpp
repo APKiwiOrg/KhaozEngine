@@ -731,6 +731,7 @@ void SoftBodyMotionProperties::ApplyCollisionConstraintsAndUpdateVelocities(cons
 					CollidingShape &cs = mCollidingShapes[v.mCollidingShapeIndex];
 					Vec3 contact_normal = v.mCollisionPlane.GetNormal();
 					v.mPosition += contact_normal * projected_distance;
+					v.mKhaozContactProjection += projected_distance;
 
 					// Apply friction as described in Detailed Rigid Body Simulation with Extended Position Based Dynamics - Matthias Muller et al.
 					// See section 3.6:
@@ -1133,6 +1134,16 @@ SoftBodyMotionProperties::EStatus SoftBodyMotionProperties::ParallelUpdate(SoftB
 	default:
 		JPH_ASSERT(false);
 		return EStatus::NoWork;
+	}
+}
+
+void SoftBodyMotionProperties::RefreshKhaozContactBounds(float inDeltaTime, Vec3Arg inGravityDisplacement)
+{
+	mLocalPredictedBounds = mLocalBounds = { };
+	for (const Vertex &v : mVertices)
+	{
+		mLocalBounds.Encapsulate(v.mPosition);
+		mLocalPredictedBounds.Encapsulate(v.mPosition + v.mVelocity * inDeltaTime + inGravityDisplacement);
 	}
 }
 

@@ -106,6 +106,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_pose(khaoz_token world, khaoz_toke
                                                    const khaoz_cloth_pose_batch* pose);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_read(khaoz_token world, khaoz_token cloth, uint64_t generation,
                                                    khaoz_cloth_vertex* dst, uint32_t cap, khaoz_counts* counts);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_correct(khaoz_token world, khaoz_token cloth, uint64_t generation,
+                                                      const khaoz_vec3* positions, uint32_t count);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_remove_support(khaoz_token world, khaoz_token support);
+
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_reset(khaoz_token world, khaoz_token cloth,
                                                     const khaoz_cloth_reset_desc* desc);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_release(khaoz_token world, khaoz_token cloth);

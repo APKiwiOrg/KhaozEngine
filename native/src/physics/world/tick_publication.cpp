@@ -193,6 +193,8 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
     return KHAOZ_OK;
 }
 
+bool World::owns_pending_tick() const noexcept { return pending_.id != 0 && writer_ == calling_thread(); }
+
 khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) {
     completed = completed_.id;
     if (faulted_)

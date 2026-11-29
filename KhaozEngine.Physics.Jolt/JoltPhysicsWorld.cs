@@ -101,7 +101,14 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
             (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS);
     }
 
-    public unsafe void Step(float dt)
+    public void Step(float dt) => StepCore(dt, 4, default, default, 0, default);
+
+    internal void StepCloth(ReadOnlySpan<WearableClothSession> sessions, ReadOnlySpan<WearableClothFrame> frames,
+        int tick, Span<WearableClothStatus> outcomes) => StepCore(1f / WearableClothSession.TickHz, 1,
+            sessions, frames, tick, outcomes);
+
+    private unsafe void StepCore(float dt, uint collisionSteps, ReadOnlySpan<WearableClothSession> sessions,
+        ReadOnlySpan<WearableClothFrame> frames, int tick, Span<WearableClothStatus> outcomes)
     {
         using var write = _gate.EnterWrite();
         RequireLive();
@@ -110,7 +117,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
 
         long generation = checked(_geometryGeneration + 1);
         ulong pending = 0;
-        int status = _native.Prepare(dt, 4, &pending);
+        int status = _native.Prepare(dt, collisionSteps, &pending);
         if (status != 0)
         {
             RefreshFaultState();
@@ -123,6 +130,17 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
             var evidence = new TickEvidence(pending,
                 CopyTick<khaoz_body_record>(pending, khaoz_record_kind.KHAOZ_RECORD_BODY),
                 CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT));
+            if (!sessions.IsEmpty)
+            {
+                var supports = CopyTick<khaoz_leaf_bounds>(pending,
+                    (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS);
+                for (int i = 0; i < sessions.Length; i++)
+                {
+                    var outcome = sessions[i].ReadTick(frames[i].Ticks.Span[tick], supports);
+                    if (outcomes[i].Reason == WearableClothRefusal.None)
+                        outcomes[i] = outcome;
+                }
+            }
             PhysicsBatch.Check(_native.Publish(pending, true, &completed));
             _evidence = evidence;
             _geometryGeneration = generation;

@@ -6,6 +6,8 @@ jolt_manifest="$third_party/jolt/files.sha256"
 manifest="$third_party/README.md"
 patch_file="$third_party/patches/jolt-rebase.patch"
 patched_manifest="$third_party/patches/jolt-rebase.files.sha256"
+cloth_patch_file="$third_party/patches/jolt-cloth.patch"
+cloth_patched_manifest="$third_party/patches/jolt-cloth.files.sha256"
 
 fail() {
     printf '%s\n' "refresh-third-party: $*" >&2
@@ -24,10 +26,10 @@ check_sha256() {
 checksums=$(awk 'length($1) == 64 && $1 !~ /[^0-9a-f]/ && NF == 2 { print $1 "  " $2 }' "$manifest" "$jolt_manifest")
 [ -n "$checksums" ] || fail "no file hashes in the manifests"
 
-patched=$(cat "$patched_manifest")
-upstream_patched=$(printf '%s\n' "$checksums" | awk 'NR == FNR { files[$2] = 1; next } $2 in files' "$patched_manifest" -)
-patch_paths=$(awk '/^\+\+\+ b\// { print substr($0, 7) }' "$patch_file" | LC_ALL=C sort)
-[ "$patch_paths" = "$(awk '{ print $2 }' "$patched_manifest" | LC_ALL=C sort)" ] ||
+patched=$(cat "$patched_manifest" "$cloth_patched_manifest")
+upstream_patched=$(printf '%s\n' "$checksums" | awk 'FILENAME != "-" { files[$2] = 1; next } $2 in files' "$patched_manifest" "$cloth_patched_manifest" -)
+patch_paths=$(awk '/^\+\+\+ b\// { print substr($0, 7) }' "$patch_file" "$cloth_patch_file" | LC_ALL=C sort)
+[ "$patch_paths" = "$(awk '{ print $2 }' "$patched_manifest" "$cloth_patched_manifest" | LC_ALL=C sort)" ] ||
     fail "Jolt patch paths differ from the post-patch inventory"
 
 name=$1
@@ -39,7 +41,7 @@ if [ "$name" = --check ]; then
     if find . -type l -print | grep -q .; then
         fail "vendored files must not be symbolic links"
     fi
-    printf '%s\n' "$checksums" | awk 'NR == FNR { files[$2] = 1; next } !($2 in files)' "$patched_manifest" - | check_sha256
+    printf '%s\n' "$checksums" | awk 'FILENAME != "-" { files[$2] = 1; next } !($2 in files)' "$patched_manifest" "$cloth_patched_manifest" - | check_sha256
     printf '%s\n' "$patched" | check_sha256
 
     reverse_staging=$(mktemp -d)
@@ -51,7 +53,7 @@ if [ "$name" = --check ]; then
     done <<FILES
 $patched
 FILES
-    (cd "$reverse_staging" && git apply --reverse "$patch_file" && printf '%s\n' "$upstream_patched" | check_sha256)
+    (cd "$reverse_staging" && git apply --reverse "$patch_file" "$cloth_patch_file" && printf '%s\n' "$upstream_patched" | check_sha256)
     printf '%s\n' "Verified the vendored native inventory and hashes."
     exit
 fi
@@ -94,7 +96,7 @@ mkdir "$name"
 tar -xzf source.tar.gz -C "$name" --strip-components 1 "$@"
 printf '%s\n' "$selected" | check_sha256
 if [ "$name" = jolt ]; then
-    git apply "$patch_file"
+    git apply "$patch_file" "$cloth_patch_file"
     printf '%s\n' "$patched" | check_sha256
 fi
 

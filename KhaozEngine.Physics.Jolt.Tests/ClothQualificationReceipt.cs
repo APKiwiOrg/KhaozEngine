@@ -81,7 +81,7 @@ internal sealed class ClothQualificationReceipt(bool flat, bool batch) : IWearab
 
 internal readonly record struct ClothQualificationRefusal(double Time, WearableClothStatus Status);
 internal sealed record ClothQualificationCapture(double Time, WearableClothStatus Raw, WearableClothStatus Result,
-    khaoz_cloth_vertex[] NativeMaterialAndContacts, Vector3[] CandidateMaterial, Vector3[] AttemptedMaterial, Vector3[] RawVisible, Vector3[] CandidateVisible,
+    khaoz_cloth_vertex[] NativeMaterialAndContacts, Vector3[] CandidateMaterial, Vector3[] AttemptedMaterial, Vector3[] RawVisible, Vector3[] ReturnedVisible,
     ClothQualificationSupport[] Supports);
 internal readonly record struct ClothQualificationSupport(ulong Body, Vector3 Position, Quaternion Rotation,
     Vector3 Size, float Radius);

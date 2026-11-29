@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace khaoz::vulkan {
 
@@ -40,31 +41,32 @@ VkResult descriptor_pools::allocate_from(pool& current, const resource_layout& l
     return api_.vkAllocateDescriptorSets(device_, &desc, &set);
 }
 
-descriptor_allocation descriptor_pools::take(size_t index, const resource_layout& layout, VkDescriptorSet set) {
+size_t descriptor_pools::take(size_t index, const resource_layout& layout) {
     auto& current = pools_[index];
     for (size_t i = 0; i < layout.counts.size(); ++i)
         current.remaining[i] -= layout.counts[i];
     --current.remaining_sets;
     peak_sets_ = std::max(peak_sets_, ++outstanding_sets_);
-    return {index, set};
+    return index;
 }
 
-descriptor_allocation descriptor_pools::allocate(const resource_layout& layout,
-                                                 std::span<VkWriteDescriptorSet> writes) {
+std::unique_ptr<descriptor_allocation> descriptor_pools::allocate(const resource_layout& layout,
+                                                                  std::span<VkWriteDescriptorSet> writes) {
+    auto allocation = std::make_unique<descriptor_allocation>();
+    allocation->counts = layout.counts;
     std::lock_guard lock(mutex_);
-    const auto allocation = allocate_set(layout);
+    allocation->pool_index = allocate_set(layout, allocation->set);
     for (auto& write : writes)
-        write.dstSet = allocation.set;
+        write.dstSet = allocation->set;
     if (!writes.empty())
         api_.vkUpdateDescriptorSets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
     return allocation;
 }
 
-descriptor_allocation descriptor_pools::allocate_set(const resource_layout& layout) {
+size_t descriptor_pools::allocate_set(const resource_layout& layout, VkDescriptorSet& set) {
     for (size_t i = 0; i < layout.counts.size(); ++i)
         largest_request_[i] = std::max(largest_request_[i], layout.counts[i]);
 
-    VkDescriptorSet set{};
     for (size_t index = 0; index < pools_.size(); ++index) {
         auto& current = pools_[index];
         if (current.exhausted || current.remaining_sets == 0 ||
@@ -76,7 +78,7 @@ descriptor_allocation descriptor_pools::allocate_set(const resource_layout& layo
             continue;
         }
         check(result, "Could not allocate the descriptor set", KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE);
-        return take(index, layout, set);
+        return take(index, layout);
     }
 
     append_pool();
@@ -87,19 +89,58 @@ descriptor_allocation descriptor_pools::allocate_set(const resource_layout& layo
         pools_.pop_back();
         check(result, "Could not allocate the descriptor set", KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE);
     }
-    return take(pools_.size() - 1, layout, set);
+    return take(pools_.size() - 1, layout);
 }
 
-VkResult descriptor_pools::free(descriptor_allocation allocation, const descriptor_counts& counts) noexcept {
-    std::lock_guard lock(mutex_);
+void descriptor_pools::free(std::unique_ptr<descriptor_allocation> allocation) noexcept {
+    std::unique_lock lock(mutex_, std::try_to_lock);
+    if (!lock) {
+        std::lock_guard pending_lock(pending_mutex_);
+        allocation->next = std::move(pending_);
+        pending_ = std::move(allocation);
+        has_pending_.store(true, std::memory_order_release);
+        return;
+    }
+    const auto result = free_now(*allocation);
+    lock.unlock();
+    if (result != VK_SUCCESS && diagnostics_.report_failure != nullptr)
+        diagnostics_.report_failure(diagnostics_.context, result);
+}
+
+void descriptor_pools::retry_pending() noexcept {
+    if (!has_pending())
+        return;
+    std::unique_lock lock(mutex_, std::try_to_lock);
+    if (!lock)
+        return;
+
+    std::unique_ptr<descriptor_allocation> batch;
+    {
+        std::lock_guard pending_lock(pending_mutex_);
+        batch = std::move(pending_);
+        has_pending_.store(false, std::memory_order_release);
+    }
+    for (auto* entry = batch.get(); entry != nullptr; entry = entry->next.get())
+        entry->free_result = free_now(*entry);
+    lock.unlock();
+
+    while (batch != nullptr) {
+        auto entry = std::move(batch);
+        batch = std::move(entry->next);
+        if (entry->free_result != VK_SUCCESS && diagnostics_.report_failure != nullptr)
+            diagnostics_.report_failure(diagnostics_.context, entry->free_result);
+    }
+}
+
+VkResult descriptor_pools::free_now(const descriptor_allocation& allocation) noexcept {
     auto& current = pools_[allocation.pool_index];
     const auto result = api_.vkFreeDescriptorSets(device_, current.handle, 1, &allocation.set);
     if (result != VK_SUCCESS) {
         current.exhausted = true;
         return result;
     }
-    for (size_t i = 0; i < counts.size(); ++i)
-        current.remaining[i] += counts[i];
+    for (size_t i = 0; i < allocation.counts.size(); ++i)
+        current.remaining[i] += allocation.counts[i];
     ++current.remaining_sets;
     current.exhausted = false;
     --outstanding_sets_;
@@ -107,6 +148,7 @@ VkResult descriptor_pools::free(descriptor_allocation allocation, const descript
 }
 
 void descriptor_pools::clear() noexcept {
+    retry_pending();
     std::lock_guard lock(mutex_);
     for (const auto& current : pools_)
         api_.vkDestroyDescriptorPool(device_, current.handle, nullptr);

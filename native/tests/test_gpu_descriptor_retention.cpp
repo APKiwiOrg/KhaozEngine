@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <limits>
 #include <mutex>
 #include <thread>
 
@@ -24,7 +25,7 @@ struct VkDevice_T {
     VkSampler_T sampler;
     VkCommandPool_T command_pool;
     VkCommandBuffer_T commands;
-    uint64_t completed{};
+    std::atomic_uint64_t completed{};
     size_t next_set{};
     std::atomic<uint32_t> live_sets{};
     std::mutex gate;
@@ -32,14 +33,18 @@ struct VkDevice_T {
     bool hold_allocation{};
     bool allocation_parked{};
     bool allocation_finished{};
-    bool retirement_started{};
-    bool inline_retirement{};
-    bool queue_finished{};
+    VkDescriptorSet held_free{};
+    bool free_parked{};
+    uint64_t held_wait{};
+    bool wait_parked{};
+    bool hold_submit{};
+    bool submit_parked{};
 };
 
 namespace {
 
-thread_local VkDevice watched_queue{};
+constexpr auto forever = std::numeric_limits<uint64_t>::max();
+thread_local VkDevice submit_fixture{};
 
 VKAPI_ATTR void VKAPI_CALL layout_supported(VkDevice, const VkDescriptorSetLayoutCreateInfo*,
                                             VkDescriptorSetLayoutSupport* support) {
@@ -68,18 +73,15 @@ VKAPI_ATTR VkResult VKAPI_CALL allocate_set(VkDevice device, const VkDescriptorS
     return VK_SUCCESS;
 }
 
-VKAPI_ATTR VkResult VKAPI_CALL free_set(VkDevice device, VkDescriptorPool, uint32_t, const VkDescriptorSet*) {
+VKAPI_ATTR VkResult VKAPI_CALL free_set(VkDevice device, VkDescriptorPool, uint32_t, const VkDescriptorSet* set) {
+    std::unique_lock lock(device->gate);
+    if (device->held_free == *set) {
+        device->free_parked = true;
+        device->changed.notify_all();
+        device->changed.wait(lock, [&] { return device->held_free == VK_NULL_HANDLE; });
+    }
     --device->live_sets;
     return VK_SUCCESS;
-}
-
-VKAPI_ATTR void VKAPI_CALL destroy_command_pool(VkDevice device, VkCommandPool, const VkAllocationCallbacks*) {
-    std::lock_guard lock(device->gate);
-    if (device->hold_allocation) {
-        device->retirement_started = true;
-        device->inline_retirement = watched_queue == device;
-        device->changed.notify_all();
-    }
 }
 
 VKAPI_ATTR void VKAPI_CALL write_set(VkDevice, uint32_t, const VkWriteDescriptorSet*, uint32_t,
@@ -93,7 +95,18 @@ VKAPI_ATTR VkResult VKAPI_CALL allocate_commands(VkDevice device, const VkComman
 
 VKAPI_ATTR VkResult VKAPI_CALL begin_commands(VkCommandBuffer, const VkCommandBufferBeginInfo*) { return VK_SUCCESS; }
 VKAPI_ATTR VkResult VKAPI_CALL end_commands(VkCommandBuffer) { return VK_SUCCESS; }
-VKAPI_ATTR VkResult VKAPI_CALL submit_commands(VkQueue, uint32_t, const VkSubmitInfo2*, VkFence) { return VK_SUCCESS; }
+VKAPI_ATTR VkResult VKAPI_CALL submit_commands(VkQueue, uint32_t, const VkSubmitInfo2*, VkFence) {
+    auto* device = submit_fixture;
+    if (device == nullptr)
+        return VK_SUCCESS;
+    std::unique_lock lock(device->gate);
+    if (device->hold_submit) {
+        device->submit_parked = true;
+        device->changed.notify_all();
+        device->changed.wait(lock, [&] { return !device->hold_submit; });
+    }
+    return VK_SUCCESS;
+}
 
 VKAPI_ATTR VkResult VKAPI_CALL semaphore_value(VkDevice device, VkSemaphore, uint64_t* out) {
     *out = device->completed;
@@ -101,6 +114,12 @@ VKAPI_ATTR VkResult VKAPI_CALL semaphore_value(VkDevice device, VkSemaphore, uin
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL wait_semaphore(VkDevice device, const VkSemaphoreWaitInfo* info, uint64_t) {
+    std::unique_lock lock(device->gate);
+    if (device->held_wait == *info->pValues) {
+        device->wait_parked = true;
+        device->changed.notify_all();
+        device->changed.wait(lock, [&] { return device->held_wait == 0; });
+    }
     return device->completed >= *info->pValues ? VK_SUCCESS : VK_TIMEOUT;
 }
 
@@ -128,7 +147,7 @@ class retirement_device {
         api.vkCreateSampler = create<VkSampler, VkSamplerCreateInfo, &VkDevice_T::sampler>;
         api.vkDestroySampler = destroy<VkSampler>;
         api.vkCreateCommandPool = create<VkCommandPool, VkCommandPoolCreateInfo, &VkDevice_T::command_pool>;
-        api.vkDestroyCommandPool = destroy_command_pool;
+        api.vkDestroyCommandPool = destroy<VkCommandPool>;
         api.vkAllocateCommandBuffers = allocate_commands;
         api.vkBeginCommandBuffer = begin_commands;
         api.vkEndCommandBuffer = end_commands;
@@ -220,7 +239,7 @@ TEST_SUITE("GpuDescriptorRetirement") {
         CHECK(device.driver.live_sets == 1u);
 
         device.driver.completed = 1;
-        REQUIRE(khaoz_gpu_device_wait(device.id, 1u, &completed, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr) == KHAOZ_OK);
         CHECK(completed == 1);
         CHECK(retained.expired());
         CHECK(lease.expired());
@@ -228,10 +247,6 @@ TEST_SUITE("GpuDescriptorRetirement") {
     }
 
     TEST_CASE("RetiringASetLeavesQueueOperationsAvailable") {
-        bool submit_retires{};
-        SUBCASE("submit discovers completion") { submit_retires = true; }
-        SUBCASE("poll discovers completion") {}
-
         retirement_device device;
         auto& driver = device.driver;
         const sampler_binding binding(device.id);
@@ -258,41 +273,152 @@ TEST_SUITE("GpuDescriptorRetirement") {
             driver.changed.wait(lock, [&] { return driver.allocation_parked || driver.allocation_finished; });
         }
 
-        driver.completed = submit_retires ? 1u : 0u;
-        khaoz_status submitted{};
-        khaoz_status polled{};
+        driver.completed = 1;
+        const auto submitted = khaoz_gpu_submit(device.id, next, nullptr, 0, nullptr);
         uint32_t signaled{};
-        std::thread queue([&] {
-            watched_queue = &driver;
-            submitted = khaoz_gpu_submit(device.id, next, nullptr, 0, nullptr);
-            driver.completed = 1;
-            polled = khaoz_gpu_fence_signaled(device.id, fence, &signaled, nullptr);
-            std::lock_guard lock(driver.gate);
-            driver.queue_finished = true;
-            driver.changed.notify_all();
-        });
+        const auto polled = khaoz_gpu_fence_signaled(device.id, fence, &signaled, nullptr);
         bool finished_while_parked{};
         {
-            std::unique_lock lock(driver.gate);
-            driver.changed.wait(lock, [&] {
-                return (driver.queue_finished && driver.retirement_started) || driver.inline_retirement ||
-                       driver.allocation_finished;
-            });
-            finished_while_parked = driver.queue_finished && driver.retirement_started && !driver.allocation_finished;
+            std::lock_guard lock(driver.gate);
+            finished_while_parked = driver.allocation_parked && !driver.allocation_finished;
             driver.hold_allocation = false;
             driver.changed.notify_all();
         }
-        queue.join();
         creating.join();
         CHECK(finished_while_parked);
         CHECK(creation == KHAOZ_OK);
         CHECK(submitted == KHAOZ_OK);
         CHECK(polled == KHAOZ_OK);
         CHECK(signaled == 1);
+        CHECK(driver.live_sets == 2u);
+        REQUIRE(khaoz_gpu_resource_destroy(device.id, fence, nullptr) == KHAOZ_OK);
+        CHECK(driver.live_sets == 1u);
+    }
+
+    TEST_CASE("ZeroTimeoutDrainReturnsWhileDescriptorFreeIsParked") {
+        retirement_device device;
+        auto& driver = device.driver;
+        const sampler_binding binding(device.id);
+        khaoz_gpu_handle set{};
+        REQUIRE(binding.allocate(device.id, set) == KHAOZ_OK);
+        const auto first = record_set(device, set);
+        const auto next = record_set(device, 0);
+        REQUIRE(khaoz_gpu_submit(device.id, first, nullptr, 0, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_resource_destroy(device.id, set, nullptr) == KHAOZ_OK);
+        driver.completed = 1;
+        driver.held_free = &driver.sets[0];
+        khaoz_status submitted{};
+        std::thread submitter([&] { submitted = khaoz_gpu_submit(device.id, next, nullptr, 0, nullptr); });
+        {
+            std::unique_lock lock(driver.gate);
+            driver.changed.wait(lock, [&] { return driver.free_parked; });
+        }
+
         driver.completed = 2;
         uint32_t completed{};
-        REQUIRE(khaoz_gpu_device_wait(device.id, 1u, &completed, nullptr) == KHAOZ_OK);
+        const auto drained = khaoz_gpu_device_wait(device.id, 0, &completed, nullptr);
+        CHECK(driver.live_sets == 1u);
+        {
+            std::lock_guard lock(driver.gate);
+            driver.held_free = VK_NULL_HANDLE;
+            driver.changed.notify_all();
+        }
+        submitter.join();
+        CHECK(submitted == KHAOZ_OK);
+        CHECK(drained == KHAOZ_OK);
+        CHECK(completed == 1);
+        CHECK(driver.live_sets == 0u);
+    }
+
+    TEST_CASE("DrainRetiresOnlyItsWaitedSubmissionCutoff") {
+        retirement_device device;
+        auto& driver = device.driver;
+        const sampler_binding binding(device.id);
+        khaoz_gpu_handle first_set{};
+        khaoz_gpu_handle later_set{};
+        REQUIRE(binding.allocate(device.id, first_set) == KHAOZ_OK);
+        REQUIRE(binding.allocate(device.id, later_set) == KHAOZ_OK);
+        const auto first = record_set(device, first_set);
+        const auto later = record_set(device, later_set);
+        khaoz_gpu_handle later_fence{};
+        REQUIRE(khaoz_gpu_fence_create(device.id, &later_fence, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_submit(device.id, first, nullptr, 0, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_resource_destroy(device.id, first_set, nullptr) == KHAOZ_OK);
+        driver.held_wait = 1;
+        driver.held_free = &driver.sets[1];
+        khaoz_status status{};
+        uint32_t completed{};
+        std::thread drain([&] { status = khaoz_gpu_device_wait(device.id, forever, &completed, nullptr); });
+        {
+            std::unique_lock lock(driver.gate);
+            driver.changed.wait(lock, [&] { return driver.wait_parked; });
+        }
+        const auto submitted = khaoz_gpu_submit(device.id, later, &later_fence, 1, nullptr);
+        const auto removed = khaoz_gpu_resource_destroy(device.id, later_set, nullptr);
+        driver.completed = 2;
+        uint32_t signaled{};
+        const auto polled = khaoz_gpu_fence_signaled(device.id, later_fence, &signaled, nullptr);
+        {
+            std::lock_guard lock(driver.gate);
+            driver.held_wait = 0;
+            driver.changed.notify_all();
+        }
+        drain.join();
+        CHECK(submitted == KHAOZ_OK);
+        CHECK(removed == KHAOZ_OK);
+        CHECK(polled == KHAOZ_OK);
+        CHECK(signaled == 1);
+        CHECK(status == KHAOZ_OK);
         CHECK(completed == 1);
         CHECK(driver.live_sets == 1u);
+        {
+            std::lock_guard lock(driver.gate);
+            CHECK_FALSE(driver.free_parked);
+            driver.held_free = VK_NULL_HANDLE;
+            driver.changed.notify_all();
+        }
+        REQUIRE(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr) == KHAOZ_OK);
+        CHECK(completed == 1);
+        CHECK(driver.live_sets == 0u);
+    }
+
+    TEST_CASE("TimedDrainReturnsWhileALaterSubmitHoldsTheDevice") {
+        retirement_device device;
+        auto& driver = device.driver;
+        const auto first = record_set(device, 0);
+        const auto later = record_set(device, 0);
+        REQUIRE(khaoz_gpu_submit(device.id, first, nullptr, 0, nullptr) == KHAOZ_OK);
+
+        driver.held_wait = 1;
+        khaoz_status status{};
+        uint32_t completed{};
+        std::thread drain([&] { status = khaoz_gpu_device_wait(device.id, 1u, &completed, nullptr); });
+        {
+            std::unique_lock lock(driver.gate);
+            driver.changed.wait(lock, [&] { return driver.wait_parked; });
+            driver.hold_submit = true;
+        }
+        khaoz_status submitted{};
+        std::thread submitter([&] {
+            submit_fixture = &driver;
+            submitted = khaoz_gpu_submit(device.id, later, nullptr, 0, nullptr);
+        });
+        {
+            std::unique_lock lock(driver.gate);
+            driver.changed.wait(lock, [&] { return driver.submit_parked; });
+            driver.completed = 1;
+            driver.held_wait = 0;
+            driver.changed.notify_all();
+        }
+        drain.join();
+        {
+            std::lock_guard lock(driver.gate);
+            driver.hold_submit = false;
+            driver.changed.notify_all();
+        }
+        submitter.join();
+        CHECK(status == KHAOZ_OK);
+        CHECK(completed == 1);
+        CHECK(submitted == KHAOZ_OK);
     }
 }

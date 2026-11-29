@@ -1,5 +1,7 @@
 #include "dispatch.hpp"
 
+#include <limits>
+
 using namespace khaoz::gpu;
 using khaoz::vulkan::deliver_validation_on_exit;
 using khaoz::vulkan::device_for;
@@ -37,6 +39,16 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t time
                                               khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
         output(completed) = 0;
+        if (timeout_ns != std::numeric_limits<uint64_t>::max()) {
+            registry().inspect(0, id, KHAOZ_GPU_KIND_DEVICE);
+            const auto device = khaoz::vulkan::try_device_for(id);
+            if (device == nullptr)
+                return;
+            std::unique_lock lock(device->mutex, std::try_to_lock);
+            if (lock)
+                *completed = device->drain(lock, timeout_ns);
+            return;
+        }
         const auto device = device_for(id);
         const deliver_validation_on_exit delivery{*device};
         std::unique_lock lock(device->mutex);
@@ -64,12 +76,14 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_
     });
 }
 
+// The C ABI fixes the handle types and checks the resource against its owner.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_resource_destroy(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                    khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
         const auto device = device_for(owner);
         std::unique_lock lock(device->mutex);
         device->require_open();
-        device->release_child(lock, registry().remove(owner, id));
+        device->release_completed(lock, device->completed(), id);
     });
 }

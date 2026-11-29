@@ -29,11 +29,11 @@ class resource_set {
 
     const std::shared_ptr<const resource_layout> layout;
     const std::vector<descriptor_resource> resources;
-    VkDescriptorSet handle() const { return allocation_.set; }
+    VkDescriptorSet handle() const { return allocation_->set; }
 
   private:
     device& owner_;
-    descriptor_allocation allocation_{};
+    std::unique_ptr<descriptor_allocation> allocation_;
 };
 
 } // namespace khaoz::vulkan

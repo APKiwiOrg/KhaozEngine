@@ -36,10 +36,6 @@ resource_set::resource_set(device& owner, std::shared_ptr<const resource_layout>
     allocation_ = owner_.descriptors.allocate(*layout, writes);
 }
 
-resource_set::~resource_set() {
-    const auto result = owner_.descriptors.free(allocation_, layout->counts);
-    if (result != VK_SUCCESS)
-        owner_.report_driver_failure("vkFreeDescriptorSets", result);
-}
+resource_set::~resource_set() { owner_.descriptors.free(std::move(allocation_)); }
 
 } // namespace khaoz::vulkan

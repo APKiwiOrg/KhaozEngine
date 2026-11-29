@@ -64,7 +64,7 @@ class handles {
     // The owning device mutex serializes map metadata publication and handle removal.
     void set_map(khaoz_gpu_handle id, std::optional<uint32_t> mode) noexcept { slots_.set_map(id, mode); }
 
-    // The owning device mutex excludes handle removal while publishing mutable status.
+    // The device gate or an active driver call keeps the token attached during fault publication.
     void set_device_fault(khaoz_gpu_handle id, uint32_t value) noexcept {
         slots_.properties(id).store((uint64_t{value} << 32u) | abi_u32(KHAOZ_GPU_KIND_DEVICE));
     }

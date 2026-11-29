@@ -11,6 +11,9 @@ gpu.Abi.DescriptorPoolPreservesBudgetAfterNonRetryableFailure
 gpu.Abi.DescriptorPoolKeepsFailedFreeCapacitySpent
 gpu.Abi.DescriptorSetAndResourcesRetireWithRecording
 gpu.Abi.RetiringASetLeavesQueueOperationsAvailable
+gpu.Abi.ZeroTimeoutDrainReturnsWhileDescriptorFreeIsParked
+gpu.Abi.DrainRetiresOnlyItsWaitedSubmissionCutoff
+gpu.Abi.TimedDrainReturnsWhileALaterSubmitHoldsTheDevice
 gpu.Abi.RefusesCaseOnlyFilter
 gpu.Device.HeadlessDevice
 gpu.Device.BufferTransfer

@@ -108,8 +108,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_buffer(khaoz_gpu_handle owner, k
 
 khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handle id, const khaoz_gpu_handle* fences,
                                          uint32_t fence_count, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto&) {
-        const auto list = commands_for(owner, id);
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+        auto list = commands_for(owner, id);
         if (!list->sealed || list->active == nullptr) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_SEALED, "Submit requires a sealed command list",
                    id);
@@ -136,6 +136,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handl
             completion->completion = value;
         list->active.reset();
         list->sealed = false;
+        list.reset();
+        device.release_completed(lock, device.completed());
     });
 }
 

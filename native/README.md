@@ -120,18 +120,23 @@ timeline and releases the device lock before waiting. Fence polls and fenced buf
 return not-ready if the registry or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer
 read leaves its destination untouched.
-The published handle slots keep that metadata readable without locks. Submit, polls and maps
-hand off completed recordings for background destruction. A drain also waits for those releases
-outside the device lock. Recordings retain their resources through observed completion, including
-a submission that reports device loss after it may have accepted the work. Teardown waits for
-device idle even after loss and joins retirement before releasing the device. An inconclusive
+The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
+maps and buffer readback only observe completion. Submit, ordinary maps, explicit resource
+disposal and untimed drains release completed recordings outside the device lock, up to the
+completion cutoff of each call. Timed drains observe submitted work within their wait budget.
+Pending setup and native destruction are handled at subsequent blocking entry points.
+A descriptor free defers while its pool is busy and is retried at a later release point.
+Recordings retain their resources through observed completion, including a submission that
+reports device loss after it may have accepted the work. Teardown waits for device idle even
+after loss before releasing outstanding recordings, resources and caches. An inconclusive
 teardown leaves native children available for retry.
 A managed child disposed during teardown is revoked immediately. A successful teardown
-or the next successful drain releases its native token.
+or the next successful untimed drain releases its native token.
 
 Validation can be off, logging, strict or synchronization validation. The driver callback copies
-diagnostics, and the ABI delivers them outside native locks at blocking call boundaries. A
-validation sink borrows the message ID, name and UTF-8 text for the duration of delivery. The
+diagnostics, and the ABI delivers them outside native locks at blocking call boundaries.
+Timed drains leave diagnostics queued. A validation sink borrows the message ID, name and
+UTF-8 text for the duration of delivery. The
 managed candidate logs warnings and errors through the shared pump, which reports a strict
 error at creation, submission or wait. The native error count remains available in every armed mode.
 

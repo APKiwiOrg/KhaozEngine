@@ -4,15 +4,17 @@
 #include "image_layout_tracker.hpp"
 #include "loader.hpp"
 #include "memory.hpp"
-#include "recording_retirement.hpp"
 #include "shader_module_cache.hpp"
 #include "validation.hpp"
 
 #include <array>
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
+#include <list>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 
 namespace khaoz::vulkan {
@@ -80,7 +82,7 @@ struct fence {
 
 class device {
   public:
-    device() = default;
+    device();
     ~device();
     device(const device&) = delete;
     device& operator=(const device&) = delete;
@@ -92,7 +94,7 @@ class device {
     void require_open() const;
     bool is_closing() const { return closing_; }
     uint64_t completed() const { return completed_; }
-    bool is_lost() const { return fault_ == VK_ERROR_DEVICE_LOST; }
+    bool is_lost() const { return fault_.load() == VK_ERROR_DEVICE_LOST; }
     void queue_check(VkResult result, const char* message);
     uint64_t submit(const std::shared_ptr<recording>& work);
     recording& texture_setup();
@@ -111,7 +113,8 @@ class device {
     void cancel_close() { closing_ = false; }
     void release() noexcept;
     void release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child);
-    void report_driver_failure(const char* operation, VkResult result) noexcept;
+    void release_completed(std::unique_lock<std::mutex>& lock, uint64_t cutoff,
+                           std::optional<khaoz_gpu_handle> disposed = {});
     void deliver_validation() noexcept { validation_.deliver(); }
 
     template <class F> auto while_unlocked(std::unique_lock<std::mutex>& lock, F operation) {
@@ -124,13 +127,24 @@ class device {
     VkDevice handle{};
     shader_module_cache shader_modules{api, handle};
     resource_layout_cache descriptor_layouts{api, handle};
-    descriptor_pools descriptors{api, handle};
+    descriptor_pools descriptors;
     VmaAllocator allocator{};
     adapter physical{};
     bool sampler_anisotropy{};
     bool sampler_lod_bias{};
 
   private:
+    class active_operation {
+      public:
+        explicit active_operation(device& owner);
+        ~active_operation();
+        active_operation(const active_operation&) = delete;
+        active_operation& operator=(const active_operation&) = delete;
+
+      private:
+        device& owner_;
+    };
+
     class unlocked_operation {
       public:
         unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock);
@@ -139,7 +153,7 @@ class device {
         unlocked_operation& operator=(const unlocked_operation&) = delete;
 
       private:
-        device& owner_;
+        active_operation active_;
         std::unique_lock<std::mutex>& lock_;
     };
 
@@ -152,10 +166,11 @@ class device {
         uint64_t timeout_ns;
     };
 
-    bool wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns);
     bool wait_until(std::unique_lock<std::mutex>& lock, timeline_wait request);
-    void retire_completed() noexcept;
+    bool wait_timed(std::unique_lock<std::mutex>& lock, timeline_wait request);
+    VkResult wait_timeline(timeline_wait request) const;
     void publish_fault(VkResult result);
+    void report_driver_failure(const char* operation, VkResult result) noexcept;
 
     loader module_;
     PFN_vkGetInstanceProcAddr get_instance_proc_{};
@@ -167,17 +182,17 @@ class device {
     uint64_t submitted_{};
     uint64_t completed_{};
     uint64_t retired_{};
-    recording_retirement::recordings pending_;
-    recording_retirement retirement_;
+    std::list<std::shared_ptr<recording>> pending_;
     std::shared_ptr<recording> texture_setup_;
     bool texture_setup_sealed_{};
     std::array<std::shared_ptr<buffer>, 4> free_uploads_{};
     size_t free_upload_count_{};
+    std::mutex activity_mutex_;
     std::condition_variable operations_drained_;
     size_t active_operations_{};
     bool closing_{};
     khaoz_gpu_handle token_{};
-    VkResult fault_{VK_SUCCESS};
+    std::atomic<VkResult> fault_{VK_SUCCESS};
 };
 
 } // namespace khaoz::vulkan

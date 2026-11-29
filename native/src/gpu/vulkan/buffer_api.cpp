@@ -44,6 +44,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gp
             device.release_child(lock, std::move(work));
             throw;
         }
+        work.reset();
+        target.reset();
+        device.release_completed(lock, device.completed());
     });
 }
 

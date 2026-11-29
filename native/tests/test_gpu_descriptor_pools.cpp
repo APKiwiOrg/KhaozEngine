@@ -95,16 +95,17 @@ TEST_SUITE("GpuAbi") {
         resource_layout uniform(api, device, {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}});
         resource_layout sampler(api, device, {{VK_DESCRIPTOR_TYPE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT}});
         descriptor_pools pools(api, device);
-        const auto first = pools.allocate(uniform);
+        auto first = pools.allocate(uniform);
         const auto distinct_type = pools.allocate(sampler);
-        REQUIRE(first.pool_index != distinct_type.pool_index);
+        REQUIRE(first->pool_index != distinct_type->pool_index);
 
         for (auto i = 1; i < 8; ++i)
-            CHECK(pools.allocate(uniform).pool_index == first.pool_index);
-        CHECK(pools.allocate(uniform).pool_index == distinct_type.pool_index);
+            CHECK(pools.allocate(uniform)->pool_index == first->pool_index);
+        CHECK(pools.allocate(uniform)->pool_index == distinct_type->pool_index);
 
-        pools.free(first, uniform.counts);
-        CHECK(pools.allocate(uniform).pool_index == first.pool_index);
+        const auto first_pool = first->pool_index;
+        pools.free(std::move(first));
+        CHECK(pools.allocate(uniform)->pool_index == first_pool);
     }
 
     TEST_CASE("DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget") {
@@ -116,17 +117,18 @@ TEST_SUITE("GpuAbi") {
         const VkDevice device{};
         resource_layout uniform(api, device, {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}});
         descriptor_pools pools(api, device);
-        const auto first = pools.allocate(uniform);
+        auto first = pools.allocate(uniform);
 
         driver.allocation_result = failure;
         const auto retry = pools.allocate(uniform);
-        REQUIRE(retry.set != VK_NULL_HANDLE);
-        CHECK(retry.pool_index != first.pool_index);
+        REQUIRE(retry->set != VK_NULL_HANDLE);
+        CHECK(retry->pool_index != first->pool_index);
 
-        pools.free(first, uniform.counts);
+        const auto first_pool = first->pool_index;
+        pools.free(std::move(first));
         for (auto i = 0; i < 8; ++i)
-            CHECK(pools.allocate(uniform).pool_index == first.pool_index);
-        CHECK(pools.allocate(uniform).pool_index == retry.pool_index);
+            CHECK(pools.allocate(uniform)->pool_index == first_pool);
+        CHECK(pools.allocate(uniform)->pool_index == retry->pool_index);
     }
 
     TEST_CASE("DescriptorPoolPreservesBudgetAfterNonRetryableFailure") {
@@ -136,7 +138,7 @@ TEST_SUITE("GpuAbi") {
         const VkDevice device{};
         resource_layout uniform(api, device, {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}});
         descriptor_pools pools(api, device);
-        const auto first = pools.allocate(uniform);
+        auto first = pools.allocate(uniform);
 
         driver.allocation_result = VK_ERROR_OUT_OF_HOST_MEMORY;
         try {
@@ -149,8 +151,8 @@ TEST_SUITE("GpuAbi") {
         }
 
         for (auto i = 1; i < 8; ++i)
-            CHECK(pools.allocate(uniform).pool_index == first.pool_index);
-        CHECK(pools.allocate(uniform).pool_index != first.pool_index);
+            CHECK(pools.allocate(uniform)->pool_index == first->pool_index);
+        CHECK(pools.allocate(uniform)->pool_index != first->pool_index);
     }
 
     TEST_CASE("DescriptorPoolKeepsFailedFreeCapacitySpent") {
@@ -159,14 +161,15 @@ TEST_SUITE("GpuAbi") {
         const VkDevice device{};
         resource_layout uniform(api, device, {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_VERTEX_BIT}});
         descriptor_pools pools(api, device);
-        const auto stranded = pools.allocate(uniform);
-        const auto released = pools.allocate(uniform);
+        auto stranded = pools.allocate(uniform);
+        auto released = pools.allocate(uniform);
 
         driver.free_result = VK_ERROR_OUT_OF_HOST_MEMORY;
-        pools.free(stranded, uniform.counts);
-        pools.free(released, uniform.counts);
+        const auto original_pool = stranded->pool_index;
+        pools.free(std::move(stranded));
+        pools.free(std::move(released));
         for (auto i = 0; i < 7; ++i)
-            CHECK(pools.allocate(uniform).pool_index == stranded.pool_index);
-        CHECK(pools.allocate(uniform).pool_index != stranded.pool_index);
+            CHECK(pools.allocate(uniform)->pool_index == original_pool);
+        CHECK(pools.allocate(uniform)->pool_index != original_pool);
     }
 }

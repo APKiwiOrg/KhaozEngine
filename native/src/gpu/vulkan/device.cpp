@@ -222,6 +222,12 @@ khaoz_gpu_device_info device::describe() const {
     return description;
 }
 
+device::device()
+    : descriptors(api, handle, {this, [](void* context, VkResult result) noexcept {
+                                    static_cast<device*>(context)->report_driver_failure("vkFreeDescriptorSets",
+                                                                                         result);
+                                }}) {}
+
 void device::report_driver_failure(const char* operation, VkResult result) noexcept {
     char message[128]{};
     std::snprintf(message, sizeof(message), "%s failed with Vulkan result %d", operation, static_cast<int>(result));
@@ -233,17 +239,23 @@ void device::report_driver_failure(const char* operation, VkResult result) noexc
     validation_.report(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, diagnostic);
 }
 
-device::unlocked_operation::unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock)
-    : owner_(owner), lock_(lock) {
+device::active_operation::active_operation(device& owner) : owner_(owner) {
+    std::lock_guard lock(owner_.activity_mutex_);
     ++owner_.active_operations_;
-    lock_.unlock();
 }
 
-device::unlocked_operation::~unlocked_operation() {
-    lock_.lock();
+device::active_operation::~active_operation() {
+    std::lock_guard lock(owner_.activity_mutex_);
     if (--owner_.active_operations_ == 0)
         owner_.operations_drained_.notify_all();
 }
+
+device::unlocked_operation::unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock)
+    : active_(owner), lock_(lock) {
+    lock_.unlock();
+}
+
+device::unlocked_operation::~unlocked_operation() { lock_.lock(); }
 
 void device::release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child) {
     while_unlocked(lock, [&] { child.reset(); });
@@ -262,14 +274,21 @@ void device::close(std::unique_lock<std::mutex>& lock) {
 
     if (result == VK_ERROR_DEVICE_LOST)
         publish_fault(result);
-    operations_drained_.wait(lock, [&] { return active_operations_ == 0; });
+    for (;;) {
+        std::unique_lock activity(activity_mutex_);
+        if (active_operations_ == 0)
+            return;
+        lock.unlock();
+        operations_drained_.wait(activity, [&] { return active_operations_ == 0; });
+        activity.unlock();
+        lock.lock();
+    }
 }
 
 device::~device() { release(); }
 
 void device::release() noexcept {
     if (handle != VK_NULL_HANDLE) {
-        retirement_.finish();
         texture_setup_.reset();
         pending_.clear();
         descriptors.clear();

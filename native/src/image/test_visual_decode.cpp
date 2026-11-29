@@ -6,6 +6,8 @@
 #include <doctest/doctest.h>
 #include <limits>
 
+TEST_SUITE_BEGIN("image");
+
 namespace {
 
 constexpr std::array<uint8_t, 70> png{
@@ -188,3 +190,5 @@ TEST_CASE("Visual realloc charges both live blocks through a checked growth") {
     CHECK(constrained.required_peak() == combined);
     CHECK(retained[initial - 1] == marker);
 }
+
+TEST_SUITE_END();

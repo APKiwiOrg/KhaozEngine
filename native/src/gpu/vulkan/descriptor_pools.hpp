@@ -34,7 +34,6 @@ class descriptor_pools {
                                                     std::span<VkWriteDescriptorSet> writes = {});
     void free(std::unique_ptr<descriptor_allocation> allocation) noexcept;
     void retry_pending() noexcept;
-    bool has_pending() const noexcept { return has_pending_.load(std::memory_order_acquire); }
     void clear() noexcept;
 
   private:
@@ -50,6 +49,9 @@ class descriptor_pools {
     VkResult allocate_from(pool& current, const resource_layout& layout, VkDescriptorSet& set);
     size_t take(size_t index, const resource_layout& layout);
     VkResult free_now(const descriptor_allocation& allocation) noexcept;
+    bool has_pending() const noexcept { return has_pending_.load(std::memory_order_acquire); }
+    std::unique_ptr<descriptor_allocation> free_pending_locked() noexcept;
+    void report_frees(std::unique_ptr<descriptor_allocation> batch) const noexcept;
 
     const VolkDeviceTable& api_;
     const VkDevice& device_;

@@ -28,6 +28,7 @@ gpu.Device.ShaderProgramCreatesModulesAndRetainsDeviceOwnership
 gpu.Device.GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
 gpu.Device.GraphicsLayoutRefusesWritableKinds
 gpu.Device.GraphicsLayoutRefusesComputeVisibility
+gpu.Wait.FiniteDrainFlushesQueuedTextureSetup
 gpu.Wait.InconclusiveWait
 gpu.Wait.LossRetainsAcceptedUploadUntilIdleIsEstablished
 gpu.Wait.DestroyDrainsWorkHeldInFlight
@@ -36,5 +37,6 @@ gpu.Wait.PollAndReadDoNotWaitBehindSubmission
 gpu.Wait.ValidationSinkRunsOutsideSubmissionLock
 gpu.Wait.ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice
 gpu.Wait.OrdinaryTextureMapDeliversValidation
+gpu.Wait.OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
 gpu.Wait.PreciseShaderProgramRequiresFloatControls
 gpu.Wait.DescriptorFreeFailureReachesDeviceDiagnostics

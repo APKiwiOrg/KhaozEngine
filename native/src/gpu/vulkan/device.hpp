@@ -92,8 +92,8 @@ class device {
     khaoz_gpu_device_info describe() const;
     void require_live() const;
     void require_open() const;
-    bool is_closing() const { return closing_; }
-    uint64_t completed() const { return completed_; }
+    bool is_closing() const { return closing_.load(); }
+    uint64_t completed() const { return completed_.load(); }
     bool is_lost() const { return fault_.load() == VK_ERROR_DEVICE_LOST; }
     void queue_check(VkResult result, const char* message);
     uint64_t submit(const std::shared_ptr<recording>& work);
@@ -104,18 +104,19 @@ class device {
     void recycle_upload(std::shared_ptr<buffer>& chunk) noexcept;
     uint64_t poll();
     bool drain(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns);
-    struct staging_map_wait {
-        uint64_t last_use;
+    struct staging_map_request {
+        khaoz_gpu_handle id;
+        khaoz_gpu_kind kind;
         uint32_t mode;
     };
-    bool wait_for_map(std::unique_lock<std::mutex>& lock, staging_map_wait request);
+    void* map_staging(std::unique_lock<std::mutex>& lock, std::shared_ptr<buffer> target, staging_map_request request);
     void close(std::unique_lock<std::mutex>& lock);
     void cancel_close() { closing_ = false; }
     void release() noexcept;
     void release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child);
     void release_completed(std::unique_lock<std::mutex>& lock, uint64_t cutoff,
                            std::optional<khaoz_gpu_handle> disposed = {});
-    void deliver_validation() noexcept { validation_.deliver(); }
+    void deliver_validation(bool skip_if_busy = false) noexcept { validation_.deliver(skip_if_busy); }
 
     template <class F> auto while_unlocked(std::unique_lock<std::mutex>& lock, F operation) {
         const unlocked_operation active{*this, lock};
@@ -166,9 +167,9 @@ class device {
         uint64_t timeout_ns;
     };
 
-    bool wait_until(std::unique_lock<std::mutex>& lock, timeline_wait request);
-    bool wait_timed(std::unique_lock<std::mutex>& lock, timeline_wait request);
-    VkResult wait_timeline(timeline_wait request) const;
+    bool wait_and_release(timeline_wait request);
+    void observe_completion(uint64_t through) noexcept;
+    void retire_recordings(uint64_t cutoff) noexcept;
     void publish_fault(VkResult result);
     void report_driver_failure(const char* operation, VkResult result) noexcept;
 
@@ -180,7 +181,8 @@ class device {
     VkQueue queue_{};
     VkSemaphore timeline_{};
     uint64_t submitted_{};
-    uint64_t completed_{};
+    std::atomic_uint64_t completed_{};
+    std::mutex retirement_mutex_;
     uint64_t retired_{};
     std::list<std::shared_ptr<recording>> pending_;
     std::shared_ptr<recording> texture_setup_;
@@ -190,7 +192,7 @@ class device {
     std::mutex activity_mutex_;
     std::condition_variable operations_drained_;
     size_t active_operations_{};
-    bool closing_{};
+    std::atomic_bool closing_{};
     khaoz_gpu_handle token_{};
     std::atomic<VkResult> fault_{VK_SUCCESS};
 };

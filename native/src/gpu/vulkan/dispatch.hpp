@@ -18,7 +18,8 @@ inline auto try_device_for(khaoz_gpu_handle id) {
 
 struct deliver_validation_on_exit {
     device& owner;
-    ~deliver_validation_on_exit() { owner.deliver_validation(); }
+    bool skip_if_busy{};
+    ~deliver_validation_on_exit() { owner.deliver_validation(skip_if_busy); }
 };
 
 template <class F> void translate_device_loss(device& owner, F body) {

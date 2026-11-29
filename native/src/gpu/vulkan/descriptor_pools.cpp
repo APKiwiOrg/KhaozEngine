@@ -54,12 +54,20 @@ std::unique_ptr<descriptor_allocation> descriptor_pools::allocate(const resource
                                                                   std::span<VkWriteDescriptorSet> writes) {
     auto allocation = std::make_unique<descriptor_allocation>();
     allocation->counts = layout.counts;
-    std::lock_guard lock(mutex_);
-    allocation->pool_index = allocate_set(layout, allocation->set);
-    for (auto& write : writes)
-        write.dstSet = allocation->set;
-    if (!writes.empty())
-        api_.vkUpdateDescriptorSets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    std::unique_ptr<descriptor_allocation> freed;
+    try {
+        std::lock_guard lock(mutex_);
+        freed = free_pending_locked();
+        allocation->pool_index = allocate_set(layout, allocation->set);
+        for (auto& write : writes)
+            write.dstSet = allocation->set;
+        if (!writes.empty())
+            api_.vkUpdateDescriptorSets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    } catch (...) {
+        report_frees(std::move(freed));
+        throw;
+    }
+    report_frees(std::move(freed));
     return allocation;
 }
 
@@ -113,7 +121,14 @@ void descriptor_pools::retry_pending() noexcept {
     std::unique_lock lock(mutex_, std::try_to_lock);
     if (!lock)
         return;
+    auto batch = free_pending_locked();
+    lock.unlock();
+    report_frees(std::move(batch));
+}
 
+std::unique_ptr<descriptor_allocation> descriptor_pools::free_pending_locked() noexcept {
+    if (!has_pending())
+        return nullptr;
     std::unique_ptr<descriptor_allocation> batch;
     {
         std::lock_guard pending_lock(pending_mutex_);
@@ -122,8 +137,10 @@ void descriptor_pools::retry_pending() noexcept {
     }
     for (auto* entry = batch.get(); entry != nullptr; entry = entry->next.get())
         entry->free_result = free_now(*entry);
-    lock.unlock();
+    return batch;
+}
 
+void descriptor_pools::report_frees(std::unique_ptr<descriptor_allocation> batch) const noexcept {
     while (batch != nullptr) {
         auto entry = std::move(batch);
         batch = std::move(entry->next);

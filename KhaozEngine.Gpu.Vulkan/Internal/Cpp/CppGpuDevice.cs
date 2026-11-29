@@ -156,10 +156,10 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
     internal bool TryWaitForIdle(ulong timeoutNanoseconds)
     {
         if (IsDisposed) return true;
+        if (timeoutNanoseconds == ulong.MaxValue) ReleaseDeferredChildren();
         uint completed;
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_device_wait(Handle, timeoutNanoseconds, &completed, &refusal), in refusal, nameof(WaitForIdle));
-        if (completed != 0 && timeoutNanoseconds == ulong.MaxValue) ReleaseDeferredChildren();
         _validation?.ThrowIfLatched(nameof(WaitForIdle));
         return completed != 0;
     }

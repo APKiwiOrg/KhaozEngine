@@ -54,20 +54,27 @@ void validation::report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
     }
 }
 
-void validation::deliver() noexcept { drain(false); }
+void validation::deliver(bool skip_if_busy) noexcept { drain(false, skip_if_busy); }
 
-void validation::finish() noexcept { drain(true); }
+void validation::finish() noexcept { drain(true, false); }
 
-void validation::drain(bool finishing) noexcept {
+void validation::drain(bool finishing, bool skip_if_busy) noexcept {
     if (sink == nullptr)
         return;
 
-    std::unique_lock lock(delivery_mutex_);
+    std::unique_lock lock(delivery_mutex_, std::defer_lock);
+    if (skip_if_busy) {
+        if (!lock.try_lock() || delivering_)
+            return;
+    } else {
+        lock.lock();
+    }
     if (closed_)
         return;
     if (finishing)
         closed_ = true;
-    delivery_finished_.wait(lock, [&] { return !delivering_; });
+    if (!skip_if_busy)
+        delivery_finished_.wait(lock, [&] { return !delivering_; });
     if (closed_ && !finishing)
         return;
     auto* batch = pending_.exchange(nullptr, std::memory_order_acquire);

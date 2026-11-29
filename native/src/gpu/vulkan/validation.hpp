@@ -18,14 +18,14 @@ struct validation {
     [[nodiscard]] VkDebugUtilsMessengerCreateInfoEXT create_info() noexcept;
     void report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                 const VkDebugUtilsMessengerCallbackDataEXT& data) noexcept;
-    void deliver() noexcept;
+    void deliver(bool skip_if_busy = false) noexcept;
     void finish() noexcept;
 
   private:
     struct message;
     static_assert(std::atomic<message*>::is_always_lock_free);
 
-    void drain(bool finishing) noexcept;
+    void drain(bool finishing, bool skip_if_busy) noexcept;
 
     std::atomic<message*> pending_{};
     std::mutex delivery_mutex_;

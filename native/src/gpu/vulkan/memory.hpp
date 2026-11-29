@@ -4,6 +4,7 @@
 
 #include <vk_mem_alloc.h>
 
+#include <atomic>
 #include <optional>
 
 namespace khaoz::vulkan {
@@ -25,7 +26,10 @@ class buffer {
     void read(uint32_t offset, void* data, uint32_t length);
     void* map(uint32_t mode);
     void unmap();
-    std::optional<uint32_t> mapping_mode() const { return map_mode_; }
+    void reserve_map(uint32_t mode) noexcept;
+    void cancel_map() noexcept { map_state_.store(0); }
+    bool has_mapping() const noexcept;
+    std::optional<uint32_t> mapping_mode() const noexcept;
 
     VkBuffer handle{};
     const uint32_t size;
@@ -36,7 +40,7 @@ class buffer {
   private:
     VmaAllocator allocator_;
     VmaAllocation allocation_{};
-    std::optional<uint32_t> map_mode_;
+    std::atomic_uint32_t map_state_{};
 };
 
 } // namespace khaoz::vulkan

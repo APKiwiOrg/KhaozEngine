@@ -93,10 +93,11 @@ Textures can be single-sample 2D images, arrays, single cubemaps or CPU-mappable
 resources. Supported formats are RGBA8, BGRA8 and R8 UNorm, R32, RG16, RGBA16 and RGBA32
 float, subject to the adapter's format and shape limits. Texture transfers select mip levels
 and array layers. Regional copies accept color formats with the same texel size. Staging maps
-expose mip 0 and layer 0. An ordinary map flushes setup and drains for read modes.
+expose mip 0 and layer 0. An ordinary map reserves its staging resource before waiting,
+flushes setup, and drains for read modes.
 A write map waits only through the staging resource's last submitted use before exposing
 host memory. A fenced texture map checks the fence and last submitted use without draining.
-Texture setup batches initial layout transitions and uploads before the next submit or drain.
+Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Each recording tracks layouts by image, aspect, mip and layer and restores resting layouts
 when it ends. Upload storage is reused after the
 completion timeline releases it. Samplers support point and linear filters and use
@@ -115,28 +116,30 @@ and dynamic uniform buffers, read-only structured buffers, sampled textures and 
 Render targets, depth textures, multisampling, generated mipmaps, pipelines, compute
 and timestamps are unavailable.
 
-Submission and recording operations serialize per device. A drain snapshots the submitted
-timeline and releases the device lock before waiting. Fence polls and fenced buffer readback
+Submission and recording operations serialize per device. Every drain flushes pending setup,
+snapshots the submitted timeline and releases the device lock before waiting. The timeout
+bounds waiting for GPU completion and lock admission. Successful drains collect recordings
+through their captured timeline value. Driver submission and destruction run as CPU work
+outside the wait budget. Fence polls and fenced buffer readback
 return not-ready if the registry or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer
 read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
 maps and buffer readback only observe completion. Submit, ordinary maps, explicit resource
-disposal and untimed drains release completed recordings outside the device lock, up to the
-completion cutoff of each call. Timed drains observe submitted work within their wait budget.
-Pending setup and native destruction are handled at subsequent blocking entry points.
-A descriptor free defers while its pool is busy and is retried at a later release point.
+disposal and successful drains release completed recordings outside the device lock.
+A descriptor free defers while its pool is busy. All release points retry these frees for
+already retired work, and subsequent allocation services the pending frees before using pool capacity.
 Recordings retain their resources through observed completion, including a submission that
 reports device loss after it may have accepted the work. Teardown waits for device idle even
 after loss before releasing outstanding recordings, resources and caches. An inconclusive
 teardown leaves native children available for retry.
 A managed child disposed during teardown is revoked immediately. A successful teardown
-or the next successful untimed drain releases its native token.
+or entry to the next untimed drain releases its native token.
 
 Validation can be off, logging, strict or synchronization validation. The driver callback copies
 diagnostics, and the ABI delivers them outside native locks at blocking call boundaries.
-Timed drains leave diagnostics queued. A validation sink borrows the message ID, name and
-UTF-8 text for the duration of delivery. The
+If a sink is already delivering diagnostics, drains and maps leave messages for a later
+call. A validation sink borrows the message ID, name and UTF-8 text for the duration of delivery. The
 managed candidate logs warnings and errors through the shared pump, which reports a strict
 error at creation, submission or wait. The native error count remains available in every armed mode.
 

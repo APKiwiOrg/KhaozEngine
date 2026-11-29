@@ -54,24 +54,16 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gp
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t mode, void** data,
                                              khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+    return call(refusal, [&] {
         output(data) = nullptr;
+        const auto device = device_for(owner);
+        const deliver_validation_on_exit delivery{*device, true};
+        std::unique_lock lock(device->mutex);
+        device->require_live();
         auto target = buffer_for(owner, id);
         require_map_mode(mode);
         require_staging(*target, id);
-        require_map_closed(registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER).map_mode(), {id, mode});
-
-        do {
-            const auto last_use = target->last_use;
-            target.reset();
-            if (!device.wait_for_map(lock, {last_use, mode}))
-                refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "Could not drain GPU work before mapping", id);
-            device.require_live();
-            target = buffer_for(owner, id);
-            require_map_closed(registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER).map_mode(), {id, mode});
-        } while (target->last_use > device.completed());
-        *data = target->map(mode);
-        registry().set_map(id, mode);
+        *data = device->map_staging(lock, std::move(target), {id, KHAOZ_GPU_KIND_BUFFER, mode});
     });
 }
 
@@ -80,7 +72,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu
     return with_device(owner, refusal, [&](auto&, auto&) {
         auto target = buffer_for(owner, id);
         require_staging(*target, id);
-        if (!target->mapping_mode()) {
+        if (!target->has_mapping()) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The buffer is not mapped", id);
         }
         registry().set_map(id, std::nullopt);

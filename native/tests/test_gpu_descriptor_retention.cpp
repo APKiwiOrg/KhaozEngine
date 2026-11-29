@@ -21,7 +21,7 @@ struct VkCommandBuffer_T {};
 struct VkDevice_T {
     VkDescriptorSetLayout_T layout;
     VkDescriptorPool_T pool;
-    std::array<VkDescriptorSet_T, 2> sets;
+    std::array<VkDescriptorSet_T, 3> sets;
     VkSampler_T sampler;
     VkCommandPool_T command_pool;
     VkCommandBuffer_T commands;
@@ -239,7 +239,7 @@ TEST_SUITE("GpuDescriptorRetirement") {
         CHECK(device.driver.live_sets == 1u);
 
         device.driver.completed = 1;
-        REQUIRE(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_device_wait(device.id, 1u, &completed, nullptr) == KHAOZ_OK);
         CHECK(completed == 1);
         CHECK(retained.expired());
         CHECK(lease.expired());
@@ -247,6 +247,10 @@ TEST_SUITE("GpuDescriptorRetirement") {
     }
 
     TEST_CASE("RetiringASetLeavesQueueOperationsAvailable") {
+        bool allocate_again{};
+        SUBCASE("explicit disposal retries the free") {}
+        SUBCASE("continued allocation retries the free") { allocate_again = true; }
+
         retirement_device device;
         auto& driver = device.driver;
         const sampler_binding binding(device.id);
@@ -291,8 +295,14 @@ TEST_SUITE("GpuDescriptorRetirement") {
         CHECK(polled == KHAOZ_OK);
         CHECK(signaled == 1);
         CHECK(driver.live_sets == 2u);
-        REQUIRE(khaoz_gpu_resource_destroy(device.id, fence, nullptr) == KHAOZ_OK);
-        CHECK(driver.live_sets == 1u);
+        if (allocate_again) {
+            khaoz_gpu_handle later_set{};
+            REQUIRE(binding.allocate(device.id, later_set) == KHAOZ_OK);
+            CHECK(driver.live_sets == 2u);
+        } else {
+            REQUIRE(khaoz_gpu_resource_destroy(device.id, fence, nullptr) == KHAOZ_OK);
+            CHECK(driver.live_sets == 1u);
+        }
     }
 
     TEST_CASE("ZeroTimeoutDrainReturnsWhileDescriptorFreeIsParked") {
@@ -385,9 +395,13 @@ TEST_SUITE("GpuDescriptorRetirement") {
     TEST_CASE("TimedDrainReturnsWhileALaterSubmitHoldsTheDevice") {
         retirement_device device;
         auto& driver = device.driver;
-        const auto first = record_set(device, 0);
+        const sampler_binding binding(device.id);
+        khaoz_gpu_handle set{};
+        REQUIRE(binding.allocate(device.id, set) == KHAOZ_OK);
+        const auto first = record_set(device, set);
         const auto later = record_set(device, 0);
         REQUIRE(khaoz_gpu_submit(device.id, first, nullptr, 0, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_resource_destroy(device.id, set, nullptr) == KHAOZ_OK);
 
         driver.held_wait = 1;
         khaoz_status status{};
@@ -411,6 +425,7 @@ TEST_SUITE("GpuDescriptorRetirement") {
             driver.changed.notify_all();
         }
         drain.join();
+        CHECK(driver.live_sets == 0u);
         {
             std::lock_guard lock(driver.gate);
             driver.hold_submit = false;

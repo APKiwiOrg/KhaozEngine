@@ -577,6 +577,33 @@ TEST_SUITE("GpuDevice") {
 }
 
 TEST_SUITE("GpuWait") {
+    TEST_CASE("FiniteDrainFlushesQueuedTextureSetup") {
+        using khaoz::gpu::abi_u32;
+        headless device;
+        const khaoz_gpu_texture_desc image{sizeof(image),
+                                           KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                           1,
+                                           1,
+                                           1,
+                                           1,
+                                           abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM),
+                                           abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED),
+                                           1,
+                                           0};
+        const auto texture = device.texture(image);
+        const khaoz_gpu_texture_region region{sizeof(region), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 1, 1};
+        const uint8_t texel = 47;
+        ok(khaoz_gpu_texture_update(device.id, texture, &region, &texel, sizeof(texel), nullptr));
+
+        uint32_t completed{};
+        ok(khaoz_gpu_device_wait(device.id, 0, &completed, nullptr));
+        CHECK(completed == 0);
+        constexpr uint64_t wait_budget_ns = 10'000'000'000;
+        ok(khaoz_gpu_device_wait(device.id, wait_budget_ns, &completed, nullptr));
+        CHECK(completed == 1);
+        device.verify_and_close();
+    }
+
     TEST_CASE("InconclusiveWait") {
         headless device;
         const auto source = device.buffer(KHAOZ_GPU_BUFFER_VERTEX);
@@ -980,6 +1007,42 @@ TEST_SUITE("GpuWait") {
         REQUIRE(mapped.data != nullptr);
         CHECK(device.validation_errors.load() == 1);
         ok(khaoz_gpu_texture_unmap(device.id, texture, nullptr));
+    }
+
+    TEST_CASE("OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice") {
+        using khaoz::gpu::abi_u32;
+        headless device;
+        wait_control control;
+        const auto source = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_VERTEX));
+        const auto target = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
+        const auto first = device.recording();
+        const uint32_t expected = 0x12345678;
+        ok(khaoz_gpu_commands_update_buffer(device.id, first, source, 0, &expected, sizeof(expected), nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(device.id, first, source, 0, target, 0, sizeof(expected), nullptr));
+        ok(khaoz_gpu_commands_end(device.id, first, nullptr));
+        ok(khaoz_gpu_submit(device.id, first, nullptr, 0, nullptr));
+        const auto later = device.recording();
+        ok(khaoz_gpu_commands_end(device.id, later, nullptr));
+
+        void* mapped{};
+        control.invoke(gpu_fixture_command::hold_blocking_wait);
+        auto mapping = std::async(std::launch::async, [&] {
+            return khaoz_gpu_buffer_map(device.id, target, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr);
+        });
+        control.invoke(gpu_fixture_command::await_blocking_wait);
+        control.invoke(gpu_fixture_command::hold_submit);
+        auto submission =
+            std::async(std::launch::async, [&] { return khaoz_gpu_submit(device.id, later, nullptr, 0, nullptr); });
+        control.invoke(gpu_fixture_command::await_submit);
+        control.invoke(gpu_fixture_command::release_blocking_wait);
+        const auto map_result = mapping.get();
+        control.invoke(gpu_fixture_command::release_submit);
+        ok(submission.get());
+        ok(map_result);
+        REQUIRE(mapped != nullptr);
+        CHECK(*static_cast<const uint32_t*>(mapped) == expected);
+        ok(khaoz_gpu_buffer_unmap(device.id, target, nullptr));
+        device.verify_and_close();
     }
 
     TEST_CASE("ValidationSinkRunsOutsideSubmissionLock") {

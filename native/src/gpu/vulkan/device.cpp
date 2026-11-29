@@ -258,7 +258,10 @@ device::unlocked_operation::unlocked_operation(device& owner, std::unique_lock<s
 device::unlocked_operation::~unlocked_operation() { lock_.lock(); }
 
 void device::release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child) {
-    while_unlocked(lock, [&] { child.reset(); });
+    while_unlocked(lock, [&] {
+        child.reset();
+        descriptors.retry_pending();
+    });
 }
 
 void device::close(std::unique_lock<std::mutex>& lock) {

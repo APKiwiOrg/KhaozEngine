@@ -4,6 +4,8 @@
 namespace khaoz::vulkan {
 namespace {
 
+constexpr uint32_t pending_map = 4u;
+
 VkBufferUsageFlags native_usage(uint32_t usage) {
     VkBufferUsageFlags flags = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     if ((usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_VERTEX)) != 0)
@@ -40,7 +42,7 @@ buffer::buffer(VmaAllocator allocator, buffer_allocation request)
 }
 
 buffer::~buffer() {
-    if (map_mode_)
+    if (has_mapping())
         vmaUnmapMemory(allocator_, allocation_);
     vmaDestroyBuffer(allocator_, handle, allocation_);
 }
@@ -63,17 +65,29 @@ void* buffer::map(uint32_t mode) {
             check(result, "Could not invalidate the mapped buffer");
         }
     }
-    map_mode_ = mode;
+    map_state_.store(mode + 1);
     return data;
 }
 
 void buffer::unmap() {
-    const VkResult result = map_mode_ == gpu::abi_u32(KHAOZ_GPU_MAP_READ)
+    const VkResult result = mapping_mode() == gpu::abi_u32(KHAOZ_GPU_MAP_READ)
                                 ? VK_SUCCESS
                                 : vmaFlushAllocation(allocator_, allocation_, 0, size);
     vmaUnmapMemory(allocator_, allocation_);
-    map_mode_.reset();
+    map_state_.store(0);
     check(result, "Could not flush the mapped buffer");
+}
+
+void buffer::reserve_map(uint32_t mode) noexcept { map_state_.store((mode + 1) | pending_map); }
+
+bool buffer::has_mapping() const noexcept {
+    const auto state = map_state_.load();
+    return state != 0 && (state & pending_map) == 0;
+}
+
+std::optional<uint32_t> buffer::mapping_mode() const noexcept {
+    const auto encoded = map_state_.load() & ~pending_map;
+    return encoded == 0 ? std::nullopt : std::optional{encoded - 1};
 }
 
 } // namespace khaoz::vulkan

@@ -64,13 +64,19 @@ constexpr uint32_t chunk_bytes = 256 * 1024;
 } // namespace
 
 std::shared_ptr<buffer> device::acquire_upload(uint32_t length) {
-    if (length <= chunk_bytes && free_upload_count_ != 0)
-        return std::move(free_uploads_[--free_upload_count_]);
+    if (length <= chunk_bytes) {
+        std::lock_guard retirement(retirement_mutex_);
+        if (free_upload_count_ != 0)
+            return std::move(free_uploads_[--free_upload_count_]);
+    }
     return std::make_shared<buffer>(allocator, buffer_allocation{std::max(chunk_bytes, length), 0, true});
 }
 
 void device::recycle_upload(std::shared_ptr<buffer>& chunk) noexcept {
-    if (chunk->size == chunk_bytes && free_upload_count_ < free_uploads_.size())
+    if (chunk->size != chunk_bytes)
+        return;
+    std::lock_guard retirement(retirement_mutex_);
+    if (free_upload_count_ < free_uploads_.size())
         free_uploads_[free_upload_count_++] = std::move(chunk);
 }
 

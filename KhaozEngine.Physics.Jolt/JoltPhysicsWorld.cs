@@ -33,10 +33,9 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
     private long _staticGeneration;
     private TickEvidence _evidence = TickEvidence.Empty;
 
-    private sealed record TickEvidence(ulong Tick, khaoz_body_record[] Bodies, khaoz_contact_record[] Contacts,
-        khaoz_leaf_bounds[] Leaves)
+    private sealed record TickEvidence(ulong Tick, khaoz_body_record[] Bodies, khaoz_contact_record[] Contacts)
     {
-        internal static readonly TickEvidence Empty = new(0, [], [], []);
+        internal static readonly TickEvidence Empty = new(0, [], []);
     }
 
     private JoltPhysicsWorld(NativeWorldHandle native, EvidenceReadInterceptor? evidenceReadInterceptor)
@@ -123,7 +122,8 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
     {
         using var read = _gate.EnterRead();
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _evidence.Leaves;
+        return CopyTick<khaoz_leaf_bounds>(_evidence.Tick,
+            (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS);
     }
 
     public unsafe void Step(float dt)
@@ -135,7 +135,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
 
         long generation = checked(_geometryGeneration + 1);
         ulong pending = 0;
-        int status = _native.Prepare(dt, 1, &pending);
+        int status = _native.Prepare(dt, 4, &pending);
         if (status != 0)
         {
             RefreshFaultState();
@@ -147,9 +147,9 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         {
             var bodies = CopyTick<khaoz_body_record>(pending, khaoz_record_kind.KHAOZ_RECORD_BODY);
             var contacts = CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT);
-            if (!_proofEvidence.TryStage(pending, generation, out var staged, out var leaves))
+            if (!_proofEvidence.TryStage(pending, generation, out var staged))
                 throw new PhysicsEvidencePublicationException(pending, generation);
-            var evidence = new TickEvidence(pending, bodies, contacts, leaves);
+            var evidence = new TickEvidence(pending, bodies, contacts);
             PhysicsBatch.Check(_native.Publish(pending, true, &completed));
             _proofEvidence.Published(generation, staged);
             _evidence = evidence;
@@ -184,6 +184,8 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         _disposed = true;
         _native.Dispose();
         _statics.Clear();
+        _dynamics.Clear();
+        _constraints.Clear();
         _evidence = TickEvidence.Empty;
         _proofEvidence.Clear();
     }

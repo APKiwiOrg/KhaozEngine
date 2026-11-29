@@ -453,6 +453,19 @@ void BodyInterface::GetPositionAndRotation(const BodyID &inBodyID, RVec3 &outPos
 	}
 }
 
+void BodyInterface::TranslateRigidBodies(BodyID *ioBodies, int inCount, RVec3Arg inDelta)
+{
+	BodyLockMultiWrite lock(*mBodyLockInterface, ioBodies, inCount);
+	for (int i = 0; i < inCount; ++i)
+	{
+		Body *body = lock.GetBody(i);
+		JPH_ASSERT(body != nullptr && body->IsInBroadPhase());
+		body->TranslatePositionInternal(inDelta);
+	}
+	if (inCount > 0)
+		mBroadPhase->NotifyBodiesAABBChanged(ioBodies, inCount);
+}
+
 void BodyInterface::SetPosition(const BodyID &inBodyID, RVec3Arg inPosition, EActivation inActivationMode)
 {
 	BodyLockWrite lock(*mBodyLockInterface, inBodyID);

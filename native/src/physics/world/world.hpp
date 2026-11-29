@@ -1,7 +1,7 @@
 #pragma once
 
 #include "handle_table.hpp"
-#include "physics/shapes/shape_store.hpp"
+#include "physics/dynamics/constraint_entry.hpp"
 
 #include <Jolt/Jolt.h>
 
@@ -85,7 +85,12 @@ struct BodyEntry {
     uint64_t logical_id = 0;
     PreparedShape shape;
     uint32_t layer_mask = 0;
+    float sleep_threshold = -1;
+
+    PlacedGeometry place(const JPH::Body& body, khaoz_token token) const;
 };
+
+bool capture_body_record(const JPH::Body& body, khaoz_body_record& record);
 
 enum class RecordKind : uint8_t {
     unsupported = 0,
@@ -98,6 +103,7 @@ enum class RecordKind : uint8_t {
 class World {
   public:
     World(uint32_t identity, const khaoz_world_desc& desc);
+    ~World();
     JPH::PhysicsSystem& physics() noexcept { return physics_; }
     khaoz_status apply(const khaoz_batch_view& batch, khaoz_operation_error& error);
     khaoz_status prepare(float dt, uint32_t collision_steps, uint64_t& pending);
@@ -105,12 +111,17 @@ class World {
     khaoz_status read(uint64_t tick, RecordKind record_kind, void* dst, uint32_t cap, khaoz_counts& counts) const;
 
     khaoz_status install_shape(const khaoz_shape_desc& desc, const BodyInstall& install, khaoz_installed_shape& result,
-                               khaoz_operation_error& error);
-    khaoz_token install_body(const PreparedShape& shape, const BodyInstall& install);
+                               khaoz_operation_error& error, const khaoz_rigid_motion* motion = nullptr);
+    khaoz_token install_body(const PreparedShape& shape, const BodyInstall& install,
+                             const khaoz_rigid_motion* motion = nullptr);
     khaoz_status move_kinematic(khaoz_token token, const khaoz_pose& pose, float dt);
-    khaoz_status shape_geometry(khaoz_token shape, uint32_t kind, void* dst, uint32_t cap, khaoz_counts& counts) const;
+    khaoz_status shape_geometry(khaoz_token shape, GeometryRecordKind kind, void* dst, uint32_t cap,
+                                khaoz_counts& counts) const;
     khaoz_status query(const khaoz_selection& selection, std::span<const khaoz_query> requests, khaoz_query_result* dst,
                        uint32_t cap, khaoz_counts& counts) const;
+
+    khaoz_status read_dynamic(khaoz_token token, khaoz_body_record& record) const;
+    khaoz_status rebase(khaoz_vec3 new_origin);
 
     static khaoz_status create(const khaoz_world_desc& desc, khaoz_token& token);
     static khaoz_status destroy(khaoz_token token);
@@ -119,9 +130,16 @@ class World {
     bool destroyed = false;
 
   private:
+    khaoz_status apply_single_target(const khaoz_batch_view& batch, khaoz_operation_error& error);
+    void prepare_rigid_response();
+    void finish_rigid_response();
+    void update_drives(float dt);
+    void remove_constraint(const ConstraintEntry& entry);
+    void remove_body_constraints(khaoz_token body);
     khaoz_status update(float dt, uint32_t collision_steps);
     bool capture_bodies();
-    bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation) const;
+    bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
+                        std::vector<PlacedGeometry>* placements = nullptr) const;
     const BodyEntry* find_body(uint64_t logical_id) const noexcept;
 
     struct Tick {
@@ -129,6 +147,7 @@ class World {
         std::vector<khaoz_body_record> bodies;
         std::vector<khaoz_contact_record> contacts;
         std::vector<khaoz_leaf_bounds> leaves;
+        std::vector<PlacedGeometry> leaf_placements;
     };
 
     WorldRuntime& runtime_;
@@ -138,6 +157,9 @@ class World {
     JPH::PhysicsSystem physics_;
     HandleTable<BodyEntry, HandleKind::body> bodies_;
     std::unordered_map<uint64_t, khaoz_token> logical_ids_;
+    HandleTable<std::shared_ptr<ConstraintEntry>, HandleKind::constraint> constraints_;
+    khaoz_vec3 origin_{};
+    std::vector<std::pair<JPH::BodyID, JPH::Vec3>> incoming_bounces_;
     uint32_t identity_;
     uint64_t generation_ = 0;
     JPH::BodyIDVector body_ids_;

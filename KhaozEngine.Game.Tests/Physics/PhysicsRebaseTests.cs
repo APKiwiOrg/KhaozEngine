@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Terrain;
 using Xunit;
 
@@ -30,9 +29,9 @@ public class PhysicsRebaseTests
     }
 
     // A settled 4-box stack resting on a ground static, at the world origin, asleep or nearly so.
-    static (BepuPhysicsWorld World, StaticHandle Ground, DynamicBodyHandle[] Boxes) SettledStack(int boxes = 4)
+    static (IPhysicsWorld World, StaticHandle Ground, DynamicBodyHandle[] Boxes) SettledStack(bool candidate, int boxes = 4)
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsSpikeWorlds.Create(candidate);
         StaticHandle ground = world.AddStatic(Ground, Pose.At(new Vector3(0f, -0.5f, 0f)));
         var handles = new DynamicBodyHandle[boxes];
         for (int i = 0; i < boxes; i++)
@@ -53,10 +52,10 @@ public class PhysicsRebaseTests
     // Test 7: the round trip is bit-exact and Origin moves with the contents.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void Rebase_RoundTrip_RestoresEveryPoseBitExactly()
+    [Theory, MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void Rebase_RoundTrip_RestoresEveryPoseBitExactly(bool candidate)
     {
-        (BepuPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack();
+        (IPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack(candidate);
         using (world)
         {
             Assert.True(world.CanRebase);
@@ -93,10 +92,10 @@ public class PhysicsRebaseTests
     // mode is a crate sinking into or being ejected from the terrain after a shift.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void Rebase_SleepingBodyOnAStatic_StaysAsleepAndDoesNotMove()
+    [Theory, MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void Rebase_SleepingBodyOnAStatic_StaysAsleepAndDoesNotMove(bool candidate)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsSpikeWorlds.Create(candidate);
         world.AddStatic(Ground, Pose.At(new Vector3(0f, -0.5f, 0f)));
         DynamicBodyHandle crate = world.AddDynamic(UnitBox, Pose.At(new Vector3(1f, 0.5f, -2f)),
             DynamicBodyDescription.WithMass(1f));
@@ -139,10 +138,10 @@ public class PhysicsRebaseTests
     // Test 8: contacts survive a shift into a far destination.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void Rebase_SettledStack_KeepsItsContacts()
+    [Theory, MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void Rebase_SettledStack_KeepsItsContacts(bool candidate)
     {
-        (BepuPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack();
+        (IPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack(candidate);
         using (world)
         {
             Vector3[] before = Poses(world, boxes);
@@ -168,11 +167,11 @@ public class PhysicsRebaseTests
     // that attribution stops being an inference.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void Rebase_IntoASmallFrame_HasNoDriftTermUnlikeA100KmOne()
+    [Theory, MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void Rebase_IntoASmallFrame_HasNoDriftTermUnlikeA100KmOne(bool candidate)
     {
-        float far = DriftAfterShiftTo(new Vector3(100_000f, 0f, 100_000f));
-        float near = DriftAfterShiftTo(new Vector3(96f, 0f, 96f));   // 136 m planar: the design target
+        float far = DriftAfterShiftTo(candidate, new Vector3(100_000f, 0f, 100_000f));
+        float near = DriftAfterShiftTo(candidate, new Vector3(96f, 0f, 96f));   // 136 m planar: the design target
 
         // The design target's shift is an order of magnitude cleaner, and in absolute terms it is micrometres.
         Assert.True(near < 3.65e-5f, $"the 136 m shift drifted {near * 1000f:F5} mm, which is not a no-op");
@@ -180,9 +179,9 @@ public class PhysicsRebaseTests
             $"the 136 m shift drifted {near * 1000f:F5} mm against the 100 km shift's {far * 1000f:F5} mm: the drift " +
             "is not explained by the destination magnitude, so something about the SHIFT itself is lossy.");
 
-        static float DriftAfterShiftTo(Vector3 destination)
+        static float DriftAfterShiftTo(bool candidate, Vector3 destination)
         {
-            (BepuPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack();
+            (IPhysicsWorld world, _, DynamicBodyHandle[] boxes) = SettledStack(candidate);
             using (world)
             {
                 Vector3[] before = Poses(world, boxes);
@@ -203,10 +202,10 @@ public class PhysicsRebaseTests
     // sweep covers because it enumerates every allocated set rather than the active one).
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void Rebase_HingeAndSlider_KeepTheirJointsAndTheirWorldAnchors()
+    [Theory, MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void Rebase_HingeAndSlider_KeepTheirJointsAndTheirWorldAnchors(bool candidate)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsSpikeWorlds.Create(candidate);
         var pivot = new Vector3(0f, 5f, 0f);
         DynamicBodyHandle bob = world.AddDynamic(UnitBox, Pose.At(pivot + new Vector3(1.5f, 0f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });
@@ -245,10 +244,10 @@ public class PhysicsRebaseTests
     // Test 10: statics move, so the same query at the translated coordinate answers identically.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void Rebase_Statics_AnswerTheSameQueryAtTheTranslatedCoordinate()
+    [Theory, MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void Rebase_Statics_AnswerTheSameQueryAtTheTranslatedCoordinate(bool candidate)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsSpikeWorlds.Create(candidate);
         world.AddStatic(Ground, Pose.At(new Vector3(0f, -0.5f, 0f)));
 
         var from = new Vector3(3f, 10f, -4f);
@@ -268,10 +267,10 @@ public class PhysicsRebaseTests
     // the ones already there - silently, and only for the chunks that streamed in late.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void StreamingSinks_AddIntoARebasedWorld_AtTheReducedPose()
+    [Theory, MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void StreamingSinks_AddIntoARebasedWorld_AtTheReducedPose(bool candidate)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsSpikeWorlds.Create(candidate);
         var anchor = new Vector3(128f * 781f, 0f, 128f * 781f);   // ~100 km, grid-aligned
         world.Rebase(anchor);
 

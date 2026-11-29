@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 using Xunit;
 using Xunit.Abstractions;

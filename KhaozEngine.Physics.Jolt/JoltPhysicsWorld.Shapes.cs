@@ -60,11 +60,15 @@ internal sealed partial class JoltPhysicsWorld
     }
 
     private unsafe khaoz_installed_shape InstallShape(PhysicsShape shape, khaoz_body_install install)
+        => InstallShape(shape, install, null);
+
+    private unsafe khaoz_installed_shape InstallShape(PhysicsShape shape, khaoz_body_install install,
+        khaoz_rigid_motion* motion)
     {
         var inputs = new JoltShapeInput(shape);
         khaoz_installed_shape result = default;
         khaoz_operation_error error = default;
-        int status = inputs.Install(_native, &install, &result, &error);
+        int status = inputs.Install(_native, &install, &result, &error, motion);
         if (status != 0)
         {
             RefreshFaultState();

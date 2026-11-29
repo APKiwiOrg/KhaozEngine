@@ -20,7 +20,10 @@
 namespace khaoz::physics {
 namespace {
 
-constexpr uint32_t all_mobilities = KHAOZ_MOBILITY_STATIC | KHAOZ_MOBILITY_KINEMATIC | KHAOZ_MOBILITY_DYNAMIC;
+constexpr uint32_t all_mobilities =
+    uint32_t{KHAOZ_MOBILITY_STATIC} | uint32_t{KHAOZ_MOBILITY_KINEMATIC} | uint32_t{KHAOZ_MOBILITY_DYNAMIC};
+constexpr uint32_t base_hit_fields =
+    uint32_t{KHAOZ_HIT_IDENTITY} | uint32_t{KHAOZ_HIT_DISTANCE} | uint32_t{KHAOZ_HIT_WITNESS};
 
 template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
   public:
@@ -119,7 +122,7 @@ class NearestHit {
         const bool has_feature = has_normal || feature.mesh;
         const khaoz_query_result candidate{entry.logical_id,
                                            result.generation,
-                                           KHAOZ_HIT_IDENTITY | KHAOZ_HIT_DISTANCE | KHAOZ_HIT_WITNESS |
+                                           base_hit_fields |
                                                (has_normal ? static_cast<uint32_t>(KHAOZ_HIT_NORMAL) : 0u) |
                                                (has_feature ? static_cast<uint32_t>(KHAOZ_HIT_FEATURE) : 0u),
                                            mobility(body),

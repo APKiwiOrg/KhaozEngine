@@ -5,8 +5,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>Pure packing for the starfield background pass: the clear colour reaches the shader's BgColor and
-    /// the render size becomes the 1/size the fragment multiplies gl_FragCoord by to rebuild its UV.</summary>
+    /// <summary>Checks the packed starfield uniforms and their compiled interface.</summary>
     public class StarfieldPackUboTests
     {
         [Fact]
@@ -25,5 +24,10 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(0f, u.Res.X);
             Assert.Equal(0f, u.Res.Y);
         }
+
+        [Fact]
+        public void StarfieldUbo_MatchesTheBundledFragmentBlock()
+            => BackgroundUboLayoutTests.VerifyUniformBlock<StarfieldRenderer.StarfieldUbo>(
+                "sky.starfield", 32, StarfieldRenderer.UboBytes, ("BgColor", 0, 16), ("Res", 16, 16));
     }
 }

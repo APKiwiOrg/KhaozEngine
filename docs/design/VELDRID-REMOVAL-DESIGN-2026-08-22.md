@@ -89,8 +89,8 @@ removes the x64 pin rather than inheriting it.
 
 ### 2.3 The measurements
 
-Four GLSL sources were compiled through both toolchains on an Apple M2 Max: the shipped `StarfieldVert` and
-`StarfieldFrag` verbatim out of `ShaderSources.Sky.cs`, plus a vertex and fragment pair carrying four vertex
+Four GLSL sources were compiled through both toolchains on an Apple M2 Max: the then-shipped `StarfieldVert`
+and `StarfieldFrag` from `ShaderSources.Sky.cs`, plus a vertex and fragment pair carrying four vertex
 inputs, two uniform buffers across two descriptor sets, a separate texture and a separate sampler, which is the
 shape `SpirvCrossCompile.Reflect` has to model.
 

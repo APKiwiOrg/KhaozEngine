@@ -27202,9 +27202,9 @@ overload `AssertComplete(IEnumerable<string> keys, rm, cultures...)` takes an ex
 ## Compiled shader bundles (`GpuShaderBundle`, `CreateShaders`, 24.12.0)
 
 `SpriteBatch` and `GpuScaledCopy` use Slang programs, as do the post passes in `Render3DSurface`,
-`Render3DPreview` and `Render3DSnapshot`. The same Render3D bundle includes the ocean FFT compute variants.
-The engine embeds the bundles in their owning assemblies. Custom renderers and factory decorators can use
-the same API without a shader tool.
+`Render3DPreview` and `Render3DSnapshot`. The same Render3D bundle supplies the atmosphere LUTs, sky,
+starfield, opaque ambient occlusion and ocean FFT compute variants. The engine embeds the bundles in
+their owning assemblies. Custom renderers and factory decorators can use the same API without a shader tool.
 
 ```csharp
 var bundle = GpuShaderBundle.FromAssembly(typeof(SpriteBatch).Assembly);

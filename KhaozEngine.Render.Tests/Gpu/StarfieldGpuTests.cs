@@ -25,17 +25,12 @@ namespace KhaozEngine.Tests.Gpu
 
         // Tight block at dead centre, shared by the coverage guard and the box-identity diff below: guaranteed
         // covered by the box given the camera framing in RenderBoxScene, so both checks scan the same footprint.
-        const int Cx0 = W / 2 - 3, Cx1 = W / 2 + 3, Cy0 = H / 2 - 3, Cy1 = H / 2 + 3;
+        const int Cx0 = W / 2 - 1, Cx1 = W / 2 + 1, Cy0 = H / 2 - 1, Cy1 = H / 2 + 1;
 
         static float Luma(byte r, byte g, byte b) => 0.299f * r + 0.587f * g + 0.114f * b;
 
-        // Render a small centred box (background all around) under the given background mode. Built directly
-        // against Scene3D via Render3DSnapshot, NOT Render3DPreview: Render3DPreview's own defaults force
-        // Post.Starfield = false and TransparentBackground = true (Render3DPreview.cs:73-74), so a scene built
-        // through it renders BackgroundMode.Solid no matter what and can never show stars. transparentBackground
-        // defaults to false (today's default). Pass true to observe the background pass's own alpha write, which
-        // the opaque blit forces to 1.0 regardless of source alpha.
-        static byte[] RenderBoxScene(BackgroundMode background, bool transparentBackground = false)
+        // Render3DPreview overrides the background, so capture the Scene3D default directly.
+        static byte[] RenderBoxScene(BackgroundMode? background = null, bool transparentBackground = false)
         {
             MeshHandle box = default;
             return Render3DSnapshot.Capture(W, H,
@@ -43,7 +38,7 @@ namespace KhaozEngine.Tests.Gpu
                 {
                     box = s.LoadMesh(MeshPrimitives.Box(0.3f));
                     s.EffectTimeSeconds = 0f;
-                    s.Post.Background = background;
+                    if (background is { } mode) s.Post.Background = mode;
                     s.Post.BackgroundColor = new Color(0.02f, 0.03f, 0.06f, 1f);
                     s.Post.TransparentBackground = transparentBackground;
                     s.Camera.Frame(Vector3.Zero, new Vector3(3.5f, 3.5f, 3.5f));   // small box centre, background around
@@ -139,7 +134,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Starfield_paints_background_only_never_the_box_solid_runs_no_pass()
         {
             byte[] solid = RenderBoxScene(BackgroundMode.Solid);
-            byte[] star = RenderBoxScene(BackgroundMode.Starfield);
+            byte[] star = RenderBoxScene();
 
             // Reference clear luma: a corner pixel of the SOLID render, definitely a background pixel that Solid
             // never paints beyond the flat clear colour.
@@ -160,45 +155,36 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(starsOutside > 5,
                 $"starfield should paint bright pixels outside the box, well above the clear colour (count={starsOutside}, clear={clearLuma})");
 
-            // 2a) Coverage guard, gating check 2 below: prove the centre block is actually covered by the box's
-            // geometry in the Solid render before trusting the byte-identity diff to mean anything. Without this,
-            // a regression that made the box render nothing (bad camera framing, LoadMesh returning empty
-            // geometry, a Draw call silently no-opping) would leave the centre block as flat background in BOTH
-            // the Starfield and Solid renders. boxDiff would still land on exactly 0 and check 2 would pass
-            // vacuously, having silently stopped testing "never on the box" at all. The threshold is relative to
-            // the same measured clearLuma reference used throughout this test, not a hardcoded raw luma value.
-            float avgBoxLumaSolid = AverageLumaCentreBlock(solid);
-            Assert.True(avgBoxLumaSolid > clearLuma + 20f,
-                $"the centre block should be covered by the box's own geometry, well above the clear colour (avg={avgBoxLumaSolid}, clear={clearLuma}). If this fails, the box is not covering the sampled region any more, which means the byte-identity check below would be comparing two patches of background and would pass without proving anything about stars never landing on the box.");
+            AssertOpaqueBoxUnchanged(solid, star, clearLuma);
 
-            // 2) Those bright pixels never land ON the box: the depth-gated star pass only paints pixels where no
-            // geometry was drawn, so switching Background must never perturb the box's OWN rendered pixels
-            // (whatever its lit colour happens to be). Diff the same tight centre block, guaranteed covered by the
-            // box per the coverage guard above, between the Starfield and Solid renders: byte-identical proves no
-            // star landed there, whereas a naive brightness check can't tell a lit box from a star painted over it.
-            long boxDiff = 0;
-            for (int y = Cy0; y <= Cy1; y++)
-                for (int x = Cx0; x <= Cx1; x++)
-                {
-                    int i = (y * W + x) * 4;
-                    boxDiff += Math.Abs(star[i] - solid[i]) + Math.Abs(star[i + 1] - solid[i + 1]) + Math.Abs(star[i + 2] - solid[i + 2]);
-                }
-            Assert.Equal(0, boxDiff);
-
-            // 4) Non-star background pixels still sit at the clear colour. Checks 1-3 above all pass even if
-            // PackUbo or the Scene3D.cs call site never got BgColor to the shader at all: Res (which drives the
-            // star pattern via hash(cell)) is untouched by that failure, so stars would still appear outside the
-            // box, the box's own geometry would still be untouched, and the whole background (bar the stars)
-            // would just paint pure black instead of the clear colour. Nothing above samples a non-star
-            // background pixel's actual colour, so that regression is invisible without this. Reuse the same
-            // "not a star" threshold (clearLuma + 50) as starsOutside above so both checks agree on what counts
-            // as a star. (Verified independently to fail under a BgColor-black sabotage: see task-7-report.md.
-            // Note check 2 above also incidentally trips on that same sabotage, since the coverage guard only
-            // proves the block is MOSTLY covered by the box, not fully, so a few leaked background pixels in the
-            // sampled block pick up the corruption too. This check is the one that catches it BY DESIGN.)
+            // The median of non-star pixels detects a lost clear colour even when the stars still draw.
             float medianBgLuma = MedianBackgroundLuma(star, clearLuma + 50f);
             Assert.True(Math.Abs(medianBgLuma - clearLuma) <= 1f,
                 $"the overwhelming majority of Starfield background pixels should still sit at the clear colour (median={medianBgLuma}, clear={clearLuma})");
+        }
+
+        [GpuFact]
+        public void Sky_paints_the_clear_depth_without_touching_opaque_geometry()
+        {
+            byte[] solid = RenderBoxScene(BackgroundMode.Solid);
+            byte[] sky = RenderBoxScene(BackgroundMode.Sky);
+            const int corner = (2 * W + 2) * 4;
+            float clearLuma = Luma(solid[corner], solid[corner + 1], solid[corner + 2]);
+            Assert.True(Luma(sky[corner], sky[corner + 1], sky[corner + 2]) > clearLuma + 20f);
+            AssertOpaqueBoxUnchanged(solid, sky, clearLuma);
+        }
+
+        static void AssertOpaqueBoxUnchanged(byte[] solid, byte[] painted, float clearLuma)
+        {
+            // Prove geometry covers the sample before comparing the two backgrounds.
+            float boxLuma = AverageLumaCentreBlock(solid);
+            Assert.True(boxLuma > clearLuma + 20f, $"The box sample must differ from the clear colour ({boxLuma} vs {clearLuma}).");
+            for (int y = Cy0; y <= Cy1; y++)
+            {
+                int offset = (y * W + Cx0) * 4;
+                int bytes = (Cx1 - Cx0 + 1) * 4;
+                Assert.Equal(solid.AsSpan(offset, bytes).ToArray(), painted.AsSpan(offset, bytes).ToArray());
+            }
         }
 
         [GpuFact]

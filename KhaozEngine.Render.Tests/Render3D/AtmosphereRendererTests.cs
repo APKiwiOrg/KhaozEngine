@@ -6,6 +6,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
@@ -49,7 +50,6 @@ public sealed class AtmosphereRendererTests
     [InlineData("SkinnedModelDissolve", 4)]
     [InlineData("Splat", 3)]
     [InlineData("TileGround", 3)]
-    [InlineData("Sky", 1)]
     [InlineData("Water", 7)]
     [InlineData("Decal", 4)]
     [InlineData("Particle", 6)]
@@ -71,7 +71,6 @@ public sealed class AtmosphereRendererTests
             "SkinnedModelDissolve" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag),
             "Splat" => (ShaderSources.SplatVert, ShaderSources.SplatFrag),
             "TileGround" => (ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag),
-            "Sky" => (ShaderSources.SkyVert, ShaderSources.SkyFrag),
             "Water" => (ShaderSources.WaterVert, ShaderSources.WaterFrag),
             "Decal" => (ShaderSources.DecalVert, ShaderSources.DecalFrag),
             "Particle" => (ShaderSources.ParticleVert, ShaderSources.ParticleFrag),
@@ -291,30 +290,83 @@ public sealed class AtmosphereRendererTests
     }
 
     [Theory]
-    [InlineData("Transmittance")]
-    [InlineData("MultiScattering")]
-    [InlineData("SkyView")]
-    public void ProducerShaders_ReflectExactDenseFragmentBindings(string pass)
+    [InlineData("sky.background")]
+    [InlineData("sky.starfield")]
+    public void BackgroundPipeline_ReusesItsCompiledSetWithReadOnlyFarDepthAfterOutputChange(string id)
     {
-        var (source, kinds) = pass switch
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var resources = new RenderResources(device, 8, 8, hdrColor: false);
+        using var sky = id == "sky.background" ? new SkyRenderer(device, resources.ColorDepthFB.Outputs) : null;
+        using var starfield = sky is null ? new StarfieldRenderer(device, resources.ColorDepthFB.Outputs) : null;
+        var original = Assert.Single(factory.Pipelines);
+        resources.Resize(8, 8, mipped: false, sampleCount: 4, bloomEnabled: false, hdrColor: false);
+        var multisampled = resources.ColorDepthFB.Outputs;
+        if (sky is not null) sky.SetOutputs(multisampled);
+        else starfield!.SetOutputs(multisampled);
+
+        using var commands = new NullGpuCommandList();
+        IGpuPipeline? bound = null;
+        commands.PipelineBinding = pipeline => bound = pipeline;
+        if (sky is not null)
+            sky.Draw(commands, resources, Matrix4x4.Identity, Matrix4x4.Identity, Vector3.UnitY, new SkySettings());
+        else starfield!.Draw(commands, resources, Color.Black);
+        var rebuilt = Assert.IsType<FakePipeline>(bound);
+        Assert.True(original.Disposed);
+        Assert.False(rebuilt.Disposed);
+
+        GpuShaderBinding[] expected = id == "sky.background"
+            ? [new("Sky", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+               new("Atmosphere", 0, 1, GpuResourceKind.UniformBuffer, 1, 1),
+               new("AtmoSkyView", 0, 2, GpuResourceKind.TextureReadOnly, 0, 0),
+               new("AtmoSkySampler", 0, 3, GpuResourceKind.Sampler, 0, 0)]
+            : [new("Starfield", 0, 0, GpuResourceKind.UniformBuffer, 0, 0)];
+        foreach (var (pipeline, samples) in new[] { (original, 1), (rebuilt, 4) })
         {
-            "Transmittance" => (ShaderSources.AtmosphereTransmittanceFrag,
-                new[] { GpuResourceKind.UniformBuffer }),
-            "MultiScattering" => (ShaderSources.AtmosphereMultiScatteringFrag,
-                new[] { GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler }),
-            "SkyView" => (ShaderSources.AtmosphereSkyViewFrag,
-                new[] { GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly,
-                    GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler }),
-            _ => throw new ArgumentOutOfRangeException(nameof(pass)),
-        };
-        var pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.FullscreenVert, source);
-        var elements = Assert.Single(pair.Reflection.ResourceLayouts).Elements;
-        Assert.Equal(kinds, elements.Select(e => e.Kind));
+            var request = Assert.IsType<FakeGraphicsPipelineRequest>(pipeline.Request);
+            var program = Assert.IsType<GpuShaderProgram>(request.Program);
+            Assert.Equal(id, program.Id);
+            Assert.Empty(program.Variant);
+            Assert.Equal(expected, program.Bindings);
+            var desc = request.Description;
+            var elements = Assert.IsType<FakeResourceLayout>(Assert.Single(desc.ResourceLayouts)).Description.Elements;
+            Assert.Equal(expected.Select(binding => (binding.Name, binding.Kind)), elements.Select(element => (element.Name, element.Kind)));
+            Assert.All(elements, element => Assert.Equal(GpuShaderStages.Fragment, element.Stages));
+            Assert.Equal(GpuPrimitiveTopology.TriangleList, desc.Topology);
+            Assert.Empty(desc.VertexLayouts);
+            Assert.Equal(new GpuDepthStencilState(true, false, GpuComparison.Equal), desc.DepthStencil);
+            Assert.Equal(samples, desc.Outputs.SampleCount);
+        }
+        Assert.Same(original.Request!.Value.Description.ShaderSet, rebuilt.Request!.Value.Description.ShaderSet);
+        Assert.False(Assert.IsType<FakeShaderSet>(rebuilt.Request.Value.Description.ShaderSet).Disposed);
+    }
+
+    [Theory]
+    [InlineData("sky.transmittance", "Atmosphere")]
+    [InlineData("sky.multi-scattering", "Atmosphere", "AtmoTransmittance", "AtmoClampSampler")]
+    [InlineData("sky.sky-view", "Atmosphere", "AtmoTransmittance", "AtmoMultiScattering", "AtmoClampSampler")]
+    public void ProducerPipelines_UseBundledProgramsWithExactFragmentBindings(string id, params string[] names)
+    {
+        using var device = new FakeGpuDevice();
+        using var renderer = new AtmosphereRenderer(device);
+        var pipeline = Assert.Single(((FakeGpuResourceFactory)device.Factory).GraphicsPipelines,
+            request => Assert.IsType<FakeResourceLayout>(Assert.Single(request.Description.ResourceLayouts))
+                .Description.Elements.Length == names.Length);
+        var program = Assert.IsType<GpuShaderProgram>(pipeline.Program);
+        Assert.Equal(id, program.Id);
+        Assert.Empty(program.Variant);
+        var elements = Assert.IsType<FakeResourceLayout>(Assert.Single(pipeline.Description.ResourceLayouts))
+            .Description.Elements;
+        var expected = names.Select((name, slot) => name switch
+        {
+            "Atmosphere" => new GpuShaderBinding(name, 0, slot, GpuResourceKind.UniformBuffer, 0, 0),
+            "AtmoClampSampler" => new GpuShaderBinding(name, 0, slot, GpuResourceKind.Sampler, 0, 0),
+            _ => new GpuShaderBinding(name, 0, slot, GpuResourceKind.TextureReadOnly, slot - 1, slot - 1),
+        }).ToArray();
+        Assert.Equal(names, elements.Select(e => e.Name));
+        Assert.Equal(expected.Select(b => b.Kind), elements.Select(e => e.Kind));
         Assert.All(elements, e => Assert.Equal(GpuShaderStages.Fragment, e.Stages));
-        // Metal joins the original SPIR-V binding decorations to the dense reflected layout.
-        // This also rejects a sampler declared at 3 when its actual dense position must be 2.
-        var metal = MetalShaderBuild.Pair(ShaderSources.FullscreenVert, source, null, "Atmosphere" + pass);
-        metal.Table.RequireLayoutShape(pair.Reflection.ResourceLayouts, "Atmosphere" + pass);
+        Assert.Equal(expected, program.Bindings);
     }
 
     [Theory]
@@ -484,9 +536,7 @@ public sealed class AtmosphereRendererTests
         for (int i = 0; i < names.Length; i++)
             Assert.Equal(i * 16, (int)Marshal.OffsetOf<AtmosphereRenderer.AtmosphereUbo>(names[i]));
         foreach (string source in new[] { ConsumerBindings(1), ConsumerBindings(3), ConsumerBindings(4),
-                ConsumerBindings(6), ConsumerBindings(7), ConsumerBindings(11),
-                ShaderSources.AtmosphereTransmittanceFrag, ShaderSources.AtmosphereMultiScatteringFrag,
-                ShaderSources.AtmosphereSkyViewFrag })
+                ConsumerBindings(6), ConsumerBindings(7), ConsumerBindings(11) })
         {
             int previous = -1;
             foreach (string name in names)

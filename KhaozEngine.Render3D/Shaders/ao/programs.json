@@ -1,0 +1,6 @@
+{
+  "programs": [
+    { "id": "ao.horizon", "source": "horizon.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "ao.composite", "source": "composite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

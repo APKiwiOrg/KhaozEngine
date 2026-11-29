@@ -245,6 +245,9 @@ namespace KhaozEngine.Tests.Gpu
                 // Render3D/Rendering/SkyRenderer.cs:63 and StarfieldRenderer.cs:53
                 ["Sky"] = L(AtmosphereBindings.AppendLayout(U("Sky", F))),
                 ["Starfield"] = L(U("Starfield", F)),
+                ["AO.horizon"] = L(T("DeviceDepth"), T("GeometryNormal"), T("Diffuse"), S("Point"), U("AoFrame", F)),
+                ["AO.composite"] = L(T("DeviceDepth"), T("GeometryNormal"), T("Diffuse"), S("Point"), U("AoFrame", F),
+                    T("Occlusion")),
 
                 // Render3D/Rendering/TexturedBillboardRenderer.cs:38 and TrailRenderer.cs:53
                 ["TexturedBillboard"] = L(AtmosphereBindings.AppendLayout(U("U", VF, dynamic: true), T("Tex"), S("Samp"))),
@@ -397,6 +400,8 @@ namespace KhaozEngine.Tests.Gpu
             ("ShadowMapRenderer cutout depth", ["Shadow.interiorFrame", "Shadow.cutout", "InteriorCut"]),
             ("SkyRenderer", ["Sky"]),
             ("StarfieldRenderer", ["Starfield"]),
+            ("OpaqueAmbientOcclusion horizon", ["AO.horizon"]),
+            ("OpaqueAmbientOcclusion composite", ["AO.composite"]),
             ("TexturedBillboardRenderer", ["TexturedBillboard"]),
             ("TrailRenderer", ["Trail"]),
             ("TransitionRenderer solid", ["Transition.solid"]),
@@ -424,8 +429,8 @@ namespace KhaozEngine.Tests.Gpu
             // T8-R1 keeps completeness independent of the catalogs themselves.
             // The tile-ground relief variants add their material layout and their plain and motion pipelines, two each.
             // The detail history adds four layouts and six pipelines.
-            Assert.Equal(81, ShippedLayouts.Count);
-            Assert.Equal(99, ShippedPipelines.Count);
+            Assert.Equal(83, ShippedLayouts.Count);
+            Assert.Equal(101, ShippedPipelines.Count);
             Assert.Equal(ShippedPipelines.Count,
                 ShippedPipelines.Select(p => p.Pipeline).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(ShippedLayouts.Keys.Order(StringComparer.Ordinal),

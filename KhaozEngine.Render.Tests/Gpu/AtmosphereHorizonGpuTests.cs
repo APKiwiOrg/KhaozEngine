@@ -18,23 +18,13 @@ public sealed class AtmosphereHorizonGpuTests
         fixture.Capture(.5f);
         var device = fixture.GpuDevice;
         var factory = device.Factory;
-        string source = ShaderSources.AtmosphereSkyViewFrag;
-        string fragment = source[..source.LastIndexOf("void main()", StringComparison.Ordinal)] + @"
-void main() {
-    float radius = Atmo.Planet.x + Atmo.Camera.w;
-    vec3 p = vec3(0.0, radius, 0.0);
-    vec3 d = AtmoSkyDirection(vec2(96.5 / 192.0, 54.5 / 108.0), radius);
-    float start, end; bool groundHit;
-    AtmoScatteringInterval(p, d, start, end, groundHit);
-    float tangent = -sqrt((radius - Atmo.Planet.x) * (radius + Atmo.Planet.x));
-    oColor = vec4((length(p) - radius) * 1000.0, (dot(p, d) - tangent) * 1000.0, groundHit ? 1.0 : 0.0, end);
-}";
         using var target = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
             GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.RenderTarget));
         using var staging = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
             GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.Staging));
         using var framebuffer = factory.CreateFramebuffer(null, target);
-        using var shaders = factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, fragment);
+        var program = GpuShaderBundle.FromAssembly(typeof(AtmosphereHorizonGpuTests).Assembly).Get("atmosphere-horizon");
+        using var shaders = factory.CreateShaders(program);
         using var layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("Atmosphere", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
         using var set = factory.CreateResourceSet(new GpuResourceSetDescription(layout,

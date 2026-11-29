@@ -43,18 +43,16 @@ only where the stored depth still equals the cleared far plane, i.e. true backgr
 geometry was drawn. It writes `alpha = 1` and runs before the decals. The starfield now uses the same
 background pass pattern.
 
-New `KhaozEngine.Render3D/Rendering/StarfieldRenderer.cs`, a sibling of `SkyRenderer` and
-structurally a copy of it:
+`StarfieldRenderer` uses the bundled `sky.starfield` program with the same depth policy as `SkyRenderer`.
 
 - Fullscreen triangle at z=1, `DepthStencil = (test: true, write: false, GpuComparison.Equal)`,
   `BlendAttachments = { OverrideBlend }`, drawn into `ColorDepthFB`.
-- Writes `vec4(BgColor.rgb + vec3(star), 1.0)`.
-- The star function moves verbatim from the original final blit: the same `floor(uv * vec2(220.0, 124.0))` cell
-  grid, the same `step(0.992, hash(cell)) * (0.55 + 0.45 * hash(cell + 3.7))`. It rebuilds its UV
-  from `gl_FragCoord` and a `Res` uniform lane instead of an interpolated `vUv`, matching the
-  backend-independent convention `SkyFrag` and `DecalFrag` already use.
+- Adds the star's brightness to the background RGB and writes alpha 1.
+- The pass retains the original final blit's cell grid and brightness formula. It derives UV from the
+  top-left pixel position and the `Res` uniform lane, then hashes `floor(uv * float2(220.0, 124.0))` so
+  the stars track screen-space cells.
 - One uniform buffer, per the Metal invariant (see AGENTS.md and the `GroundDecalRenderer` header).
-- `SetOutputs` rebuilds the pipeline when the MRT sample count changes for MSAA, same as `SkyRenderer`.
+- `SetOutputs` rebuilds the pipeline when the MRT sample count changes for MSAA and reuses the shader set.
 
 `Scene3D` draws the starfield before ground decals and skips it when the sky pass runs. This preserves
 the original precedence. The sky pass wrote `alpha = 1`, so the original starfield branch never ran.

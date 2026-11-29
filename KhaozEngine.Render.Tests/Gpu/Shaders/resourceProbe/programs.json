@@ -1,0 +1,6 @@
+{
+  "programs": [
+    { "id": "resourceProbe.base1", "source": "resourceBase1.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "resourceProbe.base7", "source": "resourceBase7.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

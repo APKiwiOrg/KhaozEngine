@@ -7,8 +7,9 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
 `Simulation` and `Serialization`. The `Game3D` umbrella carries both.
 
 Custom GPU factories and decorators used by `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
-must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled post passes.
-This applies even when optional post effects are disabled. See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
+must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled graphics
+programs. This applies even when optional post effects are disabled.
+See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
 
 - `IsoCamera3D` provides orthographic projection, `ScreenToRay` and `ScreenToGround` picking, and
   `Frame` to fit bounds. At the default azimuth and elevation, each ground axis rises about 0.447
@@ -812,12 +813,11 @@ This applies even when optional post effects are disabled. See the [compiled sha
   `Sky.Enabled` and `Atmosphere.Enabled`. Either sky flag resolves to `Sky`, ahead of `Starfield` and `Solid`,
   with the physical atmosphere taking precedence over the legacy sky. Selecting `Solid` or `Starfield` disables
   atmosphere. Selecting `Sky` enables the legacy sky without opting into atmosphere.
-  Since 11.9.0 the starfield is a real background pass, `StarfieldRenderer`
-  (an internal `SkyRenderer` sibling): a fullscreen triangle at the far plane with a read-only `Equal` depth test
-  paints ONLY where the stored depth still equals the cleared far plane, i.e. background where no geometry drew,
-  writing `alpha = 1` before the ground decals. Procedural stars therefore flow through the whole post chain like
-  any other scene content: they quantize/dither with the retro passes, bloom, warp under screen-space distortion,
-  and tonemap in HDR, instead of being pasted on after the chain finished. `TransparentBackground` interaction: a
+  The sky and starfield draw fullscreen triangles at the far plane. Their read-only `Equal` depth test selects
+  pixels still at the cleared depth and leaves opaque geometry untouched. They write alpha 1 before ground decals.
+  The stars then flow through the post chain, including palette dithering, bloom, distortion and HDR tonemapping.
+  The internal renderers load the [compiled background programs](../docs/SHADERS.md#engine-programs) during
+  scene construction. With `TransparentBackground`, a
   non-`Solid` background always paints alpha 1, so a transparent composite needs
   `Background = BackgroundMode.Solid` set explicitly. `Render3DPreview` already forces `Post.Starfield = false`,
   which resolves to `Solid` through the derived getter.
@@ -962,8 +962,9 @@ This applies even when optional post effects are disabled. See the [compiled sha
   distant fog loses at most `s`. `HazeDensityPerKm = 0` defaults to no extra mist, with
   `HazeScaleHeightKm = 0.25`. Downward fog rescales the horizon sky sample to the view's true scattering angle,
   so a low sun's aureole stays on horizontal rays. Physical sky follows world view rays regardless of
-  `SkyHorizon`. Static half-float LUTs are transmittance 256 by 64 and multi-scattering 32 by 32. Sky-view is
-  192 by 108, rebuilt each enabled frame with separate horizon endpoints for sky and ground.
+  `SkyHorizon`. The [compiled atmosphere passes](../docs/SHADERS.md#atmosphere-and-backgrounds) draw
+  half-float transmittance (256 by 64), multi-scattering (32 by 32) and sky-view (192 by 108) LUTs.
+  Sky view rebuilds each enabled frame with separate horizon endpoints for sky and ground.
 
   `AerialShadowSamples = 8` estimates the key light's visibility along lit model, terrain, tile-ground and
   foliage fog segments with point taps of the key shadow atlas. Valid values are 0 through 16, with 0 disabling
@@ -1036,7 +1037,8 @@ This applies even when optional post effects are disabled. See the [compiled sha
   radius is `RadiusMeters = 1.05f` and `Strength = 0.5f` caps the local loss at half of the
   opaque indirect diffuse light. It uses device depth and geometric normals at internal resolution,
   so an occluder must be visible in the frame. Direct and emissive lighting and fog in-scatter keep
-  their contribution. Native TAA resolves the shaded opaque scene with the rest of the frame.
+  their contribution. The [bundled AO passes](../docs/RENDER-PIPELINE.md#opaque-ambient-occlusion)
+  compute loss at half resolution and apply it before Native TAA resolves the shaded opaque scene.
   AO requires HDR, a single-sample scene target and a spare MRT attachment. Read
   `scene.EffectiveAmbientOcclusion`, `AmbientOcclusionFailure` and `AmbientOcclusionTextureBytes`
   for the effective path, resource failure and texture payload. Off by default.

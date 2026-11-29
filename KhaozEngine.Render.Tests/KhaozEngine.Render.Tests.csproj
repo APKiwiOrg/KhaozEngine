@@ -12,9 +12,36 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Keep architecture helper paths canonical so their test-health exemptions match. -->
     <ArchitectureTestSourceRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../test-shared'))</ArchitectureTestSourceRoot>
-    <!-- Graphics and compute GPU fixtures load this project's embedded bundle. -->
-    <KhaozShaderManifest>Gpu/Shaders/programs.json</KhaozShaderManifest>
+    <RenderShaderFixtureDirectory>$(BaseIntermediateOutputPath)$(Configuration)/$(TargetFramework)/shader-fixtures/</RenderShaderFixtureDirectory>
+    <KhaozShaderManifest>$(RenderShaderFixtureDirectory)programs.json</KhaozShaderManifest>
   </PropertyGroup>
+  <ItemGroup>
+    <RenderShaderFixture Include="Gpu/Shaders/**/*.slang;Gpu/Shaders/**/programs.json">
+      <FixturePath>%(RecursiveDir)%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
+    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/atmosphere.slang;../KhaozEngine.Render3D/Shaders/khaoz/fullscreen.slang">
+      <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
+    <RenderShaderFixture Include="../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/families/a/resourceBase1.slang;../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/families/a/resourceBase7.slang">
+      <FixturePath>resourceProbe/%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
+    <RenderShaderFixture Include="../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/families/khaoz/resourceProbe.slang">
+      <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
+  </ItemGroup>
+  <Target Name="StageRenderShaderFixtures" BeforeTargets="_KhaozRecordShaderInputs"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_StagedRenderShaderFixture Include="@(RenderShaderFixture->'$(RenderShaderFixtureDirectory)%(FixturePath)')" />
+      <_StaleRenderShaderFixture Include="$(RenderShaderFixtureDirectory)**/*" Exclude="@(_StagedRenderShaderFixture)" />
+      <KhaozShaderSource Remove="@(KhaozShaderSource)" />
+      <KhaozShaderSource Include="@(RenderShaderFixture)" />
+      <KhaozShaderManifestPart Remove="@(KhaozShaderManifestPart)" />
+      <FileWrites Include="@(_StagedRenderShaderFixture)" />
+    </ItemGroup>
+    <Delete Files="@(_StaleRenderShaderFixture)" />
+    <Copy SourceFiles="@(RenderShaderFixture)" DestinationFiles="@(_StagedRenderShaderFixture)" SkipUnchangedFiles="true" />
+  </Target>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

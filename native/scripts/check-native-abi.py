@@ -34,7 +34,9 @@ FIXTURE_MACRO = "KHAOZ_NATIVE_FIXTURE_BUILD"
 WINDOWS_IF = "#if defined(_WIN32)"
 FIXTURE_IF = f"#if defined({FIXTURE_MACRO})"
 LINKAGE_IF = "#ifdef __cplusplus"
-FIXTURE_DEFINITIONS = {"#define KHAOZ_API", "#define KHAOZ_API __declspec(dllexport)"}
+FIXTURE_EXPORT_DEFINITION = "#define KHAOZ_API __declspec(dllexport)"
+FIXTURE_EXPORT_BODY = (FIXTURE_EXPORT_DEFINITION, "#else", "#define KHAOZ_API", "#endif")
+DLL_EXPORT_TOKEN = re.compile(r"\b(?:__)?dllexport(?:__)?\b")
 ENGINE_CONSTANT = re.compile(r"KHAOZ_[A-Z0-9_]+")
 C_NAMED_DECLARATIONS = {"TypedefDecl", "RecordDecl", "EnumDecl", "EnumConstantDecl", "FunctionDecl", "VarDecl"}
 CS_TYPE = re.compile(r"\b(class|struct|enum|interface|record(?:\s+(?:class|struct))?)\s+(@?[A-Za-z_]\w*)")
@@ -122,24 +124,31 @@ def clang_nodes(node):
         yield from clang_nodes(child)
 
 
-def is_export_attribute(attr, windows, headers, name):
-    if windows:
-        return attr["kind"] == "DLLExportAttr"
-    if attr["kind"] != "VisibilityAttr":
+def is_export_attribute(attr, windows, headers, fixture_exports, name):
+    if attr["kind"] != ("DLLExportAttr" if windows else "VisibilityAttr"):
         return False
 
-    # Clang's JSON omits the visibility value but retains the attribute's spelling range.
+    # Clang's JSON retains the attribute spelling range across macro expansion.
     span = attr["range"]
     begin, end = (loc.get("spellingLoc", loc) for loc in (span["begin"], span["end"]))
     file = begin.get("file")
-    if file and file == end.get("file") and (source := headers.get(Path(file).resolve())) is not None:
-        spelling = source[begin["offset"]:end["offset"] + end["tokLen"]]
-        if match := VISIBILITY.fullmatch(uncomment(spelling)):
-            return match[1] == "default"
+    if file and file == end.get("file"):
+        path = Path(file).resolve()
+        if (source := headers.get(path)) is not None:
+            offset = begin["offset"]
+            spelling = source[offset:end["offset"] + end["tokLen"]]
+            if windows:
+                line = source.count("\n", 0, offset) + 1
+                if spelling == "dllexport" and fixture_exports.get(path) == line:
+                    return True
+            elif match := VISIBILITY.fullmatch(uncomment(spelling)):
+                return match[1] == "default"
+    if windows:
+        raise ValueError(f"public-dllexport: {name}: attribute must come from the core fixture definition")
     raise ValueError(f"public-visibility: {name}: cannot resolve literal visibility")
 
 
-def c_declarations(include_root, umbrella, public_headers, rid, target):
+def c_declarations(include_root, umbrella, public_headers, fixture_exports, rid, target):
     clang = os.environ.get("CLANG") or "clang"
     windows = rid == "win-x64"
     fixture = [f"-D{FIXTURE_MACRO}"] if windows else []
@@ -171,7 +180,8 @@ def c_declarations(include_root, umbrella, public_headers, rid, target):
             continue
 
         declarations.add((path, kind, name))
-        if not any(is_export_attribute(child, windows, public_headers, name) for child in decl.get("inner", ())):
+        if not any(is_export_attribute(child, windows, public_headers, fixture_exports, name)
+                   for child in decl.get("inner", ())):
             continue
         names = exports.setdefault(path, set())
         if (kind != "FunctionDecl" or name in names
@@ -282,20 +292,27 @@ def validate_public_header(include_root, path, contents):
             guard = macro
 
     stack = []
+    fixture_export_line = None
     for index, (number, line) in enumerate(lines):
         failure = f"public-header-line: {path}:{number}: {line}"
+        if DLL_EXPORT_TOKEN.search(line) and number != fixture_export_line:
+            raise ValueError(f"public-dllexport: {path}:{number}: export outside the core fixture definition")
         if not line.startswith("#"):
             check_vendor_tokens(path, line)
-        elif (index == 0 and guard is not None) or line in {WINDOWS_IF, FIXTURE_IF, LINKAGE_IF}:
+        elif line == FIXTURE_IF:
+            body = tuple(text for _, text in lines[index + 1:index + 5])
+            if (path != include_root / "khaoz/khaoz_core.h" or fixture_export_line is not None
+                    or not stack or lines[stack[-1][1]][1] != WINDOWS_IF or body != FIXTURE_EXPORT_BODY):
+                raise ValueError(f"public-dllexport: {path}:{number}: invalid core fixture definition")
+            fixture_export_line = lines[index + 1][0]
+            stack.append((line, index))
+        elif (index == 0 and guard is not None) or line in {WINDOWS_IF, LINKAGE_IF}:
             stack.append((line, index))
         elif line in {"#else", "#endif"} and stack:
             opening, start = stack.pop()
             if opening == LINKAGE_IF:
                 body = " ".join(text for _, text in lines[start + 1:index])
                 if line != "#endif" or not re.fullmatch(r'extern\s+"C"\s*\{|\}', body):
-                    raise ValueError(failure)
-            elif opening == FIXTURE_IF:
-                if index != start + 2 or lines[start + 1][1] not in FIXTURE_DEFINITIONS:
                     raise ValueError(failure)
             elif opening.startswith("#ifndef ") and (line != "#endif" or index != len(lines) - 1):
                 raise ValueError(failure)
@@ -319,7 +336,7 @@ def validate_public_header(include_root, path, contents):
             raise ValueError(failure)
     if stack:
         raise ValueError(f"public-header-line: {path}: unterminated {stack[-1][0]}")
-    return guard
+    return guard, fixture_export_line
 
 
 def generated_exports(path):
@@ -344,15 +361,18 @@ def source_check(root, exports):
     public_headers = {path for path in include_root.rglob("*") if path.is_file()} | area_headers | {umbrella}
     headers = {path: read_public_header(path) for path in sorted(public_headers)}
     guards = {}
+    fixture_exports = {}
     for header, contents in headers.items():
-        guard = validate_public_header(include_root, header, contents)
+        guard, fixture_export_line = validate_public_header(include_root, header, contents)
+        if fixture_export_line is not None:
+            fixture_exports[header] = fixture_export_line
         if guard is not None and guards.setdefault(guard, header) != header:
             raise ValueError(f"public-conditional: {header}: {guard} is also used by {guards[guard]}")
 
     declarations = set()
     target_exports = {}
     for rid, target in C_TARGETS.items():
-        target_declarations, target_exports[rid] = c_declarations(include_root, umbrella, headers, rid, target)
+        target_declarations, target_exports[rid] = c_declarations(include_root, umbrella, headers, fixture_exports, rid, target)
         declarations.update(target_declarations)
     for path, kind, name in sorted(declarations):
         require_engine_name(path, name, ENGINE_CONSTANT if kind == "EnumConstantDecl" else ENGINE_NAME)
@@ -397,11 +417,15 @@ def binary_exports(rid, library):
         columns = line.split()
         if not columns or not columns[0].isdigit():
             continue
-        if len(columns) < 4 or columns[3] == "[NONAME]":
+        if "[NONAME]" in columns:
             raise ValueError(f"unexpected ordinal-only PE export: {line.strip()}")
-        if len(columns) > 4 and columns[4] == "=":
+        if "(forwarded to " in line or (len(columns) > 3 and columns[3] == "="):
             raise ValueError(f"unexpected forwarded PE export: {line.strip()}")
-        exports.add(columns[3])
+        # DUMPBIN can append an equals annotation for a direct export with debug symbols.
+        direct = re.fullmatch(r"\s*[0-9]+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]{8}\s+([^\s=]+)(?:\s+=\s+.+)?\s*", line)
+        if direct is None:
+            raise ValueError(f"unrecognized PE export: {line.strip()}")
+        exports.add(direct[1])
     return exports
 
 

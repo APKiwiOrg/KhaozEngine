@@ -1,6 +1,7 @@
-#include "abi/last_error.hpp"
-#include "khaoz/khaoz_core.h"
+#include "abi/abi_guard.hpp"
 
-extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_set_last_error(const char* message) {
-    khaoz::abi::set_last_error(message);
+#include <stdexcept>
+
+extern "C" KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_record_exception(const char* message) {
+    return khaoz::abi::guard([message]() -> khaoz_status { throw std::runtime_error(message); });
 }

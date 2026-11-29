@@ -26,6 +26,39 @@ namespace {
 
 constexpr std::string_view storage_failure = "Unable to store the exception message";
 
+constexpr char invalid_utf8[] = "The native diagnostic has invalid UTF-8";
+
+bool valid_utf8(std::string_view bytes) noexcept {
+    while (!bytes.empty()) {
+        const auto lead = static_cast<unsigned char>(bytes.front());
+        bytes.remove_prefix(1);
+        if (lead < 0x80) {
+            continue;
+        }
+        if (lead < 0xC2 || lead > 0xF4) {
+            return false;
+        }
+
+        const std::size_t trailing = lead < 0xE0 ? 1 : (lead < 0xF0 ? 2 : 3);
+        if (bytes.size() < trailing) {
+            return false;
+        }
+        const auto first = static_cast<unsigned char>(bytes.front());
+        if ((lead == 0xE0 && first < 0xA0) || (lead == 0xED && first >= 0xA0) || (lead == 0xF0 && first < 0x90) ||
+            (lead == 0xF4 && first >= 0x90)) {
+            return false;
+        }
+        for (std::size_t i = 0; i < trailing; ++i) {
+            const auto continuation = static_cast<unsigned char>(bytes[i]);
+            if (continuation < 0x80 || continuation > 0xBF) {
+                return false;
+            }
+        }
+        bytes.remove_prefix(trailing);
+    }
+    return true;
+}
+
 #if defined(_WIN32)
 thread_local std::string last_error;
 thread_local bool error_storage_failed = false;
@@ -91,16 +124,17 @@ ThreadErrors last_error;
 } // namespace
 
 void khaoz::abi::set_last_error(const char* message) noexcept {
+    const char* diagnostic = valid_utf8(message) ? message : invalid_utf8;
 #if defined(_WIN32)
     try {
-        last_error.assign(message);
+        last_error.assign(diagnostic);
         error_storage_failed = false;
     } catch (...) {
         // Error reporting must still work when copying the diagnostic fails.
         error_storage_failed = true;
     }
 #else
-    last_error.record(message);
+    last_error.record(diagnostic);
 #endif
 }
 

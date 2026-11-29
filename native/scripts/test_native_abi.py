@@ -2,11 +2,13 @@
 
 import os
 import platform
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -193,6 +195,24 @@ class NativeAbiGuardTests(unittest.TestCase):
                 self.assert_rejected(result, str(header))
                 self.assertRegex(result.stderr, rf"\boffset={offset}\b")
 
+    def test_windows_dllexport_is_fixture_only(self):
+        header = self.headers / "khaoz_core.h"
+        clean = header.read_text()
+        self.assert_passed(self.run_guard("--source"))
+        fixture = (
+            "#if defined(KHAOZ_NATIVE_FIXTURE_BUILD)\n"
+            "#define KHAOZ_API __declspec(dllexport)\n"
+            "#else\n#define KHAOZ_API\n#endif\n"
+        )
+        self.assertIn(fixture, clean)
+        for replacement in (
+            "#define KHAOZ_API __declspec(dllexport)\n",
+            fixture.replace("#else\n#define KHAOZ_API\n", "#else\n#define KHAOZ_API __declspec(dllexport)\n"),
+        ):
+            with self.subTest(replacement=replacement):
+                write_lf(header, clean.replace(fixture, replacement))
+                self.assert_rejected(self.run_guard("--source"), "public-dllexport")
+
     def test_nondefault_visibility_does_not_export_core(self):
         header = self.headers / "khaoz_core.h"
         clean = header.read_text()
@@ -257,6 +277,28 @@ class NativeAbiGuardTests(unittest.TestCase):
         source.write_text(functions + "void extra_export(void) {}\n")
         subprocess.run(build, check=True, capture_output=True)
         self.assert_rejected(self.run_guard("--binary", rid, lib, *domain), "extra_export")
+
+
+class WindowsExportTests(unittest.TestCase):
+    def parse_row(self, row):
+        binary_exports = runpy.run_path(str(GUARD))["binary_exports"]
+        output = f"    ordinal hint RVA      name\n\n{row}\n\n  Summary\n"
+        with patch.dict(binary_exports.__globals__, {"tool_output": lambda *_: output}):
+            return binary_exports("win-x64", "fixture.dll")
+
+    def test_accepts_named_export_with_a_symbol_annotation(self):
+        direct = "          1    0 00001000 khaoz_native_abi_version"
+        expected = {"khaoz_native_abi_version"}
+        self.assertEqual(self.parse_row(direct), expected)
+        self.assertEqual(self.parse_row(direct + " = khaoz_native_abi_version"), expected)
+
+    def test_rejects_forwarded_export(self):
+        with self.assertRaisesRegex(ValueError, "forwarded PE export"):
+            self.parse_row("          1    0          khaoz_native_abi_version (forwarded to backend.version)")
+
+    def test_rejects_ordinal_only_export(self):
+        with self.assertRaisesRegex(ValueError, "ordinal-only PE export"):
+            self.parse_row("          1      00001000 [NONAME]")
 
 
 if __name__ == "__main__":

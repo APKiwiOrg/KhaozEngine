@@ -387,7 +387,7 @@ jobs:
           import sys
           from xml.etree import ElementTree
           counts = ElementTree.parse(sys.argv[1]).find(".//{*}Counters").attrib
-          assert int(counts["total"]) >= 9 and counts["passed"] == counts["total"], counts
+          assert int(counts["total"]) >= 10 and counts["passed"] == counts["total"], counts
           ' "$RUNNER_TEMP/native-results/loader.trx"
 
   native-lint:

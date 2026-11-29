@@ -28,6 +28,9 @@ public sealed class NativeLoaderTests
     [Fact]
     public Task LastErrorIsThreadLocal() => RunProbe("diagnostics", "khaoz_native_diagnostics_fixture");
 
+    [Fact]
+    public Task LastErrorIsValidUtf8() => RunProbe("diagnostics-utf8", "khaoz_native_diagnostics_fixture");
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -160,6 +163,9 @@ public sealed class NativeLoaderTests
                 break;
             case "diagnostics":
                 NativeDiagnosticProbe.Verify();
+                break;
+            case "diagnostics-utf8":
+                NativeDiagnosticProbe.VerifyUtf8();
                 break;
             case "current":
                 Assert.Equal(5u, KhaozNative.khaoz_native_abi_version());

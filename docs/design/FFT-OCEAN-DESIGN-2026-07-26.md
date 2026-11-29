@@ -95,6 +95,7 @@ the drain on those frames is a stale sea. That surviving drain needs a command l
 17.26.0 moved it out of frame recording and into `Scene3D.PrepareFrame`: opening a second list while the frame's
 is recording resets the immediate context on Direct3D11
 ([#423](https://github.com/APKiwiOrg/KhaozEngine/issues/423)).
+The native regression checks the drain count so the scheduling guarantee holds on software rasterizers as well.
 
 **The parameter block had to move onto the command list, and that was the whole difficulty.** The producer
 uploaded its UBO through `IGpuDevice.UpdateBuffer`, which lands when the CPU calls it, while the dispatches run

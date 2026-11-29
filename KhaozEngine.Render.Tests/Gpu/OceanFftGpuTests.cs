@@ -309,20 +309,7 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- Cost ------------------------------------------------------------------------------------------
 
-        /// <summary>
-        /// The producer's steady-state frame costs NO GPU stall, at every cascade count and resolution, and pays
-        /// exactly one on the frame it primes. That is the structural claim the kernel design plus the cross-frame
-        /// ping-pong exist to make (see <c>OceanFrameClock</c> and the ocean shaders): the seam has no
-        /// cross-dispatch barrier, so a per-FFT-stage ping-pong would drain the device 14 times per transform per
-        /// cascade. Fusing each axis into one shared-memory dispatch collapsed that to one drain per frame, and
-        /// ping-ponging the row intermediate across the frame boundary (#398) removed that one as well.
-        /// <para>
-        /// It asserts the COUNT and only logs the milliseconds. A wall-clock budget cannot be asserted here: two of
-        /// the three backends this runs on are software rasterizers, where the number means nothing. The measured
-        /// Metal cost at the shipping defaults is in the release notes, and
-        /// <c>OceanFftPingPongPerfGpuTests</c> is the harness that produces it.
-        /// </para>
-        /// </summary>
+        /// <summary>Priming drains once and inter-frame row reuse eliminates steady-state drains.</summary>
         [GpuFact]
         public void OnePrimingStallThenNoneAtEveryCascadeCountAndResolution()
         {

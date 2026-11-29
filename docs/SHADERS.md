@@ -17,8 +17,9 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
 | `KhaozEngine.Render3D` | `Shaders/ocean/programs.json` | `ocean.row`, `ocean.column` (each with `n32`, `n64`, `n128`, `n256`) | `OceanFftProducer` |
 
-Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
-set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
+Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`. Graphics owners call
+`CreateShaders(bundle.Get(id, variant))`. The ocean producer calls `CreateComputeShader(bundle.GetCompute(id, variant))`
+for each pass. `sprite` and `sprite.masked` share the sprite vertex stage
 through the `khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Render3D includes
 `Shaders/post/programs.json` from its root manifest. These post programs import `khaoz.fullscreen` for their
 fullscreen triangle. The blit samples the chain output with the orientation and transparency settings.

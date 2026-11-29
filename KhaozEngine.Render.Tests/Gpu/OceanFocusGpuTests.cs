@@ -102,10 +102,9 @@ namespace KhaozEngine.Tests.Gpu
         {
             RequireCompute();
 
-            byte[] untouched = Capture(sea => sea.CascadeResolution = resolution);
-            byte[] written = Capture(sea =>
+            byte[] untouched = CaptureAtResolution(_ => { });
+            byte[] written = CaptureAtResolution(sea =>
             {
-                sea.CascadeResolution = resolution;
                 sea.OnshoreFocusPoint = Vector2.Zero;
                 sea.OnshoreFocusStrength = 0f;
                 sea.OnshoreFocusSectors = 12;
@@ -114,8 +113,25 @@ namespace KhaozEngine.Tests.Gpu
                 sea.DomainWarpWavelengthMetres = 1250f;
             });
 
-            AssertReadsAsSea(untouched, $"ocean at {resolution} points");
             Assert.Equal(0, DifferingBytes(untouched, written));
+            // Reseeding changes the map while preserving the spectral statistics the draw reads from uniforms.
+            byte[] reseeded = CaptureAtResolution(sea => sea.Seed++);
+            Assert.True(DifferingBytes(untouched, reseeded) > 0, "The water pixels did not respond to a new ocean spectrum.");
+            AssertReadsAsSea(untouched, $"ocean at {resolution} points");
+
+            byte[] CaptureAtResolution(Action<WaterSeaState> configure)
+            {
+                var (pixels, sampled, storageOutputs) = _sea.CaptureWithOceanMaps(sea =>
+                {
+                    sea.CascadeResolution = resolution;
+                    configure(sea);
+                });
+                var output = Assert.Single(storageOutputs);
+                Assert.Equal(((uint)resolution, (uint)resolution), (output.Width, output.Height));
+                Assert.NotEmpty(sampled);
+                Assert.All(sampled, map => Assert.Same(output, map));
+                return pixels;
+            }
         }
 
         [GpuFact]

@@ -26,7 +26,15 @@ struct RepresentedLeaf {
     JPH::Quat rotation;
 };
 
+struct HullEdge {
+    uint32_t start;
+    uint32_t end;
+    uint32_t face;
+};
+
 struct PartitionedHull {
+    std::vector<JPH::Vec3> authored_points;
+    std::vector<HullEdge> edges;
     std::vector<JPH::Vec3> points;
     std::vector<JPH::Vec3> face_anchors;
     uint32_t first_face = 0;

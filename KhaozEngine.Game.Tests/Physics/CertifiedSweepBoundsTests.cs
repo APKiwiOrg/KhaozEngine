@@ -160,6 +160,26 @@ public sealed class CertifiedSweepBoundsTests
         Assert.Equal(0f, hit.Distance);
     }
 
+    [Theory]
+    [MemberData(nameof(TouchingHullSweeps))]
+    public void LargeAuthoredHullSweepIncludesRimVertexTangency(bool jolt, float directionX, float range)
+        => AssertRimTouch(jolt, directionX, range, new(1.375f, 8.75f, 0));
+
+    [Theory]
+    [MemberData(nameof(TouchingHullSweeps))]
+    public void LargeAuthoredHullSweepIncludesEdgeTangency(bool jolt, float directionX, float range)
+        => AssertRimTouch(jolt, directionX, range, new(0, 8.875f, 0));
+
+    private static void AssertRimTouch(bool jolt, float directionX, float range, Vector3 center)
+    {
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        var hull = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        Assert.True(world.SweepCapsule(new CapsuleShape(0.625f, 0.5f), Pose.At(center),
+            Vector3.UnitX * directionX, range, out SweepHit hit));
+        Assert.Equal(hull, hit.Body);
+        Assert.Equal(0f, hit.Distance);
+    }
+
     [Fact]
     public void RotatedBoxInwardBoundsAreRepairedBeforeEvidencePublication()
     {

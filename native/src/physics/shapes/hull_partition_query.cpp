@@ -1,5 +1,6 @@
 #include "physics/shapes/hull_partition_query.hpp"
 
+#include "physics/shapes/hull_feature_touch.hpp"
 #include "physics/world/world.hpp"
 
 #include <Jolt/Geometry/EPAPenetrationDepth.h>
@@ -94,13 +95,6 @@ uint32_t nearest_feature(const HullBoundary& boundary, JPH::Vec3Arg normal) {
     return face->feature_id;
 }
 
-struct CapsuleAxis {
-    JPH::Vec3 center;
-    JPH::Vec3 direction;
-    float radius;
-    float half_length;
-};
-
 struct InitialCapsuleContact {
     bool separates = false;
     bool excludes_penetration = false;
@@ -133,6 +127,10 @@ std::optional<JPH::Vec3> tangent_witness(const HullBoundary& boundary, const Cap
 }
 
 InitialCapsuleContact initial_contact(const HullBoundary& boundary, const CapsuleAxis& capsule) {
+    if (const auto feature = hull_feature_touch(boundary.hull, capsule))
+        return {false, true,
+                PartitionHit{boundary.authored_origin + boundary.rotation * feature->point,
+                             boundary.rotation * feature->normal, 0, feature->face}};
     InitialCapsuleContact result;
     for (const auto& face : boundary.faces()) {
         const auto normal = to_vec(face.normal);

@@ -2020,7 +2020,7 @@ change the captured diagnostics.
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.MessengerUnavailable` | Refuses validation-enabled CI instance creation without a debug-utils messenger. | `Site` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.LoaderUnavailable` | Refuses native instance creation when the Vulkan loader cannot be resolved. | `LoaderExceptionType`, `Probe` |
-| `ShaderValidationArgumentException`, `ShaderValidationRefusal.SpirvLengthInvalid` | Refuses an empty or unaligned SPIR-V module at shader-cache admission. | `ParamName`, `ByteLength`, `WordBytes` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.SpirvLengthInvalid` | Refuses an incomplete five-word SPIR-V header or a partial word before rewriting or module creation. | `ParamName`, `ByteLength`, `WordBytes` |
 | `VulkanVertexInputException`, `VulkanVertexInputRefusal.InstanceDivisorUnsupported` | Refuses an instance divisor that the enabled Vulkan core vertex input cannot express. | `ParamName`, `InstanceStepRate`, `Slot`, `MaximumStepRate` |
 | `VulkanResourceSetRingException`, `VulkanResourceSetRingRefusal.RingBufferUsedAsStorage` | Refuses a ring-backed uniform buffer through a storage binding that cannot apply its frame base. | `ParamName`, `ElementName`, `Binding`, `ResourceKind` |
 | `VulkanResourceSetRingException`, `VulkanResourceSetRingRefusal.UniformBufferNotRingBacked` | Refuses a Vulkan uniform binding without its required ring. | `ParamName`, `ElementName`, `Binding`, `ActualUsage` |

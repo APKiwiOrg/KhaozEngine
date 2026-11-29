@@ -252,8 +252,8 @@ typedef struct khaoz_gpu_shader_stage_desc {
     const void* spirv;
     const char* entry_point;
     uint32_t spirv_bytes;
-    uint32_t entry_point_bytes;
-    uint32_t precise;
+    uint32_t entry_point_bytes; /* Byte span of the supplied stage's UTF-8 entry name, excluding its terminator. */
+    uint32_t precise; /* Set to 1 when the supplied SPIR-V already declares its binary32 float-controls policy. */
 } khaoz_gpu_shader_stage_desc;
 
 typedef struct khaoz_gpu_shader_binding {

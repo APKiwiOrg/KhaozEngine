@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <mutex>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -38,6 +39,13 @@ bool disable_next_float_controls{};
 bool disable_float_controls{};
 bool hold_shader_creation{};
 bool shader_creation_entered{};
+bool fail_shader_creation{};
+bool observe_shader_modes{};
+struct shader_modes {
+    uint32_t observed;
+    uint32_t precise;
+};
+shader_modes shader_modes_seen{};
 
 void report_validation_error();
 
@@ -145,6 +153,7 @@ VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks*
     held_device = VK_NULL_HANDLE;
     submitted = released = 0;
     release_only_waited_submissions = false;
+    observe_shader_modes = false;
 }
 
 void report_validation_error() {
@@ -202,6 +211,37 @@ VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice device, VkPhysicalDeviceP
     }
 }
 
+void record_shader_modes(const VkShaderModuleCreateInfo& desc) {
+    constexpr uint32_t op_entry_point = 15;
+    constexpr uint32_t op_execution_mode = 16;
+    constexpr uint32_t signed_zero_inf_nan_preserve = 4461;
+    const std::span words{desc.pCode, desc.codeSize / sizeof(uint32_t)};
+    constexpr uint32_t execution_model_vertex = 0;
+    constexpr uint32_t execution_model_fragment = 4;
+    uint32_t entry{};
+    uint32_t stage{};
+    for (size_t offset = 5; offset < words.size();) {
+        const auto length = words[offset] >> 16u;
+        if (length == 0 || length > words.size() - offset)
+            return;
+        const auto opcode = words[offset] & 0xffffu;
+        if (opcode == op_entry_point && length >= 3) {
+            const auto model = words[offset + 1];
+            stage = 0;
+            if (model == execution_model_vertex)
+                stage = static_cast<uint32_t>(VK_SHADER_STAGE_VERTEX_BIT);
+            else if (model == execution_model_fragment)
+                stage = static_cast<uint32_t>(VK_SHADER_STAGE_FRAGMENT_BIT);
+            entry = words[offset + 2];
+            shader_modes_seen.observed |= stage;
+        }
+        if (opcode == op_execution_mode && length == 4 && words[offset + 1] == entry &&
+            words[offset + 2] == signed_zero_inf_nan_preserve && words[offset + 3] == 32)
+            shader_modes_seen.precise |= stage;
+        offset += length;
+    }
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL create_shader(VkDevice device, const VkShaderModuleCreateInfo* desc,
                                              const VkAllocationCallbacks* allocator, VkShaderModule* result) {
     {
@@ -211,6 +251,10 @@ VKAPI_ATTR VkResult VKAPI_CALL create_shader(VkDevice device, const VkShaderModu
             changed.notify_all();
             changed.wait(lock, [] { return !hold_shader_creation; });
         }
+        if (std::exchange(fail_shader_creation, false))
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
+        if (observe_shader_modes)
+            record_shader_modes(*desc);
     }
     return find<PFN_vkCreateShaderModule>(device, "vkCreateShaderModule")(device, desc, allocator, result);
 }
@@ -325,7 +369,19 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         hold_shader_creation = false;
         changed.notify_all();
         break;
+    case gpu_fixture_command::fail_next_shader_creation:
+        fail_shader_creation = true;
+        break;
+    case gpu_fixture_command::observe_shader_modes:
+        shader_modes_seen = {};
+        observe_shader_modes = true;
+        break;
     }
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_shader_modes(shader_modes* modes) {
+    std::lock_guard lock(control);
+    *modes = shader_modes_seen;
 }
 
 extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL

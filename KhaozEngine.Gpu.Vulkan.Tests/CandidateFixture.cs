@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
@@ -7,6 +8,7 @@ internal sealed class CandidateFixture : IDisposable
 {
     internal enum Command : byte
     {
+        LoseNextSubmit = 0,
         FailNextIdle = 1,
         HoldBlockingWait = 2,
         AwaitBlockingWait = 3,
@@ -24,10 +26,22 @@ internal sealed class CandidateFixture : IDisposable
         HoldShaderCreation = 16,
         AwaitShaderCreation = 17,
         ReleaseShaderCreation = 18,
+        FailNextShaderCreation = 19,
+        ObserveShaderModes = 20,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     delegate void Control(Command command);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeShaderModes
+    {
+        internal uint Observed;
+        internal uint Precise;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate void ReadShaderModes(out NativeShaderModes modes);
 
     readonly nint _library;
     readonly Control _control;
@@ -50,6 +64,14 @@ internal sealed class CandidateFixture : IDisposable
     }
 
     internal void Invoke(Command command) => _control(command);
+
+    internal (GpuShaderStages Observed, GpuShaderStages Precise) ShaderModes()
+    {
+        var read = Marshal.GetDelegateForFunctionPointer<ReadShaderModes>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_shader_modes"));
+        read(out var modes);
+        return ((GpuShaderStages)modes.Observed, (GpuShaderStages)modes.Precise);
+    }
 
     public void Dispose() => NativeLibrary.Free(_library);
 }

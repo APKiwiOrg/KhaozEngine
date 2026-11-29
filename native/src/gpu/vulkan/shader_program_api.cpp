@@ -2,6 +2,7 @@
 #include "shader_program.hpp"
 
 #include <cstring>
+#include <exception>
 #include <utility>
 
 namespace {
@@ -71,7 +72,18 @@ khaoz_status KHAOZ_CALL khaoz_gpu_shader_program_create(khaoz_gpu_handle owner,
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(program) = 0;
         const auto& request = descriptor(desc);
-        auto value = device.while_unlocked(lock, [&] { return create_program(device, request); });
+        std::shared_ptr<shader_program> value;
+        std::exception_ptr failure;
+        try {
+            value = device.while_unlocked(lock, [&] { return create_program(device, request); });
+        } catch (...) {
+            failure = std::current_exception();
+        }
+
+        if (device.is_lost())
+            require_unfaulted(VK_ERROR_DEVICE_LOST);
+        if (failure)
+            std::rethrow_exception(failure);
         device.require_live();
         *program = registry().add(owner, KHAOZ_GPU_KIND_SHADER_PROGRAM, std::move(value));
     });

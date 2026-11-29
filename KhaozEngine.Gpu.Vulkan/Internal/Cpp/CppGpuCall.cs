@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
@@ -61,7 +62,7 @@ internal static unsafe class CppGpuCall
             },
             KHAOZ_GPU_REASON_FLOAT_CONTROLS => new GpuShaderPolicyUnsupportedException(
                 GpuShaderPolicyRefusal.FloatControlsUnavailable, (GpuShaderStages)refusal.shader_stage),
-            KHAOZ_GPU_REASON_SPIRV_LENGTH => SpirvLength((int)refusal.invalid_value, message),
+            KHAOZ_GPU_REASON_SPIRV_LENGTH => SpirvValidation.InvalidLength((int)refusal.invalid_value),
             KHAOZ_GPU_REASON_SHADER_MODULE => new VulkanResultException(VulkanResultRefusal.NativeCallFailed, message)
             {
                 Call = "vkCreateShaderModule",
@@ -87,13 +88,6 @@ internal static unsafe class CppGpuCall
             },
         };
     }
-
-    internal static ShaderValidationArgumentException SpirvLength(int byteLength, string message)
-        => new(ShaderValidationRefusal.SpirvLengthInvalid, message, "spirv")
-        {
-            ByteLength = byteLength,
-            WordBytes = sizeof(uint),
-        };
 
     internal static string Message(string operation)
     {

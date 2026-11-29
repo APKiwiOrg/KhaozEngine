@@ -289,11 +289,14 @@ TEST_SUITE("GpuDevice") {
             sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &vertex, &fragment, nullptr, 0};
         khaoz_gpu_handle program{};
         khaoz_gpu_refusal refusal{};
-        fragment.spirv_bytes = 3;
-        CHECK(khaoz_gpu_shader_program_create(device.id, &desc, &program, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_SPIRV_LENGTH));
-        CHECK(refusal.invalid_value == 3);
-        CHECK(refusal.shader_stage == abi_u32(KHAOZ_GPU_SHADER_FRAGMENT));
+        for (const uint32_t length : {4u, 21u}) {
+            fragment.spirv_bytes = length;
+            CHECK(khaoz_gpu_shader_program_create(device.id, &desc, &program, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_SPIRV_LENGTH));
+            CHECK(refusal.invalid_value == length);
+            CHECK(refusal.shader_stage == abi_u32(KHAOZ_GPU_SHADER_FRAGMENT));
+        }
 
         fragment.spirv_bytes = shader_fixture_bytes;
         ok(khaoz_gpu_shader_program_create(device.id, &desc, &program, nullptr));

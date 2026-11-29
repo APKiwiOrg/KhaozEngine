@@ -15,13 +15,12 @@ internal sealed unsafe partial class CppGpuFactory
             throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.FloatControlsUnavailable, GpuShaderStages.Vertex);
 
         ReadOnlySpan<byte> vertex = program.Vertex.Spirv.Span;
-        if (program.VertexPreciseMath)
-        {
-            if (vertex.Length < 5 * sizeof(uint) || vertex.Length % sizeof(uint) != 0)
-                throw SpirvLength(vertex.Length, "SPIR-V requires a header and whole words.");
-            vertex = SpirvPreciseMath.Declare(vertex.ToArray());
-        }
         ReadOnlySpan<byte> fragment = program.Fragment.Spirv.Span;
+        SpirvValidation.RequireLength(vertex.Length);
+        SpirvValidation.RequireLength(fragment.Length);
+        if (program.VertexPreciseMath)
+            vertex = SpirvPreciseMath.Declare(vertex.ToArray());
+
         ReadOnlySpan<byte> entry = VulkanPipelineApi.SpirvEntryPoint;
         var bindings = new khaoz_gpu_shader_binding[program.Bindings.Count];
         for (int i = 0; i < bindings.Length; i++)

@@ -81,6 +81,13 @@ public static class ShaderBundleBuilder
         if (!vertex.Bindings.SequenceEqual(fragment.Bindings))
             throw new ShaderBuildException(
                 ShaderBuildFailure.ManifestInvalid, "The vertex and fragment reflection give different bindings.");
+        if (variant.FragmentTargetDefines.Values.Any(defines => defines.Count != 0))
+        {
+            FragmentTargetReflection.RequireSameResources(graphics.Fragment, SlangTarget.Spirv, vertex.SpirvReflection, fragment.SpirvReflection);
+            FragmentTargetReflection.RequireSameResources(graphics.Fragment, SlangTarget.Metal, vertex.MetalReflection, fragment.MetalReflection);
+            FragmentTargetReflection.RequireSameResources(graphics.Fragment, SlangTarget.Hlsl, vertex.HlslReflection, fragment.HlslReflection);
+            FragmentTargetReflection.RequireSameVaryings(graphics.Fragment, fragment.SpirvReflection, fragment.MetalReflection, fragment.HlslReflection);
+        }
         D3D11LinkageRules.RequireRegisters(vertex.Bindings);
         return new BundleGraphicsProgram(program.Id, variant.Name, vertex.Bindings, graphics.VertexPreciseMath, vertex.Code, fragment.Code);
     }
@@ -97,11 +104,11 @@ public static class ShaderBundleBuilder
     private static BuiltStage BuildStage(
         SlangCompiler compiler, string? validator, string source, string entryPoint, string stage, ManifestVariant variant, bool preciseMath)
     {
-        var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant.Defines, preciseMath);
+        var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant, preciseMath);
         if (validator is not null)
             SpirvValidator.Validate(validator, spirv.OutputPath);
-        var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant.Defines, preciseMath);
-        var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant.Defines, preciseMath);
+        var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant, preciseMath);
+        var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant, preciseMath);
         if (stage is "vertex" or "fragment")
             D3D11LinkageRules.RequireVaryings(entryPoint, stage, spirv.Reflection);
         var msl = RequireEntryPoint(entryPoint, SlangTarget.Metal, metal.Text);

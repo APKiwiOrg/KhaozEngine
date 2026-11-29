@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -43,7 +44,7 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
                         throw InvalidManifest(path, $"the id must start with '{family}.'", current, current);
                     if (!seen.Add(current))
                         throw InvalidManifest(path, "the id appears twice", current, current);
-                    var program = ReadProgram(current, element, folder);
+                    var program = ReadProgram(current, element, folder, path);
                     programs.Add(family is null ? program : program with { Source = $"{family}/{program.Source}" });
                     current = null;
                 }
@@ -92,7 +93,7 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
             && segments[0].IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
     }
 
-    private static ShaderBuildException InvalidManifest(
+    internal static ShaderBuildException InvalidManifest(
         string path, string reason, string? programId = null, string? parameter = null, Exception? cause = null)
     {
         var subject = programId is null ? "" : $" program '{programId}'";
@@ -101,7 +102,7 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
         { ProgramId = programId, Parameter = parameter };
     }
 
-    private static ManifestProgram ReadProgram(string id, JsonElement element, string folder)
+    private static ManifestProgram ReadProgram(string id, JsonElement element, string folder, string path)
     {
         var source = RequiredString(element, "source");
         if (Path.IsPathRooted(source) || source.Split('/', '\\').AsSpan().Contains(".."))
@@ -110,10 +111,11 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
             throw new FormatException($"'source' {source} must be a .slang file");
         if (!File.Exists(Path.Combine(folder, source)))
             throw new FormatException($"'source' {source} does not exist");
-        return new ManifestProgram(id, source, ManifestProgramStages.Read(element), ReadVariants(element));
+        var stages = ManifestProgramStages.Read(element);
+        return new ManifestProgram(id, source, stages, ReadVariants(element, stages, path, id));
     }
 
-    private static List<ManifestVariant> ReadVariants(JsonElement element)
+    private static List<ManifestVariant> ReadVariants(JsonElement element, ManifestProgramStages stages, string path, string id)
     {
         var variants = new List<ManifestVariant>();
         if (!element.TryGetProperty("variants", out _))
@@ -139,7 +141,10 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
                         throw new FormatException($"define '{define.Name}' must have a string value");
                     defines.Add(define.Name, define.Value.GetString()!);
                 }
-            variants.Add(new ManifestVariant(name, defines));
+            variants.Add(new ManifestVariant(name, defines)
+            {
+                FragmentTargetDefines = ManifestFragmentTargetDefines.Read(variant, stages, defines, path, id),
+            });
         }
         if (variants.Count == 0)
             throw new FormatException("'variants' lists no variant");
@@ -151,6 +156,8 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
         var value = RequiredString(element, name);
         return Identifier.IsMatch(value) ? value : throw new FormatException($"'{name}' must be an identifier");
     }
+
+    internal static bool IsIdentifier(string value) => Identifier.IsMatch(value);
 
     private static string RequiredString(JsonElement element, string name)
     {
@@ -171,4 +178,9 @@ public sealed record ManifestProgram(
     string Id, string Source, ManifestProgramStages Stages, IReadOnlyList<ManifestVariant> Variants);
 
 /// <summary>One compiled variant of a program and the preprocessor defines that select it.</summary>
-public sealed record ManifestVariant(string Name, IReadOnlyDictionary<string, string> Defines);
+public sealed record ManifestVariant(string Name, IReadOnlyDictionary<string, string> Defines)
+{
+    /// <summary>Additional preprocessor defines for each named fragment target.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> FragmentTargetDefines { get; init; } =
+        ReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>.Empty;
+}

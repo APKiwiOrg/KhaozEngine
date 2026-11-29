@@ -12,7 +12,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.ShaderBuild;
 
-public sealed class BundleBuildTests : IDisposable
+public sealed partial class BundleBuildTests : IDisposable
 {
     internal static readonly Lazy<string> PinnedSlangc = new(() => SlangcResolver.Resolve(
         SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json")),

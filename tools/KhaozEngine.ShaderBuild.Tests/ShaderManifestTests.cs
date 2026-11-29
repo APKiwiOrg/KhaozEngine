@@ -7,7 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.ShaderBuild;
 
-public sealed class ShaderManifestTests : IDisposable
+public sealed partial class ShaderManifestTests : IDisposable
 {
     private readonly string _folder =
         Path.Combine(Path.GetTempPath(), "khaozengine-shader-manifest-tests", Guid.NewGuid().ToString("N"));

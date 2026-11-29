@@ -30,6 +30,8 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
             var bundle = GpuShaderBundle.FromAssembly(assembly);
             Assert.Equal(SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json")).Version, bundle.SlangVersion);
             Assert.Equal("vertexMain", bundle.Get("sprite").Vertex.EntryPoint);
+            var targeted = bundle.Get(BundleBuildTests.FragmentTargetProgram, "targeted");
+            Assert.Matches(@"half4\(.+\)\s*\*\s*half4\(", targeted.Fragment.Msl);
         }
         finally
         {
@@ -44,6 +46,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         var dependencies = XDocument.Load(nuspec).Descendants().Where(element => element.Name.LocalName == "dependency")
             .Select(element => (string?)element.Attribute("id"));
         Assert.DoesNotContain("KhaozEngine.ShaderBuild", dependencies);
+        Assert.DoesNotContain(package.Entries, entry => entry.Name == "programs.json" || entry.Name.EndsWith(".slang", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -167,12 +170,13 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         {
             Folder = Path.Combine(AppContext.BaseDirectory, "shader-targets-fixture", Guid.NewGuid().ToString("N"));
             BundleBuildTests.CopyFamilyFixture(Shaders);
+            BundleBuildTests.CopyFragmentTargetFixture(Path.Combine(Shaders, "fragmentTargets"));
             File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "sprite.slang"), Path.Combine(Shaders, "sprite.slang"));
             File.WriteAllText(
                 Path.Combine(Shaders, "programs.json"),
                 """
                 {
-                  "include": ["a/programs.json"],
+                  "include": ["a/programs.json", "fragmentTargets/programs.json"],
                   "programs": [ { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" } ]
                 }
                 """);

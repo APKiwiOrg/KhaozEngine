@@ -154,6 +154,19 @@ sets `Parameter` to the offending path when available. A duplicate id or an id o
 sets both `ProgramId` and `Parameter` to the id. An incomplete or mixed stage shape, `vertexPreciseMath`
 on a compute entry, or any `computePreciseMath` field is invalid.
 
+### Fragment target defines
+
+A graphics variant may set `fragmentTargetDefines`, such as `{"metal":{"USE_HALF":"1"}}`. Its exact target keys
+are `spirv`, `metal` and `hlsl`. Each maps macro identifiers to string values. A macro can appear for several
+targets, but a target macro cannot also appear in the variant's shared defines. The build combines them in
+ordinal macro order for that fragment target only. Omitted and empty maps preserve the default compile arguments.
+Use target defines for local shader math or sampling while keeping resource layouts and fragment inputs and
+outputs identical. Use a separate variant for a different layout or signature.
+
+An invalid `fragmentTargetDefines` map, including any such map on a compute variant, sets `Parameter` to the
+offending property, target or macro name. A fragment signature mismatch across targets names the
+`EntryPoint` and `Varying`.
+
 ## Writing a program
 
 - Every resource carries `[[vk::binding(binding, set)]]` and every user varying `[[vk::location(n)]]`, so a

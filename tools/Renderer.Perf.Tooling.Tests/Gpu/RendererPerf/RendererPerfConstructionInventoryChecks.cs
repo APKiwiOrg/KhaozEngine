@@ -97,6 +97,7 @@ internal static class RendererPerfConstructionInventoryChecks
             var r = i.Recipes[e.InputId];
             var earlier = i.FactoryEvents.Where(other => other.OperationOrdinal == e.OperationOrdinal && other.Ordinal < e.Ordinal && other.OutputId.HasValue);
             if (!earlier.Any(other => other.Kind == RendererPerfFactoryKind.Shader && (uint)other.InputId < (uint)i.Shaders.Length
+                && i.Shaders[other.InputId].BundleProgram == i.Shaders[r.ShaderId].BundleProgram
                 && i.Shaders[other.InputId].Stages.SequenceEqual(i.Shaders[r.ShaderId].Stages)))
                 reasons.Add("Pipeline source has no prior successful operation-local shader factory.");
             foreach (int id in r.LayoutIds)

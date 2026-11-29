@@ -1,0 +1,26 @@
+{
+  "programs": [
+    {
+      "id": "ocean.row",
+      "source": "row.slang",
+      "compute": "computeMain",
+      "variants": [
+        { "name": "n32", "defines": { "KE_OCEAN_N": "32" } },
+        { "name": "n64", "defines": { "KE_OCEAN_N": "64" } },
+        { "name": "n128", "defines": { "KE_OCEAN_N": "128" } },
+        { "name": "n256", "defines": { "KE_OCEAN_N": "256" } }
+      ]
+    },
+    {
+      "id": "ocean.column",
+      "source": "column.slang",
+      "compute": "computeMain",
+      "variants": [
+        { "name": "n32", "defines": { "KE_OCEAN_N": "32" } },
+        { "name": "n64", "defines": { "KE_OCEAN_N": "64" } },
+        { "name": "n128", "defines": { "KE_OCEAN_N": "128" } },
+        { "name": "n256", "defines": { "KE_OCEAN_N": "256" } }
+      ]
+    }
+  ]
+}

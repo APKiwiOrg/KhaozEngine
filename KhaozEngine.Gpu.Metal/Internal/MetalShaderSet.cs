@@ -130,18 +130,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         }
     }
 
-    /// <summary>
-    /// The seam's <see cref="IGpuComputeShader"/>: one compiled kernel plus the workgroup size read out of its
-    /// SPIR-V.
-    /// <para>
-    /// THE SIZE COMES OFF THE MODULE AND NOT OFF A DESCRIPTION, unchanged from every other backend
-    /// (<c>SpirvLocalSize</c>). MSL does not carry the workgroup size the way SPIR-V does, and Metal needs those
-    /// exact numbers for <c>dispatchThreadgroups</c>'s <c>threadsPerThreadgroup</c>, so the module is the only
-    /// honest source. The incumbent takes them from <c>ComputePipelineDescription.ThreadGroupSize*</c>, which
-    /// validates nothing against the shader and is the silent-failure shape <c>SpirvLocalSize</c>'s own header
-    /// records.
-    /// </para>
-    /// </summary>
+    /// <summary>A compiled compute kernel with the workgroup dimensions Metal requires at dispatch.</summary>
     internal sealed class MetalComputeShader : IGpuComputeShader, IMetalOwnedResource
     {
         readonly IDeviceLiveness _liveness;
@@ -180,10 +169,13 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// caller needs it.</summary>
         internal bool IsDisposed => _disposed;
 
-        /// <summary>The kernel function, which is what a compute pipeline is created from.</summary>
-        /// <exception cref="MetalShaderFunctionException">FunctionReleased identifies this shader's released function.</exception>
+        /// <summary>The kernel source and compile configuration used by pipeline diagnostics.</summary>
         internal MetalShaderEvidence? Evidence { get; }
 
+        /// <summary>The bundled kernel used to validate the pipeline's exact layout.</summary>
+        internal GpuComputeProgram? Program { get; init; }
+
+        /// <summary>The compiled kernel function used to create a compute pipeline.</summary>
         internal MTLFunction Function => _disposed
             ? throw new MetalShaderFunctionException(MetalShaderFunctionRefusal.FunctionReleased,
                 "This native Metal compute shader is disposed, so its function is released.")

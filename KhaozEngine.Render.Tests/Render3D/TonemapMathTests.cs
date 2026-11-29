@@ -1,16 +1,11 @@
 using System;
+using System.IO;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// Pure headless coverage for <see cref="TonemapMath"/>: the C# mirror of the GLSL <c>TonemapFrag</c> tonemap
-    /// (per-channel operator curve, luma-mapped hue-preserving rescale, and the ChromaPreservation mix). No GPU.
-    /// TonemapMath is the single source this test and the shader mirror. The factor-0 short-circuit is the load-bearing
-    /// invariant: at ChromaPreservation 0 the output must be exactly the legacy per-channel result (the engine's
-    /// most-shipped pixel stays byte-identical), which the real-hardware golden gate then confirms end to end.
-    /// </summary>
+    /// <summary>Headless coverage for <see cref="TonemapMath"/> and the live shader copies of its operator.</summary>
     public sealed class TonemapMathTests
     {
         const int Aces = 0;
@@ -143,12 +138,21 @@ namespace KhaozEngine.Tests.Render3D
             }
         }
 
-        [Fact]
-        public void Shader_uniformly_fits_the_luminance_mapped_vector_before_blending()
+        [Theory]
+        [InlineData("glsl")]
+        [InlineData("slang")]
+        public void Shader_uniformly_fits_the_luminance_mapped_vector_before_blending(string copy)
             => Assert.Contains(
                 "huePreserving /= max(1.0, max(huePreserving.r, max(huePreserving.g, huePreserving.b)));",
-                ShaderSources.TonemapFrag,
+                Source(copy),
                 StringComparison.Ordinal);
+
+        static string Source(string copy) => copy switch
+        {
+            "glsl" => ShaderSources.TonemapCommonGlsl,
+            "slang" => File.ReadAllText(Path.Combine(SourceSweep.Render3DRoot(), "Shaders/khaoz/tonemap.slang")),
+            _ => throw new ArgumentOutOfRangeException(nameof(copy)),
+        };
 
         [Fact]
         public void Factor1_OutputLuma_EqualsOperatorOfInputLuma()

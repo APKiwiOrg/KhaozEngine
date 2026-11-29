@@ -1,4 +1,5 @@
 target_sources(khaoz_native_tests PRIVATE audio_streaming.cpp)
+khaoz_add_doctest(audio.Streaming 1 --test-suite=audio-streaming)
 
 add_executable(khaoz_native_audio_decoder audio_decoder.cpp)
 target_link_libraries(khaoz_native_audio_decoder PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings)

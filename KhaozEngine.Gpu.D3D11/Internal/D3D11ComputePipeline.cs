@@ -68,6 +68,12 @@ namespace KhaozEngine.Gpu.D3D11.Internal
 
             Shader = shader;
             ResourceLayouts = D3D11ResourceLayout.RequireAll(description.ResourceLayouts, "compute");
+            if (shader.Program is { } program)
+            {
+                GpuShaderBindingCheck.RequireMatches(program,
+                    Array.ConvertAll(ResourceLayouts, layout => new GpuResourceLayoutDescription(layout.Elements.ToArray())));
+                D3D11RegisterScheme.RequireBundleRegisters(program, ResourceLayouts);
+            }
             _diagnostics = D3D11PipelineIdentity.Compute(shader.Preparation, ResourceLayouts);
             _binding = new(liveness, () => shader.Bytecode, _ => new Binding(shader.ShaderHandle));
         }

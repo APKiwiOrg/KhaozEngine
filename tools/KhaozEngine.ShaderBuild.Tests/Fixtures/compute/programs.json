@@ -1,0 +1,8 @@
+{
+  "programs": [
+    {
+      "id": "storage", "source": "storage.slang", "compute": "computeMain",
+      "variants": [ { "name": "wide", "defines": { "GROUP_X": "8" } } ]
+    }
+  ]
+}

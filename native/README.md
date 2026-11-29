@@ -38,6 +38,39 @@ build installs the union for core and the selected domains before CMake runs. Ub
 and lint jobs use the same domains and install their prerequisites from
 `native/ci/linux-lint-packages/<domain>.txt`.
 
+### Platform domain
+
+Pass `-DKHAOZ_NATIVE_DOMAINS=platform` to configure the vendored SDL3 static library. It builds
+video, events, joystick and gamepad support with HIDAPI, including offscreen and dummy video
+drivers. It retains Vulkan surface and macOS Metal view support for the engine's render backends.
+The SDL audio, render, GPU, camera, dialog, tray, haptic, sensor, process and storage backends are
+disabled. SDL's dynamic API is disabled. The platform registers both headless CTest cases through
+`khaoz_native_tests`. A separate C executable links SDL for runtime dependency inspection.
+
+Linux builds X11 and Wayland. X11 client libraries, Wayland client, cursor and EGL, xkbcommon,
+udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The build excludes
+KMSDRM, libdecor and the Linux console keyboard path. X11 and Wayland handle their own keyboard
+input, and the Linux joystick backend retains its evdev timestamps.
+
+The Linux build-tree CMake adaptation gives SDL its own Wayland and D-Bus package queries. They
+use verified header and library paths and installed version metadata. The vendor sources stay
+unchanged, and other domains can use CMake's normal pkg-config commands. The image's
+`wayland-scanner` reads the vendored XML into the build directory. Configuration requires the
+offscreen, dummy, X11 and Wayland drivers on Linux and requires the X11 and Wayland runtime
+loading paths.
+
+On Windows, SDL builds RawInput, XInput, Windows.Gaming.Input, DirectInput and HIDAPI with the
+static CRT. CMake uses SDL's actual SDK probes for XInput, Windows.Gaming.Input and DirectInput and
+requires the resulting drivers. It also requires DXGI and DXGI 1.6 for display and HDR discovery,
+Tablet PC support for pen gesture handling, RoAPI for WinRT initialization and Shell Scaling
+for DPI support.
+
+CMake pre-answers the GameInput header probe as absent because the driver requires GDK sources
+outside the vendor set. It also skips the Direct3D 9, Direct3D 11, DirectDraw and unused DXGI 1.5
+probes, the DirectSound and WASAPI header probes, the Media Foundation camera probe and the
+Windows Sensors probe. The platform build delegates rendering and audio to the engine's backends
+and disables SDL camera and sensor subsystems.
+
 ## ABI ownership
 
 `include/khaoz/khaoz_core.h` defines the library-wide ABI version, fixed-width status type, Cdecl
@@ -70,6 +103,27 @@ sh native/scripts/generate-bindings.sh --check
 python3 native/scripts/check-native-abi.py --source
 ```
 
+### Visual decode
+
+The `image` domain probes encoded visual headers and decodes into a caller-owned RGBA8 buffer.
+Probe reads metadata only. Decode checks the expected dimensions before and after pixel decoding,
+and publishes pixels only on success. Bounded decode charges live allocations, including allocator
+headers, both blocks during realloc and the used part of the caller's RGBA destination. The result
+reports the measured native and combined byte peaks, plus the attempted peak on budget refusal.
+The domain uses memory input and has no dependency on video or graphics initialization.
+Top-down BI_RGB and BI_BITFIELDS BMPs use budgeted scratch storage to reverse their rows before
+decode. For 32-bit BI_RGB, the native path preserves the fourth byte as alpha whenever any pixel
+has a nonzero alpha byte. An entirely zero alpha channel becomes opaque, matching StbImageSharp.
+
+### JPEG thumbnails
+
+The image domain also probes and decodes 8-bit baseline and extended sequential Huffman JPEG
+thumbnails at `ceil(width / 8)` by `ceil(height / 8)`. Source edges are limited to 1 through 16384
+pixels. The probe reads through the frame header. The decoder stores one sample per coded block
+and checks the scans through EOI before writing straight RGBA8 into the caller's buffer. Insufficient
+capacity reports the required dimensions and byte count and leaves the destination untouched. The
+peak fields on the shared result record are reserved for visual decode.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses
@@ -91,8 +145,8 @@ Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNa
 in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
 `lib/<rid>` directory. The import copies the library beside the test assemblies and under
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
-Builds without the property need no native files. The loader suite also takes
-`KhaozNativeFixturePath` for its test-only libraries.
+Builds without the property need no native files. The Native, Render and BugReports.Client test projects copy test-only ABI fixtures. Set `KhaozNativeFixturePath` to the
+native build directory when `KhaozNativeLibPath` points to a separate verified stage.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each native RID job runs the listed projects with `KE_NATIVE_TESTS=1` and
@@ -117,28 +171,57 @@ identity, target flags and measured runtime floor facts. Each entry carries the 
 tree and `native/` tree from a committed checkout. Product CI builds all four RID parts at the
 same commit. A qualified build exports the committed `native/` tree into a fresh directory. It
 audits every compile operation in Ninja's shipping dependency closure and records the audited
-commands and linked library digests. Staging checks those digests and records them beside the
-stripped library digest. Pack verifies all tracked native inputs against the committed blobs and
+commands and linked library digests. The build records the vendored and generated paths from
+those translation units and their compiler-recorded headers. Staging checks the build digests
+and records them beside the stripped library digest and the notice input inventory.
+Pack verifies all tracked native inputs against the committed blobs and
 refuses untracked files outside known build output directories. It uses the `native/` tree as its
 reuse key so managed-only changes outside `native/` can reuse the complete stage.
+
+The complete stage assembles `THIRD-PARTY-NOTICES.txt` from the selected domains and each RID's
+qualified inputs. A compiled component and any matched bundled notice group must have a notice
+for that RID. The pack checks the assembled bytes against the original notice sources. See [Native third-party dependencies](third_party/README.md)
+for the manifest format and source review.
 
 `dotnet pack` on `native/KhaozEngine.Native.csproj` requires `KhaozNativeStage` to point to a
 validated full stage and uses the shared engine version. If the build selected optional domains,
 pass the same set as `KhaozNativeDomains`. Missing or extra paths, incorrect binary RIDs, invalid
-asset digests, ABI or domain mismatches and stale native inputs fail the pack. NuGet receives the managed assembly,
-package README and one `runtimes/<rid>/native/<library>` asset per supported RID. Keep symbols in
-the stage artifact. Pack verification uses an isolated feed outside the checkout.
+asset digests, ABI or domain mismatches and stale native inputs fail the pack. NuGet receives the
+managed assembly, package README, one `runtimes/<rid>/native/<library>` asset per supported RID
+and one notices file. The package's transitive build target copies the notices file into each
+published directory that contains its native assets. This includes the publish root for a
+RID-specific publish and the `runtimes/<rid>/native` directories for a portable publish.
+Keep symbols in the stage artifact. Pack verification
+uses an isolated feed outside the checkout.
 
-Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+Product CI selects the native jobs when the interop project or a registered managed native test is selected.
+Each of the four RID jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results.
+Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
+Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory
 and reports the package and installed runtime sizes. Separate smoke jobs consume the exact
 nupkg version with an empty NuGet cache. The four supported RID jobs require the expected RID,
-ABI and loaded package asset in both JIT and NativeAOT. The macOS smoke uses a macOS 15 arm64
-runner. The Linux musl smoke requires the typed unsupported RID refusal.
+ABI, loaded package asset and the packaged notices beside it in both JIT and NativeAOT. The
+Linux JIT smokes check the dynamic loader cache, library directories and `LD_LIBRARY_PATH`
+inside the pinned containers for X11, Wayland, xkbcommon, ALSA, PulseAudio, PipeWire and Vulkan
+libraries immediately before the probe, using the probe's fresh working directory and loader
+environment. The scan skips directories the loader's user cannot
+search and fails if a searchable directory cannot be enumerated. Both smokes
+exercise the entire selected domain set through core queries without initializing domain state.
+The macOS smoke uses a macOS 15 arm64 runner and also checks the portable publish layout.
+The Linux musl smoke requires the typed
+unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
 includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
 These jobs contribute to `CI passed`.
+
+The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest
+in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
+snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. Its isolated
+configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
+
+The SDL report reads dependency and source evidence from the qualified build. It applies the
+native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

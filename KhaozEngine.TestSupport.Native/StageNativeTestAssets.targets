@@ -26,4 +26,15 @@
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>
   </Target>
+  <Target Name="StageImageCodecAbiFixture" AfterTargets="StageNativeTestAssets"
+          Condition="'$(StageImageCodecAbiFixture)' == 'true'">
+    <PropertyGroup>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+      <_ImageCodecAbiFixture>$(_NativeTestPrefix)khaoz_native_stale_abi_fixture$(_NativeTestExtension)</_ImageCodecAbiFixture>
+    </PropertyGroup>
+    <Copy SourceFiles="$(KhaozNativeFixturePath)/$(_ImageCodecAbiFixture)"
+          DestinationFolder="$(TargetDir)ImageCodecTestAssets">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
 </Project>

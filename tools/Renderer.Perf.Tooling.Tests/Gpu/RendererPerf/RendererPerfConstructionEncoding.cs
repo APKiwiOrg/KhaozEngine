@@ -40,7 +40,18 @@ internal static class RendererPerfConstructionEncoding
         w.Write(recipe.Graphics is not null);
         if (recipe.Graphics is { } g) Graphics(w, g);
         DigestValue(w, recipe.CodeGenerationSha256);
+        BundleProgram(w, shader.BundleProgram);
         return stream.ToArray();
+    }
+
+    internal static void BundleProgram(BinaryWriter w, RendererPerfBundleProgramReference? program)
+    {
+        if (program is null) return;
+        _ = RendererPerfConstructionAdmission.Text(program.Id);
+        _ = RendererPerfConstructionAdmission.Text(program.Variant);
+        Text(w, program.Id);
+        Text(w, program.Variant);
+        EnumValue(w, program.Backend);
     }
 
     internal static void Graphics(BinaryWriter w, RendererPerfGraphicsRecipe g)

@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <OutputType>Library</OutputType>
+    <OutputType>Exe</OutputType>
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <StageImageCodecAbiFixture>true</StageImageCodecAbiFixture>
     <!-- Pinned so moved files keep their KhaozEngine.Tests.* namespaces, consistent with every other split
          test project (goldens are loaded by [CallerFilePath], not manifest name, but the pin keeps namespaces
          and any future resource inference consistent). -->
@@ -12,7 +14,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Keep architecture helper paths canonical so their test-health exemptions match. -->
     <ArchitectureTestSourceRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../test-shared'))</ArchitectureTestSourceRoot>
-    <!-- Gpu/CompiledShaderProgramGpuTests.cs loads its sprite program from this project's own bundle. -->
+    <!-- Graphics and compute GPU fixtures load this project's embedded bundle. -->
     <KhaozShaderManifest>Gpu/Shaders/programs.json</KhaozShaderManifest>
   </PropertyGroup>
   <ItemGroup>
@@ -118,6 +120,7 @@
     <ProjectReference Include="../KhaozEngine.TestSupport/KhaozEngine.TestSupport.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Windowing/KhaozEngine.TestSupport.Windowing.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Gpu/KhaozEngine.TestSupport.Gpu.csproj" />
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../KhaozEngine.MapDoc.Tests/Foliage/FarFoliageGenerationFixtures.cs" Link="MapDoc/FarFoliageGenerationFixtures.cs" />
@@ -134,6 +137,7 @@
     <Compile Include="../test-shared/CapacityDemandProbe.cs" Link="Shared/CapacityDemandProbe.cs" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
   <ItemGroup>
     <Compile Include="../test-shared/D3D11CompileQuiesce.cs" Link="Shared/D3D11CompileQuiesce.cs" />
   </ItemGroup>

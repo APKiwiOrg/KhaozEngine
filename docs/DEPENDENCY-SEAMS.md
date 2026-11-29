@@ -120,7 +120,7 @@ backend depending on the tile adapter or changing the caller's arithmetic enviro
 | Sign-in exchange | `KhaozEngine.Identity.Exchange` (`AuthExchange`, the pure decision behind `/auth/exchange`: any `IIdentityValidator` keyed by provider id, any `IAccountStore`, a signing key of at least `SigningSecret.MinimumBytes`, and the fixed shape, provider deadline, find-or-create, admissible-subject, ban-then-whitelist and mint sequence. `AuthExchangeResult` with `AuthExchangeOutcome` and the log-only `AuthExchangeCause`, `AuthExchangeOptions`, `AuthAdmission.Decide`, and `IAuthExchangePolicy` + `SessionClaims`, the game's display name and token claims hooks, which cannot reorder the gate) | the game's own `IAuthExchangePolicy` (the reference consumer's character shell and v3 persistence key), or the defaults (Grimhollow's provider-subject name fallback and v2). The HTTP handler is `KhaozEngine.Identity.Exchange.AspNetCore`, a separate package over the core (`MapAuthExchange`, `AddAuthExchangeHosting`, `TrustedProxyNetworks`, `AuthExchangeClientKey`), so the core stays testable with no web server | (no extra dep in the core. Engine edges to `Identity`, `Accounts` and `Netcode` only, and no HTTP type. The handler takes the `Microsoft.AspNetCore.App` shared framework through a `FrameworkReference` and no package) |
 | Windowing / input | `KhaozEngine.Windowing` `AppWindow` is the sole toucher; everyone reads the immutable `InputState` via `InputManager`/`Pointer` (input IN), and drives gamepad rumble OUT through `AppWindow.Rumble` (`IRumble`; pure `RumbleMixer` + Silk `IRumbleOutput` sink; `NoopRumble` headless). GLFW backend exposes no motors, so rumble no-ops there | (containment, not a swap) | Silk.NET / GLFW |
 | glTF load | `KhaozEngine.Render3D` `GltfLoader` (returns engine `GltfMesh`/`AnimationClip`/`Skeleton`) | (containment, in loader) | SharpGLTF |
-| Image decode | `KhaozEngine.Render2D` `ImageRgba` (`Decode`/`Load` -> engine RGBA8 value type) | (containment, in `ImageRgba`) | StbImageSharp |
+| Visual image decode | `KhaozEngine.Render2D` `ImageRgba` and `ImageDecodeAdmission` | `RuntimeImageCodec` selects StbImageSharp by default and supports opt-in native stb_image | Render2D references the internal interop assembly in `KhaozEngine.Native` |
 | Font rasterization | `KhaozEngine.Render2D` `SpriteFont` (glyphs baked to an engine texture atlas) | (containment, in `SpriteFont`) | StbTrueTypeSharp |
 | Content validation | `KhaozEngine.Content` `JsonSchemaValidator` (`Validate` -> engine `ValidationReport`) | (containment, in validator) | JsonSchema.Net |
 | MCP server protocol | The two dev tools, not engine packages: `KhaozEngine.MapEdit.Tool` (`Program.cs`, `ke-mapedit`) and `KhaozEngine.TileEdit.Tool` (`Program.cs`, `ke-tileedit`). No engine package references the SDK | (containment, not a swap) | ModelContextProtocol SDK |
@@ -1377,7 +1377,10 @@ KhaozEngine.BugReports.Relay.Azure -> Azure.Storage.Queues  (SDK declared here)
 KhaozEngine.BugReports.Relay.Azure -> Azure.Data.Tables  (SDK declared here)
 ```
 
-The client owns GPU capture and screen integration. The core and relay have no GPU, window or game
+The client owns GPU capture and screen integration. Report previews reach the internal Render2D runtime
+codec through the client's existing Gui and Game references. The reduced JPEG operation uses the Imaging
+reader by default and the first-party native image decoder when selected.
+The core and relay have no GPU, window or game
 edge, so a headless server can take the core and an independent host can take the relay. The relay's
 `BugReports` edge is the shared viewer page, its `BugReports.Contracts` edge is validation and wire
 records, its `Diagnostics` edge is the engine `ILogger`, and its `Http` edge retries the GitHub App
@@ -2066,13 +2069,13 @@ created device implements it to get the disposal latch the deleted Veldrid wrapp
 resource wrapper disposed after the device no-ops instead of calling into freed driver objects.
 
 **THE RUNTIME TOOLCHAIN IS LEAVING, and P2 is what makes that a contained change.** Engine programs move to Slang
-compiled at build time ([SHADERS.md](SHADERS.md)), one family at a time. A program read from a bundle reaches its
-backend through `CreateShaders(GpuShaderProgram)` and never touches glslang or SPIRV-Cross: Vulkan takes the
-bundled SPIR-V, Metal compiles the bundled MSL, and Direct3D 11 hands the bundled HLSL to its own FXC call. The
-backends read the bundle's binding table instead of `HlslRegisterRemap` and `MslIndexRemap`. The 2D programs
-(`sprite`, `sprite.masked`, `scaledCopy`) already take that path, and every other program still goes through the
-toolchain described above. When the last family moves, `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` leave
-`KhaozEngine.Gpu` and no backend changes, because none of them ever referenced the toolchain. The build-time
+compiled at build time ([SHADERS.md](SHADERS.md)), one family at a time. Bundled programs reach the backend
+through `CreateShaders(GpuShaderProgram)` or `CreateComputeShader(GpuComputeProgram)`. Vulkan loads bundled
+SPIR-V directly, Metal compiles bundled MSL and Direct3D 11 hands bundled HLSL to FXC. The backends read the
+bundle's binding table and use its validated workgroup dimensions for compute. The remaining GLSL programs
+use the runtime toolchain above, including `HlslRegisterRemap` and `MslIndexRemap`. When the last family moves, `Silk.NET.Shaderc` and
+`Silk.NET.SPIRV.Cross` leave `KhaozEngine.Gpu` and no backend changes, because none of them ever referenced
+the toolchain. The build-time
 compiler is not a package edge at all: it is slangc behind the
 [build-only tool edge](#shader-build-tool-a-build-only-edge).
 
@@ -2539,7 +2542,7 @@ To swap or add a backend for a seam that already has the separate-package split:
 | Sign-in exchange | `../KhaozEngine.Identity.Exchange/IAuthExchangePolicy.cs`, `AuthExchangeOptions.cs`, `AuthExchangeOutcome.cs`, `AuthExchangeResult.cs` | `../KhaozEngine.Identity.Exchange/AuthExchange.cs`, `AuthAdmission.cs`, and the HTTP handler `../KhaozEngine.Identity.Exchange.AspNetCore/AuthExchangeEndpoints.cs`, `AuthExchangeHandler.cs`, `AuthExchangeHosting.cs`, `TrustedProxyNetworks.cs`, `AuthExchangeClientKey.cs` (ASP.NET Core) |
 | Windowing/input | `../KhaozEngine.Windowing/AppWindow.cs` (sole toucher; the pure event-to-snapshot half is `InputAccumulator.cs`) | Silk.NET/GLFW, contained |
 | glTF load | `../KhaozEngine.Render3D/Models/GltfLoader.cs` (contains SharpGLTF) | (containment) |
-| Image decode | `../KhaozEngine.Render2D/ImageRgba.cs` (contains StbImageSharp) | (containment) |
+| Visual image decode | `../KhaozEngine.Render2D/ImageRgba.cs`, `RuntimeImageCodec.cs` | StbImageSharp in the selector and native stb_image in `../native/src/image/` through `NativeVisualImageCodec.cs` |
 | Font rasterization | `../KhaozEngine.Render2D/SpriteFont.cs` (contains StbTrueTypeSharp) | (containment) |
 | Content validation | `../KhaozEngine.Content/JsonSchemaValidator.cs` (contains JsonSchema.Net) | (containment) |
 | MCP server protocol | `../KhaozEngine.MapEdit.Tool/Program.cs`, `../KhaozEngine.TileEdit.Tool/Program.cs` (dev tools, the only referencers) | (containment) |

@@ -1,0 +1,25 @@
+{
+  "sdl3": {"all": ["third_party/sdl3/LICENSE.txt"]},
+  "sdl3/hidapi-license": {"all": ["third_party/sdl3/src/hidapi/LICENSE-orig.txt"]},
+  "sdl3/hidapi-authors": {"all": ["third_party/sdl3/src/hidapi/AUTHORS.txt"]},
+  "sdl3/yuv2rgb": {"all": ["third_party/sdl3/src/video/yuv2rgb/LICENSE"]},
+  "sdl3/common": {"all": ["notices/platform-common.txt"]},
+  "sdl3/stb-image": {"all": ["notices/platform-stb.txt"]},
+  "sdl3/stb-jpeg": {"all": ["notices/ijg.txt"]},
+  "sdl3/miniz": {"all": ["notices/platform-miniz.txt"]},
+  "sdl3/vulkan": {"all": ["notices/platform-vulkan.txt"]},
+  "sdl3/vulkan-license": {"all": ["notices/apache-2.0.txt"]},
+  "sdl3/opengl-extensions": {"all": ["notices/platform-opengl-extensions.txt"]},
+  "sdl3/khronos-platform-types": {"all": ["notices/platform-khronos-types.txt"]},
+  "sdl3/linux": {
+    "linux-arm64": ["notices/platform-linux.txt"],
+    "linux-x64": ["notices/platform-linux.txt"]
+  },
+  "sdl3/wayland": {
+    "linux-arm64": ["notices/platform-wayland.txt"],
+    "linux-x64": ["notices/platform-wayland.txt"]
+  },
+  "sdl3/clock": {"all": ["notices/platform-monotonic-clock.txt"]},
+  "sdl3/macos": {"osx-arm64": ["notices/platform-macos.txt"]},
+  "sdl3/windows": {"win-x64": ["notices/platform-windows.txt"]}
+}

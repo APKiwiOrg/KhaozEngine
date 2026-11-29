@@ -1,0 +1,45 @@
+{
+  "sdl3/hidapi-license": ["third_party/sdl3/src/hidapi/"],
+  "sdl3/hidapi-authors": ["third_party/sdl3/src/hidapi/"],
+  "sdl3/yuv2rgb": ["third_party/sdl3/src/video/yuv2rgb/"],
+  "sdl3/common": [
+    "third_party/sdl3/src/atomic/SDL_atomic.c",
+    "third_party/sdl3/src/events/imKStoUCS.c",
+    "third_party/sdl3/src/haptic/hidapi/SDL_hidapihaptic_lg4ff.c",
+    "third_party/sdl3/src/joystick/",
+    "third_party/sdl3/src/libm/",
+    "third_party/sdl3/src/stdlib/",
+    "third_party/sdl3/src/time/SDL_time.c",
+    "third_party/sdl3/src/video/SDL_rotate.c",
+    "third_party/sdl3/src/video/SDL_blit_slow.c",
+    "third_party/sdl3/src/render/SDL_render_debug_font.h"
+  ],
+  "sdl3/stb-image": ["third_party/sdl3/src/video/stb_image.h"],
+  "sdl3/stb-jpeg": ["third_party/sdl3/src/video/stb_image.h"],
+  "sdl3/miniz": ["third_party/sdl3/src/video/miniz.h"],
+  "sdl3/vulkan": ["third_party/sdl3/src/video/khronos/vulkan/"],
+  "sdl3/vulkan-license": ["third_party/sdl3/src/video/khronos/vulkan/"],
+  "sdl3/opengl-extensions": ["third_party/sdl3/include/SDL3/SDL_opengl_glext.h"],
+  "sdl3/khronos-platform-types": [
+    "third_party/sdl3/include/SDL3/SDL_egl.h",
+    "third_party/sdl3/include/SDL3/SDL_opengl_glext.h"
+  ],
+  "sdl3/linux": [
+    "third_party/sdl3/src/core/linux/SDL_evdev_capabilities.c",
+    "third_party/sdl3/src/filesystem/unix/SDL_sysfilesystem.c",
+    "third_party/sdl3/src/video/x11/",
+    "third_party/sdl3/src/video/wayland/SDL_waylandvulkan.c",
+    "build/src/platform/sdl/SDL_evdev_timestamp.c"
+  ],
+  "sdl3/wayland": [
+    "third_party/sdl3/wayland-protocols/",
+    "build/src/platform/sdl/wayland-generated-protocols/"
+  ],
+  "sdl3/clock": ["third_party/sdl3/src/timer/unix/SDL_systimer.c"],
+  "sdl3/macos": ["third_party/sdl3/src/video/cocoa/"],
+  "sdl3/windows": [
+    "third_party/sdl3/src/joystick/windows/",
+    "third_party/sdl3/src/video/windows/",
+    "third_party/sdl3/src/main/windows/SDL_sysmain_runapp.c"
+  ]
+}

@@ -60,7 +60,7 @@ class LongWaveSource final : public khaoz::audio::AudioSource {
     bool faulted() const noexcept override { return fault_; }
 };
 
-TEST_CASE("Opening and reading one frame leaves the long PCM payload unread") {
+TEST_CASE("Opening and reading one frame leaves the long PCM payload unread" * doctest::test_suite("audio-streaming")) {
     std::size_t consumed = 0;
     auto opened = khaoz::audio::open_decoder("long.wav", std::make_unique<LongWaveSource>(consumed));
     REQUIRE(opened.decoder != nullptr);

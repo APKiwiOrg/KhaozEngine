@@ -395,6 +395,14 @@ def main():
 
         _, tokens, _ = matcher.select(rules, ['KhaozEngine.Native.Tests/NativeLoaderTests.cs'])
         assert plan(False, tokens, scratch)['native']
+        for path in (
+            'KhaozEngine.Render2D/ImageRgba.cs',
+            'KhaozEngine.TestSupport.Native/NativeAttributes.cs',
+            'native/src/image/visual_decode.cpp',
+        ):
+            full, tokens, _ = matcher.select(rules, [path])
+            assert not full and 'render' in tokens, path
+            assert plan(False, tokens, scratch)['native'], path
 
     if args.replay:
         paths = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0')

@@ -52,6 +52,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         }
 
         internal D3D11ShaderCompilation<D3D11PreparedCompute> Preparation => _prepared;
+        internal GpuComputeProgram? Program { get; init; }
 
         internal D3D11ShaderEvidence? DiagnosticEvidence => _prepared.Join().Evidence;
         internal object ShaderHandle => _resource.Value.Shader;
@@ -66,6 +67,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         internal bool IsDisposed => _resource.IsDisposed;
         /// <inheritdoc/>
         public void EnsureCompilationReady() => _ = _resource.Prepared;
+        /// <inheritdoc/>
+        void IGpuComputeShader.EnsureDeviceReady() => EnsureReady();
         internal void EnsureReady() => _ = _resource.Value;
         public void Dispose() => _resource.Dispose();
 

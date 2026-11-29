@@ -139,7 +139,7 @@ namespace KhaozEngine.Tests.Gpu
             int distinct = emitted.Values.Distinct(StringComparer.Ordinal).Count();
 
             // Every stage of every GLSL program in the catalog, which programs moved to a compiled bundle leave.
-            Assert.Equal(328, emitted.Count);
+            Assert.Equal(294, emitted.Count);
             Assert.True(distinct < emitted.Count,
                 $"The {emitted.Count} shipped stage emissions produced {distinct} distinct SPIR-V modules, so "
                 + "nothing is shared and decision V-S7's dedup buys nothing. Measured at 59 distinct on "
@@ -158,11 +158,6 @@ namespace KhaozEngine.Tests.Gpu
                     SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, program.Name));
                 emitted[program.Name + ".fragment"] = Sha256(
                     SpirvFrontEnd.ToSpirv(program.FragmentGlsl, GpuShaderStages.Fragment, program.Name));
-            }
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                emitted[kernel.Name + ".compute"] = Sha256(
-                    SpirvFrontEnd.ToSpirv(kernel.ComputeGlsl, GpuShaderStages.Compute, kernel.Name));
             }
             return emitted;
         }
@@ -184,11 +179,6 @@ namespace KhaozEngine.Tests.Gpu
                 return stage == "vertex"
                     ? SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, program.Name)
                     : SpirvFrontEnd.ToSpirv(program.FragmentGlsl, GpuShaderStages.Fragment, program.Name);
-            }
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                if (string.Equals(kernel.Name, name, StringComparison.Ordinal))
-                    return SpirvFrontEnd.ToSpirv(kernel.ComputeGlsl, GpuShaderStages.Compute, kernel.Name);
             }
             return Array.Empty<byte>();
         }

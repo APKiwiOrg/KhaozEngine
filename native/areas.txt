@@ -1,2 +1,4 @@
 core core
 audio audio
+image image
+platform platform

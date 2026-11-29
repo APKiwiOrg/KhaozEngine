@@ -7,11 +7,12 @@ import shutil
 import subprocess
 import sys
 
-from native_source import pack_source_identity
+from native_notices import NOTICE_FILE, render_notices
+from native_source import NATIVE, pack_source_identity
 from native_stage import LIBRARIES, domain_set, validate, write_inventory
 
 
-def merge(parts, stage, domains, source):
+def merge(parts, stage, domains, source, native=NATIVE):
     expected = {f"khaoz-native-stage-{rid}": rid for rid in LIBRARIES}
     actual = {path.name for path in parts.iterdir()}
     if actual != set(expected):
@@ -22,13 +23,15 @@ def merge(parts, stage, domains, source):
         part = parts / name
         if part.is_symlink() or not part.is_dir():
             raise ValueError(f"Expected a stage part directory: {part}")
-        entries.update(validate(part, domains, {rid}, source, require_current_commit=True))
+        entries.update(validate(part, domains, {rid}, source, require_current_commit=True, native=native))
+    notices = render_notices(native, domains, entries)
     stage.mkdir(parents=True)
     for name, rid in expected.items():
         part = parts / name
         for folder in ("lib", "symbols"):
             shutil.copytree(part / folder / rid, stage / folder / rid)
     write_inventory(stage, entries)
+    (stage / NOTICE_FILE).write_bytes(notices)
 
 
 def main():

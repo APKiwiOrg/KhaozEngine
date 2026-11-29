@@ -1,6 +1,5 @@
 using KhaozEngine.Render3D.Diagnostics;
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
@@ -74,34 +73,14 @@ namespace KhaozEngine.Render3D.Rendering
             float RowTime, float Delta);
 
         readonly IGpuDevice _gd;
-        readonly List<IDisposable> _owned = new();
-
-        // Placeholder 1x1 arrays bound whenever the FFT is off, so the water pipeline's resource layout is the
-        // same shape in both modes and needs no second pipeline. Never written, so they need no Storage usage and
-        // exist happily on a device with no compute at all.
         IGpuTexture? _idleMap;
         IGpuSampler? _sampler;
-
-        IGpuComputeShader? _rowShader, _colShader;
-        IGpuComputePipeline? _rowPipe, _colPipe;
-        IGpuResourceLayout? _rowLayout, _colLayout;
-
-        // The ping-pong: two row intermediates and the two resource sets that bind each. The row pass writes
-        // _work[1 - _pong] while the column pass reads _work[_pong], which is what the PREVIOUS frame's row pass
-        // wrote, and the pair swaps at the end of the frame. Two buffers rather than one is the whole cost: at the
-        // shipping defaults (3 cascades, 128 points, 4 complex fields) that is 1.5 MB more, and it buys back a full
-        // device drain per frame.
-        readonly IGpuResourceSet?[] _rowSets = new IGpuResourceSet?[2];
-        readonly IGpuResourceSet?[] _colSets = new IGpuResourceSet?[2];
-        readonly IGpuBuffer?[] _work = new IGpuBuffer?[2];
+        OceanFftResources? _resources;
+        OceanFftResources? _failedReplacement;
         int _pong;
-
-        IGpuBuffer? _ubo, _h0, _foam;
-        IGpuTexture? _map;
-        IGpuTexture? _mipMap;
         Bake _baked;
-        bool _hasBake;
-        readonly OceanFrameClock _clock = new();
+        bool _spectrumDirty;
+        OceanFrameClock _clock;
 
         // The frame split (#423). _prepared is the contract check - Record refuses to run on a frame nobody
         // prepared, rather than quietly preparing itself back inside the frame's recording. _pending is what
@@ -156,7 +135,7 @@ namespace KhaozEngine.Render3D.Rendering
         /// it has to be a second texture. <see cref="MaxMip"/> reports which one a caller is looking at.
         /// </para>
         /// </summary>
-        public IGpuTexture Map => _mipMap ?? _map ?? _idleMap!;
+        public IGpuTexture Map => _resources?.MipMap ?? _resources?.StorageMap ?? _idleMap!;
 
         /// <summary>
         /// Top mip index of <see cref="Map"/>: 0 when the maps carry no chain (every consumer through 16.6.0, and
@@ -231,6 +210,7 @@ namespace KhaozEngine.Render3D.Rendering
             if (_pending is not null) _clock.Invalidate();
             _prepared = true;
             _pending = null;
+            DrainFailedReplacement();
             EnsureIdle();
             LastStallCount = 0;
             LastStallMs = 0d;
@@ -250,25 +230,21 @@ namespace KhaozEngine.Render3D.Rendering
             var want = new Bake(sea.WindSpeed, sea.WindDirectionDegrees, sea.FetchKilometres, sea.DepthMetres,
                 sea.DirectionalSpread, sea.SwellAmount, sea.SwellDirectionDegrees, sea.SmallWaveCutoffMetres,
                 sea.Seed, cascades, sea.CascadeTileMetres, sea.CascadeTileRatio, resolution, wantMips);
-            if (!_hasBake || !_baked.Equals(want)) Rebake(sea, want);
+            bool rebake = _resources is null || _spectrumDirty || !_baked.Equals(want);
+            var clock = _clock;
+            if (rebake) clock.Invalidate();
+            OceanFrameTick tick = clock.Advance(timeSeconds);
+            var frame = new Frame(sea, cascades, resolution, (uint)resolution, tick.RowTime, tick.Delta);
+            if (rebake)
+                Rebake(frame, want, timeSeconds);
+            else if (tick.Prime)
+                PrimeRowPass(_resources!, _pong, frame, timeSeconds, TileMetres);
 
             CascadeCount = cascades;
             Resolution = resolution;
-            MaxMip = _mipMap != null ? _mipMap.MipLevels - 1 : 0f;
-
-            // The frame's clock: the delta the foam integrates over, the time the row pass runs AHEAD to, and
-            // whether the pending row output describes this frame at all. See OceanFrameClock for the whole phase
-            // argument - it is the fidelity claim of the ping-pong and it is tested headless.
-            OceanFrameTick tick = _clock.Advance(timeSeconds);
-            uint groups = (uint)resolution;
-
-            // PRIME. The column pass recorded by Record consumes rows written by the PREVIOUS frame, so a frame
-            // that has none (the first of an ocean, the one after a re-bake, one whose wave clock jumped) produces
-            // its own the old way: one dispatch, one drain, this frame's own time. That frame then renders exactly
-            // what the pre-ping-pong code rendered, and every frame after it costs no drain at all.
-            if (tick.Prime) PrimeRowPass(sea, cascades, groups, timeSeconds, tick.Delta);
-
-            _pending = new Frame(sea, cascades, resolution, groups, tick.RowTime, tick.Delta);
+            MaxMip = _resources!.MipMap is { } mipMap ? mipMap.MipLevels - 1 : 0f;
+            _clock = clock;
+            _pending = frame;
         }
 
         /// <summary>
@@ -293,12 +269,13 @@ namespace KhaozEngine.Render3D.Rendering
             using var profile = Profiling?.Pass(sceneList, "ocean", executed: _pending is not null) ?? default;
             if (_pending is not { } frame) return false;
             _pending = null;
+            var resources = _resources!;
 
             // ONE parameter block serves both passes even though they belong to different frames: the row pass is
             // the only stage that reads Timing.x, and the column pass reads only the delta, the choppiness and the
             // foam knobs, all of which are this frame's.
             using (Profiling?.Pass(sceneList, "ocean.uniforms") ?? default)
-                WriteUbo(sceneList, frame.Sea, frame.Cascades, frame.RowTime, frame.Delta);
+                WriteUbo(sceneList, resources.Uniforms, TileMetres, frame, frame.RowTime);
 
             // Both dispatches go in the SCENE's list, so the column pass's storage-image writes and the water draw
             // that samples them share one command list. That is the seam's guaranteed compute-to-graphics ordering;
@@ -309,20 +286,20 @@ namespace KhaozEngine.Render3D.Rendering
             int read = _pong, write = 1 - _pong;
             using (Profiling?.Pass(sceneList, "ocean.next-row") ?? default)
             {
-                sceneList.SetComputePipeline(_rowPipe!);
-                sceneList.SetComputeResourceSet(0, _rowSets[write]!);
+                sceneList.SetComputePipeline(resources.RowPipeline);
+                sceneList.SetComputeResourceSet(0, resources.RowSets[write]);
                 sceneList.Dispatch(frame.Groups, (uint)frame.Cascades, 1);
             }
 
             using (Profiling?.Pass(sceneList, "ocean.column") ?? default)
             {
-                sceneList.SetComputePipeline(_colPipe!);
-                sceneList.SetComputeResourceSet(0, _colSets[read]!);
+                sceneList.SetComputePipeline(resources.ColumnPipeline);
+                sceneList.SetComputeResourceSet(0, resources.ColumnSets[read]);
                 sceneList.Dispatch(frame.Groups, (uint)frame.Cascades, 1);
             }
             _pong = write;
 
-            BuildMipChain(sceneList, frame.Resolution, frame.Cascades);
+            BuildMipChain(sceneList, resources, frame.Resolution, frame.Cascades);
 
             Active = true;
             return true;
@@ -346,16 +323,16 @@ namespace KhaozEngine.Render3D.Rendering
         /// reasoning.
         /// </para>
         /// </summary>
-        void BuildMipChain(IGpuCommandList sceneList, int resolution, int cascades)
+        void BuildMipChain(IGpuCommandList sceneList, OceanFftResources resources, int resolution, int cascades)
         {
             LastMipCopies = 0;
-            if (_mipMap == null) { Profiling?.Pass(sceneList, "ocean.mips", executed: false); return; }
+            if (resources.MipMap is not { } mipMap) { Profiling?.Pass(sceneList, "ocean.mips", executed: false); return; }
             uint n = (uint)resolution;
             uint layers = (uint)(2 * cascades);   // exactly the layer count Rebake built both maps with
             for (uint layer = 0; layer < layers; layer++)
                 using (Profiling?.Pass(sceneList, "ocean.mip-copy", (int)layer) ?? default)
-                    sceneList.CopyTextureSubresource(_map!, 0, layer, _mipMap, 0, layer, n, n);
-            using (Profiling?.Pass(sceneList, "ocean.mips") ?? default) sceneList.GenerateMipmaps(_mipMap);
+                    sceneList.CopyTextureSubresource(resources.StorageMap, 0, layer, mipMap, 0, layer, n, n);
+            using (Profiling?.Pass(sceneList, "ocean.mips") ?? default) sceneList.GenerateMipmaps(mipMap);
             LastMipCopies = (int)layers;
         }
 
@@ -377,18 +354,21 @@ namespace KhaozEngine.Render3D.Rendering
         /// own per-plane block this way.
         /// </para>
         /// </summary>
-        void WriteUbo(IGpuCommandList list, WaterSeaState sea, int cascades, float rowTime, float dt)
+        static void WriteUbo(IGpuCommandList list, IGpuBuffer uniforms, ReadOnlySpan<float> tileMetres,
+            in Frame frame, float rowTime)
         {
+            WaterSeaState sea = frame.Sea;
+            int cascades = frame.Cascades;
             var u = new OceanUbo
             {
-                Cascade0 = new Vector4(TileMetres[0], 0f, 0f, 0f),
-                Cascade1 = new Vector4(cascades > 1 ? TileMetres[1] : TileMetres[0], 0f, 0f, 0f),
-                Cascade2 = new Vector4(cascades > 2 ? TileMetres[2] : TileMetres[0], 0f, 0f, 0f),
-                Timing = new Vector4(rowTime, dt, MathF.Max(sea.Choppiness, 0f), sea.DepthMetres),
+                Cascade0 = new Vector4(tileMetres[0], 0f, 0f, 0f),
+                Cascade1 = new Vector4(cascades > 1 ? tileMetres[1] : tileMetres[0], 0f, 0f, 0f),
+                Cascade2 = new Vector4(cascades > 2 ? tileMetres[2] : tileMetres[0], 0f, 0f, 0f),
+                Timing = new Vector4(rowTime, frame.Delta, MathF.Max(sea.Choppiness, 0f), sea.DepthMetres),
                 Foaming = new Vector4(MathF.Max(sea.FoamGain, 0f), sea.FoamJacobianBias,
                     MathF.Max(sea.FoamDissipationPerSecond, 0f), cascades),
             };
-            list.UpdateBuffer(_ubo!, 0, u);
+            list.UpdateBuffer(uniforms, 0, u);
         }
 
         /// <summary>The row pass on its own list, drained before the caller's list is submitted, into the half of
@@ -401,16 +381,17 @@ namespace KhaozEngine.Render3D.Rendering
         /// frame's time, while the scene list's block carries the next frame's, and each has to reach its own
         /// dispatch (see <see cref="WriteUbo"/>).
         /// </para></summary>
-        void PrimeRowPass(WaterSeaState sea, int cascades, uint groups, float timeSeconds, float dt)
+        void PrimeRowPass(OceanFftResources resources, int pong, in Frame frame, float timeSeconds,
+            ReadOnlySpan<float> tileMetres)
         {
             using IGpuCommandList cl = _gd.Factory.CreateCommandList();
             using (GpuRecording.Open(_gd, cl, "the FFT ocean's priming pass"))
             using (Profiling?.Pass(cl, "startup.ocean-prime") ?? default)
             {
-                WriteUbo(cl, sea, cascades, timeSeconds, dt);
-                cl.SetComputePipeline(_rowPipe!);
-                cl.SetComputeResourceSet(0, _rowSets[_pong]!);
-                cl.Dispatch(groups, (uint)cascades, 1);
+                WriteUbo(cl, resources.Uniforms, tileMetres, frame, timeSeconds);
+                cl.SetComputePipeline(resources.RowPipeline);
+                cl.SetComputeResourceSet(0, resources.RowSets[pong]);
+                cl.Dispatch(frame.Groups, (uint)frame.Cascades, 1);
             }
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             _gd.Submit(cl);
@@ -432,167 +413,114 @@ namespace KhaozEngine.Render3D.Rendering
 
         /// <summary>Rebuild everything that depends on the baked spectrum. Runs on a sea-state change only, never
         /// per frame, so the CPU spectrum bake can afford to be the readable closed form it is.</summary>
-        void Rebake(WaterSeaState sea, in Bake want)
+        void Rebake(in Frame frame, in Bake want, float timeSeconds)
         {
-            bool shapeChanged = !_hasBake || _baked.Resolution != want.Resolution
+            var previous = _resources;
+            bool shapeChanged = previous is null || _baked.Resolution != want.Resolution
                 || _baked.Cascades != want.Cascades || _baked.Mipped != want.Mipped;
-            if (shapeChanged) ReleaseFftResources();
-
-            int n = want.Resolution;
-            int cascades = want.Cascades;
+            WaterSeaState sea = frame.Sea;
+            int n = frame.Resolution;
+            int cascades = frame.Cascades;
             int texels = n * n;
-            IGpuResourceFactory f = _gd.Factory;
-
-            if (shapeChanged)
-            {
-                _ubo = Own(f.CreateBuffer(new GpuBufferDescription(UboBytes, GpuBufferUsage.UniformBuffer)));
-                _h0 = Own(f.CreateBuffer(new GpuBufferDescription(
-                    (uint)(texels * cascades * 16), GpuBufferUsage.StructuredBufferReadWrite, 16)));
-                // Two row intermediates, ping-ponged across the frame boundary (see the class note): the frame
-                // writes one and reads the other, which is what removes the within-frame read-after-write and with
-                // it the drain that used to pay for it.
-                for (int i = 0; i < 2; i++)
-                    _work[i] = Own(f.CreateBuffer(new GpuBufferDescription(
-                        (uint)(texels * cascades * OceanComputeShaders.Fields * 8), GpuBufferUsage.StructuredBufferReadWrite, 8)));
-                _foam = Own(f.CreateBuffer(new GpuBufferDescription(
-                    (uint)(texels * cascades * 4), GpuBufferUsage.StructuredBufferReadWrite, 4)));
-                _gd.UpdateBuffer(_foam, 0, new float[texels * cascades]);
-
-                // 2 * cascades layers: displacement then derivatives, and nothing beyond what the shader reads.
-                // The cascade count is clamped to at least one above, so this is never fewer than two and the
-                // floor the old Math.Max carried was already dead. The floor existed for a different reason:
-                // before #666 a one-layer set was created as a plain 2D texture one layer down, and binding that
-                // to a shader's texture2DArray slot wrote nothing and read zero, silently. That is fixed on the
-                // seam now (GpuTextureDescription.IsArray), so no producer pads for it any more.
-                uint layers = (uint)(2 * cascades);
-                _map = Own(f.CreateTexture(GpuTextureDescription.Texture2DArray((uint)n, (uint)n,
-                    GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.Storage | GpuTextureUsage.Sampled,
-                    layers, 1)));
-
-                // The mipped SAMPLED twin, only when something is going to ask for a level above 0. Same shape and
-                // format, a full chain, and no Storage flag - a storage-image binding must cover exactly one mip
-                // level, so the compute target and the mipped read cannot be the same texture (see BuildMipChain).
-                if (want.Mipped)
-                    _mipMap = Own(f.CreateTexture(GpuTextureDescription.Texture2DArray((uint)n, (uint)n,
-                        GpuPixelFormat.R16G16B16A16Float,
-                        GpuTextureUsage.Sampled | GpuTextureUsage.GenerateMipmaps,
-                        layers, (uint)WaterClipmap.MipCount(n))));
-
-                BuildPipelines(f, n);
-            }
-
-            // Bake h0 for every cascade into one upload-shaped array.
             var h0 = new Vector4[texels * cascades];
-            Array.Clear(TileMetres);
-            Array.Clear(SlopeVariance);
-            Array.Clear(MeanWavenumber);
+            Span<float> tileMetres = stackalloc float[OceanSpectrum.MaxCascades];
+            Span<float> slopeVariance = stackalloc float[OceanSpectrum.MaxCascades];
+            Span<float> meanWavenumber = stackalloc float[OceanSpectrum.MaxCascades];
+            tileMetres.Clear();
+            slopeVariance.Clear();
+            meanWavenumber.Clear();
             float heightVariance = 0f;
             for (int c = 0; c < cascades; c++)
             {
-                TileMetres[c] = OceanSpectrum.TileMetres(c, sea.CascadeTileMetres, sea.CascadeTileRatio);
-                OceanSpectrum.CascadeStatistics stats =
-                    OceanSpectrum.BuildInitialSpectrum(sea, c, n, h0.AsSpan(c * texels, texels));
-                SlopeVariance[c] = stats.SlopeVariance;
-                MeanWavenumber[c] = stats.MeanWavenumber;
-                // The cascades PARTITION wave-number space (OceanSpectrum.CascadeBand), so their height variances
-                // add without double counting and the sum is m0 for the whole sea.
+                tileMetres[c] = OceanSpectrum.TileMetres(c, sea.CascadeTileMetres, sea.CascadeTileRatio);
+                var stats = OceanSpectrum.BuildInitialSpectrum(sea, c, n, h0.AsSpan(c * texels, texels));
+                slopeVariance[c] = stats.SlopeVariance;
+                meanWavenumber[c] = stats.MeanWavenumber;
                 heightVariance += stats.HeightVariance;
             }
-            SignificantHeight = WaterShoaling.SignificantHeight(heightVariance);
-            _gd.UpdateBuffer(_h0!, 0, h0);
 
-            // Whatever rows are pending were evolved from the spectrum that just went away (or live in buffers that
-            // were just rebuilt), so the next frame primes rather than assembling a sea from the old sea state.
-            // A re-bake is a sea-state change, not a per-frame event, so the drain it costs is not a per-frame one.
-            _clock.Invalidate();
-            _baked = want;
-            _hasBake = true;
-        }
-
-        void BuildPipelines(IGpuResourceFactory f, int n)
-        {
-            _rowShader = Own(f.CreateComputeShaderFromSpirv(OceanComputeShaders.RowPass(n)));
-            _colShader = Own(f.CreateComputeShaderFromSpirv(OceanComputeShaders.ColumnPass(n)));
-
-            _rowLayout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute),
-                new GpuResourceLayoutElement("H0Buf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute),
-                new GpuResourceLayoutElement("WorkBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute))));
-            _colLayout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute),
-                new GpuResourceLayoutElement("WorkBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute),
-                new GpuResourceLayoutElement("FoamBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute),
-                new GpuResourceLayoutElement("OceanMap", GpuResourceKind.TextureReadWrite, GpuShaderStages.Compute))));
-
-            _rowPipe = Own(f.CreateComputePipeline(new GpuComputePipelineDescription(_rowShader, _rowLayout)));
-            _colPipe = Own(f.CreateComputePipeline(new GpuComputePipelineDescription(_colShader, _colLayout)));
-
-            // A resource set binds one concrete buffer, so the ping-pong needs a pair of each rather than one set
-            // rebound per frame. They are otherwise identical, and nothing else about either pass changes.
-            for (int i = 0; i < 2; i++)
+            var replacement = shapeChanged ? new OceanFftResources() : null;
+            var resources = replacement ?? previous!;
+            try
             {
-                _rowSets[i] = Own(f.CreateResourceSet(new GpuResourceSetDescription(_rowLayout, _ubo!, _h0!, _work[i]!)));
-                _colSets[i] = Own(f.CreateResourceSet(new GpuResourceSetDescription(_colLayout, _ubo!, _work[i]!, _foam!, _map!)));
+                if (replacement is not null)
+                {
+                    replacement.Initialize(_gd.Factory, n, cascades, want.Mipped);
+                    _gd.UpdateBuffer(resources.Foam, 0, new float[texels * cascades]);
+                }
+                else
+                    _spectrumDirty = true;
+
+                _gd.UpdateBuffer(resources.Spectrum, 0, h0);
+                PrimeRowPass(resources, shapeChanged ? 0 : _pong, frame, timeSeconds, tileMetres);
             }
+            catch
+            {
+                if (replacement is { MayHaveSetupWork: true })
+                {
+                    _failedReplacement = replacement;
+                    DrainFailedReplacement();
+                }
+                else
+                    replacement?.Dispose();
+                throw;
+            }
+
+            if (replacement is not null)
+            {
+                _resources = replacement;
+                _pong = 0;
+                Active = false;
+                // The replacement's priming drain also covers uses of the previous map.
+                previous?.Dispose();
+            }
+            tileMetres.CopyTo(TileMetres);
+            slopeVariance.CopyTo(SlopeVariance);
+            meanWavenumber.CopyTo(MeanWavenumber);
+            SignificantHeight = WaterShoaling.SignificantHeight(heightVariance);
+            _baked = want;
+            _spectrumDirty = false;
         }
 
-        /// <summary>The always-present bindings: the wrapping sampler and the 1x1 placeholder maps. Created once,
-        /// on the first update, and kept for the renderer's life.</summary>
+        void DrainFailedReplacement()
+        {
+            if (_failedReplacement is not { } failed) return;
+            // Vulkan queues texture transitions at creation and flushes them before waiting for idle.
+            _gd.WaitForIdle();
+            failed.Dispose();
+            _failedReplacement = null;
+        }
+
         void EnsureIdle()
         {
             if (_sampler != null) return;
-            IGpuResourceFactory f = _gd.Factory;
-            _sampler = Own(f.CreateSampler(new GpuSamplerDescription(GpuSamplerFilter.MinLinearMagLinearMipLinear,
-                GpuSamplerAddress.Wrap, GpuSamplerAddress.Wrap, GpuSamplerAddress.Wrap)));
-            // ONE layer, which is all the idle placeholder ever needed. It used to carry a second because a
-            // one-layer set was not an array texture on every backend before #666, and this one is bound to the
-            // water fragment's texture2DArray slot on every water draw that has no bake behind it. The seam says
-            // "array of one" outright now, so the spare layer came out.
-            _idleMap = Own(f.CreateTexture(GpuTextureDescription.Texture2DArray(1, 1,
-                GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.Sampled, 1, 1)));
-        }
-
-        T Own<T>(T resource) where T : IDisposable
-        {
-            _owned.Add(resource);
-            return resource;
-        }
-
-        /// <summary>Drop every resource whose SHAPE depends on the resolution or the cascade count, so a knob
-        /// change rebuilds them. Drains first: the maps may still be referenced by the frame in flight, and
-        /// disposing a live resource against a busy device is the teardown race the seam already learned about.
-        /// The placeholder maps and the sampler are deliberately kept - they never change shape.</summary>
-        void ReleaseFftResources()
-        {
-            if (!_hasBake) return;
-            _gd.WaitForIdle();
-            for (int i = 0; i < 2; i++) { Drop(ref _colSets[i]); Drop(ref _rowSets[i]); }
-            Drop(ref _colPipe); Drop(ref _rowPipe);
-            Drop(ref _colShader); Drop(ref _rowShader);
-            Drop(ref _colLayout); Drop(ref _rowLayout);
-            Drop(ref _mipMap); Drop(ref _map);
-            Drop(ref _foam);
-            for (int i = 0; i < 2; i++) Drop(ref _work[i]);
-            Drop(ref _h0); Drop(ref _ubo);
-            _pong = 0;
-            _hasBake = false;
-            Active = false;
-            MaxMip = 0f;
-        }
-
-        void Drop<T>(ref T? resource) where T : class, IDisposable
-        {
-            if (resource is null) return;
-            _owned.Remove(resource);
-            resource.Dispose();
-            resource = null;
+            IGpuResourceFactory factory = _gd.Factory;
+            var sampler = factory.CreateSampler(new GpuSamplerDescription(GpuSamplerFilter.MinLinearMagLinearMipLinear,
+                GpuSamplerAddress.Wrap, GpuSamplerAddress.Wrap, GpuSamplerAddress.Wrap));
+            try
+            {
+                _idleMap = factory.CreateTexture(GpuTextureDescription.Texture2DArray(1, 1,
+                    GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.Sampled, 1, 1));
+            }
+            catch
+            {
+                sampler.Dispose();
+                throw;
+            }
+            _sampler = sampler;
         }
 
         public void Dispose()
         {
             _gd.WaitForIdle();
-            for (int i = _owned.Count - 1; i >= 0; i--) _owned[i].Dispose();
-            _owned.Clear();
+            _failedReplacement?.Dispose();
+            _failedReplacement = null;
+            _resources?.Dispose();
+            _resources = null;
+            _idleMap?.Dispose();
+            _idleMap = null;
+            _sampler?.Dispose();
+            _sampler = null;
         }
     }
 }

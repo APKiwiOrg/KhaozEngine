@@ -12,6 +12,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "native/KhaozEngine.Native.csproj"
+NOTICE = "THIRD-PARTY-NOTICES.txt"
+CORE_NOTICES = b"KhaozEngine.Native Third-Party Notices\n"
 ASSETS = {
     "linux-arm64": ("libkhaoz_native.so", "libkhaoz_native.so.debug", "NEON", ["-march=armv8-a"]),
     "linux-x64": ("libkhaoz_native.so", "libkhaoz_native.so.debug", "SSE2", ["-march=x86-64"]),
@@ -64,12 +66,16 @@ def fixture(stage):
         entries[rid] = {
             "library": write_asset(stage, f"lib/{rid}/{name}", fixture_library(rid)),
             "symbols": symbols,
-            "abi": 5, "domains": [], "source": source.copy(), "runtime": facts,
+            "abi": 5, "domains": [], "source": source.copy(), "runtime": facts, "notice_inputs": [],
             "toolchain": {"compiler_id": "fixture", "compiler_version": "1", "cmake_version": "3.28",
                           "generator": "Ninja", "generator_version": "1.13", "image": "fixture", "target_flags": flags,
                           "compile_database_sha256": "a" * 64, "build_library_sha256": "b" * 64},
         }
     return entries
+
+
+def write_core_notices(stage):
+    (stage / NOTICE).write_bytes(CORE_NOTICES)
 
 
 class NativePackTests(unittest.TestCase):
@@ -92,6 +98,7 @@ class NativePackTests(unittest.TestCase):
             root = Path(temp)
             stage = root / "stage with spaces"
             entries = fixture(stage)
+            write_core_notices(stage)
             (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
             result = self.pack(root / "feed", stage)
             self.assertEqual(result.returncode, 0, result.stdout)
@@ -106,16 +113,20 @@ class NativePackTests(unittest.TestCase):
                     self.assertEqual(package.read(name), data, name)
                 self.assertIn("lib/net10.0/KhaozEngine.Native.dll", package.namelist())
                 self.assertIn("README.md", package.namelist())
+                self.assertEqual(package.read(NOTICE), CORE_NOTICES)
+                self.assertIn("buildTransitive/KhaozEngine.Native.targets", package.namelist())
                 self.assertFalse(any(name.endswith((".pdb", ".debug")) or ".dSYM/" in name
                                      for name in package.namelist()))
 
     def test_invalid_stages_are_refused_before_any_package_is_published(self):
         for error in ("absent", "missing-rid", "extra-file", "wrong-rid", "wrong-machine", "wrong-digest",
-                      "wrong-size", "stale-inputs", "wrong-abi", "wrong-domains"):
+                      "wrong-size", "stale-inputs", "wrong-abi", "wrong-domains", "unmapped-component",
+                      "wrong-notices"):
             with self.subTest(error=error), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 stage = root / "stage"
                 entries = fixture(stage)
+                write_core_notices(stage)
                 rid = "linux-arm64"
                 entry = entries[rid]
                 library = stage / entry["library"]["path"]
@@ -144,6 +155,10 @@ class NativePackTests(unittest.TestCase):
                     entry["abi"] -= 1
                 if error == "wrong-domains":
                     entry["domains"] = ["extra"]
+                if error == "unmapped-component":
+                    entry["notice_inputs"] = ["third_party/fixture/vendor.c"]
+                if error == "wrong-notices":
+                    (stage / NOTICE).write_bytes(b"Altered notice")
                 (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
                 result = self.pack(root / "feed", None if error == "absent" else stage)
                 self.assertNotEqual(result.returncode, 0, result.stdout)

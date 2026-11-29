@@ -11,6 +11,8 @@ internal sealed class D3D11ShaderCompilerApi(ID3D11Device device, KhaozEngine.Gp
         => Compilation.Pair(vertex, pixel, flags, cache);
     public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache)
         => Compilation.Compute(source, flags, cache);
+    public D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? cache)
+        => Compilation.Compute(program, flags, cache);
     public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache)
         => Compilation.Program(program, flags, cache);
 
@@ -25,6 +27,8 @@ internal sealed class D3D11ShaderCompilerApi(ID3D11Device device, KhaozEngine.Gp
             => D3D11ShaderBuild.Pair(vertex, pixel, flags, dxbc, memo: cache);
         public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? dxbc)
             => D3D11ShaderBuild.Compute(source, flags, dxbc, memo: cache);
+        public D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? dxbc)
+            => D3D11ShaderBuild.Compute(program, flags, dxbc);
         public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? dxbc)
             => D3D11ShaderBuild.Program(program, flags, dxbc);
         public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? dxbc, GpuShaderCompileOptions options)

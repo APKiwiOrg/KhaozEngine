@@ -117,6 +117,16 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         catch (Exception error) { Capture(nameof(CreateShadersFromSpirv), error); throw; }
         Track(shaders); shaderPairs.Add(shaders, (vertex, fragment)); ShaderOptions.Add(shaders, options); return shaders;
     }
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program)
+    {
+        try
+        {
+            var shaders = Track(inner.Factory.CreateShaders(program));
+            ShaderOptions.Add(shaders, new GpuShaderCompileOptions(program.VertexPreciseMath));
+            return shaders;
+        }
+        catch (Exception error) { Capture(nameof(CreateShaders), error); throw; }
+    }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => CreateComputeShaderFromSpirv(source, default);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source, GpuShaderCompileOptions options)
     {
@@ -164,7 +174,7 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
     internal (bool Coverage, bool Precise) DrawPolicy(IGpuPipeline pipeline)
     {
         var shaders = Pipelines[pipeline].ShaderSet;
-        string vertex = shaderPairs[shaders].Vertex;
+        string? vertex = shaderPairs.GetValueOrDefault(shaders).Vertex;
         return (vertex == ShaderSources.CoverageModelVert || vertex == ShaderSources.CoverageModelMotionVert
             || vertex == ShaderSources.CoverageCascadeVert || vertex == ShaderSources.CoverageCascadeDissolveVert
             || vertex == ShaderSources.CoveragePointVert || vertex == ShaderSources.CoveragePointDissolveVert
@@ -174,7 +184,7 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
     internal string? Pass(RecordingGpuCommandList.DrawBindings draw)
     {
         if (draw.Pipeline is null) return null;
-        var pair = shaderPairs[Pipelines[draw.Pipeline].ShaderSet];
+        if (!shaderPairs.TryGetValue(Pipelines[draw.Pipeline].ShaderSet, out var pair)) return null;
         if (pair.Vertex == ShaderSources.CoverageModelMotionVert) return "motion";
         if (pair.Vertex == ShaderSources.CoverageModelVert) return "colour-depth";
         if (pair.Vertex == ShaderSources.CoverageCascadeVert || pair.Vertex == ShaderSources.CoverageCascadeDissolveVert) return "cascade";

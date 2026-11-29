@@ -95,17 +95,16 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- The default really is the identity, all the way through the pipeline ------------------------------
 
-        [GpuFact]
-        public void EveryNewKnobAtItsDefaultRendersByteIdenticallyToAnUntouchedSeaState()
+        [GpuTheory]
+        [InlineData(64)]
+        [InlineData(256)]
+        public void EveryNewKnobAtItsDefaultRendersByteIdenticallyToAnUntouchedSeaState(int resolution)
         {
             RequireCompute();
 
-            byte[] untouched = Capture(_ => { });
-            byte[] written = Capture(sea =>
+            byte[] untouched = CaptureAtResolution(_ => { });
+            byte[] written = CaptureAtResolution(sea =>
             {
-                // Written EXPLICITLY, not left at their field initializers, so this is a claim about the values
-                // rather than about a code path nobody entered. This is the assertion that lets the release skip a
-                // golden bake: if it holds, scene3d_fftocean and scene3d_water cannot have moved either.
                 sea.OnshoreFocusPoint = Vector2.Zero;
                 sea.OnshoreFocusStrength = 0f;
                 sea.OnshoreFocusSectors = 12;
@@ -115,6 +114,24 @@ namespace KhaozEngine.Tests.Gpu
             });
 
             Assert.Equal(0, DifferingBytes(untouched, written));
+            // Reseeding changes the map while preserving the spectral statistics the draw reads from uniforms.
+            byte[] reseeded = CaptureAtResolution(sea => sea.Seed++);
+            Assert.True(DifferingBytes(untouched, reseeded) > 0, "The water pixels did not respond to a new ocean spectrum.");
+            AssertReadsAsSea(untouched, $"ocean at {resolution} points");
+
+            byte[] CaptureAtResolution(Action<WaterSeaState> configure)
+            {
+                var (pixels, sampled, storageOutputs) = _sea.CaptureWithOceanMaps(sea =>
+                {
+                    sea.CascadeResolution = resolution;
+                    configure(sea);
+                });
+                var output = Assert.Single(storageOutputs);
+                Assert.Equal(((uint)resolution, (uint)resolution), (output.Width, output.Height));
+                Assert.NotEmpty(sampled);
+                Assert.All(sampled, map => Assert.Same(output, map));
+                return pixels;
+            }
         }
 
         [GpuFact]

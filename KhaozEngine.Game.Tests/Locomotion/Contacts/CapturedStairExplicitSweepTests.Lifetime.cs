@@ -35,8 +35,8 @@ public sealed partial class CapturedStairExplicitSweepTests
 
         if (fault is "remove" or "reuse")
         {
-            var oldNative = CertifiedGeneralSweepFixture.Static(fixture.World, selected);
-            long generation = fixture.World.StaticGeometryGeneration;
+            var oldNative = CertifiedGeneralSweepFixture.Static(fixture.Scene.World, selected);
+            long generation = fixture.StaticGeneration;
             fixture.World.RemoveStatic(selected);
             if (fault == "reuse")
             {
@@ -45,11 +45,11 @@ public sealed partial class CapturedStairExplicitSweepTests
                 var points = new Vector3[8];
                 for (int i = 0; i < points.Length; i++) points[i] = CapturedStairSweepFixture.Point(part.GetProperty("points")[i]);
                 StaticHandle replacement = fixture.World.AddStatic(new ConvexHullShape(points), Pose.Identity);
-                var reused = CertifiedGeneralSweepFixture.Static(fixture.World, replacement);
+                var reused = CertifiedGeneralSweepFixture.Static(fixture.Scene.World, replacement);
                 Assert.Equal(oldNative.Handle.Value, reused.Handle.Value);
                 Assert.NotEqual(selected, replacement);
             }
-            Assert.True(fixture.World.StaticGeometryGeneration > generation);
+            Assert.True(fixture.StaticGeneration > generation);
             fixture.View.Reset();
             int analytic = fixture.Producer.AnalyticGroundCalls, bindings = fixture.Producer.ContactSupportCalls;
             var stale = fixture.Producer.Acquire();

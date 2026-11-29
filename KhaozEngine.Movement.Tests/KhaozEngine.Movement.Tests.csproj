@@ -12,6 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.Movement/KhaozEngine.Movement.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../KhaozEngine.Game.Tests/Locomotion/Contacts/SupportAllocationRegion.cs" Link="Fixtures/SupportAllocationRegion.cs" />
@@ -29,6 +30,9 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/PathPublicationDigest.cs" Link="Fixtures/PathPublicationDigest.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../test-shared/PhysicsSpikeWorlds.cs" Link="Fixtures/PhysicsSpikeWorlds.cs" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
 </Project>

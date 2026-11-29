@@ -22,6 +22,46 @@ bool can_translate(const JPH::Body& body, JPH::Vec3Arg delta) {
 
 } // namespace
 
+khaoz_status World::capture_rebased_leaves(JPH::Vec3Arg delta, std::vector<khaoz_leaf_bounds>& records,
+                                           JPH::BodyIDVector* ids) const {
+    for (const auto& [logical_id, token] : logical_ids_) {
+        const auto* entry = find_body(logical_id);
+        if (!entry)
+            return KHAOZ_ERROR_INTERNAL;
+        const JPH::BodyLockRead lock(physics_.GetBodyLockInterfaceNoLock(), entry->id);
+        if (!lock.SucceededAndIsInBroadPhase())
+            return KHAOZ_ERROR_INTERNAL;
+        const auto& body = lock.GetBody();
+        auto placed = entry->place(body, token);
+        placed.center += delta;
+        if (!can_translate(body, delta) || !capture_leaf_bounds(records, placed, generation_ + 1))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        if (ids)
+            ids->push_back(entry->id);
+    }
+    return KHAOZ_OK;
+}
+
+khaoz_status World::preview_rebase(khaoz_vec3 new_origin, khaoz_leaf_bounds* dst, uint32_t cap,
+                                   khaoz_counts& counts) const {
+    if (faulted_)
+        return KHAOZ_ERROR_FAULTED;
+    if (pending_.id != 0 || !finite(new_origin))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const FpScope fp;
+    const auto delta = to_vec(origin_) - to_vec(new_origin);
+    if (!finite(from_vec(delta)) || delta == JPH::Vec3::sZero())
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (generation_ == UINT64_MAX)
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+
+    std::vector<khaoz_leaf_bounds> leaves;
+    const auto status = capture_rebased_leaves(delta, leaves, nullptr);
+    if (status != KHAOZ_OK)
+        return status;
+    return copy_records(std::span<const khaoz_leaf_bounds>(leaves), dst, cap, counts);
+}
+
 khaoz_status World::rebase(khaoz_vec3 new_origin) {
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
@@ -39,18 +79,8 @@ khaoz_status World::rebase(khaoz_vec3 new_origin) {
     JPH::BodyIDVector ids;
     ids.reserve(logical_ids_.size());
     std::vector<khaoz_leaf_bounds> staged_bounds;
-    for (const auto& [logical_id, token] : logical_ids_) {
-        const auto* entry = find_body(logical_id);
-        const JPH::BodyLockRead lock(physics_.GetBodyLockInterfaceNoLock(), entry->id);
-        if (!lock.SucceededAndIsInBroadPhase())
-            return KHAOZ_ERROR_INTERNAL;
-        const auto& body = lock.GetBody();
-        auto placed = entry->place(body, token);
-        placed.center += delta;
-        if (!can_translate(body, delta) || !capture_leaf_bounds(staged_bounds, placed, generation_ + 1))
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        ids.push_back(entry->id);
-    }
+    if (const auto status = capture_rebased_leaves(delta, staged_bounds, &ids); status != KHAOZ_OK)
+        return status;
 
     bool anchors_valid = true;
     constraints_.for_each([&](const auto& entry) {

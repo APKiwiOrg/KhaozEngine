@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using BepuPhysics;
 using KhaozEngine.Physics;
@@ -86,6 +87,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
         if (!collector.Begin(request) || request.Radius > 2 || !FootprintProposalDomain(request.AxisProposal) ||
             !FootprintProposalDomain(request.FootProposal)) return collector.Refused(CapsuleFeatureStatus.Unsupported);
         QueryFilter proposals = QueryFilter.StaticsOnly with { CullBackFaces = true };
+        Span<bool> missing = stackalloc bool[2];
         for (int index = 0; index < 2; index++)
         {
             using var phase = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportProposals);
@@ -94,18 +96,36 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
             SweepHit hit = default;
             bool found = filter.Mobility != QueryMobility.Dynamics && SweepCapsuleCore(proposal.Probe, proposal.Start,
                 -Vector3.UnitY, proposal.Distance, out hit, proposals, exclusions);
+            missing[index] = !found && filter.Mobility != QueryMobility.Dynamics;
             collector.Proposal(index, found ? hit : null);
         }
         // Selection and live pose proofs run under the original lease. Only admitted local topology is retained.
         System.Collections.Generic.List<(StaticHandle Seam, BepuPhysics.StaticHandle Installed)> candidates;
         using (ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportTraversal))
             candidates = collector.Candidates(_sim, _reverseHandles, exclusions);
+        for (int index = 0; index < missing.Length; index++)
+        {
+            if (!missing[index]) continue;
+            var proposal = index == 0 ? request.AxisProposal : request.FootProposal;
+            foreach (var (_, installed) in candidates)
+            {
+                _sim.Statics.GetDescription(installed, out var description);
+                if (description.Pose.Orientation != Quaternion.Identity ||
+                    description.Shape.Type != default(BepuPhysics.Collidables.Box).TypeId) continue;
+                ref var box = ref _sim.Shapes.GetShape<BepuPhysics.Collidables.Box>(description.Shape.Index);
+                var half = new Vector3(box.HalfWidth, box.HalfHeight, box.HalfLength);
+                if (!ClosedBoxProposal.ApproachesTop(proposal, description.Pose.Position, half, proposal.Distance))
+                    continue;
+                collector.BeginProposalContact(index, proposal.Distance, authenticated: true);
+                break;
+            }
+        }
         foreach (var (seam, installed) in candidates)
         {
             if (filter.Mobility == QueryMobility.Dynamics) break;
             _sim.Statics.GetDescription(installed, out var description);
             CapsuleFeatureStatus captured = collector.Collect(_sim, seam, description, _installedSupportGeometry,
-                _staticGeometryVersion);
+                _staticGeometryVersion, _authoredStatics.GetValueOrDefault(seam.Value));
             if (captured != CapsuleFeatureStatus.Complete) return collector.Refused(captured);
         }
         if (filter.Mobility != QueryMobility.Dynamics && collector.BeginBelowBandPass())
@@ -113,7 +133,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
             {
                 _sim.Statics.GetDescription(installed, out var description);
                 CapsuleFeatureStatus captured = collector.Collect(_sim, seam, description, _installedSupportGeometry,
-                    _staticGeometryVersion);
+                    _staticGeometryVersion, _authoredStatics.GetValueOrDefault(seam.Value));
                 if (captured != CapsuleFeatureStatus.Complete) return collector.Refused(captured);
             }
         return collector.Publish(receiver, lease, members, joins, certificationJoins);

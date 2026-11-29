@@ -131,13 +131,9 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
         var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
         Span<int> candidates = stackalloc int[CandidateCapacity(snapshot)];
         return PhysicsProofQueries.QuerySupportFootprint(snapshot, Selection(view, filter), new(Receiver(view), lease),
-            request, (in SupportFootprintProposal proposal) => Proposal(view, proposal), members, joins,
+            request, members, joins,
             candidates, new(), new(), certificationJoins);
     }
-
-    private SweepHit? Proposal(JoltQueryView? view, in SupportFootprintProposal proposal) =>
-        SweepCapsuleCore(proposal.Probe, proposal.Start, -Vector3.UnitY, proposal.Distance, out SweepHit hit,
-            QueryFilter.StaticsOnly with { CullBackFaces = true }, view) ? hit : null;
 
     public void AssertFootprintCurrent(in SupportFootprintResult result, IPhysicsQueryLease lease) =>
         AssertFootprintProof(null, result, lease);
@@ -205,6 +201,21 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
             return PhysicsEvidenceStatus.Complete;
         }
         return PhysicsEvidenceStatus.Unavailable;
+    }
+
+    internal int[] ReadAuthoredBoundary(IPhysicsQueryLease lease, StaticHandle owner)
+    {
+        using var read = EnterProof(null, lease);
+        var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
+        if (snapshot is null) return [];
+        foreach (ref readonly var leaf in snapshot.Leaves)
+        {
+            if (leaf.Dynamic || leaf.LogicalBodyId != owner.Value || leaf.HullAddresses is not { } source) continue;
+            var faces = new int[source.FaceCount];
+            for (int i = 0; i < faces.Length; i++) faces[i] = source.Feature(i);
+            return faces;
+        }
+        return [];
     }
 
     private JoltWorldGate.Interval EnterProof(JoltQueryView? view, IPhysicsQueryLease lease)

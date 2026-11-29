@@ -34,7 +34,7 @@ internal partial class SupportFootprintProof
     readonly SupportProposalVerdict[] _verdicts = new SupportProposalVerdict[2];
     readonly FeaturePoint[] _contactStarts = new FeaturePoint[2], _contactEnds = new FeaturePoint[2],
         _contactDirections = new FeaturePoint[2];
-    readonly StaticHandle?[] _targets = new StaticHandle?[2];
+    readonly bool[] _authenticated = new bool[2];
     readonly double[] _contactLow = new double[2], _contactHigh = new double[2];
     readonly bool[] _hasContactGeometry = new bool[2];
     SupportFootprintRequest _request;
@@ -90,7 +90,7 @@ internal partial class SupportFootprintProof
         _curvedKernel.ResetStatistics();
         PolygonPool.Reset();
         Array.Clear(_verdicts);
-        Array.Clear(_targets);
+        Array.Clear(_authenticated);
         Array.Clear(_hasContactGeometry);
         using var phase = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportColumnSetup);
         bool boundsKnown = SupportFootprintBounds.TryCreate(request, out var bounds);
@@ -98,25 +98,46 @@ internal partial class SupportFootprintProof
         return boundsKnown && SupportFootprintBounds.TryColumn(request, out _columnBottom, out _columnTop);
     }
 
+    internal float ProposalContactBand => _request.ContactBand;
+
+    internal void RecycleProposalGeometry()
+    {
+        Polygons.Clear();
+        Curves.Clear();
+        PolygonPool.Reset();
+    }
+
+    internal GeometrySign CurvedProposalHeight(in SupportCurvedLeaf leaf, int part,
+        in SupportFootprintProposal proposal, out GeometryInterval height) =>
+        _curvedKernel.Lowest(leaf, part, proposal, _request.BandLower, _request.BandUpper, out height);
+
+    internal static GeometryInterval ProposalStartLowest(in SupportFootprintProposal proposal) =>
+        GeometryInterval.Exact(proposal.Start.Position.Y)
+            .Subtract(GeometryInterval.Exact(proposal.Probe.Length).Multiply(GeometryInterval.Exact(0.5)))
+            .Subtract(GeometryInterval.Exact(proposal.Probe.Radius));
+
+    internal void InvalidProposalStart(int index, GeometryInterval startLowest) =>
+        _verdicts[index] = new(SupportProposalStatus.InvalidStart, startLowest.Lower, startLowest.Upper);
+
     internal void Proposal(int index, SweepHit? hit) =>
         Proposal(index, hit.HasValue, hit.GetValueOrDefault());
 
     internal void Proposal(int index, bool hit, in SweepHit contact)
     {
         if (!hit) return;
-        SupportFootprintProposal proposal = index == 0 ? _request.AxisProposal : _request.FootProposal;
-        GeometryInterval startLowest = GeometryInterval.Exact(proposal.Start.Position.Y)
-            .Subtract(GeometryInterval.Exact(proposal.Probe.Length).Multiply(GeometryInterval.Exact(0.5)))
-            .Subtract(GeometryInterval.Exact(proposal.Probe.Radius));
-        _targets[index] = contact.Body;
+        var proposal = index == 0 ? _request.AxisProposal : _request.FootProposal;
         if (contact.Distance == 0 && contact.Normal == Vector3.Zero)
-        {
-            _verdicts[index] = new(SupportProposalStatus.InvalidStart, startLowest.Lower, startLowest.Upper);
-            return;
-        }
+            InvalidProposalStart(index, ProposalStartLowest(proposal));
+        else BeginProposalContact(index, contact.Distance, contact.Body.HasValue);
+    }
+
+    internal void BeginProposalContact(int index, float distance, bool authenticated)
+    {
+        var proposal = index == 0 ? _request.AxisProposal : _request.FootProposal;
+        _authenticated[index] = authenticated;
         _verdicts[index] = new(SupportProposalStatus.Contact, 0, 0);
         FeaturePoint centre = FeaturePoint.Exact(new(proposal.Start.Position.X,
-            proposal.Start.Position.Y - contact.Distance, proposal.Start.Position.Z));
+            proposal.Start.Position.Y - distance, proposal.Start.Position.Z));
         FeatureNumber half = FeatureNumber.Exact(proposal.Probe.Length).Multiply(FeatureNumber.Exact(0.5));
         _contactStarts[index] = new(centre.X, centre.Y.Subtract(half), centre.Z);
         _contactEnds[index] = new(centre.X, centre.Y.Add(half), centre.Z);
@@ -220,7 +241,7 @@ internal partial class SupportFootprintProof
         for (int index = 0; index < 2; index++)
         {
             if (_verdicts[index].Status != SupportProposalStatus.Contact) continue;
-            if (_targets[index] is null || !_hasContactGeometry[index]) return Refused(CapsuleFeatureStatus.Unsupported);
+            if (!_authenticated[index] || !_hasContactGeometry[index]) return Refused(CapsuleFeatureStatus.Unsupported);
             double low = _contactLow[index], high = _contactHigh[index];
             if (BandUncertain(low, high))
             {

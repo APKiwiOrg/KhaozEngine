@@ -8,7 +8,7 @@ internal static class SupportPolygons
 {
     internal const int FaceStride = CapsuleFeatureTopology.MaximumFaces;
 
-    internal static int ElementId(int leaf, int face) => leaf * FaceStride + face;
+    internal static int ElementId(int leaf, int face) => face < 0 ? -1 : leaf * FaceStride + face;
 
     /// <summary>Every face of an admitted leaf, with edges and the outward normal from the leaf's common
     /// installed operator rather than from independently rounded world vertices.</summary>
@@ -20,6 +20,8 @@ internal static class SupportPolygons
             int[] indices = leaf.Faces[face];
             SupportPolygon polygon = pool.Rent();
             polygon.Begin(owner, ElementId(leaf.LeafId, leaf.FaceId(face)), indices.Length);
+            int authoredFace = leaf.AuthoredId(face);
+            polygon.AuthoredElementId = ElementId(leaf.LeafId, authoredFace);
             polygon.BeginSource(leaf.SourceMap);
             for (int i = 0; i < indices.Length; i++)
             {

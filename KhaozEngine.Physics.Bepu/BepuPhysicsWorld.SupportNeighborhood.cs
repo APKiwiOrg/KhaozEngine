@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using BepuPhysics;
 using KhaozEngine.Physics;
@@ -78,7 +79,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportNeighborhood
                      bandMetres))
         {
             _sim.Statics.GetDescription(installed, out var description);
-            CapsuleFeatureStatus collected = collector.Collect(_sim, seam, description);
+            CapsuleFeatureStatus collected = collector.Collect(_sim, seam, description, _authoredStatics.GetValueOrDefault(seam.Value));
             if (collected != CapsuleFeatureStatus.Complete) return SupportNeighborhoodResult.Refused(collected);
         }
         return collector.Publish(receiver, lease, elements, joins);

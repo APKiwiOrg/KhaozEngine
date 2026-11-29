@@ -4,8 +4,6 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-internal delegate SweepHit? FootprintProposalSource(in SupportFootprintProposal proposal);
-
 internal static partial class PhysicsProofQueries
 {
     internal static CapsuleFeatureResult QueryCapsuleFeature(PhysicsEvidenceSnapshot? snapshot,
@@ -77,7 +75,7 @@ internal static partial class PhysicsProofQueries
 
     internal static SupportFootprintResult QuerySupportFootprint(PhysicsEvidenceSnapshot? snapshot,
         in PhysicsSelection selection, in ProofPublication publication, in SupportFootprintRequest request,
-        FootprintProposalSource? proposalSource, Span<SupportFootprintMember> members, Span<ulong> joins,
+        Span<SupportFootprintMember> members, Span<ulong> joins,
         Span<int> candidates, SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry,
         bool certificationJoins = false)
     {
@@ -92,20 +90,10 @@ internal static partial class PhysicsProofQueries
         PhysicsSelection statics = Statics(selection);
         var status = PhysicsCandidateIndex.Collect(snapshot, bounds, statics, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return scratch.Refused(FeatureStatus(status));
-        SweepHit? axis = null, foot = null;
-        if (statics.Filter.Mobility != QueryMobility.Dynamics && proposalSource is not null)
-        {
-            axis = proposalSource(request.AxisProposal);
-            foot = proposalSource(request.FootProposal);
-        }
-        if (!AdmitProposal(axis, snapshot!, statics, candidates[..count], request.AxisProposal) ||
-            !AdmitProposal(foot, snapshot!, statics, candidates[..count], request.FootProposal))
-            return scratch.Refused(CapsuleFeatureStatus.Unresolved);
-
-        scratch.Proposal(0, axis);
-        scratch.Proposal(1, foot);
-        int work = count;
         var retained = candidates[..count];
+        if (!ReconstructProposals(snapshot!, retained, request, bounds, scratch, geometry))
+            return scratch.Refused(CapsuleFeatureStatus.Unresolved);
+        int work = count;
         var evaluated = CollectFootprint(snapshot!, retained, scratch, geometry, bounds, ref work);
         if (evaluated == CapsuleFeatureStatus.Complete && count > 0 && scratch.BeginBelowBandPass())
             evaluated = CollectFootprint(snapshot!, retained, scratch, geometry, bounds, ref work);
@@ -166,19 +154,6 @@ internal static partial class PhysicsProofQueries
             else polygons.Add(polygon);
         }
         return CapsuleFeatureStatus.Complete;
-    }
-
-    static bool AdmitProposal(SweepHit? proposal, PhysicsEvidenceSnapshot snapshot, in PhysicsSelection selection,
-        ReadOnlySpan<int> candidates, in SupportFootprintProposal request)
-    {
-        if (proposal is not { } hit) return true;
-        if (!float.IsFinite(hit.Distance) || hit.Distance < 0 || hit.Distance > request.Distance ||
-            !PhysicsAabb.Finite(hit.Normal) || selection.Filter.Mobility == QueryMobility.Dynamics)
-            return false;
-        if (hit.Body is not { } owner) return hit.Distance == 0 && hit.Normal == Vector3.Zero;
-        foreach (int candidate in candidates)
-            if (snapshot.Leaves[candidate].LogicalBodyId == owner.Value) return true;
-        return false;
     }
 
     internal static bool UprightProbe(CapsuleShape probe, Pose pose, float band) =>

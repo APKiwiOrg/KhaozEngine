@@ -32,6 +32,8 @@ internal sealed class CapsuleFeaturePolyhedron
         Vertices = vertices;
         Faces = faces;
         AuthoredFaces = authoredFaces;
+        AuthoredTopology = null;
+        AuthoredHullUnresolved = false;
         _transform = transform;
         Edges = [];
         Normals = [];
@@ -40,6 +42,10 @@ internal sealed class CapsuleFeaturePolyhedron
 
     internal Pose InstalledWorldPose { get; private set; }
     internal int LeafId { get; private set; }
+    internal AuthoredHullAddresses? AuthoredTopology { get; set; }
+    internal bool AuthoredHullUnresolved { get; set; }
+    internal int AuthoredId(int feature) => AuthoredHullUnresolved ? -1 : AuthoredTopology?.Feature(feature) ??
+        (feature < Faces.Length ? FaceId(feature) : feature);
     internal ReadOnlyMemory<int> AuthoredFaces { get; private set; }
     internal int FaceId(int slot) => AuthoredFaces.IsEmpty ? slot : AuthoredFaces.Span[slot];
     internal Vector3[] LocalVertices { get; private set; } = [];
@@ -143,6 +149,12 @@ internal sealed class CapsuleFeaturePolyhedron
         if (!Connected(all, edges, -1, reached, queue)) return CapsuleFeatureStatus.Ambiguous;
         Normals = normals;
         if (incidence is null) return CapsuleFeatureStatus.Complete;
+        if (!AuthoredFaces.IsEmpty)
+            edges.Sort(static (a, b) =>
+            {
+                int first = Math.Min(a.A, a.B).CompareTo(Math.Min(b.A, b.B));
+                return first != 0 ? first : Math.Max(a.A, a.B).CompareTo(Math.Max(b.A, b.B));
+            });
         Edges = edges.ToArray();
         VertexFaces = new int[Vertices.Length][];
         for (int i = 0; i < incidence.Length; i++) VertexFaces[i] = incidence[i].ToArray();

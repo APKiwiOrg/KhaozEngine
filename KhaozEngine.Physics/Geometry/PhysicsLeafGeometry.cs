@@ -91,6 +91,8 @@ internal static class PhysicsLeafGeometry
         if (status != CapsuleFeatureStatus.Complete) return status;
         var geometry = scratch?.Leaf() ?? new CapsuleFeaturePolyhedron();
         geometry.Reset(leaf.Pose, leaf.LeafId, local, world, faces, map, leaf.AuthoredFeatureIds.ToArray());
+        geometry.AuthoredTopology = leaf.HullAddresses;
+        geometry.AuthoredHullUnresolved = leaf.Represented is SnapshotHullShape && leaf.HullAddresses is null;
         status = geometry.Validate(scratch);
         if (status == CapsuleFeatureStatus.Complete) polyhedron = geometry;
         return status;
@@ -125,7 +127,7 @@ internal static class PhysicsLeafGeometry
         var world = new FeaturePoint[positions.Length];
         var status = CapsuleFeatureTopology.TransformVertices(positions, map, world);
         if (status != CapsuleFeatureStatus.Complete) return status;
-        var captured = new CapsuleFeatureMesh(positions, world, faces, map, leaf.LeafId, leaf.AuthoredFeatureIds.ToArray());
+        var captured = new CapsuleFeatureMesh(positions, world, faces, map, leaf.LeafId, leaf.AuthoredFeatureIds.ToArray(), leaf.MeshInventory);
         status = captured.Validate();
         if (status == CapsuleFeatureStatus.Complete) mesh = captured;
         return status;

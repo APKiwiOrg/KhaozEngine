@@ -16,6 +16,8 @@ internal readonly struct AdmittedColliderLeaf(in InstalledColliderLeaf source, P
     internal SweepSourceSample? SweepSample { get; } = source.SweepSample;
     internal SweepSourceError? SweepError { get; } = source.SweepError;
     internal PhysicsShape Represented { get; } = represented;
+    internal AuthoredHullAddresses? HullAddresses { get; } = source.HullAddresses;
+    internal AuthoredMeshInventory? MeshInventory { get; } = source.MeshInventory;
     internal ReadOnlySpan<int> AuthoredFeatureIds => _authoredFeatureIds;
     internal int LogicalBodyId => Key.LogicalBodyId;
     internal int LeafId => Key.LeafId;

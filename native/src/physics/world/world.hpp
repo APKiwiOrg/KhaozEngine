@@ -166,6 +166,8 @@ class World {
 
     khaoz_status read_dynamic(khaoz_token token, khaoz_body_record& record) const;
     khaoz_status rebase(khaoz_vec3 new_origin);
+    khaoz_status preview_rebase(khaoz_vec3 new_origin, khaoz_leaf_bounds* dst, uint32_t cap,
+                                khaoz_counts& counts) const;
 
     khaoz_status read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& counts,
                                  khaoz_checkpoint_failure_reason& failure) const;
@@ -221,6 +223,8 @@ class World {
     bool capture_solve_order();
     bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
                         std::vector<PlacedGeometry>* placements = nullptr) const;
+    khaoz_status capture_rebased_leaves(JPH::Vec3Arg delta, std::vector<khaoz_leaf_bounds>& records,
+                                        JPH::BodyIDVector* ids) const;
     const BodyEntry* find_body(uint64_t logical_id) const noexcept;
 
     struct Tick {

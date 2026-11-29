@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
@@ -68,7 +70,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleFeatures
         if (description.Shape.Type == default(Mesh).TypeId)
         {
             CapsuleFeatureStatus meshCaptured = BepuCapsuleFeatureMesh.Capture(_sim, description.Shape, description.Pose,
-                out CapsuleFeatureMesh? mesh);
+                out CapsuleFeatureMesh? mesh, _authoredStatics.GetValueOrDefault(target.Value)?.Mesh);
             if (meshCaptured != CapsuleFeatureStatus.Complete) return CapsuleFeatureResult.Refused(meshCaptured);
             return CapsuleFeatureMeshQuery.Query(mesh!, receiver, lease, target, capsule, pose,
                 maximumSeparationMetres, faces);
@@ -76,8 +78,18 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleFeatures
         CapsuleFeatureStatus captured = CapsuleFeatureGeometry.Capture(_sim, description.Shape, description.Pose,
             out CapsuleFeaturePolyhedron[] leaves);
         if (captured != CapsuleFeatureStatus.Complete) return CapsuleFeatureResult.Refused(captured);
+        if (_authoredStatics.TryGetValue(target.Value, out var authored))
+            foreach (CapsuleFeaturePolyhedron leaf in leaves)
+                authored.Attach(_sim, description.Shape, leaf);
         return CapsuleFeatureGeometryQuery.Query(leaves, receiver, lease, target, capsule, pose,
             maximumSeparationMetres, faces);
+    }
+
+    internal IEnumerable<int> ReadAuthoredHullCompatibility(StaticHandle owner)
+    {
+        using var read = EnterQuery();
+        return _handles.TryGetValue(owner.Value, out var installed) && _authoredStatics.TryGetValue(owner.Value, out var authored)
+            ? authored.HullCompatibility(_sim, installed.Shape).ToArray() : [];
     }
 
     static bool FeatureFinite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);

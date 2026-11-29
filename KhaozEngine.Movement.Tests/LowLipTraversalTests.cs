@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -28,14 +30,17 @@ public class LowLipTraversalTests
     private static readonly PhysicsNavBakeOptions Options = new(-1.5f, -1f, 1.5f, 1f,
         0.25f, 5f, 6f, 0.8f, 128, 512);
 
+    public static IEnumerable<object[]> EdgeCases() => ForEachBackend([-0.375f, -0.125f], [-0.125f, -0.375f], [-0.125f, 0.125f], [0.125f, -0.125f]);
+
+    public static IEnumerable<object[]> WalkPaces() => ForEachBackend([9f], [2f]);
+
+    public static IEnumerable<object[]> LipHeights() => ForEachBackend([0.04f, 1f], [0.05f, 1f], [0.06f, 1f], [0.1f, 9f]);
+
     [Theory]
-    [InlineData(-0.375f, -0.125f)]
-    [InlineData(-0.125f, -0.375f)]
-    [InlineData(-0.125f, 0.125f)]
-    [InlineData(0.125f, -0.125f)]
-    public void BakeAcceptsEdgesBesideTheLip(float fromX, float toX)
+    [MemberData(nameof(EdgeCases))]
+    public void BakeAcceptsEdgesBesideTheLip(float fromX, float toX, bool candidate)
     {
-        using BepuPhysicsWorld world = LipWorld();
+        using IPhysicsWorld world = LipWorld(PhysicsSpikeWorlds.Create(candidate));
         GroundMoveContext context = Context(world);
         using PhysicsNavBake bake = PhysicsNavBake.Capture(context, Options, _ => 0u);
         GroundNavigation nav = bake.BuildProfile(Tuning, default);
@@ -45,10 +50,11 @@ public class LowLipTraversalTests
         Assert.True(nav.AllowsSegment(from, to));
     }
 
-    [Fact]
-    public void RouteCrossesOntoTheDeck()
+    [Theory]
+    [MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void RouteCrossesOntoTheDeck(bool candidate)
     {
-        using BepuPhysicsWorld world = LipWorld();
+        using IPhysicsWorld world = LipWorld(PhysicsSpikeWorlds.Create(candidate));
         using PhysicsNavBake bake = PhysicsNavBake.Capture(Context(world), Options, _ => 0u);
         GroundNavigation nav = bake.BuildProfile(Tuning, default);
 
@@ -57,10 +63,11 @@ public class LowLipTraversalTests
         Assert.Equal(NavPathStatus.Complete, route.Status);
     }
 
-    [Fact]
-    public void BodySetOnTheDeckStaysOnIt()
+    [Theory]
+    [MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void BodySetOnTheDeckStaysOnIt(bool candidate)
     {
-        using BepuPhysicsWorld world = LipWorld();
+        using IPhysicsWorld world = LipWorld(PhysicsSpikeWorlds.Create(candidate));
         var body = new MoveState
         {
             Position = Feet(0.625f) + Vector3.UnitY * Tuning.CapsuleHalfHeight,
@@ -75,11 +82,10 @@ public class LowLipTraversalTests
     }
 
     [Theory]
-    [InlineData(9f)]
-    [InlineData(2f)]
-    public void LiveBodyMountsTheLipAtWalkPace(float walkSpeed)
+    [MemberData(nameof(WalkPaces))]
+    public void LiveBodyMountsTheLipAtWalkPace(float walkSpeed, bool candidate)
     {
-        using BepuPhysicsWorld world = LipWorld();
+        using IPhysicsWorld world = LipWorld(PhysicsSpikeWorlds.Create(candidate));
 
         MoveState body = WalkOntoTheDeck(Context(world), walkSpeed, DeckTop);
 
@@ -90,13 +96,10 @@ public class LowLipTraversalTests
     // Task 3's lip height sweep: lips that sank the body (0.04 and 0.05 m at 1 m/s, 0.1 m at 9 m/s) and the 0.06 m
     // lip that stalled it at the edge at 1 m/s.
     [Theory]
-    [InlineData(0.04f, 1f)]
-    [InlineData(0.05f, 1f)]
-    [InlineData(0.06f, 1f)]
-    [InlineData(0.1f, 9f)]
-    public void LiveBodyMountsLowLipsUpToATenthOfAMetre(float lip, float walkSpeed)
+    [MemberData(nameof(LipHeights))]
+    public void LiveBodyMountsLowLipsUpToATenthOfAMetre(float lip, float walkSpeed, bool candidate)
     {
-        using BepuPhysicsWorld world = LipWorld(lip);
+        using IPhysicsWorld world = LipWorld(PhysicsSpikeWorlds.Create(candidate), lip);
 
         MoveState body = WalkOntoTheDeck(Context(world), walkSpeed, lip);
 
@@ -131,14 +134,23 @@ public class LowLipTraversalTests
         return body;
     }
 
-    internal static BepuPhysicsWorld LipWorld(float lip = DeckTop)
+    internal static BepuPhysicsWorld LipWorld(float lip = DeckTop) => LipWorld(new BepuPhysicsWorld(), lip);
+
+    private static T LipWorld<T>(T world, float lip = DeckTop) where T : IPhysicsWorld
     {
-        BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+        GroundTraversalProbeTests.FlatWorld(world);
         world.AddStatic(new BoxShape(new Vector3(1f, lip / 2f, 2f)), Pose.At(new Vector3(1f, lip / 2f, 0f)));
         return world;
     }
 
-    private static GroundMoveContext Context(BepuPhysicsWorld world)
+    private static IEnumerable<object[]> ForEachBackend(params object[][] rows)
+    {
+        foreach (object[] backend in PhysicsSpikeWorlds.Backends())
+            foreach (object[] row in rows)
+                yield return [.. row, .. backend];
+    }
+
+    private static GroundMoveContext Context(IPhysicsWorld world)
         => new((_, _) => 0f, physics: world);
 
     private static Vector3 Feet(float x) => new(x, x > 0f ? DeckTop : 0f, Row);

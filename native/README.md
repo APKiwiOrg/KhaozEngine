@@ -192,6 +192,9 @@ The internal adapter installs collision shapes through an owning world handle. E
 uses `PhysicsSpikeWorlds` with `KE_JOLT_SPIKE=1` for Jolt. Set `KhaozNativeLibPath` to the native build
 directory when building an opted-in fixture project. An unavailable candidate fails at creation.
 Production and the existing physics fixtures keep Bepu as their default.
+The paired tile, low-lip, captured stair and support fixtures use the same controller commands and
+geometry inputs for both backends. The candidate compares the frozen support digest after mapping
+its installed body handle to the fixture's logical body ID.
 
 World options supply the ABI version, gravity and positive body, pair, contact and scratch budgets.
 The single-thread solver is the reference. Pooled steps share one synchronous admission and count
@@ -283,7 +286,15 @@ Managed completed bounds come from the same native publication.
 The owner and its selected views expose the shared certified sweep, capsule feature, support neighborhood
 and support footprint proofs. Contact queries reconstruct signed samples from the installed leaves and
 their finite features. Ambiguous configurations and exhausted work limits refuse without publishing a
-prefix. Footprint proposals use selected ordinary sweeps. Static geometry capture uses stable installed
+prefix. Footprint proposals reconstruct the first contact from the selected represented features.
+Ordinary cast tolerances do not supply proof evidence. An exact endpoint contact is part of
+the closed proposal path. Support and closest-feature evidence carry authored addresses. Both
+backends map cooked hull faces, edges and vertices to the same source boundary inventory.
+Coplanar fragments and their internal diagonals share the source patch address. Retained corners
+locate a generated corner when its represented position lies on the finite patch. Unproved
+addresses remain -1 in every compound leaf. The frozen digest projects repeated authored addresses
+to the first matching control slot. Mesh addresses come from authored triangle incidence.
+Static geometry capture uses stable installed
 leaf and feature addresses. Static evidence rays retain the selected ordinary hit's installed leaf
 under the same read lease. `PhysicsEvidenceCurrentnessException` identifies stale or mismatched
 result metadata, and `PhysicsContactCapabilityException` carries an unsupported contact layer mask.
@@ -323,7 +334,9 @@ Jolt uses fixed compliance for passive ball-socket, unbounded hinge and weld joi
 settings still tune supported limits and drives.
 
 The writer validates the target and recomputes outward bounds from the rebased live and completed-tick
-collider poses before applying a rebase. The [pinned translation hook](third_party/README.md) moves
+collider poses before applying a rebase. The managed adapter reads the proposed live bounds with
+`khaoz_physics_preview_rebase` and stages the proof index before it accepts the new frame. A refused
+stage preserves the previous origin, geometry generation and completed tick. The [pinned translation hook](third_party/README.md) moves
 registered bodies, refits their broadphase leaves and translates the sleep samples without
 restarting the timer. World attachments
 translate by the same delta. Contact witnesses in the retained tick translate too. The solver's

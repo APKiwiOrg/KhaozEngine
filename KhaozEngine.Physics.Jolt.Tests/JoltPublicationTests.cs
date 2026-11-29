@@ -12,6 +12,27 @@ public sealed class JoltPublicationTests
     private const float Tick = 1f / 60f;
     private static readonly TriangleMeshShape Triangle = new([new(-2, 0, -2), new(2, 0, -2), new(-2, 0, 2)], [0, 1, 2]);
 
+    [Fact]
+    public void RotatedSharedSupportPublishesRigidEvidenceWithoutAClothSession()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f);
+        world.InstallClothSupport(Triangle, new Pose(Vector3.Zero, rotation), 703, 0, cosmeticOnly: false);
+        world.InstallClothSupport(Triangle, Pose.At(new(0, 10, 0)), 704, 0);
+
+        world.Step(Tick);
+
+        Assert.Equal(1ul, world.CompletedTick);
+        var completed = Assert.Single(world.ReadCompletedLeafBounds().ToArray());
+        Assert.Equal(703ul, completed.logical_id);
+        Assert.Equal(0u, completed.leaf_id);
+        using var lease = world.AcquireQueryReadLease();
+        var publisher = new JoltEvidencePublisher(world);
+        Assert.True(publisher.TryStageRows([completed], lease.GeometryGeneration, out var snapshot));
+        Assert.Equal(703, snapshot.Leaves[0].LogicalBodyId);
+        Assert.True(snapshot.Leaves[0].Dynamic);
+    }
+
     [Theory]
     [InlineData("manifest")]
     [InlineData("triangle")]

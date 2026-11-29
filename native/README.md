@@ -65,7 +65,8 @@ and cylinders have an outward convex approximation. Conservative swept bounds di
 statics and cap the tracked scene to 64 leaves. Each sweep includes its previous visible endpoint and the closing reconstructed geometry. Registered moving supports use the same geometry as their installed
 colliders and a complete pose set. Cosmetic-only supports collide with cloth and stay out of
 rigid queries and replay evidence. Outfit swaps can retire them through the cloth support
-removal command. A shared gameplay support keeps its ordinary rigid behavior.
+removal command. A shared gameplay support keeps its ordinary rigid behavior and contributes its
+kinematic leaves to the rigid evidence manifest. Its managed logical ID fits in a rigid body handle.
 
 The visible proof tests actual adjacent fixed intervals and the requested presentation. It
 checks moving supports and non-neighbor folds. Supports are proven in ascending engine token and leaf

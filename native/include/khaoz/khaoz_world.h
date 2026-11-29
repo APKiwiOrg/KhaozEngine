@@ -120,7 +120,14 @@ typedef struct khaoz_contact_record {
     uint32_t reserved;
 } khaoz_contact_record;
 
-enum khaoz_cost_flag { KHAOZ_COST_DETERMINISTIC = 1, KHAOZ_COST_PRECISE = 2, KHAOZ_COST_SSE2 = 4, KHAOZ_COST_NEON = 8 };
+enum khaoz_cost_flag {
+    KHAOZ_COST_DETERMINISTIC = 1,
+    KHAOZ_COST_PRECISE = 2,
+    KHAOZ_COST_SSE2 = 4,
+    KHAOZ_COST_NEON = 8,
+    KHAOZ_COST_RELEASE = 16,
+    KHAOZ_COST_INSTRUMENTED = 32
+};
 
 enum khaoz_cost_metric {
     KHAOZ_COST_UPDATE_CALLS,
@@ -147,6 +154,8 @@ enum khaoz_cost_metric {
 KHAOZ_API uint32_t KHAOZ_CALL khaoz_physics_cost_flags(void);
 /* Returns the source SHA length. A short buffer stays untouched. */
 KHAOZ_API uint32_t KHAOZ_CALL khaoz_physics_cost_source(uint8_t* dst, uint32_t cap);
+/* Returns the database digest length. A short buffer stays untouched. */
+KHAOZ_API uint32_t KHAOZ_CALL khaoz_physics_cost_database(uint8_t* dst, uint32_t cap);
 /* One scope per calling thread. Count-only scopes never read clocks. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_cost_begin(uint32_t timed);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_cost_end(uint64_t* values, uint32_t cap);

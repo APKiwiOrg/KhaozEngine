@@ -1,32 +1,44 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Attachments;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics.Jolt;
 
 namespace JoltSpike.Cost;
 
-internal sealed class HeadlessCostWardrobe(ChainRig cape, ChainRig lower)
+internal sealed class HeadlessCostWardrobe(CapeFallback cape, ChainRig lower, ClothFixtureCase fixture)
 {
-    private readonly ChainSimulation _cape = new(cape, 2);
+    private readonly ChainSimulation _cape = new(cape.Rig, 2);
     private readonly ChainSimulation _lower = new(lower, 2);
     private readonly Matrix4x4[] _anchor = new Matrix4x4[1];
     private readonly ColliderCapsule[] _supports = new ColliderCapsule[2];
+    private readonly Matrix4x4[] _guides = new Matrix4x4[cape.Rig.JointCount];
+    private readonly Matrix4x4[] _palette = cape.Skin.CreatePalette();
+    private readonly Vector3[] _fallback = new Vector3[cape.Skin.VertexCount];
+    private readonly HeadlessSurfaceDraw _draw = new(fixture.Surface);
 
-    internal int Prepare(in ClothPose pose, Vector3 position, float dt, MotionLevel level, bool garmentUsesCloth)
+    internal ReadOnlyMemory<Vector3> Fallback => _fallback;
+
+    internal (int LowerJoints, int PackedVertices) Prepare(in ClothPose pose, Vector3 position, float dt,
+        MotionLevel level, bool garmentUsesCloth)
     {
         _supports[0] = PrepareCapsule(pose.Lip, position);
         _supports[1] = PrepareCapsule(pose.Recess, position);
         var wearer = pose.Wearer * Matrix4x4.CreateTranslation(position);
-        _anchor[0] = pose.Support * wearer;
-        _lower.Step(_anchor, _supports, wearer, dt, level);
-        if (!garmentUsesCloth)
+        var chest = cape.Skin.ChestBind * pose.Chest * wearer;
+        var support = cape.Skin.SupportBind * Matrix4x4.CreateTranslation(-fixture.Motion.Ticks[0].Support.Translation) *
+            pose.Support * wearer;
+        using (ClothPhaseTrace.Enter(ClothPhase.Material))
         {
-            _anchor[0] = pose.Chest * wearer;
+            _anchor[0] = support;
+            _lower.Step(_anchor, _supports, wearer, dt, level);
+            _anchor[0] = chest;
             _cape.Step(_anchor, _supports, wearer, dt, level);
-            Verify(_cape);
         }
+        _cape.ComposeJointWorlds(_anchor, _guides);
+        cape.Skin.Skin(chest, support, _guides, _palette, _fallback);
         Verify(_lower);
-        return _lower.JointsFromAnchor.Length;
+        return (_lower.JointsFromAnchor.Length, garmentUsesCloth ? 0 : _draw.Prepare(_fallback));
     }
 
     internal static ChainRig BuildLowerRig()

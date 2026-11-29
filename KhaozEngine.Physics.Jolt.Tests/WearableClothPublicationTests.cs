@@ -1,4 +1,6 @@
+using System;
 using System.Numerics;
+using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
 
@@ -39,6 +41,28 @@ public sealed class WearableClothPublicationTests
         Assert.Equal(WearableClothRefusal.ExcessStrain, session.Advance(new(fractionalFrame, default, stretched)).Reason);
         Assert.Equal(accepted, session.Surface.Generation);
         Assert.Equal(4ul, world.CompletedTick);
+    }
+
+    [Fact]
+    public void RetainedRebindChecksAStaticBetweenDisplayAndReplacement()
+    {
+        using var world = CreateWorld();
+        using var session = new WearableClothSession(world);
+        var (bind, opening, _) = Band();
+        Assert.True(session.TryRebind(bind, opening, out _));
+
+        Vector3[] displaced = Array.ConvertAll(opening.Fallback.ToArray(), point => point + .2f * Vector3.UnitY);
+        var display = opening with { Fallback = displaced };
+        Assert.Equal(WearableClothRefusal.None, session.Advance(new(1d / 144, default, display, ClothWeight: 0)).Reason);
+        var accepted = session.Surface;
+        Assert.Equal(displaced, accepted.Current.ToArray());
+
+        world.AddStatic(new BoxShape(new(.1f, .01f, .1f)), Pose.At(new(.035f, .1f, .035f)));
+        Assert.False(session.TryRebind(bind, opening with { Epoch = 2 }, out var refusal));
+        Assert.Equal(WearableClothRefusal.VisibleSupport, refusal.Reason);
+        Assert.NotEqual(0ul, refusal.Witness.Support);
+        Assert.Equal(accepted.Generation, session.Surface.Generation);
+        Assert.Equal(displaced, session.Surface.Current.ToArray());
     }
 
     private static JoltPhysicsWorld CreateWorld() =>

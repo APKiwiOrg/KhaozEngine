@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,6 +13,7 @@ namespace khaoz::physics {
 
 enum class CostPhase : std::uint8_t { update, capture, copy, publish, cook };
 
+#if KHAOZ_COST_PROBES
 class CostPhaseScope {
   public:
     explicit CostPhaseScope(CostPhase phase) noexcept;
@@ -63,7 +65,31 @@ template <typename T> struct CostAllocator {
     template <typename U> bool operator==(const CostAllocator<U>&) const noexcept { return true; }
 };
 
+#else
+class CostPhaseScope {
+  public:
+    explicit constexpr CostPhaseScope(CostPhase) noexcept {}
+    constexpr ~CostPhaseScope() {}
+};
+
+class CostWorkerScope {
+  public:
+    constexpr CostWorkerScope() noexcept {}
+    constexpr ~CostWorkerScope() {}
+};
+
+inline bool begin_cost_observation(bool) noexcept { return false; }
+inline bool end_cost_observation(uint64_t*) noexcept { return false; }
+inline void register_cost_worker(int) noexcept {}
+inline void record_arena_request(std::size_t) noexcept {}
+inline void record_bridge_allocation(std::size_t) noexcept {}
+
+template <typename T> using CostAllocator = std::allocator<T>;
+#endif
+
 template <typename T> using CostVector = std::vector<T, CostAllocator<T>>;
+template <typename K, typename V, typename Compare = std::less<K>>
+using CostMap = std::map<K, V, Compare, CostAllocator<std::pair<const K, V>>>;
 using CostString = std::basic_string<char, std::char_traits<char>, CostAllocator<char>>;
 using CostLeafBounds = CostVector<khaoz_leaf_bounds>;
 

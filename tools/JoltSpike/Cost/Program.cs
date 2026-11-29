@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Physics.Jolt;
 
 namespace JoltSpike.Cost;
 
@@ -17,6 +18,17 @@ internal static class Program
         {
             var options = Parse(args);
             string mode = Take(options, "--mode");
+            if (mode == "combine")
+            {
+                string scoring = Take(options, "--scoring");
+                string attribution = Take(options, "--attribution");
+                string combined = Take(options, "--output");
+                if (options.Count != 0 || Path.GetFullPath(combined) == Path.GetFullPath(scoring) ||
+                    Path.GetFullPath(combined) == Path.GetFullPath(attribution))
+                    throw new ArgumentException("Provide distinct receipt and output paths.");
+                PhysicsCostBundle.Combine(scoring, attribution, combined);
+                return 0;
+            }
             string workload = Take(options, "--workload");
             string fixture = Take(options, "--fixture");
             string output = Take(options, "--output");
@@ -34,15 +46,23 @@ internal static class Program
             if (workload == "physics")
             {
                 var recipe = PhysicsCostRecipe.Read(fixture);
-                var samples = new PhysicsTickSample[recipe.Cases.Length * 2 * (approval?.Samples ?? 0)];
-                var summary = PhysicsTickCost.Run(recipe, samples);
-                var pairs = approval is null ? [] : ComparePhysics(summary, host, approval);
-                result = new { summary.Matched, summary.Observations, summary.ColdCook, summary.FirstUse, summary.NativeWork, summary.Samples, pairs };
+                var pass = approval?.Request.Pass switch
+                {
+                    "scoring" => PhysicsCostPass.Scoring,
+                    "attribution" => PhysicsCostPass.Attribution,
+                    _ => PhysicsCostPass.Smoke,
+                };
+                var summary = PhysicsTickCost.Run(recipe, pass, approval?.Samples ?? 0);
+                var pairs = pass == PhysicsCostPass.Scoring ? ComparePhysics(summary, host, approval!) : [];
+                result = new { summary.Matched, summary.Observations, summary.ColdWork, summary.FirstUse, summary.NativeWork,
+                    summary.ScoringSamples, summary.AttributionSamples, samples = Array.Empty<PhysicsScoreSample>(), pairs };
             }
             else
             {
                 var recipe = ClothCostRecipe.Read(fixture);
-                var summary = WearableCost.Run(recipe, []);
+                if (approval?.Request.Pass == "scoring")
+                    throw new InvalidOperationException("Cloth scoring requires a matched renderer preparation window.");
+                var summary = WearableCost.Run(recipe, approval?.Samples ?? 0);
                 result = new { summary.WholeWindowAvailable, summary.Observations, summary.Samples,
                     summary.ReferenceMesh, summary.ReferenceDetailedVertices, summary.UnavailablePhases,
                     summary.ArchivedSchedules, summary.WearerSearch };
@@ -56,9 +76,10 @@ internal static class Program
                 workload,
                 host,
                 binaryFlags = KhaozNative.khaoz_physics_cost_flags(),
+                managedProbes = JoltCostScope.ProbesAvailable,
                 approval,
-                scoreEligible = approval?.Build.Determinism == "on" && workload == "physics",
-                clockFrequencyHz = approval is not null && workload == "physics" ? (long?)Stopwatch.Frequency : null,
+                scoreEligible = false,
+                clockFrequencyHz = approval is not null ? (long?)Stopwatch.Frequency : null,
                 result,
             }, CostFixtures.Json);
             return 0;
@@ -101,7 +122,8 @@ internal static class Program
             throw new InvalidOperationException("Measurement requires an approved hosted workflow dispatch.");
         var request = new CostRequest(Take(options, "--approved-sha"), workload, Take(options, "--host"),
             Take(options, "--determinism"), Take(options, "--samples"), CostAdmission.HashFile(fixture),
-            Take(options, "--audit-sha256"), Take(options, "--native-sha256"), CostRunner.Hosted());
+            Take(options, "--audit-sha256"), Take(options, "--native-sha256"), CostRunner.Hosted(),
+            Take(options, "--pass"));
         if (request.Rid != host.Rid)
             throw new InvalidOperationException("The approved host differs from the runtime.");
         string nativeName = host.Rid == "osx-arm64" ? "libkhaoz_native.dylib" : "libkhaoz_native.so";
@@ -122,8 +144,8 @@ internal static class Program
             long[] candidate = GetTimes("Jolt");
             return new CostComparison(identity, CostSamples.Compare(identity, baseline, candidateIdentity, candidate));
 
-            long[] GetTimes(string backend) => summary.Samples.Where(sample => sample.Case == row.Case && sample.Backend == backend)
-                .Select(sample => sample.Cost.WallTicks).ToArray();
+            long[] GetTimes(string backend) => summary.ScoringSamples!.Where(sample => sample.Case == row.Case && sample.Backend == backend)
+                .Select(sample => sample.WallTicks).ToArray();
         }).ToArray();
 
     private sealed record CostComparison(CostIdentity Identity, PairedCost Ratios);

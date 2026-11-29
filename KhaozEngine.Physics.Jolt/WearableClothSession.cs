@@ -37,6 +37,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
     internal WearableClothStatus FirstFixedRefusal { get; private set; }
     internal WearableClothStatus? LastFixedOutcome { get; private set; }
     internal WearableClothStatus? LastPresentationOutcome { get; private set; }
+    internal WearableClothStatus? LastRefusedPrediction { get; private set; }
     internal int RefusedSinceTick => _refusedSince;
     internal ClothContactFit.Witness[] CaptureWitnesses() => _fixedProof!.CaptureWitnesses();
     internal ReadOnlySpan<Vector3> CurrentMaterial => _nodes;
@@ -71,10 +72,11 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
         };
         bool retain = _token != 0 && Compatible(owned) && pose.Skin.Span.SequenceEqual(_lastSkin);
         Vector3[] fitted = retain ? (Vector3[])_nodes.Clone() : Array.ConvertAll(owned.Nodes, static node => node.Fitted);
-        var scene = _world.WithInstalledClothScene(pose,
-            ClothSweptGeometry.SceneBounds(owned, fitted, fitted, pose.Fallback.Span));
+        var opening = retain ? _presentation : null;
+        var scene = _world.WithInstalledClothScene(pose, ClothSweptGeometry.SceneBounds(owned, fitted, fitted,
+            pose.Fallback.Span, opening is null ? default : opening.OpeningVisible));
         bool clear = StageReplacement(owned, scene, fitted, allowFit: !retain, out var presentation, out var fixedProof,
-            out status, out var raw, Evidence is not null, retain ? _presentation : null);
+            out status, out var raw, Evidence is not null, opening);
         RawContact = raw;
         if (Evidence is { } recorder && raw.Reason != WearableClothRefusal.None)
             recorder.RecordBind(pose, raw, status, Array.ConvertAll(owned.Nodes, static node => node.Fitted), fitted,
@@ -148,6 +150,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
                 throw new ArgumentException("Cloth sessions must share a world and a frame schedule.", nameof(sessions));
             session.LastFixedOutcome = null;
             session.LastPresentationOutcome = null;
+            session.LastRefusedPrediction = null;
             status[i] = session.ValidateFrame(frames[i]);
             valid &= status[i].Reason == WearableClothRefusal.None;
         }
@@ -359,6 +362,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
             WearableClothRefusal.SkinConstraint or WearableClothRefusal.ExcessStrain)
         {
             var predicted = candidate;
+            LastRefusedPrediction = predicted.Status with { Tick = _tick };
             for (int i = 0; i < _nodes.Length; i++)
                 _displayNodes[i] = _bind.Nodes[i].MaxDistance == 0 ? frame.Pose.Skin.Span[i] : _nodes[i];
             clear = presentation.TryStageContinuing(scene, _displayNodes, out candidate);

@@ -36,8 +36,8 @@ bool keep_error(double value, float& maximum) {
 
 struct HullFace {
     khaoz_vec3 normal;
-    std::vector<uint32_t> winding;
-    std::vector<uint32_t> sorted;
+    CostVector<uint32_t> winding;
+    CostVector<uint32_t> sorted;
 };
 
 using NodeCodec = JPH::NodeCodecQuadTreeHalfFloat;
@@ -48,7 +48,7 @@ struct MeshAudit {
     std::span<const khaoz_vec3> points;
     std::span<const uint32_t> indices;
     std::span<khaoz_geometry_triangle> triangles;
-    std::vector<bool> seen;
+    CostVector<bool> seen;
     float& max_error;
     uint32_t block_bits = 0;
     uint32_t count = 0;
@@ -193,7 +193,7 @@ bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, 
     if (mesh.GetStats().mNumTriangles != count)
         return false;
     geometry.triangles.resize(count);
-    MeshAudit audit{mesh, points, indices, geometry.triangles, std::vector<bool>(count), error};
+    MeshAudit audit{mesh, points, indices, geometry.triangles, CostVector<bool>(count), error};
     MeshTreeStream stream(audit);
     mesh.SaveBinaryState(stream);
     return stream.complete() && audit.valid && audit.count == count;
@@ -207,9 +207,9 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
         hull.GetPlanes().size() != face_count)
         return false;
 
-    std::vector<khaoz_geometry_vertex> vertices;
+    CostVector<khaoz_geometry_vertex> vertices;
     vertices.reserve(point_count);
-    std::vector<bool> matched(points.size());
+    CostVector<bool> matched(points.size());
     const auto center = hull.GetCenterOfMass();
     for (uint32_t index = 0; index < point_count; ++index) {
         const auto p = hull.GetPoint(index);
@@ -229,9 +229,9 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
         vertices.push_back({uint32_t(feature), from_vec(p)});
     }
 
-    std::map<std::pair<uint32_t, uint32_t>, int> directed_edges;
-    std::vector<bool> used(point_count);
-    std::vector<HullFace> faces;
+    CostMap<std::pair<uint32_t, uint32_t>, int> directed_edges;
+    CostVector<bool> used(point_count);
+    CostVector<HullFace> faces;
     faces.reserve(face_count);
     for (uint32_t i = 0; i < face_count; ++i) {
         const auto& plane = hull.GetPlanes()[i];
@@ -240,7 +240,7 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
         if (count < 3 || count > point_count || !normal.IsNormalized())
             return false;
 
-        HullFace face{from_vec(normal), std::vector<uint32_t>(count), {}};
+        HullFace face{from_vec(normal), CostVector<uint32_t>(count), {}};
         if (hull.GetFaceVertices(i, count, face.winding.data()) != count)
             return false;
         auto polygon_normal = JPH::Vec3::sZero();

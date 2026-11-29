@@ -1,5 +1,7 @@
 #include "cost_probe.hpp"
 
+#if KHAOZ_COST_PROBES
+
 #include <Jolt/Jolt.h>
 
 #include <Jolt/Core/Memory.h>
@@ -213,3 +215,4 @@ CostWorkerScope::~CostWorkerScope() {
 }
 
 } // namespace khaoz::physics
+#endif

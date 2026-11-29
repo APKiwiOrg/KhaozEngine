@@ -357,7 +357,7 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
     const auto lookup = [this](uint64_t logical_id) { return find_body(logical_id); };
     SelectionFilter filter(selection, lookup);
     khaoz_query_result immediate{};
-    std::vector<khaoz_query_result> bulk;
+    CostVector<khaoz_query_result> bulk;
     if (requests.size() > 1)
         bulk.resize(requests.size());
     const auto output = bulk.empty() ? std::span(&immediate, 1) : std::span(bulk);

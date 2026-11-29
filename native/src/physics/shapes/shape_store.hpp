@@ -37,18 +37,18 @@ struct PartitionedBody {
 
 struct PartitionedHull {
     khaoz_pose leaf_pose{};
-    std::vector<JPH::Vec3> authored_points;
-    std::vector<std::vector<uint32_t>> polygons;
-    std::vector<JPH::Vec3> points;
+    CostVector<JPH::Vec3> authored_points;
+    CostVector<CostVector<uint32_t>> polygons;
+    CostVector<JPH::Vec3> points;
     uint32_t first_face = 0;
     uint32_t face_count = 0;
     uint32_t vertex_entries = 0;
 };
 
 struct AuthoredShape {
-    std::vector<khaoz_shape_leaf_desc> leaves;
-    std::vector<khaoz_vec3> vertices;
-    std::vector<uint32_t> indices;
+    CostVector<khaoz_shape_leaf_desc> leaves;
+    CostVector<khaoz_vec3> vertices;
+    CostVector<uint32_t> indices;
 
     khaoz_shape_desc description() const noexcept {
         return {leaves.data(),           vertices.data(),           indices.data(),
@@ -58,13 +58,13 @@ struct AuthoredShape {
 
 struct RepresentedGeometry {
     AuthoredShape source;
-    std::vector<RepresentedLeaf> leaves;
-    std::vector<khaoz_geometry_leaf> records;
-    std::vector<khaoz_geometry_manifest> manifest;
-    std::map<uint32_t, PartitionedHull> partitions;
-    std::vector<khaoz_geometry_face> faces;
-    std::vector<khaoz_geometry_vertex> vertices;
-    std::vector<khaoz_geometry_triangle> triangles;
+    CostVector<RepresentedLeaf> leaves;
+    CostVector<khaoz_geometry_leaf> records;
+    CostVector<khaoz_geometry_manifest> manifest;
+    CostMap<uint32_t, PartitionedHull> partitions;
+    CostVector<khaoz_geometry_face> faces;
+    CostVector<khaoz_geometry_vertex> vertices;
+    CostVector<khaoz_geometry_triangle> triangles;
 };
 
 enum class GeometryRecordKind : uint8_t {
@@ -126,7 +126,7 @@ bool capture_leaf_bounds(CostLeafBounds& records, const PlacedGeometry& placed, 
 struct PartitionedHullCook {
     JPH::RefConst<JPH::Shape> shape;
     float error = 0;
-    std::vector<khaoz_vec3> stock_points;
+    CostVector<khaoz_vec3> stock_points;
     khaoz_shape_refusal_reason refusal = KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE;
 };
 

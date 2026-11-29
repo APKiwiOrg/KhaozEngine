@@ -20,7 +20,11 @@ namespace {
 class Registration {
   public:
     Registration() {
+#if KHAOZ_COST_PROBES
         install_cost_allocator();
+#else
+        JPH::RegisterDefaultAllocator();
+#endif
         JPH::Factory::sInstance = &factory_;
         try {
             JPH::RegisterTypes();

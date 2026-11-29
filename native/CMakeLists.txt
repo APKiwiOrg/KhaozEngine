@@ -70,6 +70,10 @@ target_include_directories(khaoz_native_objects PUBLIC "${CMAKE_CURRENT_SOURCE_D
 target_include_directories(khaoz_native_objects PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_objects PRIVATE Threads::Threads Jolt)
 
+option(KHAOZ_COST_PROBES "Build native attribution probes" ON)
+target_compile_definitions(khaoz_native_objects PUBLIC KHAOZ_COST_PROBES=$<BOOL:${KHAOZ_COST_PROBES}>)
+set(cost_database_header "${CMAKE_CURRENT_BINARY_DIR}/khaoz_cost_database.hpp")
+target_include_directories(khaoz_native_objects PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 set(KHAOZ_COST_SOURCE_SHA "" CACHE STRING "Full detached checkout SHA for a cost artifact")
 if(NOT KHAOZ_COST_SOURCE_SHA STREQUAL "")
     string(LENGTH "${KHAOZ_COST_SOURCE_SHA}" cost_source_length)
@@ -82,6 +86,18 @@ if(NOT KHAOZ_COST_SOURCE_SHA STREQUAL "")
     if(NOT cost_checkout STREQUAL KHAOZ_COST_SOURCE_SHA)
         message(FATAL_ERROR "The native cost artifact SHA differs from its checkout")
     endif()
+    if(NOT CMAKE_EXPORT_COMPILE_COMMANDS)
+        message(FATAL_ERROR "A cost artifact requires an exported compilation database")
+    endif()
+    set(cost_database "${CMAKE_CURRENT_BINARY_DIR}/compile_commands.json")
+    set(stamp_cost_database "${PROJECT_SOURCE_DIR}/scripts/stamp-cost-database.cmake")
+    add_custom_command(OUTPUT "${cost_database_header}"
+        COMMAND "${CMAKE_COMMAND}" "-Ddatabase=${cost_database}" "-Dheader=${cost_database_header}"
+                -P "${stamp_cost_database}"
+        DEPENDS "${cost_database}" "${stamp_cost_database}" VERBATIM)
+    target_sources(khaoz_native_objects PRIVATE "${cost_database_header}")
+else()
+    file(WRITE "${cost_database_header}" "#define KHAOZ_COST_DATABASE \"\"\n")
 endif()
 target_compile_definitions(khaoz_native_objects PRIVATE "KHAOZ_COST_CHECKOUT=\"${KHAOZ_COST_SOURCE_SHA}\"")
 

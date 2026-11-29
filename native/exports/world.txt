@@ -8,3 +8,4 @@ khaoz_physics_cost_flags
 khaoz_physics_cost_begin
 khaoz_physics_cost_end
 khaoz_physics_cost_source
+khaoz_physics_cost_database

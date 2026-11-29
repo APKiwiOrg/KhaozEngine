@@ -1,5 +1,6 @@
 #include "world_access.hpp"
 
+#include "khaoz_cost_database.hpp"
 #include "physics/world/cost_probe.hpp"
 
 #include <algorithm>
@@ -20,15 +21,31 @@ uint32_t KHAOZ_CALL khaoz_physics_cost_flags(void) {
 #elif defined(JPH_CPU_ARM)
     flags |= KHAOZ_COST_NEON;
 #endif
+#if defined(NDEBUG) && !defined(JPH_DEBUG) && !defined(_DEBUG)
+    flags |= KHAOZ_COST_RELEASE;
+#endif
+#if KHAOZ_COST_PROBES
+    flags |= KHAOZ_COST_INSTRUMENTED;
+#endif
     return flags;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The C ABI uses a destination and its byte capacity.
+namespace {
+
+uint32_t copy_cost_identity(std::string_view identity, uint8_t* destination, uint32_t capacity) {
+    if (destination && capacity >= identity.size())
+        std::copy(identity.begin(), identity.end(), destination);
+    return uint32_t(identity.size());
+}
+
+} // namespace
+
 uint32_t KHAOZ_CALL khaoz_physics_cost_source(uint8_t* dst, uint32_t cap) {
-    constexpr std::string_view source = KHAOZ_COST_CHECKOUT;
-    if (dst && cap >= source.size())
-        std::copy(source.begin(), source.end(), dst);
-    return uint32_t(source.size());
+    return copy_cost_identity(KHAOZ_COST_CHECKOUT, dst, cap);
+}
+
+uint32_t KHAOZ_CALL khaoz_physics_cost_database(uint8_t* dst, uint32_t cap) {
+    return copy_cost_identity(KHAOZ_COST_DATABASE, dst, cap);
 }
 
 khaoz_status KHAOZ_CALL khaoz_physics_cost_begin(uint32_t timed) {

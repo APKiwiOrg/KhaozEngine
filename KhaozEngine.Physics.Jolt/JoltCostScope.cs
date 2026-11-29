@@ -1,5 +1,7 @@
 using System;
+#if KHAOZ_MANAGED_COST_PROBES
 using System.Diagnostics;
+#endif
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_cost_metric;
 
@@ -13,7 +15,9 @@ internal readonly record struct JoltCostObservation(ulong Updates, ulong Capture
 
 internal ref struct JoltCostScope
 {
+#if KHAOZ_MANAGED_COST_PROBES
     [ThreadStatic] private static bool _timed;
+#endif
     [ThreadStatic] private static long _managedCopyTicks;
     [ThreadStatic] private static long _proofTicks;
     private bool _begun;
@@ -23,12 +27,19 @@ internal ref struct JoltCostScope
         _begun = enabled;
         if (!enabled)
             return;
+        if (!ProbesAvailable)
+            throw new InvalidOperationException("This managed adapter was built without cost probes.");
         PhysicsBatch.Check(KhaozNative.khaoz_physics_cost_begin(timed ? 1u : 0u));
+#if KHAOZ_MANAGED_COST_PROBES
         _timed = timed;
+#endif
         _managedCopyTicks = _proofTicks = 0;
     }
 
+#if KHAOZ_MANAGED_COST_PROBES
+    internal static bool ProbesAvailable => true;
     internal static long Mark() => _timed ? Stopwatch.GetTimestamp() : 0;
+    internal static long CopyTicks => _managedCopyTicks;
 
     internal static void Copied(long start)
     {
@@ -42,14 +53,18 @@ internal ref struct JoltCostScope
             _proofTicks += Stopwatch.GetTimestamp() - start - (_managedCopyTicks - initialCopyTicks);
     }
 
-    internal static long CopyTicks => _managedCopyTicks;
+#else
+    internal static bool ProbesAvailable => false;
+#endif
 
     internal unsafe JoltCostObservation? Finish()
     {
         if (!_begun)
             return null;
         _begun = false;
+#if KHAOZ_MANAGED_COST_PROBES
         _timed = false;
+#endif
         Span<ulong> values = stackalloc ulong[(int)KHAOZ_COST_COUNT];
         fixed (ulong* destination = values)
             PhysicsBatch.Check(KhaozNative.khaoz_physics_cost_end(destination, (uint)values.Length));

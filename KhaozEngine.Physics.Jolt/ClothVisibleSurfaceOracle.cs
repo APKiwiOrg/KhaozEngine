@@ -215,8 +215,11 @@ internal sealed class ClothVisibleSurfaceOracle
         int edgeBudget = 32768;
         for (int pass = 0; pass < ClothContactFit.MaxFitPasses; pass++)
         {
-            bool projected = _fit.TryProject(_stage, OpeningVisible, _contacts, frame.Pose, _fitSource, nodes,
-                ref _work, ref edgeBudget, out var failure);
+            bool projected;
+            WearableClothFitFailure failure;
+            using (ClothPhaseTrace.Enter(ClothPhase.Contact))
+                projected = _fit.TryProject(_stage, OpeningVisible, _contacts, frame.Pose, _fitSource, nodes,
+                    ref _work, ref edgeBudget, out failure);
             if (captureRaw)
             {
                 nodes.CopyTo(_attemptedMaterial);
@@ -246,6 +249,7 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private WearableClothFitFailure Bounded(ReadOnlySpan<Vector3> nodes, ReadOnlySpan<Vector3> skin)
     {
+        using var phase = ClothPhaseTrace.Enter(ClothPhase.Contact);
         if (!SkinClear(nodes, skin))
             return WearableClothFitFailure.SkinConstraint;
         if (!_fit.KeepsStrain(nodes))
@@ -258,6 +262,7 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private bool FinishVelocity(ReadOnlySpan<khaoz_cloth_vertex> particles, ref WearableClothSurface candidate)
     {
+        using var phase = ClothPhaseTrace.Enter(ClothPhase.Contact);
         if (particles.IsEmpty)
             return true;
         bool ok = _fit.SolveVelocity(_stage, OpeningVisible, _contacts, particles, ref _work);
@@ -357,6 +362,7 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private bool TryReconstruct(ReadOnlySpan<Vector3> nodes, ReadOnlySpan<Vector3> fallback)
     {
+        using var phase = ClothPhaseTrace.Enter(ClothPhase.Surface);
         foreach (Vector3 node in nodes)
             if (!Finite(node))
                 return false;
@@ -430,6 +436,7 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private bool SupportsClear(ReadOnlySpan<WearableClothSupport> supports, float reach, bool complete)
     {
+        using var phase = ClothPhaseTrace.Enter(ClothPhase.Contact);
         ReadOnlySpan<WearableClothSupport> tracked = _hasSurface ? _supports.AsSpan(0, _supportCount) : default;
         var gathered = _contacts.Gather(_hasSurface ? _current : _stage, _stage, supports, tracked, reach, complete,
             ref _broad, ref _narrow, ref _work);
@@ -445,6 +452,7 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private bool FoldsClear(ReadOnlySpan<Vector3> positions)
     {
+        using var phase = ClothPhaseTrace.Enter(ClothPhase.Contact);
         var faces = _bind.Faces;
         var tree = _foldTree ??= new(faces, positions);
         ReadOnlySpan<Vector3> before = _hasSurface ? _proxies : positions;

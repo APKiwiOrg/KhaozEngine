@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Physics.Jolt;
 
 namespace JoltSpike.Cost;
 
@@ -18,7 +19,7 @@ internal sealed record CostRunner(string Run, string Attempt, string Job, string
 }
 
 internal sealed record CostRequest(string Sha, string Workload, string Rid, string Determinism, string Count,
-    string FixtureHash, string AuditHash, string ArtifactHash, CostRunner Runner)
+    string FixtureHash, string AuditHash, string ArtifactHash, CostRunner Runner, string Pass = "scoring")
 {
     internal IReadOnlyDictionary<string, string> Inputs() => new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -32,12 +33,13 @@ internal sealed record CostRequest(string Sha, string Workload, string Rid, stri
 }
 
 internal sealed record CostBuildAudit(string Sha, string Rid, string ArtifactHash, string CompileCommandsHash,
-    string Determinism, string InstructionSet, string FloatingPoint, CostRunner Runner)
+    string Determinism, string InstructionSet, string FloatingPoint, CostRunner Runner, bool Instrumented = false)
 {
-    internal const uint Deterministic = 1, FpPrecise = 2, Sse2 = 4, Neon = 8;
+    internal const uint Deterministic = 1, FpPrecise = 2, Sse2 = 4, Neon = 8, Release = 16, Probes = 32;
 
     internal uint ExpectedFlags() =>
-        (Determinism == "on" ? Deterministic : 0) | FpPrecise | (InstructionSet == "NEON" ? Neon : Sse2);
+        (Determinism == "on" ? Deterministic : 0) | FpPrecise | Release |
+        (InstructionSet == "NEON" ? Neon : Sse2) | (Instrumented ? Probes : 0);
 }
 
 internal sealed record CostApproval(CostRequest Request, CostBuildAudit Build, int Samples);
@@ -55,6 +57,8 @@ internal static class CostAdmission
             throw new InvalidOperationException("The hosted dispatch must carry the exact audited build record.");
         var audit = JsonSerializer.Deserialize<CostBuildAudit>(bytes, CostFixtures.Json)
             ?? throw new InvalidDataException("The build audit is empty.");
+        if (audit.Instrumented != JoltCostScope.ProbesAvailable)
+            throw new InvalidOperationException("The managed adapter probe mode differs from the audited native build.");
         string actualArtifactHash = HashFile(artifactPath);
         uint binaryFlags = KhaozNative.khaoz_physics_cost_flags();
         Span<byte> source = stackalloc byte[40];
@@ -62,14 +66,21 @@ internal static class CostAdmission
             if (KhaozNative.khaoz_physics_cost_source(destination, (uint)source.Length) != source.Length)
                 throw new InvalidOperationException("The loaded cost artifact has no compiled checkout identity.");
         string binarySha = Encoding.ASCII.GetString(source);
-        return Validate(request, audit, binaryFlags, binarySha, actualArtifactHash, detachedHead, inputs);
+        Span<byte> database = stackalloc byte[64];
+        fixed (byte* destination = database)
+            if (KhaozNative.khaoz_physics_cost_database(destination, (uint)database.Length) != database.Length)
+                throw new InvalidOperationException("The loaded cost artifact lacks a compilation database digest.");
+        string binaryDatabase = Encoding.ASCII.GetString(database);
+        return Validate(request, audit, binaryFlags, binarySha, binaryDatabase, actualArtifactHash, detachedHead, inputs);
     }
 
     internal static CostApproval Validate(CostRequest request, CostBuildAudit audit, uint binaryFlags,
-        string binarySha, string artifactHash, string detachedHead, JsonElement inputs)
+        string binarySha, string binaryDatabase, string artifactHash, string detachedHead, JsonElement inputs)
     {
         if (request.Sha != detachedHead || request.Sha != binarySha || audit.Sha != request.Sha || audit.Rid != request.Rid ||
             audit.ArtifactHash != artifactHash || artifactHash != request.ArtifactHash || audit.Runner != request.Runner ||
+            audit.CompileCommandsHash != binaryDatabase || request.Pass is not ("scoring" or "attribution") ||
+            audit.Instrumented != (request.Pass == "attribution") ||
             audit.Determinism != request.Determinism || request.Determinism is not ("on" or "off") ||
             audit.InstructionSet != (request.Rid == "osx-arm64" ? "NEON" : "SSE2") ||
             audit.FloatingPoint != "precise/no-contraction" || !IsDigest(audit.CompileCommandsHash, 64) ||

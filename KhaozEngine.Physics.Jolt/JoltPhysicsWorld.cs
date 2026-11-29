@@ -142,7 +142,13 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
 
         long generation = checked(_geometryGeneration + 1);
         ulong pending = 0;
+#if KHAOZ_MANAGED_COST_PROBES
+        int status;
+        using (sessions.IsEmpty ? default : ClothPhaseTrace.Enter(ClothPhase.Material))
+            status = _native.Prepare(dt, collisionSteps, &pending);
+#else
         int status = _native.Prepare(dt, collisionSteps, &pending);
+#endif
         if (status != 0)
         {
             RefreshFaultState();
@@ -154,11 +160,15 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         {
             var bodies = CopyTick<khaoz_body_record>(pending, khaoz_record_kind.KHAOZ_RECORD_BODY);
             var contacts = CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT);
+#if KHAOZ_MANAGED_COST_PROBES
             long proofStart = JoltCostScope.Mark();
             long priorCopies = JoltCostScope.CopyTicks;
+#endif
             if (!_proofEvidence.TryStage(pending, generation, out var staged))
                 throw new PhysicsEvidencePublicationException(pending, generation);
+#if KHAOZ_MANAGED_COST_PROBES
             JoltCostScope.Published(proofStart, priorCopies);
+#endif
             var evidence = new TickEvidence(pending, bodies, contacts);
             if (!sessions.IsEmpty)
             {
@@ -172,12 +182,16 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
                 }
             }
             PhysicsBatch.Check(_native.Publish(pending, true, &completed));
+#if KHAOZ_MANAGED_COST_PROBES
             proofStart = JoltCostScope.Mark();
             priorCopies = JoltCostScope.CopyTicks;
+#endif
             _proofEvidence.Published(generation, staged);
             _evidence = evidence;
             _geometryGeneration = generation;
+#if KHAOZ_MANAGED_COST_PROBES
             JoltCostScope.Published(proofStart, priorCopies);
+#endif
         }
         catch
         {

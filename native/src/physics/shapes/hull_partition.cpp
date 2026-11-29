@@ -19,14 +19,14 @@ constexpr float correspondence_limit = 0.001f;
 constexpr auto vertices_per_pyramid = uint32_t(JPH::ConvexHullShape::cMaxPointsInHull - 1);
 
 struct OuterFace {
-    std::vector<uint32_t> winding;
-    std::vector<uint32_t> sorted;
+    CostVector<uint32_t> winding;
+    CostVector<uint32_t> sorted;
     JPH::Vec3 normal;
 };
 
-std::vector<OuterFace> outer_faces(const JPH::ConvexHullBuilder& builder, std::span<const khaoz_vec3> points,
-                                   std::span<const uint32_t> corners, JPH::Vec3Arg apex) {
-    std::vector<OuterFace> faces;
+CostVector<OuterFace> outer_faces(const JPH::ConvexHullBuilder& builder, std::span<const khaoz_vec3> points,
+                                  std::span<const uint32_t> corners, JPH::Vec3Arg apex) {
+    CostVector<OuterFace> faces;
     faces.reserve(builder.GetFaces().size());
     for (const auto* face : builder.GetFaces()) {
         OuterFace outer{{}, {}, face->mNormal.NormalizedOr(JPH::Vec3::sZero())};
@@ -65,7 +65,7 @@ std::vector<OuterFace> outer_faces(const JPH::ConvexHullBuilder& builder, std::s
 
 bool append_pyramids(JPH::StaticCompoundShapeSettings& compound, std::span<const khaoz_vec3> points,
                      std::span<const uint32_t> winding, JPH::Vec3Arg apex, float& error) {
-    std::vector<khaoz_vec3> vertices;
+    CostVector<khaoz_vec3> vertices;
     JPH::ConvexHullShapeSettings settings;
     settings.mMaxConvexRadius = 0;
     settings.mHullTolerance = hull_tolerance;
@@ -117,7 +117,7 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
     if (corners.size() < 4)
         return {{}, 0, {}, KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED};
     if (corners.size() <= JPH::ConvexHullShape::cMaxPointsInHull) {
-        std::vector<khaoz_vec3> stock;
+        CostVector<khaoz_vec3> stock;
         stock.reserve(corners.size());
         for (const auto index : corners)
             stock.push_back(points[index]);
@@ -160,7 +160,7 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
     boundary.first_face = uint32_t(geometry.faces.size());
     boundary.face_count = uint32_t(faces.size());
     boundary.polygons.reserve(faces.size());
-    std::vector<uint32_t> vertex_ids(points.size(), UINT32_MAX);
+    CostVector<uint32_t> vertex_ids(points.size(), UINT32_MAX);
     const auto center = shape->GetCenterOfMass();
     for (uint32_t feature = 0; feature < faces.size(); ++feature) {
         const auto& face = faces[feature];

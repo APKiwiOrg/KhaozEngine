@@ -1,5 +1,7 @@
 #pragma once
 
+#include "physics/world/cost_probe.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -116,7 +118,7 @@ class Dyadic {
         words_.erase(words_.begin(), first);
     }
 
-    std::vector<uint32_t> words_;
+    CostVector<uint32_t> words_;
     int exponent_ = 0;
     int sign_ = 0;
 };

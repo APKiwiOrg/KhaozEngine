@@ -93,12 +93,38 @@ def audit_release_fp(rid, entries, deterministic=True):
     return {target: counts[target] for target in expected_targets}, compile_defines
 
 
+def verify_cost_binary(flags, expected_flags, database_hash, compiled_database_hash):
+    if not flags & 16:
+        raise ValueError("The staged library is not a Release cost build.")
+    if flags != expected_flags:
+        raise ValueError("The staged library flags differ from the audited compiler options.")
+    if database_hash != compiled_database_hash:
+        raise ValueError("The staged library was built with a different compilation database.")
+
+
+def compiled_identity(image, export, length):
+    read = getattr(image, export)
+    read.argtypes = (ctypes.POINTER(ctypes.c_uint8), ctypes.c_uint32)
+    read.restype = ctypes.c_uint32
+    result = (ctypes.c_uint8 * length)()
+    if read(result, length) != length:
+        raise ValueError(f"The staged library lacks {export} provenance.")
+    return bytes(result).decode("ascii")
+
+
 def write_cost_audit(args, entries, database):
     if args.rid not in {"osx-arm64", "linux-x64"}:
         raise ValueError("A cost build audit requires the matching arm64 macOS or x64 Linux host.")
     arm = args.rid == "osx-arm64"
     for entry in entries:
         options = compiler_options(entry, args.rid)
+        definitions = preprocessor_defines(options)
+        if ("NDEBUG" not in definitions or {"_DEBUG", "JPH_DEBUG"} & definitions.keys()
+                or "-O0" in options):
+            raise ValueError(f"{entry['file']}: expected Release compilation.")
+        if "khaoz_native_objects.dir/" in entry.get("output", ""):
+            if definitions.get("KHAOZ_COST_PROBES") != ("1" if args.probes == "on" else "0"):
+                raise ValueError(f"{entry['file']}: unexpected attribution probe mode.")
         if arm:
             if not any(option == "-arch" and options[i + 1:i + 2] == ["arm64"]
                        for i, option in enumerate(options)):
@@ -112,20 +138,18 @@ def write_cost_audit(args, entries, database):
     flags = image.khaoz_physics_cost_flags
     flags.argtypes = ()
     flags.restype = ctypes.c_uint32
-    expected = (1 if args.determinism == "on" else 0) | 2 | (8 if arm else 4)
-    if flags() != expected:
-        raise ValueError("The staged library flags differ from the audited compiler options.")
+    expected = (1 if args.determinism == "on" else 0) | 2 | (8 if arm else 4) | 16
+    expected |= 32 if args.probes == "on" else 0
+    database_hash = hashlib.sha256(database).hexdigest()
+    compiled_hash = compiled_identity(image, "khaoz_physics_cost_database", 64)
+    verify_cost_binary(flags(), expected, database_hash, compiled_hash)
 
     repo = Path(__file__).resolve().parents[2]
     if subprocess.run(["git", "-C", repo, "diff", "--quiet", "HEAD", "--"], check=False).returncode != 0:
         raise ValueError("The cost build checkout has tracked changes.")
     sha = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
-    read_source = image.khaoz_physics_cost_source
-    read_source.argtypes = (ctypes.POINTER(ctypes.c_uint8), ctypes.c_uint32)
-    read_source.restype = ctypes.c_uint32
-    source = (ctypes.c_uint8 * 40)()
-    if read_source(source, len(source)) != len(source) or bytes(source).decode("ascii") != sha:
-        raise ValueError("The staged library was built for a different or unspecified checkout.")
+    if compiled_identity(image, "khaoz_physics_cost_source", 40) != sha:
+        raise ValueError("The staged library was built for a different checkout.")
 
     runner = {key: os.environ[name] for key, name in (("run", "GITHUB_RUN_ID"), ("attempt", "GITHUB_RUN_ATTEMPT"),
                                                      ("job", "GITHUB_JOB"), ("name", "RUNNER_NAME"))}
@@ -135,11 +159,12 @@ def write_cost_audit(args, entries, database):
         "sha": sha,
         "rid": args.rid,
         "artifactHash": hashlib.sha256(args.artifact.read_bytes()).hexdigest(),
-        "compileCommandsHash": hashlib.sha256(database).hexdigest(),
+        "compileCommandsHash": database_hash,
         "determinism": args.determinism,
         "instructionSet": "NEON" if arm else "SSE2",
         "floatingPoint": "precise/no-contraction",
         "runner": runner,
+        "instrumented": args.probes == "on",
     }
     args.receipt.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
@@ -149,6 +174,7 @@ def main():
     parser.add_argument("rid", choices=("linux-x64", "linux-arm64", "osx-arm64", "win-x64"))
     parser.add_argument("compile_commands", type=Path)
     parser.add_argument("--determinism", choices=("on", "off"), default="on")
+    parser.add_argument("--probes", choices=("on", "off"), default="on")
     parser.add_argument("--artifact", type=Path)
     parser.add_argument("--receipt", type=Path)
     args = parser.parse_args()

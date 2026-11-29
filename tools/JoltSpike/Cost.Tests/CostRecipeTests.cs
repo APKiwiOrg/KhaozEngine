@@ -14,7 +14,7 @@ public sealed class CostRecipeTests
         var b = a with { Backend = "Jolt" };
         var receipt = new PhysicsCostSummary([a, b], []);
         Assert.True(receipt.Matched);
-        Assert.Empty(receipt.Samples);
+        Assert.Empty(receipt.AttributionSamples);
         foreach (WorkObservation incomplete in new[]
         {
             b with { Digest = "different" },

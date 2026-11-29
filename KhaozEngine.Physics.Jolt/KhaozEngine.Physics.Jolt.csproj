@@ -3,6 +3,9 @@
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(KhaozCostProbes)' != 'false'">
+    <DefineConstants>$(DefineConstants);KHAOZ_MANAGED_COST_PROBES</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(KhaozNativeVersion)' != '' and '$(RestoreConfigFile)' == ''">
     <RestoreConfigFile>$(MSBuildThisFileDirectory)../native/smoke/nuget.config</RestoreConfigFile>
   </PropertyGroup>

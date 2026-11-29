@@ -222,6 +222,8 @@ internal enum khaoz_cost_flag
     KHAOZ_COST_PRECISE = 2,
     KHAOZ_COST_SSE2 = 4,
     KHAOZ_COST_NEON = 8,
+    KHAOZ_COST_RELEASE = 16,
+    KHAOZ_COST_INSTRUMENTED = 32,
 }
 
 internal enum khaoz_cost_metric
@@ -256,6 +258,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("uint32_t")]
     public static extern uint khaoz_physics_cost_source([NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint cap);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("uint32_t")]
+    public static extern uint khaoz_physics_cost_database([NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint cap);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

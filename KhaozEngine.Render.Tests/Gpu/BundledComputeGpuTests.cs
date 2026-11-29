@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class BundledComputeGpuTests
 {
     const int GroupWidth = 16;
-    const int GroupHeight = 8;
+    const int GroupHeight = 4;
     const int GroupDepth = 2;
     const int Groups = 2;
     const int Width = GroupWidth * Groups;

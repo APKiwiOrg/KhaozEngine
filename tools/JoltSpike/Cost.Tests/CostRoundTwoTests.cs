@@ -63,6 +63,14 @@ public sealed class CostRoundTwoTests
                         row.GetProperty("posedWearers").GetInt32() == size &&
                         row.GetProperty("control").GetString() == control).ToArray();
                     Assert.Equal(phases, run.Select(row => row.GetProperty("phase").GetString()).Order());
+                    if (control == "full-fallback")
+                    {
+                        Assert.All(run, row =>
+                        {
+                            Assert.Equal(12 * (size - 1), row.GetProperty("lowerTailJoints").GetInt32());
+                            Assert.Equal(size * vertices, row.GetProperty("packedCapeVertices").GetInt32());
+                        });
+                    }
                     if (control == "mixed")
                     {
                         Assert.All(run, row =>

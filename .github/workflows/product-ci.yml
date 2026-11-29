@@ -587,6 +587,8 @@ jobs:
           docker run --rm --network none --pull never -i -v "$PWD:/src" -w /src/native \
             -e CC -e CXX -e CLANG -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS \
             khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          git config --global --add safe.directory /src
+          git -C /src rev-parse --verify HEAD
           if command -v pkg-config || command -v pkgconf; then exit 1; fi
           sh scripts/refresh-third-party.sh --check
           python3 scripts/check-native-abi.py --source
@@ -603,7 +605,7 @@ jobs:
           fi
           cmake --preset linux-x64-asan -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           python3 scripts/check-vendored-includes.py -p out/build/linux-x64-asan
-          git -c safe.directory=/src ls-files -z -- \
+          git ls-files -z -- \
             'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --
           python3 -c '

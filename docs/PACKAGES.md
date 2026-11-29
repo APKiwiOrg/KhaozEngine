@@ -64,7 +64,7 @@ The graphics seam, the three engine-owned backends and the window that drives th
 | [KhaozEngine.Gpu.Metal](../KhaozEngine.Gpu.Metal/README.md) | Metal graphics and compute rendering on macOS, with device selection, shader caching and frame capture. | Gpu, Diagnostics | Game2D, Game3D |
 | [KhaozEngine.Gpu.D3D11](../KhaozEngine.Gpu.D3D11/README.md) | Direct3D 11 graphics and compute rendering on Windows, with adapter selection, driver diagnostics and completion fences. | Gpu, Diagnostics (+ Vortice) | Game2D, Game3D |
 | [KhaozEngine.Gpu.Vulkan](../KhaozEngine.Gpu.Vulkan/README.md) | Vulkan graphics and compute rendering on Linux and Windows, with device selection, validation controls and pipeline caching. | Gpu, Diagnostics (+ Silk.NET.Vulkan) | Game2D, Game3D |
-| [KhaozEngine.Windowing](../KhaozEngine.Windowing/README.md) | Desktop windows, frame pacing, DPI-aware viewports, input, gestures and rebindable actions. | Gpu, Platform, Primitives | Game2D, Game3D |
+| [KhaozEngine.Windowing](../KhaozEngine.Windowing/README.md) | Desktop windows, frame pacing, DPI-aware viewports, input, gestures and rebindable actions. | Gpu, Native, Platform, Primitives | Game2D, Game3D |
 
 ## Rendering, audio and GUI
 

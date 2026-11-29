@@ -22,6 +22,7 @@ internal static class ImageDecodeProcess
         string provider = Environment.GetEnvironmentVariable(CodecVariable) ?? "managed";
         switch (args[0])
         {
+            case "window-platform": return KhaozEngine.Tests.Windowing.PlatformReplayProcess.MainScenario(args[1]);
             case "stale-abi": VerifyStaleAbi(provider); break;
             case "startup-icon": VerifyStartupIcon(); break;
             case "header-refusal": VerifyHeaderRefusal(); break;

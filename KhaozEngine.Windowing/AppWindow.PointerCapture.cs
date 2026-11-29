@@ -3,9 +3,6 @@ using Silk.NET.GLFW;
 
 namespace KhaozEngine.Windowing
 {
-    // Pointer capture for mouse-look. The decision is the pure PointerCapturePolicy. This partial only records the
-    // request and applies the decided GLFW calls once per frame, before BuildInput, so the snapshot's
-    // PointerCaptured is exactly what GLFW was told this frame.
     public sealed partial class AppWindow
     {
         bool _captureRequested;
@@ -21,14 +18,13 @@ namespace KhaozEngine.Windowing
         /// </summary>
         public void SetPointerCaptured(bool captured) => _captureRequested = captured;
 
-        /// <summary>True while GLFW holds the cursor captured. Matches this frame's
-        /// <see cref="InputState.PointerCaptured"/>.</summary>
+        /// <summary>True while the window holds the cursor captured, matching <see cref="InputState.PointerCaptured"/>.</summary>
         public bool PointerCaptured => _pointerCaptured;
 
         /// <summary>Apply this frame's capture decision through GLFW. A non-GLFW backend never captures.</summary>
         unsafe void ApplyPointerCapture()
         {
-            nint glfwWindow = _window.Native?.Glfw ?? 0;
+            nint glfwWindow = SilkWindow.Native?.Glfw ?? 0;
             if (glfwWindow == 0) return;
 
             var glfw = GlfwProvider.GLFW.Value;
@@ -52,8 +48,8 @@ namespace KhaozEngine.Windowing
         /// ratio both the cursor position and the captured delta use.</summary>
         Vector2 FramebufferScale()
         {
-            var size = _window.Size;
-            var fb = _window.FramebufferSize;
+            var size = SilkWindow.Size;
+            var fb = SilkWindow.FramebufferSize;
             float sx = size.X > 0 ? (float)fb.X / size.X : 1f;
             float sy = size.Y > 0 ? (float)fb.Y / size.Y : 1f;
             return new Vector2(sx, sy);

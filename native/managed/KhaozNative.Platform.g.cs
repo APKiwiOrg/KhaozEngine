@@ -16,6 +16,16 @@ internal enum khaoz_platform_reason
     KHAOZ_PLATFORM_REASON_WRONG_OWNER = 5,
     KHAOZ_PLATFORM_REASON_STALE_HANDLE = 6,
     KHAOZ_PLATFORM_REASON_OPERATION_FAILED = 7,
+    KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES = 8,
+}
+
+internal enum khaoz_platform_window_kind
+{
+    KHAOZ_PLATFORM_WINDOW_KIND_NONE = 0,
+    KHAOZ_PLATFORM_WINDOW_KIND_COCOA = 1,
+    KHAOZ_PLATFORM_WINDOW_KIND_WIN32 = 2,
+    KHAOZ_PLATFORM_WINDOW_KIND_X11 = 3,
+    KHAOZ_PLATFORM_WINDOW_KIND_WAYLAND = 4,
 }
 
 internal enum khaoz_platform_key
@@ -213,6 +223,18 @@ internal partial struct khaoz_platform_result
 {
     [NativeTypeName("uint32_t")]
     public uint reason;
+}
+
+internal unsafe partial struct khaoz_platform_native_handles
+{
+    public khaoz_platform_result result;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    public void* window;
+
+    public void* display;
 }
 
 internal unsafe partial struct khaoz_platform_window_settings
@@ -424,6 +446,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_platform_window_metrics(khaoz_platform_window* window, khaoz_platform_metrics* metrics, khaoz_platform_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_platform_window_native_handles(khaoz_platform_window* window, khaoz_platform_native_handles* handles);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

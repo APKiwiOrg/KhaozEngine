@@ -17,12 +17,12 @@ public sealed partial class AppWindow
         INativeGestureRegistration? backend = null;
         if (OperatingSystem.IsMacOS())
         {
-            window = _window.Native?.Cocoa ?? 0;
+            window = SilkWindow.Native?.Cocoa ?? 0;
             if (window != 0) backend = new MacOSGestureRegistration(this, window);
         }
         else if (OperatingSystem.IsWindows())
         {
-            window = _window.Native?.Win32?.Hwnd ?? 0;
+            window = SilkWindow.Native?.Win32?.Hwnd ?? 0;
             if (window != 0) backend = new WindowsGestureRegistration(this, window);
         }
         _nativeGestures = new NativeGestureRegistration(window, backend, _accumulator,
@@ -40,7 +40,7 @@ public sealed partial class AppWindow
         }
         // Silk keeps its legacy units. An installed native producer supplies the ordered sample.
         bool command = false;
-        foreach (var keyboard in _input.Keyboards)
+        foreach (var keyboard in SilkInput.Keyboards)
             command |= keyboard.IsKeyPressed(Silk.NET.Input.Key.ControlLeft)
                 || keyboard.IsKeyPressed(Silk.NET.Input.Key.ControlRight)
                 || keyboard.IsKeyPressed(Silk.NET.Input.Key.SuperLeft)

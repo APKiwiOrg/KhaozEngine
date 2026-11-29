@@ -12,7 +12,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Windowing;
 
 [Collection("NativeDeviceLifecycle")]
-public sealed class AppWindowDisposalTests
+public sealed partial class AppWindowDisposalTests
 {
     [Theory]
     [InlineData("release", false)]

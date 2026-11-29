@@ -66,6 +66,7 @@ target_sources(khaoz_native_objects PRIVATE
     platform_batch.cpp
     platform_gamepads.cpp
     platform_input.cpp
+    platform_native_handles.cpp
     platform_posted_input.cpp
     platform_runtime.cpp
     platform_window.cpp)

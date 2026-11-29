@@ -182,6 +182,19 @@ struct VirtualPad {
 
 TEST_SUITE_BEGIN("platform");
 
+TEST_CASE("WindowAbiOffscreenHandles") {
+    select_driver();
+    Window window;
+    window.create("offscreen handles");
+
+    khaoz_platform_native_handles handles{};
+    CHECK(khaoz_platform_window_native_handles(window.handle, &handles) == KHAOZ_ERROR_UNSUPPORTED);
+    CHECK(handles.result.reason == KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES);
+    CHECK(handles.kind == KHAOZ_PLATFORM_WINDOW_KIND_NONE);
+    CHECK(handles.window == nullptr);
+    CHECK(handles.display == nullptr);
+}
+
 TEST_CASE("WindowAbiLifecycle") {
     REQUIRE(SDL_WasInit(0) == 0);
     CHECK(khaoz_native_abi_version() == KHAOZ_NATIVE_ABI_VERSION);

@@ -1,7 +1,7 @@
 # Using KhaozEngine - the consumer contract
 
 This is the authoritative guide to what KhaozEngine does and **how it must be used** by the games that depend
-on it. The stack is Silk.NET windowing and input, the engine's own Metal, Direct3D 11 and Vulkan backends
+on it. The stack uses Silk.NET windowing and input by default, the engine's own Metal, Direct3D 11 and Vulkan backends
 behind `KhaozEngine.Gpu` for the GPU, Silk.NET.OpenAL for audio, and `System.Numerics` math throughout. Read
 the [Hard rules](#hard-rules) first. The rest is reference. Every package is listed in
 [PACKAGES.md](PACKAGES.md).
@@ -118,7 +118,7 @@ A game subclasses `GameApp` (2D) or `GameApp3D` (3D). The base owns the window a
 fills in seams.
 
 ```
-hardware ──► AppWindow (the only Silk.NET/GLFW toucher) ──► InputState (immutable per-frame snapshot)
+hardware ──► AppWindow (owns raw platform input) ──► InputState (immutable per-frame snapshot)
                                                                   │
                               GameApp.Run() drives, each frame, in order:
                             ── pre-record phase (the frame's command list is not open) ──
@@ -143,7 +143,7 @@ Renderers compose into the same window: `Render2DSurface` (the 2D batch) and, fo
 
 These are not style preferences. Breaking them re-introduces the exact bugs this library was built to remove.
 
-1. **Only `AppWindow` touches the Silk.NET/GLFW input.** No game code reads Silk input devices directly. Each
+1. **Only `AppWindow` reads raw platform input.** Each
    frame the window produces an immutable `InputState`; games read it through `GameApp.Input` /
    `InputManager` / `Pointer`. If you need a new piece of raw state, add it to `InputState` and populate it in
    `AppWindow` - never reach around the seam.
@@ -470,7 +470,11 @@ After a custom factory returns, `GameApp` applies its resolved cap, including th
 intent when `FrameCapHz` is non-positive. A standalone `Scaled` call keeps its integer cap policy.
 The `KE_WINDOW_FOCUS` run override applies to either factory.
 
-**What macOS allows.** The keyboard part works: GLFW only calls `[NSApp activateIgnoringOtherApps]` and
+For desktop qualification, set `KE_WINDOW_PROVIDER=native` before constructing the first window.
+The switch selects the SDL3 window and input provider for the process while the game continues to read
+`InputState`. See the [native desktop provider](../KhaozEngine.Windowing/README.md#native-desktop-provider).
+
+**Stock GLFW on macOS.** The keyboard part works: GLFW only calls `[NSApp activateIgnoringOtherApps]` and
 `makeKeyAndOrderFront` from the focus path that both false hints skip, leaving a plain `orderFront`, so the
 window is quiet. What cannot be suppressed through GLFW is the PROCESS becoming the active application on the
 first window of a run, because GLFW's cocoa init finishes launching the app and sets
@@ -833,12 +837,12 @@ GamepadState Gamepad(int i = 0);  GamepadState PrimaryGamepad { get; }
 `LeftStick`/`RightStick` (+ `LeftStickDeadzoned(...)`), triggers, and `IsDown/WasPressed/WasReleased`.
 
 `WasRepeated(Key)` is `true` on a frame the key fired an OS auto-repeat tick (held past the user's OS repeat delay,
-then recurring at the OS repeat rate); `AppWindow` fills `KeysRepeated` from GLFW's `REPEAT` key action. `WasPressed`
+then recurring at the OS repeat rate). `AppWindow` fills `KeysRepeated` from the platform repeat event. `WasPressed`
 stays the press edge only (auto-repeat excluded), so existing callers are unchanged; `WasTyped(Key)` is the union
 (`WasPressed || WasRepeated`) - the "a character was typed this frame" signal hold-to-repeat text entry wants.
-`TextEntry`/`TextInput` use committed `InputState.TextInput` on GLFW windows, including layout-specific and
+`TextEntry`/`TextInput` use committed `InputState.TextInput` on GLFW and SDL windows, including layout-specific and
 dead-key output. `TextInputAvailable` stays true on empty text frames to avoid a US key-map fallback for dead
-keys. Headless frames and non-GLFW windows keep that fallback. `WasTyped` still handles Backspace and fallback
+keys. Frames without an OS text source keep that fallback. `WasTyped` still handles Backspace and fallback
 repeat. The windowing seam does not expose IME preedit text or candidate selection.
 `TextInput` and `TextArea` apply the focused frame's edits before an outside pointer release removes focus.
 Committed text, fallback keys, Backspace and paste are kept on that release frame, along with `TextArea`'s
@@ -1112,8 +1116,8 @@ here localizes.
 ### Pointer capture (`SetPointerCaptured`)
 
 Pointer capture is the mouse-look output beside rumble, and it keeps the same rule: a game asks, and only
-`AppWindow` tells GLFW. `AppWindow.SetPointerCaptured(bool)` records the request, and `AppWindow.PointerCaptured`
-reports whether GLFW holds the cursor captured, matching this frame's `InputState.PointerCaptured`. A `GameApp`
+`AppWindow` applies it. `AppWindow.SetPointerCaptured(bool)` records the request, and `AppWindow.PointerCaptured`
+reports whether the active provider holds the cursor captured, matching this frame's `InputState.PointerCaptured`. A `GameApp`
 calls the protected `SetPointerCaptured(bool)`, which forwards to its window.
 
 The window applies the request once a frame, before it builds the input snapshot, through a pure policy:
@@ -1122,12 +1126,11 @@ The window applies the request once a frame, before it builds the input snapshot
 - A focus loss releases the cursor on the same frame the input snapshot releases held buttons.
 - Refocus does not capture again until the request goes false and then true, so a request held across an alt-tab
   leaves the cursor free when the player comes back.
-- Focus is sampled once per frame. A loss and a refocus inside one event pump keep the capture, and GLFW disables
-  the cursor again on refocus, so it is never left stuck.
+- SDL applies focus and capture transitions in event order. GLFW samples focus once per frame and keeps the
+  capture if loss and refocus land inside the same event pump.
 - Raw mouse motion is turned on only where GLFW reports it supported.
 - The cursor mode is set through GLFW's `SetInputMode` directly, never through Silk's `CursorMode` setter, which
   writes raw motion even where it is unsupported and raises a GLFW error on macOS.
-- A window with no GLFW handle never captures.
 
 Set the request every frame from whatever wants it. A request made in `OnUpdate` applies on the next frame:
 

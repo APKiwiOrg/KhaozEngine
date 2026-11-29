@@ -19,7 +19,16 @@ enum khaoz_platform_reason {
     KHAOZ_PLATFORM_REASON_CAPACITY = 4,
     KHAOZ_PLATFORM_REASON_WRONG_OWNER = 5,
     KHAOZ_PLATFORM_REASON_STALE_HANDLE = 6,
-    KHAOZ_PLATFORM_REASON_OPERATION_FAILED = 7
+    KHAOZ_PLATFORM_REASON_OPERATION_FAILED = 7,
+    KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES = 8
+};
+
+enum khaoz_platform_window_kind {
+    KHAOZ_PLATFORM_WINDOW_KIND_NONE = 0,
+    KHAOZ_PLATFORM_WINDOW_KIND_COCOA = 1,
+    KHAOZ_PLATFORM_WINDOW_KIND_WIN32 = 2,
+    KHAOZ_PLATFORM_WINDOW_KIND_X11 = 3,
+    KHAOZ_PLATFORM_WINDOW_KIND_WAYLAND = 4
 };
 
 enum khaoz_platform_key {
@@ -209,6 +218,13 @@ typedef struct khaoz_platform_result {
     uint32_t reason;
 } khaoz_platform_result;
 
+typedef struct khaoz_platform_native_handles {
+    khaoz_platform_result result;
+    uint32_t kind;
+    void* window;
+    void* display;
+} khaoz_platform_native_handles;
+
 typedef struct khaoz_platform_window_settings {
     uint32_t size;
     uint32_t version;
@@ -317,6 +333,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_poll(khaoz_platform_wind
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_metrics(khaoz_platform_window* window,
                                                                 khaoz_platform_metrics* metrics,
                                                                 khaoz_platform_result* result);
+/* Borrow presentation handles on the owner thread, valid only while the platform window is live. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_native_handles(khaoz_platform_window* window,
+                                                                       khaoz_platform_native_handles* handles);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_show(khaoz_platform_window* window, uint32_t activate,
                                                              khaoz_platform_result* result);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_hide(khaoz_platform_window* window,

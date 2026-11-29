@@ -1,2 +1,7 @@
 platform.OffscreenWindow
 platform.UnavailableVideoDriver
+platform.WindowAbiLifecycle
+platform.WindowAbiOrderedRetainedBatch
+platform.WindowAbiFocusRepeatCapture
+platform.WindowAbiOverflowResynchronizes
+platform.WindowAbiControllerReconnect

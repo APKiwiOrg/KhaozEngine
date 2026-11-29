@@ -1,6 +1,7 @@
 """Read and classify the executed compile operations in Ninja's shipping closure."""
 
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -9,6 +10,22 @@ from compile_commands import read_compile_commands
 COMPILE_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_COMPILER__")
 LINK_RULE = re.compile(r"(?:C|CXX|OBJC|OBJCXX|ASM)_(?:STATIC|SHARED|MODULE)_LIBRARY_LINKER__")
 COMPILE_EVIDENCE = "qualified-compile-commands.json"
+
+
+def wayland_generation_commands(build):
+    cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
+    if "WAYLAND_SCANNER:FILEPATH=/usr/bin/wayland-scanner" not in cache.splitlines():
+        return set()
+
+    sdl_build = build / "src/platform/sdl"
+    protocols = build / "source/native/third_party/sdl3/wayland-protocols"
+    command = ("cd", str(sdl_build), "&&", "/usr/bin/wayland-scanner")
+    generated = sdl_build / "wayland-generated-protocols"
+    return {
+        (*command, mode, str(xml), str(generated / f"{xml.stem}-{suffix}"))
+        for xml in protocols.glob("*.xml")
+        for mode, suffix in (("client-header", "client-protocol.h"), ("private-code", "protocol.c"))
+    }
 
 
 def ninja_tool(build, name, *args):
@@ -35,11 +52,13 @@ def shipping_compile_commands(build):
     if set(hooks) - {":", "cd ."}:
         raise ValueError("Qualified Ninja builds cannot hide commands in pre-link or post-build hooks")
 
+    allowed_generation = wayland_generation_commands(build)
     selected = []
     for command in tool("commands", "khaoz_native").decode("utf-8").splitlines():
         if command in compile_by_command:
             selected.append(expanded[compile_by_command[command]])
-        elif command not in link_commands:
+        elif command not in link_commands and (not allowed_generation or
+                                                tuple(shlex.split(command)) not in allowed_generation):
             raise ValueError(f"Unexpected command in the native shipping closure: {command}")
     if not selected:
         raise ValueError("Ninja reported no compile operations in the shipping closure")

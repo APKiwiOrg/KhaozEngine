@@ -269,18 +269,28 @@ public class DynamicBodyTests
         using IPhysicsWorld world = PhysicsSpikeWorlds.Create(candidate, Vector3.Zero); // no gravity: isolate the velocity effect
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(new Vector3(0f, 0f, 0f)),
-            DynamicBodyDescription.WithMass(1f));
+            new DynamicBodyDescription(1f) { SleepThreshold = 0f });
 
-        StepMany(world, 180);
-        Assert.False(world.IsAwake(h));
         world.SetDynamicVelocity(h, new Vector3(2f, 0f, 0f), Vector3.Zero);
-        Assert.True(world.IsAwake(h));
         world.GetDynamicVelocity(h, out Vector3 lin, out _);
         Assert.Equal(2f, lin.X, 3);
 
         StepMany(world, 60); // 1 s at 2 m/s -> ~2 m in +X
         Assert.True(world.GetDynamicPose(h).Position.X > 1.5f,
             $"body should have travelled along its set velocity, X was {world.GetDynamicPose(h).Position.X:F3}");
+    }
+
+    [Theory, MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void SetDynamicVelocity_WakesASleepingBody(bool candidate)
+    {
+        using IPhysicsWorld world = PhysicsSpikeWorlds.Create(candidate, Vector3.Zero);
+        var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
+        DynamicBodyHandle h = world.AddDynamic(box, Pose.At(Vector3.Zero), DynamicBodyDescription.WithMass(1f));
+
+        StepMany(world, 180);
+        Assert.False(world.IsAwake(h));
+        world.SetDynamicVelocity(h, new Vector3(2f, 0f, 0f), Vector3.Zero);
+        Assert.True(world.IsAwake(h));
     }
 
     [Theory, MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]

@@ -53,6 +53,8 @@ REQUIRED = {
             "BufferUploadAndReadbackUseTheCompletionFence",
             "SampledTextureUploadReachesRgbaReadback",
             "SamplerFactoryReportsInvalidEnumValues",
+            "CompiledGraphicsProgramCreatesPipeline",
+            "GraphicsPipelineRefusesMismatchedCompiledBindings",
             "MappedBufferReadbackRefusesWithBothModes",
             "MappedBufferCopyAndUpdatesReportTheUsingCommand",
             "FencedTextureReadMapRefusesUnsignaledFence",

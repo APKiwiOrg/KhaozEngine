@@ -67,6 +67,8 @@ internal static unsafe class CppGpuCall
             KHAOZ_GPU_REASON_DESCRIPTOR_LAYOUT => NativeFailure("vkCreateDescriptorSetLayout", refusal.driver_result, message),
             KHAOZ_GPU_REASON_DESCRIPTOR_POOL => NativeFailure("vkCreateDescriptorPool", refusal.driver_result, message),
             KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE => NativeFailure("vkAllocateDescriptorSets", refusal.driver_result, message),
+            KHAOZ_GPU_REASON_PIPELINE_LAYOUT => NativeFailure("vkCreatePipelineLayout", refusal.driver_result, message),
+            KHAOZ_GPU_REASON_GRAPHICS_PIPELINE => NativeFailure("vkCreateGraphicsPipelines", refusal.driver_result, message),
             KHAOZ_GPU_REASON_SAMPLER_ADDRESS =>
                 new ArgumentOutOfRangeException("value", (GpuSamplerAddress)refusal.invalid_value, message),
             KHAOZ_GPU_REASON_SAMPLER_FILTER =>
@@ -124,6 +126,7 @@ internal static unsafe class CppGpuCall
         khaoz_gpu_kind.KHAOZ_GPU_KIND_SHADER_PROGRAM => "shader program",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_RESOURCE_LAYOUT => "resource layout",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_RESOURCE_SET => "resource set",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_GRAPHICS_PIPELINE => "graphics pipeline",
         _ => "resource",
     };
 }

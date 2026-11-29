@@ -1975,6 +1975,10 @@ structured buffer windows, sampled textures and samplers. A uniform layout's per
 selects a dynamic descriptor. Layout visibility follows
 the declared graphics stages. Writable descriptors require compute support.
 
+Candidate graphics pipeline creation checks the compiled program's bindings against the
+declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering
+formats from its output description and shares a pipeline layout with the same ordered set layouts.
+
 
 See [docs/DEPENDENCY-SEAMS.md](../docs/DEPENDENCY-SEAMS.md), "Out-of-package graphics backends", for the
 inverted-edge pattern this package is the second instance of.

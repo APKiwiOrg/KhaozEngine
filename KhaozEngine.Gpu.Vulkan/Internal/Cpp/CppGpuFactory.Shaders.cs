@@ -75,4 +75,16 @@ internal sealed class CppGpuShaderSet(CppGpuDevice owner, ulong handle, GpuShade
     : CppGpuResource(owner, handle, "shader program"), IGpuShaderSet
 {
     internal GpuShaderProgram Program { get; } = program;
+
+    internal static CppGpuShaderSet RequirePipelineShaders(IGpuShaderSet? shaders, string context)
+        => shaders as CppGpuShaderSet
+            ?? throw new GpuResourceOwnershipArgumentException(shaders is null ? GpuResourceOwnershipRefusal.MissingResource
+                : GpuResourceOwnershipRefusal.ForeignBackend, "The shader set belongs to another backend.", nameof(shaders))
+            {
+                ExpectedBackend = GpuBackendKind.VulkanNative,
+                ActualType = shaders?.GetType(),
+                ExpectedType = typeof(CppGpuShaderSet),
+                Context = context,
+                ResourceKind = "shader set",
+            };
 }

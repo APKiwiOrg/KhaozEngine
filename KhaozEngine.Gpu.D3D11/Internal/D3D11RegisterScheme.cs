@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace KhaozEngine.Gpu.D3D11.Internal
 {
@@ -204,19 +205,32 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         internal static void RequireBundleRegisters(GpuShaderProgram program, D3D11ResourceLayout[] pipelineLayouts)
         {
             ArgumentNullException.ThrowIfNull(program);
+            RequireBundleRegisters(program.Id, program.Bindings, pipelineLayouts, null);
+        }
+
+        internal static void RequireBundleRegisters(GpuComputeProgram program, D3D11ResourceLayout[] pipelineLayouts)
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            RequireBundleRegisters(program.Id, program.Bindings, pipelineLayouts, GpuShaderStages.Compute);
+        }
+
+        static void RequireBundleRegisters(string id, IReadOnlyList<GpuShaderBinding> bindings,
+            D3D11ResourceLayout[] pipelineLayouts, GpuShaderStages? stage)
+        {
             ArgumentNullException.ThrowIfNull(pipelineLayouts);
-            foreach (GpuShaderBinding binding in program.Bindings)
+            foreach (GpuShaderBinding binding in bindings)
             {
                 D3D11RegisterSlot expected = Absolute(BaseFor(pipelineLayouts, (uint)binding.Set),
                     pipelineLayouts[binding.Set].SlotAt(binding.Binding));
                 if (binding.HlslRegister >= 0 && expected.Index == (uint)binding.HlslRegister) continue;
                 throw new ShaderValidationException(ShaderValidationRefusal.D3D11RegisterMismatch,
-                    $"Shader program '{program.Id}' reads '{binding.Name}' at HLSL register {expected.Letter}{binding.HlslRegister}, "
+                    $"Shader program '{id}' names '{binding.Name}' at HLSL register {expected.Letter}{binding.HlslRegister}, "
                     + $"but set {binding.Set} binding {binding.Binding} is {expected} under this pipeline's layouts. Slang "
-                    + "numbers each register file in declaration order, so within each register file (b, t, s) declare the "
+                    + "numbers each register file in declaration order, so within each register file (b, t, s, u) declare the "
                     + "parameters in set then binding order. The shader build step checks this rule.")
                 {
-                    Label = program.Id,
+                    Label = id,
+                    Stage = stage,
                     Set = binding.Set,
                     Binding = binding.Binding,
                 };

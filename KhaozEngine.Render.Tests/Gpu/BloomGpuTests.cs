@@ -154,9 +154,6 @@ namespace KhaozEngine.Tests.Gpu
         [GpuFact]
         public void Bloom_preserves_transparent_background_alpha()
         {
-            // Bloom must never resurrect an alpha-0 background pixel into an opaque one (BloomCompositeFrag
-            // preserves Src.a unchanged). A bright emissive sphere against an empty TransparentBackground scene:
-            // the far corner (no geometry, no bloom halo reaches it) must stay fully transparent.
             const int W = 128, H = 128;
             MeshHandle sphere = default;
 

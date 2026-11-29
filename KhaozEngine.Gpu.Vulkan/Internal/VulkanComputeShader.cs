@@ -55,6 +55,26 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             Module = modules.GetOrCreate(spirv);
         }
 
+        VulkanComputeShader(ulong module, VulkanShaderIdentity identity, GpuComputeProgram program)
+        {
+            Module = module;
+            DiagnosticIdentity = identity;
+            Program = program;
+            (ThreadGroupSizeX, ThreadGroupSizeY, ThreadGroupSizeZ) =
+                (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
+        }
+
+        internal static VulkanComputeShader FromSpirv(VulkanShaderModuleCache modules, GpuComputeProgram program)
+        {
+            ArgumentNullException.ThrowIfNull(modules);
+            ArgumentNullException.ThrowIfNull(program);
+            VulkanShaderIdentity identity = VulkanShaderIdentity.Program(program);
+            ulong module = modules.GetOrCreate(program.Compute.Spirv.Span);
+            return new VulkanComputeShader(module, identity, program);
+        }
+
+        internal GpuComputeProgram? Program { get; }
+
         internal VulkanShaderIdentity DiagnosticIdentity { get; }
 
         /// <summary>The SHARED <c>VkShaderModule</c>, which a compute pipeline names.</summary>

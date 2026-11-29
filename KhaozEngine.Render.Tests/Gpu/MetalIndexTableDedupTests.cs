@@ -272,8 +272,8 @@ namespace KhaozEngine.Tests.Gpu
                     MetalShaderBuild.Pair(program.VertexGlsl, program.FragmentGlsl, null, program.Name).Table);
             }
 
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-                yield return (kernel.Name, MetalShaderBuild.Compute(kernel.ComputeGlsl, null, kernel.Name).Program.Table);
+            foreach (var (assembly, program) in ShippedShaderBundles.ComputeEntries())
+                yield return ($"{assembly}:{program.Id}:{program.Variant}", MetalBundledProgram.Msl(program).Table);
         }
 
         // A table over the given layout whose fragment stage references element 0 and nothing else, from the

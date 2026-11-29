@@ -180,12 +180,7 @@ float dnoise(vec3 p) {
 }
 void main() {
     vec3 Ngeo = normalize(vNormalW);
-    // Sample ALL material maps up front, unconditionally, in binding order (Albedo, NormalMap, RoughnessMap).
-    // This ordering is load-bearing on Metal: SPIRV-Cross assigns MSL texture indices in the order textures are
-    // first sampled, so sampling a higher-binding map first (e.g. the normal map inside the TBN branch) made the
-    // albedo sampler read the normal map - untextured meshes came out flat-normal coloured (R,G ~0.5). Sampling
-    // binding 0 (Albedo) first and unconditionally keeps the indices matching the resource layout. (D3D11/Vulkan
-    // bind by explicit decoration and are order-insensitive; this is purely the Metal path.) Mirrors EdgeFrag.
+    // Sample material maps in binding order because SPIRV-Cross assigns Metal texture indices on first use.
     vec4 texRgba = materialSample(Albedo, Samp, vUv);          // white (1,1,1,1) for untextured meshes
     vec3 texRgb = texRgba.rgb;
     vec3 normalTex = materialSample(NormalMap, NormalSamp, vUv).xyz; // flat (0.5,0.5,1.0) default => (0,0,1)

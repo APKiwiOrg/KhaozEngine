@@ -16,12 +16,7 @@ namespace KhaozEngine.Render3D.Internal
         }
     }
 
-    /// <summary>
-    /// Pure depth math shared between the C# host (UBO plumbing + tests) and the GLSL <c>EdgeFrag</c>, which
-    /// mirrors <see cref="LinearizeDepth"/> exactly (keep in sync, like SurfaceShading.cs mirrors ModelFrag).
-    /// System.Numerics <c>CreatePerspectiveFieldOfView</c>/<c>CreatePerspective</c> produce a [0,1] NDC depth
-    /// range with M34 == -1; orthographic projections have M34 == 0 (and M44 == 1).
-    /// </summary>
+    /// <summary>Camera depth math for the outline passes, with linearization mirrored in <c>khaoz.edge</c>.</summary>
     internal static class OutlineMath
     {
         /// <summary>Detect perspective vs orthographic and recover the near/far planes from a System.Numerics

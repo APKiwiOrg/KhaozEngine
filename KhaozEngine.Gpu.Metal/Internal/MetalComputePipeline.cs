@@ -226,9 +226,9 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 declared[i] = layouts[i].Description;
             }
 
-            // PIN 4 AGAIN, on the compute stage. The same wrong-pixel-no-error class reaches a compute kernel as
-            // a wrong BUFFER, which is worse rather than better: a dispatch writing through a storage buffer
-            // resolved from another declaration corrupts memory the next pass reads.
+            if (shader.Program is { } program)
+                GpuShaderBindingCheck.RequireMatches(program, declared);
+
             shader.Table.RequireLayoutShape(declared, Label);
 
             return (shader, layouts);

@@ -1,6 +1,6 @@
 # Shaders
 
-The engine's 2D programs are written in Slang and compiled at build time into one bundle per owning assembly.
+The programs listed below are written in Slang and compiled at build time into one bundle per owning assembly.
 The bundle carries SPIR-V, MSL and HLSL for every program plus its binding table, and the runtime reads it with
 `GpuShaderBundle.FromAssembly`. Game repos and players need no shader tool: the bundle ships inside the engine
 assembly. Every other engine program is still GLSL 450, compiled at load through the runtime toolchain that
@@ -14,11 +14,66 @@ holds the cross-backend rules for GLSL shaders.
 |---|---|---|---|
 | `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
+| `KhaozEngine.Render3D` | `Shaders/post/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
+| `KhaozEngine.Render3D` | `Shaders/post/programs.json` | `post.transitionSolid`, `post.transitionCrossfade`, `post.motionVectorsView` | `TransitionRenderer`, `MotionVectorsView` |
+| `KhaozEngine.Render3D` | `Shaders/ocean/programs.json` | `ocean.row`, `ocean.column` (each with `n32`, `n64`, `n128`, `n256`) | `OceanFftProducer` |
 
-Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
-set with `CreateShaders(bundle.Get(id))`. `sprite` and `sprite.masked` share the sprite vertex stage through the
-`khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Every other engine program is
-still GLSL and goes through `CreateShadersFromSpirv`.
+Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`. Graphics owners call
+`CreateShaders(bundle.Get(id, variant))`. The ocean producer calls `CreateComputeShader(bundle.GetCompute(id, variant))`
+for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
+carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
+transitions, motion-vectors view and ocean FFT. The post programs import `khaoz.fullscreen` for their fullscreen
+triangle. The blit samples the chain output with the orientation and transparency settings.
+Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
+defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
+FXAA samples mip zero because the final blit generates the mip chain after FXAA. Both bloom blur axes share
+one program with per-axis uniform buffers. The composite flips the blurred texture vertically to compensate
+for the three draws in the bloom branch. Distortion takes alpha from the unwarped source to preserve the
+background marker. Palette dithering uses pixel position for its 4-by-4 Bayer threshold and keeps source alpha.
+Both outline programs use `khaoz.edge` for normal creases, depth discontinuities and perspective distance fade.
+`post.edge` uses the chain's flip parity to align its normal and depth samples with the colour image.
+`post.edgeTemporal` uses internal pixel centres to keep both images upright for the resolve. One edge weight
+outlines the lit colour and the opaque copy before the resolve, keeping the reactive estimate from classifying
+the outlines as transparent content. Both programs preserve the alpha of each source image.
+The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
+with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
+the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
+The Effects shaders use `TonemapCommonGlsl` for display-space overlays. Render3D's remaining GLSL fullscreen
+stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, atmosphere LUTs, target outlines and the
+temporal resolve and its supporting passes. GLSL graphics programs go through
+`CreateShadersFromSpirv`. The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
+
+### Ocean FFT
+
+`ocean.row` and `ocean.column` are the two Slang translations of the ocean's inverse FFT. Both use
+`computeMain` and select `n32`, `n64`, `n128` or `n256` through the manifest's `KE_OCEAN_N` define.
+Each pass dispatches `(N, cascadeCount, 1)` groups of `(N / 2, 1, 1)` threads. The row pass evolves the
+spectrum and transforms it along X. The column pass transforms along Z, accumulates foam and writes
+the maps. Their shared `khaoz.oceanFft` module uses bit-reversed input and positive inverse twiddles
+without normalization. Each lane handles one butterfly across four packed complex fields. The module
+contributes no descriptor slots. Its workgroup-local scratch is 8 KiB at 256 points, and workgroup
+barriers separate the reads and writes in each in-place stage.
+
+All bindings are in set 0 and visible to compute. Both passes use the same 80-byte uniform block with
+three cascade vectors followed by timing and foam vectors.
+
+| Pass | Binding | Resource | Metal slot | D3D11 register |
+|---|---|---|---|---|
+| Both | 0 | `Params`, uniform buffer | buffer 0 | `b0` |
+| Row | 1 | `H0Buf`, read-write structured buffer for the initial spectrum | buffer 1 | `u0` |
+| Row | 2 | `WorkBuf`, read-write structured buffer for row results | buffer 2 | `u1` |
+| Column | 1 | `WorkBuf`, read-write structured buffer for row results | buffer 1 | `u0` |
+| Column | 2 | `FoamBuf`, read-write structured buffer for foam history | buffer 2 | `u1` |
+| Column | 3 | `OceanMap`, storage texture | texture 0 | `u2` |
+
+The column shader uses store-only `WTexture2DArray<float4>` with `rgba16f`, so D3D11 needs no typed
+UAV load. For `C` cascades, the array's first `C` layers carry displacement and its next `C` layers
+carry slope, foam and Jacobian. The water shaders sample this array through the existing GLSL path.
+The column dispatch and sampling draw share the scene's command list. When water uses mipmaps, the
+producer copies the output layers to a sampled array and builds its mip chain on that list before the draw.
+A shape change installs a replacement after both native shaders, pipeline build, spectrum upload and
+priming succeed. If preparation fails, the last completed bake stays live. Candidate textures and buffers
+are released after any queued setup work completes.
 
 ## The manifest
 
@@ -27,38 +82,56 @@ A project lists its programs in a `programs.json` beside its sources:
 ```json
 {
   "programs": [
-    { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     {
-      "id": "example", "source": "example.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
-      "vertexPreciseMath": true,
-      "variants": [ { "name": "" }, { "name": "fog", "defines": { "FOG": "1" } } ]
-    }
+      "id": "post.tonemap", "source": "tonemap.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [ { "name": "" }, { "name": "grade", "defines": { "KHAOZ_COLOR_GRADE": "1" } } ]
+    },
+    { "id": "reduce", "source": "reduce.slang", "compute": "computeMain" }
   ]
 }
 ```
 
-- `id` names the program in the bundle and is unique in the manifest.
+- `id` names the program in the bundle and is unique across the root manifest and all its family manifests.
 - `source` is the program's entry file, a `.slang` file at a relative path inside the manifest folder.
-- `vertex` and `fragment` name the Slang entry points, and each is an identifier.
-- `vertexPreciseMath` is optional and defaults to false. [Precise vertex math](#precise-vertex-math) describes
-  what it changes.
+- A graphics program names both Slang entry points with `vertex` and `fragment`. A compute program names
+  its single entry point with `compute`. Each entry point is an identifier.
+- Graphics programs may set `vertexPreciseMath`, which defaults to false. Compute programs use default
+  math. [Precise vertex math](#precise-vertex-math) describes the graphics option.
 - `variants` is optional. Without it a program has one variant, the empty name. With it each variant has a
   unique name, empty or an identifier, and optional `defines`, a map of identifier to string value that the
   build step passes to slangc as `-D NAME=value` for every stage and target of that variant. A runtime caller
-  picks one with `bundle.Get(id, variant)`, and the empty name is the default.
+  picks one with `bundle.Get(id, variant)` for graphics or `bundle.GetCompute(id, variant)` for compute. The
+  empty name is the default.
 
-The build step refuses any other shape with `ManifestInvalid`, naming the program when it has read its id.
+A root manifest can list `include`, `programs`, or both:
+
+```json
+{ "include": ["ocean/programs.json", "post/programs.json"] }
+```
+
+Each include uses `/` and points to a `programs.json` one folder below the root manifest. The family folder
+name cannot contain a dot because the first dot in a program id separates its family from the rest of the id.
+A family manifest lists its own `programs`. Each id starts with the family folder and a dot, such as `post.blit`.
+A `source` path such as `blit.slang` is relative to the family manifest's folder. The build reads the root programs
+followed by each listed family's programs. The bundle sorts by id then variant, so reordering the include
+list preserves the bundle bytes. Render3D's root `Shaders/programs.json` lists only includes. Add each
+family in its own folder and keep the include list alphabetical so parallel changes meet at the list.
+
+The build step refuses an invalid manifest with `ManifestInvalid`, naming the manifest and setting
+`ProgramId` when it has read the id. A repeated or invalid include path, or an include in a family manifest,
+sets `Parameter` to the offending path when available. A duplicate id or an id outside its family prefix
+sets both `ProgramId` and `Parameter` to the id. An incomplete or mixed stage shape, `vertexPreciseMath`
+on a compute entry, or any `computePreciseMath` field is invalid.
 
 ## Writing a program
 
 - Every resource carries `[[vk::binding(binding, set)]]` and every user varying `[[vk::location(n)]]`, so a
   renderer's declared layouts mean the same set and binding on every backend.
 - slangc reflects every global of the compiled file into the program's bindings, used or not, and the build
-  step requires the vertex and fragment reflection to agree. So an entry file declares exactly the resources
-  its program binds, and two programs with different resources get two entry files. Code they share lives in
-  a module (`import khaoz.sprite;` reads `khaoz/sprite.slang` under the manifest folder) that declares types
-  and functions but no resources, because slangc numbers an imported module's globals after the entry file's
-  own, which would break the Direct3D 11 register rule.
+  step requires a graphics program's vertex and fragment reflection to agree. Each entry file declares
+  exactly the resources its program binds. A variant that adds resources guards their declarations with its
+  manifest define. Shared modules declare types and functions without bound resources, since slangc numbers
+  imported resources after the entry file's own and would break the Direct3D 11 register rule.
 - Declare resources in set then binding order, which keeps every register file in the order that rule needs.
 - A vertex output is one flat struct of varyings. slangc 2026.23 crashes emitting Metal for a vertex output
   that nests a struct of two or more varyings
@@ -71,30 +144,75 @@ The build step refuses any other shape with `ManifestInvalid`, naming the progra
   built-in through a `__target_switch` (see `KhaozEngine.Gpu/Shaders/scaledCopy.slang`). On SPIR-V slangc lowers
   `SV_VertexID` to `VertexIndex` minus `BaseVertex`, which declares the `DrawParameters` capability the engine's
   Vulkan device does not enable, so Vulkan validation refuses the module.
+  `khaoz.fullscreen` force-inlines the triangle function so the imported call does not retain that capability.
+
+### Shared modules
+
+Put shared types and functions in a named module under the root manifest folder. For example,
+`khaoz/shared.slang` declares `module "khaoz.shared";` and a program in any family imports it with
+`import khaoz.shared;`. Shared modules declare no global resources because slangc numbers an imported module's
+globals after the entry file's own, which would break the Direct3D 11 register rule.
+
+Render3D keeps its shared modules in `Shaders/khaoz/`. A compute module may own workgroup-local scratch
+because it requires no pipeline binding.
+
+| Module | Contract |
+|---|---|
+| `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
+| `khaoz.fullscreen` | `fullscreenTriangle` generates the shared `FullscreenVaryings` from the vertex index. UV is at `TEXCOORD0` before `SV_Position`, and the triangle uses the backend-specific vertex-index path described above. |
+| `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
+| `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |
+
+Each post entry file defines its vertex wrapper alongside the fragment entry.
+
+```slang
+[shader("vertex")]
+FullscreenVaryings vertexMain(uint vertexId : SV_VertexID) { return fullscreenTriangle(vertexId); }
+```
+
+slangc looks for the selected entry point in the compiled file. Keeping both entry points there also
+gives the vertex and fragment stages the same reflected bindings for each variant.
 
 ## The bundle
 
-A bundle is UTF-8 JSON: `format` (`khaoz-shader-bundle`), `version` (`GpuShaderBundle.FormatVersion`, 1),
-`slangc` (the version that built it) and `programs`. Each program entry carries its `id`, `variant`,
-`vertexPreciseMath`, its `bindings`, and a `vertex` and a `fragment` stage. A stage holds its Slang `entryPoint`,
-its SPIR-V as base64, its MSL and its HLSL.
+A UTF-8 JSON bundle has `format` (`khaoz-shader-bundle`), `version` (`GpuShaderBundle.FormatVersion`, 2),
+`slangc` (the version that built it) and `programs`. Each entry carries `id`, `variant`, `kind` and
+`bindings`. Every id has one kind across its variants and every id and variant pair is unique. The kind
+chooses the remaining fields.
+
+- `graphics` has `vertexPreciseMath` and the `vertex` and `fragment` stages.
+- `compute` has `workgroupSize`, an array of three positive 32-bit unsigned integers in X, Y, Z order,
+  and one `compute` stage. It uses default math. The wire refuses precision fields on compute entries.
+
+Each entry allows only the fields for its kind. A stage carries `entryPoint`, base64 `spirv`, `msl` and
+`hlsl`. For compute, the loader verifies
+that SPIR-V declares exactly one compute entry named `main` and that its single literal `LocalSize` matches
+`workgroupSize`. It refuses a `BuiltIn WorkgroupSize` decoration because Vulkan gives it precedence over the
+literal mode. Metal and Direct3D 11 use the stored Slang entry point name.
 
 The bindings are the program's binding table, sorted by set then binding, which every backend reads in place of
 reflecting the emitted code. Each binding names its Slang parameter and carries:
 
 - `set` and `binding`, its Vulkan descriptor slot, which is also its pipeline layout position.
-- `kind`, a `GpuResourceKind` member name. A `ConstantBuffer` is `UniformBuffer` and a `SamplerState` is
-  `Sampler`. A 1D, 2D, 3D or cube texture, with or without array and multisample, is `TextureReadOnly`, because a
-  sampled-image binding is right for each of them on every backend. Any other resource shape, `textureBuffer`
-  included, is refused with `ManifestInvalid` naming the parameter.
-- `metal`, its index in the Metal buffer, texture or sampler table its kind selects. A uniform buffer above
-  Metal buffer index 15 is refused with `MetalIndexInStreamRange`, because the engine's vertex streams count down
-  from buffer 30.
-- `hlsl`, its Direct3D 11 register in the `b`, `t` or `s` file its kind selects.
+- `kind`, the `GpuResourceKind` member name for the reflected resource.
+- `metal`, its index in the Metal argument table its kind selects. A buffer index above 15 is refused with
+  `MetalIndexInStreamRange` naming the parameter, because the engine's vertex streams count down from buffer 30.
+- `hlsl`, its Direct3D 11 register index in register space zero, in the file its kind selects.
 
-The build step joins slangc's SPIR-V, Metal and HLSL reflection by parameter name and refuses a parameter that
-is missing from one of them, or whose Metal and HLSL kinds differ. The vertex and fragment stages of a program
-must reflect the same table.
+| Slang resource | Kind | Metal table | HLSL file |
+|---|---|---|---|
+| `ConstantBuffer<T>` | `UniformBuffer` | Buffer | `b` |
+| `StructuredBuffer<T>` | `StructuredBufferReadOnly` | Buffer | `t` |
+| `RWStructuredBuffer<T>` | `StructuredBufferReadWrite` | Buffer | `u` |
+| Read-only 1D, 2D, 3D or cube texture, including array and multisample forms | `TextureReadOnly` | Texture | `t` |
+| `WTexture*` or `RWTexture*`, non-multisampled 1D, 2D or 3D, including 1D and 2D array forms | `TextureReadWrite` | Texture | `u` |
+| `SamplerState` | `Sampler` | Sampler | `s` |
+
+The build step joins slangc's SPIR-V, Metal and HLSL reflection by parameter name. Each target must
+describe the same kind and shape and assign one slot in the table or file for that kind. Array textures
+occupy one slot. Descriptor arrays, texel buffers, byte-address buffers, append or consume buffers, other
+resource shapes and missing or conflicting slots are refused with `ManifestInvalid` naming the parameter.
+The vertex and fragment stages of a program must reflect the same table.
 
 `GpuShaderBundle.FromAssembly(assembly)` reads the `<AssemblyName>.khaoz.shaders.json` resource, and
 `GpuShaderBundle.Load(stream, origin)` reads any stream. Every refusal is a `ShaderValidationException`:
@@ -103,19 +221,23 @@ must reflect the same table.
 |---|---|---|
 | `BundleMissing` | The assembly embeds no bundle resource, a build misconfiguration. | `Label` (the resource name) |
 | `BundleFormatUnsupported` | `format` or `version` is not the one this reader accepts. | `Label` (the origin), `FormatVersion` (the version read, null when absent) |
-| `BundleCorrupt` | The JSON or a field is malformed, a kind is not a `GpuResourceKind` member, a program and variant repeat, or the bindings of a set have a gap or a repeat. | `Label` (the origin, or the program id for a gap or repeat, with its `Set` and `Binding`) |
-| `BundleProgramUnknown` | `Get` names a program the bundle lacks. | `Label` (the program id) |
-| `BundleVariantUnknown` | `Get` names a variant the program lacks. | `Label` (the program id) |
+| `BundleCorrupt` | Malformed JSON, invalid entry fields, repeated keys, mixed kinds for one id, invalid compute workgroup metadata, or a gap or repeat in a set's bindings. | `Label` (the origin, or the program id for a binding gap or repeat, with its `Set` and `Binding`) |
+| `BundleProgramUnknown` | The lookup names a program the bundle lacks. | `Label` (the program id) |
+| `BundleVariantUnknown` | The lookup names a variant the program lacks. | `Label` (the program id) |
+| `BundleProgramKindMismatch` | An existing key belongs to the other getter. | `Label` (the program id), `Stages` (the program's actual stage mask) |
 
-A reader never guesses at another format version. A bundle from a newer or older build tool refuses before any
-field is read, so a stale embedded bundle fails at load, not at draw.
+The reader rejects duplicate JSON members at any depth, then checks the format and version before reading
+program entries. Rebuild assemblies with embedded v1 bundles to load them with the v2 reader.
 
 ### Bundle hashes
 
-`ShaderBundleHashTests` records, per engine assembly, the SHA-256 of the whole embedded bundle and of every
-program, variant, stage and payload, in `KhaozEngine.Render.Tests/Gpu/shader-bundle-hashes/<assembly>.sha256.txt`.
-It runs on every CI host, so a pass on macOS, Linux and Windows proves the bundles are byte-identical across
-hosts. After a deliberate shader change, run the goldens on all three backends first, then
+`ShaderBundleHashTests` records the SHA-256 of the exact embedded bundle in
+`KhaozEngine.Render.Tests/Gpu/shader-bundle-hashes/<assembly>.sha256.txt`. In the same directory,
+`<assembly>/<family>.sha256.txt` pins every program, variant, stage and payload in a family. The family
+name is the part of a program ID before its first dot, or the whole ID when it has no dot. The test checks
+every embedding assembly and requires the family files to cover its payloads exactly.
+A pass on macOS, Linux and Windows proves the bundles are byte-identical across hosts.
+After a deliberate shader change, run the goldens on all three backends first, then
 `scripts/update-shader-bundle-hashes.sh`, and read the diff: a moved line names the program, stage and
 payload that changed.
 
@@ -144,11 +266,16 @@ which does nothing for a project without the property. With it, the project gain
 ### Incrementality
 
 `KhaozBuildShaders` declares its inputs and its one output, so a build with nothing changed skips the tool
-and embeds the existing bundle. The inputs are the manifest, every `*.slang` file under the manifest's folder
-(the `KhaozShaderSource` item, which a project can extend), `build/slangc.pins.json` and the tool assembly.
-A tool rebuild therefore rebuilds every bundle, and a tool change runs full Product CI. The tool writes the
-bundle through a rename, so MSBuild never sees a half-written output. Design-time builds skip the target, and
-`dotnet clean` removes the bundle.
+and embeds the existing bundle. The inputs are the root manifest, every `programs.json` under its folder
+(`KhaozShaderManifestPart`), every `*.slang` file under the same folder (`KhaozShaderSource`, which a project
+can extend), `build/slangc.pins.json` and the tool assembly. The target also depends on a list of those input
+paths in the intermediate directory. MSBuild rewrites the list only when it changes, so adding or removing an
+input reruns the tool even if the remaining input timestamps stay the same. The explicit include and program
+lists determine bundle membership.
+
+A tool rebuild rebuilds every bundle, and a tool change runs full Product CI. The tool writes the bundle
+through a rename, so MSBuild never sees a half-written output. Design-time builds skip the target, and
+`dotnet clean` removes the bundle and the input list.
 
 ### Compiling
 
@@ -156,19 +283,27 @@ The tool copies every `.slang` file under the manifest folder into a work folder
 Windows checkout with `core.autocrlf` builds the same bundle bytes as an LF checkout. It then runs slangc once per
 entry point, variant and target, with each argument passed separately:
 
-- every call: `-matrix-layout-column-major -line-directive-mode none -diagnostic-format vs -diagnostic-color never`.
+- every call: `-I <staged root>` for imports, plus
+  `-matrix-layout-column-major -line-directive-mode none -diagnostic-format vs -diagnostic-color never`.
   The last two change diagnostics only, never output.
 - SPIR-V: `-target spirv -profile spirv_1_3`. Metal: `-target metal`. HLSL: `-target hlsl -profile sm_5_0`.
 - a precise vertex stage adds `-fp-mode precise -O0`.
+- For a compute entry, the build reads its `threadGroupSize` from each target's reflection. The three targets
+  must report the same positive literal dimensions. The entry list, entry selection fields and matching
+  entry's size must each occur once. A refusal carries `ManifestInvalid`, `ProgramId` and `EntryPoint`.
 
 The bundle is the same bytes on macOS, Linux and Windows for the same commit and pin, which the bundle hash test
 proves on every CI host.
+
+The first Render3D bundle, containing only `post.blit`, took 1.8 seconds on an Apple M2 Max in MSBuild's
+`KhaozBuildShaders` target timing. A Render3D shader build over 30 seconds on that machine warrants tracking
+parallel compilation as follow-up work.
 
 ### Failures
 
 The tool exits 1 when slangc or spirv-val rejects a shader and 2 on any other refusal, and either fails the
 build. slangc diagnostics use the `file(line,col): error` form, so MSBuild reports them as errors at the
-shader source line.
+original source line in an entry file or an imported module.
 
 ### slangc: the pin, the override and the cache
 
@@ -205,11 +340,11 @@ turns a missing validator into a refusal. A `SPIRV_VAL` that names a missing fil
 ### CI
 
 The Product CI Linux job and the `ci` workflow's build job run the tool tests, so both install the distro
-`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Since `KhaozEngine.Gpu` and `KhaozEngine.Render2D`
-compile shaders, every job that builds a project referencing them calls the
-[`slangc-cache`](../.github/actions/slangc-cache/action.yml) action: those two jobs, every building leg of
-`cross-platform-gpu.yml`, and the shader-compiling jobs of `foliage-conformance.yml`, `gpu-hosted-bench.yml`
-and `tooling-validation.yml`. It points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and
+`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Both jobs use the
+[`slangc-cache`](../.github/actions/slangc-cache/action.yml) action, as do the build jobs that reach a
+shader-owning project in `cross-platform-gpu.yml`, `foliage-conformance.yml`, `gpu-hosted-bench.yml` and
+`tooling-validation.yml`. The shared manual stress workflow uses the normal pinned compiler download.
+The action points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and
 caches it keyed on the runner OS, architecture and the hash of the pin file, so a pin change starts a fresh
 cache. A job that checks the repository out below the workspace passes the pin file's path as `pins`, and a
 job that may check out a ref from before the shader build skips the action when the ref lacks it. In a sharded
@@ -218,24 +353,39 @@ resolve the real slangc inside the default test filter, so those jobs need netwo
 
 ## Loading a program
 
-`IGpuResourceFactory.CreateShaders(GpuShaderProgram)` turns a bundled program into a shader set that a graphics
-pipeline names like any other.
+`IGpuShaderProgramSource` resolves graphics with `Get` and compute with `GetCompute`, using exact id and
+variant keys. A custom source that inherits the `GetCompute` default throws `NotSupportedException`.
+`IGpuResourceFactory.CreateShaders(GpuShaderProgram)` produces a graphics shader set.
+`CreateComputeShader(GpuComputeProgram)` produces a single compute shader that reports the program's three
+validated workgroup dimensions. Factories implement or forward the creation method for each kind they serve.
+Inherited factory defaults throw `GpuCompiledShaderUnsupportedException`, derived from
+`NotSupportedException`, with `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
 
 - Vulkan hands each stage's SPIR-V to `vkCreateShaderModule` through the device's shared module cache, so two
   programs with the same stage bytes share one module. The entry point is `main` because slangc names every
   SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build step never passes it.
+  `CreateComputeShader(GpuComputeProgram)` loads the validated module byte for byte with default math and
+  reports the program's X, Y and Z workgroup sizes. The device retains the module until teardown. Compute
+  pipeline creation checks the program's bindings against the declared layouts before obtaining the native
+  pipeline layout.
 - Metal compiles each stage's bundled MSL at runtime with `newLibraryWithSource`, under the same pinned options
-  as the GLSL path (language 3.2, fast math, preserve invariance off), and takes each function by its Slang entry
-  point name. There is no `.metallib`, because macOS caches compiled libraries across processes. The index
-  table every bind resolves through comes from the bundle's bindings: each binding is visible to both stages at
-  its Metal index, in the buffer, texture or sampler table its kind selects. The table's layout shape has one
-  element per binding, which the binding rule below guarantees, so Metal's own layout-shape check always passes
-  for a program that passed it.
-- Direct3D 11 compiles each stage's bundled HLSL at runtime with FXC (`vs_5_0` and `ps_5_0`), from its Slang
-  entry point name, under the same flags as the GLSL path. Each stage's DXBC goes through the disk cache under
-  its own key, which covers the stage's HLSL, entry point, profile and effective flags, so two programs with
-  the same stage share one entry. The vertex input signature gets the same contiguous `TEXCOORD` check as a
-  GLSL pair.
+  as the GLSL path (language 3.2, fast math by default, preserve invariance off). It resolves each function
+  by its bundled Slang entry point name. macOS caches compiled libraries across processes, so the bundle
+  contains source. `CreateComputeShader(GpuComputeProgram)` compiles one compute stage with default math and
+  retains the three baked workgroup dimensions for dispatch. Each graphics binding occupies both graphics
+  stages, and each compute binding occupies the compute stage alone. Buffer, texture and sampler indices
+  are independent. Metal refuses a bundled buffer index outside 0 through 15 with
+  `MetalBundleBufferIndexOutOfRange` and two bindings sharing a slot in one argument table with
+  `MetalResourceUseDuplicate`. Both refusals carry the program id as `Label`, plus `Set`, `Binding` and
+  `ArgumentIndex`. Compute table refusals also carry `Stage`. The physical index collision refusal carries `Space`.
+- Direct3D 11 compiles each stage's bundled HLSL at runtime with FXC (`vs_5_0`, `ps_5_0` and `cs_5_0`),
+  from its Slang entry point name. Each stage's DXBC goes through the disk cache under its own key, which
+  covers the stage's HLSL, entry point, profile and effective flags, so two programs with the same stage share
+  one entry. The vertex input signature gets the same contiguous `TEXCOORD` check as a GLSL pair.
+  `CreateComputeShader(GpuComputeProgram)` uses the default compute math flags and exposes the three baked
+  workgroup dimensions. Shader creation queues the compile, and pipeline creation validates the layouts and
+  registers without joining it. Sharing a queued compute result also requires the same workgroup dimensions,
+  program id and variant, because the result carries the dimensions and FXC failures name the program.
 
 ### The binding rule
 
@@ -246,30 +396,35 @@ the layout at set N is binding M of set N, so:
   binding. The build step refuses any other program with `ManifestInvalid` naming the parameter, and
   `GpuShaderBundle.Load` refuses a bundle carrying one with reason `BundleCorrupt`, the program id as `Label`,
   and the `Set` and `Binding` it stopped at.
-- Graphics pipeline creation, before any native work, requires every binding to have an element of its
+- The exact check for bundled graphics and compute requires every binding to have an element of its
   `GpuResourceKind` at its set and binding, and every declared element to have exactly one binding. A set the
   program does not read is declared as an empty layout, and trailing empty layouts are allowed. Any other
   difference, such as an extra trailing element or a non-empty layout the program never reads, throws
   `ShaderValidationException` with reason `BundleLayoutMismatch`, the program id as `Label`, and the first
-  unmatched `Set` and `Binding` in set then binding order. On Metal this check runs before the layout-shape
-  check, so a program's own refusal is the one a caller sees.
+  unmatched `Set` and `Binding` in set then binding order. Compute refusals also carry `Stage`. On Metal this
+  check runs before the layout-shape check, so a program's own refusal is the one a caller sees.
 
 The rule is exact so a program and layout pair that creates a pipeline on one backend creates it on every
 backend. Without it Vulkan would accept an unread element that Metal's layout-shape check refuses.
 
 ### Direct3D 11 registers
 
+Writable texture and structured-buffer bindings are compute-only. Direct3D 11 graphics UAV binding is
+tracked in [#490](https://github.com/APKiwiOrg/KhaozEngine/issues/490). The build refuses a graphics program
+that declares a writable binding with `ManifestInvalid`, `ProgramId` and `Parameter`.
+
 Direct3D 11 binds by register, and a program's HLSL names the registers slangc assigned, so a pipeline also
 checks that they agree with the engine's register rule (`D3D11RegisterScheme`): each kind takes the next
 register of its file in layout order, and set N's registers start after every register the layouts before it
 use. After the binding check passes, any binding whose bundled HLSL register differs from the register its
 position gives throws `ShaderValidationException` with reason `D3D11RegisterMismatch`, the program id as
-`Label`, and the first such `Set` and `Binding` in set then binding order. Without the check the pipeline
-would bind the wrong resource with no error. Because the bindings match the layouts one to one, the rule gives
-each binding its rank in set then binding order among the bindings of its register file (`b` for uniform
-buffers, `t` for read-only textures, `s` for samplers). slangc numbers each register file in declaration
-order, so within each register file a program declares its parameters in set then binding order. Parameters
-of different files may interleave freely: the test fixture
+`Label`, and the first such `Set` and `Binding` in set then binding order. Compute refusals also carry
+`Stage`. Without the check the pipeline would bind the wrong resource with no error. Because the bindings
+match the layouts one to one, the rule gives each binding its rank in set then binding order among the
+bindings of its register file. Read-only textures and structured buffers share `t`, and writable textures and
+structured buffers share `u`.
+slangc numbers each register file in declaration order, so a program declares each file's parameters in set
+then binding order. Parameters from different files may interleave freely. The test fixture
 [`tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang`](../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang)
 declares its set 1 buffer before its set 0 texture and sampler. The build step checks the rule and refuses a
 program that breaks it with `ManifestInvalid` naming the parameter, so only a bundle the build step did not
@@ -291,10 +446,17 @@ varying is a vertex input, vertex output or fragment input that is not a system 
   ([#1917](https://github.com/APKiwiOrg/KhaozEngine/issues/1917)).
 - The vertex output and the fragment input declare `SV_Position` after their user varyings. With the position
   first in one stage only, FXC places the first varying in a different register in each stage.
+  A fragment that only consumes the first UV may declare that varying alone. A uniform fill such as
+  `post.transitionSolid` needs no fragment inputs.
 - A vertex stage with user varying outputs declares every output, the position included, in its return value
   (a struct with the position as its last field). FXC's register order for outputs split between `out`
   parameters and the return value is unverified, so the build step refuses that shape, and a position `out`
   parameter beside any user varying output, instead of guessing.
+
+The GLSL temporal resolve and depth store read `vUv.x` with a negligible weight of `1e-30`.
+`post.edgeTemporal` gives its interpolated UV the same weight while deriving its sampling coordinate from pixel
+position. These reads keep `TEXCOORD0` live before `SV_Position` in the fragment signature, matching the
+fullscreen vertex stage's register order under FXC.
 
 FXC runs only on Windows, so the build step checks all four rules on every program and refuses one that breaks
 any of them with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that
@@ -324,10 +486,20 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
 
 ### Construction identity
 
-The construction identity of a pipeline built from a program records the bundled source in place of GLSL. On
-Metal each stage's source digest is its bundled MSL (`khaozengine.bundle-msl/1`), the code-generation options
+The construction identity of a pipeline built from a program records the bundled source in place of GLSL.
+Vulkan records the bundled SPIR-V (`khaozengine.bundle-spirv/1`) as the source, the SPIR-V handed to the
+driver (`spirv.bytes/1`) as the artifact, and the program id and variant in the compiler flags. A bundled
+compute pipeline records one `compute` stage with entry point `main` and all three workgroup dimensions.
+
+On Metal each stage's source digest is its bundled MSL (`khaozengine.bundle-msl/1`), the code-generation options
 are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, and the stage artifact stays
-`Unsupported`, because the runtime compile retains no native artifact. On Direct3D 11 each stage's source
-digest is its bundled HLSL (`khaozengine.bundle-hlsl/1`), its artifact digest is the DXBC handed to the
-device, its entry point is the Slang entry point name, and the code-generation options are the FXC flags,
-profile and entry point with `frontend=khaozengine.shader-bundle/1`.
+`Unsupported`, because the runtime compile retains no native artifact. A bundled compute pipeline records one
+`compute` stage with the Slang entry point name, program id, variant and X, Y and Z workgroup dimensions.
+
+On Direct3D 11 each stage's source digest is its bundled HLSL (`khaozengine.bundle-hlsl/1`), its artifact digest
+is the DXBC handed to the device, its entry point is the Slang entry point name, and the code-generation
+options are the FXC flags, profile and entry point with `frontend=khaozengine.shader-bundle/1`.
+A bundled compute pipeline records one `compute` stage with its program id, variant and X, Y and Z
+workgroup dimensions.
+
+The frontend marker identifies the compiled source route. The JSON envelope has its own format version.

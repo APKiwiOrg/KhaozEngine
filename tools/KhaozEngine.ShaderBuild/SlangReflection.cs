@@ -11,13 +11,6 @@ public static class SlangReflection
     /// <summary>The highest Metal buffer index a resource may take, because vertex streams count down from buffer 30.</summary>
     public const int MaxMetalBufferIndex = 15;
 
-    // Slang reports array and multisample as separate flags, and a sampled-image binding fits every one of these
-    // shapes on Vulkan, Metal and D3D11. textureBuffer is a texel buffer and needs a kind of its own.
-    private static readonly HashSet<string> SampledTextureShapes = new(StringComparer.Ordinal)
-    {
-        "texture1D", "texture2D", "texture3D", "textureCube",
-    };
-
     /// <summary>Returns the bindings sorted by set, then binding.</summary>
     public static IReadOnlyList<BundleBinding> Join(string spirvJson, string metalJson, string hlslJson)
     {
@@ -41,7 +34,7 @@ public static class SlangReflection
             if (current is not null)
                 throw new FormatException("it is missing from the SPIR-V reflection");
             var sorted = bindings.OrderBy(b => b.Set).ThenBy(b => b.Binding).ToList();
-            RequireContiguous(sorted, ref current);
+            RequireUniqueSlots(sorted, ref current);
             return sorted;
         }
         catch (Exception problem) when (problem is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
@@ -50,10 +43,11 @@ public static class SlangReflection
         }
     }
 
-    // A pipeline layout element's position is its binding on every backend, so a gap or a repeat has no layout.
-    private static void RequireContiguous(IReadOnlyList<BundleBinding> sorted, ref string? current)
+    private static void RequireUniqueSlots(IReadOnlyList<BundleBinding> sorted, ref string? current)
     {
         var next = new Dictionary<int, int>();
+        var metalSlots = new HashSet<(string Table, int Index)>();
+        var hlslSlots = new HashSet<(char File, int Index)>();
         foreach (var binding in sorted)
         {
             current = binding.Name;
@@ -63,57 +57,121 @@ public static class SlangReflection
             if (binding.Binding > expected)
                 throw new FormatException($"it takes set {binding.Set} binding {binding.Binding} where binding {expected} comes next, so the set's bindings do not start at 0 without gaps");
             next[binding.Set] = expected + 1;
+
+            var metalTable = MetalTableFor(binding.Kind);
+            if (!metalSlots.Add((metalTable, binding.MetalIndex)))
+                throw new FormatException($"it shares Metal {metalTable} index {binding.MetalIndex} with another parameter");
+            var hlslFile = D3D11LinkageRules.RegisterFileFor(binding.Kind).Letter;
+            if (!hlslSlots.Add((hlslFile, binding.HlslRegister)))
+                throw new FormatException($"it shares HLSL register {hlslFile}{binding.HlslRegister} with another parameter");
         }
     }
 
     private static BundleBinding JoinOne(string name, JsonElement spirv, JsonElement metal, JsonElement hlsl)
     {
-        var spirvBinding = spirv.GetProperty("binding");
-        if (spirvBinding.GetProperty("kind").GetString() != "descriptorTableSlot")
-            throw new FormatException($"its SPIR-V binding kind is '{spirvBinding.GetProperty("kind").GetString()}', not a descriptor slot");
-        var set = spirvBinding.TryGetProperty("space", out var space) ? space.GetInt32() : 0;
-        var binding = spirvBinding.GetProperty("index").GetInt32();
+        var resource = Classify(spirv.GetProperty("type"));
+        if (resource != Classify(metal.GetProperty("type")) || resource != Classify(hlsl.GetProperty("type")))
+            throw new FormatException("its reflected resource kind or shape differs across targets");
 
-        var metalBinding = metal.GetProperty("binding");
-        var hlslBinding = hlsl.GetProperty("binding");
-        var kindName = metalBinding.GetProperty("kind").GetString();
-        if (hlslBinding.GetProperty("kind").GetString() != kindName)
-            throw new FormatException("its Metal and HLSL binding kinds differ");
-        var kind = Kind(kindName, metal.GetProperty("type"));
-        var metalIndex = metalBinding.GetProperty("index").GetInt32();
-        if (kind == BundleResourceKind.UniformBuffer && metalIndex > MaxMetalBufferIndex)
+        var (set, binding) = ReadSlot(spirv, "SPIR-V", "descriptorTableSlot", allowSets: true);
+        var metalTable = MetalTableFor(resource.Kind);
+        var (_, metalIndex) = ReadSlot(metal, "Metal", metalTable);
+        var (_, hlslIndex) = ReadSlot(hlsl, "HLSL", D3D11LinkageRules.RegisterFileFor(resource.Kind).Category);
+        if (metalTable == "constantBuffer" && metalIndex > MaxMetalBufferIndex)
             throw Refusal(
                 ShaderBuildFailure.MetalIndexInStreamRange,
                 name,
                 $"its Metal buffer index {metalIndex} is above {MaxMetalBufferIndex}, inside the vertex stream range",
                 null);
-        return new BundleBinding(name, set, binding, kind, metalIndex, hlslBinding.GetProperty("index").GetInt32());
+        return new BundleBinding(name, set, binding, resource.Kind, metalIndex, hlslIndex);
     }
 
-    private static BundleResourceKind Kind(string? bindingKind, JsonElement type) => bindingKind switch
+    private static (int Space, int Index) ReadSlot(
+        JsonElement parameter, string target, string expectedCategory, bool allowSets = false)
     {
-        "constantBuffer" => BundleResourceKind.UniformBuffer,
-        "samplerState" => BundleResourceKind.Sampler,
-        "shaderResource" when IsReadOnlyTexture(type) => BundleResourceKind.TextureReadOnly,
-        _ => throw new FormatException($"its binding kind '{bindingKind}' has no bundle resource kind"),
+        if (parameter.TryGetProperty("bindings", out _) || !parameter.TryGetProperty("binding", out var binding))
+            throw new FormatException($"its {target} reflection must describe one binding");
+
+        var members = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var member in binding.EnumerateObject())
+            if (!members.Add(member.Name))
+                throw new FormatException($"its {target} binding repeats member '{member.Name}'");
+
+        var category = binding.GetProperty("kind").GetString();
+        if (category != expectedCategory)
+            throw new FormatException($"its {target} binding category is '{category}', expected '{expectedCategory}'");
+        if (binding.TryGetProperty("count", out var count) && count.GetInt32() != 1)
+            throw new FormatException($"its {target} binding takes more or fewer than one slot");
+
+        var space = binding.TryGetProperty("space", out var reflectedSpace) ? reflectedSpace.GetInt32() : 0;
+        var index = binding.GetProperty("index").GetInt32();
+        if (space < 0 || index < 0)
+            throw new FormatException($"its {target} binding has a negative space or index");
+        if (!allowSets && space != 0)
+            throw new FormatException($"its {target} binding must be in space zero");
+        return (space, index);
+    }
+
+    private static ResourceShape Classify(JsonElement type) => type.GetProperty("kind").GetString() switch
+    {
+        "constantBuffer" => new(BundleResourceKind.UniformBuffer),
+        "samplerState" => new(BundleResourceKind.Sampler),
+        "resource" => ClassifyResource(type),
+        var kind => throw new FormatException($"its reflected type '{kind}' has no bundle resource kind"),
     };
 
-    private static bool IsReadOnlyTexture(JsonElement type)
-        => type.TryGetProperty("kind", out var kind) && kind.GetString() == "resource"
-            && type.TryGetProperty("baseShape", out var shape) && SampledTextureShapes.Contains(shape.GetString()!)
-            && (!type.TryGetProperty("access", out var access) || access.GetString() == "read");
+    private static ResourceShape ClassifyResource(JsonElement type)
+    {
+        var shape = type.GetProperty("baseShape").GetString();
+        var access = type.TryGetProperty("access", out var reflectedAccess) ? reflectedAccess.GetString() : "read";
+        var array = HasFlag(type, "array");
+        var multisample = HasFlag(type, "multisample");
+        if (HasFlag(type, "combined") || HasFlag(type, "feedback"))
+            throw new FormatException("combined texture samplers and feedback textures have no bundle resource kind");
+
+        var kind = (shape, access) switch
+        {
+            ("structuredBuffer", "read") when !array && !multisample => BundleResourceKind.StructuredBufferReadOnly,
+            ("structuredBuffer", "readWrite") when !array && !multisample => BundleResourceKind.StructuredBufferReadWrite,
+            ("texture1D" or "texture2D" or "texture3D" or "textureCube", "read") => BundleResourceKind.TextureReadOnly,
+            ("texture1D" or "texture2D" or "texture3D", "write" or "readWrite")
+                when !multisample && (!array || shape != "texture3D") => BundleResourceKind.TextureReadWrite,
+            _ => throw new FormatException($"its reflected resource shape '{shape}' with access '{access}' has no bundle resource kind"),
+        };
+        return new ResourceShape(kind, shape, array, multisample);
+    }
+
+    private static bool HasFlag(JsonElement type, string name)
+        => type.TryGetProperty(name, out var flag) && flag.GetBoolean();
+
+    // Slang's Metal categories name physical argument tables shared by read-only and writable resources.
+    private static string MetalTableFor(BundleResourceKind kind) => kind switch
+    {
+        BundleResourceKind.UniformBuffer or BundleResourceKind.StructuredBufferReadOnly or BundleResourceKind.StructuredBufferReadWrite => "constantBuffer",
+        BundleResourceKind.TextureReadOnly or BundleResourceKind.TextureReadWrite => "shaderResource",
+        BundleResourceKind.Sampler => "samplerState",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The resource kind has no Metal argument table."),
+    };
 
     private static Dictionary<string, JsonElement> ByName(JsonDocument reflection)
     {
         var byName = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var parameter in reflection.RootElement.GetProperty("parameters").EnumerateArray())
-            byName.Add(parameter.GetProperty("name").GetString()!, parameter);
+        {
+            var name = parameter.GetProperty("name").GetString();
+            if (string.IsNullOrWhiteSpace(name))
+                throw new FormatException("a reflected parameter has no name");
+            if (!byName.TryAdd(name, parameter))
+                throw Refusal(ShaderBuildFailure.ManifestInvalid, name, "its name appears more than once in a target reflection", null);
+        }
         return byName;
     }
 
     private static ShaderBuildException Refusal(ShaderBuildFailure failure, string? parameter, string reason, Exception? inner)
         => new(failure, parameter is null ? $"The shader reflection cannot be read: {reason}." : $"Shader parameter '{parameter}' cannot be bound: {reason}.", innerException: inner)
         { Parameter = parameter };
+
+    private readonly record struct ResourceShape(BundleResourceKind Kind, string? BaseShape = null, bool Array = false, bool Multisample = false);
 }
 
 /// <summary>The resource kinds a bundle binding takes, named as the engine's GpuResourceKind members.</summary>
@@ -122,6 +180,9 @@ public enum BundleResourceKind
     UniformBuffer,
     TextureReadOnly,
     Sampler,
+    StructuredBufferReadOnly,
+    StructuredBufferReadWrite,
+    TextureReadWrite,
 }
 
 /// <summary>One shader parameter's Vulkan set and binding, resource kind, Metal index and HLSL register.</summary>

@@ -39,6 +39,8 @@ public sealed partial class RendererPerfConstructionTests
         Assert.Equal(bytes, RendererPerfCompilerJson.Serialize(restored, 1048576));
         using var json = JsonDocument.Parse(bytes);
         Assert.Equal(3, json.RootElement.GetProperty("sources").GetArrayLength());
+        Assert.All(json.RootElement.GetProperty("shaders").EnumerateArray(), shader =>
+            Assert.False(shader.TryGetProperty("bundleProgram", out _)));
     }
 
     [Theory]

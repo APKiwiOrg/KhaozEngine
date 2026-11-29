@@ -4,11 +4,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// Pure headless coverage for <see cref="BloomMath"/>: the soft-knee threshold curve, gaussian weight
-    /// generation (symmetry + normalization), and half-resolution target sizing (incl. odd sizes). No GPU;
-    /// BloomMath is the single source both this test and the GLSL BloomBrightFrag/BloomBlurFrag mirror.
-    /// </summary>
+    /// <summary>Checks the bloom threshold curve, Gaussian weights and half-resolution sizing.</summary>
     public sealed class BloomMathTests
     {
         // ---- KneeWeight (soft threshold curve) --------------------------------------------------------------------
@@ -59,9 +55,8 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void Luma_WeightsSumToOne_MatchingRec709()
+        public void Luma_WeightsSumToOne_MatchingRec601()
         {
-            // The same weights EdgeFrag/FxaaFrag use elsewhere in the post chain.
             Assert.Equal(1f, BloomMath.Luma(1f, 1f, 1f), 5);
             Assert.Equal(0f, BloomMath.Luma(0f, 0f, 0f), 5);
             Assert.Equal(0.587f, BloomMath.Luma(0f, 1f, 0f), 5);

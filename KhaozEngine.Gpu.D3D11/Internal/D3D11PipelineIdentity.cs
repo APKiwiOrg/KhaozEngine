@@ -42,7 +42,8 @@ internal static class D3D11PipelineIdentity
         string layout = Layout(layouts);
         string pipeline = Digest(w =>
         {
-            w.Write("compute,main,no-specialization"); w.Write(shader?.Artifact ?? "");
+            w.Write($"compute,{shader?.StageIdentity?.EntryPoint ?? "main"},no-specialization");
+            w.Write(shader?.Artifact ?? "");
             w.Write(layout); w.Write(x); w.Write(y); w.Write(z);
         });
         return new([shader], pipeline, layout, x, y, z);

@@ -72,6 +72,7 @@ namespace KhaozEngine.Tests.Gpu
         IGpuCommandList? _commands;
         Scene3D? _scene;
         MeshHandle _seabed;
+        readonly OceanFocusMapCapture _maps = new();
 
         /// <summary>Whether the device this class renders on can run compute at all. False means the scene would
         /// silently fall back to the procedural surface, so every assertion in the class would stop being about
@@ -81,13 +82,13 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>The backend under test, for the message a failed compute check prints.</summary>
         public GpuBackendKind Backend => Device().Backend;
 
-        /// <summary>
-        /// Render one sea-state configuration through the SHARED scene and read the picture back. The sea state is
-        /// replaced with a fresh <see cref="WaterSeaState"/> first, so a knob one test wrote cannot reach the
-        /// next: what the caller gets is the shipped defaults, then <see cref="BaseSea"/>, then its own overrides,
-        /// which is exactly the order a fresh scene applies them in.
-        /// </summary>
-        public byte[] Capture(Action<WaterSeaState> configure)
+        /// <summary>Render one fresh sea-state configuration through the shared scene and read back the picture.</summary>
+        public byte[] Capture(Action<WaterSeaState> configure) => Capture(configure, observeMaps: false).Pixels;
+
+        internal (byte[] Pixels, IGpuTexture?[] Sampled, IGpuTexture[] StorageOutputs) CaptureWithOceanMaps(Action<WaterSeaState> configure)
+            => Capture(configure, observeMaps: true);
+
+        (byte[] Pixels, IGpuTexture?[] Sampled, IGpuTexture[] StorageOutputs) Capture(Action<WaterSeaState> configure, bool observeMaps)
         {
             ArgumentNullException.ThrowIfNull(configure);
             IGpuDevice gd = Device();
@@ -97,20 +98,26 @@ namespace KhaozEngine.Tests.Gpu
             BaseSea(scene.Post.Water.SeaState);
             configure(scene.Post.Water.SeaState);
 
+            var observation = observeMaps
+                ? new RecordingGpuCommandList(_commands!) { CaptureBindings = true, CaptureComputeBindings = true }
+                : null;
+            IGpuCommandList frame = observation ?? _commands!;
             for (int i = 0; i < Frames; i++)
             {
+                observation?.Clear();
                 scene.Begin();
                 DrawFrame(scene, _seabed);
                 // Every producer with GPU work of its own runs here, between the queue being filled and the
                 // frame's list being opened - the same ordering Render3DSnapshot.Capture uses, and the one
                 // Direct3D 11's immediate-context mode requires (#423).
                 scene.PrepareFrame();
-                using (GpuRecording.Open(gd, _commands!, "OceanFocusScene.Capture"))
-                    scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
+                using (GpuRecording.Open(gd, frame, "OceanFocusScene.Capture"))
+                    scene.RenderInternal(frame, Width, Height, _framebuffer!);
                 gd.Submit(_commands!);
             }
             gd.WaitForIdle();
-            return GpuReadback.ToRgba(gd, _target!, Width, Height);
+            byte[] pixels = GpuReadback.ToRgba(gd, _target!, Width, Height);
+            return observation is null ? (pixels, [], []) : (pixels, _maps.SampledBy(observation), _maps.StorageOutputsOf(observation));
         }
 
         /// <summary>
@@ -153,6 +160,7 @@ namespace KhaozEngine.Tests.Gpu
             scene.Post.LightDirection = new Vector3(-0.45f, -0.75f, -0.4f);
 
             scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
+            scene.Post.Water.GridMode = WaterGridMode.CameraFocused;
             BaseSea(scene.Post.Water.SeaState);
 
             scene.Camera.Frame(new Vector3(0f, -10f, 0f), new Vector3(0f, 35f, 150f));
@@ -178,7 +186,7 @@ namespace KhaozEngine.Tests.Gpu
                 GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _framebuffer = factory.CreateFramebuffer(null, _target);
             _commands = factory.CreateCommandList();
-            _scene = new Scene3D(gd, _framebuffer.Outputs, null);
+            _scene = new Scene3D(_maps.Observe(gd), _framebuffer.Outputs, null);
             _seabed = Setup(_scene);
             return gd;
         }

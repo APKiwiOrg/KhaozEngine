@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal;
 using Xunit;
@@ -256,18 +257,7 @@ namespace KhaozEngine.Tests.Gpu
         // Every resource argument has exactly one and no other argument has any: stage_in, the return value's
         // position and every builtin carry a different attribute or none.
         static int ResourceAttributes(string msl)
-        {
-            int count = 0;
-            foreach (string marker in new[] { "[[buffer(", "[[texture(", "[[sampler(" })
-            {
-                for (int at = msl.IndexOf(marker, StringComparison.Ordinal); at >= 0;
-                     at = msl.IndexOf(marker, at + marker.Length, StringComparison.Ordinal))
-                {
-                    count++;
-                }
-            }
-            return count;
-        }
+            => Regex.Matches(msl, @"\[\[\s*(?:buffer|texture|sampler)\s*\(").Count;
 
         /// <summary>
         /// <c>MTLResourceLayout</c>'s and <c>GetBufferBase</c>'s arithmetic, reproduced here as the STANDING

@@ -23,8 +23,6 @@ public sealed class NonWaterShaderSourceEqualityTests
             actual.Add(program.Name + ".vertex", Sha256(program.VertexGlsl));
             actual.Add(program.Name + ".fragment", Sha256(program.FragmentGlsl));
         }
-        foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            actual.Add(kernel.Name + ".compute", Sha256(kernel.ComputeGlsl));
 
         if (Environment.GetEnvironmentVariable("KE_UPDATE_GLSL_HASHES") == "1")
         {
@@ -37,7 +35,7 @@ public sealed class NonWaterShaderSourceEqualityTests
             .Where(line => line.Length > 0 && !line.StartsWith('#'))
             .Select(line => line.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries))
             .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
-        Assert.Equal(312, expected.Count);
+        Assert.Equal(278, expected.Count);
         Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), actual.Keys.Order(StringComparer.Ordinal));
 
         string[] mismatches = actual.OrderBy(row => row.Key, StringComparer.Ordinal)

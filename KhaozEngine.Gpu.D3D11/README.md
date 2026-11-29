@@ -1084,14 +1084,16 @@ Direct3D 11 consumes DXBC, and there is no supported DXC path to DXBC, so Shader
 this backend at all. `SpirvLocalSize` still hand-parses the workgroup size out of the module, because D3D11
 takes it from the module while the seam's `IGpuComputeShader.ThreadGroupSize*` has to report it.
 
-A bundled program (`CreateShaders(GpuShaderProgram)`) skips the cross-compile: its build-time HLSL goes straight
-to the same FXC call from its Slang entry points, and a pipeline built from it checks its HLSL registers
-against the layout rule. [docs/SHADERS.md](../docs/SHADERS.md#loading-a-program) describes that path.
+A bundled graphics or compute program passes its build-time HLSL straight to the same FXC call from its
+Slang entry points. Bundled compute uses default math and reports the bundle's validated group dimensions.
+Its pipeline checks the HLSL registers against the layout rule. Read-only textures and structured buffers
+share the `t` sequence, and storage textures and writable structured buffers share `u`.
+[docs/SHADERS.md](../docs/SHADERS.md#loading-a-program) describes that path.
 
 Owning the FXC call is what buys the three things below.
 
-**Independent programs compile concurrently.** Creating a graphics or compute shader queues its unchanged
-GLSL-to-DXBC build on a process-wide worker scheduler, bounded to `max(1, processor count - 1)`. The first
+**Independent programs compile concurrently.** Creating a graphics or compute shader queues its DXBC build
+on a process-wide worker scheduler, bounded to `max(1, processor count - 1)`. The first
 bytecode, compute workgroup-size or pipeline bind joins that program. Creating graphics and compute pipelines
 never joins, so renderer construction and output-rebuild batches queue all their programs before first use.
 Native shaders are created on the consuming caller before pipeline state enters the native creation gate. Shader creation
@@ -1100,7 +1102,8 @@ first-use join, without an `AggregateException` wrapper.
 
 Use `IGpuPipeline.EnsureDeviceReady()` to realize a candidate's native shaders, blend, depth,
 rasterizer and input layout objects on the prepare thread when a feature needs to handle
-driver refusal before recording. Ordinary binding continues to realize deferred pipelines on demand.
+driver refusal before recording. Use `IGpuComputeShader.EnsureDeviceReady()` to realize a native compute shader
+before publishing its pipeline. Ordinary binding continues to realize deferred objects on demand.
 
 Optional features can call `EnsureCompilationReady` on each shader owner after queueing their complete
 batch. This explicit CPU-only join reads the prepared compiler result and its diagnostics, without running

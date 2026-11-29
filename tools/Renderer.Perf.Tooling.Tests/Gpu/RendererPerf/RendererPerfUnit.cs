@@ -137,7 +137,7 @@ internal static class RendererPerfUnit
                     if (diagnostic is not null)
                     {
                         var cold = RendererPerfColdCollector.Collect(inventory, manifest.Schedule, diagnostic, configuration, budget,
-                            publication.ReserveReport, publication.CommitReportBytes);
+                            publication.ReserveReport, publication.CommitReportBytes, RendererPerfReplayPrograms.Source);
                         report = report with { Compiler = cold.Compiler, Pipelines = cold.Pipelines };
                         failures.AddRange(cold.Failures);
                     }

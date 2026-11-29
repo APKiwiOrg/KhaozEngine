@@ -47,6 +47,15 @@ internal partial class RendererPerfDevice
         catch (Exception e) { _capture?.Failed(token, e); throw; }
         Created(); CaptureSuccess(token, resource, RendererPerfFactoryKind.Shader); return resource;
     }
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+    {
+        int token = _capture?.Program(program, Backend) ?? -1;
+        _capture?.Forwarded(RendererPerfFactoryKind.Shader);
+        IGpuComputeShader resource;
+        try { resource = _native.Factory.CreateComputeShader(program); }
+        catch (Exception e) { _capture?.Failed(token, e); throw; }
+        Created(); CaptureSuccess(token, resource, RendererPerfFactoryKind.Shader); return resource;
+    }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
     {
         int token = _capture?.Graphics(d) ?? -1;

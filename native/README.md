@@ -142,6 +142,15 @@ Top-down BI_RGB and BI_BITFIELDS BMPs use budgeted scratch storage to reverse th
 decode. For 32-bit BI_RGB, the native path preserves the fourth byte as alpha whenever any pixel
 has a nonzero alpha byte. An entirely zero alpha channel becomes opaque, matching StbImageSharp.
 
+### JPEG thumbnails
+
+The image domain also probes and decodes 8-bit baseline and extended sequential Huffman JPEG
+thumbnails at `ceil(width / 8)` by `ceil(height / 8)`. Source edges are limited to 1 through 16384
+pixels. The probe reads through the frame header. The decoder stores one sample per coded block
+and checks the scans through EOI before writing straight RGBA8 into the caller's buffer. Insufficient
+capacity reports the required dimensions and byte count and leaves the destination untouched. The
+peak fields on the shared result record are reserved for visual decode.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses
@@ -163,8 +172,7 @@ Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNa
 in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
 `lib/<rid>` directory. The import copies the library beside the test assemblies and under
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
-Builds without the property need no native files. Both `KhaozEngine.Native.Tests` and
-`KhaozEngine.Render.Tests` copy test-only ABI fixtures. Set `KhaozNativeFixturePath` to the
+Builds without the property need no native files. The Native, Render and BugReports.Client test projects copy test-only ABI fixtures. Set `KhaozNativeFixturePath` to the
 native build directory when `KhaozNativeLibPath` points to a separate verified stage.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative

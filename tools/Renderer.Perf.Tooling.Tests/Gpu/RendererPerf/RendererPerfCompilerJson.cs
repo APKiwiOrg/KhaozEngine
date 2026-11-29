@@ -25,7 +25,8 @@ internal static partial class RendererPerfCompilerJson
     static void RequireMembers(JsonTypeInfo type)
     {
         if (type.Kind == JsonTypeInfoKind.Object)
-            foreach (var property in type.Properties) property.IsRequired = true;
+            foreach (var property in type.Properties)
+                property.IsRequired = type.Type != typeof(ShaderReference) || property.Name != "bundleProgram";
     }
     internal static byte[] Serialize(RendererPerfCompilerInventory inventory, int maximumBytes)
     {

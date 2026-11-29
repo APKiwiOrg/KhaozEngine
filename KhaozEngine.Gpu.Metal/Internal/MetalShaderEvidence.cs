@@ -22,12 +22,19 @@ internal sealed record MetalShaderEvidence(MetalShaderStage Stage, string EntryP
         return new(stage.Stage, stage.EntryPointName, GpuDiagnosticIdentityEncoding.Text(glsl, GlslEncoding).Sha256 ?? "", stage.Msl, configuration) { Effective = effective };
     }
 
-    // A bundled program's MSL is both what the engine was handed and what Metal compiles.
     internal static MetalShaderEvidence Bundled(MetalMslStage stage, GpuShaderProgram program,
+        GpuEffectiveDiagnosticConfiguration? effective, GpuShaderCompileOptions options)
+        => Bundled(stage, program.Id, program.Variant, effective, options);
+
+    internal static MetalShaderEvidence Bundled(MetalMslStage stage, GpuComputeProgram program,
+        GpuEffectiveDiagnosticConfiguration? effective)
+        => Bundled(stage, program.Id, program.Variant, effective, default);
+
+    static MetalShaderEvidence Bundled(MetalMslStage stage, string id, string variant,
         GpuEffectiveDiagnosticConfiguration? effective, GpuShaderCompileOptions options)
     {
         string configuration = MslCompilePin.IdentityFor(stage.Stage, options)
-            + ";khaozengine.shader-bundle/1,program=" + program.Id + ",variant=" + program.Variant + Observation(effective);
+            + ";khaozengine.shader-bundle/1,program=" + id + ",variant=" + variant + Observation(effective);
         return new(stage.Stage, stage.EntryPointName, GpuDiagnosticIdentityEncoding.Text(stage.Msl, BundleEncoding).Sha256 ?? "",
             stage.Msl, configuration) { Effective = effective, SourceEncoding = BundleEncoding };
     }

@@ -57,8 +57,14 @@ internal sealed class GeometryTraceCommands(IGpuCommandList inner) : IGpuCommand
     public void ClearDepthStencil(float depth) { Note("clear-depth", x: BitConverter.SingleToUInt32Bits(depth)); inner.ClearDepthStencil(depth); }
     public void SetPipeline(IGpuPipeline p)
     {
-        _pipeline = p; Note("pipeline", p, data: Capture && p is FakePipeline { Request: { } request }
-            ? Hash(MemoryMarshal.AsBytes(request.VertexGlsl.AsSpan())) ^ Hash(MemoryMarshal.AsBytes(request.FragmentGlsl.AsSpan())) : 0); inner.SetPipeline(p);
+        _pipeline = p;
+        ulong identity = 0;
+        if (Capture && p is FakePipeline { Request: { } request })
+            identity = request.ProgramId is { } programId
+                ? Hash(MemoryMarshal.AsBytes(programId.AsSpan()))
+                : Hash(MemoryMarshal.AsBytes(request.VertexGlsl.AsSpan())) ^ Hash(MemoryMarshal.AsBytes(request.FragmentGlsl.AsSpan()));
+        Note("pipeline", p, data: identity);
+        inner.SetPipeline(p);
     }
     public void SetGraphicsResourceSet(uint slot, IGpuResourceSet set) { Note("set", set, x: slot); inner.SetGraphicsResourceSet(slot, set); }
     public void SetGraphicsResourceSet(uint slot, IGpuResourceSet set, uint offset) { Note("set-offset", set, x: slot, y: offset); inner.SetGraphicsResourceSet(slot, set, offset); }

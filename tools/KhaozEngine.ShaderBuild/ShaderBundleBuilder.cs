@@ -52,13 +52,12 @@ public static class ShaderBundleBuilder
     {
         try
         {
-            var (vertex, bindings) = BuildStage(compiler, validator, program.Source, program.Vertex, "vertex", variant, program.VertexPreciseMath);
-            var (fragment, fragmentBindings) = BuildStage(compiler, validator, program.Source, program.Fragment, "fragment", variant, preciseMath: false);
-            if (!bindings.SequenceEqual(fragmentBindings))
-                throw new ShaderBuildException(
-                    ShaderBuildFailure.ManifestInvalid, "The vertex and fragment reflection give different bindings.");
-            D3D11LinkageRules.RequireRegisters(bindings);
-            return new BundleProgram(program.Id, variant.Name, program.VertexPreciseMath, bindings, vertex, fragment);
+            return program.Stages switch
+            {
+                ManifestGraphicsStages graphics => BuildGraphics(compiler, validator, program, variant, graphics),
+                ManifestComputeStage compute => BuildCompute(compiler, validator, program, variant, compute),
+                _ => throw new InvalidOperationException("Unknown manifest stage shape."),
+            };
         }
         catch (ShaderBuildException refusal) when (refusal.ProgramId is null)
         {
@@ -72,7 +71,30 @@ public static class ShaderBundleBuilder
         }
     }
 
-    private static (BundleStage Stage, IReadOnlyList<BundleBinding> Bindings) BuildStage(
+    private static BundleGraphicsProgram BuildGraphics(SlangCompiler compiler, string? validator,
+        ManifestProgram program, ManifestVariant variant, ManifestGraphicsStages graphics)
+    {
+        var vertex = BuildStage(compiler, validator, program.Source, graphics.Vertex, "vertex", variant, graphics.VertexPreciseMath);
+        D3D11LinkageRules.RequireGraphicsBindings(vertex.Bindings);
+        var fragment = BuildStage(compiler, validator, program.Source, graphics.Fragment, "fragment", variant, preciseMath: false);
+        D3D11LinkageRules.RequireGraphicsBindings(fragment.Bindings);
+        if (!vertex.Bindings.SequenceEqual(fragment.Bindings))
+            throw new ShaderBuildException(
+                ShaderBuildFailure.ManifestInvalid, "The vertex and fragment reflection give different bindings.");
+        D3D11LinkageRules.RequireRegisters(vertex.Bindings);
+        return new BundleGraphicsProgram(program.Id, variant.Name, vertex.Bindings, graphics.VertexPreciseMath, vertex.Code, fragment.Code);
+    }
+
+    private static BundleComputeProgram BuildCompute(SlangCompiler compiler, string? validator,
+        ManifestProgram program, ManifestVariant variant, ManifestComputeStage compute)
+    {
+        var built = BuildStage(compiler, validator, program.Source, compute.Compute, "compute", variant, preciseMath: false);
+        var size = ComputeWorkgroupReflection.RequireAgreement(compute.Compute, built.SpirvReflection, built.MetalReflection, built.HlslReflection);
+        D3D11LinkageRules.RequireRegisters(built.Bindings);
+        return new BundleComputeProgram(program.Id, variant.Name, built.Bindings, size, built.Code);
+    }
+
+    private static BuiltStage BuildStage(
         SlangCompiler compiler, string? validator, string source, string entryPoint, string stage, ManifestVariant variant, bool preciseMath)
     {
         var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant.Defines, preciseMath);
@@ -80,10 +102,13 @@ public static class ShaderBundleBuilder
             SpirvValidator.Validate(validator, spirv.OutputPath);
         var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant.Defines, preciseMath);
         var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant.Defines, preciseMath);
-        D3D11LinkageRules.RequireVaryings(entryPoint, stage, spirv.Reflection);
+        if (stage is "vertex" or "fragment")
+            D3D11LinkageRules.RequireVaryings(entryPoint, stage, spirv.Reflection);
         var msl = RequireEntryPoint(entryPoint, SlangTarget.Metal, metal.Text);
         var hlslText = RequireEntryPoint(entryPoint, SlangTarget.Hlsl, hlsl.Text);
-        return (new BundleStage(entryPoint, spirv.Code, msl, hlslText), SlangReflection.Join(spirv.Reflection, metal.Reflection, hlsl.Reflection));
+        var bindings = SlangReflection.Join(spirv.Reflection, metal.Reflection, hlsl.Reflection);
+        return new BuiltStage(new BundleStage(entryPoint, spirv.Code, msl, hlslText), bindings,
+            spirv.Reflection, metal.Reflection, hlsl.Reflection);
     }
 
     // slangc renames every SPIR-V entry point to main but keeps the declared name in MSL and HLSL unless it
@@ -94,4 +119,7 @@ public static class ShaderBundleBuilder
             : throw new ShaderBuildException(
                 ShaderBuildFailure.ManifestInvalid,
                 $"slangc renamed entry point '{entryPoint}' in its {target} output. Choose a name the target does not reserve.");
+
+    private sealed record BuiltStage(BundleStage Code, IReadOnlyList<BundleBinding> Bindings,
+        string SpirvReflection, string MetalReflection, string HlslReflection);
 }

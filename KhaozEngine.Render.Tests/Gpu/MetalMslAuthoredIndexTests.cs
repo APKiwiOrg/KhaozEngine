@@ -104,16 +104,6 @@ namespace KhaozEngine.Tests.Gpu
                 });
             }
 
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                MetalMslProgram built = MetalShaderBuild.Compute(kernel.ComputeGlsl, null, kernel.Name).Program;
-                Measure(census, kernel.Name, built, new[]
-                {
-                    (MetalShaderStage.Compute, "kernel ",
-                        SpirvFrontEnd.ToSpirv(kernel.ComputeGlsl, GpuShaderStages.Compute, kernel.Name)),
-                });
-            }
-
             string report = census.Report();
             _output.WriteLine(report);
 

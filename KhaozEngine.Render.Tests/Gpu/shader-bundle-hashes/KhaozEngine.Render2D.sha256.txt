@@ -1,16 +1,4 @@
-# SHA-256 of the shader bundle KhaozEngine.Render2D embeds, then of each program, variant, stage and payload.
-# Every CI host compares against this file, so a pass on each leg proves the bundles are byte-identical.
+# SHA-256 of the exact shader bundle KhaozEngine.Render2D embeds.
+# Every CI host compares against this file.
 # Regenerate only with scripts/update-shader-bundle-hashes.sh, after the goldens pass.
-bundle dace4739ef24d70d73a3f75f2650c1360f1d1451b8d70a6f7c18eacca2fa270d
-sprite|vertex|spirv 0de604cabf5c4129c9078efffd1f8eca96a78478bb7310afd5322934bd9a9c39
-sprite|vertex|msl f2255c9a3d44985f70ffb52d76b3ae389e4017e8cfb31a5938da8d187afa7916
-sprite|vertex|hlsl c386e0f97314c64e1373a90ae658c37ff31c10d73767a89bf8ee9148aecd55ff
-sprite|fragment|spirv 2faedb92ea4758d3f1f8feff0ea75af83029869f14922d45c24b99ba0c3bceeb
-sprite|fragment|msl b70ef0335d42525619ecbc08276fb4631d4eb458759954f434dc9f50c5bb6573
-sprite|fragment|hlsl 1e1b4909fabe3613d0309cbe8cdd2b3e5828ce10ec5429f03ed2cdf5de381add
-sprite.masked|vertex|spirv 0de604cabf5c4129c9078efffd1f8eca96a78478bb7310afd5322934bd9a9c39
-sprite.masked|vertex|msl f2255c9a3d44985f70ffb52d76b3ae389e4017e8cfb31a5938da8d187afa7916
-sprite.masked|vertex|hlsl c386e0f97314c64e1373a90ae658c37ff31c10d73767a89bf8ee9148aecd55ff
-sprite.masked|fragment|spirv 117c3bcad4e60bd6825f5e1e4e239e32a5227b1029d3841623076c3270811546
-sprite.masked|fragment|msl 2ad10681e42ab19c1f23f9950e25fc9d4e7b7e729f4d36fb8ce02fb59186e8f3
-sprite.masked|fragment|hlsl c11dd5a09e00a0e2fe6a9e991ede377770b3ef25c10773cad85c599cd72b6862
+bundle 2debe3be85bc9c6181300de85ed9f7dc5c314c2636ce52d8466f08e8ae9f53c2

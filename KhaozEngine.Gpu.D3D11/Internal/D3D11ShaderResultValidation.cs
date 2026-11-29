@@ -15,6 +15,7 @@ internal static class D3D11ShaderResultValidation
                 + "somewhere far less informative than here.")
             {
                 Label = label,
+                Stage = D3D11ShaderProfile.StageFor(profile),
                 Profile = profile,
             };
         }

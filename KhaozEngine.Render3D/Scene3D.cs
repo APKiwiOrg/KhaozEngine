@@ -383,8 +383,8 @@ namespace KhaozEngine.Render3D
         internal Scene3D(IGpuDevice gd, GpuOutputDescription targetOutput, ShadowSettings? initialShadows = null, KhaozEngine.Diagnostics.ILogger? shadowReconfigureLogger = null, bool requestLitVisibility = false)
         {
             _gd = LitReceiverRequirements.RequireSupportedDevice(gd); _requestLitVisibility = requestLitVisibility;
-            // Bound once, here, to a method group: the delegate object is allocated exactly once for this Scene3D's
-            // lifetime rather than once per frame (see the field doc comment above and AlphaCutoffFor below).
+            // Check that the factory can create the compiled post shaders before allocating scene resources.
+            using var postShaders = PreparedPostShaders.Create(gd.Factory);
             _alphaCutoffLookup = AlphaCutoffFor;
             _shadowReconfigureLogger = shadowReconfigureLogger ?? KhaozEngine.Diagnostics.Log.For<Scene3D>();
             // Fence-polled ripeness where the backend can signal on GPU completion (Metal, Vulkan), the frame-count
@@ -400,12 +400,12 @@ namespace KhaozEngine.Render3D
             _model = new ModelRenderer(gd, _res.ModelFB.Outputs,
                 shadow0.ShadowMapResolution, shadow0.ResolvedCascadeCount, _retired, _atmosphere.Bindings, Post.Quality.MaterialAnisotropy);
             shadow0.CommitAtlas();
-            _post = new PixelPostProcess(gd, _res.PingAFB.Outputs, targetOutput);
+            _post = new PixelPostProcess(gd, _res.PingAFB.Outputs, targetOutput, postShaders);
             _post.BindTargets(_res);
             _lines = new LineRenderer(gd, targetOutput);
             _fills = new FillRenderer(gd, targetOutput);
             _billboards = new BillboardRenderer(gd, targetOutput, _atmosphere.Bindings);
-            _transitions = new TransitionRenderer(gd, targetOutput);
+            _transitions = new TransitionRenderer(gd, targetOutput, postShaders);
             _transitions.BindTargets(_res);
             // Textured billboards draw INTO the model MRT (depth-interleaved with meshes), so they target the model
             // framebuffer's output description, not the final target like the overlay renderers above.

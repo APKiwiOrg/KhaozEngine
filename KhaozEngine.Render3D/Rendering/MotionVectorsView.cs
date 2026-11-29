@@ -13,6 +13,9 @@ namespace KhaozEngine.Render3D.Rendering;
 /// </summary>
 internal sealed class MotionVectorsView : IDisposable
 {
+    internal const float FullBrightnessPixels = 16f;
+    internal const float StillPixels = 1.0e-4f;
+
     readonly IGpuDevice _gd;
     readonly IGpuShaderSet _shaders;
     readonly IGpuResourceLayout _layout;
@@ -24,7 +27,7 @@ internal sealed class MotionVectorsView : IDisposable
     {
         _gd = gd;
         IGpuResourceFactory f = gd.Factory;
-        _shaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.MotionVectorsViewFrag);
+        _shaders = f.CreateShaders(Render3DShaderBundle.Get(PostProgramIds.MotionVectorsView));
         _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("Motion", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
             new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
@@ -38,7 +41,7 @@ internal sealed class MotionVectorsView : IDisposable
             Topology = GpuPrimitiveTopology.TriangleList,
             ResourceLayouts = new[] { _layout },
             ShaderSet = _shaders,
-            VertexLayouts = new List<GpuVertexLayoutDescription>(),   // fullscreen triangle from gl_VertexIndex
+            VertexLayouts = new List<GpuVertexLayoutDescription>(),
             Outputs = targetOutput,
         });
     }

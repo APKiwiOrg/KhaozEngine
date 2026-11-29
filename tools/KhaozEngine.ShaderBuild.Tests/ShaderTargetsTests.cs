@@ -47,20 +47,52 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
     }
 
     [Fact]
-    public void The_bundle_rebuilds_only_when_a_shader_input_changes()
+    public void The_bundle_rebuilds_when_shader_inputs_change()
     {
         Assert.True(_project.FirstBuild.Exit == 0, _project.FirstBuild.Output);
         Assert.True(File.Exists(_project.Bundle), _project.Bundle);
-        var built = File.GetLastWriteTimeUtc(_project.Bundle);
+        var baseline = File.GetLastWriteTimeUtc(_project.Bundle);
+
+        var familyManifest = Path.Combine(_project.Shaders, "a", "programs.json");
+        var afterModule = RebuildAfterTouch(Path.Combine(_project.Shaders, "khaoz", "shared.slang"), baseline);
+        var afterManifest = RebuildAfterTouch(familyManifest, afterModule);
 
         var unchanged = _project.Build();
         Assert.True(unchanged.Exit == 0, unchanged.Output);
-        Assert.Equal(built, File.GetLastWriteTimeUtc(_project.Bundle));
+        Assert.Equal(afterManifest, File.GetLastWriteTimeUtc(_project.Bundle));
 
-        File.SetLastWriteTimeUtc(_project.ShaderSource, built.AddSeconds(5));
-        var edited = _project.Build();
-        Assert.True(edited.Exit == 0, edited.Output);
-        Assert.NotEqual(built, File.GetLastWriteTimeUtc(_project.Bundle));
+        var manifestBytes = File.ReadAllBytes(familyManifest);
+        var manifestTime = File.GetLastWriteTimeUtc(familyManifest);
+        File.Delete(familyManifest);
+        try
+        {
+            var missing = _project.Build();
+            Assert.True(missing.Exit != 0, missing.Output);
+            Assert.Contains(nameof(ShaderBuildFailure.ManifestInvalid), missing.Output);
+        }
+        finally
+        {
+            File.WriteAllBytes(familyManifest, manifestBytes);
+            File.SetLastWriteTimeUtc(familyManifest, manifestTime);
+        }
+    }
+
+    private DateTime RebuildAfterTouch(string input, DateTime previousBuild)
+    {
+        var original = File.GetLastWriteTimeUtc(input);
+        File.SetLastWriteTimeUtc(input, previousBuild.AddSeconds(5));
+        try
+        {
+            var edited = _project.Build();
+            Assert.True(edited.Exit == 0, edited.Output);
+            var rebuilt = File.GetLastWriteTimeUtc(_project.Bundle);
+            Assert.True(rebuilt > previousBuild, $"The bundle did not rebuild after touching {input}.");
+            return rebuilt;
+        }
+        finally
+        {
+            File.SetLastWriteTimeUtc(input, original);
+        }
     }
 
     [Fact]
@@ -103,12 +135,16 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         public ShaderOwnerProject()
         {
             Folder = Path.Combine(AppContext.BaseDirectory, "shader-targets-fixture", Guid.NewGuid().ToString("N"));
-            var shaders = Path.Combine(Folder, "Shaders");
-            Directory.CreateDirectory(shaders);
-            File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "sprite.slang"), ShaderSource);
+            BundleBuildTests.CopyFamilyFixture(Shaders);
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "sprite.slang"), Path.Combine(Shaders, "sprite.slang"));
             File.WriteAllText(
-                Path.Combine(shaders, "programs.json"),
-                """{ "programs": [ { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" } ] }""");
+                Path.Combine(Shaders, "programs.json"),
+                """
+                {
+                  "include": ["a/programs.json"],
+                  "programs": [ { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" } ]
+                }
+                """);
             File.WriteAllText(Path.Combine(Folder, "Marker.cs"), $"namespace {Name};\n\npublic static class Marker\n{{\n}}\n");
             File.WriteAllText(
                 Csproj,
@@ -129,7 +165,7 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
 
         public string Csproj => Path.Combine(Folder, Name + ".csproj");
 
-        public string ShaderSource => Path.Combine(Folder, "Shaders", "sprite.slang");
+        public string Shaders => Path.Combine(Folder, "Shaders");
 
         public string Assembly => Path.Combine(Folder, "bin", "Release", "net10.0", Name + ".dll");
 

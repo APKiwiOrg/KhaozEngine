@@ -82,32 +82,18 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(programs > 30, "the shipped-program walk found almost nothing.");
         }
 
-        /// <summary>
-        /// Every shipped compute kernel compiles, and reports the workgroup size its own module declares. The
-        /// size is what <c>dispatchThreadgroups</c>'s <c>threadsPerThreadgroup</c> is built from, and MSL does not
-        /// carry it, so a kernel that compiled and reported nothing would dispatch wrongly with no error.
-        /// </summary>
-        [GpuFact]
-        public void EveryShippedComputeKernel_CompilesAndReportsItsOwnWorkgroupSize()
+        [GpuTheory]
+        [MemberData(nameof(ShippedShaderBundles.ComputeCases), MemberType = typeof(ShippedShaderBundles))]
+        public void EveryBundledComputeVariant_CompilesAndReportsItsOwnWorkgroupSize(string assembly, string id, string variant)
         {
             if (!Available()) return;
 
+            var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly)).GetCompute(id, variant);
             using IGpuDevice device = CreateHeadless();
-            int kernels = 0;
-
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                using IGpuComputeShader shader = device.Factory.CreateComputeShaderFromSpirv(kernel.ComputeGlsl);
-
-                var metal = Assert.IsType<MetalComputeShader>(shader);
-                Assert.False(metal.Function.IsNull, kernel.Name);
-                Assert.True(shader.ThreadGroupSizeX >= 1 && shader.ThreadGroupSizeY >= 1
-                    && shader.ThreadGroupSizeZ >= 1, kernel.Name + " reported a zero workgroup dimension");
-                kernels++;
-            }
-
-            _output.WriteLine($"{kernels} compute kernels compiled");
-            Assert.True(kernels > 0, "the shipped-kernel walk found nothing.");
+            using IGpuComputeShader shader = device.Factory.CreateComputeShader(program);
+            Assert.False(Assert.IsType<MetalComputeShader>(shader).Function.IsNull);
+            Assert.Equal((program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ),
+                (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
         }
 
         /// <summary>

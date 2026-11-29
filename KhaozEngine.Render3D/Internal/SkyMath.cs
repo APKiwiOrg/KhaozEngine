@@ -3,14 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>
-    /// Pure sky-shading math shared between the C# host (settings plumbing + headless tests) and the GLSL
-    /// <c>SkyFrag</c>, which mirrors <see cref="Shade"/> exactly (keep in sync, like <c>OutlineMath</c> mirrors
-    /// <c>EdgeFrag</c> and <c>SurfaceShading</c> mirrors <c>ModelFrag</c>). The sky is drawn in SCREEN space so it
-    /// reads identically under an orthographic iso camera (parallel view rays - a world view-ray sky degenerates to a
-    /// flat colour there) AND a perspective follow camera: a vertical screen gradient (top = zenith, bottom = horizon)
-    /// plus a sun disc + halo placed at the screen projection of the sun direction. No GPU state, no allocations.
-    /// </summary>
+    /// <summary>Screen-space sky math mirrored by <c>SkyFrag</c> for both perspective and orthographic cameras.</summary>
     internal static class SkyMath
     {
         /// <summary>The sun direction the sky faces INTO, derived from the key-light travel direction. A directional

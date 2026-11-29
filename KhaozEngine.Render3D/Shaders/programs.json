@@ -1,0 +1,3 @@
+{
+  "include": ["ocean/programs.json", "post/programs.json"]
+}

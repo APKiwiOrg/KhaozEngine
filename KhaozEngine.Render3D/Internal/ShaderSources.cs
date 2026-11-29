@@ -1,10 +1,9 @@
 namespace KhaozEngine.Render3D.Internal
 {
     /// <summary>
-    /// GLSL #version 450 shader sources, cross-compiled at load via the GPU seam's SPIR-V path
-    /// (GLSL -> SPIR-V -> MSL/HLSL/GLSL). The model and post shaders use the separate texture2D + sampler style
-    /// (not combined sampler2D) so the
-    /// ResourceLayout binding order is unambiguous. The model pass writes 3 MRT color targets
+    /// Remaining GLSL #version 450 shaders, cross-compiled at load through the GPU seam's SPIR-V path.
+    /// Slang programs live under Shaders/ and load through Render3DShaderBundle. The GLSL programs declare texture
+    /// and sampler separately to keep ResourceLayout binding order unambiguous. The model pass writes 3 MRT color targets
     /// (lit color, encoded normal, linear-ish depth) so the edge pass never samples a depth texture.
     ///
     /// Shader-string comments about mandatory up-front texture sampling record the retired Veldrid workaround.

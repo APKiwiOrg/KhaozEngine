@@ -54,15 +54,19 @@ public sealed class RendererPerfReconciliationTests
         var requests = rig.Commands.Events.Select(e => e.Pipeline).OfType<FakePipeline>()
             .Where(p => p.Request is not null).Select(p => p.Request!.Value).Distinct().ToArray();
         Assert.NotEmpty(requests);
-        byte[] bundle = RendererPerfExecutable.Render2DBundle();
-        Assert.Equal(RendererPerfRecipe.Hash(bundle), RendererPerfExecutable.ShaderHashes[RendererPerfExecutable.Render2DBundleKey]);
-        GpuShaderBundle hashed = GpuShaderBundle.Load(new System.IO.MemoryStream(bundle), RendererPerfExecutable.Render2DBundleKey);
+        var bundles = RendererPerfExecutable.ShaderBundlesByName();
+        var hashed = bundles.SelectMany(entry =>
+        {
+            Assert.Equal(RendererPerfRecipe.Hash(entry.Value), RendererPerfExecutable.ShaderHashes[entry.Key]);
+            using var bytes = new System.IO.MemoryStream(entry.Value);
+            return GpuShaderBundle.Load(bytes, entry.Key).Programs;
+        }).ToArray();
         foreach (var request in requests)
         {
             if (request.Program is { } program)
             {
                 // A compiled program is covered when its code is in the bundle bytes the identity hashes.
-                Assert.Contains(hashed.Programs, p => p.Id == program.Id && p.Variant == program.Variant
+                Assert.Contains(hashed, p => p.Id == program.Id && p.Variant == program.Variant
                     && p.Vertex.Spirv.Span.SequenceEqual(program.Vertex.Spirv.Span) && p.Fragment.Spirv.Span.SequenceEqual(program.Fragment.Spirv.Span)
                     && p.Vertex.Msl == program.Vertex.Msl && p.Fragment.Msl == program.Fragment.Msl
                     && p.Vertex.Hlsl == program.Vertex.Hlsl && p.Fragment.Hlsl == program.Fragment.Hlsl);

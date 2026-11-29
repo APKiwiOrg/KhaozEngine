@@ -192,7 +192,6 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("PostEdge", ShaderSources.FullscreenVert, ShaderSources.EdgeFrag);
             // The edge outline ahead of the temporal resolve, built only while it runs.
             yield return new("PostTemporalEdge", ShaderSources.FullscreenVert, ShaderSources.TemporalEdgeFrag);
-            yield return new("PostBlit", ShaderSources.FullscreenVert, ShaderSources.BlitFrag);
             yield return new("PostFxaa", ShaderSources.FullscreenVert, ShaderSources.FxaaFrag);
             yield return new("PostTonemap", ShaderSources.FullscreenVert, ShaderSources.TonemapFrag);
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);

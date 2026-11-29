@@ -34,7 +34,7 @@ namespace KhaozEngine.Tests.Gpu
         // Post.Starfield = false and TransparentBackground = true (Render3DPreview.cs:73-74), so a scene built
         // through it renders BackgroundMode.Solid no matter what and can never show stars. transparentBackground
         // defaults to false (today's default). Pass true to observe the background pass's own alpha write, which
-        // the default (opaque) blit path hardcodes to 1.0 regardless of source alpha (see BlitFrag).
+        // the opaque blit forces to 1.0 regardless of source alpha.
         static byte[] RenderBoxScene(BackgroundMode background, bool transparentBackground = false)
         {
             MeshHandle box = default;
@@ -206,8 +206,8 @@ namespace KhaozEngine.Tests.Gpu
         {
             // Pin StarfieldFrag's own alpha write: `oColor = vec4(BgColor.rgb + vec3(star), 1.0)`, matching the
             // sky pass, unconditionally alpha = 1 whether or not a star landed on that fragment. The default
-            // RenderBoxScene render above (TransparentBackground = false) can never observe this: BlitFrag
-            // hardcodes outA = 1.0 on that path regardless of the source alpha, so the starfield's own alpha
+            // RenderBoxScene render above (TransparentBackground = false) forces outA = 1.0 on that path
+            // regardless of the source alpha, so the starfield's own alpha
             // write never survives to the readback there. TransparentBackground = true threads the source alpha
             // straight through instead (outA = s.a), so it is the only way to observe what the background pass
             // itself wrote.

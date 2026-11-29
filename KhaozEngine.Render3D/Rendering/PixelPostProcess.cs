@@ -66,13 +66,8 @@ namespace KhaozEngine.Render3D.Rendering
         internal const uint BlurBufferBytes = (uint)BlurScratchFloats * sizeof(float); // 176 bytes
 
         readonly IGpuDevice _gd;
-        // Each fullscreen pass is a (FullscreenVert, <pass frag>) shader pair. They are compiled through a
-        // (vert,frag)-keyed cache so an identical pair is cross-compiled and disposed exactly once. The post passes
-        // have distinct frags, but the cache keeps the shared vertex source from being recompiled if any pair ever
-        // recurs, and gives a single owner list for correct one-time disposal. The public Gpu API
-        // (CreateShadersFromSpirv compiles a PAIR and returns an opaque IGpuShaderSet) is unchanged.
-        readonly Dictionary<(string vert, string frag), IGpuShaderSet> _shaderCache = new();
-        readonly IGpuShaderSet _palFrag, _edgeFrag, _blitFrag, _fxaaFrag, _toneFrag;
+        readonly Dictionary<(bool bundled, string idOrFragment, string variant), IGpuShaderSet> _shaderCache = new();
+        readonly IGpuShaderSet _palFrag, _edgeFrag, _fxaaFrag, _toneFrag;
         readonly IGpuShaderSet _brightFrag, _blurFrag, _compositeFrag, _applyFrag;
         readonly IGpuResourceLayout _palLayout, _edgeLayout, _blitLayout, _fxaaLayout, _toneLayout;
         readonly IGpuResourceLayout _brightLayout, _blurLayout, _compositeLayout, _applyLayout;
@@ -123,11 +118,9 @@ namespace KhaozEngine.Render3D.Rendering
             _toneBuf = f.CreateBuffer(new GpuBufferDescription(ToneBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4
             _applyBuf = f.CreateBuffer(new GpuBufferDescription(ApplyBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4
 
-            // Each pass is its own vert+frag pair (FullscreenVert is the shared vertex source), compiled through
-            // the (vert,frag) cache so each unique pair compiles + disposes once.
             _palFrag = Pair(f, ShaderSources.PaletteFrag);
             _edgeFrag = Pair(f, ShaderSources.EdgeFrag);
-            _blitFrag = Pair(f, ShaderSources.BlitFrag);
+            IGpuShaderSet blit = Program(f, PostProgramIds.Blit);
             _fxaaFrag = Pair(f, ShaderSources.FxaaFrag);
             _brightFrag = Pair(f, ShaderSources.BloomBrightFrag);
             _blurFrag = Pair(f, ShaderSources.BloomBlurFrag);
@@ -156,7 +149,7 @@ namespace KhaozEngine.Render3D.Rendering
 
             _palPipe = FullscreenPipeline(f, _palFrag, _palLayout, pingOutput);
             _edgePipe = FullscreenPipeline(f, _edgeFrag, _edgeLayout, pingOutput);
-            _blitPipe = FullscreenPipeline(f, _blitFrag, _blitLayout, swapchainOutput);
+            _blitPipe = FullscreenPipeline(f, blit, _blitLayout, swapchainOutput);
             _fxaaPipe = FullscreenPipeline(f, _fxaaFrag, _fxaaLayout, pingOutput); // FXAA writes a ping (pre-blit)
             _tonePipe = FullscreenPipeline(f, _toneFrag, _toneLayout, pingOutput); // tonemap writes a ping (HDR mode)
             // Bloom bright-pass + blur write the half-res BloomA/BloomB pair, which share PingA/PingB's format
@@ -170,15 +163,20 @@ namespace KhaozEngine.Render3D.Rendering
             _pingOutput = pingOutput;
         }
 
-        // Compile (or reuse) the (FullscreenVert, frag) pair. Memoized on the source strings so a repeated pair is
-        // cross-compiled once and, via _shaderCache, disposed once. The shared FullscreenVert source is the vert of
-        // every pass, so this is where "compile the shared fullscreen VS once per unique pair" lives without
-        // reaching into the opaque IGpuShaderSet or changing the public Gpu API.
         IGpuShaderSet Pair(IGpuResourceFactory f, string frag)
         {
-            var key = (ShaderSources.FullscreenVert, frag);
+            var key = (false, frag, "");
             if (_shaderCache.TryGetValue(key, out var cached)) return cached;
             var set = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, frag);
+            _shaderCache[key] = set;
+            return set;
+        }
+
+        IGpuShaderSet Program(IGpuResourceFactory f, string id, string variant = "")
+        {
+            var key = (true, id, variant);
+            if (_shaderCache.TryGetValue(key, out var cached)) return cached;
+            var set = f.CreateShaders(Render3DShaderBundle.Get(id, variant));
             _shaderCache[key] = set;
             return set;
         }

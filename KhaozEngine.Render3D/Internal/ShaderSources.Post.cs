@@ -197,29 +197,6 @@ void main() {
     oColor = vec4(mix(base, OutlineColor.rgb, edge), baseSrc.a); // preserve background alpha marker
 }";
 
-        // ---- Final upscale blit ----
-        // Background is flagged by the color target's alpha (model + the sky/starfield background passes write a=1,
-        // the clear sets a=0), which the palette/edge passes preserve. The starfield USED to be injected here, but a
-        // pass that rebuilds the background AFTER the whole chain necessarily discards whatever was drawn at those
-        // pixels, so it moved to StarfieldRenderer (a real background pass, before the decals). Keeps the blit to a
-        // safe 3-binding set (the depth texture in here tripped a backend/Metal multi-resource binding bug).
-        public const string BlitFrag = @"#version 450
-layout(set=0, binding=0) uniform texture2D Src;
-layout(set=0, binding=1) uniform sampler Samp;
-layout(set=0, binding=2) uniform Final { vec4 Params; }; // Params.x=transparentBg, .y=flipV
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-void main() {
-    // Bug A: each fullscreen post pass flips vertically, so the orientation depends on the parity of how many
-    // ran. The blit cancels it (Params.y = flipV) so every config is upright.
-    vec2 suv = (Params.y > 0.5) ? vec2(vUv.x, 1.0 - vUv.y) : vUv;
-    vec4 s = texture(sampler2D(Src, Samp), suv);
-    // Opaque on-screen by default; for an offscreen preview (Params.x) keep the alpha marker so the cleared
-    // background composites transparently (geometry a=1 stays opaque, cleared background a=0 stays clear).
-    float outA = (Params.x > 0.5) ? s.a : 1.0;
-    oColor = vec4(s.rgb, outA);
-}";
-
         // ---- Teleport transition: solid fullscreen fill (HardBlink) ----
         // A fullscreen quad of Fill.rgb at opacity Fill.a, drawn OVER the final image with standard src-alpha blend
         // (so result = fill*a + dst*(1-a)). Orientation-independent (no texture sample). Only ever drawn when a
@@ -234,9 +211,7 @@ void main() { oColor = ColorAlpha; }";
         // Samples the captured pre-teleport frame (a raw copy of the resolved ColorTex) and draws it OVER the live
         // final image at opacity Params.x (the frozen weight = Cover), with src-alpha blend: result = frozen*Cover +
         // live*(1-Cover). The V flip is constant: the frozen texture is a ColorTex copy, and a fullscreen pass reading
-        // ColorTex needs the same single flip the final blit applies for a ColorTex source (BlitFrag's even-parity
-        // flipV=1 case), so it lands upright over the already-upright target. Only drawn while active, so inactive
-        // frames stay byte-identical.
+        // ColorTex needs the same single flip the final blit applies to a ColorTex source so it lands upright.
         public const string TransitionCrossfadeFrag = @"#version 450
 layout(set=0, binding=0) uniform texture2D Src;
 layout(set=0, binding=1) uniform sampler Samp;
@@ -376,12 +351,7 @@ void main() {
         // alpha-0 background pixel into an opaque one; adding a near-zero (thresholded-out) bloom colour to the
         // background also does not visibly brighten it in practice, since nothing exceeds the bright-pass threshold
         // there.
-        // Bug A (the same vertical-flip parity Run/BlitFrag already correct for): every fullscreen pass flips the
-        // image vertically relative to its input. The bloom branch is ALWAYS exactly 3 fullscreen passes removed
-        // from Src at this point (bright-pass + blur-H + blur-V, independent of how many main-chain passes ran
-        // before it) - an ODD number - so Bloom is always flipped by exactly one flip relative to Src, regardless of
-        // which optional main-chain passes (quantize/outline) ran. Un-flip Bloom's V unconditionally (a fixed,
-        // settings-independent correction) rather than threading a parity flag through like BlitFrag's Params.z. ----
+        // Bloom always needs one V flip relative to Src because it passes through bright, horizontal and vertical blur.
         public const string BloomCompositeFrag = @"#version 450
 layout(set=0, binding=0) uniform texture2D Src;
 layout(set=0, binding=1) uniform texture2D Bloom;

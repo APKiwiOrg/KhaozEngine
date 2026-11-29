@@ -20,6 +20,24 @@ namespace KhaozEngine.Tests.Gpu
 
         public static TheoryData<string> Bundles => new(ShippedShaderBundles.Names);
 
+        static readonly (string Assembly, string Family)[] FamilyRoster =
+        [
+            ("KhaozEngine.Gpu", "scaledCopy"),
+            ("KhaozEngine.Render2D", "sprite"),
+            ("KhaozEngine.Render3D", "post"),
+        ];
+
+        public static TheoryData<string, string> Families
+        {
+            get
+            {
+                var cases = new TheoryData<string, string>();
+                foreach (var (assembly, family) in FamilyRoster)
+                    cases.Add(assembly, family);
+                return cases;
+            }
+        }
+
         [Fact]
         public void The_roster_names_every_engine_assembly_that_embeds_a_bundle()
         {
@@ -42,15 +60,58 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory, MemberData(nameof(Bundles))]
-        public void Every_shipped_bundle_matches_its_recorded_hashes(string assemblyName)
+        public void Every_shipped_bundle_matches_its_recorded_digest(string assemblyName)
         {
-            string[] actual = Lines(ShippedShaderBundles.For(assemblyName));
-            string path = TablePath(assemblyName);
+            Assembly assembly = ShippedShaderBundles.For(assemblyName);
+            using Stream? stream = assembly.GetManifestResourceStream(assemblyName + ".khaoz.shaders.json");
+            Assert.NotNull(stream);
+            string[] actual = ["bundle " + Convert.ToHexStringLower(SHA256.HashData(stream))];
+            CheckTable(Path.Combine(TablesRoot(), assemblyName + ".sha256.txt"),
+                $"SHA-256 of the exact shader bundle {assemblyName} embeds.", actual);
+        }
 
+        [Theory, MemberData(nameof(Bundles))]
+        public void Every_shipped_bundle_has_exact_family_coverage(string assemblyName)
+        {
+            var programs = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assemblyName)).Programs;
+            string[] expected = FamilyRoster.Where(row => row.Assembly == assemblyName).Select(row => row.Family)
+                .Order(StringComparer.Ordinal).ToArray();
+            Assert.Equal(expected, programs.Select(FamilyOf).Distinct().Order(StringComparer.Ordinal));
+
+            if (!IsUpdating())
+            {
+                string directory = Path.Combine(TablesRoot(), assemblyName);
+                Assert.Equal(expected.Select(family => family + ".sha256.txt"),
+                    Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*.sha256.txt")
+                        .Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal) : []);
+            }
+        }
+
+        [Theory, MemberData(nameof(Families))]
+        public void Every_shipped_family_matches_its_recorded_payloads(string assemblyName, string family)
+        {
+            var programs = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assemblyName)).Programs
+                .Where(program => FamilyOf(program) == family).ToArray();
+            Assert.NotEmpty(programs);
+            CheckTable(Path.Combine(TablesRoot(), assemblyName, family + ".sha256.txt"),
+                $"SHA-256 of each {assemblyName}/{family} program, variant, stage and payload.", PayloadLines(programs));
+        }
+
+        static string FamilyOf(GpuShaderProgram program)
+        {
+            int separator = program.Id.IndexOf('.');
+            return separator < 0 ? program.Id : program.Id[..separator];
+        }
+
+        static void CheckTable(string path, string description, string[] actual)
+        {
             if (IsUpdating())
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, Header(assemblyName) + string.Join("", actual.Select(line => line + "\n")));
+                File.WriteAllText(path, $"# {description}\n"
+                    + "# Every CI host compares against this file.\n"
+                    + "# Regenerate only with scripts/update-shader-bundle-hashes.sh, after the goldens pass.\n"
+                    + string.Join("\n", actual) + "\n");
                 return;
             }
 
@@ -62,18 +123,11 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(recorded, actual);
         }
 
-        static string[] Lines(Assembly assembly)
+        static string[] PayloadLines(IEnumerable<GpuShaderProgram> programs)
         {
-            string resource = assembly.GetName().Name + ".khaoz.shaders.json";
-            using Stream? stream = assembly.GetManifestResourceStream(resource);
-            Assert.True(stream is not null, $"{assembly.GetName().Name} embeds no shader bundle '{resource}'.");
-            using var bytes = new MemoryStream();
-            stream.CopyTo(bytes);
-
-            var lines = new List<string> { "bundle " + Sha256(bytes.ToArray()) };
-            bytes.Position = 0;
-            foreach (GpuShaderProgram program in GpuShaderBundle.Load(bytes, resource).Programs
-                         .OrderBy(p => p.Id, StringComparer.Ordinal).ThenBy(p => p.Variant, StringComparer.Ordinal))
+            var lines = new List<string>();
+            foreach (GpuShaderProgram program in programs.OrderBy(p => p.Id, StringComparer.Ordinal)
+                         .ThenBy(p => p.Variant, StringComparer.Ordinal))
             {
                 string key = program.Variant.Length == 0 ? program.Id : program.Id + ":" + program.Variant;
                 foreach ((string stage, GpuShaderStageCode code) in new[] { ("vertex", program.Vertex), ("fragment", program.Fragment) })
@@ -86,16 +140,11 @@ namespace KhaozEngine.Tests.Gpu
             return lines.ToArray();
         }
 
-        static string Header(string assemblyName) =>
-            $"# SHA-256 of the shader bundle {assemblyName} embeds, then of each program, variant, stage and payload.\n"
-            + "# Every CI host compares against this file, so a pass on each leg proves the bundles are byte-identical.\n"
-            + "# Regenerate only with scripts/update-shader-bundle-hashes.sh, after the goldens pass.\n";
-
         static string Sha256(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
         static bool IsUpdating() => Environment.GetEnvironmentVariable(UpdateEnvVar)?.Trim() is "1" or "true";
 
-        static string TablePath(string assemblyName, [CallerFilePath] string thisFile = "")
-            => Path.Combine(Path.GetDirectoryName(thisFile)!, "shader-bundle-hashes", assemblyName + ".sha256.txt");
+        static string TablesRoot([CallerFilePath] string thisFile = "")
+            => Path.Combine(Path.GetDirectoryName(thisFile)!, "shader-bundle-hashes");
     }
 }

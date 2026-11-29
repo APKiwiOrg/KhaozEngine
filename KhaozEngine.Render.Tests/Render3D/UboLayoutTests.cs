@@ -324,7 +324,6 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void FinalUbo_MarshalSize_EqualsFinalBufferAllocation()
         {
-            // GLSL: Final { vec4 Params; } = 1 vec4 = 16 bytes (BlitFrag).
             Assert.Equal(
                 (int)PixelPostProcess.FinalBufferBytes,
                 Marshal.SizeOf<PixelPostProcess.FinalUbo>());

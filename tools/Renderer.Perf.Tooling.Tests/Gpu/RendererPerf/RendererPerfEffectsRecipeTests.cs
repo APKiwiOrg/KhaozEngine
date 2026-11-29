@@ -86,9 +86,11 @@ public sealed class RendererPerfEffectsRecipeTests
             ShaderSources.TargetOutlineFullMaskFrag, ShaderSources.TargetOutlineVisibleMaskFrag,
             ShaderSources.TargetOutlineCompositeFrag, ShaderSources.TemporalEdgeFrag,
             ShaderSources.DistortionApplyFrag, ShaderSources.BloomBrightFrag, ShaderSources.BloomBlurFrag,
-            ShaderSources.BloomCompositeFrag, ShaderSources.TonemapFrag, ShaderSources.BlitFrag,
+            ShaderSources.BloomCompositeFrag, ShaderSources.TonemapFrag,
             ShaderSources.TemporalDepthStoreFrag, ShaderSources.TemporalSharpenFrag })
             Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == fragment);
+        Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw"
+            && (c.Pipeline as FakePipeline)?.Request?.ProgramId == PostProgramIds.Blit);
         Assert.Equal(1, rig.Record.CommandTrace!.Count(c => c.Kind == "draw"
             && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == ShaderSources.TemporalEdgeFrag));
         Assert.Equal(4, rig.Record.CommandTrace!.Count(c => c.Kind == "draw"

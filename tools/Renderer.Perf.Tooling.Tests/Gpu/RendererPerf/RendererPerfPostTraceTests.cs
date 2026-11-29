@@ -33,11 +33,14 @@ public sealed class RendererPerfPostTraceTests
             Assert.True(e.Owner.HasValue, $"Unowned {e.Op}"));
         Assert.All(rig.Commands.Events.Where(e => e.Owner.HasValue), e =>
             Assert.DoesNotContain(observer.Passes, p => p.Parent == e.Owner));
+        var blits = rig.Commands.Events.Where(e => e.Op.StartsWith("draw", StringComparison.Ordinal)
+            && (e.Pipeline as FakePipeline)?.Request?.ProgramId == PostProgramIds.Blit).ToArray();
+        Assert.NotEmpty(blits);
+        Assert.All(blits, e => Assert.Equal("post.blit", e.Owner?.Id));
         foreach (var (shader, owner) in new[]
         {
             (ShaderSources.BloomBrightFrag, "post.bloom.bright"),
             (ShaderSources.BloomCompositeFrag, "post.bloom.composite"),
-            (ShaderSources.BlitFrag, "post.blit"),
             (ShaderSources.DistortionApplyFrag, "post.distortion-apply"),
             (ShaderSources.TemporalEdgeFrag, "temporal.outline-inputs"),
             (ShaderSources.TemporalDepthStoreFrag, "temporal.depth-store"),

@@ -28,7 +28,7 @@ namespace KhaozEngine.Tests.Gpu
     /// <item>SkyVert+SkyFrag (SkyRenderer background pass)</item>
     /// <item>StarfieldVert+StarfieldFrag (StarfieldRenderer background pass)</item>
     /// <item>WaterVert+WaterFrag (WaterRenderer animated water surface)</item>
-    /// <item>FullscreenVert paired with each post fragment PaletteFrag/EdgeFrag/BlitFrag/FxaaFrag/BloomBrightFrag/
+    /// <item>FullscreenVert paired with each post fragment PaletteFrag/EdgeFrag/FxaaFrag/BloomBrightFrag/
     /// BloomBlurFrag/BloomCompositeFrag (PixelPostProcess)</item>
     /// <item>FullscreenVert+TransitionSolidFrag/TransitionCrossfadeFrag (TransitionRenderer), ModelVert+ModelDissolveFrag (CharDissolve)</item>
     /// <item>FullscreenVert+MotionVectorsViewFrag (MotionVectorsView, the MotionVectors debug view)</item>
@@ -200,10 +200,6 @@ namespace KhaozEngine.Tests.Gpu
         public void PostTemporalEdge()
             => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.TemporalEdgeFrag,
                 "PostTemporalEdge");
-
-        [Fact]
-        public void PostBlit()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.BlitFrag, "PostBlit");
 
         [Fact]
         public void PostFxaa()

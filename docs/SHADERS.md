@@ -1,6 +1,7 @@
 # Shaders
 
-The engine's 2D programs are written in Slang and compiled at build time into one bundle per owning assembly.
+The engine's 2D programs and the Render3D final blit are written in Slang and compiled at build time into
+one bundle per owning assembly.
 The bundle carries SPIR-V, MSL and HLSL for every program plus its binding table, and the runtime reads it with
 `GpuShaderBundle.FromAssembly`. Game repos and players need no shader tool: the bundle ships inside the engine
 assembly. Every other engine program is still GLSL 450, compiled at load through the runtime toolchain that
@@ -14,11 +15,14 @@ holds the cross-backend rules for GLSL shaders.
 |---|---|---|---|
 | `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
+| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit` | `PixelPostProcess` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
 set with `CreateShaders(bundle.Get(id))`. `sprite` and `sprite.masked` share the sprite vertex stage through the
-`khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Every other engine program is
-still GLSL and goes through `CreateShadersFromSpirv`.
+`khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Render3D includes
+`Shaders/post/programs.json` from its root manifest. The post blit imports `khaoz.fullscreen` for its
+fullscreen triangle and samples the chain output with the orientation and transparency settings.
+The remaining GLSL programs go through `CreateShadersFromSpirv`.
 
 ## The manifest
 
@@ -83,6 +87,7 @@ sets both `ProgramId` and `Parameter` to the id.
   built-in through a `__target_switch` (see `KhaozEngine.Gpu/Shaders/scaledCopy.slang`). On SPIR-V slangc lowers
   `SV_VertexID` to `VertexIndex` minus `BaseVertex`, which declares the `DrawParameters` capability the engine's
   Vulkan device does not enable, so Vulkan validation refuses the module.
+  `khaoz.fullscreen` force-inlines the triangle function so the imported call does not retain that capability.
 
 ### Shared modules
 
@@ -131,10 +136,13 @@ field is read, so a stale embedded bundle fails at load, not at draw.
 
 ### Bundle hashes
 
-`ShaderBundleHashTests` records, per engine assembly, the SHA-256 of the whole embedded bundle and of every
-program, variant, stage and payload, in `KhaozEngine.Render.Tests/Gpu/shader-bundle-hashes/<assembly>.sha256.txt`.
-It runs on every CI host, so a pass on macOS, Linux and Windows proves the bundles are byte-identical across
-hosts. After a deliberate shader change, run the goldens on all three backends first, then
+`ShaderBundleHashTests` records the SHA-256 of the exact embedded bundle in
+`KhaozEngine.Render.Tests/Gpu/shader-bundle-hashes/<assembly>.sha256.txt`. In the same directory,
+`<assembly>/<family>.sha256.txt` pins every program, variant, stage and payload in a family. The family
+name is the part of a program ID before its first dot, or the whole ID when it has no dot. The test checks
+every embedding assembly and requires the family files to cover its payloads exactly.
+A pass on macOS, Linux and Windows proves the bundles are byte-identical across hosts.
+After a deliberate shader change, run the goldens on all three backends first, then
 `scripts/update-shader-bundle-hashes.sh`, and read the diff: a moved line names the program, stage and
 payload that changed.
 
@@ -230,8 +238,8 @@ turns a missing validator into a refusal. A `SPIRV_VAL` that names a missing fil
 ### CI
 
 The Product CI Linux job and the `ci` workflow's build job run the tool tests, so both install the distro
-`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Since `KhaozEngine.Gpu` and `KhaozEngine.Render2D`
-compile shaders, every job that builds a project referencing them calls the
+`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Since `KhaozEngine.Gpu`, `KhaozEngine.Render2D`
+and `KhaozEngine.Render3D` compile shaders, jobs that build a project referencing them call the
 [`slangc-cache`](../.github/actions/slangc-cache/action.yml) action: those two jobs, every building leg of
 `cross-platform-gpu.yml`, and the shader-compiling jobs of `foliage-conformance.yml`, `gpu-hosted-bench.yml`
 and `tooling-validation.yml`. It points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and

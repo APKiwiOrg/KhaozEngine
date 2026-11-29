@@ -1,0 +1,5 @@
+{
+  "programs": [
+    { "id": "post.blit", "source": "blit.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

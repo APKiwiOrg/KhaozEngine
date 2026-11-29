@@ -126,6 +126,9 @@ class NativeCiTests(unittest.TestCase):
                 private.chmod(0o700)
 
     def test_headless_smoke_resolves_loader_paths_from_probe_directory(self):
+        step = WORKFLOW.read_text(encoding="utf-8").split(
+            "- name: 'Test: native package JIT on headless Linux SDK'\n", 1)[1].split("\n      - name: ", 1)[0]
+        self.assertRegex(step, r'native/smoke/run\.sh "\$RID" jit /out --headless-linux /\S')
         run = ["sh", str(SCRIPTS.parent / "smoke/run.sh")]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()

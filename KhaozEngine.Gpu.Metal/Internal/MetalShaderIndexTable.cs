@@ -268,6 +268,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
             GpuShaderStages visibility = GpuShaderStages.None;
             foreach (MetalShaderStage stage in stages) visibility |= stage.ToGpu();
+            GpuShaderStages? refusalStage = stages.Length == 1 ? visibility : null;
 
             var sets = new List<List<GpuResourceLayoutElement>>();
             var entries = new Dictionary<MetalIndexTableKey, MetalIndexTableEntry>();
@@ -283,6 +284,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                         + "bindings here, so one Metal argument would answer for both.")
                     {
                         Label = label,
+                        Stage = refusalStage,
                         Set = binding.Set,
                         Binding = binding.Binding,
                     };
@@ -297,6 +299,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                         + "position matches it.")
                     {
                         Label = label,
+                        Stage = refusalStage,
                         Set = binding.Set,
                         Binding = binding.Binding,
                         ElementCount = elements.Count,
@@ -310,6 +313,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                         $"{label}: Metal buffer index {Text(entry.Index)} for '{binding.Name}' must be in 0 to {MaxBundledBufferIndex}.")
                     {
                         Label = label,
+                        Stage = refusalStage,
                         Set = binding.Set,
                         Binding = binding.Binding,
                         ArgumentIndex = entry.Index,
@@ -321,6 +325,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                         $"{label}: '{binding.Name}' shares Metal {entry.Space.Word()} index {Text(entry.Index)} with another binding.")
                     {
                         Label = label,
+                        Stage = refusalStage,
                         Set = binding.Set,
                         Binding = binding.Binding,
                         Space = entry.Space.Word(),

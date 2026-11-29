@@ -78,21 +78,27 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory]
-        [InlineData(2, ShaderValidationRefusal.MetalBindingIndexInvalid)]
-        [InlineData(0, ShaderValidationRefusal.MetalResourceUseDuplicate)]
-        public void Bindings_that_do_not_form_a_layout_are_refused(int secondBinding, ShaderValidationRefusal reason)
+        [InlineData(2, ShaderValidationRefusal.MetalBindingIndexInvalid, null)]
+        [InlineData(0, ShaderValidationRefusal.MetalResourceUseDuplicate, null)]
+        [InlineData(2, ShaderValidationRefusal.MetalBindingIndexInvalid, GpuShaderStages.Compute)]
+        [InlineData(0, ShaderValidationRefusal.MetalResourceUseDuplicate, GpuShaderStages.Compute)]
+        public void Bindings_that_do_not_form_a_layout_are_refused(int secondBinding, ShaderValidationRefusal reason,
+            GpuShaderStages? stage)
         {
-            ShaderValidationException refusal = Assert.Throws<ShaderValidationException>(
-                () => MetalShaderIndexTable.FromEntries(
-                [
-                    new GpuShaderBinding("Tex", 0, 0, GpuResourceKind.TextureReadOnly, 0, 0),
-                    new GpuShaderBinding("Samp", 0, secondBinding, GpuResourceKind.Sampler, 0, 0),
-                ], "malformed"));
+            GpuShaderBinding[] bindings =
+            [
+                new GpuShaderBinding("Tex", 0, 0, GpuResourceKind.TextureReadOnly, 0, 0),
+                new GpuShaderBinding("Samp", 0, secondBinding, GpuResourceKind.Sampler, 0, 0),
+            ];
+            ShaderValidationException refusal = Assert.Throws<ShaderValidationException>(() => stage == GpuShaderStages.Compute
+                ? MetalShaderIndexTable.FromComputeEntries(bindings, "malformed")
+                : MetalShaderIndexTable.FromEntries(bindings, "malformed"));
 
             Assert.Equal(reason, refusal.Reason);
             Assert.Equal("malformed", refusal.Label);
             Assert.Equal(0, refusal.Set);
             Assert.Equal(secondBinding, refusal.Binding);
+            Assert.Equal(stage, refusal.Stage);
         }
 
         [Fact]
@@ -174,6 +180,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(1, refusal.Set);
             Assert.Equal(0, refusal.Binding);
             Assert.Equal(16, refusal.ArgumentIndex);
+            Assert.Equal(GpuShaderStages.Compute, refusal.Stage);
         }
 
         [Fact]
@@ -191,6 +198,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(0, refusal.Binding);
             Assert.Equal("buffer", refusal.Space);
             Assert.Equal(2, refusal.ArgumentIndex);
+            Assert.Equal(GpuShaderStages.Compute, refusal.Stage);
         }
 
         static GpuComputeProgram ComputeProgram()

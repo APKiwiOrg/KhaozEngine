@@ -266,7 +266,7 @@ throw `NotSupportedException` until an implementation supports the compiled comp
   are independent. Metal refuses a bundled buffer index outside 0 through 15 with
   `MetalBundleBufferIndexOutOfRange` and two bindings sharing a slot in one argument table with
   `MetalResourceUseDuplicate`. Both refusals carry the program id as `Label`, plus `Set`, `Binding` and
-  `ArgumentIndex`. The duplicate also carries `Space`.
+  `ArgumentIndex`. Compute table refusals also carry `Stage`. The physical index collision refusal carries `Space`.
 - Direct3D 11 compiles each stage's bundled HLSL at runtime with FXC (`vs_5_0` and `ps_5_0`), from its Slang
   entry point name, under the same flags as the GLSL path. Each stage's DXBC goes through the disk cache under
   its own key, which covers the stage's HLSL, entry point, profile and effective flags, so two programs with
@@ -371,7 +371,7 @@ are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, and the st
 `compute` stage with the Slang entry point name, program id, variant and X, Y and Z workgroup dimensions.
 
 On Direct3D 11 each stage's source digest is its bundled HLSL (`khaozengine.bundle-hlsl/1`), its artifact digest
-is the DXBC handed to the device, and its entry point is the Slang entry point name. The code-generation
+is the DXBC handed to the device, its entry point is the Slang entry point name, and the code-generation
 options are the FXC flags, profile and entry point with `frontend=khaozengine.shader-bundle/1`.
 
 The frontend marker identifies the compiled source route. The JSON envelope has its own format version.

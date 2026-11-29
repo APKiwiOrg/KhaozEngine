@@ -108,7 +108,7 @@ public enum ShaderValidationRefusal
     /// <summary>Refuses a Metal program that is neither a compute stage nor a vertex and fragment pair.</summary>
     MetalProgramStageShapeInvalid,
 
-    /// <summary>Refuses a repeated resource use in one Metal stage.</summary>
+    /// <summary>Refuses a repeated resource use in one Metal stage or two logical bindings sharing a physical argument index.</summary>
     MetalResourceUseDuplicate,
 
     /// <summary>Refuses a cross-compiled Metal stage with no resource-use list.</summary>

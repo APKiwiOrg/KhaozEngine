@@ -105,6 +105,7 @@ internal static class CapsuleFeatureGeometryQuery
                 return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unresolved);
             scratch[i] = new(leafId * faceIdStride + (authoredFaces.IsEmpty ? id : authoredFaces[id]), face.Value, face.Error, kind);
         }
+        if (!authoredFaces.IsEmpty) Array.Sort(scratch, static (a, b) => a.FaceId.CompareTo(b.FaceId));
         if (destination.Length < required)
             return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.CapacityExceeded, required);
         // Construct first: lifecycle or structural failure must not expose a written prefix.

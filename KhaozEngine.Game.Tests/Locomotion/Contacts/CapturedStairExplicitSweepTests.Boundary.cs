@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
@@ -10,6 +11,32 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public sealed partial class CapturedStairExplicitSweepTests
 {
+    [Theory]
+    [MemberData(nameof(PhysicsSpikeWorlds.Backends), MemberType = typeof(PhysicsSpikeWorlds))]
+    public void CapturedStairBoundaryFootprintMissesTheUnreachableApproachPad(bool candidate)
+    {
+        using var fixture = Fixture(compound: false, candidate: candidate);
+        const float band = 2.2f;
+        var request = SupportFootprintTests.Request(0, -2.15f, 0.15f,
+            MathF.Cos(fixture.Tuning.MaxSlopeRadians), -band, band);
+        AssertCandidateBoundary(fixture, request);
+    }
+
+    static SupportFootprintRequest FrozenAcquiredBoundary(bool compound, Vector2 command, TickCapture candidate)
+    {
+        using var control = Fixture(compound, rotated: true);
+        var expected = new TickCapture(control);
+        _ = expected.Step(control.StateAtFeet(control.Rotate(new(0, 0.5f, -0.25f))), command);
+        var edge = new CapturedStairEdgeOracle(control);
+        var anchor = expected.Footprints.First(f => edge.HasMapDisagreement(f.Request));
+        Assert.Contains(candidate.Footprints, row =>
+            SameBits(row.Request.Axis.X, anchor.Request.Axis.X) && SameBits(row.Request.Axis.Y, anchor.Request.Axis.Y) &&
+            SameBits(row.Request.Radius, anchor.Request.Radius));
+        return anchor.Request;
+
+        static bool SameBits(float a, float b) => BitConverter.SingleToInt32Bits(a) == BitConverter.SingleToInt32Bits(b);
+    }
+
     static void AssertCandidateBoundary(CapturedStairSweepFixture fixture, SupportFootprintRequest request)
     {
         new CapturedStairEdgeOracle(fixture).AssertNearTangency(request);
@@ -19,6 +46,33 @@ public sealed partial class CapturedStairExplicitSweepTests
         var result = fixture.View.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly);
         Assert.True(result.Members > 0);
         SupportFootprintTests.CheckQueryOracle(fixture.Scene, request, result, members, joins);
+        AssertProposal(fixture.Scene, request.AxisProposal, result.AxisVerdict, members.AsSpan(0, result.Members), 1);
+        AssertProposal(fixture.Scene, request.FootProposal, result.FootVerdict, members.AsSpan(0, result.Members), 2);
+    }
+
+    static void AssertProposal(SupportFootprintScene scene, SupportFootprintProposal proposal,
+        SupportProposalVerdict verdict, ReadOnlySpan<SupportFootprintMember> members, byte role)
+    {
+        var start = InstalledPoseOracle.R.From(proposal.Start.Position.Y) -
+            InstalledPoseOracle.R.From(proposal.Probe.Radius) - InstalledPoseOracle.R.From(proposal.Probe.Length / 2d);
+        var end = start - InstalledPoseOracle.R.From(proposal.Distance);
+        var contacts = scene.Faces.Select(face => (Face: face, Height: SupportFootprintExactOracle.Contact(face, proposal)))
+            .Where(row => row.Height is { } height && height.Upper >= end && height.Lower <= start)
+            .Select(row => (row.Face, Height: row.Height!.Value)).ToArray();
+        if (contacts.Length == 0)
+        {
+            Assert.Equal(SupportProposalStatus.Miss, verdict.Status);
+            Assert.DoesNotContain(members.ToArray(), member => (member.ProposalMask & role) != 0);
+            return;
+        }
+        var firstLow = contacts.Select(row => row.Height.Lower).Aggregate((a, b) => a > b ? a : b);
+        var firstHigh = contacts.Select(row => row.Height.Upper).Aggregate((a, b) => a > b ? a : b);
+        Assert.Equal(SupportProposalStatus.Contact, verdict.Status);
+        Assert.True(InstalledPoseOracle.R.From(verdict.LowestLower) <= firstLow);
+        Assert.True(InstalledPoseOracle.R.From(verdict.LowestUpper) >= firstHigh);
+        foreach (var contact in contacts.Where(row => row.Height.Upper >= firstLow))
+            Assert.Contains(members.ToArray(), member => member.Static == contact.Face.Static &&
+                member.ElementId == contact.Face.ElementId && (member.ProposalMask & role) != 0);
     }
 
     static void AssertShellClear(CapturedStairSweepFixture fixture, TickCapture capture)

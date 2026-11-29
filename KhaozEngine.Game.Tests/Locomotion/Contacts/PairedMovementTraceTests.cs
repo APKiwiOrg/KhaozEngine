@@ -58,12 +58,39 @@ public sealed class PairedMovementTraceTests(ITestOutputHelper output)
             Assert.True(a.Traversal == b.Traversal, $"{context}. Traversal {a.Traversal} / {b.Traversal}.");
         }
 
-        var expectedEvents = control.Where(row => row.Transitions != Transition.None).ToArray();
-        var actualEvents = observed.Where(row => row.Transitions != Transition.None).ToArray();
+        AssertTransitionParity(control, observed);
+        AssertWorkload(workload, observed);
+    }
+
+    [Fact]
+    public void OrderedEventsMaySeparateAcrossAdjacentTicks()
+    {
+        var combined = new MovementTraceRow(10, default, default, null, default, null,
+            Transition.Takeoff | Transition.StepUp);
+        var observed = new[]
+        {
+            combined with { Transitions = Transition.Takeoff },
+            combined with { Tick = 11, Transitions = Transition.StepUp },
+        };
+        AssertTransitionParity([combined], observed);
+    }
+
+    private static void AssertTransitionParity(IReadOnlyList<MovementTraceRow> control, IReadOnlyList<MovementTraceRow> observed)
+    {
+        var expectedEvents = OrderedEvents(control).ToArray();
+        var actualEvents = OrderedEvents(observed).ToArray();
         Assert.Equal(expectedEvents.Select(row => row.Transitions), actualEvents.Select(row => row.Transitions));
         for (int i = 0; i < expectedEvents.Length; i++)
             Assert.InRange(actualEvents[i].Tick - expectedEvents[i].Tick, -1, 1);
-        AssertWorkload(workload, observed);
+    }
+
+    private static IEnumerable<(int Tick, Transition Transitions)> OrderedEvents(IEnumerable<MovementTraceRow> rows)
+    {
+        Transition[] order = [Transition.Takeoff, Transition.Fall, Transition.Landing, Transition.StepUp, Transition.StepDown];
+        foreach (var row in rows)
+            foreach (Transition transition in order)
+                if ((row.Transitions & transition) != 0)
+                    yield return (row.Tick, transition);
     }
 
     [Theory]

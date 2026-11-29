@@ -131,13 +131,9 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
         var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
         Span<int> candidates = stackalloc int[CandidateCapacity(snapshot)];
         return PhysicsProofQueries.QuerySupportFootprint(snapshot, Selection(view, filter), new(Receiver(view), lease),
-            request, (in SupportFootprintProposal proposal) => Proposal(view, proposal), members, joins,
+            request, members, joins,
             candidates, new(), new(), certificationJoins);
     }
-
-    private SweepHit? Proposal(JoltQueryView? view, in SupportFootprintProposal proposal) =>
-        SweepCapsuleCore(proposal.Probe, proposal.Start, -Vector3.UnitY, proposal.Distance, out SweepHit hit,
-            QueryFilter.StaticsOnly with { CullBackFaces = true }, view) ? hit : null;
 
     public void AssertFootprintCurrent(in SupportFootprintResult result, IPhysicsQueryLease lease) =>
         AssertFootprintProof(null, result, lease);

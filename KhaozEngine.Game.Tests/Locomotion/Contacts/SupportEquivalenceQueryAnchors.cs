@@ -23,16 +23,22 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
     const string CaptureVariable = "KHAOZENGINE_SUPPORT_ANCHOR_CAPTURE";
     const string FixtureName = "support-equivalence-queries.json";
     readonly List<Bits> _observed = [];
-    private sealed class Scene(bool candidate) : IDisposable
+    internal sealed class Scene(bool candidate) : IDisposable
     {
         internal BepuPhysicsWorld Control { get; } = new(Vector3.Zero);
         private readonly IPhysicsWorld? _candidate = candidate ? PhysicsSpikeWorlds.Create(true, Vector3.Zero) : null;
         internal IPhysicsWorld Receiver => _candidate ?? Control;
         internal string Digest { get; set; } = string.Empty;
         internal StaticHandle? CandidateHandle { get; private set; }
+        internal PhysicsShape AuthoredShape { get; private set; } = null!;
+        internal Pose AuthoredPose { get; private set; }
+        SupportFeatureCorrespondence? _correspondence;
+        internal SupportFeatureCorrespondence Correspondence => _correspondence ??= SupportFeatureCorrespondence.Capture(this);
 
         internal StaticHandle AddStatic(PhysicsShape shape, Pose pose)
         {
+            AuthoredShape = shape;
+            AuthoredPose = pose;
             StaticHandle handle = Control.AddStatic(shape, pose);
             if (_candidate is not null) CandidateHandle = _candidate.AddStatic(shape, pose);
             return handle;
@@ -95,7 +101,10 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
     internal void Generate(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease> observe) =>
         Generate((query, world, lease, _) => observe(query, world, lease));
 
-    internal void Generate(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe)
+    internal void Generate(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe) =>
+        GenerateScenes((query, scene, lease) => observe(query, scene.Receiver, lease, scene.CandidateHandle));
+
+    internal void GenerateScenes(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe)
     {
         Polyhedra(observe, this);
         Meshes(observe, this);
@@ -104,15 +113,15 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
         Features(observe, this);
     }
 
-    void Visit(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, string row,
+    void Visit(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe, string row,
         Scene world, IPhysicsQueryLease lease, CapsuleShape probe, OracleVector lowest, int? target = null)
     {
         SupportEquivalenceQueryAnchor query = Resolve(row, world, probe,
             Pose.At(new Vector3((float)lowest.X, (float)(lowest.Y + 0.01f * 0.5), (float)lowest.Z)), target);
-        if (!VerifyOnly) observe(query, world.Receiver, lease, world.CandidateHandle);
+        if (!VerifyOnly) observe(query, world, lease);
     }
 
-    void Visit(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, string row,
+    void Visit(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe, string row,
         Scene world, IPhysicsQueryLease lease, StaticHandle target, CapsuleShape probe, OracleVector lowest) =>
         Visit(observe, row, world, lease, probe, lowest, target.Value);
 
@@ -137,7 +146,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
     }
 
     // Random boxes and hulls under random rotations, each probe placed against a random face point, both radii.
-    static void Polyhedra(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, SupportEquivalenceQueryAnchors anchors)
+    static void Polyhedra(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
     {
         var random = new Random(6438);
         for (int solid = 0; solid < 40; solid++)
@@ -178,7 +187,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
     }
 
     // Random heightfields, level or under any rotation, each probe placed against a random triangle point.
-    static void Meshes(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, SupportEquivalenceQueryAnchors anchors)
+    static void Meshes(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
     {
         var random = new Random(7438);
         for (int field = 0; field < 20; field++)
@@ -208,7 +217,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
     }
 
     // Spheres, capsules and cylinders, every other one a compound leaf under its own rotated pose.
-    static void Curved(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, SupportEquivalenceQueryAnchors anchors)
+    static void Curved(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
     {
         var random = new Random(8331);
         for (int solid = 0; solid < 30; solid++)
@@ -247,7 +256,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
 
     // Flat fans of up-facing triangles meeting at the origin, with a square rim of half size 1. A probe at the apex
     // meets every triangle, which is the join pass's worst case below capacity and a capacity refusal above it.
-    static void Fans(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, SupportEquivalenceQueryAnchors anchors)
+    static void Fans(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
     {
         foreach (int triangles in new[] { 96, 300 })
         {
@@ -294,7 +303,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
 
     // The closest-feature query over random boxes, hulls and heightfields, unrotated or under random rotations, each
     // probe placed within the band of a random face point.
-    static void Features(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, SupportEquivalenceQueryAnchors anchors)
+    static void Features(Action<SupportEquivalenceQueryAnchor, Scene, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
     {
         var random = new Random(9438);
         for (int solid = 0; solid < 18; solid++)

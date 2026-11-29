@@ -211,7 +211,9 @@ Managed completed bounds come from the same native publication.
 The owner and its selected views expose the shared certified sweep, capsule feature, support neighborhood
 and support footprint proofs. Contact queries reconstruct signed samples from the installed leaves and
 their finite features. Ambiguous configurations and exhausted work limits refuse without publishing a
-prefix. Footprint proposals use selected ordinary sweeps. Static geometry capture uses stable installed
+prefix. Footprint proposals reconstruct the first contact from the selected represented features.
+Ordinary cast tolerances do not supply proof evidence. Hull face, edge and vertex addresses follow
+the authored vertex correspondence, and mesh faces keep their authored triangle addresses. Static geometry capture uses stable installed
 leaf and feature addresses. Static evidence rays retain the selected ordinary hit's installed leaf
 under the same read lease. `PhysicsEvidenceCurrentnessException` identifies stale or mismatched
 result metadata, and `PhysicsContactCapabilityException` carries an unsupported contact layer mask.

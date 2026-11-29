@@ -55,6 +55,7 @@ public partial class SupportNeighborhoodEquivalenceTests(ITestOutputHelper outpu
             }
         }
         output.WriteLine($"{lines.Count} rows compared, {mismatches.Count} differ.");
+        output.WriteLine($"{lines.Count - mismatches.Count} exact matches.");
         output.WriteLine($"{protectedMismatches.Count} identity mesh, fan or legacy feature rows differ.");
         if (mismatches.Count != 0) output.WriteLine($"First mismatch: {mismatches[0]}");
         Assert.True(protectedMismatches.Count == 0, string.Join("\n", protectedMismatches));
@@ -70,6 +71,7 @@ public partial class SupportNeighborhoodEquivalenceTests(ITestOutputHelper outpu
     }
 
     static void Generate(List<string> lines, SupportEquivalenceQueryAnchors anchors) =>
-        anchors.Generate((query, world, lease, candidateHandle) =>
-            lines.Add(SupportEquivalenceFields.Read(query, world, lease, candidateHandle).Line));
+        anchors.GenerateScenes((query, scene, lease) =>
+            lines.Add(SupportEquivalenceFields.Read(query, scene.Receiver, lease, scene.CandidateHandle,
+                scene.CandidateHandle.HasValue ? scene.Correspondence : null).Line));
 }

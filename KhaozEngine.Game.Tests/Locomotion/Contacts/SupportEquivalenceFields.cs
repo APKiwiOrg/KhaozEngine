@@ -42,7 +42,7 @@ internal sealed class SupportEquivalenceFields
     }
 
     internal static Row Read(SupportEquivalenceQueryAnchor q, IPhysicsWorld world, IPhysicsQueryLease lease,
-        StaticHandle? candidateHandle = null)
+        StaticHandle? candidateHandle = null, SupportFeatureCorrespondence? correspondence = null)
     {
         var capture = new SupportEquivalenceFields();
         string summary;
@@ -54,11 +54,16 @@ internal sealed class SupportEquivalenceFields
                 new CapsuleShape(q.Radius, q.Length), q.Pose, q.Band, faces, QueryFilter.StaticsOnly);
             int target = r.Status == CapsuleFeatureStatus.Complete
                 ? CanonicalBody(r.Target, candidateHandle, stableTarget.Value) : r.Target.Value;
-            capture.Feature(r, target);
-            for (int i = 0; i < r.Written; i++)
+            int feature = r.Status == CapsuleFeatureStatus.Complete
+                ? correspondence?.CompatibilityId(r.FeatureId) ?? r.FeatureId : r.FeatureId;
+            capture.Feature(r, target, feature);
+            var faceOrder = correspondence is null ? Enumerable.Range(0, r.Written)
+                : Enumerable.Range(0, r.Written).OrderBy(i => correspondence.CompatibilityId(faces[i].FaceId));
+            int outputFace = 0;
+            foreach (int i in faceOrder)
             {
-                capture.prefix = $"face/{i}/";
-                capture.I("id", "identity", faces[i].FaceId);
+                capture.prefix = $"face/{outputFace++}/";
+                capture.I("id", "identity", correspondence?.CompatibilityId(faces[i].FaceId) ?? faces[i].FaceId);
                 capture.V("normal", "normal", faces[i].Normal);
                 capture.F("normalError", "enclosure", faces[i].NormalError);
                 capture.I("incidence", "eligibility", (int)faces[i].Incidence);
@@ -67,8 +72,8 @@ internal sealed class SupportEquivalenceFields
         }
         else
         {
-            var (r, joined) = capture.Neighborhood(q, world, lease, q.Slope, "primary/", candidateHandle);
-            capture.Neighborhood(q, world, lease, q.AlternateSlope, "alternate/", candidateHandle);
+            var (r, joined) = capture.Neighborhood(q, world, lease, q.Slope, "primary/", candidateHandle, correspondence);
+            capture.Neighborhood(q, world, lease, q.AlternateSlope, "alternate/", candidateHandle, correspondence);
             summary = $"{q.Row} {r.Status} {r.Elements} {joined}";
         }
         return new(q.Row, q.SceneDigest, JsonSerializer.Serialize(SupportEquivalenceQueryAnchors.Bits.Encode(q)),
@@ -76,7 +81,7 @@ internal sealed class SupportEquivalenceFields
     }
 
     (SupportNeighborhoodResult, int) Neighborhood(SupportEquivalenceQueryAnchor q, IPhysicsWorld world,
-        IPhysicsQueryLease lease, float slope, string section, StaticHandle? candidateHandle)
+        IPhysicsQueryLease lease, float slope, string section, StaticHandle? candidateHandle, SupportFeatureCorrespondence? correspondence)
     {
         var elements = new SupportElement[256];
         var joins = new ulong[1024];
@@ -89,13 +94,16 @@ internal sealed class SupportEquivalenceFields
         I("elements", "eligibility", r.Elements);
         I("required", "eligibility", r.RequiredElements);
         I("stride", "joins", r.JoinWordsPerRow);
+        int Feature(int id) => correspondence?.CompatibilityId(id) ?? id;
+        int[] order = correspondence is null ? Enumerable.Range(0, r.Elements).ToArray() :
+            Enumerable.Range(0, r.Elements).OrderBy(i => Feature(elements[i].ElementId)).ToArray();
         for (int i = 0; i < r.Elements; i++)
         {
             prefix = section + $"element/{i}/";
-            var e = elements[i];
+            var e = elements[order[i]];
             I("static", "identity", CanonicalBody(e.Static, candidateHandle, 0));
             I("kind", "identity", (int)e.Kind);
-            I("id", "identity", e.ElementId);
+            I("id", "identity", Feature(e.ElementId));
             V("normal", "normal", e.Normal);
             F("normalError", "enclosure", e.NormalError);
             V("witness", "witness", e.Witness);
@@ -105,23 +113,33 @@ internal sealed class SupportEquivalenceFields
         }
         prefix = section;
         int joined = 0;
-        for (int i = 0; i < r.Elements * r.JoinWordsPerRow; i++)
-        {
-            L($"join/{i}", "joins", (long)joins[i]);
-            joined += BitOperations.PopCount(joins[i]);
-        }
+        for (int row = 0; row < r.Elements; row++)
+            for (int word = 0; word < r.JoinWordsPerRow; word++)
+            {
+                ulong mapped = 0;
+                int first = word * 64;
+                for (int col = first; col < Math.Min(first + 64, r.Elements); col++)
+                {
+                    int source = order[col];
+                    if ((joins[order[row] * r.JoinWordsPerRow + source / 64] & (1UL << (source % 64))) != 0)
+                        mapped |= 1UL << (col - first);
+                }
+                if (correspondence is null) mapped = joins[row * r.JoinWordsPerRow + word];
+                L($"join/{row * r.JoinWordsPerRow + word}", "joins", (long)mapped);
+                joined += BitOperations.PopCount(mapped);
+            }
         int count = SupportCertification.CertifyNeighborhood(capability, lease, r, elements, joins, q.Axis, slope, contributions);
         I("contributions", "eligibility", count);
         for (int i = 0; i < count; i++)
         {
             prefix = section + $"contribution/{i}/";
-            var c = contributions[i];
+            var c = contributions[order[i]];
             I("kind", "eligibility", (int)c.Kind);
             D("lower", "height", c.Lower);
             D("upper", "height", c.Upper);
             V("normal", "normal", c.Normal);
             V("witness", "witness", c.Witness);
-            I("id", "identity", c.FeatureId);
+            I("id", "identity", c.Kind == CertifiedSupportKind.Refused ? c.FeatureId : Feature(c.FeatureId));
         }
         return (r, joined / 2);
     }
@@ -134,14 +152,14 @@ internal sealed class SupportEquivalenceFields
         return stableId;
     }
 
-    void Feature(CapsuleFeatureResult r, int target)
+    void Feature(CapsuleFeatureResult r, int target, int feature)
     {
         I("status", "eligibility", (int)r.Status);
         I("written", "eligibility", r.Written);
         I("required", "eligibility", r.RequiredCapacity);
         I("target", "identity", target);
         I("leaf", "identity", r.LeafId);
-        I("id", "identity", r.FeatureId);
+        I("id", "identity", feature);
         I("kind", "identity", (int)r.Kind);
         V("axis", "witness", r.AxisPoint);
         V("geometry", "witness", r.GeometryPoint);

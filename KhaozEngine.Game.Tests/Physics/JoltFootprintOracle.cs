@@ -16,6 +16,11 @@ internal static class JoltFootprintOracle
     internal static List<CapturedPolyhedronFace> Capture(JoltPhysicsWorld world, StaticHandle owner)
     {
         using var lease = world.AcquireQueryReadLease();
+        return CaptureUnderRead(world, owner);
+    }
+
+    internal static List<CapturedPolyhedronFace> CaptureUnderRead(JoltPhysicsWorld world, StaticHandle owner)
+    {
         ulong shape = world.InstalledStatics[owner.Value].shape;
         var leaves = world.CopyShapeLeaves(shape);
         var faces = world.CopyShapeFaces(shape);
@@ -34,6 +39,13 @@ internal static class JoltFootprintOracle
                     var local = face.Vertices.Select(point => new Vector3((float)point.X, (float)point.Y, (float)point.Z));
                     result.Add(Transform(owner, offset + face.ElementId, pose, local));
                 }
+                continue;
+            }
+            if (leaf.kind == (uint)khaoz_shape_kind.KHAOZ_SHAPE_MESH)
+            {
+                foreach (var triangle in world.CopyShapeTriangles(shape))
+                    result.Add(Transform(owner, checked((int)triangle.feature_id), pose,
+                        [Vector(triangle.a), Vector(triangle.c), Vector(triangle.b)]));
                 continue;
             }
             Assert.Equal((uint)khaoz_shape_kind.KHAOZ_SHAPE_HULL, leaf.kind);
@@ -55,7 +67,7 @@ internal static class JoltFootprintOracle
     {
         var points = local.Select(V.From).ToArray();
         V position = V.From(pose.Position);
-        M real = Real(pose.Orientation), represented = Represented(pose.Orientation);
+        M real = Real(pose.Orientation), represented = JoltRepresented(pose.Orientation);
         V[] exact = points.Select(point => represented.Apply(point) + position).ToArray();
         var vertices = exact.Select(point => new OracleVector(Double(point.X), Double(point.Y), Double(point.Z))).ToArray();
         return new(new(owner, feature, vertices) { ExactVertices = exact },

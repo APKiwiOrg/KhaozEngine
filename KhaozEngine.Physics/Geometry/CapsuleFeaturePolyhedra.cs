@@ -143,6 +143,12 @@ internal sealed class CapsuleFeaturePolyhedron
         if (!Connected(all, edges, -1, reached, queue)) return CapsuleFeatureStatus.Ambiguous;
         Normals = normals;
         if (incidence is null) return CapsuleFeatureStatus.Complete;
+        if (!AuthoredFaces.IsEmpty)
+            edges.Sort(static (a, b) =>
+            {
+                int first = Math.Min(a.A, a.B).CompareTo(Math.Min(b.A, b.B));
+                return first != 0 ? first : Math.Max(a.A, a.B).CompareTo(Math.Max(b.A, b.B));
+            });
         Edges = edges.ToArray();
         VertexFaces = new int[Vertices.Length][];
         for (int i = 0; i < incidence.Length; i++) VertexFaces[i] = incidence[i].ToArray();

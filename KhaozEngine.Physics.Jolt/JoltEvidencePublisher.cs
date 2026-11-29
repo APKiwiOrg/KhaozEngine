@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics.Geometry;
@@ -16,7 +17,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     private PhysicsEvidenceSnapshot? _liveSnapshot;
 
     private sealed record InstalledShape(ulong Revision, InstalledFeature[] Features);
-    private sealed record InstalledFeature(PhysicsShape Shape, int[][]? Faces);
+    private sealed record InstalledFeature(PhysicsShape Shape, int[][]? Faces, ReadOnlyMemory<int> FaceIds = default);
     private readonly record struct ExpectedLeaf(ColliderLeafKey Key, ulong Token, InstalledFeature Feature,
         uint Mobility, bool Root);
 
@@ -198,7 +199,23 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         if (entry != vertices.Length || points.Count < 4 || faces.Length < 4) return false;
         bool supported = faces.Length <= CapsuleFeatureTopology.MaximumFaces &&
             points.Count <= MaximumStockHullPoints && entry <= CapsuleFeatureTopology.MaximumFaceEntries;
-        hull = new(new ConvexHullShape(points.ToArray()), supported ? loops : null);
+        if (!supported)
+        {
+            hull = new(new ConvexHullShape(points.ToArray()), null);
+            return true;
+        }
+        var ordered = new Vector3[points.Count];
+        var remap = new int[points.Count];
+        int rank = 0;
+        foreach (int index in ids.OrderBy(pair => pair.Key).Select(pair => pair.Value))
+        {
+            ordered[rank] = points[index];
+            remap[index] = rank++;
+        }
+        foreach (int[] loop in loops)
+            for (int i = 0; i < loop.Length; i++)
+                loop[i] = remap[loop[i]];
+        hull = new(new ConvexHullShape(ordered), loops, Enumerable.Range(0, loops.Length).ToArray());
         return true;
     }
 
@@ -239,7 +256,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         Vector3 lower = Vector(row.minimum), upper = Vector(row.maximum);
         bool localSweep = root && feature.Shape is BoxShape && basis is { } rotation &&
             JoltSweepCorrespondence.IsPermutation(rotation);
-        return new(key.LogicalBodyId, key.LeafId, key.ShapeRevision, pose, feature.Shape, default,
+        return new(key.LogicalBodyId, key.LeafId, key.ShapeRevision, pose, feature.Shape, feature.FaceIds,
             lower, upper, 0, certified)
         {
             Dynamic = key.Dynamic,

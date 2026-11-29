@@ -13,30 +13,47 @@ namespace KhaozEngine.Tests.Native;
 
 public sealed class NativeLoaderTests
 {
-    [Fact]
+    [NativeFact]
     public Task LoaderRefusesUninstalledLibrary() => RunProbe("absent");
 
-    [Fact]
+    [NativeFact]
     public Task LoaderRefusesWhenHostResolutionFails() => RunProbe("host-load-failure");
 
-    [Fact]
+    [NativeFact]
     public Task LoaderRefusesStaleAbi() => RunProbe("stale", "khaoz_native_stale_abi_fixture");
 
-    [Fact]
+    [NativeFact]
     public Task LoaderRefusesMissingDiagnosticExport() => RunProbe("missing-export", "khaoz_native_missing_export_fixture");
 
-    [Fact]
+    [NativeFact]
     public Task LastErrorIsThreadLocal() => RunProbe("diagnostics", "khaoz_native_diagnostics_fixture");
 
-    [Fact]
+    [NativeFact]
     public Task LastErrorIsValidUtf8() => RunProbe("diagnostics-utf8", "khaoz_native_diagnostics_fixture");
 
-    [Theory]
+    [NativeTheory]
     [InlineData(false)]
     [InlineData(true)]
     public Task LoaderAcceptsCurrentAbi(bool flattened) => RunProbe("current", "khaoz_native", flattened);
 
-    [Theory]
+    [NativeFact]
+    public Task ChildResolvesStagedLibraryFromTestOutput()
+    {
+        string output = AppContext.BaseDirectory;
+        string file = LibraryFileName("khaoz_native");
+        Assert.True(File.Exists(Path.Combine(output, file)));
+        Assert.True(File.Exists(AssetPath("khaoz_native")));
+        return RunChild(output, output, "current");
+    }
+
+    [NativeTheory]
+    [InlineData(null)]
+    [InlineData("0")]
+    [InlineData("1")]
+    public Task NativeGateHonorsOptIn(string? value)
+        => RunProbe("native-gate", value == "1" ? null : "khaoz_native", gateValue: value);
+
+    [NativeTheory]
     [InlineData(0u, true)]
     [InlineData(1u, false)]
     public unsafe void LayoutComparisonUsesNativeSizeAndOffsets(uint fixture, bool matches)
@@ -73,15 +90,15 @@ public sealed class NativeLoaderTests
         public ulong Handle;
     }
 
-    private static string AssetPath(string name)
-        => Path.Combine(AppContext.BaseDirectory, "NativeTestAssets", LibraryFileName(name));
+    private static string AssetPath(string name) => name == "khaoz_native"
+        ? Path.Combine(AppContext.BaseDirectory, "runtimes", RuntimeInformation.RuntimeIdentifier, "native", LibraryFileName(name))
+        : Path.Combine(AppContext.BaseDirectory, "NativeTestAssets", LibraryFileName(name));
 
     private static string LibraryFileName(string name) => OperatingSystem.IsWindows() ? name + ".dll"
         : OperatingSystem.IsMacOS() ? "lib" + name + ".dylib" : "lib" + name + ".so";
 
-    private static async Task RunProbe(string scenario, string? asset = null, bool flattened = false)
+    private static async Task RunProbe(string scenario, string? asset = null, bool flattened = false, string? gateValue = null)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         DirectoryInfo probeDirectory = Directory.CreateTempSubdirectory("ke-native-abi-");
         try
         {
@@ -101,38 +118,52 @@ public sealed class NativeLoaderTests
             if (asset is not null)
                 File.Copy(AssetPath(asset), Path.Combine(nativeDirectory, nativeFile));
 
-            var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-            {
-                WorkingDirectory = probeDirectory.CreateSubdirectory("working").FullName,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            start.Environment.Remove("LD_LIBRARY_PATH");
-            start.Environment.Remove("DYLD_LIBRARY_PATH");
-            start.Environment.Remove("DYLD_FALLBACK_LIBRARY_PATH");
-            start.ArgumentList.Add(Path.Combine(probeDirectory.FullName, typeof(NativeLoaderTests).Assembly.GetName().Name + ".dll"));
-            start.ArgumentList.Add(scenario);
-            if (scenario == "absent")
-                start.ArgumentList.Add(AssetPath("khaoz_native"));
-            using Process child = Process.Start(start) ?? throw new InvalidOperationException("The native ABI probe did not start.");
-            Task<string> error = child.StandardError.ReadToEndAsync(timeout.Token);
-            try
-            {
-                await child.WaitForExitAsync(timeout.Token);
-                Assert.True(child.ExitCode == 0, $"The native ABI probe exited {child.ExitCode}. {await error}");
-            }
-            catch (OperationCanceledException)
-            {
-                if (!child.HasExited)
-                    child.Kill(entireProcessTree: true);
-                await child.WaitForExitAsync();
-                throw;
-            }
+            await RunChild(probeDirectory.FullName, probeDirectory.CreateSubdirectory("working").FullName, scenario,
+                scenario == "absent" ? AssetPath("khaoz_native") : gateValue);
         }
         finally
         {
             probeDirectory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task RunChild(string assemblyDirectory, string workingDirectory, string scenario, string? argument = null)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            WorkingDirectory = workingDirectory,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        start.Environment.Remove("LD_LIBRARY_PATH");
+        start.Environment.Remove("DYLD_LIBRARY_PATH");
+        start.Environment.Remove("DYLD_FALLBACK_LIBRARY_PATH");
+        start.ArgumentList.Add(Path.Combine(assemblyDirectory, typeof(NativeLoaderTests).Assembly.GetName().Name + ".dll"));
+        start.ArgumentList.Add(scenario);
+        if (argument is not null)
+            start.ArgumentList.Add(argument);
+        if (scenario == "native-gate")
+        {
+            if (argument is null)
+                start.Environment.Remove("KE_NATIVE_TESTS");
+            else
+                start.Environment["KE_NATIVE_TESTS"] = argument;
+        }
+        using Process child = Process.Start(start) ?? throw new InvalidOperationException("The native ABI probe did not start.");
+        Task<string> error = child.StandardError.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await child.WaitForExitAsync(timeout.Token);
+            Assert.True(child.ExitCode == 0, $"The native ABI probe exited {child.ExitCode}. {await error}");
+        }
+        catch (OperationCanceledException)
+        {
+            if (!child.HasExited)
+                child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync();
+            throw;
         }
     }
 
@@ -166,6 +197,9 @@ public sealed class NativeLoaderTests
                 break;
             case "diagnostics-utf8":
                 NativeDiagnosticProbe.VerifyUtf8();
+                break;
+            case "native-gate":
+                NativeTestGateProbe.Verify(args.Length == 2 ? args[1] : null).GetAwaiter().GetResult();
                 break;
             case "current":
                 Assert.Equal(5u, KhaozNative.khaoz_native_abi_version());

@@ -17,6 +17,8 @@ LOADER_NAMES = [
     "KhaozEngine.Tests.Native.NativeLoaderTests." + name for name in (
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
         "LoaderRefusesMissingDiagnosticExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
+        "ChildResolvesStagedLibraryFromTestOutput", "NativeGateHonorsOptIn(value: null)",
+        'NativeGateHonorsOptIn(value: "0")', 'NativeGateHonorsOptIn(value: "1")',
         "LoaderAcceptsCurrentAbi(flattened: False)", "LoaderAcceptsCurrentAbi(flattened: True)",
         "LayoutComparisonUsesNativeSizeAndOffsets(fixture: 0, matches: True)",
         "LayoutComparisonUsesNativeSizeAndOffsets(fixture: 1, matches: False)",
@@ -26,11 +28,11 @@ CTEST_NAMES = ["abi.AbiHeaderIsC11", "khaoz_native_abi"]
 
 
 def results(suite, names, skipped=None):
-    root = ET.Element("TestRun" if suite == "loader" else "testsuite")
-    if suite == "loader":
+    root = ET.Element("testsuite" if suite == "ctest" else "TestRun")
+    if suite != "ctest":
         ET.SubElement(root, "Counters", total=str(len(names)))
     for name in names:
-        if suite == "loader":
+        if suite != "ctest":
             ET.SubElement(root, "UnitTestResult", testName=name, outcome="NotExecuted" if name == skipped else "Passed")
         else:
             case = ET.SubElement(root, "testcase", name=name, status="notrun" if name == skipped else "run")
@@ -52,6 +54,19 @@ class NativeCiTests(unittest.TestCase):
             self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))
             with self.subTest(suite=suite), self.assertRaises(ValueError):
                 CHECK_RESULTS(results(suite, names, skipped=names[0]), suite)
+
+    def test_registered_managed_project_must_execute_a_native_case(self):
+        suite = "managed"
+        self.assertEqual(CHECK_RESULTS(results(suite, ["native case"]), suite), 1)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, []), suite)
+
+    def test_registered_managed_project_refuses_skipped_cases(self):
+        suite = "managed"
+        names = ["passing native case", "second native case"]
+        self.assertEqual(CHECK_RESULTS(results(suite, names), suite), 2)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, names, skipped=names[1]), suite)
 
     def test_added_area_drives_lint_prerequisites_and_sanitizer_configuration(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

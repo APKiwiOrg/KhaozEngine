@@ -75,7 +75,7 @@ jobs:
               echo "reason=$SCOPE_REASON. $counts."
             fi
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
-            echo "native=$(jq -r '.build_roots | index("KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj") != null' <<< "$plan")"
+            echo "native=$(jq -r '.native' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
       - id: native-domains
@@ -368,20 +368,9 @@ jobs:
           $env:KhaozNativePython = 'python'
           $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
           & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
-      - name: 'Test: managed native loader'
+      - name: 'Test: managed native'
         shell: bash
-        run: |
-          mkdir -p local-feed
-          library_dir="$RUNNER_TEMP/native-stage/lib/$RID"
-          fixture_dir="$PWD/$BUILD_DIR"
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            library_dir="$(cygpath -m "$library_dir")"
-            fixture_dir="$(cygpath -m "$fixture_dir")"
-          fi
-          dotnet test KhaozEngine.Native.Tests -c Release -p:KhaozNativeLibPath="$library_dir" \
-            -p:KhaozNativeFixturePath="$fixture_dir" --logger 'trx;LogFileName=loader.trx' \
-            --results-directory "$RUNNER_TEMP/native-results"
-          python -B native/scripts/check-required-tests.py "$RUNNER_TEMP/native-results/loader.trx" --suite loader
+        run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: khaoz-native-stage-${{ matrix.rid }}

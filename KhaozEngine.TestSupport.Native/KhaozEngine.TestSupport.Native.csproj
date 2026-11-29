@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+    <RootNamespace>KhaozEngine.Tests.Native</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit" />
+    <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
+    <InternalsVisibleTo Include="KhaozEngine.Native.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse missing, skipped or failing native loader and CTest cases."""
+"""Refuse missing, skipped or failing managed native and CTest cases."""
 
 import argparse
 from collections import Counter
@@ -15,18 +15,23 @@ REQUIRED = {
             "LoaderRefusesMissingDiagnosticExport",
             "LastErrorIsThreadLocal",
             "LastErrorIsValidUtf8",
+            "ChildResolvesStagedLibraryFromTestOutput",
+            'NativeGateHonorsOptIn(value: "0")',
+            'NativeGateHonorsOptIn(value: "1")',
+            "NativeGateHonorsOptIn(value: null)",
             "LoaderAcceptsCurrentAbi(flattened: True)",
             "LoaderAcceptsCurrentAbi(flattened: False)",
             "LayoutComparisonUsesNativeSizeAndOffsets(fixture: 0, matches: True)",
             "LayoutComparisonUsesNativeSizeAndOffsets(fixture: 1, matches: False)",
         )
     },
+    "managed": set(),
     "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
 }
 
 
 def check_results(root, suite):
-    if suite == "loader":
+    if suite != "ctest":
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
                    for result in root.findall(".//{*}UnitTestResult")]
@@ -36,6 +41,9 @@ def check_results(root, suite):
         results = [(case.attrib["name"], case.get("status") == "run"
                     and not any(case.find(outcome) is not None for outcome in ("failure", "skipped", "error")))
                    for case in root.findall(".//testcase")]
+
+    if not results:
+        raise ValueError("No native test cases executed")
 
     required = REQUIRED[suite]
     counts = Counter(name for name, _ in results)

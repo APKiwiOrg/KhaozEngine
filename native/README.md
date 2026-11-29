@@ -4,8 +4,7 @@
 `native/KhaozEngine.Native.csproj` owns the generated C# imports, the ABI handshake and native
 module resolution. The package carries the managed interop assembly and the four native RID assets.
 Consumers restore prebuilt binaries through NuGet and need no shader or C++ tooling. The managed
-project builds without a stage. The native tests run outside the default solution because they
-exercise the library and native fixtures.
+project builds without a stage. The loader and ABI fixture project runs outside the default solution.
 
 ## Build and test
 
@@ -27,7 +26,8 @@ python3 -B native/scripts/build-qualified.py osx-arm64 macos-arm64 "$native_buil
 python3 -B native/scripts/check-required-tests.py "$native_build/ctest.xml" --suite ctest
 mkdir -p local-feed
 sh native/scripts/stage-library.sh "$native_build" osx-arm64 "$native_part" "$(sw_vers -productVersion)"
-dotnet test KhaozEngine.Native.Tests -c Release -p:KhaozNativeLibPath="$native_part/lib/osx-arm64" -p:KhaozNativeFixturePath="$native_build"
+KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Category=Native \
+  -p:KhaozNativeLibPath="$native_part/lib/osx-arm64" -p:KhaozNativeFixturePath="$native_build"
 ```
 
 The `linux-x64-asan` preset enables AddressSanitizer and UndefinedBehaviorSanitizer. Builds use
@@ -79,6 +79,27 @@ RID and expected and actual ABI integers when available. `Require()` carries tho
 refusal that adapters can translate to their own exception type. NativeAOT import fixup takes a
 separate reference to the checked module so the runtime can release a losing concurrent fixup.
 
+## Native-backed managed tests
+
+Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
+`[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. An unset
+`KE_NATIVE_TESTS` skips them. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
+the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
+values fail the case as invalid configuration.
+
+Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets)
+in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
+`lib/<rid>` directory. The import copies the library beside the test assemblies and under
+`runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
+Builds without the property need no native files. The loader suite also takes
+`KhaozNativeFixturePath` for its test-only libraries.
+
+List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
+project path per line. Each native RID job runs the listed projects with `KE_NATIVE_TESTS=1` and
+`Category=Native`, using its staged shipping library. An empty registration runs no managed
+tests. Each listed project must produce a passing, nonempty result with no skips. The loader
+suite additionally requires its named cases.
+
 ## Verified staging and packaging
 
 Each build stages its shipping library at `lib/<rid>/<library>` and the debug info at
@@ -109,8 +130,8 @@ package README and one `runtimes/<rid>/native/<library>` asset per supported RID
 the stage artifact. Pack verification uses an isolated feed outside the checkout.
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-jobs builds once, runs CTest and runs the managed loader tests against the staged shipping library.
-JUnit and TRX results must include each required case, with no skipped or failed results.
+jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+CTest JUnit results must include each required case, with no skipped or failed results.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

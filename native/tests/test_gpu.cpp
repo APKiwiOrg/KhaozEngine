@@ -8,12 +8,34 @@
 #include <cstdlib>
 #include <future>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <utility>
 
 namespace {
 
 constexpr uint64_t forever = std::numeric_limits<uint64_t>::max();
+
+std::string env_value(const char* name) {
+#if defined(_WIN32)
+    // MSVC deprecates getenv (C4996), and _dupenv_s is its supported replacement.
+    char* raw = nullptr;
+    std::size_t size = 0;
+    std::string value;
+    if (_dupenv_s(&raw, &size, name) == 0 && raw != nullptr)
+        value = raw;
+    std::free(raw);
+    return value;
+#else
+    const char* raw = std::getenv(name);
+    return raw != nullptr ? std::string(raw) : std::string();
+#endif
+}
+
+const char* requested_vulkan_device() {
+    static const std::string value = env_value("KE_VULKAN_DEVICE");
+    return value.empty() ? nullptr : value.c_str();
+}
 
 void ok(khaoz_status status) {
     char diagnostic[512]{};
@@ -28,7 +50,7 @@ khaoz_gpu_device_desc headless_request() {
     request.size = sizeof(request);
     request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
     request.validation = KHAOZ_GPU_VALIDATION_ON;
-    request.adapter_name = std::getenv("KE_VULKAN_DEVICE");
+    request.adapter_name = requested_vulkan_device();
     return request;
 }
 
@@ -163,7 +185,7 @@ TEST_SUITE("GpuDevice") {
         khaoz_gpu_device_info info{};
         ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
         CHECK(info.adapter_name[0] != '\0');
-        const auto* requested = std::getenv("KE_VULKAN_DEVICE");
+        const auto* requested = requested_vulkan_device();
         if (requested != nullptr && std::string_view(requested) == "llvmpipe")
             CHECK(info.software_adapter == 1);
         device.verify_and_close();

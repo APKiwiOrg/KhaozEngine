@@ -36,9 +36,17 @@ bool finite(khaoz_vec3 value) noexcept {
 }
 
 World::World(uint32_t identity, const khaoz_world_desc& desc)
-    : runtime_(runtime()), scratch_(desc.scratch_capacity), bodies_(identity), identity_(identity),
-      body_capacity_(desc.body_capacity), contact_capacity_(desc.contact_capacity), worker_mode_(desc.worker_mode) {
+    : runtime_(runtime()), scratch_(desc.scratch_capacity), bodies_(identity), constraints_(identity),
+      identity_(identity), body_capacity_(desc.body_capacity), contact_capacity_(desc.contact_capacity),
+      worker_mode_(desc.worker_mode) {
     physics_.Init(desc.body_capacity, 0, desc.pair_capacity, desc.contact_capacity, layers_, layers_, layers_);
+    auto settings = physics_.GetPhysicsSettings();
+    settings.mNumVelocitySteps = 8;
+    physics_.SetPhysicsSettings(settings);
+    physics_.SetCombineFriction(
+        [](const JPH::Body&, const JPH::SubShapeID&, const JPH::Body&, const JPH::SubShapeID&) { return 1.0f; });
+    physics_.SetCombineRestitution(
+        [](const JPH::Body&, const JPH::SubShapeID&, const JPH::Body&, const JPH::SubShapeID&) { return 0.0f; });
     physics_.SetGravity(to_vec(desc.gravity));
     physics_.SetContactListener(&contacts_);
 }

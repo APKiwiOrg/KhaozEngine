@@ -21,7 +21,7 @@ khaoz_status KHAOZ_CALL khaoz_physics_shape_geometry(khaoz_token world, khaoz_to
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     *counts = {};
     return with_world<std::shared_lock<std::shared_mutex>>(
-        world, [&](auto& owner) { return owner.shape_geometry(shape, record_kind, dst, cap, *counts); });
+        world, [&](auto& owner) { return owner.shape_geometry(shape, dst, cap, *counts, record_kind); });
 }
 
 khaoz_status KHAOZ_CALL khaoz_physics_query(khaoz_token world, const khaoz_selection* selection,

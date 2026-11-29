@@ -51,6 +51,7 @@ KhaozEngine.TileWorld.Physics.Tests/Fixtures/*.json text eol=lf
 native/third_party/*/** -text
 native/third_party/README.md text eol=lf
 native/third_party/jolt/files.sha256 text eol=lf
+native/third_party/patches/*.patch whitespace=-blank-at-eol,-space-before-tab
 native/scripts/*.sh text eol=lf
 # The public ABI byte check requires LF line endings on every host.
 native/include/** text eol=lf

@@ -77,7 +77,7 @@ internal static class JoltStaticEvidence
                 if (!PhysicsEvidenceGeometry.TryPoint(map, solid.LocalVertices[loop[i]], out points[i]))
                     return PhysicsEvidenceStatus.Unresolved;
             int id = leaf.AuthoredFeatureIds.IsEmpty ? face : leaf.AuthoredFeatureIds[face];
-            pending.Add(new(new(owner, leaf.LeafId, leaf.LeafId * SupportPolygons.FaceStride + id,
+            pending.Add(new(new(owner, leaf.LeafId, SupportPolygons.ElementId(leaf.LeafId, id),
                 PhysicsEvidenceKind.SolidPolygon, default, 0, 0), points));
         }
         return PhysicsEvidenceStatus.Complete;

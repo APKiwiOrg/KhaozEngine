@@ -85,23 +85,10 @@ internal sealed partial class JoltPhysicsWorld
     internal khaoz_geometry_triangle[] CopyShapeTriangles(ulong shape)
         => CopyShapeGeometry<khaoz_geometry_triangle>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_TRIANGLE);
 
-    private unsafe T[] CopyShapeGeometry<T>(ulong shape, khaoz_geometry_kind kind) where T : unmanaged
+    private T[] CopyShapeGeometry<T>(ulong shape, khaoz_geometry_kind kind) where T : unmanaged
     {
         using var read = EnterQuery();
-        khaoz_counts counts = default;
-        int status = KhaozNative.khaoz_physics_shape_geometry(_native.Token, shape, (uint)kind, null, 0, &counts);
-        GC.KeepAlive(_native);
-        if (status == 0)
-            return [];
-        if (status != (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
-            PhysicsBatch.Check(status);
-
-        T[] records = new T[counts.required];
-        fixed (T* destination = records)
-            PhysicsBatch.Check(KhaozNative.khaoz_physics_shape_geometry(_native.Token, shape, (uint)kind,
-                destination, (uint)records.Length, &counts));
-        GC.KeepAlive(_native);
-        return records;
+        return CopyEvidence<T>(shape, (uint)kind, shapeGeometry: true);
     }
 
     internal khaoz_leaf_bounds[] CopyLiveLeafBounds()

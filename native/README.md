@@ -188,6 +188,9 @@ generation. `KHAOZ_RECORD_LEAF_BOUNDS` addresses a pending or completed tick.
 scene between steps, including installation and removal. The proof publisher checks the complete install manifest, shape tokens, generation and outward bounds
 before admitting this geometry to the engine's immutable candidate index. A step stages the proof
 snapshot from pending rows and swaps it inside the same writer interval as native tick publication.
+An incomplete stage faults the pending tick and retains the last completed tick and generation.
+Every two-phase evidence copy checks its written and required counts before consuming the payload.
+Mismatches throw `PhysicsEvidencePublicationException` with the count diagnostics.
 Static edits invalidate the prior generation immediately. The first proof query in the new interval
 captures the live rows under its read gate. A static mutation lease keeps streamed edits together for
 readers. Completed tick rows remain diagnostic after their shapes have been removed.
@@ -197,7 +200,8 @@ and support footprint proofs. Contact queries reconstruct signed samples from th
 their finite features. Ambiguous configurations and exhausted work limits refuse without publishing a
 prefix. Footprint proposals use selected ordinary sweeps. Static geometry capture uses stable installed
 leaf and feature addresses. Static evidence rays retain the selected ordinary hit's installed leaf
-under the same read lease.
+under the same read lease. `PhysicsEvidenceCurrentnessException` identifies stale or mismatched
+result metadata, and `PhysicsContactCapabilityException` carries an unsupported contact layer mask.
 
 `khaoz_physics_query` takes one ray, capsule sweep or capsule penetration request, or a batch of
 independent requests, with one result row per request. Selection uses the exact live geometry

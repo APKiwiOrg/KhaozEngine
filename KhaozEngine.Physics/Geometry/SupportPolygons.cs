@@ -6,8 +6,9 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal static class SupportPolygons
 {
-    /// <summary>Element ids are leaf * <see cref="FaceStride"/> + face.</summary>
     internal const int FaceStride = CapsuleFeatureTopology.MaximumFaces;
+
+    internal static int ElementId(int leaf, int face) => leaf * FaceStride + face;
 
     /// <summary>Every face of an admitted leaf, with edges and the outward normal from the leaf's common
     /// installed operator rather than from independently rounded world vertices.</summary>
@@ -18,7 +19,7 @@ internal static class SupportPolygons
         {
             int[] indices = leaf.Faces[face];
             SupportPolygon polygon = pool.Rent();
-            polygon.Begin(owner, leaf.LeafId * FaceStride + leaf.FaceId(face), indices.Length);
+            polygon.Begin(owner, ElementId(leaf.LeafId, leaf.FaceId(face)), indices.Length);
             polygon.BeginSource(leaf.SourceMap);
             for (int i = 0; i < indices.Length; i++)
             {

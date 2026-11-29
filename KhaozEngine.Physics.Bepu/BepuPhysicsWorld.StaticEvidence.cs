@@ -113,7 +113,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsStaticEvidence
                     return PhysicsEvidenceStatus.Unresolved;
             // All faces of an intersecting solid are retained, including its top outside the vertical aperture.
             if (++count > limit) return PhysicsEvidenceStatus.CapacityExceeded;
-            var fact = new PhysicsEvidenceFace(owner, leaf, leaf * SupportPolygons.FaceStride + face,
+            var fact = new PhysicsEvidenceFace(owner, leaf, SupportPolygons.ElementId(leaf, face),
                 PhysicsEvidenceKind.SolidPolygon, default, 0, 0);
             if (!visitor(fact, vertices[..size])) return PhysicsEvidenceStatus.CapacityExceeded;
         }

@@ -17,8 +17,12 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     private sealed record InstalledShape(ulong Revision, InstalledFeature[] Features);
     private sealed record InstalledFeature(PhysicsShape Shape, int[][]? Faces);
 
-    internal bool TryStage(ulong pendingTick, long generation, out PhysicsEvidenceSnapshot? snapshot) =>
-        TryStageRows(owner.CopyPendingLeafBounds(pendingTick), generation, out snapshot);
+    internal bool TryStage(ulong pendingTick, long generation, [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot,
+        out khaoz_leaf_bounds[] leaves)
+    {
+        leaves = owner.CopyPendingLeafBounds(pendingTick);
+        return TryStageRows(leaves, generation, out snapshot);
+    }
 
     internal PhysicsEvidenceSnapshot? ReadLive(long generation)
     {
@@ -33,7 +37,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         }
     }
 
-    internal void Published(long generation, PhysicsEvidenceSnapshot? snapshot)
+    internal void Published(long generation, PhysicsEvidenceSnapshot snapshot)
     {
         lock (_sync)
         {
@@ -50,7 +54,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     }
 
     internal bool TryStageRows(ReadOnlySpan<khaoz_leaf_bounds> rows, long generation,
-        out PhysicsEvidenceSnapshot? snapshot)
+        [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot)
     {
         snapshot = null;
         var shapeTokens = new HashSet<ulong>();

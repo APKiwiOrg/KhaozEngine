@@ -68,7 +68,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
         if (!float.IsFinite(maxSeparationMetres) || maxSeparationMetres < 0)
             throw new ArgumentOutOfRangeException(nameof(maxSeparationMetres));
         if (filter.Layers != 0)
-            throw new NotSupportedException("Certified contacts do not support nonzero layer masks.");
+            throw new PhysicsContactCapabilityException(filter.Layers);
         if (!ProofFilter(filter)) throw new ArgumentOutOfRangeException(nameof(filter));
         return JoltContactEvidence.Query(_proofEvidence.ReadLive(_geometryGeneration), Selection(view, filter),
             capsule, pose, maxSeparationMetres, destination);
@@ -127,27 +127,13 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
     {
         bool certificationJoins = SupportCertificationJoins.Take();
         using var read = EnterProof(view, lease);
-        ArgumentNullException.ThrowIfNull(request.AxisProposal.Probe);
-        ArgumentNullException.ThrowIfNull(request.FootProposal.Probe);
         ValidateProofFilter(filter);
-        if (joins.Length < (long)members.Length * SupportFootprintResult.JoinWordsFor(members.Length))
-            throw new ArgumentException("The join span does not hold a complete matrix.", nameof(joins));
-
-        if (request.Radius > 2 || !ValidProposal(request.AxisProposal) || !ValidProposal(request.FootProposal) ||
-            !SupportFootprintBounds.TryCreate(request, out _))
-            return SupportFootprintResult.Refused(CapsuleFeatureStatus.Unsupported);
-
         var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
         Span<int> candidates = stackalloc int[CandidateCapacity(snapshot)];
-        var proposals = filter.Mobility == QueryMobility.Dynamics ? default :
-            new FootprintProposalSources(Proposal(view, request.AxisProposal), Proposal(view, request.FootProposal));
         return PhysicsProofQueries.QuerySupportFootprint(snapshot, Selection(view, filter), new(Receiver(view), lease),
-            request, proposals, members, joins, candidates, new(), new(), certificationJoins);
+            request, (in SupportFootprintProposal proposal) => Proposal(view, proposal), members, joins,
+            candidates, new(), new(), certificationJoins);
     }
-
-    private static bool ValidProposal(in SupportFootprintProposal proposal) =>
-        proposal.Start.Orientation == Quaternion.Identity && PhysicsAabb.Finite(proposal.Start.Position) &&
-        float.IsFinite(proposal.Distance) && proposal.Distance >= 0 && PhysicsProofQueries.UprightProbe(proposal.Probe, proposal.Start, 0);
 
     private SweepHit? Proposal(JoltQueryView? view, in SupportFootprintProposal proposal) =>
         SweepCapsuleCore(proposal.Probe, proposal.Start, -Vector3.UnitY, proposal.Distance, out SweepHit hit,
@@ -233,12 +219,17 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
     private void AssertEvidence(JoltQueryView? view, IPhysicsQueryLease lease, CapsuleFeatureStatus status,
         IPhysicsWorld? receiver, IPhysicsWorld? source, IPhysicsQueryLease? captured, Vector3 origin, long generation)
     {
-        if (status != CapsuleFeatureStatus.Complete || !ReferenceEquals(receiver, Receiver(view)) ||
-            !ReferenceEquals(captured, lease))
-            throw new InvalidOperationException("The result belongs to another receiver or read interval.");
+        ArgumentNullException.ThrowIfNull(lease);
+        if (status != CapsuleFeatureStatus.Complete) throw Refused(PhysicsEvidenceCurrentnessFailure.IncompleteResult);
+        if (!ReferenceEquals(receiver, Receiver(view))) throw Refused(PhysicsEvidenceCurrentnessFailure.WrongReceiver);
+        if (!ReferenceEquals(captured, lease)) throw Refused(PhysicsEvidenceCurrentnessFailure.WrongLease);
+        if (!ReferenceEquals(source, this)) throw Refused(PhysicsEvidenceCurrentnessFailure.WrongSource);
         using var read = EnterProof(view, lease);
-        if (!ReferenceEquals(source, this) || origin != lease.Origin || generation != lease.GeometryGeneration)
-            throw new InvalidOperationException("The result metadata does not describe its original read interval.");
+        if (origin != lease.Origin) throw Refused(PhysicsEvidenceCurrentnessFailure.WrongOrigin);
+        if (generation != lease.GeometryGeneration) throw Refused(PhysicsEvidenceCurrentnessFailure.WrongGeneration);
+
+        PhysicsEvidenceCurrentnessException Refused(PhysicsEvidenceCurrentnessFailure reason) =>
+            new(reason, origin, generation);
     }
 
     internal static CapsuleQueryDimensions Dimensions(CapsuleShape capsule)

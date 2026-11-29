@@ -62,16 +62,22 @@ public sealed class JoltEvidenceTests
                 Pose.Identity);
             Assert.Equal(generation + 2, mutation.StaticGeometryGeneration);
         }
-        world.Step(1f / 60f);
-        using var read = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         Assert.NotEqual(old, replacement);
-        Assert.Equal(generation + 2, source.StaticGeometryGeneration);
-        Assert.True(view.Raycast(RayOrigin, -Vector3.UnitY, 4, out RayHit ordinary));
-        Assert.Equal(replacement, ordinary.Body);
-        Assert.Equal(PhysicsEvidenceStatus.Complete, ray.RaycastStaticEvidence(read, RayOrigin, -Vector3.UnitY, 4,
-            out RayHit? evidence, out int hitLeaf));
-        Assert.Equal(ordinary, evidence);
-        Assert.Equal(1, hitLeaf);
+        AssertReplacement();
+        world.Step(1f / 60f);
+        AssertReplacement();
+
+        void AssertReplacement()
+        {
+            using var read = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
+            Assert.Equal(generation + 2, source.StaticGeometryGeneration);
+            Assert.True(view.Raycast(RayOrigin, -Vector3.UnitY, 4, out RayHit ordinary));
+            Assert.Equal(replacement, ordinary.Body);
+            Assert.Equal(PhysicsEvidenceStatus.Complete, ray.RaycastStaticEvidence(read, RayOrigin, -Vector3.UnitY, 4,
+                out RayHit? evidence, out int hitLeaf));
+            Assert.Equal(ordinary, evidence);
+            Assert.Equal(1, hitLeaf);
+        }
     }
 
     [Fact]
@@ -89,8 +95,10 @@ public sealed class JoltEvidenceTests
         Assert.Equal(2, shortResult.RequiredCapacity);
         Assert.Equal(new[] { sentinel, sentinel }, destination);
 
-        Assert.Throws<NotSupportedException>(() => contacts.QueryCapsuleContacts(Probe, Pose.Identity, 0.01f,
-            destination, new QueryFilter(QueryMobility.All, 1)));
+        var refusedLayer = Assert.Throws<PhysicsContactCapabilityException>(() => contacts.QueryCapsuleContacts(Probe,
+            Pose.Identity, 0.01f, destination, new QueryFilter(QueryMobility.All, 1)));
+        Assert.Equal(PhysicsContactCapabilityFailure.UnsupportedLayers, refusedLayer.Reason);
+        Assert.Equal(1u, refusedLayer.Layers);
         // A finite pose beyond the represented arithmetic domain cannot authenticate contact samples.
         var bad = contacts.QueryCapsuleContacts(Probe, Pose.At(new(float.MaxValue, 0, 0)), 0.01f, destination);
         Assert.False(bad.Complete);
@@ -221,12 +229,30 @@ public sealed class JoltEvidenceTests
             feature = features.QueryCapsuleFeature(lease, deck, Probe, pose, 0.001f, faces);
             Assert.Equal(CapsuleFeatureStatus.Complete, feature.Status);
             features.AssertFeatureCurrent(feature, lease);
-            Assert.Throws<InvalidOperationException>(() => ((IPhysicsCapsuleFeatures)other).AssertFeatureCurrent(feature, lease));
+            Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+                Assert.Throws<PhysicsEvidenceCurrentnessException>(
+                    () => ((IPhysicsCapsuleFeatures)other).AssertFeatureCurrent(feature, lease)).Reason);
 
             footprint = supports.QuerySupportFootprint(lease, request, members, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, footprint.Status);
             supports.AssertFootprintCurrent(footprint, lease);
-            Assert.Throws<InvalidOperationException>(() => ((IPhysicsSupportFootprint)other).AssertFootprintCurrent(footprint, lease));
+            Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+                Assert.Throws<PhysicsEvidenceCurrentnessException>(
+                    () => ((IPhysicsSupportFootprint)other).AssertFootprintCurrent(footprint, lease)).Reason);
+            foreach (var (source, origin, generation, reason) in new[]
+            {
+                (foreign, lease.Origin, lease.GeometryGeneration, PhysicsEvidenceCurrentnessFailure.WrongSource),
+                (world, Vector3.UnitX, lease.GeometryGeneration, PhysicsEvidenceCurrentnessFailure.WrongOrigin),
+                (world, lease.Origin, lease.GeometryGeneration + 1, PhysicsEvidenceCurrentnessFailure.WrongGeneration),
+            })
+            {
+                var forged = footprint.WithCapturedMetadataForTests(source, origin, generation);
+                var refusal = Assert.Throws<PhysicsEvidenceCurrentnessException>(
+                    () => supports.AssertFootprintCurrent(forged, lease));
+                Assert.Equal(reason, refusal.Reason);
+                Assert.Equal(origin, refusal.ResultOrigin);
+                Assert.Equal(generation, refusal.ResultGeneration);
+            }
 
             var captured = new System.Collections.Generic.HashSet<int>();
             Assert.Equal(PhysicsEvidenceStatus.Complete, capture.CaptureStaticEvidence(lease, new(-1), new(1), 6,
@@ -242,8 +268,10 @@ public sealed class JoltEvidenceTests
 
         using var current = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         Assert.Equal(feature.GeometryGeneration, current.GeometryGeneration);
-        Assert.Throws<InvalidOperationException>(() => features.AssertFeatureCurrent(feature, current));
-        Assert.Throws<InvalidOperationException>(() => supports.AssertFootprintCurrent(footprint, current));
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongLease,
+            Assert.Throws<PhysicsEvidenceCurrentnessException>(() => features.AssertFeatureCurrent(feature, current)).Reason);
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongLease,
+            Assert.Throws<PhysicsEvidenceCurrentnessException>(() => supports.AssertFootprintCurrent(footprint, current)).Reason);
     }
 
     [Fact]

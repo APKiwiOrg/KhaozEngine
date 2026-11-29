@@ -39,6 +39,7 @@ resource_layout::resource_layout(const VolkDeviceTable& api, VkDevice device, st
 resource_layout::~resource_layout() { api_.vkDestroyDescriptorSetLayout(device_, handle, nullptr); }
 
 std::shared_ptr<resource_layout> resource_layout_cache::get_or_create(std::vector<layout_binding> bindings) {
+    std::lock_guard lock(mutex_);
     auto [entry, inserted] = layouts_.try_emplace(bindings);
     if (inserted) {
         try {
@@ -49,6 +50,11 @@ std::shared_ptr<resource_layout> resource_layout_cache::get_or_create(std::vecto
         }
     }
     return entry->second;
+}
+
+void resource_layout_cache::clear() noexcept {
+    std::lock_guard lock(mutex_);
+    layouts_.clear();
 }
 
 } // namespace khaoz::vulkan

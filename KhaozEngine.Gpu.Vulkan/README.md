@@ -1970,9 +1970,9 @@ host memory. The wait targets that submission and runs outside the device lock.
 The managed Vulkan write map has no GPU wait, so callers using it must avoid overlapping
 GPU access themselves.
 
-Candidate graphics resource sets create pooled descriptors for uniform buffers, read-only
-structured buffers, sampled textures and samplers. The candidate binds direct buffer windows.
-A uniform layout's per-draw option selects a dynamic descriptor. Layout visibility follows
+Candidate graphics resource sets create pooled descriptors for direct uniform and read-only
+structured buffer windows, sampled textures and samplers. A uniform layout's per-draw option
+selects a dynamic descriptor. Layout visibility follows
 the declared graphics stages. Writable descriptors require compute support.
 
 

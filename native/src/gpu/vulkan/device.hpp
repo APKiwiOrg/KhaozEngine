@@ -106,6 +106,7 @@ class device {
     void close(std::unique_lock<std::mutex>& lock);
     void cancel_close() { closing_ = false; }
     void release() noexcept;
+    void report_driver_failure(const char* operation, VkResult result) noexcept;
     void deliver_validation() noexcept { validation_.deliver(); }
 
     template <class F> auto while_unlocked(std::unique_lock<std::mutex>& lock, F operation) {

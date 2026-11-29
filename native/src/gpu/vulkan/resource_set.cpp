@@ -10,7 +10,7 @@ namespace khaoz::vulkan {
 
 resource_set::resource_set(device& owner, std::shared_ptr<const resource_layout> set_layout,
                            std::vector<descriptor_resource> bindings)
-    : layout(std::move(set_layout)), resources(std::move(bindings)), pools_(owner.descriptors) {
+    : layout(std::move(set_layout)), resources(std::move(bindings)), owner_(owner) {
     std::vector<VkDescriptorBufferInfo> buffers(resources.size());
     std::vector<VkDescriptorImageInfo> images(resources.size());
     std::vector<VkWriteDescriptorSet> writes(resources.size());
@@ -33,13 +33,13 @@ resource_set::resource_set(device& owner, std::shared_ptr<const resource_layout>
         }
     }
 
-    allocation_ = pools_.allocate(*layout);
-    for (auto& write : writes)
-        write.dstSet = allocation_.set;
-    if (!writes.empty())
-        owner.api.vkUpdateDescriptorSets(owner.handle, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    allocation_ = owner_.descriptors.allocate(*layout, writes);
 }
 
-resource_set::~resource_set() { pools_.free(allocation_, layout->counts); }
+resource_set::~resource_set() {
+    const auto result = owner_.descriptors.free(allocation_, layout->counts);
+    if (result != VK_SUCCESS)
+        owner_.report_driver_failure("vkFreeDescriptorSets", result);
+}
 
 } // namespace khaoz::vulkan

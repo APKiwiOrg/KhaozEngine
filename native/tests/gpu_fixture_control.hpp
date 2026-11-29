@@ -24,4 +24,8 @@ enum class gpu_fixture_command : uint8_t {
     release_shader_creation,
     fail_next_shader_creation,
     observe_shader_modes,
+    hold_descriptor_allocation,
+    await_descriptor_allocation,
+    release_descriptor_allocation,
+    fail_next_descriptor_free,
 };

@@ -37,9 +37,9 @@ internal sealed unsafe partial class CppGpuFactory
     {
         const GpuShaderStages graphics = GpuShaderStages.Vertex | GpuShaderStages.Geometry |
             GpuShaderStages.TessellationControl | GpuShaderStages.TessellationEvaluation | GpuShaderStages.Fragment;
+        VulkanDescriptorPolicy.TypeFor(element, index);
         if (element.Kind is GpuResourceKind.StructuredBufferReadWrite or GpuResourceKind.TextureReadWrite)
             throw Unsupported(element.Kind.ToString());
-        VulkanDescriptorPolicy.TypeFor(element, index);
         if ((element.Stages & ~(graphics | GpuShaderStages.Compute)) != 0)
             throw new ArgumentOutOfRangeException(nameof(element), element.Stages, "The shader stage mask is invalid.");
         if ((element.Stages & GpuShaderStages.Compute) != 0)
@@ -160,6 +160,17 @@ internal sealed unsafe partial class CppGpuFactory
                 ElementName = element.Name, Binding = index, ResourceKind = element.Kind,
                 ActualUsage = usage, RequiredUsage = GpuTextureUsage.Sampled | GpuTextureUsage.GenerateMipmaps,
             };
+        }
+
+        if (reason == KHAOZ_GPU_REASON_SET_BUFFER_USAGE)
+        {
+            var usage = (GpuBufferUsage)refusal.invalid_value;
+            if (element.Kind == GpuResourceKind.UniformBuffer)
+                throw new VulkanResourceSetRingException(VulkanResourceSetRingRefusal.UniformBufferNotRingBacked,
+                    message, "resource") { ElementName = element.Name, Binding = index, ActualUsage = usage };
+            if ((usage & GpuBufferUsage.UniformBuffer) != 0)
+                throw new VulkanResourceSetRingException(VulkanResourceSetRingRefusal.RingBufferUsedAsStorage,
+                    message, "resource") { ElementName = element.Name, Binding = index, ResourceKind = element.Kind };
         }
 
         var binding = bindings[index];

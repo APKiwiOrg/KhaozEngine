@@ -41,6 +41,9 @@ bool hold_shader_creation{};
 bool shader_creation_entered{};
 bool fail_shader_creation{};
 bool observe_shader_modes{};
+bool hold_descriptor_allocation{};
+bool descriptor_allocation_entered{};
+bool fail_descriptor_free{};
 struct shader_modes {
     uint32_t observed;
     uint32_t precise;
@@ -259,6 +262,29 @@ VKAPI_ATTR VkResult VKAPI_CALL create_shader(VkDevice device, const VkShaderModu
     return find<PFN_vkCreateShaderModule>(device, "vkCreateShaderModule")(device, desc, allocator, result);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL allocate_descriptors(VkDevice device, const VkDescriptorSetAllocateInfo* desc,
+                                                    VkDescriptorSet* sets) {
+    {
+        std::unique_lock lock(control);
+        if (hold_descriptor_allocation) {
+            descriptor_allocation_entered = true;
+            changed.notify_all();
+            changed.wait(lock, [] { return !hold_descriptor_allocation; });
+        }
+    }
+    return find<PFN_vkAllocateDescriptorSets>(device, "vkAllocateDescriptorSets")(device, desc, sets);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL free_descriptors(VkDevice device, VkDescriptorPool pool, uint32_t count,
+                                                const VkDescriptorSet* sets) {
+    {
+        std::lock_guard lock(control);
+        if (std::exchange(fail_descriptor_free, false))
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+    return find<PFN_vkFreeDescriptorSets>(device, "vkFreeDescriptorSets")(device, pool, count, sets);
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc, const VkAllocationCallbacks* allocator,
                                                VkInstance* result) {
     reject_adapters = std::exchange(reject_next_adapters, false);
@@ -294,6 +320,10 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(wait);
     if (symbol == "vkCreateShaderModule")
         return entry_point<PFN_vkVoidFunction>(create_shader);
+    if (symbol == "vkAllocateDescriptorSets")
+        return entry_point<PFN_vkVoidFunction>(allocate_descriptors);
+    if (symbol == "vkFreeDescriptorSets")
+        return entry_point<PFN_vkVoidFunction>(free_descriptors);
     if (symbol == "vkDeviceWaitIdle")
         return entry_point<PFN_vkVoidFunction>(idle);
     if (symbol == "vkDestroyDevice")
@@ -375,6 +405,20 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::observe_shader_modes:
         shader_modes_seen = {};
         observe_shader_modes = true;
+        break;
+    case gpu_fixture_command::hold_descriptor_allocation:
+        hold_descriptor_allocation = true;
+        descriptor_allocation_entered = false;
+        break;
+    case gpu_fixture_command::await_descriptor_allocation:
+        changed.wait(lock, [] { return descriptor_allocation_entered || !hold_descriptor_allocation; });
+        break;
+    case gpu_fixture_command::release_descriptor_allocation:
+        hold_descriptor_allocation = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::fail_next_descriptor_free:
+        fail_descriptor_free = true;
         break;
     }
 }

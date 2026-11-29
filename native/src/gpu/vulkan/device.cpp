@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 
@@ -219,6 +220,17 @@ khaoz_gpu_device_info device::describe() const {
     description.sampler_lod_bias = sampler_lod_bias;
     description.shader_float_controls = physical.shader_float_controls;
     return description;
+}
+
+void device::report_driver_failure(const char* operation, VkResult result) noexcept {
+    char message[128]{};
+    std::snprintf(message, sizeof(message), "%s failed with Vulkan result %d", operation, static_cast<int>(result));
+    auto diagnostic =
+        info<VkDebugUtilsMessengerCallbackDataEXT>(VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT);
+    diagnostic.pMessageIdName = operation;
+    diagnostic.messageIdNumber = static_cast<int32_t>(result);
+    diagnostic.pMessage = message;
+    validation_.report(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, diagnostic);
 }
 
 device::unlocked_operation::unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock)

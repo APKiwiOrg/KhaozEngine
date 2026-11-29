@@ -5,6 +5,8 @@
 #include "gpu/handles.hpp"
 
 #include <bit>
+#include <exception>
+#include <utility>
 
 namespace khaoz::vulkan {
 
@@ -37,6 +39,23 @@ template <class F> khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_re
         device->require_live();
         translate_device_loss(*device, [&] { body(*device, lock); });
     });
+}
+
+template <class F> auto create_child_unlocked(device& owner, std::unique_lock<std::mutex>& lock, F create) {
+    decltype(create()) value;
+    std::exception_ptr failure;
+    try {
+        value = owner.while_unlocked(lock, std::move(create));
+    } catch (...) {
+        failure = std::current_exception();
+    }
+
+    if (owner.is_lost())
+        require_unfaulted(VK_ERROR_DEVICE_LOST);
+    if (failure)
+        std::rethrow_exception(failure);
+    owner.require_live();
+    return value;
 }
 
 inline auto buffer_for(khaoz_gpu_handle owner, khaoz_gpu_handle id) {

@@ -388,8 +388,37 @@ TEST_SUITE("GpuDevice") {
             CHECK(refusal.binding == 1);
             CHECK(layout == 0);
         }
+        elements[1].kind = abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE);
+        elements[1].dynamic_offset = 1;
+        khaoz_gpu_refusal dynamic{};
+        khaoz_gpu_handle rejected{};
+        CHECK(khaoz_gpu_resource_layout_create(device.id, &desc, &rejected, &dynamic) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(dynamic.reason == abi_u32(KHAOZ_GPU_REASON_LAYOUT_DYNAMIC));
+        CHECK(dynamic.invalid_value == abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE));
+        CHECK(dynamic.binding == 1);
+        CHECK(rejected == 0);
+        elements[1].dynamic_offset = 0;
         elements[1].kind = abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY);
         khaoz_gpu_handle layout{};
+        ok(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, nullptr));
+        device.verify_and_close();
+    }
+
+    TEST_CASE("GraphicsLayoutRefusesComputeVisibility") {
+        using khaoz::gpu::abi_u32;
+        headless device;
+        khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                  abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER),
+                                                  abi_u32(KHAOZ_GPU_SHADER_COMPUTE), 0};
+        const khaoz_gpu_resource_layout_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &element, 1};
+        khaoz_gpu_refusal refusal{};
+        khaoz_gpu_handle layout{};
+        CHECK(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
+        CHECK(refusal.invalid_value == abi_u32(KHAOZ_GPU_SHADER_COMPUTE));
+        CHECK(layout == 0);
+
+        element.stages = abi_u32(KHAOZ_GPU_SHADER_FRAGMENT);
         ok(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, nullptr));
         device.verify_and_close();
     }
@@ -874,6 +903,58 @@ TEST_SUITE("GpuWait") {
         vertex.precise = 0;
         ok(khaoz_gpu_shader_program_create(device.id, &desc, &program, nullptr));
         device.verify_and_close();
+    }
+
+    TEST_CASE("DescriptorFreeFailureReachesDeviceDiagnostics") {
+        using khaoz::gpu::abi_u32;
+        struct report {
+            bool received{};
+            int32_t result{};
+            uint32_t unrelated_errors{};
+        };
+        const wait_control control;
+        report seen;
+        auto request = headless_request();
+        request.validation_context = &seen;
+        // The validation ABI fixes the flag and result field widths.
+        // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+        request.validation_sink = [](void* context, uint32_t is_error, int32_t id, const char* name, const char*) {
+            auto& observed = *static_cast<report*>(context);
+            if (is_error == 0)
+                return;
+            if (name != nullptr && std::string_view{name} == "vkFreeDescriptorSets") {
+                observed.received = true;
+                observed.result = id;
+            } else {
+                ++observed.unrelated_errors;
+            }
+        };
+        headless device(request);
+        khaoz_gpu_device_info info{};
+        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        REQUIRE(info.validation_armed == 1);
+        const auto buffer = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
+        const khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                        abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER),
+                                                        abi_u32(KHAOZ_GPU_SHADER_VERTEX), 0};
+        const khaoz_gpu_resource_layout_desc layout_desc{sizeof(layout_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &element,
+                                                         1};
+        khaoz_gpu_handle layout{};
+        ok(khaoz_gpu_resource_layout_create(device.id, &layout_desc, &layout, nullptr));
+        const khaoz_gpu_resource_binding binding{sizeof(binding), KHAOZ_GPU_DESCRIPTOR_VERSION, buffer, 0, 16};
+        const khaoz_gpu_resource_set_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, layout, &binding, 1};
+        khaoz_gpu_handle set{};
+        ok(khaoz_gpu_resource_set_create(device.id, &desc, &set, nullptr));
+
+        control.invoke(gpu_fixture_command::fail_next_descriptor_free);
+        ok(khaoz_gpu_resource_destroy(device.id, set, nullptr));
+        uint32_t completed{};
+        ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
+        CHECK(seen.received);
+        CHECK(seen.result == -1);
+        ok(khaoz_gpu_device_destroy(device.id, nullptr));
+        device.id = 0;
+        CHECK(seen.unrelated_errors == 0);
     }
 
     TEST_CASE("OrdinaryTextureMapDeliversValidation") {

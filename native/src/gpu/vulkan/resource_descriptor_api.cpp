@@ -38,16 +38,16 @@ layout_binding read_element(const khaoz_gpu_resource_layout_element& unvalidated
     khaoz_gpu_refusal details{};
     details.binding = binding;
     details.invalid_value = element.kind;
-    if (element.kind == abi_u32(KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE) ||
-        element.kind == abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE)) {
-        refuse_binding(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Writable descriptors require compute",
-                       details);
-    }
     if (element.dynamic_offset > 1)
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "The dynamic offset flag is invalid");
     if (element.dynamic_offset != 0 && element.kind != abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER)) {
         refuse_binding(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_LAYOUT_DYNAMIC,
                        "Per-draw offsets require a uniform buffer", details);
+    }
+    if (element.kind == abi_u32(KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE) ||
+        element.kind == abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE)) {
+        refuse_binding(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Writable descriptors require compute",
+                       details);
     }
     if ((element.stages & ~uint32_t{31}) != 0) {
         details.invalid_value = element.stages;
@@ -136,22 +136,24 @@ descriptor_resource resolve_resource(device& owner, khaoz_gpu_handle owner_id, V
 khaoz_status KHAOZ_CALL khaoz_gpu_resource_layout_create(khaoz_gpu_handle owner,
                                                          const khaoz_gpu_resource_layout_desc* desc,
                                                          khaoz_gpu_handle* layout, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto&) {
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(layout) = 0;
         const auto& request = descriptor(desc);
         require_data(request.elements, request.element_count);
-        std::vector<layout_binding> bindings;
-        bindings.reserve(request.element_count);
-        for (uint32_t i = 0; i < request.element_count; ++i)
-            bindings.push_back(read_element(request.elements[i], i));
-        auto value = device.descriptor_layouts.get_or_create(std::move(bindings));
+        auto value = create_child_unlocked(device, lock, [&] {
+            std::vector<layout_binding> bindings;
+            bindings.reserve(request.element_count);
+            for (uint32_t i = 0; i < request.element_count; ++i)
+                bindings.push_back(read_element(request.elements[i], i));
+            return device.descriptor_layouts.get_or_create(std::move(bindings));
+        });
         *layout = registry().add(owner, KHAOZ_GPU_KIND_RESOURCE_LAYOUT, std::move(value));
     });
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_resource_set_create(khaoz_gpu_handle owner, const khaoz_gpu_resource_set_desc* desc,
                                                       khaoz_gpu_handle* set, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto&) {
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(set) = 0;
         const auto& request = descriptor(desc);
         const auto layout = registry().get<resource_layout>(owner, request.layout, KHAOZ_GPU_KIND_RESOURCE_LAYOUT);
@@ -175,7 +177,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_resource_set_create(khaoz_gpu_handle owner, co
             }
         }
 
-        auto value = std::make_shared<resource_set>(device, layout, std::move(bindings));
+        auto value = create_child_unlocked(
+            device, lock, [&] { return std::make_shared<resource_set>(device, layout, std::move(bindings)); });
         *set = registry().add(owner, KHAOZ_GPU_KIND_RESOURCE_SET, std::move(value));
     });
 }

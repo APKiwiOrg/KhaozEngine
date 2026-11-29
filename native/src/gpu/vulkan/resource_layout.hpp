@@ -6,6 +6,7 @@
 #include <compare>
 #include <map>
 #include <memory>
+#include <mutex>
 
 namespace khaoz::vulkan {
 
@@ -44,11 +45,12 @@ class resource_layout_cache {
   public:
     resource_layout_cache(const VolkDeviceTable& api, const VkDevice& device) : api_(api), device_(device) {}
     std::shared_ptr<resource_layout> get_or_create(std::vector<layout_binding> bindings);
-    void clear() noexcept { layouts_.clear(); }
+    void clear() noexcept;
 
   private:
     const VolkDeviceTable& api_;
     const VkDevice& device_;
+    std::mutex mutex_;
     std::map<std::vector<layout_binding>, std::shared_ptr<resource_layout>> layouts_;
 };
 

@@ -32,7 +32,7 @@ class resource_set {
     VkDescriptorSet handle() const { return allocation_.set; }
 
   private:
-    descriptor_pools& pools_;
+    device& owner_;
     descriptor_allocation allocation_{};
 };
 

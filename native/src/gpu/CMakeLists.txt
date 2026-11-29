@@ -16,6 +16,11 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp)
 
 if(BUILD_TESTING)
+    target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp)
+    target_link_libraries(khaoz_native_tests PRIVATE khaoz_native_gpu_deps Threads::Threads)
+    khaoz_add_doctest(gpu.Abi.DescriptorSetAndResourcesRetireWithRecording 1
+        --case-sensitive=true --test-suite=GpuDescriptorRetirement --test-case=DescriptorSetAndResourcesRetireWithRecording)
+
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
         ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp
         ../../tests/test_gpu_descriptor_pools.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
@@ -61,14 +66,15 @@ if(BUILD_TESTING)
 
     add_gpu_suite(Abi DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
         ShaderModuleCacheUsesBytesEntryAndPrecision DescriptorLayoutCacheUsesTypeAndStageVisibility
-        DescriptorPoolsBudgetTypesAndReuseReleasedSlots)
+        DescriptorPoolsBudgetTypesAndReuseReleasedSlots DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
+        DescriptorPoolPreservesBudgetAfterNonRetryableFailure DescriptorPoolKeepsFailedFreeCapacitySpent)
     add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
         SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
-        GraphicsLayoutRefusesWritableKinds)
+        GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
     if(UNIX)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
@@ -82,7 +88,7 @@ if(BUILD_TESTING)
         add_gpu_suite(Wait InconclusiveWait LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
             PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
             ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation
-            PreciseShaderProgramRequiresFloatControls)
+            PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics)
 
     endif()
 endif()

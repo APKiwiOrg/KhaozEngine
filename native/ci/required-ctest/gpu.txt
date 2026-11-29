@@ -6,6 +6,10 @@ gpu.Abi.LayoutTrackerKeepsDepthStencilCoupled
 gpu.Abi.ShaderModuleCacheUsesBytesEntryAndPrecision
 gpu.Abi.DescriptorLayoutCacheUsesTypeAndStageVisibility
 gpu.Abi.DescriptorPoolsBudgetTypesAndReuseReleasedSlots
+gpu.Abi.DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
+gpu.Abi.DescriptorPoolPreservesBudgetAfterNonRetryableFailure
+gpu.Abi.DescriptorPoolKeepsFailedFreeCapacitySpent
+gpu.Abi.DescriptorSetAndResourcesRetireWithRecording
 gpu.Abi.RefusesCaseOnlyFilter
 gpu.Device.HeadlessDevice
 gpu.Device.BufferTransfer
@@ -19,6 +23,7 @@ gpu.Device.SamplerCreation
 gpu.Device.ShaderProgramCreatesModulesAndRetainsDeviceOwnership
 gpu.Device.GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
 gpu.Device.GraphicsLayoutRefusesWritableKinds
+gpu.Device.GraphicsLayoutRefusesComputeVisibility
 gpu.Wait.InconclusiveWait
 gpu.Wait.LossRetainsAcceptedUploadUntilIdleIsEstablished
 gpu.Wait.DestroyDrainsWorkHeldInFlight
@@ -28,3 +33,4 @@ gpu.Wait.ValidationSinkRunsOutsideSubmissionLock
 gpu.Wait.ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice
 gpu.Wait.OrdinaryTextureMapDeliversValidation
 gpu.Wait.PreciseShaderProgramRequiresFloatControls
+gpu.Wait.DescriptorFreeFailureReachesDeviceDiagnostics

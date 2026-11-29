@@ -28,6 +28,9 @@ internal sealed class CandidateFixture : IDisposable
         ReleaseShaderCreation = 18,
         FailNextShaderCreation = 19,
         ObserveShaderModes = 20,
+        HoldDescriptorAllocation = 21,
+        AwaitDescriptorAllocation = 22,
+        ReleaseDescriptorAllocation = 23,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

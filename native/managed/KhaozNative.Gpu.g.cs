@@ -424,6 +424,7 @@ internal enum khaoz_gpu_shader_stage
     KHAOZ_GPU_SHADER_TESSELLATION_CONTROL = 4,
     KHAOZ_GPU_SHADER_TESSELLATION_EVALUATION = 8,
     KHAOZ_GPU_SHADER_FRAGMENT = 16,
+    KHAOZ_GPU_SHADER_COMPUTE = 32,
 }
 
 internal unsafe partial struct khaoz_gpu_shader_stage_desc

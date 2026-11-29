@@ -49,7 +49,18 @@ descriptor_allocation descriptor_pools::take(size_t index, const resource_layout
     return {index, set};
 }
 
-descriptor_allocation descriptor_pools::allocate(const resource_layout& layout) {
+descriptor_allocation descriptor_pools::allocate(const resource_layout& layout,
+                                                 std::span<VkWriteDescriptorSet> writes) {
+    std::lock_guard lock(mutex_);
+    const auto allocation = allocate_set(layout);
+    for (auto& write : writes)
+        write.dstSet = allocation.set;
+    if (!writes.empty())
+        api_.vkUpdateDescriptorSets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    return allocation;
+}
+
+descriptor_allocation descriptor_pools::allocate_set(const resource_layout& layout) {
     for (size_t i = 0; i < layout.counts.size(); ++i)
         largest_request_[i] = std::max(largest_request_[i], layout.counts[i]);
 
@@ -79,21 +90,24 @@ descriptor_allocation descriptor_pools::allocate(const resource_layout& layout) 
     return take(pools_.size() - 1, layout, set);
 }
 
-void descriptor_pools::free(descriptor_allocation allocation, const descriptor_counts& counts) noexcept {
+VkResult descriptor_pools::free(descriptor_allocation allocation, const descriptor_counts& counts) noexcept {
+    std::lock_guard lock(mutex_);
     auto& current = pools_[allocation.pool_index];
     const auto result = api_.vkFreeDescriptorSets(device_, current.handle, 1, &allocation.set);
     if (result != VK_SUCCESS) {
         current.exhausted = true;
-        return;
+        return result;
     }
     for (size_t i = 0; i < counts.size(); ++i)
         current.remaining[i] += counts[i];
     ++current.remaining_sets;
     current.exhausted = false;
     --outstanding_sets_;
+    return VK_SUCCESS;
 }
 
 void descriptor_pools::clear() noexcept {
+    std::lock_guard lock(mutex_);
     for (const auto& current : pools_)
         api_.vkDestroyDescriptorPool(device_, current.handle, nullptr);
     pools_.clear();

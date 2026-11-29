@@ -8,22 +8,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>
-    /// Draws the active screen-space teleport transition (<see cref="IScreenTransition"/>) as a fullscreen pass OVER
-    /// the final post image, with standard src-alpha blend. Two styles: a solid fill (<see cref="HardBlink"/>) and a
-    /// crossfade from a captured frozen frame to the live view (<see cref="CameraDissolve"/>). Fully skipped when no
-    /// transition is active (Cover 0 = fully revealed), so a frame with no transition is byte-identical to before this
-    /// pass existed. Mirrors the fullscreen-pass plumbing of <see cref="PixelPostProcess"/> (shared
-    /// <see cref="ShaderSources.FullscreenVert"/>, no vertex buffer, <c>Draw(3)</c>).
-    ///
-    /// <para>The frozen frame for a crossfade is captured from the PREVIOUS frame's resolved colour, not the current
-    /// one: a teleport is a hard cut, so by the time a crossfade begins the avatar (and camera) have already cut to the
-    /// destination and the current frame shows the post-teleport view. <see cref="BeginFrame"/> snapshots the
-    /// still-resident previous-frame <c>ColorTex</c> at the top of the frame (before the model pass overwrites it) on
-    /// the frame a crossfade first goes active. If no valid previous frame exists yet (the transition began the very
-    /// first frame after a resize, when <c>ColorTex</c> is blank), the crossfade degrades to a plain solid fade rather
-    /// than sampling a blank image.</para>
-    /// </summary>
+    /// <summary>Blends a solid fill or the frozen previous frame over the final post image.</summary>
     internal sealed class TransitionRenderer : IDisposable
     {
         internal RenderPassProfiling? Profiling { get; set; }
@@ -57,7 +42,7 @@ namespace KhaozEngine.Render3D.Rendering
         bool _prevFrozenActive;
         bool _haveResolvedFrame;
 
-        public TransitionRenderer(IGpuDevice gd, GpuOutputDescription targetOutput)
+        public TransitionRenderer(IGpuDevice gd, GpuOutputDescription targetOutput, PreparedPostShaders? prepared = null)
         {
             _gd = gd;
             var f = gd.Factory;
@@ -65,8 +50,10 @@ namespace KhaozEngine.Render3D.Rendering
             _solidBuf = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer));   // 1 vec4
             _crossBuf = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer));   // 1 vec4
 
-            _solidShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.TransitionSolidFrag);
-            _crossShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.TransitionCrossfadeFrag);
+            _solidShaders = prepared is null ? f.CreateShaders(Render3DShaderBundle.Get(PostProgramIds.TransitionSolid))
+                : prepared.Take(PostProgramIds.TransitionSolid);
+            _crossShaders = prepared is null ? f.CreateShaders(Render3DShaderBundle.Get(PostProgramIds.TransitionCrossfade))
+                : prepared.Take(PostProgramIds.TransitionCrossfade);
 
             _solidLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Fill", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
@@ -93,7 +80,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { layout },
                 ShaderSet = shaders,
-                VertexLayouts = new List<GpuVertexLayoutDescription>(),   // fullscreen triangle from gl_VertexIndex
+                VertexLayouts = new List<GpuVertexLayoutDescription>(),
                 Outputs = outputs,
             });
 

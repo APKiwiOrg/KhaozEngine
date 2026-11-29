@@ -35,7 +35,8 @@ internal sealed class ColorGradeTonemap : IDisposable
                 Width, Height, GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.Sampled));
             device.UpdateTexture(atlas, PackAtlas(look.Samples), 0, 0, Width, Height);
             layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(T("Src"), S("Samp"), U("Tone"), T("Grade")));
-            shaders = factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.ColorGradeTonemap());
+            shaders = factory.CreateShaders(
+                Render3DShaderBundle.Get(PostProgramIds.Tonemap, PostProgramIds.TonemapGradeVariant));
             pipeline = TemporalResolveRenderer.Fullscreen(factory, shaders, layout, output);
             pipeline.EnsureDeviceReady();
             _atlas = atlas;

@@ -68,4 +68,61 @@ public sealed class D3D11BundleRegisterTests
         Assert.Equal(set, refusal.Set);
         Assert.Equal(binding, refusal.Binding);
     }
+
+    [Theory]
+    [InlineData("matching", null, 0, 0)]
+    [InlineData("wrong kind", ShaderValidationRefusal.BundleLayoutMismatch, 1, 1)]
+    [InlineData("extra", ShaderValidationRefusal.BundleLayoutMismatch, 1, 2)]
+    [InlineData("missing set", ShaderValidationRefusal.BundleLayoutMismatch, 1, 0)]
+    [InlineData("swapped t/u indices", ShaderValidationRefusal.D3D11RegisterMismatch, 1, 0)]
+    [InlineData("image register", ShaderValidationRefusal.D3D11RegisterMismatch, 1, 1)]
+    public void Bundled_compute_checks_exact_layouts_and_the_shared_uav_sequence(
+        string defect, ShaderValidationRefusal? reason, int set, int binding)
+    {
+        const GpuShaderStages stage = GpuShaderStages.Compute;
+        var config = new GpuResourceLayoutElement("Config", GpuResourceKind.UniformBuffer, stage);
+        var output = new GpuResourceLayoutElement("Output", GpuResourceKind.StructuredBufferReadWrite, stage);
+        var input = new GpuResourceLayoutElement("Input", GpuResourceKind.TextureReadOnly, stage);
+        var image = new GpuResourceLayoutElement("Image", GpuResourceKind.TextureReadWrite, stage);
+        var sampler = new GpuResourceLayoutElement("Sampler", GpuResourceKind.Sampler, stage);
+        var program = new GpuComputeProgram("mixed", "", new("computeMain", ReadOnlyMemory<byte>.Empty, "", ""),
+            [
+                Binding(config.Name, 0, 0, config.Kind, 0),
+                Binding(output.Name, 0, 1, output.Kind, 0),
+                Binding(sampler.Name, 0, 2, sampler.Kind, 0),
+                Binding(input.Name, 1, 0, input.Kind, defect == "swapped t/u indices" ? 1 : 0),
+                Binding(image.Name, 1, 1, image.Kind, defect is "swapped t/u indices" or "image register" ? 0 : 1),
+            ], 8, 4, 2);
+        D3D11ResourceLayout[] layouts = defect switch
+        {
+            "wrong kind" => Layouts([config, output, sampler], [input, output]),
+            "extra" => Layouts([config, output, sampler], [input, image, config]),
+            "missing set" => Layouts([config, output, sampler]),
+            _ => Layouts([config, output, sampler], [input, image]),
+        };
+        var native = new D3D11ComputePipelineLifetimeTests.BundledComputeCompilerApi([1]);
+        try
+        {
+            using IGpuComputeShader shader = native.CreateCompiler().CreateComputeShader(program);
+            var description = new GpuComputePipelineDescription(shader, layouts);
+            if (reason is null)
+            {
+                using var pipeline = new D3D11ComputePipeline(description);
+            }
+            else
+            {
+                var refusal = Assert.Throws<ShaderValidationException>(() => new D3D11ComputePipeline(description));
+                Assert.Equal(reason, refusal.Reason);
+                Assert.Equal("mixed", refusal.Label);
+                Assert.Equal(set, refusal.Set);
+                Assert.Equal(binding, refusal.Binding);
+                Assert.Equal(stage, refusal.Stage);
+            }
+            Assert.Null(native.Handle);
+        }
+        finally
+        {
+            foreach (var layout in layouts) layout.Dispose();
+        }
+    }
 }

@@ -129,7 +129,18 @@ internal sealed partial class RendererPerfConstructionCapture
     {
         var stages = RendererPerfCompiledStages.For(program, backend);
         int id = _shaderCount;
-        _shaders[id] = _content.Shader(new(id, [.. stages.Select(s => new RendererPerfStageSource(s.Stage, s.EntryPoint, _content.Source(s.Source), 0, 0, 0))]));
+        _shaders[id] = _content.Shader(new(id,
+            [.. stages.Select(s => new RendererPerfStageSource(s.Stage, s.EntryPoint, _content.Source(s.Source), 0, 0, 0))],
+            new(program.Id, program.Variant, backend)));
+        _shaderCount++; return id;
+    });
+    internal int Program(GpuComputeProgram program, GpuBackendKind backend) => Start(RendererPerfFactoryKind.Shader, () =>
+    {
+        var stage = RendererPerfCompiledStages.For(program, backend)[0];
+        int id = _shaderCount;
+        _shaders[id] = _content.Shader(new(id,
+            [new(stage.Stage, stage.EntryPoint, _content.Source(stage.Source), program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ)],
+            new(program.Id, program.Variant, backend)));
         _shaderCount++; return id;
     });
     internal int Layout(GpuResourceLayoutDescription d) => Start(RendererPerfFactoryKind.Layout, () =>
@@ -200,7 +211,8 @@ internal sealed partial class RendererPerfConstructionCapture
             else if (e.Kind == RendererPerfFactoryKind.Shader && resource is IGpuComputeShader computeShader)
             {
                 var shader = _shaders[e.InputId]!;
-                _shaders[e.InputId] = _content.Shader(shader with { Id = e.InputId, Stages = [shader.Stages[0] with { LocalX = computeShader.ThreadGroupSizeX, LocalY = computeShader.ThreadGroupSizeY, LocalZ = computeShader.ThreadGroupSizeZ }] });
+                if (shader.BundleProgram is null)
+                    _shaders[e.InputId] = _content.Shader(shader with { Id = e.InputId, Stages = [shader.Stages[0] with { LocalX = computeShader.ThreadGroupSizeX, LocalY = computeShader.ThreadGroupSizeY, LocalZ = computeShader.ThreadGroupSizeZ }] });
             }
             if (_nativeCount == _native.Length) throw new RendererPerfConstructionRefusalException("Native association capacity exceeded.");
             for (int i = 0; i < _nativeCount; i++)

@@ -511,9 +511,19 @@ namespace KhaozEngine.Tests.Gpu
         public void Dispose() { DisposeCount++; Disposed = true; }
     }
 
-    internal readonly record struct FakeShaderRequest(string VertexGlsl, string FragmentGlsl, GpuShaderProgram? Program = null);
+    internal readonly record struct FakeShaderRequest(string VertexGlsl, string FragmentGlsl, GpuShaderProgram? Program = null)
+    {
+        internal string? ProgramId => ProgramIdFor(Program);
+
+        internal static string? ProgramIdFor(GpuShaderProgram? program) => program is { Variant.Length: > 0 }
+            ? program.Id + "/" + program.Variant : program?.Id;
+    }
+
     internal readonly record struct FakeGraphicsPipelineRequest(
-        string VertexGlsl, string FragmentGlsl, GpuPipelineDescription Description, GpuShaderProgram? Program = null);
+        string VertexGlsl, string FragmentGlsl, GpuPipelineDescription Description, GpuShaderProgram? Program = null)
+    {
+        internal string? ProgramId => FakeShaderRequest.ProgramIdFor(Program);
+    }
     internal sealed class FakePipeline : IGpuPipeline
     {
         internal FakePipeline(FakeGraphicsPipelineRequest? request = null) => Request = request;
@@ -570,7 +580,8 @@ namespace KhaozEngine.Tests.Gpu
         public void SetComputeResourceSet(uint slot, IGpuResourceSet set) { }
         public void SetComputeResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset) { }
         public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ) { }
-        public void Dispose() { }
+        internal bool Disposed { get; private set; }
+        public void Dispose() => Disposed = true;
     }
 
     /// <summary>Shared list of the command kinds <c>CommandTallyGpuCommandList</c> counts. Ordered the way

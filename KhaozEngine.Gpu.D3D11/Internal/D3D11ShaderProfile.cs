@@ -44,6 +44,14 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// on the HLSL side too, matching the GLSL convention the whole seam uses.</summary>
         internal const string EntryPoint = "main";
 
+        internal static GpuShaderStages? StageFor(string profile) => profile switch
+        {
+            Vertex => GpuShaderStages.Vertex,
+            Fragment => GpuShaderStages.Fragment,
+            Compute => GpuShaderStages.Compute,
+            _ => null,
+        };
+
         /// <summary>The profile for <paramref name="stage"/>.</summary>
         internal static string For(D3D11ShaderStage stage) => stage switch
         {

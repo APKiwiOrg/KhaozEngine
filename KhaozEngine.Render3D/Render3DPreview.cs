@@ -68,7 +68,17 @@ namespace KhaozEngine.Render3D
             (Width, Height) = ClampSize(width, height);
             _cl = gd.Factory.CreateCommandList();
             AllocTarget(Width, Height);
-            Scene = new Scene3D(gd, _fb.Outputs, shadows);
+            try
+            {
+                Scene = new Scene3D(gd, _fb.Outputs, shadows);
+            }
+            catch (GpuCompiledShaderUnsupportedException)
+            {
+                _fb.Dispose();
+                _target.Dispose();
+                _cl.Dispose();
+                throw;
+            }
             // Sensible preview defaults: composite transparently into a panel; the starfield would fill the
             // background opaquely, so leave it off (callers can re-enable any post setting on Scene.Post).
             Scene.Post.TransparentBackground = true;

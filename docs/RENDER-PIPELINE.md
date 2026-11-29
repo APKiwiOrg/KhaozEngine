@@ -73,18 +73,20 @@ flowchart LR
     GM --> LM["Scene3D.LoadMesh"] --> VB["GPU vertex + index buffers<br/>handle = MeshHandle"]
 ```
 
-**Shaders are authored once and every backend gets its own form from that one source.** The 2D programs are
-Slang, compiled at build time by slangc into a bundle the owning assembly embeds
-(`Render2D/Shaders/`, `Gpu/Shaders/`, [SHADERS.md](SHADERS.md)). The 3D families are still GLSL, inline in
-`Render3D/Internal/ShaderSources.cs`, and cross-compiled at load:
+**Shaders are authored once and every backend gets its own form from that one source.** The owning assemblies
+embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
+`PixelPostProcess` uses compiled graphics programs from the Render3D bundle. `OceanFftProducer` uses its
+compiled compute variants for the row and column passes. The column pass writes the map that the water draw
+samples on the same list. The remaining Render3D GLSL lives in the `ShaderSources` partials and
+cross-compiles at load.
 
 ```mermaid
 flowchart LR
-    SLANG["Slang<br/>(authored once)"] -->|slangc at build time| BUNDLE["Embedded bundle<br/>SPIR-V + MSL + HLSL + bindings"]
+    SLANG["Slang<br/>(authored once)"] -->|slangc at build time| BUNDLE["Embedded graphics and compute bundle<br/>SPIR-V + MSL + HLSL + bindings<br/>Workgroup size for compute"]
     BUNDLE --> BSPV["SPIR-V (Vulkan)"]
     BUNDLE -->|newLibraryWithSource| BMSL["MSL (Metal)"]
     BUNDLE -->|FXC| BHLSL["HLSL (D3D11)"]
-    GLSL["GLSL #version 450<br/>(3D families)"] --> SPV["SPIR-V at load<br/>via Silk.NET.Shaderc"]
+    GLSL["GLSL #version 450"] --> SPV["SPIR-V at load<br/>via Silk.NET.Shaderc"]
     SPV -->|Silk.NET.SPIRV.Cross| MSL["MSL (Metal)"]
     SPV -->|Silk.NET.SPIRV.Cross| HLSL["HLSL (D3D11)"]
     SPV --> VSPV["SPIR-V (Vulkan)"]
@@ -202,7 +204,7 @@ path does not expose per-sample opaque guides for the same subtraction.
 The optional display colour grade uses two bilinear reads into a 256 by 128 RGBA16F atlas plus
 interpolation between blue slices. This is a trilinear lookup in the 32 cubed RGB lattice.
 It uses 262,144 bytes of texels per active post chain and adds no framebuffer or fullscreen pass.
-The tonemap selects the grading shader before the sharpener, palette and GUI. No atlas is built
+The tonemap selects its `grade` variant before the sharpener, palette and GUI. No atlas is built
 by the identity and zero-strength paths. Replaced resources retire behind the scene's GPU work.
 
 ## Physical atmosphere fog
@@ -680,9 +682,9 @@ feature defines which request changes allow a retry.
 | Underwater key lighting | `KhaozEngine.Render3D/Scene3D.WaterVolumes.cs`, `Rendering/ModelRenderer.WaterVolumes.cs`, `Internal/WaterVolumeClusterBuilder.cs`, `Internal/ShaderSources.Underwater.cs` |
 | 3D instanced draws + post | `KhaozEngine.Render3D/Rendering/` (`ModelRenderer`), `PixelPostProcessSettings.cs` |
 | Model materials and texture residency | `KhaozEngine.Render3D/Scene3D.MaterialTextureResidency.cs`, `Scene3D.MaterialMeshes.cs`, `Scene3D.SurfaceMapUpload.cs`, `Rendering/ModelRenderer.MaterialSampling.cs`, `Models/MaterialImageSource.cs`, `Models/MaterialImageCache.cs`, `Models/GltfLoader.MaterialMapReading.cs` |
-| Terrain splat pipeline | `KhaozEngine.Render3D/Internal/ShaderSources.cs` (`SplatFrag`), `Scene3D.cs` (`LoadSplatMaterial`), `KhaozEngine.Terrain.Render3D/TerrainScene3D.cs` (`LoadTerrainMaterial`) |
+| Terrain splat pipeline | `KhaozEngine.Render3D/Internal/ShaderSources.Terrain.cs` (`SplatFrag`), `Scene3D.cs` (`LoadSplatMaterial`), `KhaozEngine.Terrain.Render3D/TerrainScene3D.cs` (`LoadTerrainMaterial`) |
 | 2D batching | `KhaozEngine.Render2D/SpriteBatch.cs` + `Render2DSurface.cs` |
 | The backend seam | `KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuBackendSelector.cs`, `GpuCapabilities.cs`, `GpuClip.cs` |
 | Backend implementations | `KhaozEngine.Gpu.Metal/`, `KhaozEngine.Gpu.D3D11/`, `KhaozEngine.Gpu.Vulkan/` |
-| Shader source | `KhaozEngine.Render3D/Internal/ShaderSources.cs` (GLSL), `KhaozEngine.Render2D/Shaders/` and `KhaozEngine.Gpu/Shaders/` (Slang) |
+| Shader source | `KhaozEngine.Render3D/Internal/ShaderSources.*.cs` (GLSL), [shader manifests](SHADERS.md#engine-programs) (Slang) |
 | Geometry sources | `KhaozEngine.Render3D/MeshPrimitives.cs`, `MeshBuilder.cs`, `GltfLoader` |

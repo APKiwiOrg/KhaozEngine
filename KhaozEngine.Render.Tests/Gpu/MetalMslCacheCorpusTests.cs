@@ -46,14 +46,14 @@ namespace KhaozEngine.Tests.Gpu
 
             var cold = new MetalMslCache(temp.Path);
             var coldClock = Stopwatch.StartNew();
-            List<(string Name, MetalMslProgram Program, uint X, uint Y, uint Z)> emitted = BuildEverything(cold);
+            List<(string Name, MetalMslProgram Program)> emitted = BuildGraphics(cold);
             coldClock.Stop();
 
             // A FRESH INSTANCE ON THE SAME DIRECTORY, which is what a second launch is. Nothing is remembered in
             // memory, so a hit here is a hit off disk.
             var warm = new MetalMslCache(temp.Path);
             var warmClock = Stopwatch.StartNew();
-            List<(string Name, MetalMslProgram Program, uint X, uint Y, uint Z)> loaded = BuildEverything(warm);
+            List<(string Name, MetalMslProgram Program)> loaded = BuildGraphics(warm);
             warmClock.Stop();
 
             long bytes = Directory.GetFiles(temp.Path).Sum(f => new FileInfo(f).Length);
@@ -83,34 +83,25 @@ namespace KhaozEngine.Tests.Gpu
             for (int i = 0; i < emitted.Count; i++) AssertSame(emitted[i], loaded[i]);
         }
 
-        static List<(string Name, MetalMslProgram Program, uint X, uint Y, uint Z)> BuildEverything(
+        static List<(string Name, MetalMslProgram Program)> BuildGraphics(
             MetalMslCache cache)
         {
-            var built = new List<(string, MetalMslProgram, uint, uint, uint)>();
+            var built = new List<(string, MetalMslProgram)>();
 
             foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
             {
                 built.Add((program.Name,
-                    MetalShaderBuild.Pair(program.VertexGlsl, program.FragmentGlsl, cache, program.Name),
-                    0, 0, 0));
-            }
-
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                (MetalMslProgram program, uint x, uint y, uint z) = MetalShaderBuild.Compute(
-                    kernel.ComputeGlsl, cache, kernel.Name);
-                built.Add((kernel.Name, program, x, y, z));
+                    MetalShaderBuild.Pair(program.VertexGlsl, program.FragmentGlsl, cache, program.Name)));
             }
 
             return built;
         }
 
         static void AssertSame(
-            (string Name, MetalMslProgram Program, uint X, uint Y, uint Z) expected,
-            (string Name, MetalMslProgram Program, uint X, uint Y, uint Z) actual)
+            (string Name, MetalMslProgram Program) expected,
+            (string Name, MetalMslProgram Program) actual)
         {
             Assert.Equal(expected.Name, actual.Name);
-            Assert.Equal((expected.X, expected.Y, expected.Z), (actual.X, actual.Y, actual.Z));
             Assert.Equal(expected.Program.Stages.Count, actual.Program.Stages.Count);
 
             for (int i = 0; i < expected.Program.Stages.Count; i++)

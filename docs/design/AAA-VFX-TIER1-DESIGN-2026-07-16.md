@@ -85,8 +85,8 @@ precedent) as debugging and stylistic escapes.
 
 ### Testing
 
-- Headless: UBO layout size checks for the tonemap block, `ShaderValidation.ValidatePair` for
-  (FullscreenVert, TonemapFrag), existing suite green in both modes.
+- The original HDR acceptance called for a tonemap block size check, GLSL pair validation and a green suite
+  in both modes. [Shaders](../SHADERS.md#engine-programs) lists the current bundled tonemap and its variants.
 - GpuFacts (behavior, Metal-local): emissive 6x brightens over 1x through ACES, bloom with
   threshold above 1 extracts only over-range content, HDR toggle round-trip renders byte-stable,
   MSAA 4x resolves float16, the alpha-lane starfield marker survives the tonemap pass.

@@ -104,7 +104,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             VulkanShaderSet shaders = VulkanShaderSet.Require(description.ShaderSet, what);
             VulkanResourceLayout[] layouts = RequireLayouts(description.ResourceLayouts, what);
             if (shaders.Program is { } program)
-                GpuShaderBindingCheck.RequireMatches(program, Array.ConvertAll(layouts, layout => new GpuResourceLayoutDescription(layout.Elements.ToArray())));
+                GpuShaderBindingCheck.RequireMatches(program, DescribeLayouts(layouts));
 
             ulong pipelineLayout = _layouts.GetOrCreate(layouts);
             VulkanGraphicsPipelineSpec spec = VulkanGraphicsPipelineSpec.For(
@@ -129,6 +129,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             VulkanComputeShader shader = VulkanComputeShader.Require(description.Shader, what);
             VulkanResourceLayout[] layouts = RequireLayouts(description.ResourceLayouts, what);
+            if (shader.Program is { } program)
+                GpuShaderBindingCheck.RequireMatches(program, DescribeLayouts(layouts));
 
             ulong pipelineLayout = _layouts.GetOrCreate(layouts);
             VulkanComputePipelineSpec spec = VulkanComputePipelineSpec.For(pipelineLayout, shader.Module);
@@ -170,6 +172,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             return handles;
         }
+
+        static GpuResourceLayoutDescription[] DescribeLayouts(VulkanResourceLayout[] layouts)
+            => Array.ConvertAll(layouts, layout => new GpuResourceLayoutDescription(layout.Elements.ToArray()));
 
         static VulkanResourceLayout[] RequireLayouts(IGpuResourceLayout[]? declared, string what)
         {

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu;
 
@@ -15,23 +16,28 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
     public const string Format = "khaoz-shader-bundle";
 
     /// <summary>The only bundle format version this reader accepts.</summary>
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 2;
 
-    readonly Dictionary<string, Dictionary<string, GpuShaderProgram>> _byId;
+    const GpuShaderStages GraphicsStages = GpuShaderStages.Vertex | GpuShaderStages.Fragment;
+    readonly Dictionary<string, ProgramVariants> _byId;
 
     GpuShaderBundle(string slangVersion, ImmutableArray<GpuShaderProgram> programs,
-        Dictionary<string, Dictionary<string, GpuShaderProgram>> byId)
+        ImmutableArray<GpuComputeProgram> computePrograms, Dictionary<string, ProgramVariants> byId)
     {
         SlangVersion = slangVersion;
         Programs = programs;
+        ComputePrograms = computePrograms;
         _byId = byId;
     }
 
     /// <summary>The slangc version that compiled the bundle.</summary>
     public string SlangVersion { get; }
 
-    /// <summary>Every program in the bundle.</summary>
+    /// <summary>Every graphics program in the bundle.</summary>
     public IReadOnlyList<GpuShaderProgram> Programs { get; }
+
+    /// <summary>Every compute program in the bundle.</summary>
+    public IReadOnlyList<GpuComputeProgram> ComputePrograms { get; }
 
     /// <summary>Reads the bundle an assembly embeds as its <c>&lt;AssemblyName&gt;.khaoz.shaders.json</c> resource.</summary>
     public static GpuShaderBundle FromAssembly(Assembly assembly)
@@ -52,42 +58,81 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
         ArgumentNullException.ThrowIfNull(origin);
         try
         {
-            using var document = JsonDocument.Parse(utf8Json);
+            using var document = JsonDocument.Parse(utf8Json, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var root = document.RootElement;
             RequireFormat(root, origin);
             var programs = ImmutableArray.CreateBuilder<GpuShaderProgram>();
-            var byId = new Dictionary<string, Dictionary<string, GpuShaderProgram>>(StringComparer.Ordinal);
+            var computePrograms = ImmutableArray.CreateBuilder<GpuComputeProgram>();
+            var byId = new Dictionary<string, ProgramVariants>(StringComparer.Ordinal);
             foreach (var element in Field(root, "programs", JsonValueKind.Array).EnumerateArray())
             {
-                var program = ReadProgram(element);
-                if (!byId.TryGetValue(program.Id, out var variants))
-                    byId[program.Id] = variants = new Dictionary<string, GpuShaderProgram>(StringComparer.Ordinal);
-                if (!variants.TryAdd(program.Variant, program))
-                    throw new FormatException($"Program '{program.Id}' variant '{program.Variant}' appears twice.");
-                programs.Add(program);
+                var id = Text(element, "id");
+                var variant = Text(element, "variant");
+                var stages = Text(element, "kind") switch
+                {
+                    "graphics" => GraphicsStages,
+                    "compute" => GpuShaderStages.Compute,
+                    var kind => throw new FormatException($"Program '{id}' has unknown kind '{kind}'."),
+                };
+                RequireProgramFields(element, stages);
+                if (!byId.TryGetValue(id, out var variants))
+                    byId[id] = variants = new ProgramVariants(stages);
+                if (variants.Stages != stages)
+                    throw new FormatException($"Program '{id}' mixes graphics and compute variants.");
+
+                var bindings = ReadBindings(element, id);
+                ProgramVariant program;
+                if (stages == GraphicsStages)
+                {
+                    var graphics = ReadGraphics(element, id, variant, bindings);
+                    programs.Add(graphics);
+                    program = new ProgramVariant(graphics, null);
+                }
+                else
+                {
+                    var compute = ReadCompute(element, id, variant, bindings, origin);
+                    computePrograms.Add(compute);
+                    program = new ProgramVariant(null, compute);
+                }
+                if (!variants.Entries.TryAdd(variant, program))
+                    throw new FormatException($"Program '{id}' variant '{variant}' appears twice.");
             }
-            return new GpuShaderBundle(Text(root, "slangc"), programs.ToImmutable(), byId);
+            return new GpuShaderBundle(Text(root, "slangc"), programs.ToImmutable(), computePrograms.ToImmutable(), byId);
         }
         catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException)
         {
-            throw new ShaderValidationException(ShaderValidationRefusal.BundleCorrupt,
-                $"Shader bundle '{origin}' is malformed: {ex.Message}", ex) { Label = origin };
+            throw Corrupt(origin, ex);
         }
     }
 
     /// <inheritdoc/>
     public GpuShaderProgram Get(string id, string variant = "")
+        => RequireVariant(id, variant, GraphicsStages).Graphics!;
+
+    /// <inheritdoc/>
+    public GpuComputeProgram GetCompute(string id, string variant = "")
+        => RequireVariant(id, variant, GpuShaderStages.Compute).Compute!;
+
+    ProgramVariant RequireVariant(string id, string variant, GpuShaderStages stages)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(variant);
         if (!_byId.TryGetValue(id, out var variants))
             throw new ShaderValidationException(ShaderValidationRefusal.BundleProgramUnknown,
                 $"The shader bundle has no program '{id}'.") { Label = id };
-        return variants.TryGetValue(variant, out var program)
-            ? program
-            : throw new ShaderValidationException(ShaderValidationRefusal.BundleVariantUnknown,
+        if (!variants.Entries.TryGetValue(variant, out var program))
+            throw new ShaderValidationException(ShaderValidationRefusal.BundleVariantUnknown,
                 $"Shader program '{id}' has no variant '{variant}'.") { Label = id };
+        if (variants.Stages != stages)
+            throw new ShaderValidationException(ShaderValidationRefusal.BundleProgramKindMismatch,
+                $"Shader program '{id}' variant '{variant}' has stages {variants.Stages}, but the lookup requires {stages}.")
+            { Label = id, Stages = variants.Stages };
+        return program;
     }
+
+    static ShaderValidationException Corrupt(string origin, Exception problem)
+        => new(ShaderValidationRefusal.BundleCorrupt, $"Shader bundle '{origin}' is malformed: {problem.Message}", problem)
+        { Label = origin };
 
     static void RequireFormat(JsonElement root, string origin)
     {
@@ -101,19 +146,61 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
             { Label = origin, FormatVersion = version };
     }
 
-    static GpuShaderProgram ReadProgram(JsonElement element)
+    static void RequireProgramFields(JsonElement element, GpuShaderStages stages)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            var name = property.Name;
+            var known = name is "id" or "variant" or "kind" or "bindings"
+                || (stages == GraphicsStages
+                    ? name is "vertexPreciseMath" or "vertex" or "fragment"
+                    : name is "workgroupSize" or "compute");
+            if (!known)
+                throw new FormatException($"Program field '{name}' is unexpected.");
+        }
+    }
+
+    static List<GpuShaderBinding> ReadBindings(JsonElement element, string id)
     {
         var bindings = new List<GpuShaderBinding>();
         foreach (var b in Field(element, "bindings", JsonValueKind.Array).EnumerateArray())
             bindings.Add(new GpuShaderBinding(Text(b, "name"), Index(b, "set"), Index(b, "binding"),
                 Kind(Text(b, "kind")), Index(b, "metal"), Index(b, "hlsl")));
-        var id = Text(element, "id");
         RequireContiguous(id, bindings);
+        return bindings;
+    }
+
+    static GpuShaderProgram ReadGraphics(JsonElement element, string id, string variant, List<GpuShaderBinding> bindings)
+    {
         var precise = Field(element, "vertexPreciseMath", JsonValueKind.True, JsonValueKind.False).GetBoolean();
-        return new GpuShaderProgram(id, Text(element, "variant"), precise,
+        return new GpuShaderProgram(id, variant, precise,
             ReadStage(Field(element, "vertex", JsonValueKind.Object)),
             ReadStage(Field(element, "fragment", JsonValueKind.Object)), bindings);
     }
+
+    static GpuComputeProgram ReadCompute(JsonElement element, string id, string variant, List<GpuShaderBinding> bindings, string origin)
+    {
+        var dimensions = Field(element, "workgroupSize", JsonValueKind.Array);
+        if (dimensions.GetArrayLength() != 3)
+            throw new FormatException("Field 'workgroupSize' must list three positive integers.");
+        var size = (Dimension(dimensions[0]), Dimension(dimensions[1]), Dimension(dimensions[2]));
+        var compute = ReadStage(Field(element, "compute", JsonValueKind.Object));
+        try
+        {
+            if (SpirvLocalSize.ParseBundle(compute.Spirv.Span, id) != size)
+                throw new FormatException($"Program '{id}' workgroupSize disagrees with its SPIR-V LocalSize.");
+        }
+        catch (ShaderValidationException problem)
+        {
+            throw Corrupt(origin, problem);
+        }
+        return new GpuComputeProgram(id, variant, compute, bindings, size.Item1, size.Item2, size.Item3);
+    }
+
+    static uint Dimension(JsonElement value)
+        => value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var dimension) && dimension > 0
+            ? dimension
+            : throw new FormatException("Each workgroup dimension must be a positive 32-bit unsigned integer.");
 
     // A layout element's position is its binding on every backend, so a gap or a repeat has no layout to match.
     static void RequireContiguous(string id, List<GpuShaderBinding> bindings)
@@ -154,4 +241,12 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
             ? value
             : throw new FormatException($"Field '{name}' is {value.ValueKind}, not {string.Join(" or ", kinds)}.");
     }
+
+    sealed class ProgramVariants(GpuShaderStages stages)
+    {
+        public GpuShaderStages Stages { get; } = stages;
+        public Dictionary<string, ProgramVariant> Entries { get; } = new(StringComparer.Ordinal);
+    }
+
+    readonly record struct ProgramVariant(GpuShaderProgram? Graphics, GpuComputeProgram? Compute);
 }

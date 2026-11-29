@@ -6,7 +6,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-11-29
+2026-11-30
 
 - Width-bounded swing guides form a collision sheet from their roots to their virtual tips. Capsules and
   lower-layer chains can contact the cloth between guides. A detected crossing keeps its opening side
@@ -65,19 +65,35 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Vulkan software rasterizers. [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
 - The 2D shaders are Slang, compiled at build time into a bundle the owning assembly embeds. `SpriteBatch`,
   masked sprite draws and `GpuScaledCopy` load their programs through `GpuShaderBundle` and
-  `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` and no longer compile GLSL at load. Every factory they
-  draw through now receives a compiled program, so a fake or wrapping factory that serves them must implement or
-  forward `CreateShaders`. Their pixels match the committed goldens on all three backends. Games and players
-  need no new tool. Building the engine fetches the pinned slangc 2026.23, checks its SHA-256 and caches it
+  `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` and no longer compile GLSL at load. Their pixels match
+  the committed goldens on all three backends. Games and players need no new tool. Building the engine
+  fetches the pinned slangc 2026.23, checks its SHA-256 and caches it
   under `KHAOZ_SLANGC_CACHE`, and `SLANGC` names a local copy instead. [Shaders](docs/SHADERS.md)
+- Render3D builds its final blit, tonemap with colour grade, FXAA, bloom, distortion apply, palette, chain and
+  temporal outlines, transitions and motion-vectors view from Slang into an embedded shader bundle. These
+  passes load through `CreateShaders(GpuShaderProgram)`, and the renderer performance identity includes the
+  Render3D bundle.
+  [Shaders](docs/SHADERS.md)
+- The ocean FFT loads its Slang row and column programs from the Render3D bundle for 32, 64, 128 and 256 points.
+  The column pass writes the same displacement and derivative layers for water to sample. A replacement bake
+  prepares both native shaders and primes its row pass before it replaces the working bake.
+  [Ocean FFT](docs/SHADERS.md#ocean-fft)
+- Shader bundles now use format v2 with typed graphics and compute entries. Compute entries carry their
+  validated workgroup dimensions. Rebuild assemblies that embed v1 bundles before loading them with this
+  reader.
+- Factories serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
+  must implement or forward `CreateShaders(GpuShaderProgram)`. Factories serving the FFT ocean must implement
+  or forward `CreateComputeShader(GpuComputeProgram)`. Either interface default refuses with
+  `GpuCompiledShaderUnsupportedException`, a `NotSupportedException` with a reason, program id, variant
+  and factory type. Scene construction requires compiled programs even with optional post effects disabled.
 - A pipeline built from a compiled program refuses resource layouts that do not match its bindings one to one
   with `ShaderValidationRefusal.BundleLayoutMismatch`, and Direct3D 11 refuses bundled HLSL registers that
   differ from its layout rule with `D3D11RegisterMismatch`. A missing, stale or malformed bundle refuses at load
   with `BundleMissing`, `BundleFormatUnsupported` or `BundleCorrupt`, and `ShaderValidationException.FormatVersion`
   names the version it read. An unknown program or variant refuses with `BundleProgramUnknown` or
   `BundleVariantUnknown`.
-- The renderer performance shader identity hashes the Render2D shader bundle in place of the SpriteBatch GLSL,
-  so performance authorizations recorded before this release no longer match.
+- The renderer performance shader identity hashes the Render2D and Render3D bundles in place of the
+  SpriteBatch and ocean FFT GLSL. Performance authorizations recorded before this release no longer match.
 
 ## 24.11.0
 

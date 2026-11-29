@@ -58,7 +58,7 @@ namespace KhaozEngine.Tests.Gpu
             // Certified temporal resolve and accumulation add two compact layouts, and relief tile ground adds its
             // material layout. The detail history adds its classification, fine store and children layouts, and the
             // depth store that also writes visibility.
-            Assert.Equal(80, shapes.Count);
+            Assert.Equal(81, shapes.Count);
 
             for (int segment = 0; segment < harness.Rings.FramesInFlight; segment++)
             {

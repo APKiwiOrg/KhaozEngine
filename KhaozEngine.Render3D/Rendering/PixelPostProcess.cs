@@ -33,13 +33,10 @@ namespace KhaozEngine.Render3D.Rendering
         internal struct FinalUbo { public Vector4 Params; }   // .x=transparentBg, .y=flipV
         internal struct BrightUbo { public Vector4 Params; }       // .x=threshold, .y=knee
         internal struct CompositeUbo { public Vector4 Params; }    // .x=intensity
-        internal struct ToneUbo { public Vector4 Params; }         // .x=exposure, .y=operator, .z=chroma preservation
+        internal struct ToneUbo { public Vector4 Params; }         // .x=exposure, .y=operator, .z=chroma preservation, .w=grade strength
         internal struct ApplyUbo { public Vector4 Params; }        // .x=strength->UV scale, .y=max UV excursion clamp
 
-        // Palette-quantize UBO sizing. The GLSL block is `vec4 Colors[MaxPaletteColors]; vec4 Info;` and the CPU
-        // scratch mirrors it flat as floats. Named so UboLayoutTests can assert the scratch, the buffer, and the
-        // GLSL array length all agree. (internal for the same reason.)
-        internal const int MaxPaletteColors = 64;                         // GLSL: Colors[64]
+        internal const int MaxPaletteColors = 64;
         internal const int PaletteScratchFloats = (MaxPaletteColors + 1) * 4; // 64 colour vec4 + 1 info vec4 = 260 floats
         internal const uint PaletteBufferBytes = (uint)PaletteScratchFloats * sizeof(float); // 1040 bytes
         internal const uint EdgeBufferBytes = 64;                         // 4 vec4 (EdgeUbo)
@@ -56,23 +53,13 @@ namespace KhaozEngine.Render3D.Rendering
         internal const float DistortionUvScale = 0.04f;
         internal const float DistortionMaxExcursion = 0.05f;
 
-        // Bloom blur UBO sizing. GLSL: `vec4 Texel; vec4 Params; vec4 Weights[BlurWeightSlots];` (BloomBlurFrag).
-        // The CPU scratch mirrors it flat as floats (Texel + Params + Weights), like the palette scratch above.
-        // TWO buffers (H and V) exist because the blur direction differs per axis and both draws happen inside
-        // Run's active render pass, where UpdateBuffer must not be called (PrepareUniforms uploads everything
-        // BEFORE any SetFramebuffer this frame) - so both directions are pre-baked into separate buffers here.
-        internal const int BlurWeightSlots = BloomMath.MaxRadius + 1;         // GLSL: Weights[9] (radius 0..8)
+        internal const int BlurWeightSlots = BloomMath.MaxRadius + 1;
         internal const int BlurScratchFloats = 4 + 4 + BlurWeightSlots * 4;   // Texel + Params + Weights = 44 floats
         internal const uint BlurBufferBytes = (uint)BlurScratchFloats * sizeof(float); // 176 bytes
 
         readonly IGpuDevice _gd;
-        // Each fullscreen pass is a (FullscreenVert, <pass frag>) shader pair. They are compiled through a
-        // (vert,frag)-keyed cache so an identical pair is cross-compiled and disposed exactly once. The post passes
-        // have distinct frags, but the cache keeps the shared vertex source from being recompiled if any pair ever
-        // recurs, and gives a single owner list for correct one-time disposal. The public Gpu API
-        // (CreateShadersFromSpirv compiles a PAIR and returns an opaque IGpuShaderSet) is unchanged.
-        readonly Dictionary<(string vert, string frag), IGpuShaderSet> _shaderCache = new();
-        readonly IGpuShaderSet _palFrag, _edgeFrag, _blitFrag, _fxaaFrag, _toneFrag;
+        readonly Dictionary<(string id, string variant), IGpuShaderSet> _shaderCache = new();
+        readonly IGpuShaderSet _palFrag, _edgeFrag, _fxaaFrag, _toneFrag;
         readonly IGpuShaderSet _brightFrag, _blurFrag, _compositeFrag, _applyFrag;
         readonly IGpuResourceLayout _palLayout, _edgeLayout, _blitLayout, _fxaaLayout, _toneLayout;
         readonly IGpuResourceLayout _brightLayout, _blurLayout, _compositeLayout, _applyLayout;
@@ -107,33 +94,34 @@ namespace KhaozEngine.Render3D.Rendering
             res is TemporalPostTargets && s.EffectiveAaMode == AntiAliasingMode.Temporal
             && s.Temporal.ResolvedSharpness > 0f;
 
-        public PixelPostProcess(IGpuDevice gd, GpuOutputDescription pingOutput, GpuOutputDescription swapchainOutput)
+        public PixelPostProcess(IGpuDevice gd, GpuOutputDescription pingOutput, GpuOutputDescription swapchainOutput,
+            PreparedPostShaders? prepared = null)
         {
             _gd = gd;
             var f = gd.Factory;
+            IGpuShaderSet Load(string id) => Program(f, id, prepared);
 
             _palBuf = f.CreateBuffer(new GpuBufferDescription(PaletteBufferBytes, GpuBufferUsage.UniformBuffer)); // 64 vec4 + 1 vec4
             _edgeBuf = f.CreateBuffer(new GpuBufferDescription(EdgeBufferBytes, GpuBufferUsage.UniformBuffer)); // 4 vec4
             _finalBuf = f.CreateBuffer(new GpuBufferDescription(FinalBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4
             _fxaaBuf = f.CreateBuffer(new GpuBufferDescription(FxaaBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4 (rcpFrame)
             _brightBuf = f.CreateBuffer(new GpuBufferDescription(BrightBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4
-            _blurBufH = f.CreateBuffer(new GpuBufferDescription(BlurBufferBytes, GpuBufferUsage.UniformBuffer)); // Texel+Params(H)+Weights
-            _blurBufV = f.CreateBuffer(new GpuBufferDescription(BlurBufferBytes, GpuBufferUsage.UniformBuffer)); // Texel+Params(V)+Weights
+            // Each axis needs its own uniform buffer because both must be uploaded before render pass recording.
+            _blurBufH = f.CreateBuffer(new GpuBufferDescription(BlurBufferBytes, GpuBufferUsage.UniformBuffer));
+            _blurBufV = f.CreateBuffer(new GpuBufferDescription(BlurBufferBytes, GpuBufferUsage.UniformBuffer));
             _compositeBuf = f.CreateBuffer(new GpuBufferDescription(CompositeBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4
             _toneBuf = f.CreateBuffer(new GpuBufferDescription(ToneBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4
             _applyBuf = f.CreateBuffer(new GpuBufferDescription(ApplyBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4
 
-            // Each pass is its own vert+frag pair (FullscreenVert is the shared vertex source), compiled through
-            // the (vert,frag) cache so each unique pair compiles + disposes once.
-            _palFrag = Pair(f, ShaderSources.PaletteFrag);
-            _edgeFrag = Pair(f, ShaderSources.EdgeFrag);
-            _blitFrag = Pair(f, ShaderSources.BlitFrag);
-            _fxaaFrag = Pair(f, ShaderSources.FxaaFrag);
-            _brightFrag = Pair(f, ShaderSources.BloomBrightFrag);
-            _blurFrag = Pair(f, ShaderSources.BloomBlurFrag);
-            _compositeFrag = Pair(f, ShaderSources.BloomCompositeFrag);
-            _toneFrag = Pair(f, ShaderSources.TonemapFrag);
-            _applyFrag = Pair(f, ShaderSources.DistortionApplyFrag);
+            _palFrag = Load(PostProgramIds.Palette);
+            _edgeFrag = Load(PostProgramIds.Edge);
+            IGpuShaderSet blit = Load(PostProgramIds.Blit);
+            _fxaaFrag = Load(PostProgramIds.Fxaa);
+            _brightFrag = Load(PostProgramIds.BloomBright);
+            _blurFrag = Load(PostProgramIds.BloomBlur);
+            _compositeFrag = Load(PostProgramIds.BloomComposite);
+            _toneFrag = Load(PostProgramIds.Tonemap);
+            _applyFrag = Load(PostProgramIds.DistortionApply);
 
             _palLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 T("Src"), S("Samp"), U("Pal")));
@@ -156,7 +144,7 @@ namespace KhaozEngine.Render3D.Rendering
 
             _palPipe = FullscreenPipeline(f, _palFrag, _palLayout, pingOutput);
             _edgePipe = FullscreenPipeline(f, _edgeFrag, _edgeLayout, pingOutput);
-            _blitPipe = FullscreenPipeline(f, _blitFrag, _blitLayout, swapchainOutput);
+            _blitPipe = FullscreenPipeline(f, blit, _blitLayout, swapchainOutput);
             _fxaaPipe = FullscreenPipeline(f, _fxaaFrag, _fxaaLayout, pingOutput); // FXAA writes a ping (pre-blit)
             _tonePipe = FullscreenPipeline(f, _toneFrag, _toneLayout, pingOutput); // tonemap writes a ping (HDR mode)
             // Bloom bright-pass + blur write the half-res BloomA/BloomB pair, which share PingA/PingB's format
@@ -170,15 +158,11 @@ namespace KhaozEngine.Render3D.Rendering
             _pingOutput = pingOutput;
         }
 
-        // Compile (or reuse) the (FullscreenVert, frag) pair. Memoized on the source strings so a repeated pair is
-        // cross-compiled once and, via _shaderCache, disposed once. The shared FullscreenVert source is the vert of
-        // every pass, so this is where "compile the shared fullscreen VS once per unique pair" lives without
-        // reaching into the opaque IGpuShaderSet or changing the public Gpu API.
-        IGpuShaderSet Pair(IGpuResourceFactory f, string frag)
+        IGpuShaderSet Program(IGpuResourceFactory f, string id, PreparedPostShaders? prepared = null, string variant = "")
         {
-            var key = (ShaderSources.FullscreenVert, frag);
+            var key = (id, variant);
             if (_shaderCache.TryGetValue(key, out var cached)) return cached;
-            var set = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, frag);
+            var set = prepared is null ? f.CreateShaders(Render3DShaderBundle.Get(id, variant)) : prepared.Take(id);
             _shaderCache[key] = set;
             return set;
         }
@@ -242,14 +226,7 @@ namespace KhaozEngine.Render3D.Rendering
             // chain, so it joins neither parity. Every other chain keeps s.Outline exactly.
             bool outlineInChain = OutlineRunsInChain(s, res);
 
-            // MRT-flip parity for the edge pass: every fullscreen chain pass flips the image vertically, but the
-            // NormalTex/DepthColorTex the edge pass ALSO reads are raw MRT attachments that never pass through the
-            // chain. When an ODD number of chain passes precede the outline pass (mirrors Run's per-mode order:
-            // bloom + tonemap + sharpen + quantize in HDR, sharpen + quantize in legacy), the chain content arrives
-            // vertically flipped relative to those raw textures, so the edge pass must flip its normal/depth sampling
-            // to match (Fade.z, consumed by EdgeFrag). The historical golden-covered configs (legacy, quantize off)
-            // compute 0 here and stay byte-identical. This also fixes the latent legacy quantize+outline mirror, where
-            // the edge field rendered upside down relative to the palette-quantized image.
+            // Each prior pass flips chain colour relative to the raw MRTs. post.edge uses Fade.z to align its taps.
             int passesBeforeOutline = (distortionRuns ? 1 : 0) + (sharpenRuns ? 1 : 0) + (s.Hdr.Enabled
                 ? (bloomRuns ? 1 : 0) + 1 + (s.Quantize ? 1 : 0)
                 : (s.Quantize ? 1 : 0));
@@ -318,22 +295,8 @@ namespace KhaozEngine.Render3D.Rendering
                 cl.UpdateBuffer(_applyBuf, 0, in apply);
             }
 
-            // Bug A: each fullscreen post pass flips vertically; the on-screen orientation depends on the parity of
-            // how many ran. The blit cancels it so EVERY config is upright: flip the sampled V iff the number of
-            // preceding post passes is EVEN. This rule is fully generic in the pass COUNT and order-independent - it
-            // does not assume any particular default or chain order. The engine default (outline OFF, quantize off,
-            // bloom off, fxaa off) with HDR off has 0 preceding passes (even) => flipV=1: the blit un-flips the single
-            // scene render so the bare-default frame is upright (the same even-parity branch bloom-on already
-            // exercises). That path is guarded on-device by DefaultPost_RendersUprightWithoutOutline and by
-            // Golden3D_OutlineToggle_DoesNotFlip's outline-off branch. Pinning outline ON (as the committed 3D
-            // goldens now do explicitly) restores 1 preceding pass (odd) => no flip => byte-identical to those
-            // outline-on reference PNGs. Tonemap contributes exactly ONE main-chain pass whenever HDR is on (it runs
-            // once, directly after bloom). Bloom contributes exactly ONE net pass (the composite pass that writes back
-            // into the main ping chain) - the bright-pass + separable blur are an off-chain branch (see
-            // BloomCompositeFrag's fixed internal un-flip) and do not add to the main chain's parity. This rule
-            // depends only on the settings, matching Run's pass sequence exactly in BOTH the HDR and legacy orders.
-            // The distortion apply pass adds exactly one net main-chain pass (the FIRST pass, before either mode's
-            // branch), so it joins the blit flip parity too, and so does the temporal sharpen.
+            // The final blit compensates for the scene's vertical flip and each main-chain pass's flip.
+            // Bloom's composite corrects its own auxiliary branch, so bloom contributes one main-chain flip.
             int precedingPasses = (distortionRuns ? 1 : 0) + (sharpenRuns ? 1 : 0) + (s.Hdr.Enabled ? 1 : 0)
                                 + (s.Quantize ? 1 : 0) + (outlineInChain ? 1 : 0) + (bloomRuns ? 1 : 0) + (runFxaa ? 1 : 0);
             float flipV = (precedingPasses % 2) == 0 ? 1f : 0f;
@@ -430,10 +393,7 @@ namespace KhaozEngine.Render3D.Rendering
                     cl.Draw(3);
                 }
 
-                // Separable gaussian blur: horizontal (BloomA -> BloomB), then vertical (BloomB -> BloomA). Always
-                // both passes run (even Radius=0, a 1-tap no-op blur) so the bloom branch is a FIXED 3 fullscreen
-                // passes from Src regardless of the Radius knob - the composite shader's fixed vertical-unflip
-                // correction (see BloomCompositeFrag) assumes exactly this count.
+                // Both axes run even at radius zero so the composite shader's vertical correction still applies.
                 using (Profiling?.Pass(cl, "post.bloom.horizontal") ?? default)
                 {
                     cl.SetFramebuffer(res.BloomBFB!);

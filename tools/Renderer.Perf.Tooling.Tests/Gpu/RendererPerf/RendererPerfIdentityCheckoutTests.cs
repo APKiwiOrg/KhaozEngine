@@ -18,7 +18,8 @@ public sealed class RendererPerfIdentityCheckoutTests
             "KhaozEngine.Render3D/Internal/ShaderSources*.cs").Split('\0', StringSplitOptions.RemoveEmptyEntries);
         Assert.NotEmpty(sources);
         string[] inputs = [.. sources,
-            "KhaozEngine.Render3D/Internal/OceanComputeShaders.cs",
+            .. checkout.Git("ls-files", "-z", "--", "KhaozEngine.Render3D/Shaders")
+                .Split('\0', StringSplitOptions.RemoveEmptyEntries),
             "KhaozEngine.Render3D/Internal/TemporalResolveUniforms.cs",
             "KhaozEngine.Render3D/Internal/CascadeShadowSelectionSource.cs",
             "KhaozEngine.Render3D/Internal/WaterColumnShaderSource.cs",

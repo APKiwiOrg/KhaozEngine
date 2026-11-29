@@ -71,6 +71,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                         + "the GLSL or Slang source it came from. FXC said: " + detail)
                     {
                         Label = label,
+                        Stage = D3D11ShaderProfile.StageFor(profile),
                         Profile = profile,
                         HResult = result.Code,
                         Diagnostic = detail,

@@ -31,19 +31,27 @@ uint32_t big_endian_u32(std::span<const uint8_t, 4> bytes) noexcept {
     return value;
 }
 
-bool has_xing_count(std::span<const uint8_t> tag) noexcept {
+struct Mp3Counts {
+    uint32_t frames = 0;
+    uint32_t bytes = 0;
+};
+
+Mp3Counts xing_counts(std::span<const uint8_t> tag) noexcept {
+    Mp3Counts counts;
     if (tag.size() < 8 || (std::memcmp(tag.data(), "Xing", 4) != 0 && std::memcmp(tag.data(), "Info", 4) != 0)) {
-        return false;
+        return counts;
     }
 
     const auto flags = big_endian_u32(tag.subspan<4, 4>());
     const bool has_frames = (flags & 1u) != 0;
-    if (has_frames && tag.size() >= 12 && big_endian_u32(tag.subspan<8, 4>()) != 0) {
-        return true;
+    if (has_frames && tag.size() >= 12) {
+        counts.frames = big_endian_u32(tag.subspan<8, 4>());
     }
     const size_t byte_count_offset = has_frames ? 12 : 8;
-    return (flags & 2u) != 0 && tag.size() >= byte_count_offset + 4 &&
-           big_endian_u32(tag.subspan(byte_count_offset).first<4>()) != 0;
+    if ((flags & 2u) != 0 && tag.size() >= byte_count_offset + 4) {
+        counts.bytes = big_endian_u32(tag.subspan(byte_count_offset).first<4>());
+    }
+    return counts;
 }
 
 } // namespace
@@ -60,17 +68,20 @@ bool Mp3FrameHeader::compatible_with(const Mp3FrameHeader& other) const noexcept
 bool is_mp3_metadata_frame(const Mp3Frame& frame) noexcept {
     // FFmpeg reads the first frame's Xing/Info and VBRI headers at these MPEG offsets.
     const size_t xing_offset = mp3_header_bytes + frame.header.side_info_bytes;
-    if (frame.bytes.size() >= xing_offset && has_xing_count(frame.bytes.subspan(xing_offset))) {
-        return true;
+    Mp3Counts counts;
+    if (frame.bytes.size() >= xing_offset) {
+        counts = xing_counts(frame.bytes.subspan(xing_offset));
     }
 
     constexpr size_t vbri_offset = mp3_header_bytes + 32;
-    if (frame.bytes.size() < vbri_offset + 18) {
-        return false;
+    if (frame.bytes.size() >= vbri_offset + 18) {
+        const auto tag = frame.bytes.subspan<vbri_offset>();
+        if (std::memcmp(tag.data(), "VBRI", 4) == 0 && tag[4] == 0 && tag[5] == 1) {
+            counts.bytes = big_endian_u32(tag.subspan<10, 4>());
+            counts.frames = big_endian_u32(tag.subspan<14, 4>());
+        }
     }
-    const auto tag = frame.bytes.subspan<vbri_offset>();
-    return std::memcmp(tag.data(), "VBRI", 4) == 0 && tag[4] == 0 && tag[5] == 1 &&
-           (big_endian_u32(tag.subspan<10, 4>()) != 0 || big_endian_u32(tag.subspan<14, 4>()) != 0);
+    return counts.frames != 0 || counts.bytes != 0;
 }
 
 std::span<const uint8_t> Mp3Stream::peek(size_t required) noexcept {
@@ -128,7 +139,7 @@ bool Mp3Stream::confirms_run(const Mp3FrameHeader& candidate, size_t free_format
         }
         offset += size;
     }
-    return peek(offset).size() >= offset;
+    return count == SyncFrames::anchored_free_format || peek(offset).size() >= offset;
 }
 
 bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrames count) noexcept {
@@ -147,10 +158,11 @@ bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrame
 }
 
 std::optional<Mp3FrameHeader> Mp3Stream::find_frame_run() noexcept {
+    free_format_bytes_ = 0;
     while (peek(mp3_header_bytes).size() >= mp3_header_bytes) {
         const auto header = header_at(0);
         if (header && (format_.sample_rate == 0 || format_.compatible_with(*header))) {
-            const bool confirmed = header->frame_size(free_format_bytes_) != 0
+            const bool confirmed = header->unpadded_bytes != 0
                                        ? confirms_run(*header, free_format_bytes_, SyncFrames::search)
                                        : find_free_format_size(*header, SyncFrames::search);
             if (confirmed) {

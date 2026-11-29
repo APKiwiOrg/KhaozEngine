@@ -9,6 +9,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <vector>
 
 namespace {
 
@@ -284,6 +285,64 @@ TEST_CASE("Bad sources report reasons without disturbing a valid decoder") {
     CHECK(result.frames_written == 1);
     CHECK(buffer[0] == pcm[0]);
     CHECK(buffer[1] == pcm[1]);
+}
+
+TEST_CASE("MP3 framing preserves complete PCM before EOF or a short frame") {
+    TestFile asset(u8"framing.mp3");
+    std::ofstream file("framing.mp3", std::ios::binary);
+    struct FrameRun {
+        size_t count;
+        size_t length;
+        char bitrate_field = 0;
+    };
+    const auto silent_frames = [&file](FrameRun run) {
+        std::vector<char> frame(run.length);
+        frame[0] = '\xff';
+        frame[1] = '\xfb';
+        frame[2] = run.bitrate_field;
+        frame[3] = '\xc0';
+        for (size_t i = 0; i < run.count; ++i) {
+            file.write(frame.data(), static_cast<std::streamsize>(run.length));
+        }
+    };
+    uint32_t complete_frames = 0;
+    bool truncated = false;
+    SUBCASE("third free-format header establishes spacing before a short frame") {
+        silent_frames({.count = 2, .length = 208});
+        silent_frames({.count = 1, .length = 4});
+        complete_frames = 2;
+        truncated = true;
+    }
+    SUBCASE("free-format run after a gap has a different frame size") {
+        silent_frames({.count = 5, .length = 208});
+        file.put(0);
+        silent_frames({.count = 4, .length = 313});
+        complete_frames = 9;
+    }
+    SUBCASE("version-one VBRI clears the Xing count") {
+        silent_frames({.count = 3, .length = 208, .bitrate_field = 0x50});
+        file.seekp(21);
+        file.write("Xing\0\0\0\1\0\0\0\2", 12);
+        file.seekp(36);
+        file.write("VBRI\0\1", 6);
+        complete_frames = 3;
+    }
+    file.close();
+    REQUIRE(file.good());
+    OpenDecoder decoder("framing.mp3");
+    REQUIRE(decoder.status == KHAOZ_OK);
+    REQUIRE(decoder.info.channels == 1);
+    std::array<int16_t, 1152> samples{};
+    khaoz_audio_decoder_read_result result{};
+    for (uint32_t i = 0; i < complete_frames; ++i) {
+        REQUIRE(khaoz_audio_decoder_read(decoder.info.decoder, samples.data(), 1152, &result) == KHAOZ_OK);
+        REQUIRE(result.frames_written == 1152);
+    }
+    const auto status = khaoz_audio_decoder_read(decoder.info.decoder, samples.data(), 1152, &result);
+    CHECK(status == (truncated ? KHAOZ_ERROR_FAULTED : KHAOZ_OK));
+    CHECK(result.reason == (truncated ? KHAOZ_AUDIO_DECODE_MALFORMED_DATA : KHAOZ_AUDIO_DECODE_NONE));
+    CHECK(result.end_of_stream == (truncated ? 0u : 1u));
+    CHECK(result.frames_written == 0);
 }
 
 TEST_CASE("Compressed mono and stereo decode incrementally") {

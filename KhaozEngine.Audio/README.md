@@ -75,7 +75,10 @@ The internal native PCM decoder streams a resolved WAV, MP3 or Ogg Vorbis file t
 library uses miniaudio for 16-bit PCM WAV and MP3 and Xiph vorbisfile for Vorbis.
 MP3 decoding starts at a valid header at byte zero or after leading ID3v2 tags and walks forward
 by physical frame size. Starting at any other offset or resuming after a break requires four
-consistent frames. First-frame Xing, Info and VBRI metadata follow the demuxer's field rules.
+complete, consistent frames. A free-format run derives its size from header spacing. At an anchored
+start, the third header establishes that spacing even when its frame is short. Each run after a break
+establishes its own size. For the first frame, version-1 VBRI counts override Xing or Info counts.
+The decoder skips that frame when either the resulting frame count or byte count is nonzero.
 Bytes after the final frame are trailer data. A partial MPEG frame is malformed.
 The WAV reader checks RIFF chunk boundaries throughout the file and reports truncated PCM during reads. The stock OpenAL backends use the managed decoders and require no native decoder
 initialization.

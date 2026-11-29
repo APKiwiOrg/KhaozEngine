@@ -168,6 +168,61 @@ public sealed class NativePcmDecoderTests(ITestOutputHelper output)
     }
 
     [NativeTheory]
+    [InlineData("short third free-format frame", 2)]
+    [InlineData("new free-format size after gap", 9)]
+    [InlineData("zero VBRI counts after Xing", 3)]
+    public void Mp3ReadsEachCompleteFrame(string scenario, int completeFrames)
+    {
+        using var scratch = new AudioTestFiles();
+        string path = scratch.PathFor("frames.mp3");
+        using (var stream = File.Create(path))
+        {
+            void WriteSilentFrames(int count, int length, byte bitrate = 0)
+            {
+                var frame = new byte[length];
+                frame[0] = 0xff;
+                frame[1] = 0xfb;
+                frame[2] = bitrate;
+                frame[3] = 0xc0;
+                for (int i = 0; i < count; ++i)
+                    stream.Write(frame);
+            }
+
+            switch (scenario)
+            {
+                case "short third free-format frame":
+                    WriteSilentFrames(2, 208);
+                    WriteSilentFrames(1, 4);
+                    break;
+                case "new free-format size after gap":
+                    WriteSilentFrames(5, 208);
+                    stream.WriteByte(0);
+                    WriteSilentFrames(4, 313);
+                    break;
+                case "zero VBRI counts after Xing":
+                    WriteSilentFrames(3, 208, 0x50);
+                    stream.Position = 21;
+                    stream.Write("Xing\0\0\0\u0001\0\0\0\u0002"u8);
+                    stream.Position = 36;
+                    stream.Write("VBRI\0\u0001"u8);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(scenario));
+            }
+        }
+
+        using var decoder = NativePcmDecoder.Open(path);
+        Assert.Equal(1, decoder.Channels);
+        var samples = new short[1152];
+        for (int i = 0; i < completeFrames; ++i)
+            Assert.Equal(samples.Length, decoder.ReadSamples(samples, 0, samples.Length));
+        if (scenario == "short third free-format frame")
+            Assert.Throws<InvalidDataException>(() => decoder.ReadSamples(samples, 0, samples.Length));
+        else
+            Assert.Equal(0, decoder.ReadSamples(samples, 0, samples.Length));
+    }
+
+    [NativeTheory]
     [InlineData(1)]
     [InlineData(5)]
     public void WavReadCanSplitAStereoFrame(int count)

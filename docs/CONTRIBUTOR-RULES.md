@@ -292,6 +292,11 @@ id is `KhaozEngine.Sharding`, not `KhaozEngine.World`, because a World package s
 
 ## Build and CI
 
+Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
+normally while the [five guarded workflows](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
+their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU
+validation separately. Landing and milestone gates carry neither label and run every leg.
+
 Run from the repository root:
 
 ```sh
@@ -321,10 +326,11 @@ Canonical project selection uses actual file identity, never a basename match. O
 native engine shards never run or discover the tooling suite. `tooling-validation.yml` owns its free
 three-OS validation and the prerequisite gate for separately authorized renderer campaigns.
 Its `select` job is bounded at five minutes and watches the inputs of the four free tooling suites
-on main pushes and pull requests. A new commit on a pull request cancels that pull request's older
-run. Main pushes, manual dispatches, reusable calls and reruns each have their own run group, so no
-later event can interrupt a renderer prerequisite and a retried older run cannot cancel the current
-commit's run. Product CI runs its registered tooling fixtures on a full or tooling selection.
+on main pushes and pull requests. A new commit on a pull request cancels older runs in its PR group.
+Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
+group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel
+the current commit's run. Product CI runs its registered tooling fixtures on a full or tooling
+selection.
 
 Every workflow job has a time limit, so a hung step stops long before the six hour default. The
 jobs on the release path, in `ci.yml`, `cross-platform-gpu.yml` and `gpu-hosted-bench.yml`, take

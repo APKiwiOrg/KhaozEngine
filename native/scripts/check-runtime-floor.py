@@ -37,17 +37,51 @@ TARGET_SELECTORS = {
     "-arch", "-march", "-mcpu", "-mtune", "-target", "--target",
     "-target-cpu", "-target-feature", "-triple", "-tune-cpu",
 }
+INDIRECT_OPTION_PREFIXES = (
+    "-X", "--config", "-Wa,", "-Wp,", "-Wl,", "-specs", "--specs", "-wrapper", "-fplugin",
+)
+MACOS_CLANG_PCH_FILES = {
+    "-emit-pch": "cmake_pch.hxx.pch",
+    "-include": "cmake_pch.hxx",
+    "-include-pch": "cmake_pch.hxx.pch",
+}
 
 
-def machine_options(options):
-    arguments = iter(option.removeprefix("-Xclang=") for option in options if option != "-Xclang")
+def audit_clang_pch(entry, arguments):
+    option = next(arguments, "")
+    filename = MACOS_CLANG_PCH_FILES.get(option)
+    require(filename is not None, f"{entry['file']}: unexpected Clang forwarding option {option!r}")
+    directory = Path(entry.get("directory", ""))
+    output = directory / entry.get("output", "")
+    target = next((parent for parent in output.parents
+                   if parent.name.endswith(".dir") and parent.parent.name == "CMakeFiles"
+                   and directory in parent.parents), None)
+    require(directory.is_absolute() and target is not None,
+            f"{entry['file']}: expected a CMake output for Clang precompiled header options")
+    expected = target / filename
+    if option == "-emit-pch":
+        require(output == expected and directory / entry["file"] == target / "cmake_pch.hxx.cxx",
+                f"{entry['file']}: unexpected Clang precompiled header generation")
+    else:
+        marker = next(arguments, "")
+        operand = next(arguments, "")
+        require(marker == "-Xclang" and directory / operand == expected,
+                f"{entry['file']}: {option} must forward the target's generated {filename}")
+
+
+def machine_options(rid, entry):
+    arguments = iter(compiler_options(entry, rid))
     for option in arguments:
         key, separator, value = option.partition("=")
-        if key in TARGET_SELECTORS:
+        if option == "-Xclang" and rid == "osx-arm64":
+            audit_clang_pch(entry, arguments)
+        elif key in TARGET_SELECTORS:
             yield f"{key}={value if separator else next(arguments, '')}"
         elif option.casefold().startswith(("/arch:", "-arch:")):
             yield "/arch:" + option.split(":", 1)[1].casefold()
-        elif option.startswith(("-m", "-target", "--target", "+")):
+        elif (option.startswith(("-m", "-target", "--target", "+", *INDIRECT_OPTION_PREFIXES))
+              or option.casefold().startswith(("/clang:", "-clang:"))
+              or (rid == "win-x64" and option.casefold() in {"/link", "-link"})):
             yield option
 
 
@@ -56,7 +90,7 @@ def audit_target_flags(rid, entries):
     allowed = ALLOWED_MACHINE_OPTIONS[rid]
     baseline = LINUX_BASELINES.get(rid)
     for entry in entries:
-        flags = list(machine_options(compiler_options(entry, rid)))
+        flags = list(machine_options(rid, entry))
         for flag in flags:
             require(flag in allowed, f"{entry['file']}: {flag} is not allowed for the {ISA_FLOORS[rid]} target floor")
         if baseline is not None:

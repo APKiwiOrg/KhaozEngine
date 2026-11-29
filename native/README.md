@@ -35,7 +35,9 @@ Native configure and build run with vendored sources and outbound networking den
 record the compiler, target flags, no-egress check, runtime dependencies and separate library and symbol
 hashes. The floor audit checks per-file target flags against a RID-specific allowlist and records the
 SHA-256 of both the library and its compilation database. Linux builds declare the baseline
-architecture explicitly, and macOS uses the default Apple arm64 target. The audit also checks
+architecture explicitly, and macOS uses the default Apple arm64 target. The audit accepts macOS
+Clang forwarding for CMake-generated precompiled headers and requires compiler options directly
+in the database. The audit also checks
 system libc++ and macOS 15.0, system-only Windows imports and the glibc 2.28 ceiling on Linux.
 Build failures publish their available receipts
 in a separate diagnostic artifact.

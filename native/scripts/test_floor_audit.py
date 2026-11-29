@@ -147,6 +147,43 @@ class FloorAuditRejectsWrongArchOrUnexpectedRuntime(unittest.TestCase):
         entry = compile_entry("library.cpp", ("-march=x86-64", "-msse2", "-mfpmath=sse", "-m64"))
         AUDIT["audit_target_flags"]("linux-x64", [entry])
 
+    def test_refuses_forwarding_and_indirection_outside_the_build_options(self):
+        cases = [
+            ("win-x64", ("/arch:SSE2",), (
+                ("/clang:-mxop",), ("-clang:-mxop",),
+            )),
+            ("osx-arm64", ("-arch", "arm64", "-mmacosx-version-min=15.0"), (
+                ("--config=x.cfg",), ("--config", "x.cfg"),
+                ("--config-system-dir=x",), ("--config-user-dir", "x"),
+                ("@missing.rsp",), ("--", "@missing.rsp"),
+                ("-Xarch_arm64", "-mcpu=apple-m4"),
+                ("-Xarch_arm64", "-mmacosx-version-min=15.0"),
+                ("-Xclang", "-target-feature", "-Xclang", "+sme2"),
+                ("-Xclang=-include", "external.hpp"),
+            )),
+        ]
+        for rid, baseline, rejected in cases:
+            AUDIT["audit_target_flags"](rid, [compile_entry("baseline.cpp", baseline)])
+            for flags in rejected:
+                with self.subTest(rid=rid, flags=flags), self.assertRaises(ValueError):
+                    AUDIT["audit_target_flags"](rid, [compile_entry("second.cpp", (*baseline, *flags))])
+
+    def test_accepts_only_generated_macos_precompiled_header_paths(self):
+        directory = Path(__file__).resolve().parent / "build"
+        target = directory / "CMakeFiles" / "native.dir"
+        baseline = ("-arch", "arm64", "-mmacosx-version-min=15.0")
+        header_path = str(target / "cmake_pch.hxx")
+        header = ("-Xclang", "-include", "-Xclang", header_path)
+        compiled = ("-Xclang", "-include-pch", "-Xclang", str(target / "cmake_pch.hxx.pch"))
+        generator = compile_entry(str(target / "cmake_pch.hxx.cxx"), (*baseline, "-Xclang", "-emit-pch", *header))
+        generator.update(directory=str(directory), output=str(target / "cmake_pch.hxx.pch"))
+        consumer = compile_entry("library.cpp", (*baseline, *compiled, *header))
+        consumer.update(directory=str(directory), output=str(target / "library.cpp.o"))
+        AUDIT["audit_target_flags"]("osx-arm64", [generator, consumer])
+        consumer["arguments"][consumer["arguments"].index(header_path)] = str(directory / "external.hpp")
+        with self.assertRaises(ValueError):
+            AUDIT["audit_target_flags"]("osx-arm64", [generator, consumer])
+
     def test_absent_compile_evidence_cannot_use_elf_note_as_proof(self):
         AUDIT["audit_linux"]("linux-x64", ELF)
         for entries in ([], [compile_entry("baseline.cpp", ())]):

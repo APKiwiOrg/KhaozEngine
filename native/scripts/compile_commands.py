@@ -29,8 +29,8 @@ def compiler_options(entry, rid):
     if not isinstance(arguments, list) or len(arguments) < 2 or not all(isinstance(arg, str) for arg in arguments):
         raise ValueError(f"{source}: missing compiler invocation")
     options = arguments[1:]
-    if "--" in options:
-        options = options[:options.index("--")]
     if not options or any(option.startswith("@") for option in options):
         raise ValueError(f"{source}: expected expanded compiler options")
+    if "--" in options:
+        options = options[:options.index("--")]
     return options

@@ -161,4 +161,7 @@ public enum ShaderValidationRefusal
 
     /// <summary>Refuses an assembly that embeds no shader bundle resource.</summary>
     BundleMissing,
+
+    /// <summary>Refuses a bundle lookup whose requested program kind differs from the existing key's kind.</summary>
+    BundleProgramKindMismatch,
 }

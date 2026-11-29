@@ -32,30 +32,34 @@ A project lists its programs in a `programs.json` beside its sources:
       "id": "example", "source": "example.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
       "vertexPreciseMath": true,
       "variants": [ { "name": "" }, { "name": "fog", "defines": { "FOG": "1" } } ]
-    }
+    },
+    { "id": "reduce", "source": "reduce.slang", "compute": "computeMain" }
   ]
 }
 ```
 
 - `id` names the program in the bundle and is unique in the manifest.
 - `source` is the program's entry file, a `.slang` file at a relative path inside the manifest folder.
-- `vertex` and `fragment` name the Slang entry points, and each is an identifier.
-- `vertexPreciseMath` is optional and defaults to false. [Precise vertex math](#precise-vertex-math) describes
-  what it changes.
+- A graphics program names both Slang entry points with `vertex` and `fragment`. A compute program names
+  its single entry point with `compute`. Each entry point is an identifier.
+- Graphics programs may set `vertexPreciseMath`, which defaults to false. Compute programs use default
+  math. [Precise vertex math](#precise-vertex-math) describes the graphics option.
 - `variants` is optional. Without it a program has one variant, the empty name. With it each variant has a
   unique name, empty or an identifier, and optional `defines`, a map of identifier to string value that the
   build step passes to slangc as `-D NAME=value` for every stage and target of that variant. A runtime caller
-  picks one with `bundle.Get(id, variant)`, and the empty name is the default.
+  picks one with `bundle.Get(id, variant)` for graphics or `bundle.GetCompute(id, variant)` for compute. The
+  empty name is the default.
 
-The build step refuses any other shape with `ManifestInvalid`, naming the program when it has read its id.
+The build step refuses an incomplete or mixed stage shape, `vertexPreciseMath` on a compute entry, or any
+`computePreciseMath` field with `ManifestInvalid` and `ProgramId` when it has read the id.
 
 ## Writing a program
 
 - Every resource carries `[[vk::binding(binding, set)]]` and every user varying `[[vk::location(n)]]`, so a
   renderer's declared layouts mean the same set and binding on every backend.
 - slangc reflects every global of the compiled file into the program's bindings, used or not, and the build
-  step requires the vertex and fragment reflection to agree. So an entry file declares exactly the resources
-  its program binds, and two programs with different resources get two entry files. Code they share lives in
+  step requires a graphics program's vertex and fragment reflection to agree. An entry file declares exactly
+  the resources its program binds, and two programs with different resources get two entry files. Code they share lives in
   a module (`import khaoz.sprite;` reads `khaoz/sprite.slang` under the manifest folder) that declares types
   and functions but no resources, because slangc numbers an imported module's globals after the entry file's
   own, which would break the Direct3D 11 register rule.
@@ -74,10 +78,18 @@ The build step refuses any other shape with `ManifestInvalid`, naming the progra
 
 ## The bundle
 
-A bundle is UTF-8 JSON: `format` (`khaoz-shader-bundle`), `version` (`GpuShaderBundle.FormatVersion`, 1),
-`slangc` (the version that built it) and `programs`. Each program entry carries its `id`, `variant`,
-`vertexPreciseMath`, its `bindings`, and a `vertex` and a `fragment` stage. A stage holds its Slang `entryPoint`,
-its SPIR-V as base64, its MSL and its HLSL.
+A UTF-8 JSON bundle has `format` (`khaoz-shader-bundle`), `version` (`GpuShaderBundle.FormatVersion`, 2),
+`slangc` (the version that built it) and `programs`. Each entry carries `id`, `variant`, `kind` and
+`bindings`. Every id has one kind across its variants and every id and variant pair is unique. The kind
+chooses the remaining fields.
+
+- `graphics` has `vertexPreciseMath` and the `vertex` and `fragment` stages.
+- `compute` has `workgroupSize`, an array of three positive 32-bit unsigned integers in X, Y, Z order,
+  and one `compute` stage.
+
+A stage carries its Slang `entryPoint`, SPIR-V as base64, MSL and HLSL. For compute, the loader verifies
+that SPIR-V declares exactly one compute entry named `main` and that its single literal `LocalSize` matches
+`workgroupSize`. Metal and Direct3D 11 use the stored Slang entry point name.
 
 The bindings are the program's binding table, sorted by set then binding, which every backend reads in place of
 reflecting the emitted code. Each binding names its Slang parameter and carries:
@@ -110,12 +122,13 @@ The vertex and fragment stages of a program must reflect the same table.
 |---|---|---|
 | `BundleMissing` | The assembly embeds no bundle resource, a build misconfiguration. | `Label` (the resource name) |
 | `BundleFormatUnsupported` | `format` or `version` is not the one this reader accepts. | `Label` (the origin), `FormatVersion` (the version read, null when absent) |
-| `BundleCorrupt` | The JSON or a field is malformed, a kind is not a `GpuResourceKind` member, a program and variant repeat, or the bindings of a set have a gap or a repeat. | `Label` (the origin, or the program id for a gap or repeat, with its `Set` and `Binding`) |
-| `BundleProgramUnknown` | `Get` names a program the bundle lacks. | `Label` (the program id) |
-| `BundleVariantUnknown` | `Get` names a variant the program lacks. | `Label` (the program id) |
+| `BundleCorrupt` | Malformed JSON, invalid entry fields, repeated keys, mixed kinds for one id, invalid compute workgroup metadata, or a gap or repeat in a set's bindings. | `Label` (the origin, or the program id for a binding gap or repeat, with its `Set` and `Binding`) |
+| `BundleProgramUnknown` | The lookup names a program the bundle lacks. | `Label` (the program id) |
+| `BundleVariantUnknown` | The lookup names a variant the program lacks. | `Label` (the program id) |
+| `BundleProgramKindMismatch` | An existing key belongs to the other getter. | `Label` (the program id), `Stages` (the program's actual stage mask) |
 
-A reader never guesses at another format version. A bundle from a newer or older build tool refuses before any
-field is read, so a stale embedded bundle fails at load, not at draw.
+The reader checks the format and version before parsing any program entries. Rebuild assemblies with embedded
+v1 bundles to load them with the v2 reader.
 
 ### Bundle hashes
 
@@ -167,6 +180,9 @@ entry point, variant and target, with each argument passed separately:
   The last two change diagnostics only, never output.
 - SPIR-V: `-target spirv -profile spirv_1_3`. Metal: `-target metal`. HLSL: `-target hlsl -profile sm_5_0`.
 - a precise vertex stage adds `-fp-mode precise -O0`.
+- For a compute entry, the build reads its `threadGroupSize` from each target's reflection. The three targets
+  must report the same positive literal dimensions. A refusal carries `ManifestInvalid`, `ProgramId` and
+  `EntryPoint`.
 
 The bundle is the same bytes on macOS, Linux and Windows for the same commit and pin, which the bundle hash test
 proves on every CI host.
@@ -228,6 +244,11 @@ resolve the real slangc inside the default test filter, so those jobs need netwo
 `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` turns a bundled program into a shader set that a graphics
 pipeline names like any other.
 
+`IGpuShaderProgramSource` resolves graphics with `Get` and compute with `GetCompute`, using exact id and
+variant keys. `GpuComputeProgram` exposes one compiled stage, the binding table and three validated
+workgroup dimensions. The interface defaults for `GetCompute` and `CreateComputeShader(GpuComputeProgram)`
+throw `NotSupportedException` until an implementation supports the compiled compute path.
+
 - Vulkan hands each stage's SPIR-V to `vkCreateShaderModule` through the device's shared module cache, so two
   programs with the same stage bytes share one module. The entry point is `main` because slangc names every
   SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build step never passes it.
@@ -253,7 +274,7 @@ the layout at set N is binding M of set N, so:
   binding. The build step refuses any other program with `ManifestInvalid` naming the parameter, and
   `GpuShaderBundle.Load` refuses a bundle carrying one with reason `BundleCorrupt`, the program id as `Label`,
   and the `Set` and `Binding` it stopped at.
-- Graphics pipeline creation, before any native work, requires every binding to have an element of its
+- The exact check for bundled graphics and compute requires every binding to have an element of its
   `GpuResourceKind` at its set and binding, and every declared element to have exactly one binding. A set the
   program does not read is declared as an empty layout, and trailing empty layouts are allowed. Any other
   difference, such as an extra trailing element or a non-empty layout the program never reads, throws
@@ -338,3 +359,5 @@ are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, and the st
 digest is its bundled HLSL (`khaozengine.bundle-hlsl/1`), its artifact digest is the DXBC handed to the
 device, its entry point is the Slang entry point name, and the code-generation options are the FXC flags,
 profile and entry point with `frontend=khaozengine.shader-bundle/1`.
+
+The frontend marker identifies the compiled source route. The JSON envelope has its own format version.

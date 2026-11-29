@@ -23,73 +23,29 @@ namespace KhaozEngine.Gpu.Internal
     {
         const uint Magic = 0x07230203;
         const int HeaderWords = 5;
+        const uint OpEntryPoint = 15;
         const uint OpExecutionMode = 16;
         const uint OpExecutionModeId = 331;
+        const uint ExecutionModelGLCompute = 5;
         const uint ExecutionModeLocalSize = 17;
         const uint ExecutionModeLocalSizeId = 38;
+        const uint MainNameWord = 0x6e69616d;
 
-        /// <summary>Reads the <c>LocalSize</c> execution mode out of a SPIR-V module. Throws
-        /// <see cref="ShaderValidationException"/> when the bytes are not a SPIR-V module or are truncated.
-        ///
-        /// A source that declares no <c>layout(local_size_x = ...)</c> does NOT reach the final throw: GLSL's
-        /// default workgroup size is 1x1x1 and glslang emits an explicit <c>LocalSize 1 1 1</c> for it, so this
-        /// returns (1, 1, 1) and the shader runs one invocation per group. That path is pinned by
-        /// <c>SpirvLocalSizeTests.AnOmittedLayoutYieldsTheGlslDefaultOfOneByOneByOne</c>. The two remaining throws
-        /// are defensive against a module this engine did not compile, or a toolchain that stops emitting the
-        /// default - reachable in principle, not through the seam's own compile path.</summary>
+        /// <summary>Reads the first literal <c>LocalSize</c> in a GLSL-derived SPIR-V module.</summary>
         public static (uint X, uint Y, uint Z) Parse(byte[] spirv, string label)
         {
-            if (spirv is null) throw new ArgumentNullException(nameof(spirv));
-            if (spirv.Length < HeaderWords * 4 || spirv.Length % 4 != 0)
-                throw new ShaderValidationException(ShaderValidationRefusal.SpirvLengthInvalid, $"{label}: not a SPIR-V module (length {spirv.Length}).")
-                {
-                    Label = label,
-                    ByteLength = spirv.Length,
-                    MinimumHeaderBytes = HeaderWords * 4,
-                    WordBytes = 4,
-                };
-
-            uint[] words = ToWords(spirv);
-            if (words[0] != Magic)
-                throw new ShaderValidationException(ShaderValidationRefusal.SpirvMagicInvalid,
-                    $"{label}: not a SPIR-V module (magic 0x{words[0]:X8}, expected 0x{Magic:X8}).")
-                {
-                    Label = label,
-                    ActualMagic = words[0],
-                    ExpectedMagic = Magic,
-                };
-
+            ArgumentNullException.ThrowIfNull(spirv);
+            var instructions = new Instructions(spirv, label);
             bool sawLocalSizeId = false;
-            int i = HeaderWords;
-            while (i < words.Length)
+            while (instructions.MoveNext())
             {
-                uint opcode = words[i] & 0xFFFFu;
-                int wordCount = (int)(words[i] >> 16);
-                // A zero word count would not advance, so a malformed module cannot spin here.
-                if (wordCount <= 0 || i + wordCount > words.Length)
-                    throw new ShaderValidationException(ShaderValidationRefusal.SpirvInstructionMalformed, $"{label}: truncated or malformed SPIR-V instruction stream.")
-                    {
-                        Label = label,
-                        WordOffset = i,
-                        WordCount = wordCount,
-                        ModuleWordCount = words.Length,
-                    };
-
-                // OpExecutionMode: <entryPoint id> <mode> <literals...>. LocalSize carries x/y/z literals.
-                if (opcode == OpExecutionMode && wordCount >= 6 && words[i + 2] == ExecutionModeLocalSize)
-                    return (words[i + 3], words[i + 4], words[i + 5]);
-
-                // OpExecutionModeId + LocalSizeId means the size comes from specialization constants, which are
-                // resolvable only by evaluating the constant graph. Flag it rather than silently defaulting.
-                // Defensive today: the seam does not expose specialization constants for compute at all, so
-                // nothing it compiles can emit LocalSizeId. That non-exposure is deliberate and recorded at
-                // HlslCrossCompilePin, MslCrossCompilePin and VulkanPipelineApi, which all pin the substituted
-                // count at zero. Rejecting rather than defaulting is load-bearing because
-                // IGpuComputeShader.ThreadGroupSizeX is read straight off the literal layout(local_size_x = ...).
-                if (opcode == OpExecutionModeId && wordCount >= 6 && words[i + 2] == ExecutionModeLocalSizeId)
+                var words = instructions.Current;
+                if (words.Length < 6)
+                    continue;
+                if (instructions.Opcode == OpExecutionMode && words[2] == ExecutionModeLocalSize)
+                    return (words[3], words[4], words[5]);
+                if (instructions.Opcode == OpExecutionModeId && words[2] == ExecutionModeLocalSizeId)
                     sawLocalSizeId = true;
-
-                i += wordCount;
             }
 
             throw new ShaderValidationException(sawLocalSizeId ? ShaderValidationRefusal.ComputeLocalSizeSpecialized : ShaderValidationRefusal.ComputeLocalSizeMissing, sawLocalSizeId
@@ -103,7 +59,99 @@ namespace KhaozEngine.Gpu.Internal
             };
         }
 
-        static uint[] ToWords(byte[] spirv)
+        /// <summary>Reads the only literal <c>LocalSize</c> of a bundled module's single compute entry named main.</summary>
+        internal static (uint X, uint Y, uint Z) ParseBundle(ReadOnlySpan<byte> spirv, string label)
+        {
+            var instructions = new Instructions(spirv, label);
+            uint entry = 0;
+            uint? sizeEntry = null;
+            (uint X, uint Y, uint Z) size = default;
+            while (instructions.MoveNext())
+            {
+                var words = instructions.Current;
+                switch (instructions.Opcode)
+                {
+                    case OpEntryPoint:
+                        if (entry != 0 || words.Length < 5 || words[1] != ExecutionModelGLCompute || words[2] == 0
+                            || words[3] != MainNameWord || words[4] != 0)
+                            throw new FormatException("Bundled compute SPIR-V must have a single compute entry named main.");
+                        entry = words[2];
+                        break;
+                    case OpExecutionMode:
+                    case OpExecutionModeId:
+                        if (words.Length < 3)
+                            throw new FormatException("Bundled compute SPIR-V has an incomplete execution mode.");
+                        if (words[2] is not (ExecutionModeLocalSize or ExecutionModeLocalSizeId))
+                            break;
+                        if (sizeEntry.HasValue || instructions.Opcode != OpExecutionMode || words[2] != ExecutionModeLocalSize
+                            || words.Length != 6 || words[3] == 0 || words[4] == 0 || words[5] == 0)
+                            throw new FormatException("Bundled compute SPIR-V must have a single positive literal LocalSize.");
+                        sizeEntry = words[1];
+                        size = (words[3], words[4], words[5]);
+                        break;
+                }
+            }
+
+            if (entry == 0 || sizeEntry != entry)
+                throw new FormatException("Bundled compute SPIR-V must declare a literal LocalSize for main.");
+            return size;
+        }
+
+        ref struct Instructions
+        {
+            readonly uint[] _words;
+            readonly string _label;
+            int _offset;
+
+            public Instructions(ReadOnlySpan<byte> spirv, string label)
+            {
+                if (spirv.Length < HeaderWords * 4 || spirv.Length % 4 != 0)
+                    throw new ShaderValidationException(ShaderValidationRefusal.SpirvLengthInvalid, $"{label}: not a SPIR-V module (length {spirv.Length}).")
+                    {
+                        Label = label,
+                        ByteLength = spirv.Length,
+                        MinimumHeaderBytes = HeaderWords * 4,
+                        WordBytes = 4,
+                    };
+
+                _words = ToWords(spirv);
+                if (_words[0] != Magic)
+                    throw new ShaderValidationException(ShaderValidationRefusal.SpirvMagicInvalid,
+                        $"{label}: not a SPIR-V module (magic 0x{_words[0]:X8}, expected 0x{Magic:X8}).")
+                    {
+                        Label = label,
+                        ActualMagic = _words[0],
+                        ExpectedMagic = Magic,
+                    };
+
+                _label = label;
+                _offset = HeaderWords;
+            }
+
+            public ReadOnlySpan<uint> Current { get; private set; }
+            public uint Opcode => Current[0] & 0xFFFFu;
+
+            public bool MoveNext()
+            {
+                if (_offset == _words.Length)
+                    return false;
+                int count = (int)(_words[_offset] >> 16);
+                if (count == 0 || count > _words.Length - _offset)
+                    throw new ShaderValidationException(ShaderValidationRefusal.SpirvInstructionMalformed,
+                        $"{_label}: truncated or malformed SPIR-V instruction stream.")
+                    {
+                        Label = _label,
+                        WordOffset = _offset,
+                        WordCount = count,
+                        ModuleWordCount = _words.Length,
+                    };
+                Current = _words.AsSpan(_offset, count);
+                _offset += count;
+                return true;
+            }
+        }
+
+        static uint[] ToWords(ReadOnlySpan<byte> spirv)
         {
             var words = new uint[spirv.Length / 4];
             // SPIR-V words are little-endian in every module glslang / shaderc emits, and the magic check above

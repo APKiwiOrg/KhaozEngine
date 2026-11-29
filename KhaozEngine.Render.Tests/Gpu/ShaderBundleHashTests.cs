@@ -72,11 +72,15 @@ namespace KhaozEngine.Tests.Gpu
 
             var lines = new List<string> { "bundle " + Sha256(bytes.ToArray()) };
             bytes.Position = 0;
-            foreach (GpuShaderProgram program in GpuShaderBundle.Load(bytes, resource).Programs
+            var bundle = GpuShaderBundle.Load(bytes, resource);
+            var programs = bundle.Programs
+                .Select(p => (p.Id, p.Variant, Stages: new[] { ("vertex", p.Vertex), ("fragment", p.Fragment) }))
+                .Concat(bundle.ComputePrograms.Select(p => (p.Id, p.Variant, Stages: new[] { ("compute", p.Compute) })));
+            foreach (var (id, variant, stages) in programs
                          .OrderBy(p => p.Id, StringComparer.Ordinal).ThenBy(p => p.Variant, StringComparer.Ordinal))
             {
-                string key = program.Variant.Length == 0 ? program.Id : program.Id + ":" + program.Variant;
-                foreach ((string stage, GpuShaderStageCode code) in new[] { ("vertex", program.Vertex), ("fragment", program.Fragment) })
+                string key = variant.Length == 0 ? id : id + ":" + variant;
+                foreach (var (stage, code) in stages)
                 {
                     lines.Add($"{key}|{stage}|spirv {Sha256(code.Spirv.ToArray())}");
                     lines.Add($"{key}|{stage}|msl {Sha256(Encoding.UTF8.GetBytes(code.Msl))}");

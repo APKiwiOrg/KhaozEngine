@@ -1,5 +1,8 @@
 using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using KhaozEngine.Gpu;
 using KhaozEngine.ShaderBuild;
 using Xunit;
@@ -54,6 +57,83 @@ public sealed class BundleBuildTests : IDisposable
         Assert.False(precise.Vertex.Spirv.Span.SequenceEqual(sprite.Vertex.Spirv.Span));
         Assert.True(precise.Fragment.Spirv.Span.SequenceEqual(sprite.Fragment.Spirv.Span));
         Assert.Equal((sprite.Fragment.Msl, sprite.Fragment.Hlsl), (precise.Fragment.Msl, precise.Fragment.Hlsl));
+    }
+
+    [Fact]
+    public void A_real_compute_variant_round_trips_every_target_and_binding()
+    {
+        var (exit, error, bytes) = Build(Path.Combine(AppContext.BaseDirectory, "Fixtures", "compute"));
+
+        Assert.True(exit == 0, error);
+        using var json = JsonDocument.Parse(bytes);
+        var wire = Assert.Single(json.RootElement.GetProperty("programs").EnumerateArray());
+        Assert.Equal(2, json.RootElement.GetProperty("version").GetInt32());
+        Assert.Equal("compute", wire.GetProperty("kind").GetString());
+        using var stream = new MemoryStream(bytes);
+        var bundle = GpuShaderBundle.Load(stream, "compute-test");
+        var program = bundle.GetCompute("storage", "wide");
+        Assert.Same(program, Assert.Single(bundle.ComputePrograms));
+        Assert.Empty(bundle.Programs);
+        Assert.Equal(("storage", "wide", "computeMain"), (program.Id, program.Variant, program.Compute.EntryPoint));
+        Assert.Equal((8u, 4u, 2u), (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ));
+        Assert.Equal(
+            new[]
+            {
+                new GpuShaderBinding("Config", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+                new GpuShaderBinding("Source", 0, 1, GpuResourceKind.TextureReadOnly, 0, 0),
+                new GpuShaderBinding("LinearSampler", 0, 2, GpuResourceKind.Sampler, 0, 0),
+                new GpuShaderBinding("Output", 0, 3, GpuResourceKind.StructuredBufferReadWrite, 1, 0),
+                new GpuShaderBinding("Input", 1, 0, GpuResourceKind.StructuredBufferReadOnly, 2, 1),
+                new GpuShaderBinding("Image", 1, 1, GpuResourceKind.TextureReadWrite, 1, 1),
+            },
+            program.Bindings);
+
+        AssertComputeSpirv(program.Compute.Spirv.Span);
+        Assert.Matches(@"\bcomputeMain\(", program.Compute.Msl);
+        Assert.Matches(@"\bConfig\w*\s*\[\[buffer\(0\)\]\]", program.Compute.Msl);
+        Assert.Matches(@"\bSource\w*\s*\[\[texture\(0\)\]\]", program.Compute.Msl);
+        Assert.Matches(@"\bLinearSampler\w*\s*\[\[sampler\(0\)\]\]", program.Compute.Msl);
+        Assert.Matches(@"\bOutput\w*\s*\[\[buffer\(1\)\]\]", program.Compute.Msl);
+        Assert.Matches(@"\bInput\w*\s*\[\[buffer\(2\)\]\]", program.Compute.Msl);
+        Assert.Matches(@"texture2d_array<float, access::write> Image\w*\s*\[\[texture\(1\)\]\]", program.Compute.Msl);
+        Assert.Matches(@"\[numthreads\(8,\s*4,\s*2\)\]\s*void computeMain\(", program.Compute.Hlsl);
+        Assert.Matches(@"\bConfig\w*\s*:\s*register\(b0\)", program.Compute.Hlsl);
+        Assert.Matches(@"\bSource\w*\s*:\s*register\(t0\)", program.Compute.Hlsl);
+        Assert.Matches(@"\bLinearSampler\w*\s*:\s*register\(s0\)", program.Compute.Hlsl);
+        Assert.Matches(@"\bOutput\w*\s*:\s*register\(u0\)", program.Compute.Hlsl);
+        Assert.Matches(@"\bInput\w*\s*:\s*register\(t1\)", program.Compute.Hlsl);
+        Assert.Matches(@"\bImage\w*\s*:\s*register\(u1\)", program.Compute.Hlsl);
+    }
+
+    private static void AssertComputeSpirv(ReadOnlySpan<byte> bytes)
+    {
+        Assert.Equal(0x07230203u, BinaryPrimitives.ReadUInt32LittleEndian(bytes));
+        var entries = new List<uint[]>();
+        var modes = new List<uint[]>();
+        for (var offset = 20; offset < bytes.Length;)
+        {
+            var instruction = BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]);
+            var wordCount = (int)(instruction >> 16);
+            Assert.InRange(wordCount, 1, (bytes.Length - offset) / 4);
+            if ((instruction & 0xffff) is 15 or 16 or 331)
+            {
+                var operands = new uint[wordCount - 1];
+                for (var i = 0; i < operands.Length; i++)
+                    operands[i] = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(offset + (i + 1) * 4)..]);
+                if ((instruction & 0xffff) == 15)
+                    entries.Add(operands);
+                else
+                    modes.Add(operands);
+            }
+            offset += wordCount * 4;
+        }
+
+        var entry = Assert.Single(entries);
+        Assert.Equal(5u, entry[0]);
+        Assert.Equal(0x6e69616du, entry[2]);
+        Assert.Equal(0u, entry[3]);
+        var size = Assert.Single(modes, mode => mode[1] is 17 or 38);
+        Assert.Equal(new[] { entry[1], 17u, 8u, 4u, 2u }, size);
     }
 
     [Fact]
@@ -146,7 +226,7 @@ public sealed class BundleBuildTests : IDisposable
 
     private (int Exit, string Error, byte[] Bundle) Build(string manifestFolder)
     {
-        var output = Path.Combine(manifestFolder, "out", "bundle.json");
+        var output = Path.Combine(_folder, "out", Path.GetFileName(manifestFolder), "bundle.json");
         var error = new StringWriter();
         var exit = Program.Run(
             [

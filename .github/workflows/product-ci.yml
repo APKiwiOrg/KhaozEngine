@@ -31,6 +31,7 @@ jobs:
       reuse: ${{ steps.plan.outputs.reuse }}
       build: ${{ steps.plan.outputs.build }}
       water: ${{ steps.plan.outputs.water }}
+      native: ${{ steps.plan.outputs.native }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,20 +60,23 @@ jobs:
           plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS")
           echo "$SCOPE_REASON"
           jq . <<< "$plan"
-          if [[ "$TESTED" == true ]] && jq -e .valid_rules <<< "$plan" > /dev/null; then
-            echo "reuse=true" >> "$GITHUB_OUTPUT"
-            echo "reason=$SCOPE_REASON. Reused full pass at $TESTED_RUN." >> "$GITHUB_OUTPUT"
-          else
-            echo "reuse=false" >> "$GITHUB_OUTPUT"
-            counts=$(jq -r '"\(.build_roots | length) build roots, \(.test_roots | length) test roots, \(.outside_roots | length) outside roots"' <<< "$plan")
-            if [[ "$FULL" == false ]]; then
-              roots=$(jq -r '[.build_roots[] | split("/")[-1]] | join(", ")' <<< "$plan")
-              if [[ -n "$roots" ]]; then counts="$counts ($roots)"; fi
+          {
+            if [[ "$TESTED" == true ]] && jq -e .valid_rules <<< "$plan" > /dev/null; then
+              echo "reuse=true"
+              echo "reason=$SCOPE_REASON. Reused full pass at $TESTED_RUN."
+            else
+              echo "reuse=false"
+              counts=$(jq -r '"\(.build_roots | length) build roots, \(.test_roots | length) test roots, \(.outside_roots | length) outside roots"' <<< "$plan")
+              if [[ "$FULL" == false ]]; then
+                roots=$(jq -r '[.build_roots[] | split("/")[-1]] | join(", ")' <<< "$plan")
+                if [[ -n "$roots" ]]; then counts="$counts ($roots)"; fi
+              fi
+              echo "reason=$SCOPE_REASON. $counts."
             fi
-            echo "reason=$SCOPE_REASON. $counts." >> "$GITHUB_OUTPUT"
-          fi
-          echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")" >> "$GITHUB_OUTPUT"
-          echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")" >> "$GITHUB_OUTPUT"
+            echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
+            echo "native=$(jq -r '.build_roots | index("KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj") != null' <<< "$plan")"
+            echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
+          } >> "$GITHUB_OUTPUT"
 
   linux:
     name: Linux x64 product
@@ -271,9 +275,183 @@ jobs:
           path: ${{ runner.temp }}/product-ci-results
           if-no-files-found: ignore
 
+  native-build:
+    name: 'Build: native-${{ matrix.rid }}'
+    needs: scope
+    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: osx-arm64
+            runner: macos-26
+            preset: macos-arm64
+          - rid: win-x64
+            runner: windows-2025
+            preset: windows-x64
+          - rid: linux-x64
+            runner: ubuntu-24.04
+            preset: linux-x64
+            image: quay.io/pypa/manylinux_2_28_x86_64@sha256:55a36963bc0504cdf004011001c1072306402f0b8b83be5a5eba7068f93eec53
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+            preset: linux-arm64
+            image: quay.io/pypa/manylinux_2_28_aarch64@sha256:126d9eea9d6b1717f3e17b2b3ac51da04ef159a5f935dac36fe92d621dc8f246
+    env:
+      BUILD_DIR: native/out/build/${{ matrix.preset }}
+      DOMAINS: ''
+      PRESET: ${{ matrix.preset }}
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and test Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src/native -e PRESET -e DOMAINS "$IMAGE" bash -euxo pipefail -c '
+            export PATH="$PATH:/root/.local/bin"
+            bash scripts/install-linux-build-packages.sh "$DOMAINS"
+            command -v ninja >/dev/null || pipx install ninja==1.13.2
+            cmake --preset "$PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
+            cmake --build --preset "$PRESET"
+            ctest --preset "$PRESET" --no-tests=error
+          '
+          library="$BUILD_DIR/libkhaoz_native.so"
+          python3 native/scripts/check-native-abi.py --binary "$RID" "$library" --domains "$DOMAINS"
+          deps=$(readelf -d "$library")
+          if grep -Eq 'libstdc\+\+|libgcc_s' <<< "$deps"; then
+            echo "::error::$library imports the dynamic C++ runtime"
+            exit 1
+          fi
+          newest=$(objdump -T "$library" | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -Vu | tail -1)
+          test -n "$newest"
+          test "$(printf '%s\n2.28\n' "$newest" | sort -V | tail -1)" = 2.28
+      - name: Build and test macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          (cd native && cmake --preset "$PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS" &&
+            cmake --build --preset "$PRESET" && ctest --preset "$PRESET" --no-tests=error)
+          library="$BUILD_DIR/libkhaoz_native.dylib"
+          python3 native/scripts/check-native-abi.py --binary "$RID" "$library" --domains "$DOMAINS"
+          deps=$(otool -L "$library")
+          cxx_runtime=$(awk 'NR > 1 && $1 ~ /libc\+\+([.].*)?[.]dylib$/ { print $1 }' <<< "$deps")
+          test "$cxx_runtime" = /usr/lib/libc++.1.dylib
+          min_os=$(otool -l "$library" | awk '$1 == "cmd" {build = ($2 == "LC_BUILD_VERSION")} build && $1 == "minos" {print $2}')
+          test "$min_os" = 15.0
+      - name: Build and test Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CC: cl
+          CXX: cl
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          Push-Location native
+          cmake --preset $env:PRESET "-DKHAOZ_NATIVE_DOMAINS=$env:DOMAINS"
+          cmake --build --preset $env:PRESET
+          ctest --preset $env:PRESET --no-tests=error
+          Pop-Location
+
+          $library = "$env:BUILD_DIR/khaoz_native.dll"
+          python native/scripts/check-native-abi.py --binary $env:RID $library "--domains=$env:DOMAINS"
+          $deps = dumpbin /NOLOGO /DEPENDENTS $library | Out-String
+          if ($deps -match 'VCRUNTIME|MSVCP|ucrtbase|api-ms-win-crt') {
+            throw "The Windows native library imports the dynamic C++ runtime."
+          }
+      - name: 'Test: managed native loader'
+        shell: bash
+        run: |
+          mkdir -p local-feed
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            asset_path="$(cygpath -m "$PWD/$BUILD_DIR")"
+          else
+            asset_path="$PWD/$BUILD_DIR"
+          fi
+          dotnet test KhaozEngine.Native.Tests -c Release -p:KhaozNativeLibPath="$asset_path" \
+            --logger 'trx;LogFileName=loader.trx' --results-directory "$RUNNER_TEMP/native-results"
+          python -c '
+          import sys
+          from xml.etree import ElementTree
+          counts = ElementTree.parse(sys.argv[1]).find(".//{*}Counters").attrib
+          assert int(counts["total"]) >= 10 and counts["passed"] == counts["total"], counts
+          ' "$RUNNER_TEMP/native-results/loader.trx"
+
+  native-lint:
+    name: 'Test: native-lint'
+    needs: scope
+    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CLANG: clang-18
+      CC: clang-18
+      CXX: clang++-18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Install LLVM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18
+          pipx install clang-format==23.1.5
+          pipx install clang-tidy==23.1.4
+      - name: Verify ABI declarations and vendored bytes
+        run: |
+          sh native/scripts/refresh-third-party.sh --check
+          python3 native/scripts/check-native-abi.py --source
+          python3 native/scripts/test_native_abi.py
+      - name: Check first-party compile commands and sources
+        working-directory: native
+        run: |
+          cmake --preset linux-x64-asan
+          python3 scripts/check-vendored-includes.py -p out/build/linux-x64-asan
+          git ls-files -z -- 'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
+            xargs -0 clang-format --dry-run --Werror --
+          python3 -c '
+          import json
+          from pathlib import Path
+          vendor = Path("third_party").resolve()
+          commands = json.loads(Path("out/build/linux-x64-asan/compile_commands.json").read_text())
+          for source in sorted({Path(c["file"]).resolve() for c in commands}):
+              if not source.is_relative_to(vendor):
+                  print(source)
+          ' | xargs -n 1 -P 4 clang-tidy -quiet -p out/build/linux-x64-asan --config-file="$PWD/.clang-tidy"
+      - name: Test with ASan and UBSan
+        working-directory: native
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          cmake --build --preset linux-x64-asan
+          ctest --preset linux-x64-asan --no-tests=error
+      - name: Check generated bindings
+        run: |
+          mkdir -p local-feed
+          dotnet tool restore
+          sh native/scripts/generate-bindings.sh --check
+
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64]
+    needs: [scope, linux, water-arm64, native-build, native-lint]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -287,7 +465,11 @@ jobs:
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@b1bed5d207afb9174432e91af30548f2c1e12143
         with:
           needs: ${{ toJSON(needs) }}
-          allow-skipped: ${{ needs.scope.result == 'success' && (needs.scope.outputs.reuse == 'true' && 'linux water-arm64' || (needs.scope.outputs.water == 'false' && 'water-arm64' || '')) || '' }}
+          allow-skipped: >-
+            ${{ needs.scope.result == 'success' && format('{0} {1} {2}',
+                needs.scope.outputs.reuse == 'true' && 'linux' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false') && 'water-arm64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-lint' || '') || '' }}
           full: ${{ needs.scope.result == 'success' && needs.scope.outputs.reuse == 'true' && 'false' || needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           scope-reason: ${{ needs.scope.outputs.reason }}

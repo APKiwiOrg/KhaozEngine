@@ -21,6 +21,8 @@
   "compile-gesture-input-probe": {"role": "compile", "roots": ["tools/GestureInputProbe/GestureInputProbe.csproj"]},
   "compile-items-benchmark": {"role": "compile", "roots": ["tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj"]},
   "compile-map-doc-oracle-harness": {"role": "compile", "roots": ["KhaozEngine.MapDoc.OracleHarness.Tests/KhaozEngine.MapDoc.OracleHarness.Tests.csproj"]},
+  "compile-native": {"role": "compile", "roots": ["native/KhaozEngine.Native.csproj"]},
+  "compile-native-tests": {"role": "compile", "roots": ["KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"]},
   "compile-nav-capture-research": {"role": "compile", "roots": ["tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj"]},
   "compile-physics-aot-probe": {"role": "compile", "roots": ["KhaozEngine.Physics.AotProbe/KhaozEngine.Physics.AotProbe.csproj"]},
   "compile-physics-rebase-perf": {"role": "compile", "roots": ["tools/Physics.Rebase.Perf.Tests/Physics.Rebase.Perf.Tests.csproj"]},

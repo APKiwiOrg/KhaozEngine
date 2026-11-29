@@ -42,10 +42,13 @@ public sealed partial class RendererPerfConstructionTests
         var graphics = inventory.Recipes.Where(r => r.Kind == RendererPerfPipelineKind.Graphics).ToArray();
         Assert.Equal(new[] { 12, 9, 4 }, graphics.Select(r => inventory.Layouts[r.LayoutIds[0]].Elements.Length));
         var compute = inventory.Recipes.Where(r => r.Kind == RendererPerfPipelineKind.Compute).ToArray();
-        Assert.Equal(new uint[] { 16, 16, 32, 32 }, compute.Select(r => inventory.Shaders[r.ShaderId].Stages[0].LocalX));
+        Assert.Equal(new uint[] { 16, 16, 128, 128 }, compute.Select(r => inventory.Shaders[r.ShaderId].Stages[0].LocalX));
         Assert.Equal(new[] { "Params", "H0Buf", "WorkBuf" }, inventory.Layouts[compute[0].LayoutIds[0]].Elements.Select(e => e.Name));
         Assert.Equal(new[] { "Params", "WorkBuf", "FoamBuf", "OceanMap" }, inventory.Layouts[compute[1].LayoutIds[0]].Elements.Select(e => e.Name));
-        Assert.All(compute, r => Assert.DoesNotContain("@HALF@", inventory.Shaders[r.ShaderId].Stages[0].Source, StringComparison.Ordinal));
+        var expected = new[] { ("ocean.column", "n256"), ("ocean.column", "n32"), ("ocean.row", "n256"), ("ocean.row", "n32") };
+        var bundled = compute.Select(r => Assert.IsType<RendererPerfBundleProgramReference>(inventory.Shaders[r.ShaderId].BundleProgram));
+        Assert.Equal(expected, bundled.Select(p => (p.Id, p.Variant)).OrderBy(key => key.Id, StringComparer.Ordinal)
+            .ThenBy(key => key.Variant, StringComparer.Ordinal));
         Assert.NotEqual(inventory.Shaders[compute[0].ShaderId].Stages[0].Source, inventory.Shaders[compute[2].ShaderId].Stages[0].Source);
         Assert.Equal(new long[] { 0, 0, 0, 1, 0, 1, 0 }, inventory.Occurrences.Select(o => o.BindCount));
         Assert.Equal(native.FactoryAttempts, inventory.Counts.FactoryAttempts);
@@ -74,7 +77,7 @@ public sealed partial class RendererPerfConstructionTests
         }
         using (var ocean = new OceanFftProducer(device))
         {
-            foreach (int size in new[] { 32, 64 })
+            foreach (int size in new[] { 32, 256 })
             {
                 ocean.Prepare(new WaterSettings
                 {

@@ -1346,16 +1346,15 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
   a Tessendorf inverse-FFT surface computed on the GPU, replacing the Gerstner swell and the ripple spectrum as the
   displacement/normal/foam source while reusing the whole shading stack above. A TMA (JONSWAP + Kitaigorodskii)
   directional spectrum is baked once per sea-state change on the CPU from wind speed, fetch, depth, spreading and
-  swell; every frame it is evolved by the finite-depth dispersion relation and inverse-transformed into
+  swell. Every frame it is evolved by the finite-depth dispersion relation and inverse-transformed into
   displacement, slope and Jacobian-foam maps over two or three octave-separated cascades whose wave-number bands
   PARTITION (never overlap), so the cascades sum additively with no double counting. Foam accumulates and
   dissipates over time rather than being a per-fragment fold test. Wave height follows from the sea state and is
   deliberately not a knob, so `Procedural` remains the right answer for a small body of water. Requires
-  `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. Costs exactly one GPU stall
-  per frame regardless of cascade count and resolution (about 0.3 ms measured on Metal at the defaults). The pure math
-  is `Internal.OceanSpectrum` (headless-tested); the kernels are `Internal.OceanComputeShaders` and the per-frame
-  producer is `Rendering.OceanFftProducer`. Rationale: `docs/design/FFT-OCEAN-DESIGN-2026-07-26.md`; attribution:
-  `NOTICE.md`.
+  `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. Priming costs one GPU stall.
+  Steady frames consume the previous frame's row results without a stall. `Internal.OceanSpectrum` bakes the
+  spectrum, and `Rendering.OceanFftProducer` selects the compiled row and column variants in `Shaders/ocean/`.
+  See the [FFT ocean design](../docs/design/FFT-OCEAN-DESIGN-2026-07-26.md) and [attribution](../NOTICE.md).
 - Water surface grid (`WaterSettings.GridMode`, a `WaterGridMode`): `CameraFocused` (the default) is the fixed
   97x97 budget warped toward the camera by `GridFocusBias`. Each displaced plane gets its own slice of one shared,
   grow-only vertex buffer, and every slice uploads before the water pass opens. `Clipmap` is a WORLD-LOCKED alternative -

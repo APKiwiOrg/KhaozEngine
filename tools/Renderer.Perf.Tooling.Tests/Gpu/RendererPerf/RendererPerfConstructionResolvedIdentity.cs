@@ -37,7 +37,8 @@ internal static class RendererPerfConstructionResolvedIdentity
             var vertices = g.VertexLayouts.Select(v => new GpuVertexLayoutDescription(v.Stride, v.InstanceStepRate, v.Elements.ToArray())).ToArray();
             bool vulkan = backend == GpuBackendKind.VulkanNative;
             w.Write(vulkan ? "graphics,vertex=main,fragment=main,no-specialization,dynamic=viewport+scissor"
-                : "graphics,vertex=main,pixel=main,no-specialization,dynamic=viewport+scissor,stencil=disabled");
+                : $"graphics,vertex={identity.Stages[0].EntryPoint},pixel={identity.Stages[1].EntryPoint},"
+                  + "no-specialization,dynamic=viewport+scissor,stencil=disabled");
             if (vulkan) w.Write(identity.ShaderArtifactSha256.Sha256!);
             else { w.Write(identity.Stages[0].ShaderArtifactSha256.Sha256!); w.Write(identity.Stages[1].ShaderArtifactSha256.Sha256!); }
             w.Write(layout); w.Write((int)g.Topology);

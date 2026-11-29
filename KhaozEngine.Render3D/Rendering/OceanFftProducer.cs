@@ -453,7 +453,7 @@ namespace KhaozEngine.Render3D.Rendering
                 // it the drain that used to pay for it.
                 for (int i = 0; i < 2; i++)
                     _work[i] = Own(f.CreateBuffer(new GpuBufferDescription(
-                        (uint)(texels * cascades * OceanComputeShaders.Fields * 8), GpuBufferUsage.StructuredBufferReadWrite, 8)));
+                        (uint)(texels * cascades * OceanFftPrograms.Fields * 8), GpuBufferUsage.StructuredBufferReadWrite, 8)));
                 _foam = Own(f.CreateBuffer(new GpuBufferDescription(
                     (uint)(texels * cascades * 4), GpuBufferUsage.StructuredBufferReadWrite, 4)));
                 _gd.UpdateBuffer(_foam, 0, new float[texels * cascades]);
@@ -511,8 +511,9 @@ namespace KhaozEngine.Render3D.Rendering
 
         void BuildPipelines(IGpuResourceFactory f, int n)
         {
-            _rowShader = Own(f.CreateComputeShaderFromSpirv(OceanComputeShaders.RowPass(n)));
-            _colShader = Own(f.CreateComputeShaderFromSpirv(OceanComputeShaders.ColumnPass(n)));
+            string variant = OceanFftPrograms.Variant(n);
+            _rowShader = Own(f.CreateComputeShader(Render3DShaderBundle.GetCompute(OceanFftPrograms.Row, variant)));
+            _colShader = Own(f.CreateComputeShader(Render3DShaderBundle.GetCompute(OceanFftPrograms.Column, variant)));
 
             _rowLayout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute),

@@ -194,12 +194,9 @@ Direct3D11, silently wrong on Metal, with nothing wrong in the GLSL.
    where each resource is first referenced across the emitted function bodies, and a helper function is emitted
    before `main`. The row kernel read `H0` (binding 1) inside a helper before anything read the uniform block
    (binding 0), so the two swapped: the kernel read its cascade tile size out of the spectrum buffer, got 0,
-   divided by it, and produced a NaN surface. **This one is now guarded.** `ShaderValidation.ValidateCompute`
-   rejects it in the GPU-free lane on every push. THE GUARD IS `MslBindingOrder` since 17.36.0: it joins each
-   emitted Metal argument back to the `(set, binding)` the author declared, through that module's own SPIR-V
-   decorations, so it also sees a swap between two resources of the SAME KIND. The kind comparison this paragraph
-   used to call the guard, `CheckMslBufferSlots`, is demoted to the fallback for a buffer space that join declines
-   to read. `OceanFftShaderValidationTests` keeps the real broken source as its negative case.
+   divided by it, and produced a NaN surface. The compiled Slang kernels carry a named binding table with
+   reflected Metal indices. `OceanFftFramePrepareTests` checks every variant's table against the producer's
+   layouts. `OceanFftGpuTests` reads back both output layer ranges and checks them against a direct DFT.
 
 2. **Veldrid numbers resources with one counter PER KIND over the whole layout, while the cross-compiler numbers
    each STAGE densely.** They agree only when every stage's resources are a PREFIX of the layout. A vertex-only
@@ -214,11 +211,9 @@ Direct3D11, silently wrong on Metal, with nothing wrong in the GLSL.
    nothing and reads zero. A single-cascade ocean produced a perfectly correct foam BUFFER and an entirely blank
    map. The allocation now floors at two layers.
 
-**Shapes 1 and 2 are both static checks now, on the graphics pair as well (17.36.0, issue #323).**
-`ShaderValidation.ValidatePair` runs the same guard per stage over buffers, textures and samplers alike, keyed on
-the SPIR-V id so a swap between two resources of the same kind is visible, and it checks the prefix property of
-shape 2 out of the same emission. `MslBindingOrderGuardTests` keeps this section's own water fragment, with the
-scene-depth read lifted above the cascade block, as the negative case.
+The GLSL water shaders now use engine-assigned Metal indices, independent of the order of reads in shader
+source. `MslBindingOrderGuardTests` checks that lifting the fragment's scene-depth read above the cascade
+block preserves this contract.
 
 The common lesson, and the reason all three are written down at the code rather than only here: on Metal a
 resource binding mistake does not fail, it reads zero, and a wave simulation that reads zero looks like a calm

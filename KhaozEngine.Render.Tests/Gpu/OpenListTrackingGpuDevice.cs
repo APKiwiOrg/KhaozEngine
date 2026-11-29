@@ -73,6 +73,9 @@ namespace KhaozEngine.Tests.Gpu
         internal IGpuFence? FirstSubmittedFence { get; private set; }
         internal IGpuFence? SecondSubmittedFence { get; private set; }
         internal bool CompleteSubmissions { get; set; }
+        internal bool ObserveComputePipelines { get; init; }
+        internal List<(GpuComputeProgram Program, GpuResourceLayoutDescription[] Layouts,
+            (uint X, uint Y, uint Z) GroupSize)> ComputePipelines { get; } = [];
 
         /// <summary>How many times <see cref="Present"/> ran.</summary>
         internal int Presents { get; private set; }
@@ -212,10 +215,16 @@ namespace KhaozEngine.Tests.Gpu
             public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => new StubComputeShader(program);
             public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
             {
-                if (d.Shader is StubComputeShader { Program: { } program })
-                    GpuShaderBindingCheck.RequireMatches(program, d.ResourceLayouts.Select(l => l is IFakeDescribedLayout described
+                if (d.Shader is StubComputeShader { Program: { } program } shader)
+                {
+                    var layouts = d.ResourceLayouts.Select(l => l is IFakeDescribedLayout described
                         ? described.Description
-                        : throw new InvalidOperationException("A compiled program's pipeline needs layouts that remember their description.")).ToArray());
+                        : throw new InvalidOperationException("A compiled program's pipeline needs layouts that remember their description.")).ToArray();
+                    GpuShaderBindingCheck.RequireMatches(program, layouts);
+                    if (_device.ObserveComputePipelines)
+                        _device.ComputePipelines.Add((program, layouts,
+                            (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ)));
+                }
                 return new StubComputePipeline();
             }
             // The fake factory throws for this, which is the right answer when the device reports no fences.

@@ -129,7 +129,9 @@ internal sealed partial class RendererPerfConstructionCapture
     {
         var stages = RendererPerfCompiledStages.For(program, backend);
         int id = _shaderCount;
-        _shaders[id] = _content.Shader(new(id, [.. stages.Select(s => new RendererPerfStageSource(s.Stage, s.EntryPoint, _content.Source(s.Source), 0, 0, 0))]));
+        _shaders[id] = _content.Shader(new(id,
+            [.. stages.Select(s => new RendererPerfStageSource(s.Stage, s.EntryPoint, _content.Source(s.Source), 0, 0, 0))],
+            new(program.Id, program.Variant, backend)));
         _shaderCount++; return id;
     });
     internal int Program(GpuComputeProgram program, GpuBackendKind backend) => Start(RendererPerfFactoryKind.Shader, () =>

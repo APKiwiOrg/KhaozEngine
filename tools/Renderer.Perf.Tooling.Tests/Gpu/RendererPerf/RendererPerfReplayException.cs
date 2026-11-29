@@ -11,6 +11,7 @@ public enum RendererPerfReplayRefusal
     BundleProgramIdentityMismatch,
     BundleComputeStageMismatch,
     BundleComputeWorkgroupMismatch,
+    BundleGraphicsStageMismatch,
 }
 
 public sealed class RendererPerfReplayException : InvalidOperationException

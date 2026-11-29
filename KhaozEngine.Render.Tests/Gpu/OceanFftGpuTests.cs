@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
@@ -55,14 +56,24 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- The transform itself --------------------------------------------------------------------------
 
-        [GpuFact]
-        public void TheProducedMapsMatchADirectDftOfTheSameSpectrum()
+        [GpuTheory]
+        [InlineData(32)]
+        [InlineData(64)]
+        [InlineData(128)]
+        [InlineData(256)]
+        public void TheProducedMapsMatchADirectDftOfTheSameSpectrum(int resolution)
         {
             using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
             IGpuDevice dev = gpu.GpuDevice;
             Assert.True(dev.Capabilities.SupportsCompute, $"{dev.Backend} reports no compute support");
 
             WaterSeaState sea = Sea();
+            sea.CascadeResolution = resolution;
+            // Sampling the larger grids bounds the direct DFT cost on software backends.
+            int[] texels = resolution == N ? Enumerable.Range(0, N * N).ToArray() :
+                [0, 1, resolution / 2 + 3, resolution + 19, 7 * resolution + 11,
+                    resolution * resolution / 2 + resolution - 1, (resolution - 2) * resolution + 3,
+                    resolution * resolution - 1];
             const float time = 4.25f;
 
             using var producer = new OceanFftProducer(dev);
@@ -71,46 +82,48 @@ namespace KhaozEngine.Tests.Gpu
 
             for (int cascade = 0; cascade < sea.CascadeCount; cascade++)
             {
-                float[] disp = ReadLayer(dev, producer.Map, (uint)cascade, N);
-                float[] deriv = ReadLayer(dev, producer.Map, (uint)(sea.CascadeCount + cascade), N);
-                Reference expected = ReferenceMaps(sea, cascade, time);
+                float[] disp = ReadLayer(dev, producer.Map, (uint)cascade, resolution);
+                float[] deriv = ReadLayer(dev, producer.Map, (uint)(sea.CascadeCount + cascade), resolution);
+                Reference expected = ReferenceMaps(sea, cascade, time, texels);
 
-                AssertClose(expected.Height, Channel(disp, 1), "height");
-                AssertClose(expected.DisplacementX, Channel(disp, 0), "x displacement");
-                AssertClose(expected.DisplacementZ, Channel(disp, 2), "z displacement");
-                AssertClose(expected.SlopeX, Channel(deriv, 0), "x slope");
-                AssertClose(expected.SlopeZ, Channel(deriv, 1), "z slope");
-                AssertClose(expected.Jacobian, Channel(deriv, 3), "jacobian");
+                AssertClose(expected.Height, Sample(disp, 1, texels), "height");
+                AssertClose(expected.DisplacementX, Sample(disp, 0, texels), "x displacement");
+                AssertClose(expected.DisplacementZ, Sample(disp, 2, texels), "z displacement");
+                AssertClose(expected.SlopeX, Sample(deriv, 0, texels), "x slope");
+                AssertClose(expected.SlopeZ, Sample(deriv, 1, texels), "z slope");
+                AssertClose(expected.Jacobian, Sample(deriv, 3, texels), "jacobian");
             }
         }
 
-        [GpuFact]
-        public void ParsevalHoldsBetweenTheSpectrumAndTheHeightMap()
+        [GpuTheory]
+        [InlineData(32)]
+        [InlineData(64)]
+        [InlineData(128)]
+        [InlineData(256)]
+        public void ParsevalHoldsBetweenTheSpectrumAndTheHeightMap(int resolution)
         {
             using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
             IGpuDevice dev = gpu.GpuDevice;
             Assert.True(dev.Capabilities.SupportsCompute, $"{dev.Backend} reports no compute support");
 
             WaterSeaState sea = Sea();
+            sea.CascadeResolution = resolution;
             const float time = 1.75f;
             using var producer = new OceanFftProducer(dev);
             Assert.True(RunFrame(dev, producer, Settings(sea), time));
 
             for (int cascade = 0; cascade < sea.CascadeCount; cascade++)
             {
-                // Parseval for the unnormalized inverse transform: the height map's mean square equals the summed
-                // squared magnitude of the evolved spectrum. That is an EXACT identity for this realization, not a
-                // statistical one, so it catches an amplitude or normalization slip that eyeballing the surface
-                // never would. (Also the reason the maps are half-float: the tolerance is set by rgba16f.)
+                // The unnormalized inverse transform's mean square equals the summed spectral energy.
                 Vector2[] evolved = EvolvedSpectrum(sea, cascade, time);
                 double spectral = 0;
                 foreach (Vector2 v in evolved) spectral += (double)v.X * v.X + (double)v.Y * v.Y;
 
-                float[] disp = ReadLayer(dev, producer.Map, (uint)cascade, N);
+                float[] disp = ReadLayer(dev, producer.Map, (uint)cascade, resolution);
                 double spatial = 0, mean = 0;
-                for (int i = 0; i < N * N; i++) { float h = disp[i * 4 + 1]; spatial += (double)h * h; mean += h; }
-                spatial /= N * N;
-                mean /= N * N;
+                for (int i = 0; i < resolution * resolution; i++) { float h = disp[i * 4 + 1]; spatial += (double)h * h; mean += h; }
+                spatial /= resolution * resolution;
+                mean /= resolution * resolution;
 
                 Assert.True(spectral > 1e-9, $"cascade {cascade} carries no energy at all");
                 Assert.True(Math.Abs(spatial - spectral) <= 0.06 * spectral,
@@ -299,7 +312,7 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>
         /// The producer's steady-state frame costs NO GPU stall, at every cascade count and resolution, and pays
         /// exactly one on the frame it primes. That is the structural claim the kernel design plus the cross-frame
-        /// ping-pong exist to make (see <c>OceanComputeShaders</c> and <c>OceanFrameClock</c>): the seam has no
+        /// ping-pong exist to make (see <c>OceanFrameClock</c> and the ocean shaders): the seam has no
         /// cross-dispatch barrier, so a per-FFT-stage ping-pong would drain the device 14 times per transform per
         /// cascade. Fusing each axis into one shared-memory dispatch collapsed that to one drain per frame, and
         /// ping-ponging the row intermediate across the frame boundary (#398) removed that one as well.
@@ -351,14 +364,19 @@ namespace KhaozEngine.Tests.Gpu
         /// own resolution) but is not a thing to assert bitwise.
         /// </para>
         /// </summary>
-        [GpuFact]
-        public void RunningFrameAfterFrameProducesTheSameMapsAsASingleFrameAtThatTime()
+        [GpuTheory]
+        [InlineData(32)]
+        [InlineData(64)]
+        [InlineData(128)]
+        [InlineData(256)]
+        public void RunningFrameAfterFrameProducesTheSameMapsAsASingleFrameAtThatTime(int resolution)
         {
             using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
             IGpuDevice dev = gpu.GpuDevice;
             Assert.True(dev.Capabilities.SupportsCompute, $"{dev.Backend} reports no compute support");
 
             WaterSeaState sea = Sea();
+            sea.CascadeResolution = resolution;
             // The foam accumulator is deliberate frame-crossing state (a 6 frame run has integrated it and a single
             // frame has not), so take it out of the comparison and leave the transform itself to answer.
             sea.FoamGain = 0f;
@@ -368,13 +386,13 @@ namespace KhaozEngine.Tests.Gpu
 
             using var streamed = new OceanFftProducer(dev);
             for (int i = 0; i < frames; i++) Assert.True(RunFrame(dev, streamed, settings, i * step));
-            float[] streamedDisplacement = ReadLayer(dev, streamed.Map, 0, N);
-            float[] streamedDerivatives = ReadLayer(dev, streamed.Map, (uint)sea.CascadeCount, N);
+            float[] streamedDisplacement = ReadLayer(dev, streamed.Map, 0, resolution);
+            float[] streamedDerivatives = ReadLayer(dev, streamed.Map, (uint)sea.CascadeCount, resolution);
 
             using var single = new OceanFftProducer(dev);
             Assert.True(RunFrame(dev, single, settings, (frames - 1) * step));
-            Assert.Equal(ReadLayer(dev, single.Map, 0, N), streamedDisplacement);
-            Assert.Equal(ReadLayer(dev, single.Map, (uint)sea.CascadeCount, N), streamedDerivatives);
+            Assert.Equal(ReadLayer(dev, single.Map, 0, resolution), streamedDisplacement);
+            Assert.Equal(ReadLayer(dev, single.Map, (uint)sea.CascadeCount, resolution), streamedDerivatives);
         }
 
         // ---- Motion direction (headless, CPU mirror only) --------------------------------------------------
@@ -487,41 +505,38 @@ namespace KhaozEngine.Tests.Gpu
             public float[] Jacobian = Array.Empty<float>();
         }
 
-        /// <summary>The evolved spectrum h~(k, t) for one cascade, from the same bake the producer uploads.
-        /// Mirrors <c>OceanComputeShaders.RowPassTemplate</c>'s <c>packedFields</c> exactly, including the negated
-        /// time sign (KhaozEngine#342): without it the field reconstructs as a POSITIVE-twiddle transform of
-        /// <c>h0(k) e^{+i omega t}</c>, whose crests travel along MINUS k (wind+180) instead of along the wind.</summary>
+        /// <summary>Evolves the same baked spectrum as the Slang row kernel for one cascade.</summary>
         static Vector2[] EvolvedSpectrum(WaterSeaState sea, int cascade, float time)
         {
-            var h0 = new Vector4[N * N];
-            OceanSpectrum.BuildInitialSpectrum(sea, cascade, N, h0);
+            int resolution = sea.CascadeResolution;
+            var h0 = new Vector4[resolution * resolution];
+            OceanSpectrum.BuildInitialSpectrum(sea, cascade, resolution, h0);
             float tile = OceanSpectrum.TileMetres(cascade, sea.CascadeTileMetres, sea.CascadeTileRatio);
             float dk = 2f * MathF.PI / tile;
 
-            var evolved = new Vector2[N * N];
-            for (int row = 0; row < N; row++)
+            var evolved = new Vector2[resolution * resolution];
+            for (int row = 0; row < resolution; row++)
             {
-                for (int col = 0; col < N; col++)
+                for (int col = 0; col < resolution; col++)
                 {
-                    float kx = (col - N * 0.5f) * dk, kz = (row - N * 0.5f) * dk;
+                    float kx = (col - resolution * 0.5f) * dk, kz = (row - resolution * 0.5f) * dk;
                     float k = MathF.Sqrt(kx * kx + kz * kz);
                     if (k < 1e-6f) continue;
                     float omega = OceanSpectrum.Dispersion(k, sea.DepthMetres);
                     float cw = MathF.Cos(omega * time), sw = -MathF.Sin(omega * time);
-                    Vector4 h = h0[row * N + col];
-                    evolved[row * N + col] = Mul(new Vector2(h.X, h.Y), new Vector2(cw, sw))
+                    Vector4 h = h0[row * resolution + col];
+                    evolved[row * resolution + col] = Mul(new Vector2(h.X, h.Y), new Vector2(cw, sw))
                                            + Mul(new Vector2(h.Z, h.W), new Vector2(cw, -sw));
                 }
             }
             return evolved;
         }
 
-        /// <summary>
-        /// Every output channel, from a DIRECT 2D inverse DFT of the evolved spectrum. Deliberately the textbook
-        /// double sum rather than any transform: it shares no code path with the kernels it is checking.
-        /// </summary>
-        static Reference ReferenceMaps(WaterSeaState sea, int cascade, float time)
+        /// <summary>Directly sums the evolved spectrum for each requested texel and output channel.</summary>
+        static Reference ReferenceMaps(WaterSeaState sea, int cascade, float time, int[]? texels = null)
         {
+            int resolution = sea.CascadeResolution;
+            texels ??= Enumerable.Range(0, resolution * resolution).ToArray();
             Vector2[] spectrum = EvolvedSpectrum(sea, cascade, time);
             float tile = OceanSpectrum.TileMetres(cascade, sea.CascadeTileMetres, sea.CascadeTileRatio);
             float dk = 2f * MathF.PI / tile;
@@ -529,71 +544,64 @@ namespace KhaozEngine.Tests.Gpu
 
             var r = new Reference
             {
-                Height = new float[N * N],
-                DisplacementX = new float[N * N],
-                DisplacementZ = new float[N * N],
-                SlopeX = new float[N * N],
-                SlopeZ = new float[N * N],
-                Jacobian = new float[N * N],
+                Height = new float[texels.Length],
+                DisplacementX = new float[texels.Length],
+                DisplacementZ = new float[texels.Length],
+                SlopeX = new float[texels.Length],
+                SlopeZ = new float[texels.Length],
+                Jacobian = new float[texels.Length],
             };
 
-            for (int pz = 0; pz < N; pz++)
+            for (int at = 0; at < texels.Length; at++)
             {
-                for (int px = 0; px < N; px++)
+                int px = texels[at] % resolution;
+                int pz = texels[at] / resolution;
+                double h = 0, dx = 0, dz = 0, sx = 0, sz = 0, jxx = 0, jzz = 0, jxz = 0;
+                for (int row = 0; row < resolution; row++)
                 {
-                    double h = 0, dx = 0, dz = 0, sx = 0, sz = 0, jxx = 0, jzz = 0, jxz = 0;
-                    for (int row = 0; row < N; row++)
+                    for (int col = 0; col < resolution; col++)
                     {
-                        for (int col = 0; col < N; col++)
-                        {
-                            Vector2 c = spectrum[row * N + col];
-                            if (c.X == 0f && c.Y == 0f) continue;
-                            double kx = (col - N * 0.5) * dk, kz2 = (row - N * 0.5) * dk;
-                            double k = Math.Sqrt(kx * kx + kz2 * kz2);
-                            if (k < 1e-6) continue;
+                        Vector2 c = spectrum[row * resolution + col];
+                        if (c.X == 0f && c.Y == 0f) continue;
+                        double kx = (col - resolution * 0.5) * dk, kz2 = (row - resolution * 0.5) * dk;
+                        double k = Math.Sqrt(kx * kx + kz2 * kz2);
+                        if (k < 1e-6) continue;
 
-                            double ang = 2.0 * Math.PI * ((double)col * px + (double)row * pz) / N;
-                            double ca = Math.Cos(ang), sa = Math.Sin(ang);
-                            // Re(c * e^{i ang}) and Re(-i * c * e^{i ang}) are the two projections every field
-                            // below is one of: h~ itself, or h~ times a real factor, or h~ turned a quarter turn.
-                            double re = c.X * ca - c.Y * sa;
-                            double im = c.X * sa + c.Y * ca;
+                        double ang = 2.0 * Math.PI * ((double)col * px + (double)row * pz) / resolution;
+                        double ca = Math.Cos(ang), sa = Math.Sin(ang);
+                        // Each field is a real projection of the evolved spectrum or its quarter turn.
+                        double re = c.X * ca - c.Y * sa;
+                        double im = c.X * sa + c.Y * ca;
 
-                            h += re;
-                            dx += (kx / k) * im;      // Dx = -i (kx/k) h~  ->  Re = (kx/k) Im(h~ e^{i ang})
-                            dz += (kz2 / k) * im;
-                            sx += -kx * im;           // dh/dx = i kx h~    ->  Re = -kx Im(...)
-                            sz += -kz2 * im;
-                            jxx += (kx * kx / k) * re;
-                            jzz += (kz2 * kz2 / k) * re;
-                            jxz += (kx * kz2 / k) * re;
-                        }
+                        h += re;
+                        dx += (kx / k) * im;
+                        dz += (kz2 / k) * im;
+                        sx += -kx * im;
+                        sz += -kz2 * im;
+                        jxx += (kx * kx / k) * re;
+                        jzz += (kz2 * kz2 / k) * re;
+                        jxz += (kx * kz2 / k) * re;
                     }
-
-                    int at = pz * N + px;
-                    double sign = ((px + pz) % 2 == 0) ? 1.0 : -1.0;
-                    r.Height[at] = (float)(h * sign);
-                    r.DisplacementX[at] = (float)(dx * sign * lambda);
-                    r.DisplacementZ[at] = (float)(dz * sign * lambda);
-                    r.SlopeX[at] = (float)(sx * sign);
-                    r.SlopeZ[at] = (float)(sz * sign);
-                    double a = 1.0 + lambda * jxx * sign;
-                    double b = 1.0 + lambda * jzz * sign;
-                    double c2 = lambda * jxz * sign;
-                    r.Jacobian[at] = (float)(a * b - c2 * c2);
                 }
+
+                double sign = ((px + pz) % 2 == 0) ? 1.0 : -1.0;
+                r.Height[at] = (float)(h * sign);
+                r.DisplacementX[at] = (float)(dx * sign * lambda);
+                r.DisplacementZ[at] = (float)(dz * sign * lambda);
+                r.SlopeX[at] = (float)(sx * sign);
+                r.SlopeZ[at] = (float)(sz * sign);
+                double a = 1.0 + lambda * jxx * sign;
+                double b = 1.0 + lambda * jzz * sign;
+                double c2 = lambda * jxz * sign;
+                r.Jacobian[at] = (float)(a * b - c2 * c2);
             }
             return r;
         }
 
         static Vector2 Mul(Vector2 a, Vector2 b) => new(a.X * b.X - a.Y * b.Y, a.X * b.Y + a.Y * b.X);
 
-        static float[] Channel(float[] rgba, int channel)
-        {
-            var result = new float[rgba.Length / 4];
-            for (int i = 0; i < result.Length; i++) result[i] = rgba[i * 4 + channel];
-            return result;
-        }
+        static float[] Sample(float[] rgba, int channel, int[] texels)
+            => [.. texels.Select(texel => rgba[texel * 4 + channel])];
 
         static double RootMeanSquare(float[] rgba, int channel)
         {

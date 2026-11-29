@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
@@ -24,6 +27,74 @@ namespace KhaozEngine.Tests.Render3D
     public sealed class OceanFftFramePrepareTests
     {
         const float Dt = 1f / 60f;
+        static readonly string[] Passes = ["ocean.column", "ocean.row"];
+
+        public static TheoryData<string, int> Variants
+        {
+            get
+            {
+                var cases = new TheoryData<string, int>();
+                foreach (string id in Passes)
+                foreach (int resolution in SupportedResolutions())
+                    cases.Add(id, resolution);
+                return cases;
+            }
+        }
+
+        static IEnumerable<int> SupportedResolutions()
+        {
+            for (int n = OceanSpectrum.MinResolution; n <= OceanSpectrum.MaxResolution; n *= 2)
+                yield return n;
+        }
+
+        [Theory, MemberData(nameof(Variants))]
+        public void Every_ocean_variant_matches_its_producers_layout_and_workgroup(string id, int resolution)
+        {
+            using var device = new OpenListTrackingGpuDevice { ObserveComputePipelines = true };
+            using var producer = new OceanFftProducer(device);
+            var settings = OceanSettings();
+            settings.SeaState.CascadeResolution = resolution;
+            producer.Prepare(settings, 0f, wantOcean: true);
+
+            var observed = device.ComputePipelines.ToDictionary(p => p.Program.Id, StringComparer.Ordinal);
+            Assert.Equal(Passes, observed.Keys.Order(StringComparer.Ordinal));
+
+            GpuShaderBinding[] bindings = id == "ocean.row"
+            ?
+            [
+                new("Params", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+                new("H0Buf", 0, 1, GpuResourceKind.StructuredBufferReadWrite, 1, 0),
+                new("WorkBuf", 0, 2, GpuResourceKind.StructuredBufferReadWrite, 2, 1),
+            ]
+            :
+            [
+                new("Params", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+                new("WorkBuf", 0, 1, GpuResourceKind.StructuredBufferReadWrite, 1, 0),
+                new("FoamBuf", 0, 2, GpuResourceKind.StructuredBufferReadWrite, 2, 1),
+                new("OceanMap", 0, 3, GpuResourceKind.TextureReadWrite, 0, 2),
+            ];
+
+            var pipeline = observed[id];
+            Assert.Equal(("n" + resolution, "computeMain"), (pipeline.Program.Variant, pipeline.Program.Compute.EntryPoint));
+            Assert.Equal(bindings, pipeline.Program.Bindings);
+            Assert.Equal(bindings.Select(binding => new GpuResourceLayoutElement(
+                binding.Name, binding.Kind, GpuShaderStages.Compute)), Assert.Single(pipeline.Layouts).Elements);
+            Assert.Equal(((uint)resolution / 2, 1u, 1u), pipeline.GroupSize);
+        }
+
+        [Fact]
+        public void The_bundle_has_one_ocean_entry_per_pass_and_resolution()
+        {
+            var bundle = GpuShaderBundle.FromAssembly(typeof(OceanFftProducer).Assembly);
+            var expected = from id in Passes
+                           from resolution in SupportedResolutions()
+                           select $"{id}:n{resolution}";
+            var programs = bundle.ComputePrograms.Select(p => (p.Id, p.Variant))
+                .Concat(bundle.Programs.Select(p => (p.Id, p.Variant)));
+            Assert.Equal(expected.Order(StringComparer.Ordinal), programs
+                .Where(p => p.Id.StartsWith("ocean.", StringComparison.Ordinal))
+                .Select(p => $"{p.Id}:{p.Variant}").Order(StringComparer.Ordinal));
+        }
 
         static WaterSettings OceanSettings()
         {

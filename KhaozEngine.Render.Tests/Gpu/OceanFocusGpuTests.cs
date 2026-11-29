@@ -95,17 +95,17 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- The default really is the identity, all the way through the pipeline ------------------------------
 
-        [GpuFact]
-        public void EveryNewKnobAtItsDefaultRendersByteIdenticallyToAnUntouchedSeaState()
+        [GpuTheory]
+        [InlineData(64)]
+        [InlineData(256)]
+        public void EveryNewKnobAtItsDefaultRendersByteIdenticallyToAnUntouchedSeaState(int resolution)
         {
             RequireCompute();
 
-            byte[] untouched = Capture(_ => { });
+            byte[] untouched = Capture(sea => sea.CascadeResolution = resolution);
             byte[] written = Capture(sea =>
             {
-                // Written EXPLICITLY, not left at their field initializers, so this is a claim about the values
-                // rather than about a code path nobody entered. This is the assertion that lets the release skip a
-                // golden bake: if it holds, scene3d_fftocean and scene3d_water cannot have moved either.
+                sea.CascadeResolution = resolution;
                 sea.OnshoreFocusPoint = Vector2.Zero;
                 sea.OnshoreFocusStrength = 0f;
                 sea.OnshoreFocusSectors = 12;
@@ -114,6 +114,7 @@ namespace KhaozEngine.Tests.Gpu
                 sea.DomainWarpWavelengthMetres = 1250f;
             });
 
+            AssertReadsAsSea(untouched, $"ocean at {resolution} points");
             Assert.Equal(0, DifferingBytes(untouched, written));
         }
 

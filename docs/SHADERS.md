@@ -15,6 +15,7 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
 | `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
+| `KhaozEngine.Render3D` | `Shaders/ocean/programs.json` | `ocean.row`, `ocean.column` (each with `n32`, `n64`, `n128`, `n256`) | `OceanFftProducer` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
 set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
@@ -33,7 +34,13 @@ Both outline programs use `khaoz.edge` for normal creases, depth discontinuities
 outlines the lit colour and the opaque copy before the resolve, keeping the reactive estimate from classifying
 the outlines as transparent content. Both programs preserve the alpha of each source image.
 The Effects shaders still splice `TonemapCommonGlsl` for display-space overlays. The remaining GLSL
-programs go through `CreateShadersFromSpirv`.
+graphics programs go through `CreateShadersFromSpirv`. The coverage carry kernels use
+`CreateComputeShaderFromSpirv`.
+
+The ocean row and column passes share `khaoz.oceanFft`. Each workgroup transforms four packed complex
+fields in place, with one thread per butterfly and 8 KiB of shared scratch at 256 points. The row pass
+evolves the spectrum and transforms it along X. The column pass transforms along Z and writes two
+disjoint layer ranges of one RGBA16F array for the GLSL water shaders to sample.
 
 ## The manifest
 
@@ -68,7 +75,7 @@ A project lists its programs in a `programs.json` beside its sources:
 A root manifest can list `include`, `programs`, or both:
 
 ```json
-{ "include": ["post/programs.json"] }
+{ "include": ["ocean/programs.json", "post/programs.json"] }
 ```
 
 Each include uses `/` and points to a `programs.json` one folder below the root manifest. A family manifest

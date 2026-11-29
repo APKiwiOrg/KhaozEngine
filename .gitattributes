@@ -18,7 +18,6 @@ tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/controls/*.glsl text eol=lf
 # Multiline C# shader literals retain checkout line endings in exact compiler-input hashes.
 # Pin complete programs and shared fragments so Windows builds preserve the approved LF bytes.
 KhaozEngine.Render3D/Internal/ShaderSources*.cs text eol=lf
-KhaozEngine.Render3D/Internal/OceanComputeShaders.cs text eol=lf
 KhaozEngine.Render3D/Internal/TemporalResolveUniforms.cs text eol=lf
 KhaozEngine.Render3D/Internal/TemporalDetailMath.Glsl.cs text eol=lf
 KhaozEngine.Render3D/Internal/CascadeShadowSelectionSource.cs text eol=lf
@@ -46,3 +45,4 @@ KhaozEngine.TileWorld.Physics.Tests/Fixtures/*.json text eol=lf
 
 # Slang sources reach slangc normalised to LF, and the pin keeps checkouts identical too.
 *.slang text eol=lf
+KhaozEngine.Render3D/Shaders/**/programs.json text eol=lf

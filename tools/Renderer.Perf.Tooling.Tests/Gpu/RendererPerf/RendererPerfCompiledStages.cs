@@ -32,8 +32,8 @@ internal static class RendererPerfCompiledStages
         _ => throw new NotSupportedException($"No compiled-program capture for {backend}."),
     };
 
-    internal static bool MatchesCompute(RendererPerfStageSource stage, GpuShaderStageCode code, GpuBackendKind backend)
-        => stage.Stage == "compute" && backend switch
+    internal static bool Matches(RendererPerfStageSource stage, GpuShaderStageCode code, string name, GpuBackendKind backend)
+        => stage.Stage == name && backend switch
         {
             GpuBackendKind.VulkanNative => stage.EntryPoint == "main"
                 && TryDecodeSpirv(stage.Source, out var bytes) && bytes.SequenceEqual(code.Spirv.Span),

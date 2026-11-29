@@ -159,6 +159,29 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
             recipe, witness, witness.LayoutSha256.Sha256!, GpuBackendKind.Direct3D11Native));
     }
 
+    [Fact]
+    public void The_bundled_D3D11_graphics_pipeline_resolves_with_both_stored_entry_points()
+    {
+        var program = Sprite();
+        var diagnostics = new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false);
+        var vertex = D3D11ShaderEvidence.Bundled(program, program.Vertex, [1, 2, 3], "vertex", 0, diagnostics, new ReflectionApi());
+        var pixel = D3D11ShaderEvidence.Bundled(program, program.Fragment, [4, 5, 6], "pixel", 0, diagnostics, new ReflectionApi());
+        var description = new GpuPipelineDescription
+        {
+            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+            Topology = GpuPrimitiveTopology.TriangleList,
+            VertexLayouts = [],
+            Outputs = new(null, GpuPixelFormat.R8G8B8A8UNorm)
+        };
+        var witness = D3D11PipelineIdentity.Graphics(vertex, pixel, [], description).ConstructionIdentity;
+        var graphics = new RendererPerfGraphicsRecipe(default, [GpuBlendAttachment.OverrideBlend], default, default,
+            GpuPrimitiveTopology.TriangleList, [], null, [GpuPixelFormat.R8G8B8A8UNorm], 1);
+        var recipe = new RendererPerfPipelineRecipe(0, RendererPerfPipelineKind.Graphics, 0, [], graphics, witness.CodeGenerationSha256, "");
+
+        Assert.Equal(witness.PipelineSha256.Sha256, RendererPerfConstructionResolvedIdentity.Pipeline(
+            recipe, witness, witness.LayoutSha256.Sha256!, GpuBackendKind.Direct3D11Native));
+    }
+
     sealed class ReflectionApi : ID3D11ShaderReflectionApi
     {
         public D3D11ShaderReflection Read(ReadOnlySpan<byte> dxbc, int maximumCreatorUtf8Bytes) => new("synthetic compiler observation", []);

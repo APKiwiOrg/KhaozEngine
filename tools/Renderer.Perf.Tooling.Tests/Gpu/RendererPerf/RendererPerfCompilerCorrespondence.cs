@@ -207,7 +207,6 @@ internal static class RendererPerfCompilerCorrespondence
         Require(w.CodeGenerationSha256.Source == "khaozengine.pipeline-code-generation/1", "Unknown code-generation encoding provenance.");
         Require(w.CodeGenerationSha256 == r.CodeGenerationSha256, "Recipe code-generation identity disagrees.");
         var shader = i.Shaders[r.ShaderId];
-        Require(shader.BundleProgram is null || r.Kind == RendererPerfPipelineKind.Compute, "Bundle reference requires a compute recipe.");
         reasons.AddRange(ShaderReasons(shader.Stages, w, configuration.Backend, r.Kind, shader.BundleProgram?.Backend));
         if (r.Kind == RendererPerfPipelineKind.Graphics)
             Require(r.Graphics is not null && w.LocalSizeX == 0 && w.LocalSizeY == 0 && w.LocalSizeZ == 0, "Graphics state/local size disagrees.");

@@ -26,7 +26,7 @@ public sealed partial class RendererPerfConstructionTests
         Assert.Equal(wide.Compute.Spirv.ToArray(), Convert.FromBase64String(stage.Source));
 
         using var diagnostic = ComputeDiagnostic();
-        var cold = CollectCompute(inventory, diagnostic, source);
+        var cold = CollectReplay(inventory, diagnostic, source);
 
         Assert.Empty(cold.Failures);
         Assert.Equal(RendererPerfCollectionState.Complete, cold.Compiler.State);
@@ -76,7 +76,7 @@ public sealed partial class RendererPerfConstructionTests
             shader = shader with { BundleProgram = shader.BundleProgram! with { Backend = GpuBackendKind.MetalNative } };
         using var diagnostic = ComputeDiagnostic();
         diagnostic.FactoryFailure = new InvalidOperationException("Replay entered the factory before checking the recipe.");
-        var cold = CollectCompute(inventory with { Shaders = [shader] }, diagnostic, fault == "source" ? null : source);
+        var cold = CollectReplay(inventory with { Shaders = [shader] }, diagnostic, fault == "source" ? null : source);
 
         var failure = Assert.IsType<RendererPerfReplayException>(Assert.Single(cold.Failures).Error);
         Assert.Equal((reason, "step", "wide", GpuBackendKind.VulkanNative),
@@ -180,7 +180,7 @@ public sealed partial class RendererPerfConstructionTests
         CompilerApi = new RendererPerfCompilerPublicationFixture.ScalarsApi(),
     };
 
-    static RendererPerfColdResult CollectCompute(RendererPerfCompilerInventory inventory, RendererPerfConstructionFixture diagnostic,
+    static RendererPerfColdResult CollectReplay(RendererPerfCompilerInventory inventory, RendererPerfConstructionFixture diagnostic,
         IGpuShaderProgramSource? source)
     {
         using var context = new GpuDeviceContext(diagnostic, null, null,

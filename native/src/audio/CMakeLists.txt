@@ -28,10 +28,11 @@ if(NOT WIN32)
 endif()
 
 add_library(khaoz_audio_miniaudio STATIC miniaudio_decoders.cpp)
-target_link_libraries(khaoz_audio_miniaudio PRIVATE khaoz_native_warnings Threads::Threads)
+target_link_libraries(khaoz_audio_miniaudio PRIVATE khaoz_native_warnings Threads::Threads ${CMAKE_DL_LIBS})
 target_include_directories(khaoz_audio_miniaudio PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_include_directories(khaoz_audio_miniaudio SYSTEM PRIVATE "${vendor}/miniaudio")
 target_compile_definitions(khaoz_audio_miniaudio PRIVATE
+    "$<$<PLATFORM_ID:Windows>:NOMINMAX>"
     MA_NO_DEVICE_IO MA_NO_ENGINE MA_NO_NODE_GRAPH MA_NO_RESOURCE_MANAGER MA_NO_ENCODING MA_NO_FLAC
     MA_DR_MP3_FLOAT_OUTPUT MA_DR_MP3_ONLY_MP3)
 foreach(codec khaoz_audio_ogg khaoz_audio_vorbis khaoz_audio_miniaudio)

@@ -1,1 +1,2 @@
 KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj
+KhaozEngine.Audio.Tests/KhaozEngine.Audio.Tests.csproj

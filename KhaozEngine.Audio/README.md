@@ -70,6 +70,11 @@ Game-agnostic audio: streaming music, one-shot SFX, protected loops and 3D posit
   ownership does not prove audible output or uninterrupted sound through disconnects, which depends on the
   output and device extensions. Keep calling `Update` every frame, including in a game with no music.
 
+The internal native PCM decoder streams a resolved WAV, MP3 or Ogg Vorbis file through
+`KhaozEngine.Native`. Reads preserve the source sample rate and channel order. The native
+library uses miniaudio for 16-bit PCM WAV and MP3 and Xiph vorbisfile for Vorbis. The
+stock OpenAL backends use the managed decoders and require no native decoder initialization.
+
 ## Refusals
 
 A call from the wrong thread throws `AudioThreadAffinityException`, which derives from `InvalidOperationException`.

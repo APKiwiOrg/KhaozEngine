@@ -1,0 +1,18 @@
+add_executable(khaoz_native_audio_decoder audio_decoder.cpp)
+target_link_libraries(khaoz_native_audio_decoder PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings)
+set_target_properties(khaoz_native_audio_decoder PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
+foreach(asset mono.ogg stereo.ogg mono.mp3 stereo.mp3)
+    configure_file("fixtures/${asset}" "fixtures/${asset}" COPYONLY)
+endforeach()
+add_test(NAME audio_decoder COMMAND khaoz_native_audio_decoder)
+
+if(MSVC)
+    target_compile_options(khaoz_native_audio_decoder PRIVATE /utf-8)
+    set(audio_symbol_input "-Dmap=${audio_link_map}")
+else()
+    set(audio_symbol_input "-Dnm=${CMAKE_NM}" "-Dlibrary=$<TARGET_FILE:khaoz_native>")
+endif()
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    add_test(NAME audio_decoder_no_vorbis_lpc_to_lsp
+        COMMAND "${CMAKE_COMMAND}" ${audio_symbol_input} -P "${CMAKE_CURRENT_SOURCE_DIR}/check_decoder_symbols.cmake")
+endif()

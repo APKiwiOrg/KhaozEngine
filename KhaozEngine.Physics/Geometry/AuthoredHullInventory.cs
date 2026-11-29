@@ -121,6 +121,78 @@ internal sealed class AuthoredHullInventory
         return Face([source]);
     }
 
+    internal bool HasSource(int source) => (uint)source < (uint)_points.Length;
+
+    internal int[] Patches(int source) => Enumerable.Range(0, _faces.Length)
+        .Where(face => Array.BinarySearch(_faces[face].Plane, source) >= 0).ToArray();
+
+    internal int[] Locate(Vector3 point, int[] sources, Vector3[] represented)
+    {
+        var patches = new List<int>();
+        var retained = Enumerable.Range(0, sources.Length).Where(slot => HasSource(sources[slot])).ToArray();
+        for (int face = 0; face < _faces.Length; face++)
+        {
+            var patch = _faces[face];
+            var anchors = retained.Where(slot => Array.BinarySearch(patch.Plane, sources[slot]) >= 0).ToArray();
+            if (anchors.Length < 3) continue;
+            var positions = anchors.Select(slot => represented[slot]).ToArray();
+            int projection = -1;
+            for (int i = 2; i < positions.Length && projection < 0; i++)
+                projection = Projection(positions[0], positions[1], positions[i]);
+            if (projection < 0) continue;
+
+            // When the cook only translates the patch, omitted source corners still bound its finite extent.
+            Vector3 shift = represented[anchors[0]] - _points[sources[anchors[0]]];
+            bool translated = anchors.All(slot => ExactShift(_points[sources[slot]], represented[slot], shift));
+            Vector3[] boundary;
+            if (translated && patch.Boundary.All(id => ExactShift(_points[id], _points[id] + shift, shift)))
+                boundary = patch.Boundary.Select(id => _points[id] + shift).ToArray();
+            else
+                boundary = Outline(positions, Enumerable.Range(0, positions.Length).ToArray(), projection)
+                    .Select(slot => positions[slot]).ToArray();
+            if (boundary.Length >= 3 && OnPatch(point, positions, boundary, projection)) patches.Add(face);
+        }
+        return patches.ToArray();
+    }
+
+    static bool OnPatch(Vector3 point, Vector3[] anchors, Vector3[] boundary, int projection)
+    {
+        Vector3 a = boundary[0], b = boundary[1], c = boundary[2];
+        var winding = Turn(a, b, c, projection);
+        if (winding is not (GeometrySign.Positive or GeometrySign.Negative) ||
+            BoundedGeometryArithmetic.Orient3D(a, b, c, point) != GeometrySign.Zero ||
+            anchors.Any(p => BoundedGeometryArithmetic.Orient3D(a, b, c, p) != GeometrySign.Zero)) return false;
+        for (int i = 0; i < boundary.Length; i++)
+        {
+            var side = Turn(boundary[i], boundary[(i + 1) % boundary.Length], point, projection);
+            if (side != winding && side != GeometrySign.Zero) return false;
+        }
+        return true;
+    }
+
+    static bool ExactShift(Vector3 source, Vector3 represented, Vector3 shift) =>
+        Exact(source.X, represented.X, shift.X) && Exact(source.Y, represented.Y, shift.Y) &&
+        Exact(source.Z, represented.Z, shift.Z);
+
+    static bool Exact(float source, float represented, float shift) =>
+        (double)source + shift == represented &&
+        (double)represented - source == shift && (double)represented - shift == source;
+
+    internal int AddressOfIntersection(int[] patches)
+    {
+        if (patches.Length == 1) return patches[0];
+        if (patches.Length < 2) return -1;
+        var common = _faces[patches[0]].Boundary.AsEnumerable();
+        foreach (int patch in patches.Skip(1)) common = common.Intersect(_faces[patch].Boundary);
+        int[] corners = common.ToArray();
+        return corners.Length switch
+        {
+            1 => VertexAddress(corners[0]),
+            2 => EdgeAddress(corners[0], corners[1]),
+            _ => -1,
+        };
+    }
+
     bool OnEdge(int source, (int A, int B) edge)
     {
         Vector3 a = _points[edge.A], b = _points[edge.B], p = _points[source];

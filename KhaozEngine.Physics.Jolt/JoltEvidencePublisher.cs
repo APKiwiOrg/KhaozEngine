@@ -239,7 +239,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         foreach (int[] loop in loops)
             for (int i = 0; i < loop.Length; i++)
                 loop[i] = remap[loop[i]];
-        var addresses = inventory is null ? null : new AuthoredHullAddresses(inventory, loops, sourceVertices, sortedEdges: true);
+        var addresses = inventory is null ? null : new AuthoredHullAddresses(inventory, loops, sourceVertices, sortedEdges: true, represented: ordered);
         hull = supported ? new(new ConvexHullShape(ordered), loops, Enumerable.Range(0, loops.Length).ToArray(), addresses)
             : new(new ConvexHullShape(ordered), null, HullAddresses: addresses);
         return true;

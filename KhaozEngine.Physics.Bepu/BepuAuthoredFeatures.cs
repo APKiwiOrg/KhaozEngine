@@ -20,6 +20,7 @@ internal sealed class BepuAuthoredFeatures
             AuthoredHullInventory.Create(source) is not { } inventory) return;
         var faces = new int[hull.FaceToVertexIndicesStart.Length][];
         var vertices = new List<int>();
+        var represented = new List<Vector3>();
         var slots = new Dictionary<(int, int), int>();
         for (int face = 0; face < faces.Length; face++)
         {
@@ -36,11 +37,12 @@ internal sealed class BepuAuthoredFeatures
                     slot = vertices.Count;
                     slots.Add(key, slot);
                     vertices.Add(authored);
+                    represented.Add(point);
                 }
                 faces[face][i] = slot;
             }
         }
-        _hulls[index] = new(inventory, faces, vertices.ToArray());
+        _hulls[index] = new(inventory, faces, vertices.ToArray(), represented: represented.ToArray());
     }
 
     internal void Attach(Simulation simulation, TypedIndex root, CapsuleFeaturePolyhedron leaf)
@@ -58,7 +60,7 @@ internal sealed class BepuAuthoredFeatures
         TypedIndex shape = root.Type == default(Compound).TypeId
             ? simulation.Shapes.GetShape<Compound>(root.Index).Children[leaf].ShapeIndex : root;
         if (!_hulls.TryGetValue(shape, out var topology)) return element;
-        return topology is null ? -1 : leaf * SupportPolygons.FaceStride + topology.Feature(element % SupportPolygons.FaceStride);
+        return SupportPolygons.ElementId(leaf, topology?.Feature(element % SupportPolygons.FaceStride) ?? -1);
     }
 
     internal IEnumerable<int> HullCompatibility(Simulation simulation, TypedIndex root)

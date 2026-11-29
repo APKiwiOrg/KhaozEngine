@@ -42,6 +42,7 @@ internal readonly record struct OracleVector(double X, double Y, double Z)
 /// <summary>One installed face, its vertices in the backend's order and its outward unit normal.</summary>
 internal sealed record OracleFace(StaticHandle Static, int ElementId, OracleVector[] Vertices)
 {
+    internal int[]? CornerSlots { get; init; }
     internal InstalledPoseOracle.V[]? ExactVertices { get; init; }
     internal OracleVector Normal { get; } =
         OracleVector.Cross(Vertices[1] - Vertices[0], Vertices[2] - Vertices[0]).Unit;
@@ -128,7 +129,7 @@ internal static class SupportNeighborhoodOracle
         var faces = new List<OracleFace>();
         for (int face = 0; face < BoxFaces.Length; face++)
             faces.Add(new OracleFace(owner, face, Array.ConvertAll(BoxFaces[face], i => corners[i]))
-            { ExactVertices = Array.ConvertAll(BoxFaces[face], i => exact[i]) });
+            { ExactVertices = Array.ConvertAll(BoxFaces[face], i => exact[i]), CornerSlots = BoxFaces[face] });
         return faces;
     }
 

@@ -37,7 +37,7 @@ internal static class JoltFootprintOracle
                 foreach (var face in SupportNeighborhoodOracle.Box(owner, Vector(leaf.parameters), Pose.Identity))
                 {
                     var local = face.Vertices.Select(point => new Vector3((float)point.X, (float)point.Y, (float)point.Z));
-                    result.Add(Transform(owner, offset + face.ElementId, pose, local));
+                    result.Add(Transform(owner, offset + face.ElementId, pose, local, face.CornerSlots));
                 }
                 continue;
             }
@@ -53,24 +53,33 @@ internal static class JoltFootprintOracle
             {
                 int first = checked((int)face.first_vertex), count = checked((int)face.vertex_count);
                 var local = new Vector3[count];
-                for (int i = 0; i < count; i++) local[i] = Vector(vertices[first + i].position);
+                var ids = new int[count];
+                for (int i = 0; i < count; i++)
+                {
+                    local[i] = Vector(vertices[first + i].position);
+                    ids[i] = checked((int)vertices[first + i].feature_id);
+                }
                 Vector3 winding = Vector3.Cross(local[1] - local[0], local[2] - local[0]);
-                if (Vector3.Dot(winding, Vector(face.normal)) < 0) System.Array.Reverse(local);
-                result.Add(Transform(owner, offset + checked((int)face.feature_id), pose, local));
+                if (Vector3.Dot(winding, Vector(face.normal)) < 0)
+                {
+                    System.Array.Reverse(local);
+                    System.Array.Reverse(ids);
+                }
+                result.Add(Transform(owner, offset + checked((int)face.feature_id), pose, local, ids));
             }
         }
         Assert.NotEmpty(result);
         return result;
     }
 
-    private static CapturedPolyhedronFace Transform(StaticHandle owner, int feature, Pose pose, IEnumerable<Vector3> local)
+    private static CapturedPolyhedronFace Transform(StaticHandle owner, int feature, Pose pose, IEnumerable<Vector3> local, int[]? ids = null)
     {
         var points = local.Select(V.From).ToArray();
         V position = V.From(pose.Position);
         M real = Real(pose.Orientation), represented = JoltRepresented(pose.Orientation);
         V[] exact = points.Select(point => represented.Apply(point) + position).ToArray();
         var vertices = exact.Select(point => new OracleVector(Double(point.X), Double(point.Y), Double(point.Z))).ToArray();
-        return new(new(owner, feature, vertices) { ExactVertices = exact },
+        return new(new(owner, feature, vertices) { ExactVertices = exact, CornerSlots = ids },
             points.Select(point => real.Apply(point) + position).ToArray());
     }
 

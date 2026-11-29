@@ -11,7 +11,7 @@ using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-internal sealed record RepresentedSupportScene(IReadOnlyList<OracleFace> Faces, IReadOnlyList<OracleTangent> Tangents)
+internal sealed record RepresentedSupportScene(IReadOnlyList<OracleFace> Faces, IReadOnlyList<OracleTangent> Tangents, bool SortedEdges = false)
 {
     internal static RepresentedSupportScene Capture(IPhysicsWorld world, IPhysicsQueryLease lease, StaticHandle owner,
         PhysicsShape authored)
@@ -43,7 +43,7 @@ internal sealed record RepresentedSupportScene(IReadOnlyList<OracleFace> Faces, 
     static RepresentedSupportScene CaptureJolt(JoltPhysicsWorld world, StaticHandle owner, PhysicsShape authored)
     {
         if (authored is BoxShape or ConvexHullShape or TriangleMeshShape)
-            return new(JoltFootprintOracle.CaptureUnderRead(world, owner).Select(face => face.Face).ToArray(), []);
+            return new(JoltFootprintOracle.CaptureUnderRead(world, owner).Select(face => face.Face).ToArray(), [], authored is ConvexHullShape);
         ulong shape = world.InstalledStatics[owner.Value].shape;
         var rows = world.CopyShapeLeaves(shape);
         var tangents = new List<OracleTangent>();

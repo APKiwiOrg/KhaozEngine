@@ -107,8 +107,8 @@ internal static class CapsuleFeatureGeometryQuery
                 return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unresolved);
             int slot = leafId * faceIdStride + (authoredFaces.IsEmpty ? id : authoredFaces[id]);
             scratch[i] = new(slot, face.Value, face.Error, kind);
-            int canonicalFace = authoredFeature == -1 ? -1 :
-                authoredTopology is null ? slot : leafId * faceIdStride + authoredTopology.Feature(id);
+            int canonicalFace = authoredTopology is not null ? SupportPolygons.ElementId(leafId, authoredTopology.Feature(id)) :
+                authoredFeature == -1 ? -1 : slot;
             if (canonicalFace != slot) scratch[i] = scratch[i] with { AuthoredFace = canonicalFace };
         }
         if (!authoredFaces.IsEmpty) Array.Sort(scratch, static (a, b) => a.FaceId.CompareTo(b.FaceId));

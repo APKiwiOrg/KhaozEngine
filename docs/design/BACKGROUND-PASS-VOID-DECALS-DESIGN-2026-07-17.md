@@ -160,14 +160,15 @@ Two consequences, and the second matters more than the first:
    than a nice-to-have. It samples raw pixels, not the golden grid, and its sabotage check confirms it
    fails when the pass is removed.
 
-Two non-golden tests have their premise inverted and are rewritten against the new pass:
+Two non-golden tests had their premise inverted and were rewritten against the background pass:
 
-- `HdrPipelineGpuTests.Hdr_alpha_marker_survives_tonemap` asserts the blit injects stars only where
-  `a < 0.5`. That mechanism is being deleted. It becomes `Hdr_starfield_survives_tonemap`, asserting
-  the background pass's stars survive the tonemap (a real new risk: they now go through it).
-- `DistortionGpuTests.Distortion_alpha_marker_survives` asserts stars are unaffected by a ripple
-  **because** they are painted after distortion. Post-migration they are in `ColorTex` before the
-  post chain, so it becomes `Distortion_warps_the_starfield`, the opposite assertion.
+- `HdrPipelineGpuTests.Hdr_alpha_marker_survives_tonemap` asserted that the old GLSL blit injected
+  stars only where `a < 0.5`. That mechanism is gone. `Hdr_starfield_survives_tonemap` now asserts
+  that the background pass's stars survive the tonemap, a risk the move created because stars now
+  pass through it.
+- `DistortionGpuTests.Distortion_alpha_marker_survives` asserted that stars were unaffected by a ripple
+  **because** the old blit painted them after distortion. The background pass paints them into
+  `ColorTex` before the post chain, so `Distortion_warps_the_starfield` now asserts the opposite.
 
 New headless tests (`BackgroundModeTests`) pin the derived enum itself, not aliases: there are none,
 per the design above. They cover the default (`Background` starts at `Starfield`), that every mode

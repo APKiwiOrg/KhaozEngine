@@ -166,7 +166,6 @@ namespace KhaozEngine.Gpu
                 ? throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, GpuShaderStages.Vertex)
                 : CreateShadersFromSpirv(vertGlsl, fragGlsl);
         /// <summary>Create a backend shader set from a compiled program, such as one read from a <see cref="GpuShaderBundle"/>.</summary>
-        /// <exception cref="GpuCompiledShaderUnsupportedException">The factory inherits this default implementation.</exception>
         IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);

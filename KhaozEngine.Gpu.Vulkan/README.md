@@ -1151,23 +1151,17 @@ different thing and its header says so: its table is baked from this path's own 
 DRIFT, and a wrong emission baked once would pass forever. Reading a green run there as parity evidence reads it
 backwards.
 
-**`VkShaderModule`s are deduplicated by SPIR-V hash within a device.** The shipped set is 76 stage emissions and
-59 distinct modules, because one fullscreen vertex source backs eleven post-processing programs on its own and
-the model, skinned-model, shadow-depth, water and billboard families each share a stage across two. A handle is
-therefore shared, so `IGpuShaderSet.Dispose` releases nothing and the cache ends every module in the device's
-teardown window, the same rule a shared `VkDescriptorSetLayout` already follows. The key is a hash of the bytes
+**`VkShaderModule`s are deduplicated by SPIR-V hash within a device.** The pre-migration GLSL set above
+had 76 stage emissions and 59 distinct modules. The cache shares handles for matching SPIR-V from both
+GLSL and bundled Slang programs. `IGpuShaderSet.Dispose` releases nothing and the cache ends every module
+in the device's teardown window, the same rule a shared `VkDescriptorSetLayout` follows. The key is a hash of the bytes
 and nothing else, with no options token in it, because these bytes ARE the emission: two equal SPIR-V modules are
 the same module to the driver whatever produced them.
 
-**The `set` and `binding` numbers are INHERITED rather than invented, and asserted anyway.** The shared GLSL
-already declares `layout(set = N, binding = M)`, and the backend's whole job is to make N the layout's index in
-the pipeline's layout array and M the element's index in that layout. Get it wrong and everything compiles,
-every descriptor writes, every draw issues and every pixel is wrong. So a device-free test parses every
-declaration out of the real shipped sources, pairs each program with its pipeline's layout array, and asserts
-both indices plus the resource KIND at each, plus that no layout element goes undeclared. Names are deliberately
-not compared: they disagree in shipped code and Vulkan binds by number. **`SpriteBatch` declares its uniform
-block at `set = 1` with its texture and sampler at `set = 0`**, so "the UBO set comes first" is false in shipped
-code and this test is the only thing that would catch a layout array reordered by a well-meaning refactor.
+**A program's `set` and `binding` are its layout and element indices.** The backend uses the indices
+declared by GLSL or recorded in a compiled bundle. `VulkanShaderBindingTableTests` checks the indices and
+resource kinds in both paths against the pipeline layouts. For example, `SpriteBatch` uses set 1 for its
+uniform block and set 0 for its texture and sampler.
 
 **One thing this backend must NOT "fix", stated because it will be proposed, and one that expired.** The Direct3D 11 backend's
 holed-signature sinks stay: SPIRV-Cross drops an unread vertex input and a holed `TEXCOORD` sequence miscompiles

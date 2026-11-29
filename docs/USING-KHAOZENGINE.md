@@ -6071,9 +6071,9 @@ trails are not depth-sorted against each other - keep alpha trails for cases whe
     hot beam core) blooms and merely well-lit white stays put. In legacy mode the target is `R8G8B8A8UNorm` with no
     over-1.0 headroom, so the bright-pass thresholds the already-clamped-to-[0,1] lit colour and the historical
     threshold feel holds (tune `Threshold` down for a softer cutoff). Either way it reads as a convincing glow on
-    beams/emissive materials (`Material.Glowing`)/bright billboards, the motivating cases. The pure math (`BloomMath`:
-    the knee curve, gaussian weight generation, half-res sizing) is headless-tested and mirrors the GLSL
-    bright-pass/blur shaders exactly.
+    beams/emissive materials (`Material.Glowing`)/bright billboards, the motivating cases. Headless tests cover
+    `BloomMath` for half-resolution sizing, the bright-pass knee curve and Gaussian weights for the
+    [bundled bloom passes](SHADERS.md#engine-programs).
 - **HDR and tonemapping** (`Post.Hdr`, an `HdrSettings`, **on by default**): the internal colour chain renders at
   float16 (`R16G16B16A16Float`) so shading carries values above 1.0, the over-range highlights bloom BEFORE
   tonemapping, then a filmic `TonemapOperator` maps the float scene back to LDR ahead of the retro/AA passes and the
@@ -27200,10 +27200,10 @@ overload `AssertComplete(IEnumerable<string> keys, rm, cultures...)` takes an ex
 
 ## Compiled shader bundles (`GpuShaderBundle`, `CreateShaders`, 24.12.0)
 
-The engine's 2D shaders (the `SpriteBatch` programs and `GpuScaledCopy`) are Slang, compiled when the engine
-builds into a bundle its assembly embeds. A game needs no shader tool and calls nothing new: `SpriteBatch` and
-`GpuScaledCopy` read their bundles themselves. The API is public for a renderer that wants an engine program
-directly, or that wraps a factory:
+`SpriteBatch` and `GpuScaledCopy` use Slang programs, as do the post passes in `Render3DSurface`,
+`Render3DPreview` and `Render3DSnapshot`. The engine compiles these programs into bundles embedded in their
+owning assemblies, and the renderers load them directly. A game needs no shader tool. Custom renderers and
+factory decorators can use the same API.
 
 ```csharp
 var bundle = GpuShaderBundle.FromAssembly(typeof(SpriteBatch).Assembly);
@@ -27222,9 +27222,11 @@ Resolve a bundled compute stage with `bundle.GetCompute(id, variant)`, then pass
 - A missing, stale or malformed bundle refuses at load with `BundleMissing`, `BundleFormatUnsupported` (with
   `FormatVersion`) or `BundleCorrupt`, and an unknown id or variant with `BundleProgramUnknown` or
   `BundleVariantUnknown`. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the identifiers.
-- `SpriteBatch` and `GpuScaledCopy` send every factory a compiled program, so a game's fake or wrapping factory
-  that serves them must implement or forward `CreateShaders`. The interface default throws
-  `NotSupportedException`, so a factory that never sees a compiled program needs no change.
+- A factory serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
+  must implement or forward `CreateShaders(GpuShaderProgram)`. The interface default throws
+  `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`, with reason
+  `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`. Render3D scene construction requires
+  compiled programs even with optional post effects disabled.
 - A game's own GLSL keeps going through `CreateShadersFromSpirv`, unchanged. Authoring Slang bundles is an
   engine build step today, not a consumer one.
 

@@ -154,10 +154,6 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("AtmosphereMultiScattering", ShaderSources.FullscreenVert, ShaderSources.AtmosphereMultiScatteringFrag);
             yield return new("AtmosphereSkyView", ShaderSources.FullscreenVert, ShaderSources.AtmosphereSkyViewFrag);
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);
-            yield return new("TransitionSolid", ShaderSources.FullscreenVert, ShaderSources.TransitionSolidFrag);
-            yield return new("TransitionCrossfade",
-                ShaderSources.FullscreenVert, ShaderSources.TransitionCrossfadeFrag);
-            yield return new("MotionVectorsView", ShaderSources.FullscreenVert, ShaderSources.MotionVectorsViewFrag);
             // Render3D temporal resolve and its depth store, sharing FullscreenVert.
             yield return new("TemporalResolve", ShaderSources.FullscreenVert, ShaderSources.TemporalResolveFrag);
             yield return new("TemporalDepthStore", ShaderSources.FullscreenVert, ShaderSources.TemporalDepthStoreFrag);

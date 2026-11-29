@@ -94,10 +94,12 @@ namespace KhaozEngine.Render3D.Rendering
             res is TemporalPostTargets && s.EffectiveAaMode == AntiAliasingMode.Temporal
             && s.Temporal.ResolvedSharpness > 0f;
 
-        public PixelPostProcess(IGpuDevice gd, GpuOutputDescription pingOutput, GpuOutputDescription swapchainOutput)
+        public PixelPostProcess(IGpuDevice gd, GpuOutputDescription pingOutput, GpuOutputDescription swapchainOutput,
+            PreparedPostShaders? prepared = null)
         {
             _gd = gd;
             var f = gd.Factory;
+            IGpuShaderSet Load(string id) => Program(f, id, prepared);
 
             _palBuf = f.CreateBuffer(new GpuBufferDescription(PaletteBufferBytes, GpuBufferUsage.UniformBuffer)); // 64 vec4 + 1 vec4
             _edgeBuf = f.CreateBuffer(new GpuBufferDescription(EdgeBufferBytes, GpuBufferUsage.UniformBuffer)); // 4 vec4
@@ -111,15 +113,15 @@ namespace KhaozEngine.Render3D.Rendering
             _toneBuf = f.CreateBuffer(new GpuBufferDescription(ToneBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4
             _applyBuf = f.CreateBuffer(new GpuBufferDescription(ApplyBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4
 
-            _palFrag = Program(f, PostProgramIds.Palette);
-            _edgeFrag = Program(f, PostProgramIds.Edge);
-            IGpuShaderSet blit = Program(f, PostProgramIds.Blit);
-            _fxaaFrag = Program(f, PostProgramIds.Fxaa);
-            _brightFrag = Program(f, PostProgramIds.BloomBright);
-            _blurFrag = Program(f, PostProgramIds.BloomBlur);
-            _compositeFrag = Program(f, PostProgramIds.BloomComposite);
-            _toneFrag = Program(f, PostProgramIds.Tonemap);
-            _applyFrag = Program(f, PostProgramIds.DistortionApply);
+            _palFrag = Load(PostProgramIds.Palette);
+            _edgeFrag = Load(PostProgramIds.Edge);
+            IGpuShaderSet blit = Load(PostProgramIds.Blit);
+            _fxaaFrag = Load(PostProgramIds.Fxaa);
+            _brightFrag = Load(PostProgramIds.BloomBright);
+            _blurFrag = Load(PostProgramIds.BloomBlur);
+            _compositeFrag = Load(PostProgramIds.BloomComposite);
+            _toneFrag = Load(PostProgramIds.Tonemap);
+            _applyFrag = Load(PostProgramIds.DistortionApply);
 
             _palLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 T("Src"), S("Samp"), U("Pal")));
@@ -156,11 +158,11 @@ namespace KhaozEngine.Render3D.Rendering
             _pingOutput = pingOutput;
         }
 
-        IGpuShaderSet Program(IGpuResourceFactory f, string id, string variant = "")
+        IGpuShaderSet Program(IGpuResourceFactory f, string id, PreparedPostShaders? prepared = null, string variant = "")
         {
             var key = (id, variant);
             if (_shaderCache.TryGetValue(key, out var cached)) return cached;
-            var set = f.CreateShaders(Render3DShaderBundle.Get(id, variant));
+            var set = prepared is null ? f.CreateShaders(Render3DShaderBundle.Get(id, variant)) : prepared.Take(id);
             _shaderCache[key] = set;
             return set;
         }

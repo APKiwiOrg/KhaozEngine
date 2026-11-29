@@ -9,6 +9,9 @@
     { "id": "post.bloomComposite", "source": "bloomComposite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "post.distortionApply", "source": "distortionApply.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "post.palette", "source": "palette.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "post.transitionSolid", "source": "transitionSolid.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "post.transitionCrossfade", "source": "transitionCrossfade.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "post.motionVectorsView", "source": "motionVectorsView.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     {
       "id": "post.tonemap", "source": "tonemap.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
       "variants": [ { "name": "" }, { "name": "grade", "defines": { "KHAOZ_COLOR_GRADE": "1" } } ]

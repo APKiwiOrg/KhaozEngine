@@ -15,20 +15,22 @@ public sealed class PostProgramWiringTests
 {
     const string GradeProgramId = "post.tonemap/grade";
 
-    static readonly Dictionary<string, string> PassPrograms = new(StringComparer.Ordinal)
+    static readonly Dictionary<string, string[]> PassPrograms = new(StringComparer.Ordinal)
     {
-        ["post.blit"] = PostProgramIds.Blit,
-        ["post.tonemap"] = PostProgramIds.Tonemap,
-        ["post.tonemap-grade"] = GradeProgramId,
-        ["post.bloom.bright"] = PostProgramIds.BloomBright,
-        ["post.bloom.horizontal"] = PostProgramIds.BloomBlur,
-        ["post.bloom.vertical"] = PostProgramIds.BloomBlur,
-        ["post.bloom.composite"] = PostProgramIds.BloomComposite,
-        ["post.edge"] = PostProgramIds.Edge,
-        ["temporal.outline-inputs"] = PostProgramIds.EdgeTemporal,
-        ["post.fxaa"] = PostProgramIds.Fxaa,
-        ["post.quantize"] = PostProgramIds.Palette,
-        ["post.distortion-apply"] = PostProgramIds.DistortionApply,
+        ["post.blit"] = [PostProgramIds.Blit],
+        ["post.tonemap"] = [PostProgramIds.Tonemap],
+        ["post.tonemap-grade"] = [GradeProgramId],
+        ["post.bloom.bright"] = [PostProgramIds.BloomBright],
+        ["post.bloom.horizontal"] = [PostProgramIds.BloomBlur],
+        ["post.bloom.vertical"] = [PostProgramIds.BloomBlur],
+        ["post.bloom.composite"] = [PostProgramIds.BloomComposite],
+        ["post.edge"] = [PostProgramIds.Edge],
+        ["temporal.outline-inputs"] = [PostProgramIds.EdgeTemporal],
+        ["post.fxaa"] = [PostProgramIds.Fxaa],
+        ["post.quantize"] = [PostProgramIds.Palette],
+        ["post.distortion-apply"] = [PostProgramIds.DistortionApply],
+        ["display.transition"] = [PostProgramIds.TransitionSolid, PostProgramIds.TransitionCrossfade],
+        ["display.debug"] = [PostProgramIds.MotionVectorsView],
     };
 
     public static TheoryData<string, string[]> ChainSettings => new()
@@ -43,6 +45,9 @@ public sealed class PostProgramWiringTests
         { "fxaa", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.Fxaa] },
         { "quantize", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.Palette] },
         { "distortion", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.DistortionApply] },
+        { "hard-blink", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.TransitionSolid] },
+        { "camera-dissolve", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.TransitionCrossfade] },
+        { "motion-vectors", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.MotionVectorsView] },
     };
 
     [Theory, MemberData(nameof(ChainSettings))]
@@ -67,6 +72,15 @@ public sealed class PostProgramWiringTests
             rig.Scene.Post.Quantize = true;
         if (settingsName == "distortion")
             draw = scene => scene.DrawDistortion(new DistortionSprite { Position = Vector3.UnitY, Size = 1f, Strength = 0.5f });
+        if (settingsName == "motion-vectors")
+            rig.Scene.DebugView = SceneDebugView.MotionVectors;
+        if (settingsName is "hard-blink" or "camera-dissolve")
+        {
+            if (settingsName == "camera-dissolve") rig.Frame();
+            IScreenTransition transition = settingsName == "hard-blink" ? new HardBlink() : new CameraDissolve();
+            transition.Begin();
+            rig.Scene.ScreenTransition = transition;
+        }
 
         List<RecordingGpuCommandList.Command> trace = [];
         using var commands = new RecordingGpuCommandList(rig.Device.Factory.CreateCommandList()) { CommandTrace = trace };
@@ -74,20 +88,20 @@ public sealed class PostProgramWiringTests
         rig.Scene.PassObserver = post;
         rig.Frame(draw, commands: commands);
 
-        foreach (var (pass, program) in PassPrograms)
+        foreach (var (pass, programs) in PassPrograms)
         {
             var draws = post.DrawOwners.Where(entry => entry.Value == pass).Select(entry => trace[entry.Key]);
-            AssertDrawPrograms(pass, draws, expectedProgramIds.Contains(program) ? [program] : []);
+            AssertDrawPrograms(pass, draws, programs.Intersect(expectedProgramIds, StringComparer.Ordinal).ToArray());
         }
 
-        var postPrograms = PassPrograms.Values.ToHashSet(StringComparer.Ordinal);
+        var postPrograms = PassPrograms.Values.SelectMany(programs => programs).ToHashSet(StringComparer.Ordinal);
         for (int index = 0; index < trace.Count; index++)
         {
             var command = trace[index];
             if (command.Kind != "draw" || ProgramId(command) is not { } id || !postPrograms.Contains(id)) continue;
 
             post.DrawOwners.TryGetValue(index, out string? owner);
-            Assert.True(owner is not null && PassPrograms.TryGetValue(owner, out string? program) && program == id,
+            Assert.True(owner is not null && PassPrograms.TryGetValue(owner, out string[]? programs) && programs.Contains(id),
                 $"Draw {index} used {id} in {owner ?? "<no pass>"}.");
         }
     }

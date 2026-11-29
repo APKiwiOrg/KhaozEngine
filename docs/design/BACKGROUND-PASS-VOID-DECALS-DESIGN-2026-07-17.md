@@ -9,46 +9,39 @@ virtual-plane fallback for ground decals, which is only correct once release 1 h
 
 ## Why, in one paragraph
 
-The ground-decal pass reconstructs its paint surface from the scene depth buffer, so a decal larger
-than the geometry under it truncates. Hardpoint is a floating mesa in space: a sniper tower's range
-ring overhangs the island edge and vanishes into the void, which reads as a broken indicator. The
-fix is to project onto the decal's own horizontal plane wherever there is no geometry. That fix
-cannot work today, because the final blit regenerates the background from scratch and discards
-whatever was drawn there. Release 1 removes that obstacle permanently rather than working around it.
+The ground-decal pass reconstructed its paint surface from scene depth. A range ring overhanging a
+cliff cut off where the ground ended. Projecting the decal onto its own horizontal plane could fill
+the missing arc, but the original GLSL final blit regenerated the background and discarded anything
+drawn there. Moving the starfield to a background pass made plane-projected decals possible.
 
 ## Release 1: starfield becomes a background pass
 
 ### The problem being fixed
 
-`PixelPostProcessSettings.Starfield` defaults to `true`. The stars are generated in the **final
-blit**, after the whole post chain:
+`PixelPostProcessSettings.Starfield` defaulted to `true`. The original GLSL final blit generated
+the stars after the whole post chain:
 
 ```glsl
-// ShaderSources.BlitFrag
 if (Params.x > 0.5 && s.a < 0.5) {      // "background" = the colour target's alpha marker
     col = BgColor.rgb + vec3(star);     // discards whatever was actually drawn at this pixel
 }
 ```
 
-The colour target's alpha is a 1-bit marker doing double duty: it answers both "is this background"
-and, implicitly, "how covered is it". Anything translucent drawn at a background pixel is therefore
-either erased (`a < 0.5`, the blit overwrites it with stars) or punches a star-shaped hole
-(`a >= 0.5`, the branch does not fire and no stars render in the band). There is no alpha value that
-composites correctly.
+The original blit treated the colour target's alpha as a binary background marker. Below `0.5` it
+replaced a translucent fragment with stars. At `0.5` or above it skipped the stars entirely, leaving a
+hole where the fragment should have blended. No alpha value gave the intended composition.
 
-Void decals are the first feature to hit this, but not the only code path exposed to it.
-`ParticleRenderer` uses a `LessEqual` depth test, so its fragments already pass at background pixels.
-By inspection a translucent particle over the void hits the same trap today. No consumer has noticed
-because nothing currently draws over the void. This is verified as part of release 1's test work, not
-asserted here.
+This affected overhanging decals and could also affect translucent particles over empty space.
+`ParticleRenderer` used a `LessEqual` depth test, so its fragments could pass against the cleared
+background depth and reach the same blit branch.
 
 ### The shape
 
 The engine already has the correct pattern next door. `SkyRenderer` is a background pass: a
 fullscreen triangle at the far plane with a read-only `GpuComparison.Equal` depth test, which passes
 only where the stored depth still equals the cleared far plane, i.e. true background where no
-geometry was drawn. It writes `alpha = 1` and runs before the decals. The starfield is an older,
-cruder version of exactly that, done in the wrong place.
+geometry was drawn. It writes `alpha = 1` and runs before the decals. The starfield now uses the same
+background pass pattern.
 
 New `KhaozEngine.Render3D/Rendering/StarfieldRenderer.cs`, a sibling of `SkyRenderer` and
 structurally a copy of it:
@@ -56,16 +49,15 @@ structurally a copy of it:
 - Fullscreen triangle at z=1, `DepthStencil = (test: true, write: false, GpuComparison.Equal)`,
   `BlendAttachments = { OverrideBlend }`, drawn into `ColorDepthFB`.
 - Writes `vec4(BgColor.rgb + vec3(star), 1.0)`.
-- The star function moves verbatim from `BlitFrag`: the same `floor(uv * vec2(220.0, 124.0))` cell
+- The star function moves verbatim from the original final blit: the same `floor(uv * vec2(220.0, 124.0))` cell
   grid, the same `step(0.992, hash(cell)) * (0.55 + 0.45 * hash(cell + 3.7))`. It rebuilds its UV
   from `gl_FragCoord` and a `Res` uniform lane instead of an interpolated `vUv`, matching the
   backend-independent convention `SkyFrag` and `DecalFrag` already use.
 - One uniform buffer, per the Metal invariant (see AGENTS.md and the `GroundDecalRenderer` header).
 - `SetOutputs` rebuilds the pipeline when the MRT sample count changes for MSAA, same as `SkyRenderer`.
 
-Drawn in `Scene3D` at the sky's slot, before the ground decals. Skipped when the sky pass runs: sky
-already wins over starfield today (it writes `alpha = 1`, so the blit's branch never fires), and that
-precedence is preserved exactly.
+`Scene3D` draws the starfield before ground decals and skips it when the sky pass runs. This preserves
+the original precedence. The sky pass wrote `alpha = 1`, so the original starfield branch never ran.
 
 The blit's starfield branch is deleted along with its now-unused `BgColor` uniform field and the
 `Params.x` lane.
@@ -75,15 +67,13 @@ The blit's starfield branch is deleted along with its now-unused `BgColor` unifo
 Every one of these has the same root cause: the stars stop being pasted on at the end and start
 living in the scene. They are all consequences of the fix, not incidental damage.
 
-**Most of them do not fire for the actual consumer.** Measured against Hardpoint's real configuration:
-`Bloom`, `Quantize`, `Dither` and `Outline` all default to false, and Hardpoint sets
-`RenderScale = MatchViewport`, so stars render at the same resolution as before. That leaves exactly
-one live change, the HDR tonemap row, because `Hdr.Enabled` defaults to true. The rest of this table
-describes what happens to a consumer who has opted into those passes.
+With `Bloom`, `Quantize`, `Dither` and `Outline` off and `RenderScale = MatchViewport`, the stars kept
+their resolution and the default HDR tonemap changed their brightness. The other effects depend on
+the scene's configuration.
 
 | Change | Effect | Assessment |
 |---|---|---|
-| Stars flow through quantize/dither/palette | They pixelate with everything else | Fix. Today the stars are the only element the retro chain does not touch. |
+| Stars flow through quantize/dither/palette | They pixelate with everything else | The original blit added stars after these passes. |
 | Stars flow through bloom | Bright stars glow | Improvement. |
 | Stars flow through the distortion pass | A ripple over the void now warps the stars behind it | Fix. Heat-haze should distort what is behind it. |
 | Stars tonemap in HDR | Measured: star count identical (835 vs 835, none lost), brightest star luma 255 to 205, mean star luma 202.1 to 189.4 | Accepted, and milder than predicted. An earlier draft claimed "the new bloom compensates". That was wrong: `Bloom.Enabled` defaults to FALSE, so nothing compensates. The stars are simply slightly dimmer, and the brightest ones stop clipping to pure white, which is arguably more correct. |
@@ -95,13 +85,8 @@ not a contrived state, and its behaviour genuinely changes: invisible stars over
 background become an opaque starfield covering the composite. `Render3DPreview` and
 `UseSmoothPreset` both already force starfield off, which is why neither is exposed, but a consumer
 that builds `Scene3D` directly with `TransparentBackground = true` is not protected by either.
-SpaceGame is the concrete near miss: it sets `Scene.Post.TransparentBackground = true` and never
-touches `Starfield`, and is saved only because its one 3D path, `Render3DPreview`, forces
-`Post.Starfield = false` in its constructor (`Render3DPreview.cs:74`). Had SpaceGame instead built a
-raw `Scene3D` the way its 2D path does, this release would have shipped an opaque starfield silently
-covering its 2D backdrop. This must be called out in `CHANGELOG.md` as a BEHAVIOUR CHANGE, not folded
-into an "additive, minor" description: a transparent composite now needs `Background = Solid` set
-explicitly, where before the default was already safe for that combination.
+For example, a transparent scene composited over a 2D backdrop needs `Background = Solid` to keep the
+backdrop visible. `Render3DPreview` selects that background by default.
 
 ### The API: one concern, one knob
 
@@ -175,14 +160,15 @@ Two consequences, and the second matters more than the first:
    than a nice-to-have. It samples raw pixels, not the golden grid, and its sabotage check confirms it
    fails when the pass is removed.
 
-Two non-golden tests have their premise inverted and are rewritten against the new pass:
+Two non-golden tests had their premise inverted and were rewritten against the background pass:
 
-- `HdrPipelineGpuTests.Hdr_alpha_marker_survives_tonemap` asserts the blit injects stars only where
-  `a < 0.5`. That mechanism is being deleted. It becomes `Hdr_starfield_survives_tonemap`, asserting
-  the background pass's stars survive the tonemap (a real new risk: they now go through it).
-- `DistortionGpuTests.Distortion_alpha_marker_survives` asserts stars are unaffected by a ripple
-  **because** they are painted after distortion. Post-migration they are in `ColorTex` before the
-  post chain, so it becomes `Distortion_warps_the_starfield`, the opposite assertion.
+- `HdrPipelineGpuTests.Hdr_alpha_marker_survives_tonemap` asserted that the old GLSL blit injected
+  stars only where `a < 0.5`. That mechanism is gone. `Hdr_starfield_survives_tonemap` now asserts
+  that the background pass's stars survive the tonemap, a risk the move created because stars now
+  pass through it.
+- `DistortionGpuTests.Distortion_alpha_marker_survives` asserted that stars were unaffected by a ripple
+  **because** the old blit painted them after distortion. The background pass paints them into
+  `ColorTex` before the post chain, so `Distortion_warps_the_starfield` now asserts the opposite.
 
 New headless tests (`BackgroundModeTests`) pin the derived enum itself, not aliases: there are none,
 per the design above. They cover the default (`Background` starts at `Starfield`), that every mode
@@ -198,13 +184,8 @@ pixels and never on geometry.
 2. `StarfieldGpuTests` passing, and confirmed to FAIL when the pass is sabotaged. Since the goldens
    cannot see the starfield, this test carries the entire automated net and its bite is verified
    rather than assumed.
-3. **Windowed A/B in Hardpoint before merge. This is the hard gate.** The goldens being blind to the
-   starfield raises rather than lowers the stakes here: no automated check can tell us whether
-   bloomed, quantized, tonemapped, distortable stars read better than the pasted-on ones. A fully
-   green suite is not evidence the look is right. Only a human looking at the game is. SpaceGame is
-   not a valid target for this gate: its only 3D path is `Render3DPreview`, whose constructor forces
-   `Post.Starfield = false` (`Render3DPreview.cs:74`), so it always renders `BackgroundMode.Solid` and
-   can never show a star.
+3. The windowed A/B was the visual gate for the starfield under post-processing. It required a scene
+   that rendered stars. `Render3DPreview` defaults to a solid background.
 
 ## Release 2: opt-in void fallback for ground decals
 
@@ -269,7 +250,7 @@ Fragment shader branches on `Extra.y`:
 ~~Geometry that exists but sits outside the Y band (a wall face, a lower ledge) keeps today's behaviour
 and discards. It does **not** fall back to the plane: the plane point there is *behind* the wall, so
 painting it would draw an x-ray decal through solid geometry. The fallback is for absent geometry
-only, which is exactly Hardpoint's island-edge case.~~
+only, such as an overhang above empty space.~~
 
 ### Correction: out-of-band geometry
 
@@ -320,14 +301,8 @@ anti-vacuity control on every one. That is the 11.9.0 lesson applied rather than
 evidence, and neither is a green suite. **Both defects in this release were found by looking at the PNGs**, not
 by a failing test.
 
-## Consumer follow-up (not engine work)
-
-Hardpoint opts in for `BoardRenderer.DrawRangeRing` and evaluates the blast rings once release 2
-ships. Tracked in Hardpoint `docs/TODO.md` under Engine candidates, "Void/plane fallback for ground
-decals". Hardpoint also re-checks its starfield look after release 1.
-
 ## Sequencing
 
-Release 1 must land first. Building the void fallback on today's blit would need a two-line gated
-hack that release 1 deletes anyway, and would leave the goldens moving for two reasons at once,
-making release 2's zero-neutral contract, the property that makes it safe to ship, untestable.
+The starfield moved first so verification could measure the opt-in decal change independently. With
+the original GLSL blit, enabling the fallback would also have required changing how background
+pixels were composited.

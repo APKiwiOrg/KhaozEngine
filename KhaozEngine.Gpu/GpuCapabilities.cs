@@ -80,6 +80,18 @@ namespace KhaozEngine.Gpu
         /// Metal reports the Mac-family guarantee and Direct3D 11 its feature-level 11 minimum.</summary>
         public uint MaxRenderTexture2DDimension { get; init; }
 
+        /// <summary>Supported color attachment formats as GpuPixelFormat bits, or null when unreported.</summary>
+        public uint? ColorAttachmentFormatMask { get; init; }
+
+        /// <summary>Supported sampled color attachment formats as GpuPixelFormat bits, or null when unreported.</summary>
+        public uint? SampledColorAttachmentFormatMask { get; init; }
+
+        /// <summary>Supported depth attachment formats as GpuPixelFormat bits, or null when unreported.</summary>
+        public uint? DepthAttachmentFormatMask { get; init; }
+
+        /// <summary>Supported sampled depth attachment formats as GpuPixelFormat bits, or null when unreported.</summary>
+        public uint? SampledDepthAttachmentFormatMask { get; init; }
+
         /// <summary>True if the device implements fixed timestamp pools and non-blocking resolution of usable
         /// elapsed ticks. Defaults to false. Unsupported pool creation throws <see cref="System.NotSupportedException"/>,
         /// so a caller omits GPU timing rather than estimating it.</summary>

@@ -57,6 +57,7 @@ struct shader_modes {
 };
 shader_modes shader_modes_seen{};
 gpu_fixture_pipeline_info last_pipeline{};
+gpu_fixture_depth_rendering last_depth_rendering{};
 
 void report_validation_error();
 
@@ -371,12 +372,34 @@ VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache 
     return status;
 }
 
+VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRenderingInfo* rendering) {
+    {
+        std::lock_guard lock(control);
+        last_depth_rendering = {};
+        if (const auto* depth = rendering->pDepthAttachment; depth != nullptr) {
+            last_depth_rendering.clear_depth = depth->clearValue.depthStencil.depth;
+            last_depth_rendering.depth_layout = khaoz::gpu::abi_u32(depth->imageLayout);
+            last_depth_rendering.depth_load = khaoz::gpu::abi_u32(depth->loadOp);
+            last_depth_rendering.depth_store = khaoz::gpu::abi_u32(depth->storeOp);
+        }
+        if (const auto* stencil = rendering->pStencilAttachment; stencil != nullptr) {
+            last_depth_rendering.clear_stencil = stencil->clearValue.depthStencil.stencil;
+            last_depth_rendering.stencil_layout = khaoz::gpu::abi_u32(stencil->imageLayout);
+            last_depth_rendering.stencil_load = khaoz::gpu::abi_u32(stencil->loadOp);
+            last_depth_rendering.stencil_store = khaoz::gpu::abi_u32(stencil->storeOp);
+        }
+    }
+    find<PFN_vkCmdBeginRendering>(held_device, "vkCmdBeginRendering")(command, rendering);
+}
+
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
     const std::string_view symbol{name};
     if (device != VK_NULL_HANDLE)
         held_device = device;
     if (symbol == "vkQueueSubmit2")
         return entry_point<PFN_vkVoidFunction>(submit);
+    if (symbol == "vkCmdBeginRendering")
+        return entry_point<PFN_vkVoidFunction>(begin_rendering);
     if (symbol == "vkWaitSemaphores")
         return entry_point<PFN_vkVoidFunction>(wait);
     if (symbol == "vkCreateShaderModule")
@@ -500,6 +523,12 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_shader_modes(
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_pipeline(gpu_fixture_pipeline_info* info) {
     std::lock_guard lock(control);
     *info = last_pipeline;
+}
+
+extern "C" __attribute__((visibility("default"))) void
+gpu_fixture_last_depth_rendering(gpu_fixture_depth_rendering* info) {
+    std::lock_guard lock(control);
+    *info = last_depth_rendering;
 }
 
 extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL

@@ -32,12 +32,14 @@ recording::~recording() { owner_.api.vkDestroyCommandPool(owner_.handle, pool_, 
 void recording::retain(std::shared_ptr<const void> resource) { retained_resources_.push_back(std::move(resource)); }
 
 void recording::end() {
+    finish_rendering();
     layouts_.restore(commands);
     check(owner_.api.vkEndCommandBuffer(commands), "Could not seal a transfer recording");
 }
 
 void recording::copy(const std::shared_ptr<buffer>& source, uint32_t source_offset,
                      const std::shared_ptr<buffer>& target, uint32_t target_offset, uint32_t length) {
+    finish_rendering();
     buffers.insert(buffers.end(), {source, target});
     const VkBufferCopy range{source_offset, target_offset, length};
     owner_.api.vkCmdCopyBuffer(commands, source->handle, target->handle, 1, &range);

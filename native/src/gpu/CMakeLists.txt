@@ -13,6 +13,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/submission.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
+    vulkan/attachment_support.cpp vulkan/framebuffer.cpp vulkan/rendering.cpp
     vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp)
@@ -79,6 +80,7 @@ if(BUILD_TESTING)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
+        FramebufferClearsFlushBeforeCopyAndEnd
         SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
         GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
@@ -104,6 +106,7 @@ if(BUILD_TESTING)
         target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
+            DepthStencilClearKeepsSeparateStoreActions
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait
             LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight

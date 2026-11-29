@@ -120,7 +120,13 @@ public sealed class NativeLoaderTests
                 [nameof(khaoz_gpu_device_info.adapter_name), nameof(khaoz_gpu_device_info.validation_armed),
                  nameof(khaoz_gpu_device_info.validation_errors), nameof(khaoz_gpu_device_info.software_adapter),
                  nameof(khaoz_gpu_device_info.device_lost), nameof(khaoz_gpu_device_info.sampler_anisotropy),
-                 nameof(khaoz_gpu_device_info.sampler_lod_bias), nameof(khaoz_gpu_device_info.shader_float_controls)]);
+                 nameof(khaoz_gpu_device_info.sampler_lod_bias), nameof(khaoz_gpu_device_info.shader_float_controls),
+                 nameof(khaoz_gpu_device_info.color_attachment_formats),
+                 nameof(khaoz_gpu_device_info.sampled_color_attachment_formats),
+                 nameof(khaoz_gpu_device_info.depth_attachment_formats),
+                 nameof(khaoz_gpu_device_info.sampled_depth_attachment_formats),
+                 nameof(khaoz_gpu_device_info.max_color_attachments),
+                 nameof(khaoz_gpu_device_info.max_render_texture_dimension)]);
             CheckGpuLayout<khaoz_gpu_texture_desc>(native, ref member,
                 [nameof(khaoz_gpu_texture_desc.size), nameof(khaoz_gpu_texture_desc.version),
                  nameof(khaoz_gpu_texture_desc.width), nameof(khaoz_gpu_texture_desc.height),
@@ -219,6 +225,26 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_graphics_pipeline_desc.depth_write),
                 nameof(khaoz_gpu_graphics_pipeline_desc.depth_compare),
                 nameof(khaoz_gpu_graphics_pipeline_desc.blend_constant)]);
+            CheckGpuLayout<khaoz_gpu_framebuffer_desc>(native, ref member,
+                [nameof(khaoz_gpu_framebuffer_desc.size),
+                nameof(khaoz_gpu_framebuffer_desc.version),
+                nameof(khaoz_gpu_framebuffer_desc.colors),
+                nameof(khaoz_gpu_framebuffer_desc.color_count),
+                nameof(khaoz_gpu_framebuffer_desc.depth)]);
+            CheckGpuLayout<khaoz_gpu_attachment_store_desc>(native, ref member,
+                [nameof(khaoz_gpu_attachment_store_desc.size),
+                nameof(khaoz_gpu_attachment_store_desc.version),
+                nameof(khaoz_gpu_attachment_store_desc.discard_color_mask),
+                nameof(khaoz_gpu_attachment_store_desc.discard_depth),
+                nameof(khaoz_gpu_attachment_store_desc.discard_stencil)]);
+            CheckGpuLayout<khaoz_gpu_color_clear_desc>(native, ref member,
+                [nameof(khaoz_gpu_color_clear_desc.size),
+                nameof(khaoz_gpu_color_clear_desc.version),
+                nameof(khaoz_gpu_color_clear_desc.index),
+                nameof(khaoz_gpu_color_clear_desc.red),
+                nameof(khaoz_gpu_color_clear_desc.green),
+                nameof(khaoz_gpu_color_clear_desc.blue),
+                nameof(khaoz_gpu_color_clear_desc.alpha)]);
             Assert.Equal(0u, native(member));
         }
         finally

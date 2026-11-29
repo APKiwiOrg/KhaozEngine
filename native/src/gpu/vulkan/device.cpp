@@ -39,6 +39,7 @@ void device::open(const khaoz_gpu_device_desc& desc) {
         create_instance(desc.validation);
     }
     select_adapter(desc);
+    probe_attachment_formats();
     create_device();
 
     VmaVulkanFunctions functions{};
@@ -228,6 +229,13 @@ khaoz_gpu_device_info device::describe() const {
     description.sampler_anisotropy = sampler_anisotropy;
     description.sampler_lod_bias = sampler_lod_bias;
     description.shader_float_controls = physical.shader_float_controls;
+    description.color_attachment_formats = color_attachment_formats_;
+    description.sampled_color_attachment_formats = sampled_color_attachment_formats_;
+    description.depth_attachment_formats = depth_attachment_formats_;
+    description.sampled_depth_attachment_formats = sampled_depth_attachment_formats_;
+    description.max_color_attachments = std::min<uint32_t>(
+        {64u, physical.properties.limits.maxColorAttachments, physical.properties.limits.maxFragmentOutputAttachments});
+    description.max_render_texture_dimension = max_render_texture_dimension_;
     return description;
 }
 

@@ -4,6 +4,7 @@
 #include "gpu_shader_fixture.hpp"
 #include "khaoz/khaoz_gpu.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdlib>
@@ -160,6 +161,61 @@ TEST_SUITE("GpuAbi") {
 }
 
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("FramebufferClearsFlushBeforeCopyAndEnd") {
+        using khaoz::gpu::abi_u32;
+        auto request = headless_request();
+        request.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC);
+        headless device(request);
+        khaoz_gpu_texture_desc image{sizeof(image),
+                                     KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                     2,
+                                     1,
+                                     1,
+                                     1,
+                                     abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM),
+                                     abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET),
+                                     1,
+                                     0};
+        const auto color = device.texture(image);
+        image.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
+        const auto before_end = device.texture(image);
+        const auto after_end = device.texture(image);
+        const khaoz_gpu_framebuffer_desc target{sizeof(target), KHAOZ_GPU_DESCRIPTOR_VERSION, &color, 1, 0};
+        khaoz_gpu_handle framebuffer{};
+        ok(khaoz_gpu_framebuffer_create(device.id, &target, &framebuffer, nullptr));
+        const auto commands = device.recording();
+        ok(khaoz_gpu_commands_set_framebuffer(device.id, commands, framebuffer, nullptr, nullptr));
+        khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 0, 1};
+        ok(khaoz_gpu_commands_clear_color(device.id, commands, &clear, nullptr));
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, color, before_end, nullptr, nullptr));
+        clear.red = 0;
+        clear.green = 1;
+        ok(khaoz_gpu_commands_clear_color(device.id, commands, &clear, nullptr));
+        ok(khaoz_gpu_resource_destroy(device.id, framebuffer, nullptr));
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        ok(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr));
+
+        const auto copy = device.recording();
+        ok(khaoz_gpu_commands_copy_texture(device.id, copy, color, after_end, nullptr, nullptr));
+        ok(khaoz_gpu_commands_end(device.id, copy, nullptr));
+        ok(khaoz_gpu_submit(device.id, copy, nullptr, 0, nullptr));
+        uint32_t completed{};
+        ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
+        REQUIRE(completed == 1);
+
+        const auto verify = [&](khaoz_gpu_handle texture, const auto& expected) {
+            khaoz_gpu_texture_mapping mapped{};
+            ok(khaoz_gpu_texture_try_map(device.id, texture, 0, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
+            REQUIRE(mapped.data != nullptr);
+            const auto observed = std::span(static_cast<const uint8_t*>(mapped.data), expected.size());
+            CHECK(std::ranges::equal(observed, expected));
+            ok(khaoz_gpu_texture_unmap(device.id, texture, nullptr));
+        };
+        verify(before_end, std::array<uint8_t, 8>{255, 0, 0, 255, 255, 0, 0, 255});
+        verify(after_end, std::array<uint8_t, 8>{0, 255, 0, 255, 0, 255, 0, 255});
+        device.verify_and_close();
+    }
+
     TEST_CASE("TextureSubresourceTransfer") {
         using khaoz::gpu::abi_u32;
         auto request = headless_request();
@@ -672,6 +728,17 @@ class wait_control {
         return info;
     }
 
+    gpu_fixture_depth_rendering depth_rendering() const {
+        const auto address = dlsym(module_, "gpu_fixture_last_depth_rendering");
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto read = reinterpret_cast<void (*)(gpu_fixture_depth_rendering*)>(address);
+        REQUIRE(read != nullptr);
+        gpu_fixture_depth_rendering info{};
+        read(&info);
+        return info;
+    }
+
   private:
     void* module_;
 };
@@ -731,6 +798,52 @@ void submit_transfer(const headless& device, const transfer_destination& target)
 } // namespace
 
 TEST_SUITE("GpuWait") {
+    TEST_CASE("DepthStencilClearKeepsSeparateStoreActions") {
+        using khaoz::gpu::abi_u32;
+        const wait_control control;
+        headless device;
+        khaoz_gpu_device_info info{};
+        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        const auto d32 = abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT);
+        const auto d24 = abi_u32(KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT);
+        REQUIRE((info.depth_attachment_formats & ((1u << d32) | (1u << d24))) != 0);
+        const auto format = (info.depth_attachment_formats & (1u << d32)) != 0 ? d32 : d24;
+        auto usage = abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
+        if ((info.sampled_depth_attachment_formats & (1u << format)) != 0)
+            usage |= abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
+        const khaoz_gpu_texture_desc image{
+            sizeof(image), KHAOZ_GPU_DESCRIPTOR_VERSION, 2, 2, 1, 1, format, usage, 1, 0};
+        const auto depth = device.texture(image);
+        uint32_t completed{};
+        ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
+        REQUIRE(completed == 1);
+        const khaoz_gpu_framebuffer_desc target{sizeof(target), KHAOZ_GPU_DESCRIPTOR_VERSION, nullptr, 0, depth};
+        khaoz_gpu_handle framebuffer{};
+        ok(khaoz_gpu_framebuffer_create(device.id, &target, &framebuffer, nullptr));
+        const khaoz_gpu_attachment_store_desc stores{sizeof(stores), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0};
+        const auto commands = device.recording();
+        ok(khaoz_gpu_commands_set_framebuffer(device.id, commands, framebuffer, &stores, nullptr));
+        ok(khaoz_gpu_commands_clear_depth(device.id, commands, 0.25f, nullptr));
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        const auto observed = control.depth_rendering();
+        CHECK(observed.clear_depth == 0.25f);
+        CHECK(observed.clear_stencil == 0);
+        CHECK(observed.depth_layout == abi_u32(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL));
+        CHECK(observed.stencil_layout == observed.depth_layout);
+        CHECK(observed.depth_load == abi_u32(VK_ATTACHMENT_LOAD_OP_CLEAR));
+        CHECK(observed.stencil_load == abi_u32(VK_ATTACHMENT_LOAD_OP_CLEAR));
+        CHECK(observed.depth_store == abi_u32(VK_ATTACHMENT_STORE_OP_DONT_CARE));
+        CHECK(observed.stencil_store == abi_u32(VK_ATTACHMENT_STORE_OP_STORE));
+        ok(khaoz_gpu_resource_destroy(device.id, framebuffer, nullptr));
+        ok(khaoz_gpu_resource_destroy(device.id, depth, nullptr));
+        ok(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr));
+        ok(khaoz_gpu_device_wait(device.id, 0, &completed, nullptr));
+        CHECK(completed == 0);
+        ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
+        CHECK(completed == 1);
+        device.verify_and_close();
+    }
+
     TEST_CASE("GraphicsPipelinesSharePipelineLayoutBySetList") {
         using khaoz::gpu::abi_u32;
         headless device;

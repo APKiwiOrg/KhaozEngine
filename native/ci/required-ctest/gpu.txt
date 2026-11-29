@@ -21,6 +21,7 @@ gpu.Device.BufferTransfer
 gpu.Device.WrongOwner
 gpu.Device.StaleHandle
 gpu.Device.RecordedBufferSurvivesDisposal
+gpu.Device.FramebufferClearsFlushBeforeCopyAndEnd
 gpu.Device.SelectorCanCreateAnotherDevice
 gpu.Device.TextureSubresourceTransfer
 gpu.Device.TextureCopyAllowsSizeCompatibleFormats
@@ -31,6 +32,7 @@ gpu.Device.GraphicsLayoutRefusesWritableKinds
 gpu.Device.GraphicsLayoutRefusesComputeVisibility
 gpu.Wait.GraphicsPipelinesSharePipelineLayoutBySetList
 gpu.Wait.GraphicsPipelineUsesCompiledStagesAndRenderingFormats
+gpu.Wait.DepthStencilClearKeepsSeparateStoreActions
 gpu.Wait.GraphicsPipelineRefusesAggregateDescriptorLimit
 gpu.Wait.GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
 gpu.Wait.FiniteDrainFlushesQueuedTextureSetup

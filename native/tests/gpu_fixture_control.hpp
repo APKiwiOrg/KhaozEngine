@@ -10,6 +10,17 @@ struct gpu_fixture_pipeline_info {
     uint32_t stencil_format;
 };
 
+struct gpu_fixture_depth_rendering {
+    float clear_depth;
+    uint32_t clear_stencil;
+    uint32_t depth_layout;
+    uint32_t stencil_layout;
+    uint32_t depth_load;
+    uint32_t stencil_load;
+    uint32_t depth_store;
+    uint32_t stencil_store;
+};
+
 enum class gpu_fixture_command : uint8_t {
     lose_next_submit,
     fail_next_idle,

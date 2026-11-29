@@ -2,7 +2,6 @@ using System;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
-using KhaozEngine.Primitives;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
 
@@ -57,9 +56,6 @@ internal sealed unsafe partial class CppGpuCommands(CppGpuDevice owner, ulong ha
         Check(status, in refusal, nameof(CopyBuffer), refusal.subject == target.Handle ? nameof(dst) : nameof(src));
     }
 
-    public void SetFramebuffer(IGpuFramebuffer fb) => throw Unsupported(nameof(SetFramebuffer));
-    public void ClearColorTarget(uint index, Color rgba) => throw Unsupported(nameof(ClearColorTarget));
-    public void ClearDepthStencil(float depth) => throw Unsupported(nameof(ClearDepthStencil));
     public void SetPipeline(IGpuPipeline p) => throw Unsupported(nameof(SetPipeline));
     public void SetGraphicsResourceSet(uint slot, IGpuResourceSet set) => throw Unsupported(nameof(SetGraphicsResourceSet));
     public void SetGraphicsResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset)

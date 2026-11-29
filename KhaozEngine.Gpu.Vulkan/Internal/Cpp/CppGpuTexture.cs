@@ -8,6 +8,7 @@ internal sealed class CppGpuTexture(CppGpuDevice owner, ulong handle, GpuTexture
     public uint MipLevels => description.MipLevels;
     public uint SampleCount => description.SampleCount;
     public GpuPixelFormat Format => description.Format;
+    internal GpuTextureUsage Usage => description.Usage;
 
     internal uint Layers => (description.Usage & GpuTextureUsage.Cubemap) != 0 ? 6u : description.ArrayLayers;
 

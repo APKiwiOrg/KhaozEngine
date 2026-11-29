@@ -25,7 +25,7 @@ VkBufferImageCopy staged_region(const texture& image, texture_plane plane, VkExt
 
 void recording::initialize(const std::shared_ptr<texture>& target) {
     retain(target);
-    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, target->desc.mip_levels, 0, target->layers};
+    const VkImageSubresourceRange range{target->aspects, 0, target->desc.mip_levels, 0, target->layers};
     layouts_.initialize(commands, {target->handle, range, target->resting});
 }
 
@@ -55,6 +55,7 @@ void recording::retain_texture(const std::shared_ptr<texture>& resource) {
 
 void recording::copy_texture(const texture& source, texture_plane source_plane, const texture& target,
                              texture_plane target_plane, VkExtent2D extent) {
+    finish_rendering();
     constexpr auto read = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     constexpr auto write = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     if (source.handle != VK_NULL_HANDLE)

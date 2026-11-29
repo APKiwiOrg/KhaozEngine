@@ -58,6 +58,12 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_PIPELINE_BINDINGS = 50,
     KHAOZ_GPU_REASON_PIPELINE_DESCRIPTOR_LIMIT = 51,
     KHAOZ_GPU_REASON_PIPELINE_COLOR_BLEND = 52,
+    KHAOZ_GPU_REASON_FRAMEBUFFER_EMPTY = 53,
+    KHAOZ_GPU_REASON_FRAMEBUFFER_SHAPE = 54,
+    KHAOZ_GPU_REASON_FRAMEBUFFER_VIEW = 55,
+    KHAOZ_GPU_REASON_FRAMEBUFFER_NOT_BOUND = 56,
+    KHAOZ_GPU_REASON_DEPTH_ATTACHMENT_MISSING = 57,
+    KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX = 58,
 }
 
 internal enum khaoz_gpu_pipeline_limit
@@ -86,6 +92,7 @@ internal enum khaoz_gpu_kind
     KHAOZ_GPU_KIND_RESOURCE_LAYOUT = 8,
     KHAOZ_GPU_KIND_RESOURCE_SET = 9,
     KHAOZ_GPU_KIND_GRAPHICS_PIPELINE = 10,
+    KHAOZ_GPU_KIND_FRAMEBUFFER = 11,
 }
 
 internal enum khaoz_gpu_buffer_usage
@@ -243,6 +250,24 @@ internal partial struct khaoz_gpu_device_info
 
     [NativeTypeName("uint32_t")]
     public uint shader_float_controls;
+
+    [NativeTypeName("uint32_t")]
+    public uint color_attachment_formats;
+
+    [NativeTypeName("uint32_t")]
+    public uint sampled_color_attachment_formats;
+
+    [NativeTypeName("uint32_t")]
+    public uint depth_attachment_formats;
+
+    [NativeTypeName("uint32_t")]
+    public uint sampled_depth_attachment_formats;
+
+    [NativeTypeName("uint32_t")]
+    public uint max_color_attachments;
+
+    [NativeTypeName("uint32_t")]
+    public uint max_render_texture_dimension;
 
     [InlineArray(256)]
     public partial struct _adapter_name_e__FixedBuffer
@@ -815,6 +840,62 @@ internal unsafe partial struct khaoz_gpu_graphics_pipeline_desc
     }
 }
 
+internal unsafe partial struct khaoz_gpu_framebuffer_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("const khaoz_gpu_handle *")]
+    public ulong* colors;
+
+    [NativeTypeName("uint32_t")]
+    public uint color_count;
+
+    [NativeTypeName("khaoz_gpu_handle")]
+    public ulong depth;
+}
+
+internal partial struct khaoz_gpu_attachment_store_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong discard_color_mask;
+
+    [NativeTypeName("uint32_t")]
+    public uint discard_depth;
+
+    [NativeTypeName("uint32_t")]
+    public uint discard_stencil;
+}
+
+internal partial struct khaoz_gpu_color_clear_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint index;
+
+    public float red;
+
+    public float green;
+
+    public float blue;
+
+    public float alpha;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -824,6 +905,22 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_graphics_pipeline_create([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_graphics_pipeline_desc *")] khaoz_gpu_graphics_pipeline_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* pipeline, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_framebuffer_create([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_framebuffer_desc *")] khaoz_gpu_framebuffer_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* framebuffer, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_set_framebuffer([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("khaoz_gpu_handle")] ulong framebuffer, [NativeTypeName("const khaoz_gpu_attachment_store_desc *")] khaoz_gpu_attachment_store_desc* stores, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_clear_color([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("const khaoz_gpu_color_clear_desc *")] khaoz_gpu_color_clear_desc* clear, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_clear_depth([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, float depth, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

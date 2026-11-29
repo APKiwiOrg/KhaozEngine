@@ -51,12 +51,22 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     constexpr auto staging_usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
     constexpr auto sampled_usage = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
     constexpr auto cube_usage = abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP);
-    if (desc.sample_count != 1 || (desc.usage != staging_usage && (desc.usage & ~(sampled_usage | cube_usage)) != 0)) {
+    constexpr auto target_usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET);
+    constexpr auto depth_usage = abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
+    constexpr auto supported = sampled_usage | cube_usage | target_usage | depth_usage;
+    const bool cube = (desc.usage & cube_usage) != 0;
+    const bool color = (desc.usage & target_usage) != 0;
+    const bool depth = (desc.usage & depth_usage) != 0;
+    const bool attachment = color || depth;
+    if (desc.sample_count != 1 || (desc.usage != staging_usage && (desc.usage & ~supported) != 0) || (color && depth) ||
+        (attachment && cube) || (attachment && !owner.supports_attachment_format(desc))) {
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
                "The candidate does not support this texture usage or sample count");
     }
-    const auto format = color_format(desc.format);
+    const auto format = depth ? pixel_format{find_depth_format(desc.format), 0} : color_format(desc.format);
     texel_bytes_ = format.bytes;
+    if (depth)
+        aspects = depth_aspects(format.format);
 
     if (desc.usage == staging_usage) {
         uint64_t layer_pitch = 0;
@@ -75,13 +85,13 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         return;
     }
 
-    const bool cube = (desc.usage & cube_usage) != 0;
     const bool sampled = (desc.usage & sampled_usage) != 0;
-    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (sampled) {
-        usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (sampled)
         resting = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    }
+    else if (depth)
+        resting = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    else if (color)
+        resting = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     const VkImageCreateInfo image{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = nullptr,
@@ -93,7 +103,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         .arrayLayers = layers,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = usage,
+        .usage = texture_image_usage(desc.usage),
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .queueFamilyIndexCount = 0,
         .pQueueFamilyIndices = nullptr,
@@ -105,26 +115,39 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     check(vmaCreateImage(owner.allocator, &image, &request_memory, &handle, &allocation_, nullptr),
           "Could not allocate a texture");
 
-    if (sampled) {
-        try {
-            auto view = info<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
-            view.image = handle;
+    try {
+        auto view = info<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
+        view.image = handle;
+        view.format = format.format;
+        if (sampled) {
             view.viewType =
                 cube ? VK_IMAGE_VIEW_TYPE_CUBE
                      : (desc.is_array != 0 || layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
-            view.format = format.format;
-            view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, desc.mip_levels, 0, layers};
+            const auto sampled_aspect = depth ? abi_u32(VK_IMAGE_ASPECT_DEPTH_BIT) : aspects;
+            view.subresourceRange = {sampled_aspect, 0, desc.mip_levels, 0, layers};
             create_handle(
                 sampled_view, [&](auto* out) { return owner.api.vkCreateImageView(owner.handle, &view, nullptr, out); },
                 "Could not create the sampled texture view");
-        } catch (...) {
-            vmaDestroyImage(owner.allocator, handle, allocation_);
-            throw;
         }
+        if (attachment) {
+            view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            view.subresourceRange = {aspects, 0, 1, 0, 1};
+            create_handle(
+                attachment_view,
+                [&](auto* out) { return owner.api.vkCreateImageView(owner.handle, &view, nullptr, out); },
+                "Could not create the attachment view");
+        }
+    } catch (...) {
+        if (sampled_view != VK_NULL_HANDLE)
+            owner.api.vkDestroyImageView(owner.handle, sampled_view, nullptr);
+        vmaDestroyImage(owner.allocator, handle, allocation_);
+        throw;
     }
 }
 
 texture::~texture() {
+    if (attachment_view != VK_NULL_HANDLE)
+        owner_.api.vkDestroyImageView(owner_.handle, attachment_view, nullptr);
     if (sampled_view != VK_NULL_HANDLE)
         owner_.api.vkDestroyImageView(owner_.handle, sampled_view, nullptr);
     if (handle != VK_NULL_HANDLE)

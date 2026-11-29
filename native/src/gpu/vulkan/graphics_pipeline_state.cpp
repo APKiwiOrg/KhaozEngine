@@ -85,16 +85,10 @@ VkBlendOp blend_operation(uint32_t value) {
 }
 
 VkFormat pipeline_depth_format(uint32_t value) {
-    switch (value) {
-    case abi_u32(KHAOZ_GPU_FORMAT_R32_FLOAT):
-        return VK_FORMAT_D32_SFLOAT;
-    case abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT):
-        return VK_FORMAT_D32_SFLOAT_S8_UINT;
-    case abi_u32(KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT):
-        return VK_FORMAT_D24_UNORM_S8_UINT;
-    default:
+    const auto format = find_depth_format(value);
+    if (format == VK_FORMAT_UNDEFINED)
         unmapped(KHAOZ_GPU_PIPELINE_FIELD_PIXEL_FORMAT, value);
-    }
+    return format;
 }
 
 VkSampleCountFlagBits samples(uint32_t count) {

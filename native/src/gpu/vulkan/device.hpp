@@ -1,6 +1,7 @@
 #pragma once
 
 #include "descriptor_pools.hpp"
+#include "framebuffer.hpp"
 #include "graphics_pipeline.hpp"
 #include "image_layout_tracker.hpp"
 #include "loader.hpp"
@@ -43,6 +44,9 @@ class recording {
     recording& operator=(const recording&) = delete;
 
     void end();
+    void set_framebuffer(const std::shared_ptr<const framebuffer>& target, attachment_stores stores);
+    void clear_color(const khaoz_gpu_color_clear_desc& clear);
+    void clear_depth(float depth);
     void copy(const std::shared_ptr<buffer>& source, uint32_t source_offset, const std::shared_ptr<buffer>& target,
               uint32_t target_offset, uint32_t length);
     void upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length);
@@ -63,9 +67,11 @@ class recording {
   private:
     uint32_t stage(std::span<const std::byte> data, uint32_t alignment);
     void transfer_barrier();
+    void finish_rendering();
 
     device& owner_;
     image_layout_tracker layouts_;
+    rendering_state rendering_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
     std::vector<std::shared_ptr<const void>> retained_resources_;
     uint32_t upload_offset_{};
@@ -102,6 +108,7 @@ class device {
     void flush_texture_setup();
     void require_image_support(const VkImageCreateInfo& image) const;
     bool supports_color_blend(VkFormat format) const;
+    bool supports_attachment_format(const khaoz_gpu_texture_desc& request) const noexcept;
     std::shared_ptr<buffer> acquire_upload(uint32_t length);
     void recycle_upload(std::shared_ptr<buffer>& chunk) noexcept;
     uint64_t poll();
@@ -166,6 +173,7 @@ class device {
     void create_instance(uint32_t validation_mode);
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
+    void probe_attachment_formats();
     uint64_t submit_recording(const std::shared_ptr<recording>& work);
     struct timeline_wait {
         uint64_t cutoff;
@@ -189,6 +197,11 @@ class device {
     std::atomic_uint64_t completed_{};
     std::mutex retirement_mutex_;
     uint64_t retired_{};
+    uint32_t color_attachment_formats_{};
+    uint32_t sampled_color_attachment_formats_{};
+    uint32_t depth_attachment_formats_{};
+    uint32_t sampled_depth_attachment_formats_{};
+    uint32_t max_render_texture_dimension_{};
     std::list<std::shared_ptr<recording>> pending_;
     std::shared_ptr<recording> texture_setup_;
     bool texture_setup_sealed_{};

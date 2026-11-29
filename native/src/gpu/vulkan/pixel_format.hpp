@@ -31,4 +31,37 @@ inline pixel_format find_color_format(uint32_t format) {
     }
 }
 
+inline VkFormat find_depth_format(uint32_t format) {
+    using gpu::abi_u32;
+    switch (format) {
+    case abi_u32(KHAOZ_GPU_FORMAT_R32_FLOAT):
+        return VK_FORMAT_D32_SFLOAT;
+    case abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT):
+        return VK_FORMAT_D32_SFLOAT_S8_UINT;
+    case abi_u32(KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT):
+        return VK_FORMAT_D24_UNORM_S8_UINT;
+    default:
+        return VK_FORMAT_UNDEFINED;
+    }
+}
+
+inline VkImageAspectFlags depth_aspects(VkFormat format) {
+    const auto depth = gpu::abi_u32(VK_IMAGE_ASPECT_DEPTH_BIT);
+    if (format == VK_FORMAT_D32_SFLOAT_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT)
+        return depth | gpu::abi_u32(VK_IMAGE_ASPECT_STENCIL_BIT);
+    return depth;
+}
+
+inline VkImageUsageFlags texture_image_usage(uint32_t usage) {
+    using gpu::abi_u32;
+    VkImageUsageFlags result = abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT) | abi_u32(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL)) != 0)
+        result = abi_u32(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)) != 0)
+        result |= abi_u32(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+    if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED)) != 0)
+        result |= abi_u32(VK_IMAGE_USAGE_SAMPLED_BIT);
+    return result;
+}
+
 } // namespace khaoz::vulkan

@@ -127,6 +127,7 @@ internal static unsafe class CppGpuCall
         khaoz_gpu_kind.KHAOZ_GPU_KIND_RESOURCE_LAYOUT => "resource layout",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_RESOURCE_SET => "resource set",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_GRAPHICS_PIPELINE => "graphics pipeline",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_FRAMEBUFFER => "framebuffer",
         _ => "resource",
     };
 }

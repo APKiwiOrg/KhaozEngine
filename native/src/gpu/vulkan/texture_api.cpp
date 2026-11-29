@@ -23,6 +23,12 @@ void require_texture_unmapped(const texture& value, khaoz_gpu_handle id) {
         require_unmapped(*value.staging, id);
 }
 
+void require_color_transfer(const texture& value, khaoz_gpu_handle id) {
+    if ((value.aspects & abi_u32(VK_IMAGE_ASPECT_DEPTH_BIT)) != 0)
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
+               "The candidate supports transfers of color textures", id);
+}
+
 void require_distinct_plane(const texture& source, texture_plane a, const texture& target, texture_plane b,
                             khaoz_gpu_handle id) {
     if (&source == &target && a.mip == b.mip && a.layer == b.layer)
@@ -35,7 +41,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_create(khaoz_gpu_handle owner, const k
                                                  khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(id) = 0;
-        auto value = std::make_shared<texture>(device, descriptor(desc));
+        const auto& request = descriptor(desc);
+        auto value = create_child_unlocked(device, lock, [&] { return std::make_shared<texture>(device, request); });
         const bool staging = value->staging != nullptr;
         *id = publish_child(device, lock, std::move(value), [&](const auto& child) {
             if (!staging)
@@ -51,6 +58,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_g
     return with_device(owner, refusal, [&](auto& device, auto&) {
         const auto& request = descriptor(region);
         auto target = texture_for(owner, id);
+        require_color_transfer(*target, id);
         const texture_plane plane{request.mip_level, request.array_layer};
         if (request.x > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) ||
             request.y > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
@@ -101,6 +109,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
         const auto target = texture_for(owner, target_id);
         require_texture_unmapped(*source, source_id);
         require_texture_unmapped(*target, target_id);
+        require_color_transfer(*source, source_id);
+        require_color_transfer(*target, target_id);
 
         if (region != nullptr) {
             const auto& request = descriptor(region);

@@ -69,7 +69,16 @@ enum khaoz_gpu_reason {
     /* limit: maximum, shader_stage: khaoz_gpu_shader_stage or zero for a whole-layout limit. */
     KHAOZ_GPU_REASON_PIPELINE_DESCRIPTOR_LIMIT = 51,
     /* invalid_value: khaoz_gpu_pixel_format, binding: color attachment index. */
-    KHAOZ_GPU_REASON_PIPELINE_COLOR_BLEND = 52
+    KHAOZ_GPU_REASON_PIPELINE_COLOR_BLEND = 52,
+    KHAOZ_GPU_REASON_FRAMEBUFFER_EMPTY = 53,
+    /* subject: texture, binding: color index or UINT32_MAX for depth. */
+    KHAOZ_GPU_REASON_FRAMEBUFFER_SHAPE = 54,
+    /* subject and binding as above, invalid_value: actual usage, required_usage: attachment usage. */
+    KHAOZ_GPU_REASON_FRAMEBUFFER_VIEW = 55,
+    KHAOZ_GPU_REASON_FRAMEBUFFER_NOT_BOUND = 56,
+    KHAOZ_GPU_REASON_DEPTH_ATTACHMENT_MISSING = 57,
+    /* invalid_value: attempted color attachment index. */
+    KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX = 58
 };
 
 enum khaoz_gpu_pipeline_limit {
@@ -95,7 +104,8 @@ enum khaoz_gpu_kind {
     KHAOZ_GPU_KIND_SHADER_PROGRAM = 7,
     KHAOZ_GPU_KIND_RESOURCE_LAYOUT = 8,
     KHAOZ_GPU_KIND_RESOURCE_SET = 9,
-    KHAOZ_GPU_KIND_GRAPHICS_PIPELINE = 10
+    KHAOZ_GPU_KIND_GRAPHICS_PIPELINE = 10,
+    KHAOZ_GPU_KIND_FRAMEBUFFER = 11
 };
 
 enum khaoz_gpu_buffer_usage {
@@ -181,6 +191,13 @@ typedef struct khaoz_gpu_device_info {
     uint32_t sampler_anisotropy;
     uint32_t sampler_lod_bias;
     uint32_t shader_float_controls;
+    /* Format mask bits are indexed by khaoz_gpu_pixel_format. */
+    uint32_t color_attachment_formats;
+    uint32_t sampled_color_attachment_formats;
+    uint32_t depth_attachment_formats;
+    uint32_t sampled_depth_attachment_formats;
+    uint32_t max_color_attachments;
+    uint32_t max_render_texture_dimension;
 } khaoz_gpu_device_info;
 
 typedef struct khaoz_gpu_buffer_desc {
@@ -477,12 +494,51 @@ typedef struct khaoz_gpu_graphics_pipeline_desc {
     float blend_constant[4];
 } khaoz_gpu_graphics_pipeline_desc;
 
+typedef struct khaoz_gpu_framebuffer_desc {
+    uint32_t size;
+    uint32_t version;
+    const khaoz_gpu_handle* colors;
+    uint32_t color_count;
+    khaoz_gpu_handle depth;
+} khaoz_gpu_framebuffer_desc;
+
+typedef struct khaoz_gpu_attachment_store_desc {
+    uint32_t size;
+    uint32_t version;
+    uint64_t discard_color_mask;
+    uint32_t discard_depth;
+    uint32_t discard_stencil;
+} khaoz_gpu_attachment_store_desc;
+
+typedef struct khaoz_gpu_color_clear_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t index;
+    float red;
+    float green;
+    float blue;
+    float alpha;
+} khaoz_gpu_color_clear_desc;
+
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* desc, khaoz_gpu_handle* device,
                                                           khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle device,
                                                                      const khaoz_gpu_graphics_pipeline_desc* desc,
                                                                      khaoz_gpu_handle* pipeline,
                                                                      khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle device,
+                                                               const khaoz_gpu_framebuffer_desc* desc,
+                                                               khaoz_gpu_handle* framebuffer,
+                                                               khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_framebuffer(khaoz_gpu_handle device, khaoz_gpu_handle commands,
+                                                                     khaoz_gpu_handle framebuffer,
+                                                                     const khaoz_gpu_attachment_store_desc* stores,
+                                                                     khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_color(khaoz_gpu_handle device, khaoz_gpu_handle commands,
+                                                                 const khaoz_gpu_color_clear_desc* clear,
+                                                                 khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_depth(khaoz_gpu_handle device, khaoz_gpu_handle commands,
+                                                                 float depth, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle device, khaoz_gpu_device_info* info,
                                                             khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,

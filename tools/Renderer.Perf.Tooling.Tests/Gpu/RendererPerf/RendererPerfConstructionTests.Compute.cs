@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using KhaozEngine.Gpu;
@@ -84,6 +85,51 @@ public sealed partial class RendererPerfConstructionTests
         Assert.Empty(cold.Pipelines);
     }
 
+    [Theory]
+    [InlineData(GpuBackendKind.MetalNative, false)]
+    [InlineData(GpuBackendKind.MetalNative, true)]
+    [InlineData(GpuBackendKind.Direct3D11Native, false)]
+    [InlineData(GpuBackendKind.Direct3D11Native, true)]
+    public void Replay_requires_the_exact_bundled_text_for_its_backend(GpuBackendKind backend, bool changed)
+    {
+        var source = ComputeBundle();
+        var program = source.GetCompute("step", "wide");
+        var inventory = CaptureCompute(backend, program);
+        var shader = Assert.Single(inventory.Shaders);
+        var stage = Assert.Single(shader.Stages);
+        var recipe = Assert.Single(inventory.Recipes);
+        bool metal = backend == GpuBackendKind.MetalNative;
+        Assert.Equal(metal ? program.Compute.Msl : program.Compute.Hlsl, stage.Source);
+        if (changed)
+        {
+            var altered = stage with { Source = metal ? program.Compute.Hlsl : program.Compute.Msl };
+            inventory = inventory with { Shaders = [shader with { Stages = [altered] }] };
+        }
+
+        using var diagnostic = new RendererPerfConstructionFixture { ActualBackend = backend };
+        var owned = new List<(string Kind, IDisposable Resource)>();
+        var budget = new RendererPerfUnitBudget(new(() => 0, 1000), 0, 1000, default);
+        try
+        {
+            object Replay() => RendererPerfReplayGraph.Create(inventory, recipe, diagnostic.Factory, backend, source, owned, budget);
+            if (!changed)
+            {
+                Assert.IsAssignableFrom<IGpuComputePipeline>(Replay());
+                Assert.Same(program, diagnostic.LastBundledComputeProgram);
+                return;
+            }
+            var failure = Assert.Throws<RendererPerfReplayException>(() => Replay());
+            Assert.Equal((RendererPerfReplayRefusal.BundleComputeStageMismatch, program.Id, program.Variant, backend),
+                (failure.Reason, failure.ProgramId, failure.Variant, failure.Backend));
+            Assert.Empty(owned);
+        }
+        finally
+        {
+            for (int i = owned.Count - 1; i >= 0; i--)
+                owned[i].Resource.Dispose();
+        }
+    }
+
     [Fact]
     public void Open_list_tracking_enforces_the_compiled_compute_binding_table()
     {
@@ -107,8 +153,11 @@ public sealed partial class RendererPerfConstructionTests
     static GpuResourceLayoutDescription ComputeLayout(GpuResourceKind kind) => new(new GpuResourceLayoutElement("Params", kind, GpuShaderStages.Compute));
 
     static RendererPerfCompilerInventory CaptureCompute(params GpuComputeProgram[] programs)
+        => CaptureCompute(GpuBackendKind.VulkanNative, programs);
+
+    static RendererPerfCompilerInventory CaptureCompute(GpuBackendKind backend, params GpuComputeProgram[] programs)
     {
-        using var production = new RendererPerfConstructionFixture();
+        using var production = new RendererPerfConstructionFixture { ActualBackend = backend };
         var capture = new RendererPerfConstructionCapture(OneOperation());
         capture.BeginOperation(0);
         var factory = RendererPerfDevice.Wrap(production, Recorder(), capture).Factory;

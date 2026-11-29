@@ -95,6 +95,9 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
         {
             Source = backend == GpuBackendKind.VulkanNative ? Convert.ToBase64String([1, 2, 3, 4]) : captured.Source + "\n",
         }, witness, backend));
+        Assert.NotEmpty(ComputeReasons(captured with { LocalX = captured.LocalX + 1 }, witness, backend));
+        Assert.NotEmpty(ComputeReasons(captured with { LocalY = captured.LocalY + 1 }, witness, backend));
+        Assert.NotEmpty(ComputeReasons(captured with { LocalZ = captured.LocalZ + 1 }, witness, backend));
         var foreignBackend = backend == GpuBackendKind.MetalNative ? GpuBackendKind.Direct3D11Native : GpuBackendKind.MetalNative;
         Assert.NotEmpty(ComputeReasons(CaptureCompute(program, foreignBackend), WitnessCompute(program, foreignBackend), backend));
     }
@@ -105,27 +108,51 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
         return new(stage.Stage, stage.EntryPoint, stage.Source, program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
     }
 
-    static ImmutableArray<string> ComputeReasons(RendererPerfStageSource captured, GpuPipelineStageIdentity witness, GpuBackendKind backend)
-        => RendererPerfCompilerCorrespondence.StageReasons([captured], [witness], backend, RendererPerfPipelineKind.Compute, backend);
+    static ImmutableArray<string> ComputeReasons(RendererPerfStageSource captured, GpuPipelineConstructionIdentity witness, GpuBackendKind backend)
+        => RendererPerfCompilerCorrespondence.ShaderReasons([captured], witness, backend, RendererPerfPipelineKind.Compute, backend);
 
-    static GpuPipelineStageIdentity WitnessCompute(GpuComputeProgram program, GpuBackendKind backend) => backend switch
+    static GpuPipelineConstructionIdentity WitnessCompute(GpuComputeProgram program, GpuBackendKind backend) => backend switch
     {
-        GpuBackendKind.VulkanNative => Assert.Single(VulkanShaderIdentity.Program(program).Stages),
-        GpuBackendKind.MetalNative => Assert.Single(new MetalPipelineDiagnostics(
-            [MetalShaderEvidence.Bundled(new(MetalShaderStage.Compute, program.Compute.EntryPoint, program.Compute.Msl), program, null)],
-            "pipeline", "layout").ConstructionIdentity.Stages),
-        GpuBackendKind.Direct3D11Native => D3D11ShaderEvidence.Bundled(program, [1, 2, 3], 0,
-            new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false), new ReflectionApi()).StageIdentity!,
+        GpuBackendKind.VulkanNative => WitnessVulkanCompute(program),
+        GpuBackendKind.MetalNative => WitnessMetalCompute(program),
+        GpuBackendKind.Direct3D11Native => WitnessD3D11Compute(program),
         _ => throw new ArgumentOutOfRangeException(nameof(backend)),
     };
+
+    static GpuPipelineConstructionIdentity WitnessVulkanCompute(GpuComputeProgram program)
+    {
+        var modules = new VulkanShaderModuleCache(new InertShaderApi());
+        using var shader = VulkanComputeShader.FromSpirv(modules, program);
+        try
+        {
+            return VulkanPipelineDiagnostics.Production.Construction(VulkanPipelineIdentity.Compute(shader, []), 0);
+        }
+        finally { modules.DestroyAll(); }
+    }
+
+    static GpuPipelineConstructionIdentity WitnessMetalCompute(GpuComputeProgram program)
+    {
+        var stage = new MetalMslStage(MetalShaderStage.Compute, program.Compute.EntryPoint, program.Compute.Msl);
+        var evidence = MetalShaderEvidence.Bundled(stage, program, null);
+        string layout = MetalPipelineIdentity.Layout([]);
+        (uint x, uint y, uint z) = (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
+        return new MetalPipelineDiagnostics([evidence], MetalPipelineIdentity.Compute(evidence, layout, x, y, z), layout,
+            x: x, y: y, z: z).ConstructionIdentity;
+    }
+
+    static GpuPipelineConstructionIdentity WitnessD3D11Compute(GpuComputeProgram program)
+    {
+        var evidence = D3D11ShaderEvidence.Bundled(program, [1, 2, 3], 0,
+            new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false), new ReflectionApi());
+        return D3D11PipelineIdentity.Compute(evidence, [], program.ThreadGroupSizeX,
+            program.ThreadGroupSizeY, program.ThreadGroupSizeZ).ConstructionIdentity;
+    }
 
     [Fact]
     public void The_bundled_D3D11_compute_pipeline_resolves_with_the_stored_entry_point()
     {
         var program = RendererPerfConstructionTests.ComputeBundle().GetCompute("step", "wide");
-        var evidence = D3D11ShaderEvidence.Bundled(program, [1, 2, 3], 0,
-            new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false), new ReflectionApi());
-        var witness = D3D11PipelineIdentity.Compute(evidence, [], 8, 4, 2).ConstructionIdentity;
+        var witness = WitnessD3D11Compute(program);
         var recipe = new RendererPerfPipelineRecipe(0, RendererPerfPipelineKind.Compute, 0, [], null, witness.CodeGenerationSha256, "");
 
         Assert.Equal(witness.PipelineSha256.Sha256, RendererPerfConstructionResolvedIdentity.Pipeline(
@@ -135,5 +162,11 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
     sealed class ReflectionApi : ID3D11ShaderReflectionApi
     {
         public D3D11ShaderReflection Read(ReadOnlySpan<byte> dxbc, int maximumCreatorUtf8Bytes) => new("synthetic compiler observation", []);
+    }
+
+    sealed class InertShaderApi : IVulkanShaderApi
+    {
+        public ulong CreateShaderModule(ReadOnlySpan<byte> spirv) => 1;
+        public void DestroyShaderModule(ulong module) { }
     }
 }

@@ -144,6 +144,24 @@ internal static class RendererPerfCompilerCorrespondence
         && a.LayoutSha256 == b.LayoutSha256 && a.CodeGenerationSha256 == b.CodeGenerationSha256
         && a.LocalSizeX == b.LocalSizeX && a.LocalSizeY == b.LocalSizeY && a.LocalSizeZ == b.LocalSizeZ && a.Stages.SequenceEqual(b.Stages);
 
+    /// <summary>Compares retained shader stages and local sizes with a pipeline's construction witness.</summary>
+    internal static ImmutableArray<string> ShaderReasons(ImmutableArray<RendererPerfStageSource> stages,
+        GpuPipelineConstructionIdentity actual, GpuBackendKind backend, RendererPerfPipelineKind kind, GpuBackendKind? bundleBackend)
+    {
+        var reasons = StageReasons(stages, actual.Stages, backend, kind, bundleBackend);
+        for (int n = 0; n < Math.Min(stages.Length, actual.Stages.Length); n++)
+        {
+            var s = stages[n];
+            var size = (s.LocalX, s.LocalY, s.LocalZ);
+            if (kind == RendererPerfPipelineKind.Graphics && size != (0u, 0u, 0u))
+                reasons = reasons.Add("Graphics source carries compute local sizes.");
+            if (kind == RendererPerfPipelineKind.Compute && (s.LocalX == 0 || s.LocalY == 0 || s.LocalZ == 0
+                || size != (actual.LocalSizeX, actual.LocalSizeY, actual.LocalSizeZ)))
+                reasons = reasons.Add("Resolved compute local size disagrees.");
+        }
+        return reasons;
+    }
+
     /// <summary>Why captured stages disagree with a witness's stages, empty when every stage matches.</summary>
     internal static ImmutableArray<string> StageReasons(ImmutableArray<RendererPerfStageSource> stages,
         ImmutableArray<GpuPipelineStageIdentity> actual, GpuBackendKind backend, RendererPerfPipelineKind kind,
@@ -189,18 +207,8 @@ internal static class RendererPerfCompilerCorrespondence
         Require(w.CodeGenerationSha256.Source == "khaozengine.pipeline-code-generation/1", "Unknown code-generation encoding provenance.");
         Require(w.CodeGenerationSha256 == r.CodeGenerationSha256, "Recipe code-generation identity disagrees.");
         var shader = i.Shaders[r.ShaderId];
-        var stages = shader.Stages;
         Require(shader.BundleProgram is null || r.Kind == RendererPerfPipelineKind.Compute, "Bundle reference requires a compute recipe.");
-        reasons.AddRange(StageReasons(stages, w.Stages, configuration.Backend, r.Kind, shader.BundleProgram?.Backend));
-        for (int n = 0; n < Math.Min(stages.Length, w.Stages.Length); n++)
-        {
-            var s = stages[n];
-            if (r.Kind == RendererPerfPipelineKind.Graphics)
-                Require(s.LocalX == 0 && s.LocalY == 0 && s.LocalZ == 0, "Graphics source carries compute local sizes.");
-            if (r.Kind == RendererPerfPipelineKind.Compute)
-                Require(s.LocalX > 0 && s.LocalY > 0 && s.LocalZ > 0 && s.LocalX == w.LocalSizeX && s.LocalY == w.LocalSizeY && s.LocalZ == w.LocalSizeZ,
-                    "Resolved compute local size disagrees.");
-        }
+        reasons.AddRange(ShaderReasons(shader.Stages, w, configuration.Backend, r.Kind, shader.BundleProgram?.Backend));
         if (r.Kind == RendererPerfPipelineKind.Graphics)
             Require(r.Graphics is not null && w.LocalSizeX == 0 && w.LocalSizeY == 0 && w.LocalSizeZ == 0, "Graphics state/local size disagrees.");
         else Require(r.Graphics is null, "Compute recipe has graphics state.");

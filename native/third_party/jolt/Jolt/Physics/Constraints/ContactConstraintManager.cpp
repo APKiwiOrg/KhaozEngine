@@ -1509,6 +1509,20 @@ void ContactConstraintManager::SortContacts(uint32 *ioConstraintOffsetBegin, uin
 	});
 }
 
+void ContactConstraintManager::ReportSolveOrder(uint32 inStep, uint32 inIsland, const uint32 *inBegin, const uint32 *inEnd) const noexcept
+{
+	if (mContactListener == nullptr)
+		return;
+
+	for (const uint32 *offset = inBegin; offset != inEnd; ++offset)
+	{
+		const ContactConstraintBase &constraint = *reinterpret_cast<const ContactConstraintBase *>(mConstraints + *offset);
+		const SubShapeIDPair &key = mWriteCache->FromHandle(constraint.mCachedManifoldHandle)->GetKey();
+		mContactListener->OnContactSolveOrder(inStep, inIsland, uint32(offset - inBegin),
+			*constraint.mBody1, *constraint.mBody2, key.GetSubShapeID1(), key.GetSubShapeID2());
+	}
+}
+
 void ContactConstraintManager::FinalizeContactCacheAndCallContactPointRemovedCallbacks(uint inExpectedNumBodyPairs, uint inExpectedNumManifolds)
 {
 	JPH_PROFILE_FUNCTION();

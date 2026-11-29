@@ -61,6 +61,9 @@ public sealed class PhysicsBatchTests
             CheckLayout<khaoz_constraint_desc>(layout, 4);
             CheckLayout<khaoz_constraint_target>(layout, 5);
 
+            layout = (delegate* unmanaged[Cdecl]<uint, uint, uint>)NativeLibrary.GetExport(fixture, "khaoz_test_checkpoint_layout");
+            CheckLayout<khaoz_trace_scalar_header>(layout, 0);
+
             layout = (delegate* unmanaged[Cdecl]<uint, uint, uint>)NativeLibrary.GetExport(fixture, "khaoz_test_cloth_layout");
             CheckLayout<khaoz_cloth_node>(layout, 0);
             CheckLayout<khaoz_cloth_triangle>(layout, 1);

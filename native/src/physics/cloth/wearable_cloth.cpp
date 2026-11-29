@@ -132,6 +132,7 @@ khaoz_status World::release_cloth(khaoz_token token) {
     auto& interface = physics_.GetBodyInterface();
     interface.RemoveBody((*entry)->body);
     interface.DestroyBody((*entry)->body);
+    body_order_.removed((*entry)->body);
     std::erase(wearable_cloth_, *entry);
     cloth_.erase(token);
     return KHAOZ_OK;

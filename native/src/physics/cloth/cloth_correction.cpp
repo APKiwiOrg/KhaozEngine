@@ -158,6 +158,7 @@ khaoz_status World::remove_cloth_support(khaoz_token token) {
     auto& bodies = physics_.GetBodyInterface();
     bodies.RemoveBody(entry->id);
     bodies.DestroyBody(entry->id);
+    body_order_.removed(entry->id);
     logical_ids_.erase(entry->logical_id);
     bodies_.erase(token);
     ++generation_;

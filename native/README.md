@@ -331,3 +331,67 @@ cached contact points, relative pair positions, joint frames and impulses remain
 coordinates. The completed tick ID stays the same. The new origin and geometry generation become
 visible together when the writer leaves. A failure during execution faults the world and preserves
 the preceding diagnostic publication.
+
+## Same-build checkpoints and canonical traces
+
+`khaoz_physics_checkpoint_read` copies a byte packet between steps. An undersized destination
+receives the required byte count and stays untouched. The packet identifies its exact native build
+and checkpoint schema and includes a length and integrity check. Keep the opaque packet with that
+build and configuration. Use fixture streams to replay on a different machine or build.
+
+Restore rebuilds the rigid topology, body allocation order and solver constraint order before
+loading the solver recorder. It retains authored shape geometry, live material and drive state,
+the origin, logical IDs and the last completed tick. The restored native world has a fresh identity.
+Use `khaoz_physics_checkpoint_rebind` to recover live body, shape and constraint handles from the
+source checkpoint. Rebinding requires the source token to have been captured and its restored object
+to be live. A refused restore returns a zero world handle. Checkpoint operations report their
+structured failure through the calling thread's `khaoz_physics_checkpoint_failure`. A recorder
+write failure is reported after Jolt releases its body locks. The managed adapter rebinds its
+ownership records and verifies the live evidence against the reconstructed geometry before returning
+the new world. Rigid checkpoints support worlds with engine-registered rigid bodies.
+
+Ordinary queries recheck a candidate's current body bounds under the body read lock. Equal hits
+use a final scalar-bit tie break. The trace retains the completed rigid body state, queries in
+fixture order and normalized contact rows ordered by logical body IDs and scalar bits. It also
+captures live solver settings for gravity, authored geometry, body response and sleep, and connected
+constraint frames and drives. Retained sleep timers, sleep test spheres, joint impulses, the
+distance joint's retained normal and the live contact cache are included because later steps reuse
+them. The trace records the sorted velocity-solver contacts for each island and collision substep
+before batch splitting. Island and contact keys use logical IDs and authored shape addresses,
+including engine-assigned partition piece IDs. Checkpoint restore retains the order of the last
+completed tick.
+Each tick stores named scalars and a SHA-256 over their little-endian encoding. The trace reader
+verifies the stored digest against the fields. Cosmetic and managed movement
+data stay outside the trace.
+
+The command-line driver loads the same private preview package as the smoke executable when
+`KhaozNativeVersion` is set. The commands below run the checked-in fixture and compare two traces.
+
+```sh
+dotnet run --project tools/JoltSpike/Trace -c Release -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" -- run --fixture tools/JoltSpike/Trace/Fixtures/ordered-world.bin --workers single --output "$trace"
+dotnet run --project tools/JoltSpike/Trace -c Release -- compare "$expected" "$actual"
+```
+
+Use `--restore-tick 32` to sample the restored world's retained tick and then continue the checked-in fixture.
+Comparison prints `mismatches=0` on equality. A mismatch names the first tick, scalar path and
+expected and actual bits and exits with status 1.
+
+Fixture schemas 1 and 2 start with ASCII `KJFX`, a 32-bit schema and a 32-bit operation count.
+Each operation starts with a one-byte tag. IDs are 32-bit unsigned, vectors are three binary32
+values and other scalars are binary32. Multibyte fields are little-endian.
+
+| Tag | Operation | Fields in order |
+| --- | --- | --- |
+| 1 | Install body | Fixture ID, geometry byte (1 for box), position, full dimensions, mass (negative for static), sleep threshold |
+| 2 | Evict static | Fixture body ID |
+| 3 | Remove dynamic | Fixture body ID |
+| 4 | Assign velocity | Fixture body ID, linear velocity |
+| 5 | Install world-attached hinge | Fixture constraint ID, fixture body ID, anchor, angular velocity target |
+| 6 | Retarget | Fixture constraint ID, target |
+| 7 | Replace material | Fixture body ID, friction, restitution |
+| 8 | Rebase | Origin |
+| 9 | Ray | Start, direction, range |
+| 10 | Capsule sweep | Start, direction, range, radius, segment length |
+| 11 | Advance | Timestep |
+| 12 | Sample | No payload |
+| 13 | Install hull (schema 2) | Fixture body ID, position, unsigned 32-bit vertex count, vertex vectors |

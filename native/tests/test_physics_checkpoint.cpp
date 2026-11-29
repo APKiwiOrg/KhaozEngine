@@ -1,0 +1,161 @@
+#include <doctest/doctest.h>
+
+#include "khaoz/khaoz_checkpoint.h"
+
+#include <array>
+#include <memory_resource>
+#include <new>
+#include <vector>
+
+namespace {
+
+class CheckpointWorld {
+  public:
+    CheckpointWorld() {
+        const khaoz_world_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION, {}, 16, 64, 64,
+                                    1024 * 1024,  KHAOZ_WORKER_SINGLE};
+        REQUIRE(khaoz_physics_world_create(&desc, &token) == KHAOZ_OK);
+    }
+    explicit CheckpointWorld(khaoz_token restored) : token(restored) {}
+    ~CheckpointWorld() { khaoz_physics_world_destroy(token); }
+    CheckpointWorld(const CheckpointWorld&) = delete;
+    CheckpointWorld& operator=(const CheckpointWorld&) = delete;
+
+    khaoz_token add_box(uint64_t logical_id) const;
+
+    khaoz_token token{};
+};
+
+std::vector<uint8_t> read_checkpoint(khaoz_token world) {
+    khaoz_counts counts{};
+    REQUIRE(khaoz_physics_checkpoint_read(world, nullptr, 0, &counts) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+    std::vector<uint8_t> bytes(counts.required);
+    REQUIRE(khaoz_physics_checkpoint_read(world, bytes.data(), uint32_t(bytes.size()), &counts) == KHAOZ_OK);
+    REQUIRE(counts.written == bytes.size());
+    return bytes;
+}
+
+khaoz_token CheckpointWorld::add_box(uint64_t logical_id) const {
+    const khaoz_static_box box{logical_id, {1, 1, 1}, {{}, {0, 0, 0, 1}}, 1, 0};
+    const khaoz_operation operation{KHAOZ_OP_ADD_STATIC_BOX, 0, sizeof(box)};
+    khaoz_operation_result result{};
+    khaoz_operation_error error{};
+    const khaoz_batch_view batch{&operation, &box, &result, 1, sizeof(box), 1};
+    REQUIRE(khaoz_physics_apply(token, &batch, &error) == KHAOZ_OK);
+    return result.token;
+}
+
+class FailingRecorderAllocation final : public std::pmr::memory_resource {
+  public:
+    FailingRecorderAllocation() : previous_(std::pmr::set_default_resource(this)) {}
+    ~FailingRecorderAllocation() override { std::pmr::set_default_resource(previous_); }
+    FailingRecorderAllocation(const FailingRecorderAllocation&) = delete;
+    FailingRecorderAllocation& operator=(const FailingRecorderAllocation&) = delete;
+
+  private:
+    // The global recorder prefix is 17 bytes. This allocation occurs as Jolt saves a body's state.
+    void* do_allocate(size_t bytes, size_t alignment) override {
+        if (bytes >= 32)
+            throw std::bad_alloc{};
+        return previous_->allocate(bytes, alignment);
+    }
+
+    void do_deallocate(void* data, size_t bytes, size_t alignment) override {
+        previous_->deallocate(data, bytes, alignment);
+    }
+
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override { return this == &other; }
+
+    std::pmr::memory_resource* previous_;
+};
+
+} // namespace
+
+TEST_SUITE("physics_checkpoint") {
+    TEST_CASE("CheckpointRebindRejectsPostCaptureAllocation") {
+        const CheckpointWorld source;
+        const auto bytes = read_checkpoint(source.token);
+        khaoz_token restored = 0;
+        REQUIRE(khaoz_physics_checkpoint_restore(bytes.data(), uint32_t(bytes.size()), &restored) == KHAOZ_OK);
+        const CheckpointWorld candidate(restored);
+        const auto source_body = source.add_box(11);
+        const auto restored_body = candidate.add_box(42);
+
+        auto rebound = restored_body;
+        CHECK(khaoz_physics_checkpoint_rebind(restored, source_body, &rebound) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(khaoz_physics_checkpoint_failure() == KHAOZ_CHECKPOINT_SOURCE_NOT_CAPTURED);
+        CHECK(rebound == 0);
+    }
+
+    TEST_CASE("RecorderAllocationFailureReleasesJoltBodyLocks") {
+        const CheckpointWorld world;
+        REQUIRE(world.add_box(11) != 0);
+        khaoz_counts counts{};
+        khaoz_status failed;
+        {
+            const FailingRecorderAllocation failure;
+            failed = khaoz_physics_checkpoint_read(world.token, nullptr, 0, &counts);
+        }
+
+        REQUIRE(failed == KHAOZ_ERROR_OUT_OF_MEMORY);
+        REQUIRE(khaoz_physics_checkpoint_failure() == KHAOZ_CHECKPOINT_SAVE_FAILED);
+        CHECK(counts.written == 0);
+        CHECK(counts.required == 0);
+        CHECK_FALSE(read_checkpoint(world.token).empty());
+    }
+
+    TEST_CASE("CheckpointRefusesWrongBuildBeforePublishingAWorld") {
+        const CheckpointWorld source;
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_checkpoint_read(source.token, nullptr, 0, &counts) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        REQUIRE(counts.required > 32);
+        CHECK(counts.written == 0);
+        std::array<uint8_t, 1> sentinel{137};
+        CHECK(khaoz_physics_checkpoint_read(source.token, sentinel.data(), 1, &counts) ==
+              KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(sentinel[0] == 137);
+        REQUIRE(counts.required > 32);
+        std::vector<uint8_t> data(counts.required);
+        REQUIRE(khaoz_physics_checkpoint_read(source.token, data.data(), uint32_t(data.size()), &counts) == KHAOZ_OK);
+        REQUIRE(counts.written == data.size());
+
+        SUBCASE("same build") {
+            khaoz_token output = 0;
+            REQUIRE(khaoz_physics_checkpoint_restore(data.data(), uint32_t(data.size()), &output) == KHAOZ_OK);
+            CHECK(output != source.token);
+            CHECK(khaoz_physics_checkpoint_failure() == KHAOZ_CHECKPOINT_NONE);
+            CHECK(khaoz_physics_world_destroy(output) == KHAOZ_OK);
+        }
+        SUBCASE("schema") {
+            data[4] = uint8_t(uint32_t(data[4]) ^ 1u);
+            khaoz_token output = source.token;
+            CHECK(khaoz_physics_checkpoint_restore(data.data(), uint32_t(data.size()), &output) ==
+                  KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(khaoz_physics_checkpoint_failure() == KHAOZ_CHECKPOINT_WRONG_SCHEMA);
+            CHECK(output == 0);
+        }
+        SUBCASE("build") {
+            data[8] = uint8_t(uint32_t(data[8]) ^ 1u);
+            khaoz_token output = source.token;
+            CHECK(khaoz_physics_checkpoint_restore(data.data(), uint32_t(data.size()), &output) ==
+                  KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(khaoz_physics_checkpoint_failure() == KHAOZ_CHECKPOINT_WRONG_BUILD);
+            CHECK(output == 0);
+        }
+        SUBCASE("truncated") {
+            khaoz_token output = source.token;
+            CHECK(khaoz_physics_checkpoint_restore(data.data(), uint32_t(data.size() - 1), &output) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(khaoz_physics_checkpoint_failure() == KHAOZ_CHECKPOINT_TRUNCATED);
+            CHECK(output == 0);
+        }
+        SUBCASE("corrupt") {
+            data.back() = uint8_t(uint32_t(data.back()) ^ 1u);
+            khaoz_token output = source.token;
+            CHECK(khaoz_physics_checkpoint_restore(data.data(), uint32_t(data.size()), &output) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(khaoz_physics_checkpoint_failure() == KHAOZ_CHECKPOINT_CORRUPT);
+            CHECK(output == 0);
+        }
+    }
+}

@@ -204,7 +204,6 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         _statics.Clear();
         _dynamics.Clear();
         _constraints.Clear();
-        _sharedClothSupports.Clear();
         _evidence = TickEvidence.Empty;
         _proofEvidence.Clear();
     }

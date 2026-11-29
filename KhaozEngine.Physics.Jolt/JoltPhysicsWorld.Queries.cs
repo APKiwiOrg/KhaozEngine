@@ -105,6 +105,8 @@ internal sealed partial class JoltPhysicsWorld
         view.MarkDisposed();
     }
 
+    internal khaoz_query_result ReadFixtureQuery(khaoz_query request) => Query(request, default, view: null);
+
     private khaoz_query_result Query(khaoz_query request, QueryFilter filter, JoltQueryView? view)
     {
         using var read = EnterQuery(view);

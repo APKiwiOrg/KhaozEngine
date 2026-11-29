@@ -164,6 +164,7 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
 
     auto* installed = body.release();
     cloth->body = installed->GetID();
+    body_order_.added(cloth->body);
     cloth->motion = static_cast<JPH::SoftBodyMotionProperties*>(installed->GetMotionProperties());
     bodies.AddBody(cloth->body, JPH::EActivation::Activate);
     token = cloth_.insert(cloth);

@@ -80,6 +80,12 @@ public:
 	/// Ensure virtual destructor
 	virtual					~ContactListener() = default;
 
+	// The sorted velocity constraint order is read-only and may be reported concurrently for different islands.
+	virtual void				OnContactSolveOrder([[maybe_unused]] uint32 inStep, [[maybe_unused]] uint32 inIsland, [[maybe_unused]] uint32 inOrder,
+									[[maybe_unused]] const Body &inBody1, [[maybe_unused]] const Body &inBody2,
+									[[maybe_unused]] const SubShapeID &inShape1, [[maybe_unused]] const SubShapeID &inShape2) noexcept { }
+
+
 	/// Called after detecting a collision between a body pair, but before calling OnContactAdded and before adding the contact constraint.
 	/// If the function rejects the contact, the contact will not be processed by the simulation.
 	/// This is a rather expensive time to reject a contact point since a lot of the collision detection has happened already, make sure you

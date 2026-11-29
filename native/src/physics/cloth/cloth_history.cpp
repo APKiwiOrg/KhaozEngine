@@ -61,12 +61,14 @@ khaoz_status World::reset_cloth(khaoz_token token, const khaoz_cloth_reset_desc&
         const auto old_id = cloth.body;
         interface.RemoveBody(old_id);
         interface.DestroyBody(old_id);
+        body_order_.removed(old_id);
         if (!interface.AssignBodyID(replacement.get())) {
             faulted_ = true;
             return KHAOZ_ERROR_INTERNAL;
         }
         auto* installed = replacement.release();
         cloth.body = installed->GetID();
+        body_order_.added(cloth.body);
         cloth.motion = static_cast<JPH::SoftBodyMotionProperties*>(installed->GetMotionProperties());
         interface.AddBody(cloth.body, JPH::EActivation::Activate);
         for (uint32_t i = 0; i < desc.node_count; ++i) {

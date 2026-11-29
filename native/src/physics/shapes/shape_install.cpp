@@ -341,6 +341,11 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
         }
         row.pose = represented;
     }
+    geometry->source.leaves.assign(desc.leaves, desc.leaves + desc.leaf_count);
+    if (!all_points.empty())
+        geometry->source.vertices.assign(all_points.begin(), all_points.end());
+    if (!all_indices.empty())
+        geometry->source.indices.assign(all_indices.begin(), all_indices.end());
     output = {root, std::move(geometry)};
     return KHAOZ_OK;
 }
@@ -432,8 +437,9 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
     try {
         const auto* body = staged.release();
         const auto id = body->GetID();
+        body_order_.added(id);
         const auto token = bodies_.insert({id, install.logical_id, shape, install.layer_mask,
-                                           initial ? initial->sleep_threshold : -1.0f,
+                                           initial ? initial->sleep_threshold : -1.0f, install.mass, next_body_order_++,
                                            install.mobility == KHAOZ_MOBILITY_COSMETIC_SUPPORT});
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};

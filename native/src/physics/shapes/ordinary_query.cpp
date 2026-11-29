@@ -14,6 +14,7 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 
+#include <bit>
 #include <cmath>
 #include <optional>
 #include <tuple>
@@ -37,6 +38,11 @@ template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
 
     void only_statics(bool value) { only_statics_ = value; }
 
+    void swept_bounds(JPH::AABox bounds, JPH::Vec3Arg delta) {
+        bounds.Encapsulate(JPH::AABox(bounds.mMin + delta, bounds.mMax + delta));
+        bounds_ = bounds;
+    }
+
     bool allows(const JPH::Body& body, const BodyEntry& entry) const {
         const uint32_t motion = mobility(body);
         return (!only_statics_ || motion == KHAOZ_MOBILITY_STATIC) &&
@@ -47,7 +53,7 @@ template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
 
     bool ShouldCollideLocked(const JPH::Body& body) const override {
         const auto* entry = find_body_(body.GetUserData());
-        if (!entry || !allows(body, *entry))
+        if (!entry || !allows(body, *entry) || !bounds_.Overlaps(body.GetWorldSpaceBounds()))
             return false;
         const auto& geometry = *entry->shape.geometry;
         return geometry.partitions.size() < geometry.leaves.size();
@@ -58,6 +64,7 @@ template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
     const FindBody& find_body_;
     std::unordered_set<uint64_t> exclusions_;
     bool only_statics_ = false;
+    JPH::AABox bounds_;
 };
 
 struct QueryIdentity {
@@ -106,8 +113,13 @@ QueryIdentity identity(const BodyEntry& entry, const JPH::Body& body, JPH::SubSh
 }
 
 auto result_key(const khaoz_query_result& hit) {
-    return std::tie(hit.logical_id, hit.leaf_id, hit.feature_id, hit.witness.x, hit.witness.y, hit.witness.z,
-                    hit.normal.x, hit.normal.y, hit.normal.z, hit.fields);
+    const auto bits = [](khaoz_vec3 value) {
+        return std::tuple(std::bit_cast<uint32_t>(value.x), std::bit_cast<uint32_t>(value.y),
+                          std::bit_cast<uint32_t>(value.z));
+    };
+    return std::tuple(hit.logical_id, hit.leaf_id, hit.feature_id, hit.witness.x, hit.witness.y, hit.witness.z,
+                      hit.normal.x, hit.normal.y, hit.normal.z, hit.fields, hit.mobility, bits(hit.witness),
+                      bits(hit.normal));
 }
 
 class NearestHit {
@@ -287,6 +299,7 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
     if (request.kind == KHAOZ_QUERY_RAY) {
         const float range = request.max_distance > 0 ? request.max_distance : 1;
         const JPH::RRayCast ray(origin, direction * range);
+        selection.swept_bounds(JPH::AABox(origin, origin), direction * request.max_distance);
         RayCollector collector(nearest, lookup, ray, range);
         solver.CastRay(ray, JPH::RayCastSettings(), collector, {}, {}, selection);
     } else {
@@ -297,6 +310,8 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
         const JPH::Shape* shape = capsule ? static_cast<const JPH::Shape*>(&*capsule) : &sphere;
         const auto transform =
             JPH::RMat44::sRotationTranslation(to_quat(request.pose.orientation).Normalized(), origin);
+        const auto sweep = penetration ? JPH::Vec3::sZero() : direction * request.max_distance;
+        selection.swept_bounds(shape->GetWorldSpaceBounds(transform, JPH::Vec3::sOne()), sweep);
         if (penetration || request.max_distance == 0) {
             OverlapCollector collector(nearest, lookup, origin, penetration);
             solver.CollideShape(shape, JPH::Vec3::sOne(), transform, JPH::CollideShapeSettings(), origin, collector, {},

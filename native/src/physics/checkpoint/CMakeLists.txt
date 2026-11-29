@@ -1,0 +1,38 @@
+file(GLOB_RECURSE checkpoint_inputs CONFIGURE_DEPENDS
+     "${PROJECT_SOURCE_DIR}/include/*.h"
+     "${PROJECT_SOURCE_DIR}/src/*.hpp"
+     "${PROJECT_SOURCE_DIR}/src/*.cpp"
+     "${PROJECT_SOURCE_DIR}/third_party/jolt/Jolt/*.h"
+     "${PROJECT_SOURCE_DIR}/third_party/jolt/Jolt/*.inl"
+     "${PROJECT_SOURCE_DIR}/third_party/jolt/Jolt/*.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${checkpoint_inputs})
+string(RANDOM LENGTH 32 ALPHABET "0123456789abcdef" checkpoint_build)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/checkpoint_build.hpp"
+     CONTENT "#define KHAOZ_CHECKPOINT_BUILD \"${checkpoint_build}:$<CONFIG>\"\n")
+
+set(checkpoint_fp_boundaries
+    "${CMAKE_CURRENT_SOURCE_DIR}/checkpoint.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/checkpoint_topology.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/trace_settings.cpp")
+
+target_sources(khaoz_native_objects PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/abi/checkpoint_abi.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/contact_solve_trace.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/trace_retained.cpp"
+    ${checkpoint_fp_boundaries})
+target_include_directories(khaoz_native_objects PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
+
+if(MSVC)
+    set(checkpoint_fp_options "/FI${PROJECT_SOURCE_DIR}/src/physics/world/fp_environment.hpp")
+else()
+    set(checkpoint_fp_options -frounding-math)
+endif()
+set_property(SOURCE ${checkpoint_fp_boundaries} TARGET_DIRECTORY khaoz_native_objects
+    APPEND PROPERTY COMPILE_OPTIONS ${checkpoint_fp_options})
+
+if(BUILD_TESTING)
+    target_sources(khaoz_native_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_physics_checkpoint.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_checkpoint_solver_trace.cpp")
+    add_test(NAME physics_checkpoint COMMAND khaoz_native_tests --test-suite=physics_checkpoint)
+endif()

@@ -156,6 +156,8 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
     pending_.bodies.clear();
     pending_.bodies.reserve(physics_.GetNumBodies());
     contacts_.begin(size_t(contact_rows));
+    // Jolt reserves at least four constraints even when the requested contact capacity is smaller.
+    contacts_.begin_solve_order(size_t(std::max(contact_capacity_, 4u)) * collision_steps);
     try {
         if (const auto status = start_cloth_tick(dt, collision_steps); status != KHAOZ_OK)
             return status;
@@ -166,7 +168,7 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
             return status;
         }
         finish_rigid_response();
-        if (!contacts_.copy_to(pending_.contacts)) {
+        if (!contacts_.copy_to(pending_.contacts) || !capture_solve_order()) {
             faulted_ = true;
             abi::set_last_error("The step exceeded its contact evidence budget.");
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;

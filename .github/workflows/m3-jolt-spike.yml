@@ -176,7 +176,7 @@ jobs:
           python native/scripts/check-physics-build-flags.py "$RID" "$BUILD_DIR/compile_commands.json" \
             | tee stage/receipt/toolchain.txt
           python native/scripts/check-required-tests.py stage/receipt/ctest.xml \
-            --require abi.AbiHeaderIsC11 --require khaoz_native_abi --require physics_world --require physics_shapes --require physics_dynamics --require wearable_cloth | tee stage/receipt/ctest-counts.txt
+            --require abi.AbiHeaderIsC11 --require khaoz_native_abi --require physics_world --require physics_shapes --require physics_dynamics --require physics_checkpoint --require wearable_cloth | tee stage/receipt/ctest-counts.txt
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" stage
           lib=$(find "stage/lib/$RID" -type f)
           python native/scripts/check-physics-abi.py --binary "$RID" "$lib"
@@ -435,7 +435,7 @@ jobs:
               print(f"{directory}: {len(sources)} ASan/UBSan commands with contraction off and JPH_CROSS_PLATFORM_DETERMINISTIC")
           PY
           python3 scripts/check-required-tests.py ../stage/asan/ctest.xml \
-            --require abi.AbiHeaderIsC11 --require khaoz_native_abi --require physics_world --require physics_shapes --require physics_dynamics --require wearable_cloth | tee ../stage/asan/ctest-counts.txt
+            --require abi.AbiHeaderIsC11 --require khaoz_native_abi --require physics_world --require physics_shapes --require physics_dynamics --require physics_checkpoint --require wearable_cloth | tee ../stage/asan/ctest-counts.txt
       - name: Run the managed candidate tests with the sanitized libraries
         shell: bash
         run: |

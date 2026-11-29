@@ -1,0 +1,81 @@
+diff --git a/jolt/Jolt/Physics/Collision/ContactListener.h b/jolt/Jolt/Physics/Collision/ContactListener.h
+index ea9fb5662..d03f924bd 100644
+--- a/jolt/Jolt/Physics/Collision/ContactListener.h
++++ b/jolt/Jolt/Physics/Collision/ContactListener.h
+@@ -80,6 +80,12 @@ public:
+ 	/// Ensure virtual destructor
+ 	virtual					~ContactListener() = default;
+ 
++	// The sorted velocity constraint order is read-only and may be reported concurrently for different islands.
++	virtual void				OnContactSolveOrder([[maybe_unused]] uint32 inStep, [[maybe_unused]] uint32 inIsland, [[maybe_unused]] uint32 inOrder,
++									[[maybe_unused]] const Body &inBody1, [[maybe_unused]] const Body &inBody2,
++									[[maybe_unused]] const SubShapeID &inShape1, [[maybe_unused]] const SubShapeID &inShape2) noexcept { }
++
++
+ 	/// Called after detecting a collision between a body pair, but before calling OnContactAdded and before adding the contact constraint.
+ 	/// If the function rejects the contact, the contact will not be processed by the simulation.
+ 	/// This is a rather expensive time to reject a contact point since a lot of the collision detection has happened already, make sure you
+diff --git a/jolt/Jolt/Physics/Constraints/ContactConstraintManager.cpp b/jolt/Jolt/Physics/Constraints/ContactConstraintManager.cpp
+index 7bc01409b..13d28b79d 100644
+--- a/jolt/Jolt/Physics/Constraints/ContactConstraintManager.cpp
++++ b/jolt/Jolt/Physics/Constraints/ContactConstraintManager.cpp
+@@ -1509,6 +1509,20 @@ void ContactConstraintManager::SortContacts(uint32 *ioConstraintOffsetBegin, uin
+ 	});
+ }
+ 
++void ContactConstraintManager::ReportSolveOrder(uint32 inStep, uint32 inIsland, const uint32 *inBegin, const uint32 *inEnd) const noexcept
++{
++	if (mContactListener == nullptr)
++		return;
++
++	for (const uint32 *offset = inBegin; offset != inEnd; ++offset)
++	{
++		const ContactConstraintBase &constraint = *reinterpret_cast<const ContactConstraintBase *>(mConstraints + *offset);
++		const SubShapeIDPair &key = mWriteCache->FromHandle(constraint.mCachedManifoldHandle)->GetKey();
++		mContactListener->OnContactSolveOrder(inStep, inIsland, uint32(offset - inBegin),
++			*constraint.mBody1, *constraint.mBody2, key.GetSubShapeID1(), key.GetSubShapeID2());
++	}
++}
++
+ void ContactConstraintManager::FinalizeContactCacheAndCallContactPointRemovedCallbacks(uint inExpectedNumBodyPairs, uint inExpectedNumManifolds)
+ {
+ 	JPH_PROFILE_FUNCTION();
+diff --git a/jolt/Jolt/Physics/Constraints/ContactConstraintManager.h b/jolt/Jolt/Physics/Constraints/ContactConstraintManager.h
+index ed6f06d2a..ac3589435 100644
+--- a/jolt/Jolt/Physics/Constraints/ContactConstraintManager.h
++++ b/jolt/Jolt/Physics/Constraints/ContactConstraintManager.h
+@@ -166,6 +166,7 @@ public:
+ 
+ 	/// Sort contact constraints deterministically
+ 	void						SortContacts(uint32 *ioConstraintOffsetBegin, uint32 *inConstraintOffsetEnd) const;
++	void						ReportSolveOrder(uint32 inStep, uint32 inIsland, const uint32 *inBegin, const uint32 *inEnd) const noexcept;
+ 
+ 	/// Get the affected bodies for a given constraint
+ 	inline void					GetAffectedBodies(uint32 inConstraintOffset, const Body *&outBody1, const Body *&outBody2) const
+diff --git a/jolt/Jolt/Physics/Constraints/DistanceConstraint.h b/jolt/Jolt/Physics/Constraints/DistanceConstraint.h
+index d237b8fd2..89e8e27fc 100644
+--- a/jolt/Jolt/Physics/Constraints/DistanceConstraint.h
++++ b/jolt/Jolt/Physics/Constraints/DistanceConstraint.h
+@@ -83,6 +83,9 @@ public:
+ 	void						SetLimitsSpringSettings(const SpringSettings &inLimitsSpringSettings) { mLimitsSpringSettings = inLimitsSpringSettings; }
+ 
+ 	///@name Get Lagrange multiplier from last physics update (the linear impulse applied to satisfy the constraint)
++	/// Retained normal used when the current anchors coincide.
++	Vec3							GetWorldSpaceNormal() const								{ return mWorldSpaceNormal; }
++
+ 	inline float				GetTotalLambdaPosition() const								{ return mAxisConstraint.GetTotalLambda(); }
+ 
+ private:
+diff --git a/jolt/Jolt/Physics/PhysicsSystem.cpp b/jolt/Jolt/Physics/PhysicsSystem.cpp
+index 6cf2b0778..f39d8b96b 100644
+--- a/jolt/Jolt/Physics/PhysicsSystem.cpp
++++ b/jolt/Jolt/Physics/PhysicsSystem.cpp
+@@ -1518,6 +1518,8 @@ void PhysicsSystem::JobSolveVelocityConstraints(PhysicsUpdateContext *ioContext,
+ 
+ 			// Sort contacts to give a deterministic simulation
+ 			mContactManager.SortContacts(contacts_begin, contacts_end);
++			if (has_contacts)
++				mContactManager.ReportSolveOrder(uint32(ioStep - ioContext->mSteps.data()), island_idx, contacts_begin, contacts_end);
+ 
+ 			// Split up large islands
+ 		#ifdef JPH_TRACK_SIMULATION_STATS

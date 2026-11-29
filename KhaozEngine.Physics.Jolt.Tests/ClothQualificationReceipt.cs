@@ -13,6 +13,15 @@ namespace KhaozEngine.Tests.Physics.Jolt;
 internal sealed class ClothQualificationReceipt(bool flat, bool batch) : IWearableClothEvidence
 {
     private readonly List<ClothQualificationCapture> _captures = new(3);
+    private readonly List<GateWindow> _gateWindows = [];
+    internal void CaptureGate(string gate, in ClothSample sample, int tick, WearableClothSession session)
+    {
+        _gateWindows.Add(new(gate, sample.Time, tick, session.NativeContactEvidence.ToArray(),
+            session.CurrentMaterial.ToArray(), session.Surface.Current.ToArray(), session.CaptureWitnesses(), sample.Closing));
+    }
+
+    private sealed record GateWindow(string Gate, double PresentationTime, int MaterialTick,
+        khaoz_cloth_vertex[] MaterialAndContacts, Vector3[] Candidate, Vector3[] Presented, ClothContactFit.Witness[] FaceWitnesses, ClothPose Pose);
     private bool _capturedCorrection;
     private bool _capturedRefusal;
 
@@ -66,7 +75,7 @@ internal sealed class ClothQualificationReceipt(bool flat, bool batch) : IWearab
         var result = new
         {
             Flat = flat, Batch = batch, Qualified = Passed, FirstRefusal, Score, PeakBroadVisits, PeakNarrowCandidates,
-            RefusedSamples, RecoveredSamples, Captures = _captures,
+            RefusedSamples, RecoveredSamples, Captures = _captures, GateWindows = _gateWindows,
         };
         var options = new JsonSerializerOptions
         {

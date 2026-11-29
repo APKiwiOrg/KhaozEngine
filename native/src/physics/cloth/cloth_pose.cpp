@@ -102,6 +102,15 @@ khaoz_status World::start_cloth_tick(float dt, uint32_t collision_steps) {
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (const auto status = check_cloth_supports(cloth->supports, true); status != KHAOZ_OK)
             return status;
+        JPH::BodyLockRead lock(physics_.GetBodyLockInterface(), cloth->body);
+        if (!lock.SucceededAndIsInBroadPhase())
+            return KHAOZ_ERROR_INTERNAL;
+        const auto& body = lock.GetBody();
+        cloth->predict_velocity(body, physics_.GetGravity());
+        if (cloth->metric &&
+            !cloth->metric->predict(cloth->motion->GetVertices(), cloth->prior_velocity, cloth->closing,
+                                    body.GetCenterOfMassTransform().InversedRotationTranslation(), dt, cloth->damping))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
     }
 
     for (const auto& cloth : wearable_cloth_) {
@@ -123,11 +132,14 @@ khaoz_status World::start_cloth_tick(float dt, uint32_t collision_steps) {
         if (!lock.SucceededAndIsInBroadPhase())
             return KHAOZ_ERROR_INTERNAL;
         auto& body = lock.GetBody();
-        cloth->apply_drag(body, physics_.GetGravity());
+        if (cloth->metric || cloth->air_decay > 0) {
+            auto& vertices = cloth->motion->GetVertices();
+            for (size_t i = 0; i < vertices.size(); ++i)
+                if (vertices[i].mInvMass > 0)
+                    vertices[i].mVelocity = cloth->prior_velocity[i];
+            cloth->motion->RefreshKhaozContactBounds(dt, JPH::Vec3::sZero());
+        }
         std::fill(cloth->contacts.begin(), cloth->contacts.end(), khaoz_cloth_contact{});
-        const auto& vertices = cloth->motion->GetVertices();
-        for (size_t i = 0; i < vertices.size(); ++i)
-            cloth->prior_velocity[i] = vertices[i].mVelocity;
         cloth->skin(body, cloth->opening, scratch_);
         cloth->skin(body, cloth->closing, scratch_);
     }

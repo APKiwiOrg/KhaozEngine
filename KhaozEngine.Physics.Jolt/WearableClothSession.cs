@@ -36,6 +36,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
     internal WearableClothStatus RawContact { get; private set; }
     internal WearableClothStatus FirstFixedRefusal { get; private set; }
     internal int RefusedSinceTick => _refusedSince;
+    internal ClothContactFit.Witness[] CaptureWitnesses() => _fixedProof!.CaptureWitnesses();
     internal ReadOnlySpan<Vector3> CurrentMaterial => _nodes;
     internal ReadOnlySpan<khaoz_cloth_vertex> NativeContactEvidence => _nativeNodes.AsSpan(0, _nodes.Length);
 
@@ -303,7 +304,8 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
     private bool Compatible(in WearableClothBind bind) =>
         bind.HalfThickness == _bind.HalfThickness && bind.StaticFriction == _bind.StaticFriction &&
         bind.KineticFriction == _bind.KineticFriction && bind.Damping == _bind.Damping &&
-        bind.NormalAirDrag == _bind.NormalAirDrag && bind.Density == _bind.Density &&
+        bind.NormalAirDrag == _bind.NormalAirDrag && bind.Density == _bind.Density && bind.Stiffness == _bind.Stiffness &&
+        bind.MaterialCoordinates.AsSpan().SequenceEqual(_bind.MaterialCoordinates.AsSpan()) &&
         bind.Nodes.AsSpan().SequenceEqual(_bind.Nodes) && bind.Faces.AsSpan().SequenceEqual(_bind.Faces) &&
         bind.Edges.AsSpan().SequenceEqual(_bind.Edges) && bind.Bends.AsSpan().SequenceEqual(_bind.Bends) &&
         bind.Detail.AsSpan().SequenceEqual(_bind.Detail) && bind.VisibleFaces.AsSpan().SequenceEqual(_bind.VisibleFaces) &&
@@ -341,7 +343,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
             presentation.OpenFrom(_fixedProof!);
 
         var scene = frame with { Pose = _world.WithInstalledClothScene(frame.Pose,
-            ClothSweptGeometry.SceneBounds(_bind, _nodes, _displayNodes, frame.Pose.Fallback.Span)) };
+            ClothSweptGeometry.SceneBounds(_bind, _nodes, _displayNodes, frame.Pose.Fallback.Span, presentation.OpeningVisible)) };
         if (presentation.TryStage(scene, _displayNodes, out var candidate))
         {
             candidate = candidate with { Status = candidate.Status with { Recovered = recovering, Tick = _tick } };

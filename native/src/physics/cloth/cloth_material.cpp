@@ -26,13 +26,15 @@ void WearableCloth::setup_material() {
     drag.resize(nodes.size());
 }
 
-void WearableCloth::apply_drag(const JPH::Body& body, JPH::Vec3Arg gravity) {
+void WearableCloth::predict_velocity(const JPH::Body& body, JPH::Vec3Arg gravity) {
     const FpScope fp;
-    if (air_decay == 0)
+    const auto& particles = motion->GetVertices();
+    for (size_t i = 0; i < nodes.size(); ++i)
+        prior_velocity[i] = particles[i].mVelocity;
+    if (air_decay == 0 && !metric)
         return;
     const float loss = -std::expm1(-air_decay * cloth_tick_seconds);
     const auto gravity_step = body.GetCenterOfMassTransform().Multiply3x3Transposed(gravity) * cloth_tick_seconds;
-    auto& particles = motion->GetVertices();
     std::fill(drag.begin(), drag.end(), JPH::Vec3::sZero());
     for (size_t i = 0; i < shared->mFaces.size(); ++i) {
         const auto& face = shared->mFaces[i];
@@ -47,7 +49,7 @@ void WearableCloth::apply_drag(const JPH::Body& body, JPH::Vec3Arg gravity) {
     }
     for (size_t i = 0; i < nodes.size(); ++i)
         if (particles[i].mInvMass > 0)
-            particles[i].mVelocity += gravity_step - (loss * air_area_inverse[i]) * drag[i];
+            prior_velocity[i] += gravity_step - (loss * air_area_inverse[i]) * drag[i];
 }
 
 } // namespace khaoz::physics

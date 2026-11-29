@@ -43,7 +43,8 @@ internal readonly record struct WearableClothMaterialTriangle(WearableClothLayer
 internal readonly record struct WearableClothBind(ulong Source, WearableClothNode[] Nodes, WearableClothTriangle[] Faces,
     WearableClothEdge[] Edges, WearableClothBend[] Bends, WearableClothDetail[] Detail, WearableClothTriangle[] VisibleFaces,
     float HalfThickness, float StaticFriction, float KineticFriction, float Damping,
-    ImmutableArray<WearableClothMaterialTriangle> Material = default, float NormalAirDrag = 0, float Density = 1);
+    ImmutableArray<WearableClothMaterialTriangle> Material = default, float NormalAirDrag = 0, float Density = 1,
+    ImmutableArray<Vector2> MaterialCoordinates = default, Vector3 Stiffness = default);
 internal readonly record struct WearableClothSupport(ulong Body, Pose Pose, Vector3 Extents, float Radius = 0,
     ImmutableArray<Vector3> HullVertices = default, ImmutableArray<WearableClothTriangle> HullFaces = default,
     uint Leaf = 0, ImmutableArray<ClothSweptGeometry.Triangle> Mesh = default);

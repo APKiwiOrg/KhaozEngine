@@ -63,7 +63,7 @@ public sealed class WearableClothReviewTests
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
         using var session = new WearableClothSession(world);
-        Vector3[] points = [new(-.05f, .0495f, -.025f), new(.05f, .0495f, -.025f), new(0, .0495f, .025f)];
+        Vector3[] points = [new(-.05f, .0495f, -.025f), new(.05f, .0495f, -.025f), new(0, .0495f, .05f)];
         Pose support = Pose.At(-.002f * Vector3.UnitY);
         ulong body = world.InstallClothSupport(new SphereShape(.05f), support, 505, 0);
         var pose = new WearableClothPose(1, points, points, new[] { world.ClothSupportAt(body, support) });
@@ -77,8 +77,9 @@ public sealed class WearableClothReviewTests
         Assert.Equal(WearableClothRefusal.None, status.Reason);
         Assert.Equal(WearableClothRefusal.VisibleSupport, session.RawContact.Reason);
         var corrected = session.CurrentMaterial.ToArray();
-        Assert.True(corrected[0].Y - session.NativeContactEvidence[0].current.y > .0001f);
+        Assert.True(corrected[0].Y - session.NativeContactEvidence[0].contact.before_friction.y > .0001f);
 
+        float upwardTravel = session.NativeContactEvidence[0].velocity.y / 120;
         var retreat = pose;
         status = session.Advance(new(2d / 120, new[] { retreat }, retreat));
         Assert.Equal(WearableClothRefusal.None, status.Reason);
@@ -86,8 +87,8 @@ public sealed class WearableClothReviewTests
             Assert.Equal(corrected[i], JoltPhysicsWorld.Vector(session.NativeContactEvidence[i].previous));
 
         float expectedGravity = 9.81f * (17f / 32f) / (120 * 120);
-        Assert.InRange(session.NativeContactEvidence[0].current.y, corrected[0].Y - expectedGravity - .00012f,
-            corrected[0].Y - expectedGravity + .00012f);
+        float expectedHeight = corrected[0].Y + upwardTravel - expectedGravity;
+        Assert.InRange(session.NativeContactEvidence[0].current.y, expectedHeight - .00012f, expectedHeight + .00012f);
     }
 
     [Fact]

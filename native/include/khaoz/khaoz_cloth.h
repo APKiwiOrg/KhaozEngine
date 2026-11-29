@@ -56,6 +56,8 @@ typedef struct khaoz_cloth_bind_desc {
     uint64_t epoch;
     float normal_air_drag;
     float density;
+    const khaoz_vec3* material_coordinates;
+    khaoz_vec3 stiffness;
 } khaoz_cloth_bind_desc;
 
 typedef struct khaoz_cloth_support {
@@ -100,11 +102,13 @@ typedef struct khaoz_cloth_vertex {
     khaoz_vec3 current;
     uint64_t source_id;
     khaoz_cloth_contact contact;
+    khaoz_vec3 velocity;
 } khaoz_cloth_vertex;
 
 typedef struct khaoz_cloth_face_response {
     khaoz_vec3 normal;
-    khaoz_vec3 support_motion;
+    khaoz_vec3 velocity_delta;
+    khaoz_vec3 friction_velocity_delta;
     float load;
 } khaoz_cloth_face_response;
 

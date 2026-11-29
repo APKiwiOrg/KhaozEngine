@@ -107,6 +107,11 @@ internal unsafe partial struct khaoz_cloth_bind_desc
     public float normal_air_drag;
 
     public float density;
+
+    [NativeTypeName("const khaoz_vec3 *")]
+    public khaoz_vec3* material_coordinates;
+
+    public khaoz_vec3 stiffness;
 }
 
 internal partial struct khaoz_cloth_support
@@ -199,13 +204,17 @@ internal partial struct khaoz_cloth_vertex
     public ulong source_id;
 
     public khaoz_cloth_contact contact;
+
+    public khaoz_vec3 velocity;
 }
 
 internal partial struct khaoz_cloth_face_response
 {
     public khaoz_vec3 normal;
 
-    public khaoz_vec3 support_motion;
+    public khaoz_vec3 velocity_delta;
+
+    public khaoz_vec3 friction_velocity_delta;
 
     public float load;
 }

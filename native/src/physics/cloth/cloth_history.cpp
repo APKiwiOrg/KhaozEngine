@@ -72,7 +72,7 @@ khaoz_status World::reset_cloth(khaoz_token token, const khaoz_cloth_reset_desc&
         for (uint32_t i = 0; i < desc.node_count; ++i) {
             cloth.solver_opening[i] = desc.skin[i];
             cloth.accepted[i] = {
-                desc.skin[i], desc.skin[i], cloth.nodes[i].source_id, {0, {}, desc.skin[i], {}, {}, 0}};
+                desc.skin[i], desc.skin[i], cloth.nodes[i].source_id, {0, {}, desc.skin[i], {}, {}, 0}, {}};
         }
     }
 

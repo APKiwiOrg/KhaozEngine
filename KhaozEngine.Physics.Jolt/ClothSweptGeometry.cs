@@ -27,15 +27,23 @@ internal static class ClothSweptGeometry
     }
 
     internal static Bounds SceneBounds(in WearableClothBind bind, ReadOnlySpan<Vector3> opening,
-        ReadOnlySpan<Vector3> closing, ReadOnlySpan<Vector3> fallback)
+        ReadOnlySpan<Vector3> closing, ReadOnlySpan<Vector3> fallback, ReadOnlySpan<Vector3> visibleOpening = default)
     {
         Vector3 minimum = new(float.PositiveInfinity), maximum = new(float.NegativeInfinity);
+        Include(visibleOpening, ref minimum, ref maximum);
         Include(opening, ref minimum, ref maximum);
         Include(closing, ref minimum, ref maximum);
         Include(fallback, ref minimum, ref maximum);
         float offset = bind.HalfThickness;
         foreach (var detail in bind.Detail)
+        {
+            var face = bind.Faces[detail.Face];
+            Vector3 center = detail.Weights.X * closing[face.A] + detail.Weights.Y * closing[face.B] +
+                detail.Weights.Z * closing[face.C];
+            minimum = Vector3.Min(minimum, center);
+            maximum = Vector3.Max(maximum, center);
             offset = MathF.Max(offset, MathF.Abs(detail.SignedOffset));
+        }
         var margin = new Vector3(offset + ClothContactFit.MaxCorrection + Roundoff);
         return new(minimum - margin, maximum + margin);
 

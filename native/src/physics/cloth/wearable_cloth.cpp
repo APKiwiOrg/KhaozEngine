@@ -23,7 +23,7 @@ UnassignedBody WearableCloth::create_body(JPH::BodyInterface& interface, std::sp
     if (body) {
         auto& particles = *static_cast<JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
         particles.SetKhaozConstraintDamping(damping);
-        if (air_decay > 0)
+        if (air_decay > 0 || metric)
             particles.SetGravityFactor(0);
     }
     return body;
@@ -49,7 +49,8 @@ bool WearableCloth::capture(JPH::Body& body) {
         auto contact = contacts[i];
         if (contact.normal_response == 0)
             contact.before_friction = position;
-        candidate[i] = {solver_opening[i], position, nodes[i].source_id, contact};
+        candidate[i] = {solver_opening[i], position, nodes[i].source_id, contact,
+                        from_vec(transform.Multiply3x3(vertices[i].mVelocity))};
     }
     return true;
 }
@@ -74,6 +75,8 @@ void World::finish_cloth_tick(bool accept) noexcept {
                 cloth->solver_opening[i] = cloth->candidate[i].current;
             cloth->advanced = cloth->staged;
             if (!cloth->reject_readback) {
+                for (size_t i = 0; i < cloth->candidate.size(); ++i)
+                    cloth->candidate[i].previous = cloth->accepted[i].current;
                 cloth->accepted.swap(cloth->candidate);
                 cloth->generation = cloth->staged;
             }

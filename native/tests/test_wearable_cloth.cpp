@@ -33,8 +33,8 @@ TEST_SUITE("wearable_cloth") {
             {{0, 1, 1}, {0, 1, 1}, 1, 10, 0, 0, 30},
         }};
         const khaoz_cloth_triangle triangle{0, 2, 1};
-        const khaoz_cloth_bind_desc bind{nodes.data(), &triangle, nullptr, nullptr, 3, 1, 0, 0,
-                                         .001f,        0,         0,       0,       1, 1, 0, 1};
+        const khaoz_cloth_bind_desc bind{
+            nodes.data(), &triangle, nullptr, nullptr, 3, 1, 0, 0, .001f, 0, 0, 0, 1, 1, 0, 1, nullptr, {}};
         khaoz_token cloth{};
         REQUIRE(khaoz_cloth_bind(world.token, &bind, &cloth) == KHAOZ_OK);
         const std::array<khaoz_vec3, 3> skin{{nodes[0].fitted, nodes[1].fitted, nodes[2].fitted}};
@@ -82,8 +82,8 @@ TEST_SUITE("wearable_cloth") {
             {{0, 0, 1}, {0, 0, 1}, 1, 5, 0, 0, 30},
         }};
         const khaoz_cloth_triangle triangle{0, 2, 1};
-        const khaoz_cloth_bind_desc bind{nodes.data(), &triangle, nullptr, nullptr, 3, 1, 0, 0,
-                                         .001f,        0,         0,       0,       1, 1, 0, 1};
+        const khaoz_cloth_bind_desc bind{
+            nodes.data(), &triangle, nullptr, nullptr, 3, 1, 0, 0, .001f, 0, 0, 0, 1, 1, 0, 1, nullptr, {}};
         khaoz_token cloth{};
         REQUIRE(khaoz_cloth_bind(world.token, &bind, &cloth) == KHAOZ_OK);
         const std::array<khaoz_vec3, 3> destination{{{32, 0, 0}, {33, 0, 0}, {32, 0, 1}}};
@@ -105,24 +105,46 @@ TEST_SUITE("wearable_cloth") {
     TEST_CASE("PendingCorrectionCannotMoveImmobileNodes") {
         ClothWorld world;
         const std::array<khaoz_cloth_node, 3> nodes{{
-            {{0, 1, 0}, {0, 1, 0}, 0, 10, 0, 0, 10},
+            {{.002f, 1, 0}, {.002f, 1, 0}, 0, 10, 0, 0, 10},
             {{1, 1, 0}, {1, 1, 0}, 1, 10, 0, 0, 20},
             {{0, 1, 1}, {0, 1, 1}, 1, 10, 0, 0, 30},
         }};
         const khaoz_cloth_triangle triangle{0, 2, 1};
-        const khaoz_cloth_bind_desc bind{nodes.data(), &triangle, nullptr, nullptr, 3, 1, 0, 0,
-                                         .001f,        0,         0,       0,       1, 1, 0, 1};
+        const khaoz_cloth_bind_desc bind{
+            nodes.data(), &triangle, nullptr, nullptr, 3, 1, 0, 0, .001f, 0, 0, 0, 1, 1, 0, 1, nullptr, {}};
         khaoz_token cloth{};
         REQUIRE(khaoz_cloth_bind(world.token, &bind, &cloth) == KHAOZ_OK);
         const std::array<khaoz_vec3, 3> skin{{nodes[0].fitted, nodes[1].fitted, nodes[2].fitted}};
-        const khaoz_cloth_pose_batch pose{skin.data(), skin.data(), nullptr, 1, 1, 3, 0};
+        khaoz_cloth_reset_desc shift{skin.data(), nullptr, 1, {100000, 0, 0}, KHAOZ_CLOTH_REBASE, 3, 0};
+        REQUIRE(khaoz_cloth_reset(world.token, cloth, &shift) == KHAOZ_OK);
+        auto far_skin = skin;
+        for (auto& point : far_skin)
+            point.x += shift.translation.x;
+        khaoz_cloth_pose_batch pose{far_skin.data(), far_skin.data(), nullptr, 1, 1, 3, 0};
         REQUIRE(khaoz_cloth_pose(world.token, cloth, &pose) == KHAOZ_OK);
         uint64_t pending{};
         REQUIRE(khaoz_physics_step_prepare(world.token, 1.0f / 120.0f, 1, &pending) == KHAOZ_OK);
         auto proposed = skin;
+        std::array<khaoz_cloth_vertex, 3> reading{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_cloth_read(world.token, cloth, 1, reading.data(), 3, &counts) == KHAOZ_OK);
+        for (size_t i = 0; i < proposed.size(); i++)
+            proposed[i] = reading[i].current;
         proposed[0].y += .002f;
         CHECK(khaoz_cloth_correct(world.token, cloth, 1, proposed.data(), uint32_t(proposed.size())) ==
               KHAOZ_ERROR_INVALID_ARGUMENT);
+        proposed[0] = reading[0].current;
+        REQUIRE(khaoz_cloth_correct(world.token, cloth, 1, proposed.data(), 3) == KHAOZ_OK);
+        uint64_t completed{};
+        REQUIRE(khaoz_physics_publish(world.token, pending, 1, &completed) == KHAOZ_OK);
+        shift.translation.x = -100000;
+        REQUIRE(khaoz_cloth_reset(world.token, cloth, &shift) == KHAOZ_OK);
+        pose.opening = pose.closing = skin.data();
+        pose.generation = 2;
+        REQUIRE(khaoz_cloth_pose(world.token, cloth, &pose) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_step_prepare(world.token, 1.0f / 120.0f, 1, &pending) == KHAOZ_OK);
+        REQUIRE(khaoz_cloth_read(world.token, cloth, 2, reading.data(), 3, &counts) == KHAOZ_OK);
+        CHECK(reading[0].current.x == nodes[0].fitted.x);
     }
 
     TEST_CASE("PendingCorrectionCannotCompoundTheDisplacementBound") {
@@ -133,8 +155,8 @@ TEST_SUITE("wearable_cloth") {
             {{0, 1, 1}, {0, 1, 1}, 1, 10, 0, 0, 30},
         }};
         const khaoz_cloth_triangle triangle{0, 2, 1};
-        const khaoz_cloth_bind_desc bind{nodes.data(), &triangle, nullptr, nullptr, 3, 1, 0, 0,
-                                         .001f,        0,         0,       0,       1, 1, 0, 1};
+        const khaoz_cloth_bind_desc bind{
+            nodes.data(), &triangle, nullptr, nullptr, 3, 1, 0, 0, .001f, 0, 0, 0, 1, 1, 0, 1, nullptr, {}};
         khaoz_token cloth{};
         REQUIRE(khaoz_cloth_bind(world.token, &bind, &cloth) == KHAOZ_OK);
         const std::array<khaoz_vec3, 3> skin{{nodes[0].fitted, nodes[1].fitted, nodes[2].fitted}};
@@ -157,8 +179,8 @@ TEST_SUITE("wearable_cloth") {
             {{0, 1, 1}, {0, 1, 1}, 1, 10, 0, 0, 30},
         }};
         const khaoz_cloth_triangle triangle{0, 2, 1};
-        const khaoz_cloth_bind_desc bind{nodes.data(), &triangle, nullptr, nullptr, 3, 1, 0, 0,
-                                         .001f,        0,         0,       0,       1, 1, 0, 1};
+        const khaoz_cloth_bind_desc bind{
+            nodes.data(), &triangle, nullptr, nullptr, 3, 1, 0, 0, .001f, 0, 0, 0, 1, 1, 0, 1, nullptr, {}};
         khaoz_token cloth{};
         REQUIRE(khaoz_cloth_bind(world.token, &bind, &cloth) == KHAOZ_OK);
         const std::array<khaoz_vec3, 3> skin{{nodes[0].fitted, nodes[1].fitted, nodes[2].fitted}};
@@ -184,6 +206,8 @@ TEST_SUITE("wearable_cloth") {
         REQUIRE(khaoz_cloth_read(world.token, cloth, 2, reading.data(), uint32_t(reading.size()), &counts) == KHAOZ_OK);
         CHECK(reading[0].previous.y == refused_height);
         CHECK(reading[0].current.y < refused_height);
-        CHECK(khaoz_physics_publish(world.token, pending, 1, &completed) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_publish(world.token, pending, 1, &completed) == KHAOZ_OK);
+        REQUIRE(khaoz_cloth_read(world.token, cloth, 2, reading.data(), uint32_t(reading.size()), &counts) == KHAOZ_OK);
+        CHECK(reading[0].previous.y == nodes[0].fitted.y);
     }
 }

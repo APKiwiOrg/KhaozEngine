@@ -52,13 +52,22 @@ khaoz_status World::correct_cloth(khaoz_token token, std::span<const khaoz_vec3>
         for (size_t i = 0; i < positions.size(); ++i) {
             if (!finite(positions[i]))
                 return KHAOZ_ERROR_INVALID_ARGUMENT;
-            if (vertices[i].mInvMass == 0.0f && (to_vec(positions[i]) != to_vec(cloth.candidate[i].current) ||
-                                                 (!response.empty() && response[i].load != 0)))
+            if (vertices[i].mInvMass == 0.0f &&
+                (to_vec(positions[i]) != to_vec(cloth.candidate[i].current) ||
+                 (!response.empty() &&
+                  (response[i].load != 0 || to_vec(response[i].velocity_delta) != JPH::Vec3::sZero()))))
                 return KHAOZ_ERROR_INVALID_ARGUMENT;
-            if (!response.empty() && (!finite(response[i].normal) || !finite(response[i].support_motion) ||
-                                      !std::isfinite(response[i].load) || response[i].load < 0 ||
-                                      response[i].load > correction_cap + rounding))
+            if (!response.empty() &&
+                (!finite(response[i].normal) || !finite(response[i].velocity_delta) ||
+                 !finite(response[i].friction_velocity_delta) || !std::isfinite(response[i].load) ||
+                 response[i].load < 0 || response[i].load > correction_cap + rounding ||
+                 to_vec(response[i].friction_velocity_delta).LengthSq() >
+                     JPH::Square((.001f + rounding) / cloth_tick_seconds) ||
+                 to_vec(response[i].velocity_delta).LengthSq() >
+                     JPH::Square((response[i].load + .001f + rounding) / cloth_tick_seconds)))
                 return KHAOZ_ERROR_INVALID_ARGUMENT;
+            if (vertices[i].mInvMass == 0.0f)
+                continue;
             const auto proposed = inverse * to_vec(positions[i]);
             const auto delta = proposed - vertices[i].mPosition;
             if (delta.LengthSq() > JPH::Square(correction_cap + rounding) || !within_skin(cloth, i, proposed))
@@ -66,37 +75,29 @@ khaoz_status World::correct_cloth(khaoz_token token, std::span<const khaoz_vec3>
         }
         for (size_t i = 0; i < positions.size(); ++i) {
             auto& vertex = vertices[i];
+            if (vertex.mInvMass == 0.0f)
+                continue;
             const auto proposed = inverse * to_vec(positions[i]);
             const auto delta = proposed - vertex.mPosition;
             const auto data = response.empty() ? khaoz_cloth_face_response{} : response[i];
-            const auto support_motion = inverse.Multiply3x3(to_vec(data.support_motion));
-            const auto normal = data.load == 0
-                                    ? delta.NormalizedOr(JPH::Vec3::sZero())
-                                    : inverse.Multiply3x3(to_vec(data.normal)).NormalizedOr(JPH::Vec3::sZero());
-            const auto relative = vertex.mVelocity * cloth_tick_seconds - support_motion;
-            const auto rotation = body.GetCenterOfMassTransform();
-            const auto inward = std::max(0.0f, -relative.Dot(normal));
-            vertex.mVelocity += (std::min(inward, std::max(data.load, delta.Length())) / cloth_tick_seconds) * normal;
-            if (data.load > 0 && cloth.contacts[i].normal_response == 0 && cloth.static_friction > 0) {
-                const auto tangential = relative - relative.Dot(normal) * normal;
-                const float length = tangential.Length();
-                const float amount = length <= cloth.static_friction * data.load
-                                         ? length
-                                         : std::min(length, cloth.kinetic_friction * data.load);
-                const auto change =
-                    -std::min(.001f, amount) * tangential.NormalizedOr(JPH::Vec3::sZero()) / cloth_tick_seconds;
-                vertex.mVelocity += change;
-                cloth.candidate[i].contact.normal = from_vec(rotation.Multiply3x3(normal));
-                cloth.candidate[i].contact.normal_response = data.load;
-                cloth.candidate[i].contact.friction_velocity_delta = from_vec(rotation.Multiply3x3(change));
+            vertex.mVelocity += inverse.Multiply3x3(to_vec(data.velocity_delta));
+            cloth.candidate[i].velocity = from_vec(body.GetCenterOfMassTransform().Multiply3x3(vertex.mVelocity));
+            if (!response.empty()) {
+                auto& contact = cloth.candidate[i].contact;
+                if (data.load > 0)
+                    contact.normal = data.normal;
+                contact.normal_response += data.load;
+                contact.friction_velocity_delta =
+                    from_vec(to_vec(contact.friction_velocity_delta) + to_vec(data.friction_velocity_delta));
             }
             vertex.mPreviousPosition += delta;
             vertex.mPosition = proposed;
             cloth.candidate[i].current = positions[i];
         }
-        const auto gravity = inverse.Multiply3x3(cloth.motion->GetGravityFactor() * physics_.GetGravity());
-        const auto displacement =
-            (0.5f * (1 + 1.0f / float(cloth.iterations)) * JPH::Square(cloth_tick_seconds)) * gravity;
+        const auto gravity = inverse.Multiply3x3(physics_.GetGravity());
+        const auto displacement = ((cloth.air_decay > 0 ? 1.0f : 0.5f * (1 + 1.0f / float(cloth.iterations))) *
+                                   JPH::Square(cloth_tick_seconds)) *
+                                  gravity;
         cloth.motion->RefreshKhaozContactBounds(cloth_tick_seconds, displacement);
     }
     cloth.corrected = true;

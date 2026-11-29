@@ -107,13 +107,22 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
     JPH::Ref<JPH::SoftBodySharedSettings> settings = new JPH::SoftBodySharedSettings;
     if (!add_vertices(*settings, desc) || !add_faces(*settings, desc) || !add_constraints(*settings, desc))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (desc.material_coordinates) {
+        settings->mEdgeConstraints.clear();
+        settings->mDihedralBendConstraints.clear();
+    }
     settings->CalculateSkinnedConstraintNormals();
     settings->Optimize();
 
     auto cloth = std::make_shared<WearableCloth>();
     cloth->epoch = desc.epoch;
     cloth->shared = settings;
-    cloth->iterations = desc.solver_iterations;
+    cloth->iterations = desc.material_coordinates ? 1 : desc.solver_iterations;
+    if (desc.material_coordinates) {
+        cloth->metric = std::make_unique<ClothMetric>();
+        if (!cloth->metric->initialize(desc))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+    }
     cloth->half_thickness = desc.half_thickness;
     cloth->damping = desc.damping;
     cloth->air_decay = desc.normal_air_drag / desc.density;
@@ -133,7 +142,7 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
     cloth->supports.reserve(cloth_max_supports);
     for (uint32_t i = 0; i < desc.node_count; ++i) {
         const auto& node = desc.nodes[i];
-        cloth->accepted[i] = {node.fitted, node.fitted, node.source_id, {0, {}, node.fitted, {}, {}, 0}};
+        cloth->accepted[i] = {node.fitted, node.fitted, node.source_id, {0, {}, node.fitted, {}, {}, 0}, {}};
         cloth->opening[i] = node.fitted;
         cloth->solver_opening[i] = node.fitted;
     }

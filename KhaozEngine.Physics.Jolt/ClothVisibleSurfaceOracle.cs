@@ -52,7 +52,10 @@ internal sealed class ClothVisibleSurfaceOracle
 
     internal WearableClothSurface Surface { get; private set; }
     internal ReadOnlySpan<Vector3> StagedVertices => _hasSurface ? _current : _stage;
+    internal ReadOnlySpan<Vector3> OpeningVisible => _hasSurface ? _current : default;
     internal ReadOnlySpan<Vector3> RawVisible => _rawVisible;
+    internal ClothContactFit.Witness[] CaptureWitnesses() => _fit.CaptureWitnesses();
+    internal bool HasResponse => _fit.HasResponse;
     internal ReadOnlySpan<khaoz_cloth_face_response> ContactResponse => _fit.Response;
     internal ReadOnlySpan<Vector3> AttemptedMaterial => _hasAttempted ? _attemptedMaterial : default;
 
@@ -161,8 +164,9 @@ internal sealed class ClothVisibleSurfaceOracle
     }
 
     internal bool TryFit(in WearableClothFrame frame, Span<Vector3> nodes, out WearableClothSurface candidate,
-        out WearableClothStatus raw, bool captureRaw = false)
+        out WearableClothStatus raw, bool captureRaw = false, ReadOnlySpan<khaoz_cloth_vertex> particles = default)
     {
+        _fit.ClearResponse();
         bool clear = TryStage(frame, nodes, out candidate);
         raw = candidate.Status;
         if (captureRaw)
@@ -171,6 +175,8 @@ internal sealed class ClothVisibleSurfaceOracle
             if (!clear)
                 _stage.CopyTo(_rawVisible ??= new Vector3[_stage.Length], 0);
         }
+        if (clear && !particles.IsEmpty)
+            return FinishVelocity(frame.Pose, particles, ref candidate);
         if (clear || raw.Reason != WearableClothRefusal.VisibleSupport || frame.ClothWeight != 1)
             return clear;
 
@@ -180,10 +186,11 @@ internal sealed class ClothVisibleSurfaceOracle
             _stage.CopyTo(_rawVisible ??= new Vector3[_stage.Length], 0);
         if (captureRaw)
             _attemptedMaterial ??= new Vector3[nodes.Length];
+        int edgeBudget = 32768;
         for (int pass = 0; pass < 4; pass++)
         {
             bool projected = _fit.TryProject(_stage, this, frame.Pose, _fitSource, nodes, ref _broad,
-                ref _narrow, ref _work, out var failure);
+                ref _narrow, ref _work, ref edgeBudget, out var failure);
             if (captureRaw)
             {
                 nodes.CopyTo(_attemptedMaterial);
@@ -202,12 +209,23 @@ internal sealed class ClothVisibleSurfaceOracle
                 foreach (var face in _bind.Material.AsSpan())
                     if (!face.KeepsStrain(_stage))
                         return Restore(nodes, raw, WearableClothFitFailure.ExcessStrain, out candidate);
-                return true;
+                if (particles.IsEmpty || FinishVelocity(frame.Pose, particles, ref candidate))
+                    return true;
+                return Restore(nodes, raw, WearableClothFitFailure.WorkLimit, out candidate);
             }
             if (candidate.Refusal != WearableClothRefusal.VisibleSupport)
                 break;
         }
         return Restore(nodes, raw, WearableClothFitFailure.UnresolvedSurface, out candidate);
+    }
+
+    private bool FinishVelocity(in WearableClothPose pose, ReadOnlySpan<khaoz_cloth_vertex> particles,
+        ref WearableClothSurface candidate)
+    {
+        bool ok = _fit.SolveVelocity(_stage, this, pose, particles, ref _broad, ref _narrow, ref _work);
+        candidate = candidate with { Status = candidate.Status with { BroadVisits = _broad, NarrowCandidates = _narrow,
+            Reason = ok ? WearableClothRefusal.None : WearableClothRefusal.WorkLimit } };
+        return ok;
     }
 
     private bool Restore(Span<Vector3> nodes, WearableClothStatus raw,
@@ -423,6 +441,9 @@ internal sealed class ClothVisibleSurfaceOracle
         return true;
     }
 
+    internal WearableClothSupport WitnessSupport { get; private set; }
+    internal WearableClothWitness Witness => _status.Witness;
+
     internal WearableClothSupport OpeningSupport(in WearableClothSupport close)
     {
         if (_hasSurface)
@@ -439,8 +460,10 @@ internal sealed class ClothVisibleSurfaceOracle
         {
             if (!SpendNarrow())
                 return false;
-            return SupportClear(before, after, open, close, ref _work, out float distance, out float fraction) ||
-                Refuse(_work == 0 ? WearableClothRefusal.WorkLimit : WearableClothRefusal.VisibleSupport,
+            if (SupportClear(before, after, open, close, ref _work, out float distance, out float fraction))
+                return true;
+            WitnessSupport = close;
+            return Refuse(_work == 0 ? WearableClothRefusal.WorkLimit : WearableClothRefusal.VisibleSupport,
                     new(face, -1, close.Body, distance, fraction));
         }
 

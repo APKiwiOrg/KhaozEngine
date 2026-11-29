@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cloth_metric.hpp"
 #include "khaoz/khaoz_cloth.h"
 #include "physics/world/world.hpp"
 
@@ -21,6 +22,7 @@ struct WearableCloth {
     JPH::BodyID body;
     JPH::SoftBodyMotionProperties* motion = nullptr;
     JPH::RefConst<JPH::SoftBodySharedSettings> shared;
+    std::unique_ptr<ClothMetric> metric;
     uint32_t iterations = 0;
     float half_thickness = 0;
     float damping = 0;
@@ -51,7 +53,7 @@ struct WearableCloth {
     UnassignedBody create_body(JPH::BodyInterface& interface, std::span<const khaoz_vec3> fitted);
     void skin(JPH::Body& rigid, std::span<const khaoz_vec3> targets, JPH::TempAllocator& scratch);
     bool capture(JPH::Body& rigid);
-    void apply_drag(const JPH::Body& rigid, JPH::Vec3Arg gravity);
+    void predict_velocity(const JPH::Body& rigid, JPH::Vec3Arg gravity);
     void setup_material();
 };
 

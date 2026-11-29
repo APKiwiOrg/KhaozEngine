@@ -79,7 +79,7 @@ internal sealed unsafe class NativeWorldHandle : SafeHandle
         GC.KeepAlive(this);
         ThrowRecordedCheckpointFailure(status);
         if (status != 0)
-            throw new PhysicsCheckpointException(PhysicsCheckpointFailure.Corrupt);
+            throw new PhysicsCheckpointException(PhysicsCheckpointFailure.Corrupt, (PhysicsWorldFailureReason)status);
         return token;
     }
 
@@ -96,7 +96,7 @@ internal sealed unsafe class NativeWorldHandle : SafeHandle
             return;
         var failure = (PhysicsCheckpointFailure)KhaozNative.khaoz_physics_checkpoint_failure();
         if (failure != 0)
-            throw new PhysicsCheckpointException(failure);
+            throw new PhysicsCheckpointException(failure, (PhysicsWorldFailureReason)status);
     }
 
     protected override bool ReleaseHandle()

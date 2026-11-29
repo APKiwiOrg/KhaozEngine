@@ -1,4 +1,3 @@
-using System;
 using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Physics.Jolt;
@@ -13,10 +12,19 @@ public enum PhysicsCheckpointFailure
     SaveFailed = (int)khaoz_checkpoint_failure_reason.KHAOZ_CHECKPOINT_SAVE_FAILED,
 }
 
-public sealed class PhysicsCheckpointException : InvalidOperationException
+public sealed class PhysicsCheckpointException : PhysicsWorldException
 {
-    internal PhysicsCheckpointException(PhysicsCheckpointFailure reason)
-        : base($"The physics checkpoint was refused ({reason}).") => Reason = reason;
+    internal PhysicsCheckpointException(PhysicsCheckpointFailure reason, PhysicsWorldFailureReason? status = null)
+        : base(status ?? ToWorldReason(reason), null, 0, $"The physics checkpoint was refused ({reason}).")
+        => Reason = reason;
 
-    public PhysicsCheckpointFailure Reason { get; }
+    public new PhysicsCheckpointFailure Reason { get; }
+
+    private static PhysicsWorldFailureReason ToWorldReason(PhysicsCheckpointFailure reason) => reason switch
+    {
+        PhysicsCheckpointFailure.WrongBuild or PhysicsCheckpointFailure.WrongSchema => PhysicsWorldFailureReason.Unsupported,
+        PhysicsCheckpointFailure.SourceNotCaptured => PhysicsWorldFailureReason.StaleHandle,
+        PhysicsCheckpointFailure.SaveFailed => PhysicsWorldFailureReason.OutOfMemory,
+        _ => PhysicsWorldFailureReason.InvalidArgument,
+    };
 }

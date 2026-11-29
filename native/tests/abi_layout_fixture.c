@@ -1,3 +1,4 @@
+#include "khaoz/khaoz_checkpoint.h"
 #include "khaoz/khaoz_dynamics.h"
 
 #include <stddef.h>
@@ -119,4 +120,12 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_dynamics_layout(uint32_t record, uint32
     if (record >= sizeof(layouts) / sizeof(layouts[0]) || member >= sizeof(layouts[0]) / sizeof(layouts[0][0]))
         return UINT32_MAX;
     return layouts[record][member];
+}
+
+KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_checkpoint_layout(uint32_t record, uint32_t member) {
+    static const uint32_t layout[] = {3, SIZE(trace_scalar_header), OFFSET(trace_scalar_header, value_bits),
+                                      OFFSET(trace_scalar_header, name_bytes), OFFSET(trace_scalar_header, reserved)};
+    if (record != 0 || member >= sizeof(layout) / sizeof(layout[0]))
+        return UINT32_MAX;
+    return layout[member];
 }

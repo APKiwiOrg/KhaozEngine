@@ -279,7 +279,9 @@ Ordinary queries recheck a candidate's current body bounds under the body read l
 use a final scalar-bit tie break. The trace retains the completed rigid body state, queries in
 fixture order and normalized contact rows ordered by logical body IDs and scalar bits. It also
 captures live solver settings for gravity, authored geometry, body response and sleep, and connected
-constraint frames and drives. Those settings can differ before a subsequent step changes a pose.
+constraint frames and drives. Retained sleep timers, sleep test spheres, joint impulses and the
+live contact cache are included because later steps reuse them. Solver ordering uses logical
+body and constraint IDs, and cached features are named by their shape addresses.
 Each tick stores named scalars and a SHA-256 over their little-endian encoding. The trace reader
 verifies the stored digest against the fields. Cosmetic and managed movement
 data stay outside the trace.

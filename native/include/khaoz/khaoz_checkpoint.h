@@ -29,7 +29,16 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_physics_checkpoint_failure(void);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_checkpoint_rebind(khaoz_token world, khaoz_token source,
                                                                   khaoz_token* rebound);
 
-/* Copies a portable named scalar stream of live solver settings. Counts are in bytes. */
+#define KHAOZ_TRACE_SCHEMA_VERSION 2u
+
+typedef struct khaoz_trace_scalar_header {
+    uint64_t value_bits;
+    uint32_t name_bytes;
+    uint32_t reserved;
+} khaoz_trace_scalar_header;
+
+/* Schema 2 is a little-endian uint32_t followed by scalar headers and their names. Counts are in bytes. */
+/* Degrees of freedom, spring modes and motor states use named zero-or-one scalar values. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_trace_settings(khaoz_token world, uint8_t* dst, uint32_t cap,
                                                                khaoz_counts* counts);
 

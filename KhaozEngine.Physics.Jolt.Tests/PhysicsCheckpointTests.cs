@@ -23,6 +23,10 @@ public sealed class PhysicsCheckpointTests
         TraceFile expected = FixtureRunner.Run(operations, JoltWorkerMode.Single);
         TraceFile actual = FixtureRunner.Run(operations, JoltWorkerMode.Single, restoreTick: 32);
         Assert.NotEmpty(expected.Ticks);
+        var retained = expected.Ticks.SelectMany(tick => tick.Fields);
+        Assert.Contains(retained, field => field.Path == "constraint[1].solver.positionLambda.y" && field.Bits != 0);
+        Assert.Contains(retained, field => field.Path.StartsWith("contactCache.", StringComparison.Ordinal) &&
+            field.Path.EndsWith(".normalLambda", StringComparison.Ordinal) && field.Bits != 0);
         Assert.Null(CanonicalTickFields.FirstDifference(expected, actual));
         Assert.Equal(expected.Ticks.Length, actual.Ticks.Length);
         foreach (var (a, b) in expected.Ticks.Zip(actual.Ticks))
@@ -211,6 +215,62 @@ public sealed class PhysicsCheckpointTests
         Assert.Equal(world.CompletedTick, failure.PendingTick);
         Assert.Equal(4L, failure.GeometryGeneration);
         Assert.Null(restored);
+    }
+
+    [Fact]
+    public void UnchangedVelocityResetsRetainedSleepStateBeforeTheOutcomesDiverge()
+    {
+        using var control = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
+        using var reset = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
+        var box = new BoxShape(Vector3.One);
+        var first = control.AddDynamic(box, Pose.Identity, new DynamicBodyDescription(1));
+        var second = reset.AddDynamic(box, Pose.Identity, new DynamicBodyDescription(1));
+        control.Step(0.25f);
+        reset.Step(0.25f);
+        Assert.True(control.IsAwake(first));
+        Assert.True(reset.IsAwake(second));
+
+        reset.SetDynamicVelocity(second, Vector3.Zero, Vector3.Zero);
+        var expected = CanonicalTickFields.Capture(control, []);
+        var actual = CanonicalTickFields.Capture(reset, []);
+        Assert.Equal(control.GetDynamicPose(first), reset.GetDynamicPose(second));
+        Assert.Empty(control.ReadCompletedContacts().ToArray());
+        Assert.Empty(reset.ReadCompletedContacts().ToArray());
+
+        control.Step(0.25f);
+        reset.Step(0.25f);
+        Assert.False(control.IsAwake(first));
+        Assert.True(reset.IsAwake(second));
+        Assert.False(expected.Hash.AsSpan().SequenceEqual(actual.Hash));
+        static bool Timer(TraceScalar field) => field.Path == "body[1].solver.sleep.timer";
+        Assert.NotEqual(Assert.Single(expected.Fields, Timer).Bits, Assert.Single(actual.Fields, Timer).Bits);
+        Assert.Equal(3, actual.Fields.Count(field => field.Path.StartsWith("body[1].solver.sleep.sphere[", StringComparison.Ordinal) &&
+            field.Path.EndsWith(".radius", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void TraceUsesNamedDegreesOfFreedomSpringAndMotorFlags()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
+        var body = world.AddDynamic(new BoxShape(Vector3.One), Pose.Identity, new DynamicBodyDescription(1));
+        var joint = ConstraintDescription.HingeJoint(ConstraintAttachment.OnBody(body),
+            ConstraintAttachment.AtWorld(Vector3.Zero), Vector3.Zero, Vector3.Zero, Vector3.UnitZ, Vector3.UnitZ);
+        world.AddConstraint(joint.WithHingeMotor(0));
+        world.Step(1f / 60f);
+        var fields = CanonicalTickFields.Capture(world, []).Fields;
+        Assert.Contains(new TraceScalar("body[1].solver.allowedDofs.translateX", 1), fields);
+        Assert.Contains(new TraceScalar("body[1].solver.allowedDofs.rotateZ", 1), fields);
+        Assert.Contains(new TraceScalar("constraint[1].solver.motor.spring.frequencyMode", 1), fields);
+        Assert.Contains(new TraceScalar("constraint[1].solver.motor.velocityEnabled", 1), fields);
+        Assert.Contains(new TraceScalar("constraint[1].solver.motor.positionEnabled", 0), fields);
+    }
+
+    [Fact]
+    public void CheckpointRefusalCanBeCaughtAsAWorldFailure()
+    {
+        PhysicsWorldException failure = Assert.ThrowsAny<PhysicsWorldException>(() => JoltPhysicsWorld.Restore([]));
+        Assert.Equal(PhysicsWorldFailureReason.InvalidArgument, failure.Reason);
+        Assert.Equal(PhysicsCheckpointFailure.Truncated, Assert.IsType<PhysicsCheckpointException>(failure).Reason);
     }
 
     [Fact]

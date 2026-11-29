@@ -22,10 +22,11 @@ public enum PhysicsWorldFailureReason
     HullPartitionUnavailable,
 }
 
-public sealed class PhysicsWorldException : InvalidOperationException
+public class PhysicsWorldException : InvalidOperationException
 {
-    internal PhysicsWorldException(PhysicsWorldFailureReason reason, uint? operationIndex, ulong logicalId)
-        : base($"Native physics refused the operation ({reason}).")
+    internal PhysicsWorldException(PhysicsWorldFailureReason reason, uint? operationIndex, ulong logicalId,
+        string? message = null)
+        : base(message ?? $"Native physics refused the operation ({reason}).")
     {
         Reason = reason;
         OperationIndex = operationIndex;

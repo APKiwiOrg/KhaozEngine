@@ -17,6 +17,7 @@ set(checkpoint_fp_boundaries
 
 target_sources(khaoz_native_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/src/abi/checkpoint_abi.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/trace_retained.cpp"
     ${checkpoint_fp_boundaries})
 target_include_directories(khaoz_native_objects PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
 

@@ -1,10 +1,12 @@
-#include "checkpoint_archive.hpp"
 #include "physics/world/fp_scope.hpp"
 #include "physics/world/world.hpp"
+#include "trace_fields.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 
 #include <string>
@@ -12,62 +14,6 @@
 
 namespace khaoz::physics {
 namespace {
-
-std::string indexed(std::string_view name, uint64_t id) { return std::string(name) + '[' + std::to_string(id) + ']'; }
-
-class TraceFields {
-  public:
-    explicit TraceFields(CheckpointWriter& out, std::string prefix = {}) : out_(out), prefix_(std::move(prefix)) {}
-
-    TraceFields group(std::string_view name) const { return TraceFields(out_, path(name)); }
-
-    void bits(std::string_view name, uint64_t value) const {
-        const auto field = path(name);
-        out_.count(field.size());
-        for (const auto ch : field)
-            out_(uint8_t(ch));
-        out_(value);
-    }
-
-    void real(std::string_view name, float value) const { bits(name, std::bit_cast<uint32_t>(value)); }
-
-    void vector(std::string_view name, khaoz_vec3 value) const {
-        const auto fields = group(name);
-        fields.real("x", value.x);
-        fields.real("y", value.y);
-        fields.real("z", value.z);
-    }
-
-    void vector(std::string_view name, JPH::Vec3Arg value) const { vector(name, from_vec(value)); }
-
-    void rotation(std::string_view name, khaoz_quat value) const {
-        const auto fields = group(name);
-        fields.real("x", value.x);
-        fields.real("y", value.y);
-        fields.real("z", value.z);
-        fields.real("w", value.w);
-    }
-
-    void pose(const khaoz_pose& value) const {
-        vector("position", value.position);
-        rotation("rotation", value.orientation);
-    }
-
-    void frame(const JPH::Mat44& value) const {
-        vector("x", value.GetColumn3(0));
-        vector("y", value.GetColumn3(1));
-        vector("z", value.GetColumn3(2));
-        vector("translation", value.GetTranslation());
-    }
-
-  private:
-    std::string path(std::string_view name) const {
-        return prefix_.empty() ? std::string(name) : prefix_ + '.' + std::string(name);
-    }
-
-    CheckpointWriter& out_;
-    std::string prefix_;
-};
 
 void trace_shape(const TraceFields& trace, const AuthoredShape& shape) {
     trace.bits("leafCount", shape.leaves.size());
@@ -94,7 +40,16 @@ void trace_motion(const TraceFields& trace, const JPH::Body& body, const JPH::Mo
     trace.vector("linearVelocity", motion.GetLinearVelocity());
     trace.vector("angularVelocity", motion.GetAngularVelocity());
     trace.bits("linearCast", motion.GetMotionQuality() == JPH::EMotionQuality::LinearCast);
-    trace.bits("allowedDofs", uint32_t(motion.GetAllowedDOFs()));
+    const auto dofs = trace.group("allowedDofs");
+    const auto allowed = [&](JPH::EAllowedDOFs flag) {
+        return (motion.GetAllowedDOFs() & flag) != JPH::EAllowedDOFs::None;
+    };
+    dofs.bits("translateX", allowed(JPH::EAllowedDOFs::TranslationX));
+    dofs.bits("translateY", allowed(JPH::EAllowedDOFs::TranslationY));
+    dofs.bits("translateZ", allowed(JPH::EAllowedDOFs::TranslationZ));
+    dofs.bits("rotateX", allowed(JPH::EAllowedDOFs::RotationX));
+    dofs.bits("rotateY", allowed(JPH::EAllowedDOFs::RotationY));
+    dofs.bits("rotateZ", allowed(JPH::EAllowedDOFs::RotationZ));
     trace.bits("allowSleeping", motion.GetAllowSleeping());
     trace.real("linearDamping", motion.GetLinearDamping());
     trace.real("angularDamping", motion.GetAngularDamping());
@@ -110,6 +65,7 @@ void trace_motion(const TraceFields& trace, const JPH::Body& body, const JPH::Mo
         trace.vector("force", motion.GetAccumulatedForce());
         trace.vector("torque", motion.GetAccumulatedTorque());
     }
+    trace_sleep(trace.group("sleep"), motion);
 }
 
 void trace_body(const TraceFields& trace, const BodyEntry& entry, const JPH::Body& body) {
@@ -117,6 +73,8 @@ void trace_body(const TraceFields& trace, const BodyEntry& entry, const JPH::Bod
     trace.bits("layerMask", entry.layer_mask);
     trace.bits("objectLayer", body.GetObjectLayer());
     trace.bits("sleeping", !body.IsActive());
+    trace.bits("inBroadPhase", body.IsInBroadPhase());
+    trace.bits("contactCacheInvalid", body.IsCollisionCacheInvalid());
     trace.real("mass", entry.mass);
     trace.real("friction", body.GetFriction());
     trace.real("restitution", body.GetRestitution());
@@ -127,6 +85,10 @@ void trace_body(const TraceFields& trace, const BodyEntry& entry, const JPH::Bod
     trace.bits("applyGyroscopicForce", body.GetApplyGyroscopicForce());
     trace.bits("enhancedInternalEdgeRemoval", body.GetEnhancedInternalEdgeRemoval());
     trace.vector("centerOfMass", body.GetCenterOfMassPosition());
+    trace.vector("shapeCenterOfMass", body.GetShape()->GetCenterOfMass());
+    const auto& bounds = body.GetWorldSpaceBounds();
+    trace.vector("boundsMinimum", bounds.mMin);
+    trace.vector("boundsMaximum", bounds.mMax);
     trace.rotation("rotation", from_quat(body.GetRotation()));
     if (!body.IsStatic())
         trace_motion(trace, body, *body.GetMotionProperties());
@@ -134,8 +96,10 @@ void trace_body(const TraceFields& trace, const BodyEntry& entry, const JPH::Bod
 }
 
 void trace_spring(const TraceFields& trace, const JPH::SpringSettings& settings) {
-    trace.bits("mode", uint32_t(settings.mMode));
-    trace.real("frequencyOrStiffness", settings.mFrequency);
+    const bool frequency = settings.mMode == JPH::ESpringMode::FrequencyAndDamping;
+    trace.bits("frequencyMode", frequency);
+    trace.bits("massNormalized", settings.mMode == JPH::ESpringMode::MassNormalizedStiffnessAndDamping);
+    trace.real("frequencyOrStiffness", frequency ? settings.mFrequency : settings.mStiffness);
     trace.real("damping", settings.mDamping);
 }
 
@@ -152,9 +116,11 @@ template <class Joint> void trace_motor_joint(const TraceFields& trace, const Jo
     trace.real("minimum", joint.GetLimitsMin());
     trace.real("maximum", joint.GetLimitsMax());
     trace.real("motorLambda", joint.GetTotalLambdaMotor());
-    trace.bits("motorState", uint32_t(joint.GetMotorState()));
     trace_spring(trace.group("limitSpring"), joint.GetLimitsSpringSettings());
-    trace_motor(trace.group("motor"), joint.GetMotorSettings());
+    const auto motor = trace.group("motor");
+    motor.bits("velocityEnabled", JPH::IsVelocityMotor(joint.GetMotorState()));
+    motor.bits("positionEnabled", JPH::IsPositionMotor(joint.GetMotorState()));
+    trace_motor(motor, joint.GetMotorSettings());
 }
 
 uint32_t constraint_kind(JPH::EConstraintSubType subtype) {
@@ -203,6 +169,11 @@ void trace_joint(const TraceFields& trace, const ConstraintEntry& entry) {
         trace.real("maxFrictionTorque", hinge.GetMaxFrictionTorque());
         trace.real("motorTargetVelocity", hinge.GetTargetAngularVelocity());
         trace.real("motorTargetPosition", hinge.GetTargetAngle());
+        trace.vector("positionLambda", hinge.GetTotalLambdaPosition());
+        const auto rotation = hinge.GetTotalLambdaRotation();
+        trace.real("rotationLambda.x", rotation[0]);
+        trace.real("rotationLambda.y", rotation[1]);
+        trace.real("limitLambda", hinge.GetTotalLambdaRotationLimits());
         break;
     }
     case JPH::EConstraintSubType::Slider: {
@@ -211,6 +182,11 @@ void trace_joint(const TraceFields& trace, const ConstraintEntry& entry) {
         trace.real("maxFrictionForce", slider.GetMaxFrictionForce());
         trace.real("motorTargetVelocity", slider.GetTargetVelocity());
         trace.real("motorTargetPosition", slider.GetTargetPosition());
+        const auto position = slider.GetTotalLambdaPosition();
+        trace.real("positionLambda.x", position[0]);
+        trace.real("positionLambda.y", position[1]);
+        trace.vector("rotationLambda", slider.GetTotalLambdaRotation());
+        trace.real("limitLambda", slider.GetTotalLambdaPositionLimits());
         break;
     }
     case JPH::EConstraintSubType::Distance: {
@@ -218,6 +194,16 @@ void trace_joint(const TraceFields& trace, const ConstraintEntry& entry) {
         trace.real("minimum", distance.GetMinDistance());
         trace.real("maximum", distance.GetMaxDistance());
         trace_spring(trace.group("limitSpring"), distance.GetLimitsSpringSettings());
+        trace.real("positionLambda", distance.GetTotalLambdaPosition());
+        break;
+    }
+    case JPH::EConstraintSubType::Point:
+        trace.vector("positionLambda", static_cast<const JPH::PointConstraint&>(joint).GetTotalLambdaPosition());
+        break;
+    case JPH::EConstraintSubType::Fixed: {
+        const auto& weld = static_cast<const JPH::FixedConstraint&>(joint);
+        trace.vector("positionLambda", weld.GetTotalLambdaPosition());
+        trace.vector("rotationLambda", weld.GetTotalLambdaRotation());
         break;
     }
     default:
@@ -272,9 +258,11 @@ khaoz_status World::read_trace_settings(uint8_t* dst, uint32_t cap, khaoz_counts
 
     const FpScope fp;
     CheckpointWriter out;
-    out(1u);
+    out(KHAOZ_TRACE_SCHEMA_VERSION);
     const TraceFields fields(out);
     trace_world(fields.group("world"), physics_);
+    std::unordered_map<uint32_t, const BodyEntry*> live_bodies;
+    live_bodies.reserve(logical_ids_.size());
     std::vector<uint64_t> ids;
     ids.reserve(logical_ids_.size());
     for (const auto& entry : logical_ids_)
@@ -286,10 +274,30 @@ khaoz_status World::read_trace_settings(uint8_t* dst, uint32_t cap, khaoz_counts
         if (!lock.SucceededAndIsInBroadPhase())
             return KHAOZ_ERROR_INTERNAL;
         trace_body(fields.group(indexed("body", id)).group("solver"), *entry, lock.GetBody());
+        live_bodies.emplace(entry->id.GetIndexAndSequenceNumber(), entry);
     }
+    std::vector<std::pair<uint32_t, uint64_t>> body_order;
+    body_order.reserve(live_bodies.size());
+    for (const auto& [id, entry] : live_bodies)
+        body_order.emplace_back(id, entry->logical_id);
+    std::ranges::sort(body_order);
+    for (size_t i = 0; i < body_order.size(); ++i)
+        fields.group("solverOrder").bits(indexed("body", i), body_order[i].second);
+
+    trace_contact_cache(fields.group("contactCache"), physics_, live_bodies);
 
     std::vector<const ConstraintEntry*> joints;
-    constraints_.for_each([&](const auto& entry) { joints.push_back(entry.get()); });
+    std::unordered_map<const JPH::Constraint*, uint64_t> joint_ids;
+    constraints_.for_each([&](const auto& entry) {
+        joints.push_back(entry.get());
+        joint_ids.emplace(entry->joint.GetPtr(), entry->logical_id);
+    });
+    size_t joint_index = 0;
+    for (const auto& joint : physics_.GetConstraints()) {
+        const auto id = joint_ids.find(joint.GetPtr());
+        if (id != joint_ids.end())
+            fields.group("solverOrder").bits(indexed("constraint", joint_index++), id->second);
+    }
     std::ranges::sort(joints, {}, &ConstraintEntry::logical_id);
     for (const auto* entry : joints)
         trace_joint(fields.group(indexed("constraint", entry->logical_id)).group("solver"), *entry);

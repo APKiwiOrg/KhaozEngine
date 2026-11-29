@@ -13,6 +13,18 @@ internal enum khaoz_checkpoint_failure_reason
     KHAOZ_CHECKPOINT_SAVE_FAILED = 6,
 }
 
+internal partial struct khaoz_trace_scalar_header
+{
+    [NativeTypeName("uint64_t")]
+    public ulong value_bits;
+
+    [NativeTypeName("uint32_t")]
+    public uint name_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -34,4 +46,7 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_physics_trace_settings([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint cap, khaoz_counts* counts);
+
+    [NativeTypeName("#define KHAOZ_TRACE_SCHEMA_VERSION 2u")]
+    public const uint KHAOZ_TRACE_SCHEMA_VERSION = 2U;
 }

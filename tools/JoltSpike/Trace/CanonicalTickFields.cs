@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using KhaozEngine.Native.Interop;
@@ -80,21 +81,24 @@ internal static class CanonicalTickFields
 
     private static void AddSolverFields(List<TraceScalar> fields, ReadOnlySpan<byte> data)
     {
-        if (data.Length < sizeof(uint) || BinaryPrimitives.ReadUInt32LittleEndian(data) != 1)
+        if (data.Length < sizeof(uint) ||
+            BinaryPrimitives.ReadUInt32LittleEndian(data) != KhaozNative.KHAOZ_TRACE_SCHEMA_VERSION)
             throw new InvalidDataException("The solver trace field schema is unsupported.");
 
         data = data[sizeof(uint)..];
+        int headerBytes = Unsafe.SizeOf<khaoz_trace_scalar_header>();
         while (!data.IsEmpty)
         {
-            if (data.Length < sizeof(uint) + sizeof(ulong))
+            if (data.Length < headerBytes)
                 throw new InvalidDataException("A solver trace field is truncated.");
-            uint width = BinaryPrimitives.ReadUInt32LittleEndian(data);
-            data = data[sizeof(uint)..];
-            if (width == 0 || width > data.Length - sizeof(ulong))
-                throw new InvalidDataException("A solver trace field has an invalid path length.");
-            string path = Encoding.UTF8.GetString(data[..(int)width]);
-            fields.Add(new TraceScalar(path, BinaryPrimitives.ReadUInt64LittleEndian(data[(int)width..])));
-            data = data[((int)width + sizeof(ulong))..];
+            ulong bits = BinaryPrimitives.ReadUInt64LittleEndian(data);
+            uint width = BinaryPrimitives.ReadUInt32LittleEndian(data[sizeof(ulong)..]);
+            uint reserved = BinaryPrimitives.ReadUInt32LittleEndian(data[(sizeof(ulong) + sizeof(uint))..]);
+            data = data[headerBytes..];
+            if (reserved != 0 || width == 0 || width > data.Length)
+                throw new InvalidDataException("A solver trace field has an invalid header.");
+            fields.Add(new TraceScalar(Encoding.UTF8.GetString(data[..(int)width]), bits));
+            data = data[(int)width..];
         }
     }
 

@@ -19,7 +19,7 @@ namespace KhaozEngine.Tests.Render3D
     /// KhaozEngine.Render.Tests --filter TemporalVisibilityFastPathTests</c>, then read the diff. The rewrite writes LF
     /// and refuses to run where <c>CI</c> is set, so a leaked variable fails a CI run instead of passing it.</para>
     /// </summary>
-    public sealed class TemporalVisibilityFastPathTests
+    public sealed partial class TemporalVisibilityFastPathTests
     {
         const string WriteEnvVar = "KE_WRITE_VISIBILITY_FAST_PATH";
 

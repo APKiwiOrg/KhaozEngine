@@ -5,6 +5,7 @@ using System.Numerics;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
+using static KhaozEngine.Tests.Render3D.TemporalVisibilitySlangSource;
 
 namespace KhaozEngine.Tests.Render3D
 {
@@ -89,6 +90,56 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void NegativeZeroJitterKeepsTheFastPath()
             => Assert.False(TemporalVisibilityFastPath.SlowForBinade(2048, BitConverter.UInt32BitsToSingle(0x80000000u)));
+
+        [Fact]
+        public void SlangBinadePredicateUsesTheLegacyPowerOfTwoAndPositiveBits()
+        {
+            string legacy = Compact(ShaderSources.TemporalVisibilityReleasesGlsl);
+            string powerOfTwo = Expression(Function(legacy, "booltemporalVisibilityPowerOfTwo"), "return");
+            string[] positiveBits = Assert.Single(Captures(Expression(legacy, "boolbinade="),
+                @"(floatBitsToInt\(Jitter\.y\)>0)"));
+            string portableBits = positiveBits[0].Replace("floatBitsToInt(Jitter.y)", "asint(jitter)", StringComparison.Ordinal);
+            Assert.Equal(powerOfTwo + "&&" + portableBits,
+                Expression(Function(Module, "booltemporalVisibilitySlowForBinade"), "return"));
+        }
+
+        [Fact]
+        public void SlangFastPathRequiresTheLegacyInteriorBinsAndChecksBothJitterAxes()
+        {
+            string legacy = Compact(ShaderSources.TemporalVisibilityReleasesGlsl);
+            string module = Module;
+            string decision = Function(module, "TemporalVisibilityReleasetemporalVisibilityReleaseChecked");
+            var legacyOffsets = Captures(legacy, @"ivec2at\d=clamp\(centre\+ivec2\((-?\d),\1\),ivec2\(0\),last\);");
+            var slangOffsets = Captures(decision, @"=historyAxisPair\(site,parameters,(-?\d)\);");
+            Assert.Equal(3, legacyOffsets.Length);
+            Assert.Equal(legacyOffsets.Select(row => row[0]), slangOffsets.Select(row => row[0]));
+            string axis = Function(module, "HistoryAxisPairhistoryAxisPair");
+            Assert.Equal("clamp(site.centre+int2(offset,offset),int2(0),site.last)", Expression(axis, "axis.texel="));
+            string legacyPosition = Expression(legacy, "vec2position0=");
+            Assert.Equal(legacyPosition.Replace("fma(historyUv0,Sizes.xy,vec2(", "mad(historyUv,parameters.size,float2("),
+                Expression(axis, "float2position="));
+            Assert.Equal("int2(floor(position))", Expression(axis, "axis.origin="));
+
+            string legacyFit = Expression(legacy, "boolblockFits=");
+            string[] fit = legacyFit.Split("&&", StringSplitOptions.None);
+            Assert.Equal(4, fit.Length);
+            string[] portableFit = [
+                "all(" + fit[0].Replace("base0", "first.origin").Replace("base1", "middle.origin") + ")",
+                "all(" + fit[1].Replace("base2", "last.origin").Replace("base1", "middle.origin") + ")",
+                fit[2].Replace("greaterThanEqual(base1,ivec2(1))", "middle.origin>=int2(1)"),
+                fit[3].Replace("lessThanEqual(base1,last-2)", "middle.origin<=site.last-2"),
+            ];
+            Assert.Equal(string.Join("&&", portableFit), Expression(decision, "boolblockFits="));
+            Assert.Equal("middle.origin-1", Expression(decision, "int2origin="));
+
+            var legacySites = Captures(Expression(legacy, "boolbinade="), @"temporalVisibilityPowerOfTwo\(at([0-2])\.([xy])\)");
+            string[] sites = ["first", "middle", "last"];
+            Assert.Equal(6, legacySites.Length);
+            Assert.Equal(string.Join("||", legacySites.Select(row =>
+                    $"temporalVisibilitySlowForBinade({sites[row[0][0] - '0']}.texel.{row[1]},parameters.jitter.{row[1]})")),
+                Expression(decision, "boolbinade="));
+            Assert.Contains("if(!blockFits||binade)", decision, StringComparison.Ordinal);
+        }
 
         // The chain as the source writes it, one rounding at the subtraction, since at + 0.5 is exact below 2^23.
         static float Written(float at, float jitter)

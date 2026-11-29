@@ -54,7 +54,8 @@ internal static class TemporalVisibilitySlangFixture
             Task<string> stdout = process.StandardOutput.ReadToEndAsync();
             Task<string> stderr = process.StandardError.ReadToEndAsync();
             process.WaitForExit();
-            Assert.True(process.ExitCode == 0, stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult());
+            string diagnostics = stderr.GetAwaiter().GetResult();
+            Assert.True(process.ExitCode == 0 && diagnostics.Length == 0, stdout.GetAwaiter().GetResult() + diagnostics);
             using FileStream stream = File.OpenRead(bundlePath);
             return GpuShaderBundle.Load(stream, "standalone temporal visibility fixtures");
         }

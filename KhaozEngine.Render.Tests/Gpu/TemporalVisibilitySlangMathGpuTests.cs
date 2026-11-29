@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
@@ -34,7 +35,9 @@ public sealed class TemporalVisibilitySlangMathGpuTests(ITestOutputHelper output
         {
             using var legacy = factory.CreateShadersFromSpirv(TemporalVisibilityFrozenDClosure.FullscreenVertex,
                 LegacyMetalMoment);
-            expectedMoment = Draw(legacy)[2];
+            float[] reference = Draw(legacy);
+            Assert.Equal(1.0f, reference[3]);
+            expectedMoment = reference[2];
             Assert.NotEqual(value * motion, expectedMoment);
         }
         float expectedLock = TemporalResolveMath.ReleaseLock(value, motion, reactive, edge);
@@ -62,6 +65,7 @@ public sealed class TemporalVisibilitySlangMathGpuTests(ITestOutputHelper output
             using (GpuRecording.Open(device, commands, nameof(TemporalVisibilitySlangMathGpuTests)))
             {
                 commands.SetFramebuffer(framebuffer);
+                commands.ClearColorTarget(0, new Color(-1f, -1f, -1f, -1f));
                 commands.SetPipeline(pipeline);
                 commands.SetGraphicsResourceSet(0, resources);
                 commands.Draw(3);

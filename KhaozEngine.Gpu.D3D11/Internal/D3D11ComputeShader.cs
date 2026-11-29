@@ -52,6 +52,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         }
 
         internal D3D11ShaderCompilation<D3D11PreparedCompute> Preparation => _prepared;
+        internal GpuComputeProgram? Program { get; init; }
 
         internal D3D11ShaderEvidence? DiagnosticEvidence => _prepared.Join().Evidence;
         internal object ShaderHandle => _resource.Value.Shader;

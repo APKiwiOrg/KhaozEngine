@@ -241,6 +241,10 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             => _shaders.CreateComputeShader(computeGlsl, options);
 
         /// <inheritdoc/>
+        public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+            => _shaders.CreateComputeShader(program);
+
+        /// <inheritdoc/>
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
             => new D3D11ComputePipeline(_liveness, d);
 

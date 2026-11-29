@@ -1084,14 +1084,14 @@ Direct3D 11 consumes DXBC, and there is no supported DXC path to DXBC, so Shader
 this backend at all. `SpirvLocalSize` still hand-parses the workgroup size out of the module, because D3D11
 takes it from the module while the seam's `IGpuComputeShader.ThreadGroupSize*` has to report it.
 
-A bundled program (`CreateShaders(GpuShaderProgram)`) skips the cross-compile: its build-time HLSL goes straight
-to the same FXC call from its Slang entry points, and a pipeline built from it checks its HLSL registers
-against the layout rule. [docs/SHADERS.md](../docs/SHADERS.md#loading-a-program) describes that path.
+A bundled graphics or compute program passes its build-time HLSL straight to the same FXC call from its
+Slang entry points. Its pipeline checks the HLSL registers against the layout rule.
+[docs/SHADERS.md](../docs/SHADERS.md#loading-a-program) describes that path.
 
 Owning the FXC call is what buys the three things below.
 
-**Independent programs compile concurrently.** Creating a graphics or compute shader queues its unchanged
-GLSL-to-DXBC build on a process-wide worker scheduler, bounded to `max(1, processor count - 1)`. The first
+**Independent programs compile concurrently.** Creating a graphics or compute shader queues its DXBC build
+on a process-wide worker scheduler, bounded to `max(1, processor count - 1)`. The first
 bytecode, compute workgroup-size or pipeline bind joins that program. Creating graphics and compute pipelines
 never joins, so renderer construction and output-rebuild batches queue all their programs before first use.
 Native shaders are created on the consuming caller before pipeline state enters the native creation gate. Shader creation

@@ -188,6 +188,7 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
                 () => KhaozEngineD3D11.ValidateComputeShader(tooManyThreads, "oversized workgroup"));
             Assert.Equal(ShaderValidationRefusal.D3D11FxcRejected, error.Reason);
             Assert.Equal("oversized workgroup", error.Label);
+            Assert.Equal(GpuShaderStages.Compute, error.Stage);
             Assert.Equal("cs_5_0", error.Profile);
             Assert.True(error.HResult < 0);
             Assert.False(string.IsNullOrWhiteSpace(error.Diagnostic));

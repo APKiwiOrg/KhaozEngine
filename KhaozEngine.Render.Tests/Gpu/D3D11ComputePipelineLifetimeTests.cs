@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
@@ -11,6 +15,43 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class D3D11ComputePipelineLifetimeTests
 {
+    [Fact]
+    public void Bundled_compute_keeps_its_entry_size_and_payload_identity_through_preparation()
+    {
+        const string hlsl = "[numthreads(8, 4, 2)] void computeMain() {}";
+        byte[] dxbc = [0x44, 0x58, 0x42, 0x43, 5];
+        var program = new GpuComputeProgram("scratch", "wide",
+            new("computeMain", ReadOnlyMemory<byte>.Empty, "", hlsl), [], 8, 4, 2);
+        var native = new BundledComputeCompilerApi(dxbc);
+        using var shader = (D3D11ComputeShader)native.CreateCompiler().CreateComputeShader(program);
+        GpuPipelineConstructionIdentity identity;
+
+        using (var pipeline = new D3D11ComputePipeline(new GpuComputePipelineDescription(shader)))
+        {
+            Assert.Equal((8u, 4u, 2u), (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
+            Assert.Equal(dxbc, shader.Bytecode.ToArray());
+            identity = pipeline.ConstructionIdentity;
+            Assert.Null(native.Handle);
+            Assert.Same(shader.ShaderHandle, ((ID3D11ComputePipelineState)pipeline).ComputeShader);
+        }
+
+        var stage = Assert.Single(identity.Stages);
+        Assert.Equal("compute", stage.Stage);
+        Assert.Equal("computeMain", stage.EntryPoint);
+        Assert.Equal((8u, 4u, 2u), (identity.LocalSizeX, identity.LocalSizeY, identity.LocalSizeZ));
+        Assert.Equal("khaozengine.bundle-hlsl/1", stage.SourceSha256.Source);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(hlsl))), stage.SourceSha256.Sha256);
+        Assert.Equal("dxbc.bytes/1", stage.ShaderArtifactSha256.Source);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(dxbc)), stage.ShaderArtifactSha256.Sha256);
+        var options = shader.DiagnosticEvidence!.CodeGenerationOptions.ToDictionary(option => option.Key, option => option.Value);
+        Assert.Equal("cs_5_0", options["d3d.profile"]);
+        Assert.Equal(D3D11ShaderDebug.Optimized, uint.Parse(options["d3d.flags1"], NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+        Assert.Contains("program=scratch,variant=wide", identity.CompilerFlags);
+        Assert.False(native.Handle!.IsDisposed);
+        shader.Dispose();
+        Assert.True(native.Handle.IsDisposed);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -94,9 +135,35 @@ public sealed class D3D11ComputePipelineLifetimeTests
         }
     }
 
-    sealed class NativeHandle : IDisposable
+    internal sealed class NativeHandle : IDisposable
     {
+        internal bool IsDisposed => Disposals != 0;
         internal int Disposals { get; private set; }
         public void Dispose() => Disposals++;
+    }
+
+    internal sealed class BundledComputeCompilerApi(byte[] dxbc) : ID3D11ShaderCompilerApi
+    {
+        internal D3D11ShaderCompiler CreateCompiler() => new(new DeviceLiveness(), this, null, D3D11ShaderDebug.Optimized,
+            new(false, D3D11RecordMode.Deferred, false, false), null!);
+
+        internal NativeHandle? Handle { get; private set; }
+
+        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache) => throw new NotSupportedException();
+        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache) => throw new NotSupportedException();
+        public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache) => throw new NotSupportedException();
+
+        public D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? cache)
+        {
+            Assert.Equal(D3D11ShaderDebug.Optimized, flags);
+            return new(dxbc, program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
+        }
+
+        public object CreateShader(byte[] code, D3D11ShaderStage stage)
+        {
+            Assert.Equal(dxbc, code);
+            Assert.Equal(D3D11ShaderStage.Compute, stage);
+            return Handle = new();
+        }
     }
 }

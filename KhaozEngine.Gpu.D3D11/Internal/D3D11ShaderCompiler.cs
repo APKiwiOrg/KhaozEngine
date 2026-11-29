@@ -133,6 +133,24 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             return new D3D11ComputeShader(_liveness, prepared, CreateNativeCompute);
         }
 
+        /// <summary>Queues a bundled compute stage for deferred compilation and native creation.</summary>
+        internal IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            var build = _native.Compilation;
+            var cache = _cache;
+            uint flags = _flags;
+            var diagnostics = _diagnostics;
+            var reflection = _reflection;
+            string? key = cache is null ? null : cache.Directory + "\0"
+                + D3D11ShaderKey.ForBundle(D3D11ShaderStage.Compute, flags, default, program.Compute.EntryPoint, program.Compute.Hlsl);
+            var compilation = D3D11ShaderCompilation<D3D11CompiledCompute>.Start(
+                () => build.Compute(program, flags, cache), key);
+            var prepared = compilation.Select(compiled => new D3D11PreparedCompute(compiled,
+                D3D11ShaderEvidence.Bundled(program, compiled.Dxbc, flags, diagnostics, reflection)));
+            return new D3D11ComputeShader(_liveness, prepared, CreateNativeCompute) { Program = program };
+        }
+
         D3D11ShaderSet.Native CreateNativeGraphics(D3D11PreparedGraphics program)
         {
             using var scope = _creation.Enter();

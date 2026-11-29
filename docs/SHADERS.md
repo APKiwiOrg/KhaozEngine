@@ -267,11 +267,13 @@ throw `NotSupportedException` until an implementation supports the compiled comp
   `MetalBundleBufferIndexOutOfRange` and two bindings sharing a slot in one argument table with
   `MetalResourceUseDuplicate`. Both refusals carry the program id as `Label`, plus `Set`, `Binding` and
   `ArgumentIndex`. Compute table refusals also carry `Stage`. The physical index collision refusal carries `Space`.
-- Direct3D 11 compiles each stage's bundled HLSL at runtime with FXC (`vs_5_0` and `ps_5_0`), from its Slang
-  entry point name, under the same flags as the GLSL path. Each stage's DXBC goes through the disk cache under
-  its own key, which covers the stage's HLSL, entry point, profile and effective flags, so two programs with
-  the same stage share one entry. The vertex input signature gets the same contiguous `TEXCOORD` check as a
-  GLSL pair.
+- Direct3D 11 compiles each stage's bundled HLSL at runtime with FXC (`vs_5_0`, `ps_5_0` and `cs_5_0`),
+  from its Slang entry point name. Each stage's DXBC goes through the disk cache under its own key, which
+  covers the stage's HLSL, entry point, profile and effective flags, so two programs with the same stage share
+  one entry. The vertex input signature gets the same contiguous `TEXCOORD` check as a GLSL pair.
+  `CreateComputeShader(GpuComputeProgram)` uses the default compute math flags and exposes the three baked
+  workgroup dimensions. Shader creation queues the compile, and pipeline creation validates the layouts and
+  registers without joining it.
 
 ### The binding rule
 
@@ -287,8 +289,8 @@ the layout at set N is binding M of set N, so:
   program does not read is declared as an empty layout, and trailing empty layouts are allowed. Any other
   difference, such as an extra trailing element or a non-empty layout the program never reads, throws
   `ShaderValidationException` with reason `BundleLayoutMismatch`, the program id as `Label`, and the first
-  unmatched `Set` and `Binding` in set then binding order. On Metal this check runs before the layout-shape
-  check, so a program's own refusal is the one a caller sees.
+  unmatched `Set` and `Binding` in set then binding order. Compute refusals also carry `Stage`. On Metal this
+  check runs before the layout-shape check, so a program's own refusal is the one a caller sees.
 
 The rule is exact so a program and layout pair that creates a pipeline on one backend creates it on every
 backend. Without it Vulkan would accept an unread element that Metal's layout-shape check refuses.
@@ -300,9 +302,10 @@ checks that they agree with the engine's register rule (`D3D11RegisterScheme`): 
 register of its file in layout order, and set N's registers start after every register the layouts before it
 use. After the binding check passes, any binding whose bundled HLSL register differs from the register its
 position gives throws `ShaderValidationException` with reason `D3D11RegisterMismatch`, the program id as
-`Label`, and the first such `Set` and `Binding` in set then binding order. Without the check the pipeline
-would bind the wrong resource with no error. Because the bindings match the layouts one to one, the rule gives
-each binding its rank in set then binding order among the bindings of its register file. Read-only
+`Label`, and the first such `Set` and `Binding` in set then binding order. Compute refusals also carry
+`Stage`. Without the check the pipeline would bind the wrong resource with no error. Because the bindings
+match the layouts one to one, the rule gives each binding its rank in set then binding order among the bindings
+of its register file. Read-only
 textures and structured buffers share `t`, and writable textures and structured buffers share `u`.
 slangc numbers each register file in declaration order, so a program declares each file's parameters in set
 then binding order. Parameters from different files may interleave freely. The test fixture
@@ -373,5 +376,7 @@ are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, and the st
 On Direct3D 11 each stage's source digest is its bundled HLSL (`khaozengine.bundle-hlsl/1`), its artifact digest
 is the DXBC handed to the device, its entry point is the Slang entry point name, and the code-generation
 options are the FXC flags, profile and entry point with `frontend=khaozengine.shader-bundle/1`.
+A bundled compute pipeline records one `compute` stage with its program id, variant and X, Y and Z
+workgroup dimensions.
 
 The frontend marker identifies the compiled source route. The JSON envelope has its own format version.

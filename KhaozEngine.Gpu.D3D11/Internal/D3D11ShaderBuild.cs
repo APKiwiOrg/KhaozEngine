@@ -9,11 +9,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// <param name="FragmentDxbc">The fragment (pixel) module.</param>
     internal readonly record struct D3D11CompiledPair(byte[] VertexDxbc, byte[] FragmentDxbc);
 
-    /// <summary>The DXBC of one compiled compute kernel, plus the workgroup size read out of its SPIR-V.</summary>
-    /// <param name="Dxbc">The compute module.</param>
-    /// <param name="ThreadGroupSizeX">Workgroup size on X, from the shader's own declaration.</param>
-    /// <param name="ThreadGroupSizeY">Workgroup size on Y.</param>
-    /// <param name="ThreadGroupSizeZ">Workgroup size on Z.</param>
+    /// <summary>A compiled compute kernel's DXBC and its declared workgroup size.</summary>
     internal readonly record struct D3D11CompiledCompute(
         byte[] Dxbc, uint ThreadGroupSizeX, uint ThreadGroupSizeY, uint ThreadGroupSizeZ);
 
@@ -145,6 +141,15 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             return new D3D11CompiledPair(vertexDxbc, fragmentDxbc);
         }
 
+        /// <summary>Compiles a bundled compute stage's HLSL with its named entry and declared workgroup size.</summary>
+        internal static D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? cache)
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            string tag = program.Variant.Length == 0 ? program.Id : program.Id + "/" + program.Variant;
+            byte[] dxbc = BundledStage(program.Compute, D3D11ShaderStage.Compute, flags, default, cache, tag);
+            return new D3D11CompiledCompute(dxbc, program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
+        }
+
         static byte[] BundledStage(GpuShaderStageCode code, D3D11ShaderStage stage, uint flags,
             GpuShaderCompileOptions options, D3D11DxbcCache? cache, string tag)
         {
@@ -155,7 +160,13 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                 D3D11ShaderCompileDiagnostics.RecordCacheHit(key, tag, stage);
                 return cached;
             }
-            string label = tag + (stage == D3D11ShaderStage.Vertex ? " [vertex]" : " [fragment]");
+            string label = tag + (stage switch
+            {
+                D3D11ShaderStage.Vertex => " [vertex]",
+                D3D11ShaderStage.Fragment => " [fragment]",
+                D3D11ShaderStage.Compute => " [compute]",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage)),
+            });
             return CompileAndCache(code.Hlsl, stage, D3D11ShaderCompileFlags.For(stage, flags, options), cache, key, label, code.EntryPoint);
         }
 

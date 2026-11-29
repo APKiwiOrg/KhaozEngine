@@ -27212,6 +27212,9 @@ using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
 // Name `shaders` in a GpuPipelineDescription like any GLSL shader set.
 ```
 
+Resolve a bundled compute stage with `bundle.GetCompute(id, variant)`, then pass it to
+`device.Factory.CreateComputeShader(program)` and use the shader in a `GpuComputePipelineDescription`.
+
 - The pipeline's resource layouts must match `program.Bindings` one to one: element M of the layout at set N is
   binding M of set N, of the binding's `GpuResourceKind`, with nothing extra. Anything else throws
   `ShaderValidationException` with `BundleLayoutMismatch` and the first unmatched `Set` and `Binding`. Direct3D 11

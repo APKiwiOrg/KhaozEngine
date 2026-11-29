@@ -129,8 +129,11 @@ class World {
     khaoz_status read_dynamic(khaoz_token token, khaoz_body_record& record) const;
     khaoz_status rebase(khaoz_vec3 new_origin);
 
-    khaoz_status read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& counts) const;
-    khaoz_status rebind_checkpoint(khaoz_token source, khaoz_token& rebound) const;
+    khaoz_status read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& counts,
+                                 khaoz_checkpoint_failure_reason& failure) const;
+    khaoz_status rebind_checkpoint(khaoz_token source, khaoz_token& rebound,
+                                   khaoz_checkpoint_failure_reason& failure) const;
+    khaoz_status read_trace_settings(uint8_t* dst, uint32_t cap, khaoz_counts& counts) const;
     static khaoz_status restore_checkpoint(std::span<const uint8_t> bytes, khaoz_token& token,
                                            khaoz_checkpoint_failure_reason& failure);
 
@@ -193,6 +196,7 @@ class World {
     CheckpointBodyOrder body_order_;
     uint64_t next_body_order_ = 0;
     uint32_t checkpoint_source_ = 0;
+    std::unordered_map<khaoz_token, khaoz_token> checkpoint_bindings_;
     uint32_t contact_capacity_;
     uint32_t worker_mode_;
     bool faulted_ = false;

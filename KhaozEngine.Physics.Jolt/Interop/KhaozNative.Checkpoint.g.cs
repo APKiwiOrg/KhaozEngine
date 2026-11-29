@@ -9,6 +9,8 @@ internal enum khaoz_checkpoint_failure_reason
     KHAOZ_CHECKPOINT_WRONG_SCHEMA = 2,
     KHAOZ_CHECKPOINT_TRUNCATED = 3,
     KHAOZ_CHECKPOINT_CORRUPT = 4,
+    KHAOZ_CHECKPOINT_SOURCE_NOT_CAPTURED = 5,
+    KHAOZ_CHECKPOINT_SAVE_FAILED = 6,
 }
 
 internal static unsafe partial class KhaozNative
@@ -28,4 +30,8 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_physics_checkpoint_rebind([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("khaoz_token")] ulong source, [NativeTypeName("khaoz_token *")] ulong* rebound);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_physics_trace_settings([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint cap, khaoz_counts* counts);
 }

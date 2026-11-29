@@ -11,6 +11,7 @@
 #include <cstring>
 #include <exception>
 #include <limits>
+#include <memory_resource>
 #include <span>
 #include <stdexcept>
 #include <vector>
@@ -18,6 +19,12 @@
 namespace khaoz::physics {
 
 struct InvalidCheckpoint final : std::exception {};
+
+struct CheckpointSaveFailure final : std::exception {
+    explicit CheckpointSaveFailure(khaoz_status status) noexcept : status(status) {}
+
+    khaoz_status status;
+};
 
 class CheckpointWriter {
   public:
@@ -104,8 +111,17 @@ class CheckpointRecorder final : public JPH::StateRecorder {
     CheckpointRecorder() = default;
     explicit CheckpointRecorder(std::span<const uint8_t> input) : remaining_(input) {}
 
-    void WriteBytes(const void* data, size_t size) override {
-        output_.append({static_cast<const uint8_t*>(data), size});
+    void WriteBytes(const void* data, size_t size) noexcept override {
+        if (write_status_ != KHAOZ_OK || size == 0)
+            return;
+        try {
+            const auto* first = static_cast<const uint8_t*>(data);
+            output_.insert(output_.end(), first, first + size);
+        } catch (const std::bad_alloc&) {
+            write_status_ = KHAOZ_ERROR_OUT_OF_MEMORY;
+        } catch (...) {
+            write_status_ = KHAOZ_ERROR_INTERNAL;
+        }
     }
 
     void ReadBytes(void* data, size_t size) override {
@@ -120,12 +136,17 @@ class CheckpointRecorder final : public JPH::StateRecorder {
 
     // Jolt's object loader expects EOF only after a read beyond the end.
     bool IsEOF() const override { return failed_; }
-    bool IsFailed() const override { return failed_; }
-    bool consumed() const { return remaining_.empty() && !failed_; }
-    std::span<const uint8_t> bytes() const { return output_.bytes(); }
+    bool IsFailed() const override { return failed_ || write_status_ != KHAOZ_OK; }
+    bool consumed() const { return remaining_.empty() && !IsFailed(); }
+    std::span<const uint8_t> bytes() const {
+        if (write_status_ != KHAOZ_OK)
+            throw CheckpointSaveFailure{write_status_};
+        return output_;
+    }
 
   private:
-    CheckpointWriter output_;
+    std::pmr::vector<uint8_t> output_;
+    khaoz_status write_status_ = KHAOZ_OK;
     std::span<const uint8_t> remaining_;
     bool failed_ = false;
 };

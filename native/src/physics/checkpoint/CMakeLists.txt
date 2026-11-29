@@ -12,7 +12,8 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/checkpoint_build.hpp
 
 set(checkpoint_fp_boundaries
     "${CMAKE_CURRENT_SOURCE_DIR}/checkpoint.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/checkpoint_topology.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/checkpoint_topology.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/trace_settings.cpp")
 
 target_sources(khaoz_native_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/src/abi/checkpoint_abi.cpp"

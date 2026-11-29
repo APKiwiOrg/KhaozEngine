@@ -11,6 +11,7 @@
 #include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 
+#include <cmath>
 #include <unordered_set>
 
 namespace khaoz::physics {
@@ -102,7 +103,8 @@ bool rigid_constraint_settings(std::span<const uint8_t> bytes) {
 } // namespace
 
 void World::save_topology(CheckpointWriter& out) const {
-    out(generation_, origin_, next_body_order_);
+    const auto& settings = physics_.GetPhysicsSettings();
+    out(generation_, origin_, next_body_order_, settings.mTimeBeforeSleep, settings.mPointVelocitySleepThreshold);
     save_bodies(out);
     save_constraints(out);
     save_tick(out);
@@ -110,9 +112,12 @@ void World::save_topology(CheckpointWriter& out) const {
 
 void World::restore_topology(CheckpointReader& in) {
     const FpScope fp;
-    in(generation_, origin_, next_body_order_);
-    if (!finite(origin_))
+    auto settings = physics_.GetPhysicsSettings();
+    in(generation_, origin_, next_body_order_, settings.mTimeBeforeSleep, settings.mPointVelocitySleepThreshold);
+    if (!finite(origin_) || !std::isfinite(settings.mTimeBeforeSleep) || settings.mTimeBeforeSleep <= 0 ||
+        !std::isfinite(settings.mPointVelocitySleepThreshold) || settings.mPointVelocitySleepThreshold <= 0)
         throw InvalidCheckpoint{};
+    physics_.SetPhysicsSettings(settings);
     restore_bodies(in);
     restore_constraints(in);
     restore_tick(in);
@@ -197,6 +202,8 @@ void World::restore_bodies(CheckpointReader& in) {
         if (!slot || !logical_ids_.emplace(entry.logical_id, token).second)
             throw InvalidCheckpoint{};
         *slot = entry;
+        checkpoint_bindings_.emplace(source, token);
+        checkpoint_bindings_.emplace(shape_token(source), shape_token(token));
         if (!entry.shape.geometry->partitions.empty())
             partitioned_body_ids_.push_back(entry.logical_id);
     }
@@ -260,7 +267,8 @@ void World::restore_constraints(CheckpointReader& in) {
             !logical_ids.insert(entry->logical_id).second || entry->drive > KHAOZ_DRIVE_DISTANCE_LENGTH ||
             (entry->body_a == 0 && entry->body_b == 0))
             throw InvalidCheckpoint{};
-        entry->token = checkpoint_token(entry->token);
+        const auto source_token = entry->token;
+        entry->token = checkpoint_token(source_token);
         const auto resolve = [&](khaoz_token& source) -> JPH::Body* {
             if (source == 0) {
                 khaoz_pose anchor;
@@ -299,6 +307,7 @@ void World::restore_constraints(CheckpointReader& in) {
             throw InvalidCheckpoint{};
         physics_.AddConstraint(entry->joint.GetPtr());
         *slot = std::move(entry);
+        checkpoint_bindings_.emplace(source_token, (*slot)->token);
     }
 }
 

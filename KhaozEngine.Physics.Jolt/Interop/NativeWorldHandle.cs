@@ -57,13 +57,8 @@ internal sealed unsafe class NativeWorldHandle : SafeHandle
         fixed (byte* data = bytes)
         {
             int status = KhaozNative.khaoz_physics_checkpoint_restore(data, (uint)bytes.Length, &token);
-            if (status != 0)
-            {
-                var failure = (PhysicsCheckpointFailure)KhaozNative.khaoz_physics_checkpoint_failure();
-                if (failure != 0)
-                    throw new PhysicsCheckpointException(failure);
-                PhysicsBatch.Check(status);
-            }
+            ThrowRecordedCheckpointFailure(status);
+            PhysicsBatch.Check(status);
         }
         owner.SetHandle(unchecked((nint)token));
         return owner;
@@ -73,6 +68,7 @@ internal sealed unsafe class NativeWorldHandle : SafeHandle
     {
         int status = KhaozNative.khaoz_physics_checkpoint_read(Token, destination, capacity, counts);
         GC.KeepAlive(this);
+        ThrowRecordedCheckpointFailure(status);
         return status;
     }
 
@@ -81,9 +77,26 @@ internal sealed unsafe class NativeWorldHandle : SafeHandle
         ulong token = 0;
         int status = KhaozNative.khaoz_physics_checkpoint_rebind(Token, source, &token);
         GC.KeepAlive(this);
+        ThrowRecordedCheckpointFailure(status);
         if (status != 0)
             throw new PhysicsCheckpointException(PhysicsCheckpointFailure.Corrupt);
         return token;
+    }
+
+    internal int ReadTraceSettings(byte* destination, uint capacity, khaoz_counts* counts)
+    {
+        int status = KhaozNative.khaoz_physics_trace_settings(Token, destination, capacity, counts);
+        GC.KeepAlive(this);
+        return status;
+    }
+
+    private static void ThrowRecordedCheckpointFailure(int status)
+    {
+        if (status == 0)
+            return;
+        var failure = (PhysicsCheckpointFailure)KhaozNative.khaoz_physics_checkpoint_failure();
+        if (failure != 0)
+            throw new PhysicsCheckpointException(failure);
     }
 
     protected override bool ReleaseHandle()

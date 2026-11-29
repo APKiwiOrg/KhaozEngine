@@ -268,15 +268,20 @@ Restore rebuilds the rigid topology, body allocation order and solver constraint
 loading the solver recorder. It retains authored shape geometry, live material and drive state,
 the origin, logical IDs and the last completed tick. The restored native world has a fresh identity.
 Use `khaoz_physics_checkpoint_rebind` to recover live body, shape and constraint handles from the
-source checkpoint. A refused restore returns a zero world handle and reports its structured failure
-through the calling thread's `khaoz_physics_checkpoint_failure`. The managed adapter rebinds its
+source checkpoint. Rebinding requires the source token to have been captured and its restored object
+to be live. A refused restore returns a zero world handle. Checkpoint operations report their
+structured failure through the calling thread's `khaoz_physics_checkpoint_failure`. A recorder
+write failure is reported after Jolt releases its body locks. The managed adapter rebinds its
 ownership records and verifies the live evidence against the reconstructed geometry before returning
 the new world. Rigid checkpoints support worlds with engine-registered rigid bodies.
 
 Ordinary queries recheck a candidate's current body bounds under the body read lock. Equal hits
 use a final scalar-bit tie break. The trace retains the completed rigid body state, queries in
-fixture order and normalized contact rows ordered by logical body IDs and scalar bits. Each tick
-stores named scalars and a SHA-256 over their little-endian encoding. Cosmetic and managed movement
+fixture order and normalized contact rows ordered by logical body IDs and scalar bits. It also
+captures live solver settings for gravity, authored geometry, body response and sleep, and connected
+constraint frames and drives. Those settings can differ before a subsequent step changes a pose.
+Each tick stores named scalars and a SHA-256 over their little-endian encoding. The trace reader
+verifies the stored digest against the fields. Cosmetic and managed movement
 data stay outside the trace.
 
 The command-line driver loads the same private preview package as the smoke executable when
@@ -287,7 +292,7 @@ dotnet run --project tools/JoltSpike/Trace -c Release -p:KhaozNativeVersion="$KH
 dotnet run --project tools/JoltSpike/Trace -c Release -- compare "$expected" "$actual"
 ```
 
-Use `--restore-tick 32` to restore the checked-in fixture after sampling its checkpoint tick.
+Use `--restore-tick 32` to sample the restored world's retained tick and then continue the checked-in fixture.
 Comparison prints `mismatches=0` on equality. A mismatch names the first tick, scalar path and
 expected and actual bits and exits with status 1.
 

@@ -9,7 +9,7 @@ namespace khaoz::physics {
 namespace {
 
 constexpr uint32_t magic = 0x50434a4b;
-constexpr uint32_t schema = 1;
+constexpr uint32_t schema = 2;
 constexpr std::string_view build = KHAOZ_CHECKPOINT_BUILD " " __DATE__ " " __TIME__;
 constexpr size_t header_size = 3 * sizeof(uint32_t) + build.size() + sizeof(uint64_t);
 
@@ -27,7 +27,8 @@ template <class Archive, class Desc> void descriptor(Archive& ar, Desc& desc) {
 
 } // namespace
 
-khaoz_status World::read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& counts) const {
+khaoz_status World::read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& counts,
+                                    khaoz_checkpoint_failure_reason& failure) const try {
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
     if (pending_.id != 0)
@@ -61,6 +62,9 @@ khaoz_status World::read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& co
     std::memcpy(dst + header_size, payload.bytes().data(), payload.bytes().size());
     counts.written = counts.required;
     return KHAOZ_OK;
+} catch (const CheckpointSaveFailure& error) {
+    failure = KHAOZ_CHECKPOINT_SAVE_FAILED;
+    return error.status;
 }
 
 khaoz_status World::restore_checkpoint(std::span<const uint8_t> bytes, khaoz_token& token,
@@ -130,10 +134,16 @@ khaoz_token World::checkpoint_token(khaoz_token source) const noexcept {
     return (source & local_mask) | (uint64_t(identity_) << 40u);
 }
 
-khaoz_status World::rebind_checkpoint(khaoz_token source, khaoz_token& rebound) const {
+khaoz_status World::rebind_checkpoint(khaoz_token source, khaoz_token& rebound,
+                                      khaoz_checkpoint_failure_reason& failure) const {
     if (checkpoint_source_ == 0 || Token::identity(source) != checkpoint_source_)
         return KHAOZ_ERROR_WRONG_WORLD;
-    const auto token = checkpoint_token(source);
+    const auto binding = checkpoint_bindings_.find(source);
+    if (binding == checkpoint_bindings_.end()) {
+        failure = KHAOZ_CHECKPOINT_SOURCE_NOT_CAPTURED;
+        return KHAOZ_ERROR_STALE_HANDLE;
+    }
+    const auto token = binding->second;
     const BodyEntry* body;
     const std::shared_ptr<ConstraintEntry>* joint;
     auto status = bodies_.find(token, body);

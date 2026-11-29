@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -23,10 +24,12 @@ internal static class CanonicalTickFields
 {
     internal static PhysicsTickRecord Capture(JoltPhysicsWorld world, ReadOnlySpan<khaoz_query_result> queries)
     {
+        using var read = world.EnterQuery();
+        var origin = world.Origin;
         var fields = new List<TraceScalar>
         {
-            new("origin.x", Bits(world.Origin.X)), new("origin.y", Bits(world.Origin.Y)),
-            new("origin.z", Bits(world.Origin.Z)), new("staticGeneration", (ulong)world.StaticGeometryGeneration),
+            new("origin.x", Bits(origin.X)), new("origin.y", Bits(origin.Y)),
+            new("origin.z", Bits(origin.Z)), new("staticGeneration", (ulong)world.StaticGeometryGeneration),
         };
         foreach (var body in world.ReadCompletedBodies().ToArray().OrderBy(static body => body.logical_id))
         {
@@ -42,6 +45,7 @@ internal static class CanonicalTickFields
             fields.Add(new(path + ".sleeping", body.sleeping));
         }
 
+        AddSolverFields(fields, world.ReadTraceSettings());
         for (int index = 0; index < queries.Length; index++)
         {
             var result = queries[index];
@@ -72,6 +76,26 @@ internal static class CanonicalTickFields
             fields.Add(new(path + ".pointCount", row.point_count));
         }
         return new PhysicsTickRecord(world.CompletedTick, fields.ToArray());
+    }
+
+    private static void AddSolverFields(List<TraceScalar> fields, ReadOnlySpan<byte> data)
+    {
+        if (data.Length < sizeof(uint) || BinaryPrimitives.ReadUInt32LittleEndian(data) != 1)
+            throw new InvalidDataException("The solver trace field schema is unsupported.");
+
+        data = data[sizeof(uint)..];
+        while (!data.IsEmpty)
+        {
+            if (data.Length < sizeof(uint) + sizeof(ulong))
+                throw new InvalidDataException("A solver trace field is truncated.");
+            uint width = BinaryPrimitives.ReadUInt32LittleEndian(data);
+            data = data[sizeof(uint)..];
+            if (width == 0 || width > data.Length - sizeof(ulong))
+                throw new InvalidDataException("A solver trace field has an invalid path length.");
+            string path = Encoding.UTF8.GetString(data[..(int)width]);
+            fields.Add(new TraceScalar(path, BinaryPrimitives.ReadUInt64LittleEndian(data[(int)width..])));
+            data = data[((int)width + sizeof(ulong))..];
+        }
     }
 
     internal static byte[] Hash(in PhysicsTickRecord tick)

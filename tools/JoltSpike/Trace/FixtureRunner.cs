@@ -11,7 +11,7 @@ namespace JoltSpike.Trace;
 internal static class FixtureRunner
 {
     internal static TraceFile Run(IReadOnlyList<PhysicsFixtureOp> operations, JoltWorkerMode workers,
-        ulong? restoreTick = null)
+        ulong? restoreTick = null, Func<byte[], JoltPhysicsWorld>? restoreCheckpoint = null)
     {
         if (restoreTick == 0)
             throw new ArgumentOutOfRangeException(nameof(restoreTick));
@@ -77,15 +77,16 @@ internal static class FixtureRunner
                     case Sample:
                         if (world.CompletedTick != (ulong)ticks.Count + 1)
                             throw new InvalidDataException("Each fixture step requires a single sample.");
-                        ticks.Add(CanonicalTickFields.Capture(world, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(queries)));
-                        queries.Clear();
                         if (world.CompletedTick == restoreTick)
                         {
-                            var fresh = JoltPhysicsWorld.Restore(world.ReadCheckpoint());
+                            var checkpoint = world.ReadCheckpoint();
+                            var fresh = restoreCheckpoint is null ? JoltPhysicsWorld.Restore(checkpoint) : restoreCheckpoint(checkpoint);
                             world.Dispose();
                             world = fresh;
                             restored = true;
                         }
+                        ticks.Add(CanonicalTickFields.Capture(world, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(queries)));
+                        queries.Clear();
                         break;
                     default:
                         throw new InvalidDataException("The fixture operation is unsupported.");

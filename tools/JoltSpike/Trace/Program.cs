@@ -73,24 +73,31 @@ internal static class Program
         return 1;
     }
 
-    private static TraceFile ReadTrace(Stream input)
+    private sealed record EncodedTrace(EncodedTick[] Ticks);
+    private sealed record EncodedTick(ulong Tick, TraceScalar[] Fields, byte[]? Hash);
+
+    internal static TraceFile ReadTrace(Stream input)
     {
-        TraceFile? trace = JsonSerializer.Deserialize<TraceFile>(input);
+        var trace = JsonSerializer.Deserialize<EncodedTrace>(input);
         if (trace?.Ticks is not { Length: > 0 })
             throw new InvalidDataException("The trace contains no ticks.");
 
-        ulong previous = 0;
-        foreach (var tick in trace.Ticks)
+        var ticks = new PhysicsTickRecord[trace.Ticks.Length];
+        for (int index = 0; index < ticks.Length; index++)
         {
+            var encoded = trace.Ticks[index];
             var paths = new HashSet<string>(StringComparer.Ordinal);
-            if (tick.Tick != previous + 1 || tick.Fields is not { Length: > 0 })
+            if (encoded is null || encoded.Tick != (ulong)index + 1 || encoded.Fields is not { Length: > 0 })
                 throw new InvalidDataException("The trace has an invalid tick.");
-            foreach (var field in tick.Fields)
+            foreach (var field in encoded.Fields)
                 if (string.IsNullOrEmpty(field.Path) || !paths.Add(field.Path))
                     throw new InvalidDataException("The trace has an invalid field path.");
-            previous = tick.Tick;
+            var tick = new PhysicsTickRecord(encoded.Tick, encoded.Fields);
+            if (!encoded.Hash.AsSpan().SequenceEqual(tick.Hash))
+                throw new InvalidDataException(FormattableString.Invariant($"The trace digest differs at tick {tick.Tick}."));
+            ticks[index] = tick;
         }
-        return trace;
+        return new TraceFile(ticks);
     }
 
     private static string Bits(ulong? bits) => bits is { } value

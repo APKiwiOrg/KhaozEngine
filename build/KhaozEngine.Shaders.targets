@@ -7,6 +7,7 @@
     <KhaozShaderBundle>$(IntermediateOutputPath)khaoz.shaders.json</KhaozShaderBundle>
     <KhaozShaderDotnet>$(DOTNET_HOST_PATH)</KhaozShaderDotnet>
     <KhaozShaderDotnet Condition="'$(KhaozShaderDotnet)' == ''">dotnet</KhaozShaderDotnet>
+    <_KhaozShaderManifestDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$([System.IO.Path]::GetDirectoryName('$(KhaozShaderManifest)'))'))</_KhaozShaderManifestDirectory>
     <PrepareResourcesDependsOn>KhaozBuildShaders;$(PrepareResourcesDependsOn)</PrepareResourcesDependsOn>
   </PropertyGroup>
 
@@ -17,13 +18,14 @@
                       PrivateAssets="all"
                       Private="false"
                       OutputItemType="KhaozShaderBuildTool" />
-    <KhaozShaderSource Include="$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$([System.IO.Path]::GetDirectoryName('$(KhaozShaderManifest)'))'))**/*.slang" />
+    <KhaozShaderSource Include="$(_KhaozShaderManifestDirectory)**/*.slang" />
+    <KhaozShaderManifestPart Include="$(_KhaozShaderManifestDirectory)**/programs.json" />
   </ItemGroup>
 
   <Target Name="KhaozBuildShaders"
           Condition="'$(KhaozShaderManifest)' != '' and '$(DesignTimeBuild)' != 'true'"
           DependsOnTargets="ResolveProjectReferences"
-          Inputs="$(KhaozShaderManifest);@(KhaozShaderSource);$(KhaozShaderPins);@(KhaozShaderBuildTool)"
+          Inputs="$(KhaozShaderManifest);@(KhaozShaderManifestPart);@(KhaozShaderSource);$(KhaozShaderPins);@(KhaozShaderBuildTool)"
           Outputs="$(KhaozShaderBundle)">
     <Error Condition="'@(KhaozShaderBuildTool)' == ''" Text="KhaozEngine.ShaderBuild did not report its assembly path, so $(KhaozShaderManifest) cannot be compiled." />
     <PropertyGroup>

@@ -6,38 +6,99 @@ using System.Text.RegularExpressions;
 
 namespace KhaozEngine.ShaderBuild;
 
-/// <summary>A project's shader programs, read from its programs.json.</summary>
+/// <summary>A project's shader programs, read from its root and included manifests.</summary>
 public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
 {
     private static readonly Regex Identifier = new("^[A-Za-z_][A-Za-z0-9_]*$");
 
-    /// <summary>Reads and validates a manifest whose sources resolve against its own folder.</summary>
+    /// <summary>Reads and validates a manifest and its family manifests, returning sources relative to the root folder.</summary>
     public static ShaderManifest Load(string path)
     {
-        var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        var rootFolder = Path.GetDirectoryName(Path.GetFullPath(path))!;
         var programs = new List<ManifestProgram>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in ReadManifest(path, part: null, programs, seen))
+            ReadManifest(Path.Combine(rootFolder, part), part, programs, seen);
+        return new ShaderManifest(programs);
+    }
+
+    private static IReadOnlyList<string> ReadManifest(
+        string path, string? part, List<ManifestProgram> programs, HashSet<string> seen)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        var family = part is null ? null : part[..part.IndexOf('/')];
         string? current = null;
         try
         {
             using var document = JsonDocument.Parse(File.ReadAllText(path));
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var element in Required(document.RootElement, "programs", JsonValueKind.Array).EnumerateArray())
+            var root = document.RootElement;
+            var hasIncludes = root.TryGetProperty("include", out var includes);
+            var parts = hasIncludes ? ReadIncludes(includes, path, part) : [];
+            if (!hasIncludes || root.TryGetProperty("programs", out _))
             {
-                current = RequiredString(element, "id");
-                if (!seen.Add(current))
-                    throw new FormatException("the id appears twice");
-                programs.Add(ReadProgram(current, element, folder));
-                current = null;
+                foreach (var element in Required(root, "programs", JsonValueKind.Array).EnumerateArray())
+                {
+                    current = RequiredString(element, "id");
+                    if (family is not null && !current.StartsWith(family + ".", StringComparison.Ordinal))
+                        throw InvalidManifest(path, $"the id must start with '{family}.'", current, current);
+                    if (!seen.Add(current))
+                        throw InvalidManifest(path, "the id appears twice", current, current);
+                    var program = ReadProgram(current, element, folder);
+                    programs.Add(family is null ? program : program with { Source = $"{family}/{program.Source}" });
+                    current = null;
+                }
             }
-            return new ShaderManifest(programs);
+            return parts;
         }
-        catch (Exception problem) when (problem is FormatException or JsonException or InvalidOperationException or IOException)
+        catch (Exception problem) when (problem is FormatException or JsonException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            var subject = current is null ? "" : $" program '{current}'";
-            throw new ShaderBuildException(
-                ShaderBuildFailure.ManifestInvalid, $"The shader manifest {path}{subject} is invalid: {problem.Message}", innerException: problem)
-            { ProgramId = current };
+            throw InvalidManifest(path, problem.Message, current, part, problem);
         }
+    }
+
+    private static List<string> ReadIncludes(JsonElement includes, string path, string? part)
+    {
+        if (part is not null)
+        {
+            var nested = includes.ValueKind == JsonValueKind.Array && includes.GetArrayLength() > 0
+                && includes[0].ValueKind == JsonValueKind.String ? includes[0].GetString() : null;
+            throw InvalidManifest(path, "a family manifest may not include another manifest", parameter: nested ?? part);
+        }
+        if (includes.ValueKind != JsonValueKind.Array)
+            throw new FormatException("'include' must be a JSON Array");
+
+        var parts = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in includes.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+                throw new FormatException("'include' entries must be strings");
+            var include = item.GetString()!;
+            if (!IsFamilyManifestPath(include))
+                throw InvalidManifest(path, $"include '{include}' must name <family>/programs.json", parameter: include);
+            if (!seen.Add(include))
+                throw InvalidManifest(path, $"include '{include}' appears twice", parameter: include);
+            parts.Add(include);
+        }
+        return parts;
+    }
+
+    private static bool IsFamilyManifestPath(string include)
+    {
+        var segments = include.Split('/');
+        return segments.Length == 2 && segments[1] == "programs.json"
+            && !string.IsNullOrWhiteSpace(segments[0]) && segments[0] is not ("." or "..")
+            && segments[0].IndexOfAny(['\\', ':']) < 0
+            && segments[0].IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+    }
+
+    private static ShaderBuildException InvalidManifest(
+        string path, string reason, string? programId = null, string? parameter = null, Exception? cause = null)
+    {
+        var subject = programId is null ? "" : $" program '{programId}'";
+        return new ShaderBuildException(
+            ShaderBuildFailure.ManifestInvalid, $"The shader manifest {path}{subject} is invalid: {reason}", innerException: cause)
+        { ProgramId = programId, Parameter = parameter };
     }
 
     private static ManifestProgram ReadProgram(string id, JsonElement element, string folder)

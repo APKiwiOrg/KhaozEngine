@@ -57,10 +57,32 @@ public sealed class BundleBuildTests : IDisposable
     }
 
     [Fact]
+    public void A_program_importing_a_module_builds_and_the_bundle_reads_back()
+    {
+        var (exit, error, bundleBytes) = Build(CopyFamilyFixture(Path.Combine(_folder, "family")));
+
+        Assert.True(exit == 0, error);
+        using var stream = new MemoryStream(bundleBytes);
+        var bundle = GpuShaderBundle.Load(stream, "family-test");
+        Assert.NotEmpty(bundle.Get("a.one").Fragment.Msl);
+    }
+
+    [Fact]
+    public void Two_staging_folders_build_the_same_bytes_for_an_importing_program()
+    {
+        var folder = CopyFamilyFixture(Path.Combine(_folder, "family"));
+        var first = Build(folder);
+        var second = Build(folder);
+
+        Assert.True(first.Exit == 0 && second.Exit == 0, first.Error + second.Error);
+        Assert.Equal(first.Bundle, second.Bundle);
+    }
+
+    [Fact]
     public void A_crlf_checkout_builds_the_same_bundle_bytes()
     {
-        var lf = Build(CopyFixture("lf", crlf: false));
-        var crlf = Build(CopyFixture("crlf", crlf: true));
+        var lf = Build(CopyFamilyFixture(Path.Combine(_folder, "lf")));
+        var crlf = Build(CopyFamilyFixture(Path.Combine(_folder, "crlf"), crlf: true));
 
         Assert.True(lf.Exit == 0 && crlf.Exit == 0, lf.Error + crlf.Error);
         Assert.Equal(lf.Bundle, crlf.Bundle);
@@ -83,6 +105,24 @@ public sealed class BundleBuildTests : IDisposable
 
         Assert.Equal(1, exit);
         Assert.Contains(source + "(2,", error);
+    }
+
+    [Fact]
+    public void A_compile_error_inside_a_module_names_the_module_file_and_line()
+    {
+        var folder = CopyFamilyFixture(Path.Combine(_folder, "broken-module"));
+        var module = Path.Combine(folder, "khaoz", "shared.slang");
+        File.WriteAllText(
+            Path.Combine(folder, "programs.json"),
+            """{ "programs": [{ "id": "a.one", "source": "a/one.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }] }""");
+        File.WriteAllText(
+            module,
+            "module \"khaoz.shared\";\n\npublic float4 sharedColor()\n{\n    return undefinedThing;\n}\n");
+
+        var (exit, error, _) = Build(folder);
+
+        Assert.Equal(1, exit);
+        Assert.Contains(module + "(5,", error);
     }
 
     [Theory]
@@ -135,11 +175,21 @@ public sealed class BundleBuildTests : IDisposable
     private string CopyFixture(string name, bool crlf)
     {
         var folder = Path.Combine(_folder, name);
-        Directory.CreateDirectory(folder);
-        foreach (var file in new[] { "sprite.slang", "line-endings.slang", "programs.json" })
+        return CopyFixtures(Path.Combine(AppContext.BaseDirectory, "Fixtures"), folder, crlf, "sprite.slang", "line-endings.slang", "programs.json");
+    }
+
+    internal static string CopyFamilyFixture(string folder, bool crlf = false) =>
+        CopyFixtures(Path.Combine(AppContext.BaseDirectory, "Fixtures", "families"), folder, crlf,
+            "programs.json", "a/programs.json", "a/one.slang", "khaoz/shared.slang");
+
+    private static string CopyFixtures(string fixture, string folder, bool crlf, params string[] files)
+    {
+        foreach (var file in files)
         {
-            var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", file)).Replace("\r\n", "\n");
-            File.WriteAllText(Path.Combine(folder, file), crlf ? text.Replace("\n", "\r\n") : text);
+            var text = File.ReadAllText(Path.Combine(fixture, file)).Replace("\r\n", "\n");
+            var destination = Path.Combine(folder, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.WriteAllText(destination, crlf ? text.Replace("\n", "\r\n") : text);
         }
         return folder;
     }

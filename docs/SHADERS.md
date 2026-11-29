@@ -37,7 +37,7 @@ A project lists its programs in a `programs.json` beside its sources:
 }
 ```
 
-- `id` names the program in the bundle and is unique in the manifest.
+- `id` names the program in the bundle and is unique across the root manifest and all its family manifests.
 - `source` is the program's entry file, a `.slang` file at a relative path inside the manifest folder.
 - `vertex` and `fragment` name the Slang entry points, and each is an identifier.
 - `vertexPreciseMath` is optional and defaults to false. [Precise vertex math](#precise-vertex-math) describes
@@ -47,7 +47,22 @@ A project lists its programs in a `programs.json` beside its sources:
   build step passes to slangc as `-D NAME=value` for every stage and target of that variant. A runtime caller
   picks one with `bundle.Get(id, variant)`, and the empty name is the default.
 
-The build step refuses any other shape with `ManifestInvalid`, naming the program when it has read its id.
+A root manifest can list `include`, `programs`, or both:
+
+```json
+{ "include": ["post/programs.json"] }
+```
+
+Each include uses `/` and points to a `programs.json` one folder below the root manifest. A family manifest
+lists its own `programs`. Each id starts with the family folder and a dot, such as `post.blit`. A `source`
+path such as `blit.slang` is relative to the family manifest's folder. The build reads the root programs
+followed by each listed family's programs. The bundle sorts by id then variant, so reordering the include
+list preserves the bundle bytes.
+
+The build step refuses an invalid manifest with `ManifestInvalid`, naming the manifest and setting
+`ProgramId` when it has read the id. A repeated or invalid include path, or an include in a family manifest,
+sets `Parameter` to the offending path when available. A duplicate id or an id outside its family prefix
+sets both `ProgramId` and `Parameter` to the id.
 
 ## Writing a program
 
@@ -55,10 +70,7 @@ The build step refuses any other shape with `ManifestInvalid`, naming the progra
   renderer's declared layouts mean the same set and binding on every backend.
 - slangc reflects every global of the compiled file into the program's bindings, used or not, and the build
   step requires the vertex and fragment reflection to agree. So an entry file declares exactly the resources
-  its program binds, and two programs with different resources get two entry files. Code they share lives in
-  a module (`import khaoz.sprite;` reads `khaoz/sprite.slang` under the manifest folder) that declares types
-  and functions but no resources, because slangc numbers an imported module's globals after the entry file's
-  own, which would break the Direct3D 11 register rule.
+  its program binds, and two programs with different resources get two entry files.
 - Declare resources in set then binding order, which keeps every register file in the order that rule needs.
 - A vertex output is one flat struct of varyings. slangc 2026.23 crashes emitting Metal for a vertex output
   that nests a struct of two or more varyings
@@ -71,6 +83,13 @@ The build step refuses any other shape with `ManifestInvalid`, naming the progra
   built-in through a `__target_switch` (see `KhaozEngine.Gpu/Shaders/scaledCopy.slang`). On SPIR-V slangc lowers
   `SV_VertexID` to `VertexIndex` minus `BaseVertex`, which declares the `DrawParameters` capability the engine's
   Vulkan device does not enable, so Vulkan validation refuses the module.
+
+### Shared modules
+
+Put shared types and functions in a named module under the root manifest folder. For example,
+`khaoz/shared.slang` declares `module "khaoz.shared";` and a program in any family imports it with
+`import khaoz.shared;`. Shared modules declare no resources because slangc numbers an imported module's
+globals after the entry file's own, which would break the Direct3D 11 register rule.
 
 ## The bundle
 
@@ -144,8 +163,10 @@ which does nothing for a project without the property. With it, the project gain
 ### Incrementality
 
 `KhaozBuildShaders` declares its inputs and its one output, so a build with nothing changed skips the tool
-and embeds the existing bundle. The inputs are the manifest, every `*.slang` file under the manifest's folder
-(the `KhaozShaderSource` item, which a project can extend), `build/slangc.pins.json` and the tool assembly.
+and embeds the existing bundle. The inputs are the root manifest, every `programs.json` under its folder
+(`KhaozShaderManifestPart`), every `*.slang` file under the same folder (`KhaozShaderSource`, which a project
+can extend), `build/slangc.pins.json` and the tool assembly. The explicit include and program lists determine
+bundle membership.
 A tool rebuild therefore rebuilds every bundle, and a tool change runs full Product CI. The tool writes the
 bundle through a rename, so MSBuild never sees a half-written output. Design-time builds skip the target, and
 `dotnet clean` removes the bundle.
@@ -156,7 +177,8 @@ The tool copies every `.slang` file under the manifest folder into a work folder
 Windows checkout with `core.autocrlf` builds the same bundle bytes as an LF checkout. It then runs slangc once per
 entry point, variant and target, with each argument passed separately:
 
-- every call: `-matrix-layout-column-major -line-directive-mode none -diagnostic-format vs -diagnostic-color never`.
+- every call: `-I <staged root>` for imports, plus
+  `-matrix-layout-column-major -line-directive-mode none -diagnostic-format vs -diagnostic-color never`.
   The last two change diagnostics only, never output.
 - SPIR-V: `-target spirv -profile spirv_1_3`. Metal: `-target metal`. HLSL: `-target hlsl -profile sm_5_0`.
 - a precise vertex stage adds `-fp-mode precise -O0`.
@@ -168,7 +190,7 @@ proves on every CI host.
 
 The tool exits 1 when slangc or spirv-val rejects a shader and 2 on any other refusal, and either fails the
 build. slangc diagnostics use the `file(line,col): error` form, so MSBuild reports them as errors at the
-shader source line.
+original source line in an entry file or an imported module.
 
 ### slangc: the pin, the override and the cache
 

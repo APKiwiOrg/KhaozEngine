@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json;
 using KhaozEngine.ShaderBuild;
 using Xunit;
 
@@ -60,6 +61,84 @@ public sealed class ShaderManifestTests : IDisposable
         var refusal = Assert.Throws<ShaderBuildException>(() => ShaderManifest.Load(Write(json)));
 
         Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+    }
+
+    [Fact]
+    public void An_included_manifest_contributes_its_programs_with_root_relative_sources()
+    {
+        var manifest = ShaderManifest.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "families", "programs.json"));
+
+        var program = Assert.Single(manifest.Programs);
+        Assert.Equal(("a.one", "a/one.slang"), (program.Id, program.Source));
+    }
+
+    [Theory]
+    [InlineData("""{ "include": ["a/programs.json"], "programs": [{ "id": "a.one", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }] }""", "a.one", "a.one")]
+    [InlineData("""{ "include": ["a/programs.json", "a/programs.json"] }""", "a/programs.json", null)]
+    public void A_duplicate_id_or_include_is_refused_naming_it(string root, string named, string? programId)
+    {
+        WriteFamily("""{ "programs": [{ "id": "a.one", "source": "one.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }] }""");
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => ShaderManifest.Load(Write(root)));
+
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal(named, refusal.Parameter);
+        Assert.Equal(programId, refusal.ProgramId);
+    }
+
+    [Fact]
+    public void An_id_outside_its_family_prefix_is_refused()
+    {
+        WriteFamily("""{ "programs": [{ "id": "b.one", "source": "one.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }] }""");
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => ShaderManifest.Load(Write("""{ "include": ["a/programs.json"] }""")));
+
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal("b.one", refusal.Parameter);
+        Assert.Equal("b.one", refusal.ProgramId);
+    }
+
+    [Fact]
+    public void An_included_manifest_that_includes_again_is_refused()
+    {
+        WriteFamily("""{ "include": ["b/programs.json"], "programs": [] }""");
+        var nested = Path.Combine(_folder, "a", "b");
+        Directory.CreateDirectory(nested);
+        File.WriteAllText(Path.Combine(nested, "programs.json"), """{ "programs": [] }""");
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => ShaderManifest.Load(Write("""{ "include": ["a/programs.json"] }""")));
+
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal("b/programs.json", refusal.Parameter);
+    }
+
+    [Theory]
+    [InlineData("a\\programs.json")]
+    [InlineData("a/b/programs.json")]
+    [InlineData("../programs.json")]
+    [InlineData("a/other.json")]
+    public void An_include_outside_the_family_manifest_layout_is_refused(string include)
+    {
+        var folder = Path.Combine(_folder, "root");
+        Directory.CreateDirectory(folder);
+        var part = Path.Combine(folder, include);
+        Directory.CreateDirectory(Path.GetDirectoryName(part)!);
+        File.WriteAllText(part, """{ "programs": [] }""");
+        var root = Path.Combine(folder, "programs.json");
+        File.WriteAllText(root, JsonSerializer.Serialize(new { include = new[] { include } }));
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => ShaderManifest.Load(root));
+
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal(include, refusal.Parameter);
+    }
+
+    private void WriteFamily(string json)
+    {
+        var family = Path.Combine(_folder, "a");
+        Directory.CreateDirectory(family);
+        File.WriteAllText(Path.Combine(family, "one.slang"), "");
+        File.WriteAllText(Path.Combine(family, "programs.json"), json);
     }
 
     private string Write(string json)

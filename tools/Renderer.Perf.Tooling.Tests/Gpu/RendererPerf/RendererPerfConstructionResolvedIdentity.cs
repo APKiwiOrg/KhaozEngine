@@ -29,7 +29,8 @@ internal static class RendererPerfConstructionResolvedIdentity
         {
             if (r.Kind == RendererPerfPipelineKind.Compute)
             {
-                w.Write("compute,main,no-specialization"); w.Write(identity.ShaderArtifactSha256.Sha256!); w.Write(layout);
+                string entry = backend == GpuBackendKind.Direct3D11Native ? identity.Stages[0].EntryPoint : "main";
+                w.Write($"compute,{entry},no-specialization"); w.Write(identity.ShaderArtifactSha256.Sha256!); w.Write(layout);
                 w.Write(identity.LocalSizeX); w.Write(identity.LocalSizeY); w.Write(identity.LocalSizeZ); return;
             }
             var g = r.Graphics!;

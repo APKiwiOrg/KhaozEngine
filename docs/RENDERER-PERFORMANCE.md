@@ -638,6 +638,11 @@ reader refuses inventory/1 without migration, changed hashes, unused or duplicat
 references and noncanonical order. Live publication, offline verification and baseline publication
 share this codec and its production-to-replay correspondence checks.
 
+Bundled compute recipes also retain the program id, variant and backend in their content identity.
+Cold replay resolves that key from the shader program source and verifies the compute entry point,
+decoded SPIR-V bytes or exact MSL or HLSL text, and all three workgroup dimensions before creating
+the shader. GLSL recipes omit the bundle reference and retain their existing identity.
+
 `GpuDiagnosticDigest` carries a nullable SHA-256, provenance, status and reason. Available identities
 require a lowercase 64-digit hash of actual nonempty bytes. Unsupported or Invalid identities require
 a null hash and an explicit cause. Metal retains MSL as source, with its native artifact Unsupported.

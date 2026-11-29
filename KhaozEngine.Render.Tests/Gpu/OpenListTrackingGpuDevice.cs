@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 
@@ -178,9 +179,7 @@ namespace KhaozEngine.Tests.Gpu
         }
         public void Dispose() => _inner.Dispose();
 
-        /// <summary>Forwards to the fake factory, except that command lists report their open/close to the device
-        /// and the two compute creates hand back inert handles (the fake factory throws for them, since it reports
-        /// no compute).</summary>
+        /// <summary>Forwards to the fake factory with tracked command lists and inert compute resources.</summary>
         sealed class TrackingFactory : IGpuResourceFactory
         {
             readonly IGpuResourceFactory _inner;
@@ -210,8 +209,15 @@ namespace KhaozEngine.Tests.Gpu
                 => _inner.CreateGraphicsPipeline(d);
             public IGpuCommandList CreateCommandList() => new TrackingCommandList(_device);
             public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => new StubComputeShader();
+            public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => new StubComputeShader(program);
             public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
-                => new StubComputePipeline();
+            {
+                if (d.Shader is StubComputeShader { Program: { } program })
+                    GpuShaderBindingCheck.RequireMatches(program, d.ResourceLayouts.Select(l => l is IFakeDescribedLayout described
+                        ? described.Description
+                        : throw new InvalidOperationException("A compiled program's pipeline needs layouts that remember their description.")).ToArray());
+                return new StubComputePipeline();
+            }
             // The fake factory throws for this, which is the right answer when the device reports no fences.
             public IGpuFence CreateFence()
             {
@@ -270,11 +276,12 @@ namespace KhaozEngine.Tests.Gpu
             public void Dispose() { }
         }
 
-        sealed class StubComputeShader : IGpuComputeShader
+        sealed class StubComputeShader(GpuComputeProgram? program = null) : IGpuComputeShader
         {
-            public uint ThreadGroupSizeX => 1;
-            public uint ThreadGroupSizeY => 1;
-            public uint ThreadGroupSizeZ => 1;
+            internal GpuComputeProgram? Program { get; } = program;
+            public uint ThreadGroupSizeX => Program?.ThreadGroupSizeX ?? 1;
+            public uint ThreadGroupSizeY => Program?.ThreadGroupSizeY ?? 1;
+            public uint ThreadGroupSizeZ => Program?.ThreadGroupSizeZ ?? 1;
             public void Dispose() { }
         }
 

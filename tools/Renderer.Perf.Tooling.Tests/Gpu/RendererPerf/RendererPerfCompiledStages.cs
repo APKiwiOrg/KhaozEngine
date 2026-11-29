@@ -24,6 +24,24 @@ internal static class RendererPerfCompiledStages
         _ => throw new NotSupportedException($"No compiled-program capture for {backend}."),
     };
 
+    internal static (string Stage, string EntryPoint, string Source)[] For(GpuComputeProgram program, GpuBackendKind backend) => backend switch
+    {
+        GpuBackendKind.VulkanNative => [("compute", "main", Convert.ToBase64String(program.Compute.Spirv.Span))],
+        GpuBackendKind.MetalNative => [("compute", program.Compute.EntryPoint, program.Compute.Msl)],
+        GpuBackendKind.Direct3D11Native => [("compute", program.Compute.EntryPoint, program.Compute.Hlsl)],
+        _ => throw new NotSupportedException($"No compiled-program capture for {backend}."),
+    };
+
+    internal static bool MatchesCompute(RendererPerfStageSource stage, GpuShaderStageCode code, GpuBackendKind backend)
+        => stage.Stage == "compute" && backend switch
+        {
+            GpuBackendKind.VulkanNative => stage.EntryPoint == "main"
+                && TryDecodeSpirv(stage.Source, out var bytes) && bytes.SequenceEqual(code.Spirv.Span),
+            GpuBackendKind.MetalNative => stage.EntryPoint == code.EntryPoint && stage.Source == code.Msl,
+            GpuBackendKind.Direct3D11Native => stage.EntryPoint == code.EntryPoint && stage.Source == code.Hlsl,
+            _ => false,
+        };
+
     /// <summary>The source encoding a backend's identity gives a compiled program's stages, or null for a backend without compiled programs.</summary>
     internal static string? BundleEncoding(GpuBackendKind backend) => backend switch
     {
@@ -41,11 +59,17 @@ internal static class RendererPerfCompiledStages
             case Glsl or BundleMsl or BundleHlsl:
                 return GpuDiagnosticIdentityEncoding.Text(source, encoding);
             case BundleSpirv:
-                var bytes = new byte[source.Length];
-                return Convert.TryFromBase64String(source, bytes, out int written)
-                    ? GpuDiagnosticIdentityEncoding.Bytes(bytes.AsSpan(0, written), encoding) : null;
+                return TryDecodeSpirv(source, out var bytes) ? GpuDiagnosticIdentityEncoding.Bytes(bytes, encoding) : null;
             default:
                 return null;
         }
+    }
+
+    static bool TryDecodeSpirv(string source, out ReadOnlySpan<byte> bytes)
+    {
+        var buffer = new byte[source.Length];
+        bool decoded = Convert.TryFromBase64String(source, buffer, out int written);
+        bytes = buffer.AsSpan(0, written);
+        return decoded;
     }
 }

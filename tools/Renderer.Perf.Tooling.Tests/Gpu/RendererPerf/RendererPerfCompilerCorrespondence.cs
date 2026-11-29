@@ -146,25 +146,31 @@ internal static class RendererPerfCompilerCorrespondence
 
     /// <summary>Why captured stages disagree with a witness's stages, empty when every stage matches.</summary>
     internal static ImmutableArray<string> StageReasons(ImmutableArray<RendererPerfStageSource> stages,
-        ImmutableArray<GpuPipelineStageIdentity> actual, GpuBackendKind backend, RendererPerfPipelineKind kind)
+        ImmutableArray<GpuPipelineStageIdentity> actual, GpuBackendKind backend, RendererPerfPipelineKind kind,
+        GpuBackendKind? bundleBackend = null)
     {
         var reasons = ImmutableArray.CreateBuilder<string>();
         void Require(bool condition, string reason) { if (!condition) reasons.Add(reason); }
         Require(stages.Length == (kind == RendererPerfPipelineKind.Compute ? 1 : 2) && stages.Length == actual.Length,
             "Recipe stage membership disagrees.");
         // Every stage of one program shares one source encoding, GLSL or the bundle form of this backend.
-        string? encoding = kind == RendererPerfPipelineKind.Compute ? RendererPerfCompiledStages.Glsl
-            : actual.Select(a => a.SourceSha256.Source).Distinct(StringComparer.Ordinal).Count() == 1 ? actual[0].SourceSha256.Source : null;
-        Require(encoding == RendererPerfCompiledStages.Glsl || (encoding is not null && encoding == RendererPerfCompiledStages.BundleEncoding(backend)),
+        string? encoding = actual.IsDefaultOrEmpty ? null : actual[0].SourceSha256.Source;
+        string? compiledEncoding = RendererPerfCompiledStages.BundleEncoding(backend);
+        bool validEncoding = bundleBackend.HasValue
+            ? bundleBackend == backend && encoding == compiledEncoding
+            : encoding == RendererPerfCompiledStages.Glsl || kind == RendererPerfPipelineKind.Graphics && encoding == compiledEncoding;
+        Require(encoding is not null && validEncoding && actual.All(s => s.SourceSha256.Source == encoding),
             "Witness stage source encoding is mixed or foreign to the backend.");
         for (int n = 0; n < Math.Min(stages.Length, actual.Length); n++)
         {
             var s = stages[n]; var a = actual[n];
-            // A compiled program's Direct3D 11 stage keeps its Slang entry point name, and every other stage is main.
-            bool slangEntry = backend == GpuBackendKind.Direct3D11Native && encoding == RendererPerfCompiledStages.BundleHlsl;
-            if (backend is GpuBackendKind.VulkanNative or GpuBackendKind.Direct3D11Native)
-                Require((slangEntry ? s.EntryPoint.Length > 0 : s.EntryPoint == "main") && s.Stage == (kind == RendererPerfPipelineKind.Compute ? "compute"
-                    : n == 0 ? "vertex" : backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment"),
+            bool slangEntry = encoding is RendererPerfCompiledStages.BundleHlsl or RendererPerfCompiledStages.BundleMsl;
+            if (kind == RendererPerfPipelineKind.Compute)
+                Require(s.Stage == "compute" && (slangEntry ? s.EntryPoint.Length > 0 : s.EntryPoint == "main"),
+                    "Compute stage or entry point is foreign.");
+            else if (backend is GpuBackendKind.VulkanNative or GpuBackendKind.Direct3D11Native)
+                Require((slangEntry ? s.EntryPoint.Length > 0 : s.EntryPoint == "main")
+                    && s.Stage == (n == 0 ? "vertex" : backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment"),
                     "Primary backend stage or entry point is foreign.");
             Require(s.Stage == a.Stage && s.EntryPoint == a.EntryPoint && encoding is not null
                 && a.SourceSha256 == RendererPerfCompiledStages.Digest(s.Source, encoding),
@@ -182,8 +188,10 @@ internal static class RendererPerfCompilerCorrespondence
             "Witness does not identify the full actual device configuration.");
         Require(w.CodeGenerationSha256.Source == "khaozengine.pipeline-code-generation/1", "Unknown code-generation encoding provenance.");
         Require(w.CodeGenerationSha256 == r.CodeGenerationSha256, "Recipe code-generation identity disagrees.");
-        var stages = i.Shaders[r.ShaderId].Stages;
-        reasons.AddRange(StageReasons(stages, w.Stages, configuration.Backend, r.Kind));
+        var shader = i.Shaders[r.ShaderId];
+        var stages = shader.Stages;
+        Require(shader.BundleProgram is null || r.Kind == RendererPerfPipelineKind.Compute, "Bundle reference requires a compute recipe.");
+        reasons.AddRange(StageReasons(stages, w.Stages, configuration.Backend, r.Kind, shader.BundleProgram?.Backend));
         for (int n = 0; n < Math.Min(stages.Length, w.Stages.Length); n++)
         {
             var s = stages[n];

@@ -32,12 +32,12 @@ function(khaoz_sdl_add_linux_joystick)
     string(SUBSTRING "${source}" ${fields_start} ${fields_length} fields)
     string(SUBSTRING "${source}" ${timestamp_start} ${timestamp_length} timestamp)
     set(generated "${CMAKE_CURRENT_BINARY_DIR}/sdl/SDL_evdev_timestamp.c")
-    file(GENERATE OUTPUT "${generated}" CONTENT
-        "${license}// Extracted from SDL_evdev.c for the Linux joystick driver.\n#include \"SDL_internal.h\"\n#include \"core/linux/SDL_evdev.h\"\n#include <linux/input.h>\n\n${fields}${timestamp}")
+    file(CONFIGURE OUTPUT "${generated}" CONTENT
+        "${license}// Extracted from SDL_evdev.c for the Linux joystick driver.\n#include \"SDL_internal.h\"\n#include \"core/linux/SDL_evdev.h\"\n#include <linux/input.h>\n\n${fields}${timestamp}"
+        @ONLY)
     set(joystick "${sdl_source}/src/joystick/linux/SDL_sysjoystick.c")
     target_sources(SDL3-static PRIVATE "${generated}" "${joystick}")
     target_compile_definitions(SDL3-static PRIVATE HAVE_LINUX_INPUT_H=1)
-    set_source_files_properties("${generated}" PROPERTIES GENERATED ON)
     set_source_files_properties("${generated}" "${joystick}" TARGET_DIRECTORY SDL3-static PROPERTIES
         COMPILE_DEFINITIONS SDL_INPUT_LINUXEV=1
         SKIP_PRECOMPILE_HEADERS ON)

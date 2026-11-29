@@ -71,7 +71,8 @@ engine button bits and normalized axes. Player slots, deadzones and rumble polic
 Linux builds X11 and Wayland. X11 client libraries, Wayland client, cursor and EGL, xkbcommon,
 udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The build excludes
 KMSDRM, libdecor and the Linux console keyboard path. X11 and Wayland handle their own keyboard
-input, and the Linux joystick backend retains its evdev timestamps.
+input, and the Linux joystick backend retains its evdev timestamps. Configuration writes the
+extracted timestamp source before Ninja records its compile dependency.
 
 The Linux build-tree CMake adaptation gives SDL its own Wayland and D-Bus package queries. They
 use verified header and library paths and installed version metadata. The vendor sources stay

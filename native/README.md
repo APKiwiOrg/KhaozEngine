@@ -38,6 +38,39 @@ build installs the union for core and the selected domains before CMake runs. Ub
 and lint jobs use the same domains and install their prerequisites from
 `native/ci/linux-lint-packages/<domain>.txt`.
 
+### Platform domain
+
+Pass `-DKHAOZ_NATIVE_DOMAINS=platform` to configure the vendored SDL3 static library. It builds
+video, events, joystick and gamepad support with HIDAPI, including offscreen and dummy video
+drivers. It retains Vulkan surface and macOS Metal view support for the engine's render backends.
+The SDL audio, render, GPU, camera, dialog, tray, haptic, sensor, process and storage backends are
+disabled. SDL's dynamic API is disabled. The platform registers both headless CTest cases through
+`khaoz_native_tests`. A separate C executable links SDL for runtime dependency inspection.
+
+Linux builds X11 and Wayland. X11 client libraries, Wayland client, cursor and EGL, xkbcommon,
+udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The build excludes
+KMSDRM, libdecor and the Linux console keyboard path. X11 and Wayland handle their own keyboard
+input, and the Linux joystick backend retains its evdev timestamps.
+
+The Linux build-tree CMake adaptation gives SDL its own Wayland and D-Bus package queries. They
+use verified header and library paths and installed version metadata. The vendor sources stay
+unchanged, and other domains can use CMake's normal pkg-config commands. The image's
+`wayland-scanner` reads the vendored XML into the build directory. Configuration requires the
+offscreen, dummy, X11 and Wayland drivers on Linux and requires the X11 and Wayland runtime
+loading paths.
+
+On Windows, SDL builds RawInput, XInput, Windows.Gaming.Input, DirectInput and HIDAPI with the
+static CRT. CMake uses SDL's actual SDK probes for XInput, Windows.Gaming.Input and DirectInput and
+requires the resulting drivers. It also requires DXGI and DXGI 1.6 for display and HDR discovery,
+Tablet PC support for pen gesture handling, RoAPI for WinRT initialization and Shell Scaling
+for DPI support.
+
+CMake pre-answers the GameInput header probe as absent because the driver requires GDK sources
+outside the vendor set. It also skips the Direct3D 9, Direct3D 11, DirectDraw and unused DXGI 1.5
+probes, the DirectSound and WASAPI header probes, the Media Foundation camera probe and the
+Windows Sensors probe. The platform build delegates rendering and audio to the engine's backends
+and disables SDL camera and sensor subsystems.
+
 ## ABI ownership
 
 `include/khaoz/khaoz_core.h` defines the library-wide ABI version, fixed-width status type, Cdecl
@@ -132,6 +165,8 @@ the stage artifact. Pack verification uses an isolated feed outside the checkout
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results.
+Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
+Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory
@@ -142,3 +177,11 @@ runner. The Linux musl smoke requires the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
 includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
 These jobs contribute to `CI passed`.
+
+The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest
+in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
+snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. Its isolated
+configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
+
+The SDL report reads dependency and source evidence from the qualified build. It applies the
+native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

@@ -5,6 +5,9 @@ import argparse
 from collections import Counter
 import xml.etree.ElementTree as ET
 
+from native_source import NATIVE
+from native_stage import domain_set
+
 LOADER_CLASS = "KhaozEngine.Tests.Native.NativeLoaderTests."
 REQUIRED = {
     "loader": {
@@ -34,7 +37,16 @@ REQUIRED = {
 }
 
 
-def check_results(root, suite):
+def domain_ctest_names(domains, native):
+    required = set()
+    for domain in domain_set(domains):
+        declaration = native / "ci" / "required-ctest" / f"{domain}.txt"
+        names = (line.strip() for line in declaration.read_text(encoding="utf-8").splitlines())
+        required.update(name for name in names if name and not name.startswith("#"))
+    return required
+
+
+def check_results(root, suite, domains="", native=NATIVE):
     if suite != "ctest":
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -50,6 +62,8 @@ def check_results(root, suite):
         raise ValueError("No native test cases executed")
 
     required = REQUIRED[suite]
+    if suite == "ctest":
+        required = required | domain_ctest_names(domains, native)
     counts = Counter(name for name, _ in results)
     missing = sorted(name for name in required if counts[name] != 1)
     failed = sorted(name for name, passed in results if not passed)
@@ -62,9 +76,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results")
     parser.add_argument("--suite", choices=REQUIRED, required=True)
+    parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
     args = parser.parse_args()
+    if args.domains and args.suite != "ctest":
+        parser.error("--domains requires the ctest suite")
     try:
-        count = check_results(ET.parse(args.results).getroot(), args.suite)
+        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

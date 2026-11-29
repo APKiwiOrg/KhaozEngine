@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 
 SCRIPTS = Path(__file__).resolve().parent
 WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
+SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 CHECK_RESULTS = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))["check_results"]
 LOADER_NAMES = [
     "KhaozEngine.Tests.Native.NativeLoaderTests." + name for name in (
@@ -53,6 +54,21 @@ class NativeCiTests(unittest.TestCase):
                 with self.subTest(suite=suite, name=name), self.assertRaises(ValueError):
                     CHECK_RESULTS(results(suite, ["unrelated" if item == name else item for item in names]), suite)
 
+    def test_selected_ctest_domain_requires_each_declared_case(self):
+        suite = "ctest"
+        domain_cases = ["gpu.RequiredFirst", "gpu.RequiredSecond"]
+        names = CTEST_NAMES + domain_cases
+        with tempfile.TemporaryDirectory() as temp:
+            native = Path(temp)
+            declaration = native / "ci" / "required-ctest" / "gpu.txt"
+            declaration.parent.mkdir(parents=True)
+            declaration.write_text("\n".join(domain_cases) + "\n", encoding="utf-8")
+            self.assertEqual(CHECK_RESULTS(results(suite, names), suite, "gpu", native), len(names))
+            for name in domain_cases:
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    incomplete = results(suite, ["unrelated" if item == name else item for item in names])
+                    CHECK_RESULTS(incomplete, suite, "gpu", native)
+
     def test_required_cases_must_execute_and_pass(self):
         for suite, names in (("loader", LOADER_NAMES), ("ctest", CTEST_NAMES)):
             self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))
@@ -76,7 +92,12 @@ class NativeCiTests(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         lint = workflow.split("\n  native-lint:\n", 1)[1].split("\n  ci-passed:\n", 1)[0]
         self.assertIn("DOMAINS: ${{ needs.scope.outputs.native-domains }}", lint)
-        install = next(line.strip() for line in lint.splitlines() if "install-linux-build-packages.sh" in line)
+        self.assertIn("--build-arg DOMAINS", lint)
+        image = SANITIZER_IMAGE.read_text(encoding="utf-8")
+        self.assertIn("ARG DOMAINS", image.splitlines())
+        install = next(line.strip().removeprefix("&& ").removesuffix("\\").strip()
+                       for line in image.splitlines() if 'install-linux-build-packages.sh "$DOMAINS" ubuntu' in line)
+        install = install.replace("/tmp/khaoz-native/scripts/", "native/scripts/", 1)
         configure = next(line.strip() for line in lint.splitlines() if "cmake --preset linux-x64-asan" in line)
 
         with tempfile.TemporaryDirectory() as temp:

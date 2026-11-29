@@ -378,8 +378,6 @@ def pe_exports(output, library):
             raise ValueError(f"unexpected forwarded PE export: {line.strip()}")
         if len(columns) < 4 or columns[3] == "[NONAME]":
             raise ValueError(f"unexpected ordinal-only PE export: {line.strip()}")
-        if len(columns) > 4 and (len(columns) != 6 or columns[4] != "=" or columns[5] != columns[3]):
-            raise ValueError(f"unexpected aliased PE export: {line.strip()}")
         exports.add(columns[3])
     return exports
 

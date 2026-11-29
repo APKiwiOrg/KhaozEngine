@@ -78,10 +78,12 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
         with self.subTest(row="identity export"):
             output = "    ordinal hint RVA      name\n2    1 00001150 khaoz_last_error_message = khaoz_last_error_message\nSummary\n"
             self.assertEqual(PHYSICS_ABI.pe_exports(output, "khaoz_native.dll"), {"khaoz_last_error_message"})
-        with self.subTest(row="aliased export"):
+        with self.subTest(row="symbol-annotated export"):
             output = "    ordinal hint RVA      name\n3    2 00001160 khaoz_native_abi_version = other_symbol\nSummary\n"
-            with self.assertRaises(ValueError):
-                PHYSICS_ABI.pe_exports(output, "khaoz_native.dll")
+            self.assertEqual(PHYSICS_ABI.pe_exports(output, "khaoz_native.dll"), {"khaoz_native_abi_version"})
+        with self.subTest(row="folded symbol annotation"):
+            output = "    ordinal hint RVA      name\n2    1 00001830 khaoz_native_abi_version = ?GetSubType@DistanceConstraint@JPH@@UEBA?AW4EConstraintSubType@2@XZ (public: virtual enum JPH::EConstraintSubType __cdecl JPH::DistanceConstraint::GetSubType(void)const )\nSummary\n"
+            self.assertEqual(PHYSICS_ABI.pe_exports(output, "khaoz_native.dll"), {"khaoz_native_abi_version"})
         with self.subTest(row="forwarded export"):
             output = "    ordinal hint RVA      name\n4    3          khaoz_native_abi_version (forwarded to OTHER.khaoz_native_abi_version)\nSummary\n"
             with self.assertRaises(ValueError):

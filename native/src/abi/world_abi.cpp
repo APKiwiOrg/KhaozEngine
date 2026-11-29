@@ -22,7 +22,8 @@ khaoz_status KHAOZ_CALL khaoz_physics_apply(khaoz_token world, const khaoz_batch
     *error = {0, 0, UINT32_MAX, 0};
     if (!batch)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    return with_world<std::unique_lock<std::shared_mutex>>(world, [&](auto& owner) { return owner.apply(*batch, *error); });
+    return with_world<std::unique_lock<std::shared_mutex>>(world,
+                                                           [&](auto& owner) { return owner.apply(*batch, *error); });
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
@@ -31,7 +32,8 @@ khaoz_status KHAOZ_CALL khaoz_physics_step_prepare(khaoz_token world, float dt, 
     if (!pending)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     *pending = 0;
-    return with_world<std::unique_lock<std::shared_mutex>>(world, [&](auto& owner) { return owner.prepare(dt, collision_steps, *pending); });
+    return with_world<std::unique_lock<std::shared_mutex>>(
+        world, [&](auto& owner) { return owner.prepare(dt, collision_steps, *pending); });
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
@@ -40,7 +42,8 @@ khaoz_status KHAOZ_CALL khaoz_physics_publish(khaoz_token world, uint64_t pendin
     if (!completed || accept > 1)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     *completed = 0;
-    return with_world<std::unique_lock<std::shared_mutex>>(world, [&](auto& owner) { return owner.publish(pending, accept == 1, *completed); });
+    return with_world<std::unique_lock<std::shared_mutex>>(
+        world, [&](auto& owner) { return owner.publish(pending, accept == 1, *completed); });
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The public C ABI fixes this parameter order.
@@ -51,5 +54,6 @@ khaoz_status KHAOZ_CALL khaoz_physics_read(khaoz_token world, uint64_t tick, uin
     *counts = {};
     using khaoz::physics::RecordKind;
     const auto kind = record_kind <= UINT8_MAX ? RecordKind(record_kind) : RecordKind::unsupported;
-    return with_world<std::shared_lock<std::shared_mutex>>(world, [&](auto& owner) { return owner.read(tick, kind, dst, cap, *counts); });
+    return with_world<std::shared_lock<std::shared_mutex>>(
+        world, [&](auto& owner) { return owner.read(tick, kind, dst, cap, *counts); });
 }

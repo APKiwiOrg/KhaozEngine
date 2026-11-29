@@ -36,8 +36,8 @@ bool finite(khaoz_vec3 value) noexcept {
 }
 
 World::World(uint32_t identity, const khaoz_world_desc& desc)
-    : runtime_(runtime()), scratch_(desc.scratch_capacity), bodies_(identity), identity_(identity), body_capacity_(desc.body_capacity),
-      contact_capacity_(desc.contact_capacity), worker_mode_(desc.worker_mode) {
+    : runtime_(runtime()), scratch_(desc.scratch_capacity), bodies_(identity), identity_(identity),
+      body_capacity_(desc.body_capacity), contact_capacity_(desc.contact_capacity), worker_mode_(desc.worker_mode) {
     physics_.Init(desc.body_capacity, 0, desc.pair_capacity, desc.contact_capacity, layers_, layers_, layers_);
     physics_.SetGravity(to_vec(desc.gravity));
     physics_.SetContactListener(&contacts_);

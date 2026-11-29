@@ -56,7 +56,8 @@ add_subdirectory(third_party/jolt/Build jolt SYSTEM EXCLUDE_FROM_ALL)
 set_target_properties(Jolt PROPERTIES POSITION_INDEPENDENT_CODE ON MSVC_RUNTIME_LIBRARY MultiThreaded)
 
 if(MSVC)
-    add_compile_options(/W4 /WX /fp:precise "$<$<COMPILE_LANGUAGE:CXX>:/permissive->")
+    # The presets replace CMAKE_CXX_FLAGS with the machine floor, which drops MSVC's default /EHsc.
+    add_compile_options(/W4 /WX /fp:precise "$<$<COMPILE_LANGUAGE:CXX>:/permissive->" "$<$<COMPILE_LANGUAGE:CXX>:/EHsc>")
 else()
     add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 endif()

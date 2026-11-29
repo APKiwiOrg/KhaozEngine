@@ -56,10 +56,11 @@ struct MeshAudit {
     bool ShouldAbort() const { return !valid; }
     bool ShouldVisitNode(int) const { return true; }
 
-    int VisitNodes(JPH::Vec4Arg min_x, JPH::Vec4Arg min_y, JPH::Vec4Arg min_z, JPH::Vec4Arg max_x,
-                   JPH::Vec4Arg max_y, JPH::Vec4Arg max_z, JPH::UVec4& properties, int) const {
-        const auto valid_axes = JPH::UVec4::sOr(JPH::UVec4::sOr(JPH::Vec4::sLess(min_x, max_x),
-            JPH::Vec4::sLess(min_y, max_y)), JPH::Vec4::sLess(min_z, max_z));
+    int VisitNodes(JPH::Vec4Arg min_x, JPH::Vec4Arg min_y, JPH::Vec4Arg min_z, JPH::Vec4Arg max_x, JPH::Vec4Arg max_y,
+                   JPH::Vec4Arg max_z, JPH::UVec4& properties, int) const {
+        const auto valid_axes =
+            JPH::UVec4::sOr(JPH::UVec4::sOr(JPH::Vec4::sLess(min_x, max_x), JPH::Vec4::sLess(min_y, max_y)),
+                            JPH::Vec4::sLess(min_z, max_z));
         return JPH::CountAndSortTrues(valid_axes, properties);
     }
 
@@ -83,11 +84,10 @@ struct MeshAudit {
             const auto authored_a = points[indices[first]];
             const auto authored_b = points[indices[first + 1]];
             const auto authored_c = points[indices[first + 2]];
-            const auto authored_direction = (to_vec(authored_c) - to_vec(authored_a)).Cross(
-                                            to_vec(authored_b) - to_vec(authored_a));
+            const auto authored_direction =
+                (to_vec(authored_c) - to_vec(authored_a)).Cross(to_vec(authored_b) - to_vec(authored_a));
             const float winding = (c - a).Cross(b - a).Dot(authored_direction);
-            if (!std::isfinite(winding) || winding <= 0 ||
-                !keep_error(distance(from_vec(a), authored_a), max_error) ||
+            if (!std::isfinite(winding) || winding <= 0 || !keep_error(distance(from_vec(a), authored_a), max_error) ||
                 !keep_error(distance(from_vec(b), authored_b), max_error) ||
                 !keep_error(distance(from_vec(c), authored_c), max_error)) {
                 valid = false;
@@ -174,8 +174,8 @@ bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const
             offset[axis] = double(translation[axis]) - stored_translation[axis];
             for (uint32_t column = 0; column < 3; ++column) {
                 const auto extreme = (corner & (1u << column)) ? bounds.mMax[column] : bounds.mMin[column];
-                offset[axis] += (double(authored.GetColumn3(column)[axis]) - installed.GetColumn3(column)[axis]) *
-                    extreme;
+                offset[axis] +=
+                    (double(authored.GetColumn3(column)[axis]) - installed.GetColumn3(column)[axis]) * extreme;
             }
         }
         max_drift = std::max(max_drift, std::hypot(offset[0], offset[1], offset[2]));
@@ -195,8 +195,8 @@ bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, 
     return stream.complete() && audit.valid && audit.count == count;
 }
 
-bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points,
-                RepresentedGeometry& geometry, float& error) {
+bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,
+                float& error) {
     const auto point_count = hull.GetNumPoints();
     const auto face_count = hull.GetNumFaces();
     if (point_count < 4 || face_count < 4 || !std::isfinite(hull.GetVolume()) || hull.GetVolume() <= 0 ||
@@ -272,9 +272,8 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
             return false;
     }
     std::sort(faces.begin(), faces.end(), [](const auto& a, const auto& b) { return a.sorted < b.sorted; });
-    if (std::adjacent_find(faces.begin(), faces.end(), [](const auto& a, const auto& b) {
-            return a.sorted == b.sorted;
-        }) != faces.end())
+    if (std::adjacent_find(faces.begin(), faces.end(),
+                           [](const auto& a, const auto& b) { return a.sorted == b.sorted; }) != faces.end())
         return false;
 
     const auto leaf = uint32_t(geometry.leaves.size());
@@ -282,8 +281,8 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
         const auto& face = faces[feature];
         if (geometry.vertices.size() > UINT32_MAX - face.winding.size())
             return false;
-        geometry.faces.push_back({leaf, feature, uint32_t(geometry.vertices.size()), uint32_t(face.winding.size()),
-                                  face.normal});
+        geometry.faces.push_back(
+            {leaf, feature, uint32_t(geometry.vertices.size()), uint32_t(face.winding.size()), face.normal});
         for (const auto index : face.winding)
             geometry.vertices.push_back(vertices[index]);
     }
@@ -303,8 +302,9 @@ bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const JPH::Bod
         const auto local = leaf.solver->GetLocalBounds();
         const auto bounds = local.Transformed(JPH::Mat44::sRotationTranslation(rotation, center));
         // Round outward across the float matrix and composed COM transforms, including cancellation.
-        const auto magnitude = translation.Abs() + JPH::Vec3::sReplicate(leaf.position_com.Abs().ReduceMax() +
-            JPH::Vec3::sMax(local.mMin.Abs(), local.mMax.Abs()).ReduceMax());
+        const auto magnitude =
+            translation.Abs() + JPH::Vec3::sReplicate(leaf.position_com.Abs().ReduceMax() +
+                                                      JPH::Vec3::sMax(local.mMin.Abs(), local.mMax.Abs()).ReduceMax());
         const auto padding = magnitude * (16 * std::numeric_limits<float>::epsilon());
         const auto lower = from_vec(bounds.mMin - padding);
         const auto upper = from_vec(bounds.mMax + padding);
@@ -315,13 +315,21 @@ bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const JPH::Bod
                                  std::nextafter(upper.z, infinity)};
         if (!finite(minimum) || !finite(maximum) || !finite(from_vec(center)) || !rotation.IsNormalized())
             return false;
-        records.push_back({body.GetUserData(), shape_token(token), generation, id++, mobility(body),
-                           {from_vec(center), from_quat(rotation)}, minimum, maximum, layer_mask});
+        records.push_back({body.GetUserData(),
+                           shape_token(token),
+                           generation,
+                           id++,
+                           mobility(body),
+                           {from_vec(center), from_quat(rotation)},
+                           minimum,
+                           maximum,
+                           layer_mask});
     }
     return true;
 }
 
-khaoz_status World::shape_geometry(khaoz_token shape, uint32_t kind, void* dst, uint32_t cap, khaoz_counts& counts) const {
+khaoz_status World::shape_geometry(khaoz_token shape, uint32_t kind, void* dst, uint32_t cap,
+                                   khaoz_counts& counts) const {
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
     if (const auto status = Token::check(shape, HandleKind::shape, identity_); status != KHAOZ_OK)

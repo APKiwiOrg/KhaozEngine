@@ -23,19 +23,27 @@
     {
       "name": "linux-x64",
       "inherits": "base",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": {
+        "CMAKE_C_FLAGS": "-march=x86-64 -msse2",
+        "CMAKE_CXX_FLAGS": "-march=x86-64 -msse2"
+      }
     },
     {
       "name": "linux-arm64",
       "inherits": "base",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": {
+        "CMAKE_C_FLAGS": "-march=armv8-a+simd",
+        "CMAKE_CXX_FLAGS": "-march=armv8-a+simd"
+      }
     },
     {
       "name": "linux-x64-asan",
       "inherits": "linux-x64",
       "cacheVariables": {
-        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
-        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer"
+        "CMAKE_C_FLAGS": "-march=x86-64 -msse2 -fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-march=x86-64 -msse2 -fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer"
       }
     },
     {
@@ -44,7 +52,9 @@
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
       "architecture": { "value": "x64", "strategy": "external" },
       "cacheVariables": {
-        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded"
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded",
+        "CMAKE_C_FLAGS": "/arch:SSE2",
+        "CMAKE_CXX_FLAGS": "/arch:SSE2"
       }
     }
   ],

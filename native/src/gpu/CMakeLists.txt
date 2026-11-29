@@ -12,11 +12,13 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/adapter.cpp vulkan/device.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
+    vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp)
 
 if(BUILD_TESTING)
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
         ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp
+        ../../tests/test_gpu_descriptor_pools.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
         vulkan/image_layout_tracker.cpp vulkan/shader_module_cache.cpp)
     target_include_directories(khaoz_native_gpu_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_gpu_tests PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings Threads::Threads khaoz_native_gpu_deps)
@@ -58,13 +60,15 @@ if(BUILD_TESTING)
     endfunction()
 
     add_gpu_suite(Abi DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
-        ShaderModuleCacheUsesBytesEntryAndPrecision)
+        ShaderModuleCacheUsesBytesEntryAndPrecision DescriptorLayoutCacheUsesTypeAndStageVisibility
+        DescriptorPoolsBudgetTypesAndReuseReleasedSlots)
     add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
         SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation
-        ShaderProgramCreatesModulesAndRetainsDeviceOwnership)
+        ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
+        GraphicsLayoutRefusesWritableKinds)
     if(UNIX)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)

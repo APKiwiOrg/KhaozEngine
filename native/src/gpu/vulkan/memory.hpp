@@ -29,6 +29,7 @@ class buffer {
 
     VkBuffer handle{};
     const uint32_t size;
+    const uint32_t usage;
     const bool staging;
     uint64_t last_use{};
 

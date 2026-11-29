@@ -255,6 +255,8 @@ void device::release() noexcept {
     if (handle != VK_NULL_HANDLE) {
         texture_setup_.reset();
         pending_.clear();
+        descriptors.clear();
+        descriptor_layouts.clear();
         shader_modules.clear();
         for (auto& chunk : free_uploads_)
             chunk.reset();

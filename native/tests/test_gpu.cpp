@@ -311,6 +311,89 @@ TEST_SUITE("GpuDevice") {
         device.verify_and_close();
     }
 
+    TEST_CASE("GraphicsResourceSetWritesBufferImageAndSamplerDescriptors") {
+        using khaoz::gpu::abi_u32;
+        headless device;
+        const auto uniform = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
+        const auto storage = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ));
+        const khaoz_gpu_texture_desc texture_desc{sizeof(texture_desc),
+                                                  KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  1,
+                                                  abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM),
+                                                  abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED),
+                                                  1,
+                                                  0};
+        const auto image = device.texture(texture_desc);
+        const khaoz_gpu_sampler_desc sampler_desc{sizeof(sampler_desc),
+                                                  KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                  abi_u32(KHAOZ_GPU_FILTER_POINT),
+                                                  abi_u32(KHAOZ_GPU_ADDRESS_CLAMP),
+                                                  abi_u32(KHAOZ_GPU_ADDRESS_CLAMP),
+                                                  abi_u32(KHAOZ_GPU_ADDRESS_CLAMP),
+                                                  0,
+                                                  0};
+        khaoz_gpu_handle sampler{};
+        ok(khaoz_gpu_sampler_create(device.id, &sampler_desc, &sampler, nullptr));
+        constexpr auto vertex = abi_u32(KHAOZ_GPU_SHADER_VERTEX);
+        constexpr auto fragment = abi_u32(KHAOZ_GPU_SHADER_FRAGMENT);
+        const auto element = [](khaoz_gpu_resource_kind kind, uint32_t stages, uint32_t dynamic) {
+            return khaoz_gpu_resource_layout_element{sizeof(khaoz_gpu_resource_layout_element),
+                                                     KHAOZ_GPU_DESCRIPTOR_VERSION, abi_u32(kind), stages, dynamic};
+        };
+        const std::array elements{element(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER, vertex, 1),
+                                  element(KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY, vertex | fragment, 0),
+                                  element(KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, fragment, 0),
+                                  element(KHAOZ_GPU_RESOURCE_SAMPLER, fragment, 0)};
+        const khaoz_gpu_resource_layout_desc layout_desc{sizeof(layout_desc), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                         elements.data(), static_cast<uint32_t>(elements.size())};
+        khaoz_gpu_handle layout{};
+        ok(khaoz_gpu_resource_layout_create(device.id, &layout_desc, &layout, nullptr));
+        const auto binding = [](khaoz_gpu_handle resource, uint32_t bytes) {
+            return khaoz_gpu_resource_binding{sizeof(khaoz_gpu_resource_binding), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                              resource, 0, bytes};
+        };
+        const std::array bindings{binding(uniform, 16), binding(storage, 16), binding(image, 0), binding(sampler, 0)};
+        const khaoz_gpu_resource_set_desc set_desc{sizeof(set_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, layout,
+                                                   bindings.data(), static_cast<uint32_t>(bindings.size())};
+        khaoz_gpu_handle first{};
+        khaoz_gpu_handle second{};
+        ok(khaoz_gpu_resource_set_create(device.id, &set_desc, &first, nullptr));
+        ok(khaoz_gpu_resource_set_create(device.id, &set_desc, &second, nullptr));
+
+        for (const auto handle : {layout, uniform, storage, image, sampler, first, second})
+            ok(khaoz_gpu_resource_destroy(device.id, handle, nullptr));
+        device.verify_and_close();
+    }
+
+    TEST_CASE("GraphicsLayoutRefusesWritableKinds") {
+        using khaoz::gpu::abi_u32;
+        headless device;
+        const khaoz_gpu_resource_layout_element sampler{sizeof(sampler), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                        abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER),
+                                                        abi_u32(KHAOZ_GPU_SHADER_FRAGMENT), 0};
+        std::array elements{sampler, sampler};
+        const khaoz_gpu_resource_layout_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, elements.data(),
+                                                  static_cast<uint32_t>(elements.size())};
+        for (const auto kind :
+             {KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE, KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE}) {
+            elements[1].kind = abi_u32(kind);
+            khaoz_gpu_refusal refusal{};
+            khaoz_gpu_handle layout{};
+            CHECK(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
+            CHECK(refusal.invalid_value == abi_u32(kind));
+            CHECK(refusal.binding == 1);
+            CHECK(layout == 0);
+        }
+        elements[1].kind = abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY);
+        khaoz_gpu_handle layout{};
+        ok(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, nullptr));
+        device.verify_and_close();
+    }
+
     TEST_CASE("SamplerCreation") {
         using khaoz::gpu::abi_u32;
         headless device;

@@ -50,4 +50,16 @@ public sealed class GpuResourceSetException : ArgumentException
 
     /// <summary>The required usage reported by the refusing validator, when relevant to the reason.</summary>
     public GpuTextureUsage? RequiredUsage { get; init; }
+
+    /// <summary>The usage of the supplied buffer when a binding usage is missing.</summary>
+    public GpuBufferUsage? ActualBufferUsage { get; init; }
+
+    /// <summary>The buffer usage required by the descriptor.</summary>
+    public GpuBufferUsage? RequiredBufferUsage { get; init; }
+
+    /// <summary>The alignment in bytes required for the descriptor offset.</summary>
+    public ulong? RequiredOffsetAlignment { get; init; }
+
+    /// <summary>The maximum byte window the adapter can expose through this descriptor.</summary>
+    public ulong? MaximumRangeBytes { get; init; }
 }

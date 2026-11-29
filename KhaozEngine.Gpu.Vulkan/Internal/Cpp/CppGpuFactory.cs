@@ -44,10 +44,6 @@ internal sealed unsafe partial class CppGpuFactory(CppGpuDevice device) : IGpuRe
     public IGpuFramebuffer CreateFramebuffer(IGpuTexture? depth, params IGpuTexture[] colour)
         => throw Unsupported(nameof(CreateFramebuffer));
 
-    public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d)
-        => throw Unsupported(nameof(CreateResourceLayout));
-
-    public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => throw Unsupported(nameof(CreateResourceSet));
     public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl) => throw Unsupported(nameof(CreateShadersFromSpirv));
     public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
         => throw Unsupported(nameof(CreateShadersFromSpirv));

@@ -29,6 +29,8 @@ recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
 
 recording::~recording() { owner_.api.vkDestroyCommandPool(owner_.handle, pool_, nullptr); }
 
+void recording::retain(std::shared_ptr<const void> resource) { retained_resources_.push_back(std::move(resource)); }
+
 void recording::end() {
     layouts_.restore(commands);
     check(owner_.api.vkEndCommandBuffer(commands), "Could not seal a transfer recording");

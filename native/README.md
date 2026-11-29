@@ -81,7 +81,8 @@ Selection uses an enumerated snapshot and may create another device before retur
 The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
 
 GPU ABI 6 uses size and shape version fields on input descriptors. Device, buffer, texture,
-sampler, shader program, command list and fence handles are opaque 64-bit tokens. They are valid only in the
+sampler, shader program, resource layout, resource set, command list and fence handles are
+opaque 64-bit tokens. They are valid only in the
 creating process.
 The refusal record supplies a reason and, for ownership and kind refusals, the offending
 handle and the expected and actual identifiers. Vulkan call failures carry the driver result.
@@ -105,6 +106,12 @@ bindings. The device caches modules by the effective words, entry name and preci
 Precise shaders require the adapter's binary32 signed-zero, infinity and NaN preservation.
 Creation releases the device mutex for module lookup and driver work. Teardown waits for
 active creation before releasing the module cache.
+Resource layouts cache native descriptor set layouts by descriptor type and graphics
+stage visibility in binding order. Resource sets allocate from shared pools with separate
+budgets for each descriptor type and set slot. A set owns strong references to its layout
+and resources. Its final reference returns the allocation to the pool, so a recording can
+keep the full set alive through submission retirement. The descriptor profile covers plain
+and dynamic uniform buffers, read-only structured buffers, sampled textures and samplers.
 Render targets, depth textures, multisampling, generated mipmaps, pipelines, compute
 and timestamps are unavailable.
 

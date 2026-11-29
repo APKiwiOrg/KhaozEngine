@@ -38,6 +38,11 @@ REQUIRED = {
     "managed-gpu": {
         GPU_CLASS + case for case in (
             "HeadlessCreationUsesTheCandidate",
+            "ResourceSetCreatesGraphicsDescriptors",
+            'GraphicsLayoutRefusesWritableDescriptors(kind: StructuredBufferReadWrite)',
+            'GraphicsLayoutRefusesWritableDescriptors(kind: TextureReadWrite)',
+            "ResourceSetRefusesAWindowOutsideItsBuffer",
+            "ResourceSetReportsMissingBufferUsage",
             "CompiledGraphicsProgramCreatesShaderSet",
             'CompiledGraphicsRejectsMalformedStage(length: 4, stage: "vertex")',
             'CompiledGraphicsRejectsMalformedStage(length: 21, stage: "fragment")',

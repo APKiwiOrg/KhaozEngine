@@ -63,12 +63,10 @@ internal static unsafe class CppGpuCall
             KHAOZ_GPU_REASON_FLOAT_CONTROLS => new GpuShaderPolicyUnsupportedException(
                 GpuShaderPolicyRefusal.FloatControlsUnavailable, (GpuShaderStages)refusal.shader_stage),
             KHAOZ_GPU_REASON_SPIRV_LENGTH => SpirvValidation.InvalidLength((int)refusal.invalid_value),
-            KHAOZ_GPU_REASON_SHADER_MODULE => new VulkanResultException(VulkanResultRefusal.NativeCallFailed, message)
-            {
-                Call = "vkCreateShaderModule",
-                ResultCode = refusal.driver_result,
-                ResultToken = VulkanResultCodes.Token(refusal.driver_result),
-            },
+            KHAOZ_GPU_REASON_SHADER_MODULE => NativeFailure("vkCreateShaderModule", refusal.driver_result, message),
+            KHAOZ_GPU_REASON_DESCRIPTOR_LAYOUT => NativeFailure("vkCreateDescriptorSetLayout", refusal.driver_result, message),
+            KHAOZ_GPU_REASON_DESCRIPTOR_POOL => NativeFailure("vkCreateDescriptorPool", refusal.driver_result, message),
+            KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE => NativeFailure("vkAllocateDescriptorSets", refusal.driver_result, message),
             KHAOZ_GPU_REASON_SAMPLER_ADDRESS =>
                 new ArgumentOutOfRangeException("value", (GpuSamplerAddress)refusal.invalid_value, message),
             KHAOZ_GPU_REASON_SAMPLER_FILTER =>
@@ -88,6 +86,14 @@ internal static unsafe class CppGpuCall
             },
         };
     }
+
+    static VulkanResultException NativeFailure(string call, int result, string message)
+        => new(VulkanResultRefusal.NativeCallFailed, message)
+        {
+            Call = call,
+            ResultCode = result,
+            ResultToken = VulkanResultCodes.Token(result),
+        };
 
     internal static string Message(string operation)
     {
@@ -116,6 +122,8 @@ internal static unsafe class CppGpuCall
         khaoz_gpu_kind.KHAOZ_GPU_KIND_TEXTURE => "texture",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_SAMPLER => "sampler",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_SHADER_PROGRAM => "shader program",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_RESOURCE_LAYOUT => "resource layout",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_RESOURCE_SET => "resource set",
         _ => "resource",
     };
 }

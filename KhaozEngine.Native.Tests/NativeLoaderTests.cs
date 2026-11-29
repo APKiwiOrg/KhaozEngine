@@ -114,7 +114,8 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_refusal.expected_owner), nameof(khaoz_gpu_refusal.actual_owner),
                  nameof(khaoz_gpu_refusal.expected_kind), nameof(khaoz_gpu_refusal.actual_kind),
                  nameof(khaoz_gpu_refusal.existing_map_mode), nameof(khaoz_gpu_refusal.requested_map_mode),
-                 nameof(khaoz_gpu_refusal.invalid_value), nameof(khaoz_gpu_refusal.shader_stage)]);
+                 nameof(khaoz_gpu_refusal.invalid_value), nameof(khaoz_gpu_refusal.shader_stage),
+                 nameof(khaoz_gpu_refusal.binding), nameof(khaoz_gpu_refusal.required_usage), nameof(khaoz_gpu_refusal.limit)]);
             CheckGpuLayout<khaoz_gpu_device_info>(native, ref member,
                 [nameof(khaoz_gpu_device_info.adapter_name), nameof(khaoz_gpu_device_info.validation_armed),
                  nameof(khaoz_gpu_device_info.validation_errors), nameof(khaoz_gpu_device_info.software_adapter),
@@ -157,6 +158,21 @@ public sealed class NativeLoaderTests
                 [nameof(khaoz_gpu_shader_program_desc.size), nameof(khaoz_gpu_shader_program_desc.version),
                  nameof(khaoz_gpu_shader_program_desc.vertex), nameof(khaoz_gpu_shader_program_desc.fragment),
                  nameof(khaoz_gpu_shader_program_desc.bindings), nameof(khaoz_gpu_shader_program_desc.binding_count)]);
+            CheckGpuLayout<khaoz_gpu_resource_layout_element>(native, ref member,
+                [nameof(khaoz_gpu_resource_layout_element.size), nameof(khaoz_gpu_resource_layout_element.version),
+                 nameof(khaoz_gpu_resource_layout_element.kind), nameof(khaoz_gpu_resource_layout_element.stages),
+                 nameof(khaoz_gpu_resource_layout_element.dynamic_offset)]);
+            CheckGpuLayout<khaoz_gpu_resource_layout_desc>(native, ref member,
+                [nameof(khaoz_gpu_resource_layout_desc.size), nameof(khaoz_gpu_resource_layout_desc.version),
+                 nameof(khaoz_gpu_resource_layout_desc.elements), nameof(khaoz_gpu_resource_layout_desc.element_count)]);
+            CheckGpuLayout<khaoz_gpu_resource_binding>(native, ref member,
+                [nameof(khaoz_gpu_resource_binding.size), nameof(khaoz_gpu_resource_binding.version),
+                 nameof(khaoz_gpu_resource_binding.resource), nameof(khaoz_gpu_resource_binding.offset),
+                 nameof(khaoz_gpu_resource_binding.range_bytes)]);
+            CheckGpuLayout<khaoz_gpu_resource_set_desc>(native, ref member,
+                [nameof(khaoz_gpu_resource_set_desc.size), nameof(khaoz_gpu_resource_set_desc.version),
+                 nameof(khaoz_gpu_resource_set_desc.layout), nameof(khaoz_gpu_resource_set_desc.bindings),
+                 nameof(khaoz_gpu_resource_set_desc.binding_count)]);
             Assert.Equal(0u, native(member));
         }
         finally

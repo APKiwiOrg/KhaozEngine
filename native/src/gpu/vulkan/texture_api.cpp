@@ -112,7 +112,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
             source->require_region(a, {}, extent, source_id);
             target->require_region(b, {}, extent, target_id);
             require_distinct_plane(*source, a, *target, b, source_id);
-            work->retain_textures(source, target);
+            work->retain_texture(source);
+            work->retain_texture(target);
             work->copy_texture(*source, a, *target, b, extent);
             return;
         }
@@ -124,7 +125,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
                    target_id);
         }
         require_distinct_plane(*source, {}, *target, {}, source_id);
-        work->retain_textures(source, target);
+        work->retain_texture(source);
+        work->retain_texture(target);
         for (uint32_t layer = 0; layer < source->layers; ++layer) {
             for (uint32_t mip = 0; mip < source->desc.mip_levels; ++mip) {
                 const texture_plane plane{mip, layer};

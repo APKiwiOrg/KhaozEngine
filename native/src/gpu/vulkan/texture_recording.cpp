@@ -24,7 +24,7 @@ VkBufferImageCopy staged_region(const texture& image, texture_plane plane, VkExt
 } // namespace
 
 void recording::initialize(const std::shared_ptr<texture>& target) {
-    textures_.push_back(target);
+    retain(target);
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, target->desc.mip_levels, 0, target->layers};
     layouts_.initialize(commands, {target->handle, range, target->resting});
 }
@@ -35,7 +35,7 @@ void recording::transition_texture(const texture& target, VkImageSubresourceRang
 
 void recording::upload_texture(const std::shared_ptr<texture>& target, texture_plane plane, VkOffset2D offset,
                                VkExtent2D extent, const void* data, uint32_t length) {
-    textures_.push_back(target);
+    retain(target);
     const auto start = stage({static_cast<const std::byte*>(data), length}, std::max(4u, target->texel_bytes()));
     VkBufferImageCopy region{};
     region.bufferOffset = start;
@@ -47,12 +47,10 @@ void recording::upload_texture(const std::shared_ptr<texture>& target, texture_p
                                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 }
 
-void recording::retain_textures(const std::shared_ptr<texture>& source, const std::shared_ptr<texture>& target) {
-    textures_.insert(textures_.end(), {source, target});
-    if (source->staging != nullptr)
-        buffers.push_back(source->staging);
-    if (target->staging != nullptr)
-        buffers.push_back(target->staging);
+void recording::retain_texture(const std::shared_ptr<texture>& resource) {
+    retain(resource);
+    if (resource->staging != nullptr)
+        buffers.push_back(resource->staging);
 }
 
 void recording::copy_texture(const texture& source, texture_plane source_plane, const texture& target,

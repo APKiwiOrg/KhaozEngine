@@ -1,5 +1,6 @@
 #pragma once
 
+#include "descriptor_pools.hpp"
 #include "image_layout_tracker.hpp"
 #include "loader.hpp"
 #include "memory.hpp"
@@ -44,10 +45,11 @@ class recording {
     void upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length);
 
     void initialize(const std::shared_ptr<texture>& target);
+    void retain(std::shared_ptr<const void> resource);
     void transition_texture(const texture& target, VkImageSubresourceRange range, image_use use);
     void upload_texture(const std::shared_ptr<texture>& target, texture_plane plane, VkOffset2D offset,
                         VkExtent2D extent, const void* data, uint32_t length);
-    void retain_textures(const std::shared_ptr<texture>& source, const std::shared_ptr<texture>& target);
+    void retain_texture(const std::shared_ptr<texture>& resource);
     void copy_texture(const texture& source, texture_plane source_plane, const texture& target,
                       texture_plane target_plane, VkExtent2D extent);
     void recycle_uploads() noexcept;
@@ -62,7 +64,7 @@ class recording {
     device& owner_;
     image_layout_tracker layouts_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
-    std::vector<std::shared_ptr<texture>> textures_;
+    std::vector<std::shared_ptr<const void>> retained_resources_;
     uint32_t upload_offset_{};
     VkCommandPool pool_{};
 };
@@ -115,6 +117,8 @@ class device {
     VolkDeviceTable api{};
     VkDevice handle{};
     shader_module_cache shader_modules{api, handle};
+    resource_layout_cache descriptor_layouts{api, handle};
+    descriptor_pools descriptors{api, handle};
     VmaAllocator allocator{};
     adapter physical{};
     bool sampler_anisotropy{};

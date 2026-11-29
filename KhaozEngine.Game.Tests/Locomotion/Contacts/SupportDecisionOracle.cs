@@ -14,7 +14,20 @@ internal static class SupportDecisionOracle
 {
     internal readonly record struct Audit(CapsuleFeatureStatus Expected, CapsuleFeatureStatus Actual, string? NumericFailure);
 
-    internal static Audit Check(SupportEquivalenceQueryAnchor question, AuthoredSupportScene scene,
+    static readonly CapsuleIncidentFace UntouchedFace = new(-1, default, 0, default);
+    static readonly SupportElement UntouchedElement = new(new(-1), default, -1, default, 0, default, 0, 0, 0);
+    const ulong UntouchedJoin = 0xA5A5A5A5A5A5A5A5;
+
+    internal static CapsuleFeatureStatus AuthoredEligibility(SupportEquivalenceQueryAnchor question,
+        AuthoredSupportScene source, bool mesh)
+    {
+        V centre = V.From(question.Pose.Position), offset = V.UnitY * R.From(question.Length / 2d);
+        var geometry = source.Faces.Select(face => ReadFace(face, centre - offset, centre + offset)).ToArray();
+        return Feature(geometry, R.From(question.Radius), R.From(question.Band), mesh,
+            CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unresolved), []).Expected;
+    }
+
+    internal static Audit Check(SupportEquivalenceQueryAnchor question, RepresentedSupportScene scene,
         IPhysicsWorld world, IPhysicsQueryLease lease, StaticHandle owner, bool mesh)
     {
         var probe = new CapsuleShape(question.Radius, question.Length);
@@ -23,25 +36,63 @@ internal static class SupportDecisionOracle
         if (question.TargetId.HasValue)
         {
             var incident = new CapsuleIncidentFace[256];
+            Array.Fill(incident, UntouchedFace);
             var result = ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(lease, owner, probe,
                 question.Pose, question.Band, incident, QueryFilter.StaticsOnly);
             var geometry = scene.Faces.Select(face => ReadFace(face, centre - offset, centre + offset)).ToArray();
-            return Feature(geometry, radius, band, mesh, result, incident);
+            var outcome = Feature(geometry, radius, band, mesh, result, incident);
+            if (result.Status == CapsuleFeatureStatus.Complete)
+            {
+                if (!ReferenceEquals(result.Lease, lease) || !ReferenceEquals(result.QueryWorld, world) ||
+                    !ReferenceEquals(result.SourceWorld, lease.SourceWorld) || result.Target != owner ||
+                    result.Origin != lease.Origin || result.GeometryGeneration != lease.GeometryGeneration ||
+                    result.LeafId != 0 || result.RequiredCapacity != 0 ||
+                    !incident.AsSpan(result.Written).ToArray().All(row => row == UntouchedFace))
+                    return outcome with { NumericFailure = "invalid complete closest-feature metadata" };
+            }
+            else if (result.Written != 0 || result.Lease is not null || result.SourceWorld is not null ||
+                result.QueryWorld is not null || result.AxisPoint != default || result.GeometryPoint != default ||
+                result.SeparationNormal != default || result.SeparationLower != 0 || result.SeparationUpper != 0 ||
+                result.NormalError != 0 || result.PositionErrorMetres != 0 ||
+                result.Kind != CapsuleFeatureKind.None || result.Target != default ||
+                result.FeatureId != 0 || result.LeafId != 0 || result.Origin != default || result.GeometryGeneration != 0 ||
+                result.Status != CapsuleFeatureStatus.CapacityExceeded && result.RequiredCapacity != 0 ||
+                !incident.All(row => row == UntouchedFace))
+                return outcome with { NumericFailure = "refused closest-feature result contains a payload" };
+            return outcome;
         }
         var elements = new SupportElement[256];
         var joins = new ulong[1024];
+        Array.Fill(elements, UntouchedElement);
+        Array.Fill(joins, UntouchedJoin);
         var receiver = (IPhysicsSupportNeighborhood)world;
         var observed = receiver.QuerySupportNeighborhood(lease, probe, question.Pose, question.Band, elements,
             joins, QueryFilter.StaticsOnly);
-        if (scene.Tangents.Count > 0)
-            return Curved(question, scene.Tangents, receiver, lease, observed, elements, joins);
         var faces = scene.Faces.Select(face => ReadFace(face, centre - offset, centre + offset)).ToArray();
-        return Neighborhood(question, scene.Faces, faces, receiver, lease, radius, band, observed, elements, joins);
+        var resultAudit = scene.Tangents.Count > 0 ? Curved(question, scene.Tangents, receiver, lease, observed, elements, joins) :
+            Neighborhood(question, scene.Faces, faces, receiver, lease, radius, band, observed, elements, joins);
+        if (observed.Status == CapsuleFeatureStatus.Complete)
+        {
+            if (!ReferenceEquals(observed.Lease, lease) || !ReferenceEquals(observed.QueryWorld, world) ||
+                !ReferenceEquals(observed.SourceWorld, lease.SourceWorld) ||
+                observed.Origin != lease.Origin || observed.GeometryGeneration != lease.GeometryGeneration ||
+                observed.RequiredElements != 0 || observed.JoinWordsPerRow !=
+                    SupportNeighborhoodResult.JoinWordsFor(observed.Elements) ||
+                !elements.AsSpan(observed.Elements).ToArray().All(row => row == UntouchedElement) ||
+                !joins.AsSpan(observed.Elements * observed.JoinWordsPerRow).ToArray().All(word => word == UntouchedJoin))
+                return resultAudit with { NumericFailure = "invalid complete neighborhood metadata" };
+        }
+        else if (observed.Elements != 0 || observed.JoinWordsPerRow != 0 || observed.Lease is not null ||
+            observed.QueryWorld is not null || observed.SourceWorld is not null || observed.Origin != default ||
+            observed.GeometryGeneration != 0 || observed.Status != CapsuleFeatureStatus.CapacityExceeded && observed.RequiredElements != 0 ||
+            !elements.All(row => row == UntouchedElement) || !joins.All(word => word == UntouchedJoin))
+            return resultAudit with { NumericFailure = "refused neighborhood contains a payload" };
+        return resultAudit;
     }
 
     static R Min(R a, R b) => a < b ? a : b;
 
-    static Audit Curved(SupportEquivalenceQueryAnchor question, IReadOnlyList<OracleTangent> geometry,
+    internal static Audit Curved(SupportEquivalenceQueryAnchor question, IReadOnlyList<OracleTangent> geometry,
         IPhysicsSupportNeighborhood receiver, IPhysicsQueryLease lease, SupportNeighborhoodResult result,
         SupportElement[] elements, ulong[] joins)
     {
@@ -49,34 +100,57 @@ internal static class SupportDecisionOracle
         var half = new OracleVector(0, question.Length * 0.5, 0);
         var contacts = geometry.ToDictionary(tangent => tangent.ElementId,
             tangent => SupportNeighborhoodOracle.TangentContact(tangent, centre - half, centre + half));
+        var required = contacts.Where(row => row.Value.Distance - question.Radius <= question.Band &&
+            row.Value.Height >= -question.Band).Select(row => row.Key).ToArray();
+        var expected = required.Length > elements.Length ? CapsuleFeatureStatus.CapacityExceeded : CapsuleFeatureStatus.Complete;
         if (result.Status != CapsuleFeatureStatus.Complete)
-            return new(CapsuleFeatureStatus.Complete, result.Status, null);
-        foreach (var element in elements.AsSpan(0, result.Elements))
+            return new(expected, result.Status, result.Status == CapsuleFeatureStatus.CapacityExceeded &&
+                result.RequiredElements != required.Length ? $"expected {required.Length} curved elements" : null);
+        var members = elements.AsSpan(0, result.Elements).ToArray();
+        if (joins.Take(result.Elements * result.JoinWordsPerRow).Any(word => word != 0))
+            return new(expected, result.Status, "tangent neighborhood contains a join");
+        foreach (int id in required)
+            if (!members.Any(member => member.ElementId == id))
+                return new(expected, result.Status, $"missing required tangent {id}");
+        foreach (var element in members)
         {
-            if (!contacts.TryGetValue(element.AuthoredElementId, out var hit) ||
+            if (element.Kind != SupportElementKind.Tangent ||
+                !contacts.TryGetValue(element.ElementId, out var hit) ||
                 (OracleVector.From(element.Witness) - hit.Witness).Length > element.PositionErrorMetres ||
                 (OracleVector.From(element.Normal) - hit.Normal).Length > element.NormalError ||
                 hit.Distance - question.Radius < element.SeparationLower ||
                 hit.Distance - question.Radius > element.SeparationUpper)
-                return new(CapsuleFeatureStatus.Complete, result.Status, $"curved element {element.AuthoredElementId}");
+                return new(expected, result.Status, $"curved element {element.ElementId} misses its enclosure");
         }
         var contributions = new SupportContribution[256];
         foreach (float slope in new[] { question.Slope, question.AlternateSlope })
         {
             int count = SupportCertification.CertifyNeighborhood(receiver, lease, result, elements, joins,
                 question.Axis, slope, contributions);
+            if (count != result.Elements) return new(expected, result.Status, "incomplete curved contributions");
             for (int i = 0; i < count; i++)
             {
-                if (contributions[i].Kind == CertifiedSupportKind.Refused) continue;
-                var hit = contacts[elements[i].AuthoredElementId];
+                if (contributions[i].Kind != Classify(members[i], slope))
+                    return new(expected, result.Status, $"curved contribution {members[i].ElementId} has the wrong class");
+                if (contributions[i].Kind == CertifiedSupportKind.Refused)
+                {
+                    if (contributions[i] != default) return new(expected, result.Status, "refused curved contribution contains a payload");
+                    continue;
+                }
+                var member = members[i];
+                var hit = contacts[member.ElementId];
                 var n = hit.Normal;
                 var w = hit.Witness;
-                double height = w.Y + (n.X * (w.X - question.Axis.X) + n.Z * (w.Z - question.Axis.Y)) / n.Y;
-                if (Math.Min(height, w.Y) < contributions[i].Lower || Math.Min(height, w.Y) > contributions[i].Upper)
-                    return new(CapsuleFeatureStatus.Complete, result.Status, $"curved contribution {elements[i].AuthoredElementId}");
+                double height = n.Y > 0 ? w.Y + (n.X * (w.X - question.Axis.X) + n.Z * (w.Z - question.Axis.Y)) / n.Y : double.NaN;
+                var published = contributions[i];
+                if (!double.IsFinite(height) || Math.Min(height, w.Y) < published.Lower ||
+                    Math.Min(height, w.Y) > published.Upper || published.FeatureId != member.ElementId ||
+                    (OracleVector.From(published.Normal) - n).Length > member.NormalError ||
+                    (OracleVector.From(published.Witness) - w).Length > member.PositionErrorMetres)
+                    return new(expected, result.Status, $"curved contribution {member.ElementId} misses its enclosure");
             }
         }
-        return new(CapsuleFeatureStatus.Complete, result.Status, null);
+        return new(expected, result.Status, null);
     }
 
     static Audit Neighborhood(SupportEquivalenceQueryAnchor question, IReadOnlyList<OracleFace> polygons,
@@ -88,62 +162,96 @@ internal static class SupportDecisionOracle
         CapsuleFeatureStatus status = required.Length <= elements.Length
             ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.CapacityExceeded;
         if (observed.Status != CapsuleFeatureStatus.Complete)
-            return new(status, observed.Status, null);
+            return new(status, observed.Status, observed.Status == CapsuleFeatureStatus.CapacityExceeded &&
+                observed.RequiredElements != required.Length ? $"expected {required.Length} polygon members" : null);
         string? failure = null;
         var map = faces.ToDictionary(face => face.Identity);
         foreach (var element in elements.AsSpan(0, observed.Elements))
         {
-            if (!map.TryGetValue(element.AuthoredElementId, out var face))
+            if (!map.TryGetValue(element.ElementId, out var face))
             {
-                failure ??= $"unknown authored element {element.AuthoredElementId}";
+                failure ??= $"unknown represented element {element.ElementId}";
                 continue;
             }
-            if (!WithinNormal(element.Normal, element.NormalError, face.Normal) ||
+            if (element.Kind != SupportElementKind.Polygon || !WithinNormal(element.Normal, element.NormalError, face.Normal) ||
                 !face.Matches.Any(pair => Within(element.Witness, element.PositionErrorMetres, pair.Geometry) &&
                     WithinSeparation(element.SeparationLower, element.SeparationUpper, pair.Distance, radius)))
-                failure ??= $"element {element.AuthoredElementId} misses its enclosure";
+                failure ??= $"element {element.ElementId} misses its enclosure";
         }
-        if (observed.Elements != required.Length)
-            failure ??= $"expected {required.Length} authored members, observed {observed.Elements}";
+        var publishedIds = elements.Take(observed.Elements).Select(element => element.ElementId).ToHashSet();
+        foreach (var face in required)
+            if (!publishedIds.Contains(face.Identity)) failure ??= $"missing required polygon {face.Identity}";
 
         var contributions = new SupportContribution[SupportNeighborhoodResult.MaximumElements];
         var sourceNormals = new Dictionary<int, V>();
         foreach (var face in faces) sourceNormals.Add(face.Identity, face.Normal);
         var polygonMap = polygons.ToDictionary(face => face.ElementId);
+        var joined = new bool[observed.Elements, observed.Elements];
+        for (int i = 0; i < observed.Elements; i++)
+            for (int j = 0; j < observed.JoinWordsPerRow * 64; j++)
+            {
+                bool expected = i != j && j < observed.Elements &&
+                    polygonMap.TryGetValue(elements[i].ElementId, out var a) &&
+                    polygonMap.TryGetValue(elements[j].ElementId, out var b) &&
+                    SupportFootprintOracle.Joined(a, b, question.Band);
+                if (j < observed.Elements) joined[i, j] = expected;
+                bool actual = (joins[i * observed.JoinWordsPerRow + j / 64] & (1UL << (j % 64))) != 0;
+                if (expected != actual) failure ??= $"polygon join {i}/{j} differs from represented geometry";
+            }
         foreach (float slope in new[] { question.Slope, question.AlternateSlope })
         {
             int count = SupportCertification.CertifyNeighborhood(receiver, lease, observed, elements, joins,
                 question.Axis, slope, contributions);
+            if (count != observed.Elements) failure ??= "incomplete polygon contributions";
+            var kinds = elements.Take(observed.Elements).Select(member => Classify(member, slope)).ToArray();
             for (int i = 0; i < count; i++)
             {
                 var contribution = contributions[i];
-                if (contribution.Kind == CertifiedSupportKind.Refused) continue;
-                int id = elements[i].AuthoredElementId;
+                var expected = kinds[i];
+                if (expected == CertifiedSupportKind.Steep && Enumerable.Range(0, observed.Elements)
+                    .Any(j => joined[i, j] && kinds[j] == CertifiedSupportKind.Walkable)) expected = CertifiedSupportKind.Refused;
+                if (contribution.Kind != expected) failure ??= $"polygon contribution {elements[i].ElementId} has the wrong class";
+                if (contribution.Kind == CertifiedSupportKind.Refused)
+                {
+                    if (contribution != default) failure ??= "refused polygon contribution contains a payload";
+                    continue;
+                }
+                int id = elements[i].ElementId;
                 if (!polygonMap.TryGetValue(id, out var face) || !sourceNormals.TryGetValue(id, out var normal) ||
-                    normal.Y <= R.Zero) continue;
+                    normal.Y <= R.Zero)
+                {
+                    failure ??= $"polygon contribution {id} has no upward represented source";
+                    continue;
+                }
                 var heights = new List<(R Height, int Row)> { (SupportFootprintExactOracle.Plane(face,
                     question.Axis.X, question.Axis.Y).Lower, i) };
                 for (int j = 0; j < observed.Elements; j++)
                 {
-                    if (j == i || !polygonMap.TryGetValue(elements[j].AuthoredElementId, out var other)) continue;
+                    if (j == i || !polygonMap.TryGetValue(elements[j].ElementId, out var other)) continue;
                     var n = sourceNormals[other.ElementId];
                     if (n.Y <= R.Zero) continue;
-                    bool walkable = n.Y.Square() >= R.From(slope).Square() * n.LengthSquared;
-                    if (walkable != (contribution.Kind == CertifiedSupportKind.Walkable) ||
-                        !SupportFootprintOracle.Joined(face, other, question.Band)) continue;
+                    if (kinds[j] != contribution.Kind || !joined[i, j]) continue;
                     heights.Add((SupportFootprintExactOracle.Plane(other, question.Axis.X, question.Axis.Y).Lower, j));
                 }
                 R plane = heights.Select(row => row.Height).Aggregate(Min);
                 var witnesses = map[id].Matches;
-                if (!witnesses.Any(pair => Within(contribution.Witness, elements[i].PositionErrorMetres, pair.Geometry) &&
+                if (contribution.FeatureId != id || !witnesses.Any(pair => Within(contribution.Witness, elements[i].PositionErrorMetres, pair.Geometry) &&
                     R.From(contribution.Lower) <= Min(plane, pair.Geometry.Y) &&
                     R.From(contribution.Upper) >= Min(plane, pair.Geometry.Y)) ||
                     !heights.Any(row => row.Height == plane && WithinNormal(contribution.Normal,
-                        elements[row.Row].NormalError, sourceNormals[elements[row.Row].AuthoredElementId])))
+                        elements[row.Row].NormalError, sourceNormals[elements[row.Row].ElementId])))
                     failure ??= $"contribution {id} at slope {slope:R} misses its enclosure";
             }
         }
         return new(status, observed.Status, failure);
+    }
+
+    static CertifiedSupportKind Classify(SupportElement element, float slope)
+    {
+        double lower = element.NormalError == 0 ? element.Normal.Y :
+            Math.BitDecrement((double)element.Normal.Y - element.NormalError);
+        return lower <= 0 ? CertifiedSupportKind.Refused :
+            lower >= slope ? CertifiedSupportKind.Walkable : CertifiedSupportKind.Steep;
     }
 
     static Audit Feature(FaceDistance[] faces, R radius, R band, bool mesh, CapsuleFeatureResult observed,
@@ -158,7 +266,7 @@ internal static class SupportDecisionOracle
             least == R.Zero || least < (radius - band).Square() ? CapsuleFeatureStatus.Unresolved : CapsuleFeatureStatus.Complete;
         if (observed.Status != CapsuleFeatureStatus.Complete)
             return new(status, observed.Status, null);
-        if (first.Length == 0) return new(status, observed.Status, "no authored witness in the contact band");
+        if (first.Length == 0) return new(status, observed.Status, "no represented witness in the contact band");
         bool Encloses(Pair hit) => Within(observed.AxisPoint, observed.PositionErrorMetres, hit.Axis) &&
             Within(observed.GeometryPoint, observed.PositionErrorMetres, hit.Geometry) &&
             WithinNormal(observed.SeparationNormal, observed.NormalError, hit.Axis - hit.Geometry) &&
@@ -167,10 +275,14 @@ internal static class SupportDecisionOracle
             return new(status, observed.Status, "closest witness misses its stated enclosure");
         var expected = faces.Where(face => first.Any(hit => face.Contains(hit.Geometry))).Select(face => face.Identity)
             .Order().ToArray();
-        if (!expected.SequenceEqual(incident.Take(observed.Written).Select(face => face.AuthoredFaceId).Order()))
-            return new(status, observed.Status, "incident authored faces differ");
+        if (observed.FeatureId < 0 || observed.Kind == CapsuleFeatureKind.None ||
+            observed.FeatureId < faces.Length && (observed.Kind != CapsuleFeatureKind.FaceInterior ||
+                !expected.Contains(observed.FeatureId)))
+            return new(status, observed.Status, "closest feature address or incidence differs from its represented witness");
+        if (!expected.SequenceEqual(incident.Take(observed.Written).Select(face => face.FaceId).Order()))
+            return new(status, observed.Status, "incident represented faces differ");
         string? failure = incident.Take(observed.Written).All(face =>
-            WithinNormal(face.Normal, face.NormalError, faces.Single(candidate => candidate.Identity == face.AuthoredFaceId).Normal))
+            face.Incidence == observed.Kind && WithinNormal(face.Normal, face.NormalError, faces.Single(candidate => candidate.Identity == face.FaceId).Normal))
             ? null : "incident normal misses its stated enclosure";
         return new(status, observed.Status, failure);
     }

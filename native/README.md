@@ -219,10 +219,10 @@ and support footprint proofs. Contact queries reconstruct signed samples from th
 their finite features. Ambiguous configurations and exhausted work limits refuse without publishing a
 prefix. Footprint proposals reconstruct the first contact from the selected represented features.
 Ordinary cast tolerances do not supply proof evidence. An exact endpoint contact is part of
-the closed proposal path. Support and closest-feature evidence carry authored addresses. Hull
-addresses follow the authored vertex correspondence. Mesh addresses follow source triangles
-and the first incident source corner or edge. The compatibility IDs remain available for existing
-consumers and frozen result digests. Static geometry capture uses stable installed
+the closed proposal path. Support and closest-feature evidence carry authored addresses. Both
+backends map cooked hull faces, edges and vertices to the same source boundary inventory.
+Coplanar subdivisions retain their source patch address. Mesh addresses come from authored
+triangle incidence. Compatibility IDs serve existing consumers and frozen result digests. Static geometry capture uses stable installed
 leaf and feature addresses. Static evidence rays retain the selected ordinary hit's installed leaf
 under the same read lease. `PhysicsEvidenceCurrentnessException` identifies stale or mismatched
 result metadata, and `PhysicsContactCapabilityException` carries an unsupported contact layer mask.

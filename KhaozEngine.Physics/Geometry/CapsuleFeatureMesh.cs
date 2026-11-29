@@ -11,7 +11,7 @@ internal readonly record struct CapsuleFeatureMeshEdge(int A, int B, int FirstFa
 /// <summary>One uncached unit-scale installed mesh, with complete exact source incidence. Raw
 /// triangle IDs survive coplanar seams. Signed zero is canonicalized, but no other vertices weld.</summary>
 internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[] vertices, int[][] faces,
-    InstalledPoseOperator transform, int leafId = 0, ReadOnlyMemory<int> authoredFaces = default)
+    InstalledPoseOperator transform, int leafId = 0, ReadOnlyMemory<int> authoredFaces = default, AuthoredMeshInventory? inventory = null)
 {
     int[] _vertexAddresses = [];
     List<int> _edgeAddresses = [];
@@ -19,9 +19,10 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
     internal int AuthoredFeatureId(int slot)
     {
         if (slot < Faces.Length) return FaceId(slot);
+        if (inventory is null) return -1;
         int edge = slot - Faces.Length;
-        if (edge < Edges.Length) return MaximumTriangles + _edgeAddresses[edge];
-        return 4 * MaximumTriangles + _vertexAddresses[edge - Edges.Length];
+        if (edge < Edges.Length) return _edgeAddresses[edge];
+        return _vertexAddresses[edge - Edges.Length];
     }
 
     internal int LeafId => leafId;
@@ -38,6 +39,9 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
     internal int[][] VertexFaces { get; private set; } = [];
     internal CapsuleFeatureKind[] VertexKinds { get; private set; } = [];
     internal FeaturePoint EdgeDirection(int a, int b) => transform.Edge(LocalVertices[a], LocalVertices[b]);
+
+    int AgreeAddress(int current, int source) => inventory is null ? Math.Min(current, source) :
+        current == int.MaxValue || current == source ? source : -1;
 
     internal bool AgreeSides(int id, FeaturePoint lower, FeaturePoint upper,
         out GeometrySign lowSide, out GeometrySign highSide)
@@ -81,7 +85,9 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
             {
                 int a = face[j], b = face[(j + 1) % 3];
                 int source = FaceId(id) * 3 + j;
-                _vertexAddresses[a] = Math.Min(_vertexAddresses[a], source);
+                int vertexAddress = inventory?.Vertex(source) ?? (4 * MaximumTriangles + source);
+                int edgeAddress = inventory?.Edge(source) ?? (MaximumTriangles + source);
+                _vertexAddresses[a] = AgreeAddress(_vertexAddresses[a], vertexAddress);
                 var key = a < b ? (a, b) : (b, a);
                 if (edgeIds.TryGetValue(key, out int edgeId))
                 {
@@ -89,14 +95,14 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
                     if (edge.SecondFace >= 0 || edge.A != b || edge.B != a)
                         return CapsuleFeatureStatus.Ambiguous;
                     edges[edgeId] = edge with { SecondFace = id };
-                    _edgeAddresses[edgeId] = Math.Min(_edgeAddresses[edgeId], source);
+                    _edgeAddresses[edgeId] = AgreeAddress(_edgeAddresses[edgeId], edgeAddress);
                 }
                 else
                 {
                     edgeId = edges.Count;
                     edgeIds.Add(key, edgeId);
                     edges.Add(new(a, b, id, -1, CapsuleFeatureKind.OpenBoundary));
-                    _edgeAddresses.Add(source);
+                    _edgeAddresses.Add(edgeAddress);
                 }
                 faceEdges[id][j] = edgeId;
                 if (incident[a].Count == MaximumIncidentFaces) return CapsuleFeatureStatus.CapacityExceeded;

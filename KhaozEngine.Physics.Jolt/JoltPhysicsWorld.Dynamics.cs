@@ -63,6 +63,7 @@ internal sealed partial class JoltPhysicsWorld
             logical_id = (ulong)handle.Value,
         });
         _dynamics.Remove(handle.Value);
+        _proofEvidence.Retire(installed.Shape.shape);
         foreach (var entry in _constraints)
         {
             if (entry.Value.A == handle || entry.Value.B == handle)

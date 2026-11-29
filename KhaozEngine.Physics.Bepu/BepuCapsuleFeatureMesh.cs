@@ -10,7 +10,7 @@ namespace KhaozEngine.Physics.Bepu;
 internal static class BepuCapsuleFeatureMesh
 {
     internal static CapsuleFeatureStatus Capture(Simulation simulation, TypedIndex index, in RigidPose pose,
-        out CapsuleFeatureMesh? captured)
+        out CapsuleFeatureMesh? captured, AuthoredMeshInventory? inventory = null)
     {
         captured = null;
         if (!CapsuleFeatureGeometry.ProveInstalledPose(pose)) return CapsuleFeatureStatus.Unsupported;
@@ -47,7 +47,7 @@ internal static class BepuCapsuleFeatureMesh
         CapsuleFeatureStatus transformed = CapsuleFeatureGeometry.TransformVertices(localArray, pose,
             out FeaturePoint[] world, out InstalledPoseOperator certifiedTransform);
         if (transformed != CapsuleFeatureStatus.Complete) return transformed;
-        var mesh = new CapsuleFeatureMesh(localArray, world, faces, certifiedTransform);
+        var mesh = new CapsuleFeatureMesh(localArray, world, faces, certifiedTransform, inventory: inventory);
         CapsuleFeatureStatus validated = mesh.Validate();
         if (validated == CapsuleFeatureStatus.Complete) captured = mesh;
         return validated;

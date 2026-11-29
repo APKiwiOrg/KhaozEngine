@@ -13,6 +13,8 @@ internal readonly record struct InstalledColliderLeaf(int LogicalBodyId, int Lea
     internal RepresentedBasis? Basis { get; init; }
     internal InstalledPoseOperator? ExactMap { get; init; }
     internal int[][]? HullFaces { get; init; }
+    internal AuthoredHullAddresses? HullAddresses { get; init; }
+    internal AuthoredMeshInventory? MeshInventory { get; init; }
     internal SweepSourceSample? SweepSample { get; init; }
     internal SweepSourceError? SweepError { get; init; }
     internal ColliderLeafKey Key => new(LogicalBodyId, LeafId, ShapeRevision, Dynamic);

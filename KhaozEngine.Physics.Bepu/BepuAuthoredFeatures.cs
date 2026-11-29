@@ -10,16 +10,17 @@ namespace KhaozEngine.Physics.Bepu;
 internal sealed class BepuAuthoredFeatures
 {
     readonly Dictionary<TypedIndex, AuthoredHullAddresses?> _hulls = [];
-    internal bool IsEmpty => _hulls.Count == 0;
+    internal AuthoredMeshInventory? Mesh { get; init; }
+    internal bool IsEmpty => _hulls.Count == 0 && Mesh is null;
 
     internal void Register(TypedIndex index, in ConvexHull hull, Vector3[] source, Vector3 centre)
     {
         _hulls.Add(index, null);
-        if (hull.FaceToVertexIndicesStart.Length > CapsuleFeatureTopology.MaximumFaces) return;
+        if (hull.FaceToVertexIndicesStart.Length > CapsuleFeatureTopology.MaximumFaces ||
+            AuthoredHullInventory.Create(source) is not { } inventory) return;
         var faces = new int[hull.FaceToVertexIndicesStart.Length][];
         var vertices = new List<int>();
         var slots = new Dictionary<(int, int), int>();
-        var used = new HashSet<int>();
         for (int face = 0; face < faces.Length; face++)
         {
             hull.GetVertexIndicesForFace(face, out var loop);
@@ -32,7 +33,6 @@ internal sealed class BepuAuthoredFeatures
                 {
                     hull.GetPoint(vertex, out Vector3 point);
                     int authored = Find(source, point, centre);
-                    if (authored < 0 || !used.Add(authored)) return;
                     slot = vertices.Count;
                     slots.Add(key, slot);
                     vertices.Add(authored);
@@ -40,7 +40,7 @@ internal sealed class BepuAuthoredFeatures
                 faces[face][i] = slot;
             }
         }
-        _hulls[index] = new(faces, vertices.ToArray());
+        _hulls[index] = new(inventory, faces, vertices.ToArray());
     }
 
     internal void Attach(Simulation simulation, TypedIndex root, CapsuleFeaturePolyhedron leaf)
@@ -59,6 +59,13 @@ internal sealed class BepuAuthoredFeatures
             ? simulation.Shapes.GetShape<Compound>(root.Index).Children[leaf].ShapeIndex : root;
         if (!_hulls.TryGetValue(shape, out var topology)) return element;
         return topology is null ? -1 : leaf * SupportPolygons.FaceStride + topology.Feature(element % SupportPolygons.FaceStride);
+    }
+
+    internal IEnumerable<int> HullCompatibility(Simulation simulation, TypedIndex root)
+    {
+        var shape = root.Type == default(Compound).TypeId
+            ? simulation.Shapes.GetShape<Compound>(root.Index).Children[0].ShapeIndex : root;
+        return _hulls.TryGetValue(shape, out var addresses) && addresses is not null ? addresses.Features : [];
     }
 
     static int Find(Vector3[] source, Vector3 centred, Vector3 offset)

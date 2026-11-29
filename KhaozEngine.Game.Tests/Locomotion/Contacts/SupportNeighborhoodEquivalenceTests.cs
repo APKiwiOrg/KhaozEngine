@@ -73,5 +73,5 @@ public partial class SupportNeighborhoodEquivalenceTests(ITestOutputHelper outpu
     static void Generate(List<string> lines, SupportEquivalenceQueryAnchors anchors) =>
         anchors.GenerateScenes((query, scene, lease) =>
             lines.Add(SupportEquivalenceFields.Read(query, scene.Receiver, lease, scene.CandidateHandle,
-                scene.CandidateHandle.HasValue ? scene.Correspondence : null).Line));
+                scene.Correspondence).Line));
 }

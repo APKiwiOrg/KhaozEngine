@@ -55,6 +55,7 @@ internal sealed partial class JoltPhysicsWorld
             body = new khaoz_reference { token = installed.body },
         });
         _statics.Remove(handle.Value);
+        _proofEvidence.Retire(installed.shape);
         _geometryGeneration = generation;
         _staticGeneration = revision;
     }
@@ -66,6 +67,7 @@ internal sealed partial class JoltPhysicsWorld
         khaoz_rigid_motion* motion)
     {
         var inputs = new JoltShapeInput(shape);
+        var authored = inputs.Authored;
         khaoz_installed_shape result = default;
         khaoz_operation_error error = default;
         int status = inputs.Install(_native, &install, &result, &error, motion);
@@ -74,6 +76,7 @@ internal sealed partial class JoltPhysicsWorld
             RefreshFaultState();
             PhysicsBatch.Check(status, error);
         }
+        _proofEvidence.RegisterSource(result.shape, authored);
         return result;
     }
 

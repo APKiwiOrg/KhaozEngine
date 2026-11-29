@@ -203,6 +203,21 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
         return PhysicsEvidenceStatus.Unavailable;
     }
 
+    internal int[] ReadAuthoredBoundary(IPhysicsQueryLease lease, StaticHandle owner)
+    {
+        using var read = EnterProof(null, lease);
+        var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
+        if (snapshot is null) return [];
+        foreach (ref readonly var leaf in snapshot.Leaves)
+        {
+            if (leaf.Dynamic || leaf.LogicalBodyId != owner.Value || leaf.HullAddresses is not { } source) continue;
+            var faces = new int[source.FaceCount];
+            for (int i = 0; i < faces.Length; i++) faces[i] = source.Feature(i);
+            return faces;
+        }
+        return [];
+    }
+
     private JoltWorldGate.Interval EnterProof(JoltQueryView? view, IPhysicsQueryLease lease)
     {
         ArgumentNullException.ThrowIfNull(lease);

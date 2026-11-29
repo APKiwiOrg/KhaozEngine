@@ -55,10 +55,10 @@ internal sealed class SupportEquivalenceFields
             int target = r.Status == CapsuleFeatureStatus.Complete
                 ? CanonicalBody(r.Target, candidateHandle, stableTarget.Value) : r.Target.Value;
             int feature = r.Status == CapsuleFeatureStatus.Complete
-                ? (authored ? r.AuthoredFeatureId : correspondence?.CompatibilityId(r.FeatureId) ?? r.FeatureId) : r.FeatureId;
+                ? (authored ? r.AuthoredFeatureId : correspondence?.CompatibilityId(r.AuthoredFeatureId) ?? r.FeatureId) : r.FeatureId;
             capture.Feature(r, target, feature);
             int FaceId(int i) => authored ? faces[i].AuthoredFaceId :
-                correspondence?.CompatibilityId(faces[i].FaceId) ?? faces[i].FaceId;
+                correspondence?.CompatibilityId(faces[i].AuthoredFaceId) ?? faces[i].FaceId;
             var faceOrder = authored || correspondence is not null ? Enumerable.Range(0, r.Written).OrderBy(FaceId) :
                 Enumerable.Range(0, r.Written);
             int outputFace = 0;
@@ -97,7 +97,7 @@ internal sealed class SupportEquivalenceFields
         I("required", "eligibility", r.RequiredElements);
         I("stride", "joins", r.JoinWordsPerRow);
         int Feature(int index) => authored ? elements[index].AuthoredElementId :
-            correspondence?.CompatibilityId(elements[index].ElementId) ?? elements[index].ElementId;
+            correspondence?.CompatibilityId(elements[index].AuthoredElementId) ?? elements[index].ElementId;
         bool project = authored || correspondence is not null;
         int[] order = project ? Enumerable.Range(0, r.Elements).OrderBy(Feature).ToArray() :
             Enumerable.Range(0, r.Elements).ToArray();

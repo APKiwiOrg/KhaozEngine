@@ -279,6 +279,13 @@ internal static class SupportNeighborhoodOracle
     /// golden section search around the best sample.</summary>
     internal static OracleTangentPoint TangentContact(OracleTangent element, OracleVector lower, OracleVector upper)
     {
+        if (element.Surface == OracleSurface.Round)
+        {
+            OracleVector axle = element.Axis * element.HalfLength;
+            var closest = SegmentSegment(lower, upper, element.Centre - axle, element.Centre + axle);
+            var sample = element.Closest(closest.First);
+            if (sample.Height >= 0) return sample;
+        }
         const int Samples = 1024;
         OracleVector At(double t) => lower + (upper - lower) * t;
         double Distance(double t) => element.Closest(At(t)).Distance;

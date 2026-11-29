@@ -129,7 +129,12 @@ public sealed partial class BepuPhysicsWorld : IPhysicsWorld
     {
         using QueryOperation scope = EnterStaticMutation();
         CapsuleSweepEvidence.Mutation evidence = BeginSweepMutation();
-        BepuAuthoredFeatures? authored = shape is ConvexHullShape or CompoundShape ? new() : null;
+        BepuAuthoredFeatures? authored = shape switch
+        {
+            ConvexHullShape or CompoundShape => new(),
+            TriangleMeshShape mesh => new() { Mesh = AuthoredMeshInventory.TryCreate(mesh) },
+            _ => null,
+        };
         var shapeIndex = ShapeFactory.Add(_sim, _pool, shape, authored);
         var desc = new StaticDescription(pose.Position, pose.Orientation, shapeIndex);
         var bepuHandle = _sim.Statics.Add(desc);

@@ -13,11 +13,32 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     private const int MaximumStockHullPoints = 256;
     private readonly object _sync = new();
     private readonly Dictionary<ulong, InstalledShape> _shapes = [];
+    private readonly Dictionary<ulong, SourceLeaf[]> _sources = [];
     private long _liveGeneration = -1;
     private PhysicsEvidenceSnapshot? _liveSnapshot;
 
     private sealed record InstalledShape(ulong Revision, InstalledFeature[] Features);
-    private sealed record InstalledFeature(PhysicsShape Shape, int[][]? Faces, ReadOnlyMemory<int> FaceIds = default);
+    private sealed record InstalledFeature(PhysicsShape Shape, int[][]? Faces, ReadOnlyMemory<int> FaceIds = default,
+        AuthoredHullAddresses? HullAddresses = null, AuthoredMeshInventory? MeshInventory = null);
+    internal readonly record struct SourceLeaf(AuthoredHullInventory? Hull, AuthoredMeshInventory? Mesh);
+
+    internal static SourceLeaf CaptureSourceLeaf(PhysicsShape source) => source switch
+    {
+        ConvexHullShape hull => new(AuthoredHullInventory.Create(hull.Points), null),
+        TriangleMeshShape mesh => new(null, AuthoredMeshInventory.TryCreate(mesh)),
+        _ => default,
+    };
+
+    internal void RegisterSource(ulong shape, SourceLeaf[] source)
+    {
+        if (source.Any(leaf => leaf.Hull is not null || leaf.Mesh is not null)) _sources.Add(shape, source);
+    }
+
+    internal void Retire(ulong shape)
+    {
+        _sources.Remove(shape);
+        _shapes.Remove(shape);
+    }
     private readonly record struct ExpectedLeaf(ColliderLeafKey Key, ulong Token, InstalledFeature Feature,
         uint Mobility, bool Root);
 
@@ -53,6 +74,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     internal void Clear()
     {
         _shapes.Clear();
+        _sources.Clear();
         _liveSnapshot = null;
         _liveGeneration = -1;
     }
@@ -116,6 +138,8 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         var vertices = owner.CopyShapeVertices(install.shape).AsSpan();
         var triangles = owner.CopyShapeTriangles(install.shape).AsSpan();
         var features = new InstalledFeature[rows.Length];
+        var source = _sources.GetValueOrDefault(install.shape);
+        if (source is not null && source.Length != rows.Length) return false;
         int vertexBase = 0;
         for (int i = 0; i < rows.Length; i++)
         {
@@ -145,7 +169,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
                 count.feature_count <= faces.Length && count.vertex_entries <= vertices.Length)
             {
                 int faceCount = (int)count.feature_count, vertexCount = (int)count.vertex_entries;
-                if (!TryHull(i, vertexBase, faces[..faceCount], vertices[..vertexCount], out var hull))
+                if (!TryHull(i, vertexBase, faces[..faceCount], vertices[..vertexCount], source?[i].Hull, out var hull))
                     return false;
                 features[i] = hull;
                 faces = faces[faceCount..];
@@ -155,7 +179,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
             else if (row.kind == (uint)khaoz_shape_kind.KHAOZ_SHAPE_MESH && row.convex_radius == 0 &&
                 count.feature_count == triangles.Length && count.vertex_entries == 0)
             {
-                if (!TryMesh(i, triangles, out var mesh)) return false;
+                if (!TryMesh(i, triangles, source?[i].Mesh, out var mesh)) return false;
                 features[i] = mesh;
                 triangles = [];
             }
@@ -168,7 +192,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     }
 
     private static bool TryHull(int leaf, int vertexBase, ReadOnlySpan<khaoz_geometry_face> faces,
-        ReadOnlySpan<khaoz_geometry_vertex> vertices, [NotNullWhen(true)] out InstalledFeature? hull)
+        ReadOnlySpan<khaoz_geometry_vertex> vertices, AuthoredHullInventory? inventory, [NotNullWhen(true)] out InstalledFeature? hull)
     {
         hull = null;
         var points = new List<Vector3>();
@@ -199,31 +223,30 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         if (entry != vertices.Length || points.Count < 4 || faces.Length < 4) return false;
         bool supported = faces.Length <= CapsuleFeatureTopology.MaximumFaces &&
             points.Count <= MaximumStockHullPoints && entry <= CapsuleFeatureTopology.MaximumFaceEntries;
-        if (!supported)
-        {
-            hull = new(new ConvexHullShape(points.ToArray()), null);
-            return true;
-        }
         var ordered = new Vector3[points.Count];
         var remap = new int[points.Count];
+        var sourceVertices = new int[points.Count];
         int rank = 0;
-        foreach (int index in ids.OrderBy(pair => pair.Key).Select(pair => pair.Value))
+        foreach (var pair in ids.OrderBy(pair => pair.Key))
         {
-            ordered[rank] = points[index];
-            remap[index] = rank++;
+            ordered[rank] = points[pair.Value];
+            sourceVertices[rank] = checked((int)pair.Key);
+            remap[pair.Value] = rank++;
         }
         foreach (int[] loop in loops)
             for (int i = 0; i < loop.Length; i++)
                 loop[i] = remap[loop[i]];
-        hull = new(new ConvexHullShape(ordered), loops, Enumerable.Range(0, loops.Length).ToArray());
+        var addresses = inventory is null ? null : new AuthoredHullAddresses(inventory, loops, sourceVertices, sortedEdges: true);
+        hull = supported ? new(new ConvexHullShape(ordered), loops, Enumerable.Range(0, loops.Length).ToArray(), addresses)
+            : new(new ConvexHullShape(ordered), null, HullAddresses: addresses);
         return true;
     }
 
     private static bool TryMesh(int leaf, ReadOnlySpan<khaoz_geometry_triangle> rows,
-        [NotNullWhen(true)] out InstalledFeature? mesh)
+        AuthoredMeshInventory? inventory, [NotNullWhen(true)] out InstalledFeature? mesh)
     {
         mesh = null;
-        if (rows.IsEmpty || rows.Length > int.MaxValue / 3) return false;
+        if (rows.IsEmpty || rows.Length > int.MaxValue / 3 || inventory is not null && inventory.Faces != rows.Length) return false;
         var points = new Vector3[rows.Length * 3];
         var indices = new int[points.Length];
         for (int i = 0; i < rows.Length; i++)
@@ -238,7 +261,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
             indices[first + 1] = first + 1;
             indices[first + 2] = first + 2;
         }
-        mesh = new(new TriangleMeshShape(points, indices), null);
+        mesh = new(new TriangleMeshShape(points, indices), null, MeshInventory: inventory);
         return true;
     }
 
@@ -262,6 +285,8 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
             Dynamic = key.Dynamic,
             Basis = basis,
             HullFaces = feature.Faces,
+            HullAddresses = feature.HullAddresses,
+            MeshInventory = feature.MeshInventory,
             SweepSample = localSweep ? JoltSweepCorrespondence.Sample : null,
             SweepError = localSweep ? JoltSweepCorrespondence.Error : null,
         };

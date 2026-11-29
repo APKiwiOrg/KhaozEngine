@@ -97,6 +97,17 @@ class PhysicsFpScopeTests(unittest.TestCase):
         self.entries[ABI_VERSION]["command"] += f' /FI "{header}"'
         self.assert_rejected(self.run_guard(), ABI_VERSION)
 
+    def test_msvc_force_include_by_include_path_leaks(self):
+        self.entries[ABI_VERSION]["command"] = (
+            r'"C:\Program Files\MSVC\cl.exe" /fp:precise /I src '
+            f"/FIphysics/world/fp_environment.hpp /c {ABI_VERSION}"
+        )
+        self.assertEqual(self.run_guard().returncode, 1)
+
+    def test_pragma_in_public_header_leaks(self):
+        self.write_source("include/khaoz/khaoz_core.h", "#pragma STDC FENV_ACCESS ON\n")
+        self.assertEqual(self.run_guard().returncode, 1)
+
     def test_pragma_spelling_inside_comment_is_allowed(self):
         self.write_source(ABI_VERSION, "/*\n#pragma STDC FENV_ACCESS ON\n*/\n")
         self.assert_passed(self.run_guard())

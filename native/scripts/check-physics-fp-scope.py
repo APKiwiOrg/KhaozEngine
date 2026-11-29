@@ -74,8 +74,7 @@ def effective_fp_access(entry, header_enables_access):
                 enabled_by = None
             elif option.startswith(("/FI", "-FI")):
                 include = option[3:] or next(options, "")
-                path = (Path(entry["directory"]) / include.replace("\\", "/")).resolve()
-                if path == ENVIRONMENT_HEADER:
+                if Path(include.replace("\\", "/")).name == ENVIRONMENT_HEADER.name:
                     forced_environment = True
     if forced_environment and header_enables_access:
         return str(ENVIRONMENT_HEADER)
@@ -92,7 +91,7 @@ def source_pragmas(source):
 
 def audit_sources(problems):
     header_enables_access = False
-    for folder in ("src", "tests"):
+    for folder in ("include", "src", "tests"):
         for source in sorted((NATIVE / folder).rglob("*")):
             if source.suffix.lower() not in SOURCE_SUFFIXES or not source.is_file():
                 continue

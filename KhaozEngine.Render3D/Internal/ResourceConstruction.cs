@@ -29,13 +29,8 @@ internal sealed class ResourceConstruction(Action? drain = null) : IDisposable
 
         // Vulkan records texture setup and device uploads before submission.
         if (drain is not null) TryRelease(drain);
-        ReleaseOwned(_owned);
-    }
-
-    internal static void ReleaseOwned(List<IDisposable> owned)
-    {
-        for (int i = owned.Count - 1; i >= 0; i--)
-            if (TryRelease(owned[i].Dispose)) owned.RemoveAt(i);
+        for (int i = _owned.Count - 1; i >= 0; i--)
+            if (TryRelease(_owned[i].Dispose)) _owned.RemoveAt(i);
     }
 
     internal static bool TryRelease(Action release)

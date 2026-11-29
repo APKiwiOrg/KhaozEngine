@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -76,7 +77,7 @@ public sealed class AmbientOcclusionLifecycleTests
             if (refusedDisposal is not null)
             {
                 cleanupPipeline = Assert.Single(factory.Pipelines.Skip(pipelines), p => p.Request?.ProgramId == refusedDisposal);
-                cleanupPipeline.OnDispose = () => throw new InvalidOperationException("AO pipeline disposal refused.");
+                cleanupPipeline.OnDispose = () => ThrowPipelineDisposalFailure(new InvalidOperationException());
             }
             return failure;
         };
@@ -124,6 +125,71 @@ public sealed class AmbientOcclusionLifecycleTests
         Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
         Assert.Null(rig.Scene.AmbientOcclusionFailure);
     }
+
+    [Fact]
+    public void PublishedAoRetirementReportsTheOriginalChildFailureAndReleasesItsSiblings()
+    {
+        using var rig = new HeadlessSceneRig();
+        var factory = rig.Factory;
+        rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+        rig.Frame();
+        int textureStart = factory.Textures.Count, setStart = factory.ResourceSets.Count;
+        int bufferStart = factory.Buffers.Count, framebufferStart = factory.Framebuffers.Count;
+
+        rig.Scene.Post.AmbientOcclusion.Enabled = true;
+        rig.Frame();
+        Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
+        var textures = factory.Textures.Skip(textureStart).ToArray();
+        var sets = factory.ResourceSets.Skip(setStart).ToArray();
+        var buffers = factory.Buffers.Skip(bufferStart).ToArray();
+        var framebuffers = factory.Framebuffers.Skip(framebufferStart).ToArray();
+        var shaders = factory.ShaderSets.Where(s => s.Program?.Id is "ao.horizon" or "ao.composite").ToArray();
+        var horizon = Assert.Single(factory.Pipelines, p => p.Request?.ProgramId == "ao.horizon");
+        var composite = Assert.Single(factory.Pipelines, p => p.Request?.ProgramId == "ao.composite");
+        var blob = Assert.Single(factory.Pipelines, p => p.Request?.ProgramId == "decal.ground/ambient-blob");
+        var failure = new InvalidOperationException();
+        composite.OnDispose = () => ThrowPipelineDisposalFailure(failure);
+
+        try
+        {
+            rig.Scene.Post.AmbientOcclusion.Enabled = false;
+            rig.Frame();
+            Assert.Equal(AmbientOcclusionStatus.Disabled, rig.Scene.EffectiveAmbientOcclusion);
+            Assert.False(horizon.Disposed);
+            for (int boundary = 1; boundary < GpuRetireQueue.DefaultFrameDelay; boundary++) rig.Frame();
+
+            var caught = Assert.Throws<InvalidOperationException>(rig.Scene.Begin);
+            Assert.Same(failure, caught);
+            Assert.Contains(nameof(ThrowPipelineDisposalFailure), caught.StackTrace);
+            Assert.False(composite.Disposed);
+            Assert.True(horizon.Disposed);
+            Assert.True(blob.Disposed);
+            Assert.NotEmpty(textures);
+            Assert.NotEmpty(sets);
+            Assert.NotEmpty(buffers);
+            Assert.NotEmpty(framebuffers);
+            Assert.NotEmpty(shaders);
+            Assert.All(textures, texture => Assert.True(texture.Disposed));
+            Assert.All(sets, set =>
+            {
+                Assert.True(set.Disposed);
+                Assert.True(Assert.IsType<FakeResourceLayout>(set.Layout).Disposed);
+            });
+            Assert.All(buffers, buffer => Assert.True(buffer.Disposed));
+            Assert.All(framebuffers, framebuffer => Assert.True(framebuffer.Disposed));
+            Assert.All(shaders, shader => Assert.True(shader.Disposed));
+            rig.Frame();
+            Assert.Null(rig.Scene.AmbientOcclusionFailure);
+        }
+        finally
+        {
+            composite.OnDispose = null;
+            if (!composite.Disposed) composite.Dispose();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void ThrowPipelineDisposalFailure(InvalidOperationException failure) => throw failure;
 
     static (FakeFramebuffer Target, FakeResourceSet Set) FindDraw(
         RecordingGpuCommandList commands, string id, string layoutId, string variant = "")

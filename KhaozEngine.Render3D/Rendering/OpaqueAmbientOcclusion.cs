@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 using static KhaozEngine.Render3D.Internal.FragmentPassResources;
@@ -67,7 +68,7 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
         }
         catch
         {
-            Dispose();
+            ResourceConstruction.TryRelease(Dispose);
             throw;
         }
 
@@ -106,5 +107,21 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
         return resource;
     }
 
-    public void Dispose() => ResourceConstruction.ReleaseOwned(_owned);
+    public void Dispose()
+    {
+        ExceptionDispatchInfo? firstFailure = null;
+        for (int i = _owned.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                _owned[i].Dispose();
+                _owned.RemoveAt(i);
+            }
+            catch (Exception failure)
+            {
+                firstFailure ??= ExceptionDispatchInfo.Capture(failure);
+            }
+        }
+        firstFailure?.Throw();
+    }
 }

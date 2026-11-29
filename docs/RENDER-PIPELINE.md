@@ -208,9 +208,10 @@ base pipeline and allocate no AO targets. The feature bypasses MSAA, the legacy 
 and devices with no spare colour attachment. The UNorm chain can clip direct and ambient light
 together before composition, so it cannot recover a reliable indirect-only reduction. The MSAA
 path does not expose per-sample opaque guides for the same subtraction. If AO resource or pipeline
-preparation fails, the scene releases the candidate, keeps the ordinary opaque output and reports
-`ResourceUnavailable` with `AmbientOcclusionFailure`. It retries when the requested layout changes
-or AO is turned off and back on.
+preparation fails, the scene attempts to release every candidate resource, keeps the ordinary opaque output and
+reports `ResourceUnavailable` with the original `AmbientOcclusionFailure`. It retries when the requested layout
+changes or AO is turned off and back on. For published AO, retirement attempts every child release and reports
+the first disposal failure to the frame caller.
 
 The optional display colour grade uses two bilinear reads into a 256 by 128 RGBA16F atlas plus
 interpolation between blue slices. This is a trilinear lookup in the 32 cubed RGB lattice.

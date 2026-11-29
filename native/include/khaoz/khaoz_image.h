@@ -51,6 +51,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_image_visual_decode(const uint8_t* encod
                                                             const khaoz_image_limits* limits, uint8_t* rgba,
                                                             uint64_t rgba_capacity, khaoz_image_info* out_info);
 
+/* Reads the JPEG frame header and reports the dimensions rounded up to one pixel per 8x8 block. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_image_jpeg_thumbnail_probe(const uint8_t* encoded, uint64_t encoded_bytes,
+                                                                   khaoz_image_info* out_info);
+
+/* Uses the same record and buffer rules as visual decode. Capacity refusal reports the required RGBA size. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_image_jpeg_thumbnail_decode(const uint8_t* encoded, uint64_t encoded_bytes,
+                                                                    uint8_t* rgba, uint64_t rgba_capacity,
+                                                                    khaoz_image_info* out_info);
+
 #ifdef __cplusplus
 }
 #endif

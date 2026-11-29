@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Imaging;
 using StbImageSharp;
 
 namespace KhaozEngine.Render2D;
@@ -9,6 +10,9 @@ internal static class RuntimeImageCodec
         () => Environment.GetEnvironmentVariable("KE_RUNTIME_IMAGE_CODEC") == "native");
 
     internal static bool IsNative => NativeSelection.Value;
+
+    internal static JpegThumbnail DecodeJpegThumbnail(ReadOnlySpan<byte> encoded) =>
+        IsNative ? NativeJpegThumbnailCodec.Decode(encoded) : JpegThumbnailDecoder.DecodeEighthScale(encoded);
 
     internal static ImageRgba Decode(ReadOnlySpan<byte> encoded, ImageDecodeInfo? admitted = null,
         long maxPeakBytes = 0, int maxPixels = 0)

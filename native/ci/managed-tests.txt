@@ -1,2 +1,3 @@
 KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj
 KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+KhaozEngine.BugReports.Client.Tests/KhaozEngine.BugReports.Client.Tests.csproj

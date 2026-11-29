@@ -34,5 +34,6 @@
     <InternalsVisibleTo Include="KhaozEngine.WorldMap.Gui.Tests" />
     <InternalsVisibleTo Include="Renderer.Perf.Tooling.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Gui.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.BugReports.Client" />
   </ItemGroup>
 </Project>

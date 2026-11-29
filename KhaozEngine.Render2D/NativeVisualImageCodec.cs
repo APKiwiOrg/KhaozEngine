@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Render2D;
@@ -9,7 +8,8 @@ internal readonly record struct NativeVisualImagePeak(ulong NativeBytes, ulong C
 
 internal static unsafe class NativeVisualImageCodec
 {
-    private static readonly Lazy<bool> Available = new(RequireExports);
+    private static readonly Lazy<bool> Available = new(() =>
+        NativeImageBackend.RequireExports("khaoz_image_visual_probe", "khaoz_image_visual_decode"));
 
     internal static ImageRgba Decode(ReadOnlySpan<byte> encoded, ImageDecodeInfo? admitted, long maxPeakBytes, int maxPixels)
     {
@@ -24,7 +24,7 @@ internal static unsafe class NativeVisualImageCodec
     internal static NativeVisualImageInfo Probe(ReadOnlySpan<byte> encoded)
     {
         _ = Available.Value;
-        khaoz_image_info info = NewInfo();
+        khaoz_image_info info = NativeImageBackend.NewInfo();
         try
         {
             int status;
@@ -32,7 +32,7 @@ internal static unsafe class NativeVisualImageCodec
                 status = KhaozNative.khaoz_image_visual_probe(input, (ulong)encoded.Length, &info);
             Check(status, info);
         }
-        catch (NativeLibraryUnavailableException ex) { throw BackendUnavailable(ex); }
+        catch (NativeLibraryUnavailableException ex) { throw NativeImageBackend.BackendUnavailable(ex); }
 
         if (info.rgba_bytes > (ulong)Array.MaxLength)
             throw new ImageDecodeException(ImageDecodeStatus.CapacityExceeded, "Visual image exceeds the managed RGBA array limit.");
@@ -43,7 +43,7 @@ internal static unsafe class NativeVisualImageCodec
         int width, int height, long? maxPeakBytes = null, int maxPixels = 0)
     {
         _ = Available.Value;
-        khaoz_image_info info = NewInfo();
+        khaoz_image_info info = NativeImageBackend.NewInfo();
         khaoz_image_limits limits = new()
         {
             struct_size = (uint)sizeof(khaoz_image_limits),
@@ -64,15 +64,9 @@ internal static unsafe class NativeVisualImageCodec
                     (ulong)rgba.Length, &info);
             Check(status, info);
         }
-        catch (NativeLibraryUnavailableException ex) { throw BackendUnavailable(ex); }
+        catch (NativeLibraryUnavailableException ex) { throw NativeImageBackend.BackendUnavailable(ex); }
         return new(info.native_peak_bytes, info.combined_peak_bytes);
     }
-
-    private static khaoz_image_info NewInfo() => new()
-    {
-        struct_size = (uint)sizeof(khaoz_image_info),
-        version = KhaozNative.KHAOZ_IMAGE_RECORD_VERSION,
-    };
 
     private static void Check(int status, khaoz_image_info info)
     {
@@ -99,31 +93,4 @@ internal static unsafe class NativeVisualImageCodec
         };
         throw new ImageDecodeException(refusal, detail, requiredPeakBytes: info.required_peak_bytes == 0 ? null : info.required_peak_bytes);
     }
-
-    private static bool RequireExports()
-    {
-        nint handle;
-        try { handle = NativeLibraryGate.Require(); }
-        catch (NativeLibraryUnavailableException ex) { throw BackendUnavailable(ex); }
-
-        if (NativeLibrary.TryGetExport(handle, "khaoz_image_visual_probe", out _) &&
-            NativeLibrary.TryGetExport(handle, "khaoz_image_visual_decode", out _))
-            return true;
-
-        NativeProbeResult library = NativeLibraryGate.Probe();
-        throw BackendUnavailable(new NativeImageBackendFailure(NativeImageBackendStatus.MissingExport,
-            library.RuntimeIdentifier, library.ExpectedAbi, library.ActualAbi));
-    }
-
-    private static ImageDecodeException BackendUnavailable(NativeLibraryUnavailableException ex) =>
-        BackendUnavailable(new NativeImageBackendFailure(ex.Reason switch
-        {
-            NativeProbeStatus.UnsupportedRid => NativeImageBackendStatus.UnsupportedRid,
-            NativeProbeStatus.MissingExport => NativeImageBackendStatus.MissingExport,
-            NativeProbeStatus.AbiMismatch => NativeImageBackendStatus.AbiMismatch,
-            _ => NativeImageBackendStatus.LoadFailed,
-        }, ex.RuntimeIdentifier, ex.ExpectedAbi, ex.ActualAbi));
-
-    private static ImageDecodeException BackendUnavailable(NativeImageBackendFailure failure) =>
-        new(ImageDecodeStatus.BackendUnavailable, $"Native visual image decoder unavailable ({failure.Status}) for {failure.RuntimeIdentifier}.", failure);
 }

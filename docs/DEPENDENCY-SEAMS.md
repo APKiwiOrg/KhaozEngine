@@ -1377,7 +1377,10 @@ KhaozEngine.BugReports.Relay.Azure -> Azure.Storage.Queues  (SDK declared here)
 KhaozEngine.BugReports.Relay.Azure -> Azure.Data.Tables  (SDK declared here)
 ```
 
-The client owns GPU capture and screen integration. The core and relay have no GPU, window or game
+The client owns GPU capture and screen integration. Report previews reach the internal Render2D runtime
+codec through the client's existing Gui and Game references. The reduced JPEG operation uses the Imaging
+reader by default and the first-party native image decoder when selected.
+The core and relay have no GPU, window or game
 edge, so a headless server can take the core and an independent host can take the relay. The relay's
 `BugReports` edge is the shared viewer page, its `BugReports.Contracts` edge is validation and wire
 records, its `Diagnostics` edge is the engine `ILogger`, and its `Http` edge retries the GitHub App

@@ -23,16 +23,17 @@ VENDOR_NAME = re.compile(
     re.IGNORECASE,
 )
 COMMENTS_OR_STRINGS = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
-DIRECTIVE = re.compile(r"^[ \t\v\f]*(?:#|%:)[ \t\v\f]*(\w+)\b(.*)$", re.M)
-TRIGRAPHS = dict(zip("=/'()!<>-", "#\\^[]|{}~"))
-C_TOKENS = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\[^\n]|[^"\\\n])*"?|'(?:\\[^\n]|[^'\\\n])*'?""", re.S)
+C_LINE_PART = re.compile(r"""//.*|/\*.*?\*/|"[^"]*"|'[^']*'|/\*|\*/|["']""")
+LOCAL_INCLUDE = re.compile(r'#include "(khaoz_[a-z0-9_]+\.h)"')
+PUBLIC_DEFINE = re.compile(r"#define (KHAOZ_[A-Z0-9_]+)(?: .+)?")
 VISIBILITY = re.compile(r'(?:visibility|__visibility__)\s*\(\s*"(default|hidden|protected|internal)"\s*\)')
-INCLUDE = re.compile(r'(?:"([^"]+)"|<([^>]+)>)')
 INCLUDE_TRACE = re.compile(r"^\.+ (.+)$", re.M)
 INCLUDE_GUARD = re.compile(r"KHAOZ_[A-Z0-9_]+_H")
-PRESENCE_TEST = re.compile(r"!?\s*defined(?:\s*\(\s*(\w+)\s*\)|\s+(\w+))")
 FIXTURE_MACRO = "KHAOZ_NATIVE_FIXTURE_BUILD"
-CONDITIONAL_MACROS = {"_WIN32", "__cplusplus", FIXTURE_MACRO}
+WINDOWS_IF = "#if defined(_WIN32)"
+FIXTURE_IF = f"#if defined({FIXTURE_MACRO})"
+LINKAGE_IF = "#ifdef __cplusplus"
+FIXTURE_DEFINITIONS = {"#define KHAOZ_API", "#define KHAOZ_API __declspec(dllexport)"}
 ENGINE_CONSTANT = re.compile(r"KHAOZ_[A-Z0-9_]+")
 C_NAMED_DECLARATIONS = {"TypedefDecl", "RecordDecl", "EnumDecl", "EnumConstantDecl", "FunctionDecl", "VarDecl"}
 CS_TYPE = re.compile(r"\b(class|struct|enum|interface|record(?:\s+(?:class|struct))?)\s+(@?[A-Za-z_]\w*)")
@@ -53,7 +54,7 @@ CS_IMPORT = re.compile(
 def uncomment(source):
     return COMMENTS_OR_STRINGS.sub(
         lambda match: re.sub(r"[^\n]", " ", match[0]) if match[0].startswith("/") else match[0],
-        re.sub(r"(?:\\|\?\?/)[ \t]*\r?\n", "", source),
+        source,
     )
 
 
@@ -120,16 +121,6 @@ def clang_nodes(node):
         yield from clang_nodes(child)
 
 
-def expand_trigraphs(source):
-    return re.sub(r"\?\?([=/'()!<>-])", lambda m: TRIGRAPHS[m[1]], source)
-
-
-def public_c_tokens(source):
-    # C11 splices physical lines before replacing each comment with one space.
-    source = re.sub(r"\\[ \t\v\f]*\n", "", source)
-    return C_TOKENS.sub(lambda m: " " if m[0].startswith("/") else m[0], source)
-
-
 def is_export_attribute(attr, windows, headers, name):
     if windows:
         return attr["kind"] == "DLLExportAttr"
@@ -142,7 +133,7 @@ def is_export_attribute(attr, windows, headers, name):
     file = begin.get("file")
     if file and file == end.get("file") and (source := headers.get(Path(file).resolve())) is not None:
         spelling = source[begin["offset"]:end["offset"] + end["tokLen"]]
-        if match := VISIBILITY.fullmatch(public_c_tokens(expand_trigraphs(spelling))):
+        if match := VISIBILITY.fullmatch(uncomment(spelling)):
             return match[1] == "default"
     raise ValueError(f"public-visibility: {name}: cannot resolve literal visibility")
 
@@ -231,49 +222,6 @@ def compare(label, expected, actual):
         raise ValueError(f"{label}: missing [{missing}], extra [{extra}]")
 
 
-def opening_macro(directive, argument):
-    if directive == "if":
-        match = PRESENCE_TEST.fullmatch(argument)
-        return (match[1] or match[2]) if match else None
-    return argument
-
-
-def check_public_conditionals(path, source, directives):
-    guard = None
-    if len(directives) >= 2:
-        opening, definition = directives[:2]
-        macro = opening[2].strip()
-        if (opening[1] == "ifndef" and INCLUDE_GUARD.fullmatch(macro)
-                and definition[1] == "define" and definition[2].strip() == macro
-                and not source[:opening.start()].strip() and not source[opening.end():definition.start()].strip()):
-            guard = macro
-
-    stack = []
-    for i, match in enumerate(directives):
-        directive, argument = match[1], match[2].strip()
-        if directive in {"if", "ifdef", "ifndef"}:
-            macro = opening_macro(directive, argument)
-            if macro not in CONDITIONAL_MACROS and not (i == 0 and guard is not None and macro == guard):
-                raise ValueError(f"public-conditional: {path}: unsupported #{directive} {argument}")
-            stack.append((macro, match.end()))
-        elif directive in {"elif", "elifdef", "elifndef"}:
-            raise ValueError(f"public-conditional: {path}: unsupported #{directive} {argument}")
-        elif directive in {"else", "endif"} and stack:
-            macro, start = stack.pop()
-            body = source[start:match.start()].strip()
-            if macro == "__cplusplus" and (directive != "endif" or not re.fullmatch(r'extern\s+"C"\s*\{|\}', body)):
-                raise ValueError(f"public-conditional: {path}: __cplusplus may only wrap C linkage")
-            if macro == FIXTURE_MACRO and not re.fullmatch(
-                r"(?:#|%:)\s*define\s+KHAOZ_API(?:\s+__declspec\s*\(\s*dllexport\s*\))?", body
-            ):
-                raise ValueError(f"public-conditional: {path}: {FIXTURE_MACRO} may only select export decoration")
-            if macro == guard and (directive != "endif" or source[match.end():].strip()):
-                raise ValueError(f"public-conditional: {path}: the include guard must wrap the entire header")
-            if directive == "else":
-                stack.append((macro, match.end()))
-    return guard
-
-
 def read_public_header(path):
     data = path.read_bytes()
     if invalid := re.search(rb"[^\t\n\v\f\x20-\x7e]", data):
@@ -281,43 +229,77 @@ def read_public_header(path):
     return data.decode("ascii")
 
 
-def validate_public_header(include_root, path, contents):
-    source = public_c_tokens(contents)
-    check_vendor_tokens(path, DIRECTIVE.sub("", source))
-    directives = list(DIRECTIVE.finditer(source))
-    guard = check_public_conditionals(path, source, directives)
-    for i, match in enumerate(directives):
-        directive, argument = match[1], match[2].strip()
-        if directive not in {"include", "include_next", "import"}:
-            check_vendor_tokens(path, argument)
-            if directive in {"define", "undef"}:
-                names = argument.partition("(")[0].split()
-                if not names:
-                    raise ValueError(f"public-conditional: {path}: missing macro name in #{directive}")
-                name = names[0]
-                if name in CONDITIONAL_MACROS:
-                    raise ValueError(f"public-conditional: {path}: cannot change {name}")
-                if INCLUDE_GUARD.fullmatch(name) and not (i == 1 and name == guard and directive == "define"):
-                    raise ValueError(f"public-conditional: {path}: {name} must be defined by its own include guard")
-                if directive == "define":
-                    require_engine_name(path, name, ENGINE_CONSTANT)
-            continue
+def declaration_text(line, location):
+    def code_part(match):
+        token = match[0]
+        if token in {"/*", "*/", "'", '"'}:
+            raise ValueError(f"public-header-line: {location}")
+        return " " if token.startswith("/") else token
 
-        include = INCLUDE.fullmatch(argument) if directive == "include" else None
-        if include is None:
-            raise ValueError(f"unrecognized public include: {path}: {argument}")
-        name = include[1] or include[2]
-        if VENDOR_NAME.search(name) or "third_party" in Path(name).parts:
-            raise ValueError(f"vendor-include: {path}: {name}")
-        if include[2] and name in {"stddef.h", "stdint.h", "stdbool.h"}:
-            continue
-        parents = (path.parent, include_root) if include[1] else (include_root,)
-        for parent in parents:
-            candidate = (parent / name).resolve()
-            if candidate.is_relative_to(include_root) and candidate.is_file():
-                break
+    return C_LINE_PART.sub(code_part, line).strip()
+
+
+def public_lines(path, contents):
+    for number, raw in enumerate(contents.split("\n"), 1):
+        line = raw.strip(" \t")
+        location = f"{path}:{number}"
+        if any(token in line for token in ("\\", "??", "%:")) or "#" in line[1:]:
+            raise ValueError(f"public-header-line: {location}")
+        if line.startswith("#"):
+            if any(marker in line for marker in ("//", "/*", "*/")):
+                raise ValueError(f"public-header-line: {location}")
         else:
-            raise ValueError(f"public include escapes the ABI header tree or is missing: {path}: {name}")
+            line = declaration_text(line, location)
+        if line:
+            yield number, line
+
+
+def validate_public_header(include_root, path, contents):
+    lines = list(public_lines(path, contents))
+    guard = None
+    if len(lines) >= 2:
+        directive, _, macro = lines[0][1].partition(" ")
+        if directive == "#ifndef" and INCLUDE_GUARD.fullmatch(macro) and lines[1][1] == f"#define {macro}":
+            guard = macro
+
+    stack = []
+    for index, (number, line) in enumerate(lines):
+        failure = f"public-header-line: {path}:{number}: {line}"
+        if not line.startswith("#"):
+            check_vendor_tokens(path, line)
+        elif (index == 0 and guard is not None) or line in {WINDOWS_IF, FIXTURE_IF, LINKAGE_IF}:
+            stack.append((line, index))
+        elif line in {"#else", "#endif"} and stack:
+            opening, start = stack.pop()
+            if opening == LINKAGE_IF:
+                body = " ".join(text for _, text in lines[start + 1:index])
+                if line != "#endif" or not re.fullmatch(r'extern\s+"C"\s*\{|\}', body):
+                    raise ValueError(failure)
+            elif opening == FIXTURE_IF:
+                if index != start + 2 or lines[start + 1][1] not in FIXTURE_DEFINITIONS:
+                    raise ValueError(failure)
+            elif opening.startswith("#ifndef ") and (line != "#endif" or index != len(lines) - 1):
+                raise ValueError(failure)
+            if line == "#else":
+                stack.append((opening, index))
+        elif definition := PUBLIC_DEFINE.fullmatch(line):
+            name = definition[1]
+            if name == FIXTURE_MACRO or (INCLUDE_GUARD.fullmatch(name) and (name != guard or index != 1)):
+                raise ValueError(failure)
+            check_vendor_tokens(path, line)
+        elif line == "#include <stdint.h>":
+            continue
+        elif line.startswith("#include ") and VENDOR_NAME.search(line):
+            raise ValueError(f"vendor-include: {path}:{number}: {line}")
+        elif include := LOCAL_INCLUDE.fullmatch(line):
+            candidates = (directory / include[1] for directory in (path.parent, include_root))
+            target = next((candidate for candidate in candidates if candidate.is_file()), None)
+            if target is None or not target.resolve().is_relative_to(include_root):
+                raise ValueError(failure)
+        else:
+            raise ValueError(failure)
+    if stack:
+        raise ValueError(f"public-header-line: {path}: unterminated {stack[-1][0]}")
     return guard
 
 
@@ -346,11 +328,9 @@ def source_check(root, exports):
     headers = {path: read_public_header(path) for path in sorted(public_headers)}
     guards = {}
     for header, contents in headers.items():
-        # Clang's MSVC target leaves C11 trigraphs untranslated.
-        for spelling in dict.fromkeys((expand_trigraphs(contents), contents)):
-            guard = validate_public_header(include_root, header, spelling)
-            if guard is not None and guards.setdefault(guard, header) != header:
-                raise ValueError(f"public-conditional: {header}: {guard} is also used by {guards[guard]}")
+        guard = validate_public_header(include_root, header, contents)
+        if guard is not None and guards.setdefault(guard, header) != header:
+            raise ValueError(f"public-conditional: {header}: {guard} is also used by {guards[guard]}")
 
     declarations = set()
     target_exports = {}

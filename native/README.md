@@ -47,9 +47,13 @@ Enum members and constants use `KHAOZ_`. The source check needs Clang (`clang` o
 `CLANG` set to its executable). It parses the C11 umbrella for each supported RID and requires
 each parse to reach every public header. Use printable 7-bit ASCII, C whitespace, LF line endings
 and no BOM in public headers. Write non-Windows visibility attributes with literal values. Only
-default visibility and Windows fixture dllexport count as exports. Public conditionals are limited to
-include guards, Windows checks, C++ linkage and fixture export decoration. The guard checks the
-generated C# separately. Keep vendor types and IDs inside `src/physics`.
+default visibility and Windows fixture dllexport count as exports.
+
+Public headers forbid backslashes, `??` and `%:`. Block comments fit on one physical line.
+Only directives may use `#`, once as the first nonblank character, and they contain no comment markers. Includes name `<stdint.h>` or `"khaoz_<name>.h"`.
+Other directives are limited to `KHAOZ_` definitions and include guards, Windows and fixture checks, C++ linkage, `#else` and `#endif`.
+
+The guard checks the generated C# separately. Keep vendor types and IDs inside `src/physics`.
 
 Restore local tools with `dotnet tool restore` before generating bindings. ClangSharp 23.1.5 runs
 on .NET 11. The adapter targets .NET 10. Run `sh native/scripts/generate-bindings.sh` for all active

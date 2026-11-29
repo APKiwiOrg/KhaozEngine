@@ -21,8 +21,8 @@ internal readonly record struct SupportCurvedLeaf(int LeafId, SupportCurvedShape
     GeometryVector Axis, double Radius, double HalfLength, GeometryVector AcrossX, GeometryVector AcrossY,
     GeometryVector AcrossZ, Vector3 SourceColumn, ReadOnlyMemory<int> AuthoredParts = default)
 {
-    internal int ElementId(int part) => LeafId * SupportPolygons.FaceStride +
-        (AuthoredParts.IsEmpty ? part : AuthoredParts.Span[part]);
+    internal int ElementId(int part) =>
+        SupportPolygons.ElementId(LeafId, AuthoredParts.IsEmpty ? part : AuthoredParts.Span[part]);
 
     internal int Parts => Shape == SupportCurvedShape.Cylinder ? 3 : 1;
 

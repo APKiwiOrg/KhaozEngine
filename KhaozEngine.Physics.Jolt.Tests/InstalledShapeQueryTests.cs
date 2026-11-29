@@ -11,6 +11,57 @@ public sealed class InstalledShapeQueryTests
 {
     private static Pose At(float y) => new(new Vector3(0, y, 0), Quaternion.Identity);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DegenerateHullRefusesBeforeInstallation(bool paddedFace)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var vertices = new Vector3[paddedFace ? 261 : 257];
+        if (paddedFace)
+        {
+            Array.Fill(vertices, new Vector3(-1, -1, -1));
+            for (int corner = 0; corner < 4; corner++)
+                vertices[257 + corner] = new((corner & 1) == 0 ? -1 : 1, -1, (corner & 2) == 0 ? -1 : 1);
+        }
+        else
+            for (int i = 0; i < vertices.Length; i++)
+                vertices[i] = new Vector3(i, 0, 0);
+        long generation = world.StaticGeometryGeneration;
+
+        var refused = Assert.Throws<PhysicsWorldException>(
+            () => world.AddStatic(new ConvexHullShape(vertices), Pose.Identity));
+
+        Assert.Equal(PhysicsWorldFailureReason.ShapeGeometryAuditFailed, refused.Reason);
+        Assert.Equal(1ul, refused.LogicalId);
+        Assert.Equal(generation, world.StaticGeometryGeneration);
+        Assert.Empty(world.CopyLiveLeafBounds());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReducedHullWithInteriorPaddingKeepsStockFaces(bool distinctInterior)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var vertices = new Vector3[257];
+        for (int corner = 0; corner < 8; corner++)
+            vertices[corner] = new((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1,
+                (corner & 4) == 0 ? -1 : 1);
+        vertices[8] = new(0, MathF.BitIncrement(1f), 0);
+        if (distinctInterior)
+            for (int i = 9; i < vertices.Length; i++)
+                vertices[i] = new(i / 512f, 0, 0);
+
+        StaticHandle installed = world.AddStatic(new ConvexHullShape(vertices), Pose.Identity);
+
+        var leaf = Assert.Single(world.CopyLiveLeafBounds());
+        Assert.Equal((ulong)installed.Value, leaf.logical_id);
+        var faces = world.CopyShapeFaces(leaf.shape);
+        Assert.Equal(6, faces.Length);
+        Assert.All(faces, face => Assert.Equal(4u, face.vertex_count));
+    }
+
     [Fact]
     public void OrdinaryAndSelectedQueriesHonorFilters()
     {

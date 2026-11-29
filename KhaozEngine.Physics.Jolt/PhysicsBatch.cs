@@ -19,6 +19,7 @@ public enum PhysicsWorldFailureReason
     InvalidMeshInput,
     MeshCookingTriangleLoss,
     ShapeGeometryAuditFailed,
+    HullPartitionUnavailable,
 }
 
 public sealed class PhysicsWorldException : InvalidOperationException
@@ -98,6 +99,7 @@ internal static unsafe class PhysicsBatch
             khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_INVALID_MESH_INPUT => PhysicsWorldFailureReason.InvalidMeshInput,
             khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS => PhysicsWorldFailureReason.MeshCookingTriangleLoss,
             khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED => PhysicsWorldFailureReason.ShapeGeometryAuditFailed,
+            khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE => PhysicsWorldFailureReason.HullPartitionUnavailable,
             _ => (PhysicsWorldFailureReason)status,
         };
         throw new PhysicsWorldException(reason, operationIndex == uint.MaxValue ? null : operationIndex, logicalId);

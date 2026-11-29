@@ -19,6 +19,7 @@ internal enum khaoz_shape_refusal_reason
     KHAOZ_SHAPE_REFUSAL_INVALID_MESH_INPUT = 2,
     KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS = 3,
     KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED = 4,
+    KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE = 5,
 }
 
 internal enum khaoz_mobility
@@ -34,6 +35,7 @@ internal enum khaoz_geometry_kind
     KHAOZ_GEOMETRY_FACE = 2,
     KHAOZ_GEOMETRY_VERTEX = 3,
     KHAOZ_GEOMETRY_TRIANGLE = 4,
+    KHAOZ_GEOMETRY_MANIFEST = 5,
 }
 
 internal enum khaoz_leaf_record_kind
@@ -193,6 +195,21 @@ internal partial struct khaoz_geometry_triangle
     public khaoz_vec3 b;
 
     public khaoz_vec3 c;
+}
+
+internal partial struct khaoz_geometry_manifest
+{
+    [NativeTypeName("uint32_t")]
+    public uint leaf_id;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    [NativeTypeName("uint32_t")]
+    public uint feature_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_entries;
 }
 
 internal partial struct khaoz_leaf_bounds

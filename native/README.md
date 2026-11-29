@@ -164,7 +164,23 @@ step.
 The leaf pose places that frame in the authored body frame. The adapter reads the actual primitive
 dimensions and convex radii. Boxes, cylinders and convex hulls use zero rounding radius. Hull faces
 rank by their sorted sets of authored vertex IDs and retain the solver's outward winding. Vertex IDs
-are their indices in the original hull point list.
+are their indices in the original hull point list. For large inputs, exact orientation predicates
+construct the authored convex hull. Only vertices incident to at least three distinct supporting
+planes count toward the stock cap. A point cloud without four non-coplanar points refuses with
+`ShapeGeometryAuditFailed`, including when padding takes the input over the cap. The stock cook
+receives every genuine corner and its represented faces use the usual correspondence audit. For a
+partition, exact supporting planes and closed face adjacency authenticate the proposed boundary. A
+hull beyond the cap can install as one authored leaf backed by audited convex pyramids. The pyramids
+share one interior apex and cover the outer faces. Ordinary queries find selected partitioned hulls
+through the installed body registry and resolve their authored boundary. A ray beginning inside the
+solid hits at distance zero. Penetration requires positive signed depth. Closed capsule sweeps
+include initial tangency at faces, edges and vertices, including zero range. Exact contact tests
+start from the query pose and the installed body and leaf poses. They account for subsequent
+centre-of-mass motion before comparing the capsule axis with authored faces, edges and vertices. A
+separating plane can discard a parallel sweep, and positive overlap at an exterior axis yields its
+penetration depth. Split faces supply neither hits nor feature IDs. The authored partitioned hull
+stays ineligible for a complete selected proof. A partition that cannot preserve its outer boundary
+refuses with `HullPartitionUnavailable`.
 
 The mesh decoder reads the pinned Jolt 5.7 packed tree through `MeshShape::SaveBinaryState`. It
 walks the stock node and triangle codecs and fetches each authored ID through
@@ -177,15 +193,31 @@ unsupported shapes, invalid mesh input, cooking triangle loss or represented geo
 Geometry holds carry `KHAOZ_ERROR_UNSUPPORTED` and leave the caller's install result and live geometry
 generation untouched. The managed exception exposes the specific reason. The exported
 `max_vertex_error` records the measured per-leaf discrepancy against the authored geometry, including
-local COM drift. Production certification still requires the staged geometry and proof checks.
+local COM drift. The proof adapter uses the decoded solver geometry and retains the native drift audit
+as an install admission check. The independent `KHAOZ_GEOMETRY_MANIFEST` record counts installed children,
+solver hull faces and authored mesh triangles. It also counts the expected entries in each hull's face loops.
 
 `khaoz_physics_read` copies leaf poses and outward bounds by logical body, leaf ID and geometry
 generation. `KHAOZ_RECORD_LEAF_BOUNDS` addresses a pending or completed tick.
 `KHAOZ_RECORD_LIVE_LEAF_BOUNDS` takes a geometry generation in the tick argument and reads the live
-scene between steps, including installation and removal. Live rows and immutable shape records can
-be read together under a world query lease. Completed tick rows retain their captured collider
-geometry and poses even if a body moves or is removed. Managed completed bounds come from the
-same native publication.
+scene between steps, including installation and removal. The proof publisher checks the complete
+install manifest, shape tokens, generation and outward bounds before admitting this geometry to the engine's immutable candidate index. A step stages the proof
+snapshot from pending rows and swaps it inside the same writer interval as native tick publication.
+An incomplete stage faults the pending tick and retains the last completed tick and generation.
+Every two-phase evidence copy checks its written and required counts before consuming the payload.
+Mismatches throw `PhysicsEvidencePublicationException` with the count diagnostics.
+Static edits invalidate the prior generation immediately. The first proof query in the new interval
+captures the live rows under its read gate. A static mutation lease keeps streamed edits together for
+readers. Completed tick rows retain their collider geometry and poses after movement or removal.
+Managed completed bounds come from the same native publication.
+
+The owner and its selected views expose the shared certified sweep, capsule feature, support neighborhood
+and support footprint proofs. Contact queries reconstruct signed samples from the installed leaves and
+their finite features. Ambiguous configurations and exhausted work limits refuse without publishing a
+prefix. Footprint proposals use selected ordinary sweeps. Static geometry capture uses stable installed
+leaf and feature addresses. Static evidence rays retain the selected ordinary hit's installed leaf
+under the same read lease. `PhysicsEvidenceCurrentnessException` identifies stale or mismatched
+result metadata, and `PhysicsContactCapabilityException` carries an unsupported contact layer mask.
 
 `khaoz_physics_query` takes one ray, capsule sweep or capsule penetration request, or a batch of
 independent requests, with one result row per request. Selection uses the exact live geometry

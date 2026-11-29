@@ -5,6 +5,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -70,6 +71,21 @@ public class CharacterMovementStepTowardsTests
             $"agent penetrated the collider, ended inside the mesh at {s.Position}");
         Assert.True(s.Position.X > 0f,
             $"agent tunneled through the solid body to the far side (x={s.Position.X:F2}); it should stop on the near side");
+    }
+
+    [Theory]
+    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    public void RestingAgentSettlesPositiveOverlapWithPartitionedHull(bool jolt)
+    {
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        var tuning = Tuning with { CapsuleRadius = 0.25f, CapsuleHalfHeight = 0.5f };
+        var embedded = new MoveState { Position = new(1.125f, 0, 0), Grounded = true };
+
+        var settled = CharacterMovement.StepTowards(embedded, Vector2.Zero, run: false, Dt, (_, _) => -0.5f,
+            tuning, null, world);
+
+        Assert.InRange(settled.Position.X, 1.25f, 1.27f);
     }
 
     [Fact]

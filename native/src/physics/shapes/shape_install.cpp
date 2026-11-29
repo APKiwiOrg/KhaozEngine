@@ -1,3 +1,4 @@
+#include "physics/shapes/authored_hull.hpp"
 #include "physics/world/world.hpp"
 
 #include "physics/world/fp_scope.hpp"
@@ -102,15 +103,30 @@ JPH::RefConst<JPH::Shape> cook_leaf(const khaoz_shape_leaf_desc& desc, std::span
         return shape.GetPtr();
     }
     case KHAOZ_SHAPE_HULL: {
-        if (points.size() < 4) {
-            refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
-            return {};
-        }
         JPH::ConvexHullShapeSettings settings;
         settings.mMaxConvexRadius = 0;
-        settings.mPoints.reserve(points.size());
-        for (const auto point : points)
-            settings.mPoints.push_back(to_vec(point));
+        if (points.size() > JPH::ConvexHullShape::cMaxPointsInHull) {
+            const auto partition = cook_partitioned_hull(points, geometry);
+            if (partition.shape) {
+                row.max_vertex_error = partition.error;
+                return partition.shape;
+            }
+            if (partition.stock_points.empty()) {
+                refusal = partition.refusal;
+                return {};
+            }
+            settings.mPoints.reserve(partition.stock_points.size());
+            for (const auto point : partition.stock_points)
+                settings.mPoints.push_back(to_vec(point));
+        } else {
+            if (!has_authored_volume(points)) {
+                refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
+                return {};
+            }
+            settings.mPoints.reserve(points.size());
+            for (const auto point : points)
+                settings.mPoints.push_back(to_vec(point));
+        }
         const auto result = settings.Create();
         if (!result.IsValid()) {
             refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
@@ -247,6 +263,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
     auto geometry = std::make_shared<RepresentedGeometry>();
     geometry->leaves.reserve(desc.leaf_count);
     geometry->records.reserve(desc.leaf_count);
+    geometry->manifest.reserve(desc.leaf_count);
     JPH::StaticCompoundShapeSettings compound;
     for (uint32_t id = 0; id < desc.leaf_count; ++id) {
         const auto& leaf = desc.leaves[id];
@@ -289,6 +306,24 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
         row.pose = {from_vec(position + rotation * solver->GetCenterOfMass()), from_quat(rotation)};
         geometry->leaves.push_back({solver, position, rotation});
         geometry->records.push_back(row);
+        khaoz_geometry_manifest manifest{id, row.kind, 1, 0};
+        if (const auto partition = geometry->partitions.find(id); partition != geometry->partitions.end()) {
+            partition->second.leaf_pose = leaf.pose;
+            manifest.feature_count = partition->second.face_count;
+            manifest.vertex_entries = partition->second.vertex_entries;
+        } else if (row.kind == KHAOZ_SHAPE_HULL) {
+            const auto& hull = static_cast<const JPH::ConvexHullShape&>(*solver);
+            manifest.feature_count = hull.GetNumFaces();
+            for (uint32_t i = 0; i < manifest.feature_count; ++i)
+                manifest.vertex_entries += hull.GetNumVerticesInFace(i);
+        } else if (mesh) {
+            manifest.feature_count = leaf.index_count / 3;
+        } else if (row.kind == KHAOZ_SHAPE_BOX) {
+            manifest.feature_count = 6;
+        } else if (row.kind == KHAOZ_SHAPE_CYLINDER) {
+            manifest.feature_count = 3;
+        }
+        geometry->manifest.push_back(manifest);
     }
 
     const auto root = cook_root(compound, *geometry);
@@ -381,6 +416,9 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
     auto staged = stage_body(solver, shape, install, initial);
     bodies_.reserve_new_slots(slots.new_slots());
     logical_ids_.reserve(logical_ids_.size() + 1);
+    const bool partitioned = !shape.geometry->partitions.empty();
+    if (partitioned)
+        partitioned_bodies_.reserve(partitioned_bodies_.size() + 1);
     logical_ids_.emplace(install.logical_id, reserved);
     if (!solver.AssignBodyID(staged.get())) {
         logical_ids_.erase(install.logical_id);
@@ -389,13 +427,17 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
     }
 
     try {
-        const auto id = staged.release()->GetID();
+        const auto* body = staged.release();
+        const auto id = body->GetID();
         const auto token = bodies_.insert(
             {id, install.logical_id, shape, install.layer_mask, initial ? initial->sleep_threshold : -1.0f});
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
         solver.AddBody(id, install.mobility != KHAOZ_MOBILITY_STATIC ? JPH::EActivation::Activate
                                                                      : JPH::EActivation::DontActivate);
+        if (partitioned)
+            partitioned_bodies_.push_back(
+                {install.logical_id, install.pose, body->GetCenterOfMassPosition(), body->GetRotation()});
         ++generation_;
         return token;
     } catch (...) {

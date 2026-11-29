@@ -3,7 +3,9 @@
 #include "khaoz/khaoz_native.h"
 #include "physics/world/world.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace {
 
@@ -39,6 +41,31 @@ khaoz_installed_shape add_box(const ShapeWorld& world, const khaoz_body_install&
 } // namespace
 
 TEST_SUITE("physics_shapes") {
+    TEST_CASE("Coplanar padding preserves all authored stock cook corners") {
+        ShapeWorld world;
+        std::vector<khaoz_vec3> points;
+        for (float x : {-1.f, 1.f})
+            for (float y : {-1.f, 1.f})
+                for (float z : {-1.f, 1.f})
+                    points.push_back({x, y, z});
+        const float bump = std::nextafter(1.f, 2.f);
+        points.push_back({0, bump, 0});
+        for (int i = -8; i <= 8; ++i)
+            for (int j = -8; j <= 8; ++j)
+                points.push_back({float(i) / 16, -1, float(j) / 16});
+        khaoz::physics::RepresentedGeometry geometry;
+        const auto cook = khaoz::physics::cook_partitioned_hull(points, geometry);
+        REQUIRE(cook.stock_points.size() == 9);
+        CHECK(std::any_of(cook.stock_points.begin(), cook.stock_points.end(),
+                          [bump](auto p) { return p.x == 0 && p.y == bump && p.z == 0; }));
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_HULL, 0, uint32_t(points.size()), 0, 0, identity, {}};
+        const khaoz_shape_desc desc{&leaf, points.data(), nullptr, 1, uint32_t(points.size()), 0};
+        const auto install = body(1);
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        CHECK(khaoz_physics_install_shape(world.token, &desc, &install, &installed, &error) == KHAOZ_OK);
+    }
+
     TEST_CASE("InstalledLeavesUseSolverGeometryOrRefuse") {
         ShapeWorld world;
         std::array<khaoz_vec3, 29> points{};

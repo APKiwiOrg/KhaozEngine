@@ -328,7 +328,9 @@ public sealed class PhysicsCandidateIndexTests
         var request = new SupportFootprintRequest(Vector2.Zero, probe.Radius, 0.49, 0.51, 0.8f, 0.0001f, proposal, proposal);
         var memberSentinel = new SupportFootprintMember { ElementId = 42 };
         SupportFootprintMember[] members = [memberSentinel];
-        var footprint = PhysicsProofQueries.QuerySupportFootprint(snapshot, selection, publication, request, default,
+        FootprintProposalSource? collect = expectedAdmitted ? null : static (in SupportFootprintProposal _) =>
+            throw new InvalidOperationException("The source cannot issue an ordinary sweep without admitted geometry.");
+        var footprint = PhysicsProofQueries.QuerySupportFootprint(snapshot, selection, publication, request, collect,
             members, joins, candidates, new SupportFootprintProof(), new CapsuleFeatureCaptureScratch());
         Assert.Equal(expectedStatus, footprint.Status);
         Assert.Equal([memberSentinel], members);

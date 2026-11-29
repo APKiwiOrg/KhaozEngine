@@ -51,6 +51,7 @@ public sealed class PhysicsBatchTests
             CheckLayout<khaoz_selection>(layout, 9);
             CheckLayout<khaoz_query>(layout, 10);
             CheckLayout<khaoz_query_result>(layout, 11);
+            CheckLayout<khaoz_geometry_manifest>(layout, 12);
 
             layout = (delegate* unmanaged[Cdecl]<uint, uint, uint>)NativeLibrary.GetExport(fixture, "khaoz_test_dynamics_layout");
             CheckLayout<khaoz_rigid_motion>(layout, 0);

@@ -157,6 +157,7 @@ class World {
     JPH::PhysicsSystem physics_;
     HandleTable<BodyEntry, HandleKind::body> bodies_;
     std::unordered_map<uint64_t, khaoz_token> logical_ids_;
+    std::vector<PartitionedBody> partitioned_bodies_;
     HandleTable<std::shared_ptr<ConstraintEntry>, HandleKind::constraint> constraints_;
     khaoz_vec3 origin_{};
     std::vector<std::pair<JPH::BodyID, JPH::Vec3>> incoming_bounces_;

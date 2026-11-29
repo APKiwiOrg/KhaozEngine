@@ -1,5 +1,7 @@
 #include "physics/world/world.hpp"
 
+#include "physics/shapes/hull_partition_query.hpp"
+
 #include "physics/world/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
@@ -35,14 +37,20 @@ template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
 
     void only_statics(bool value) { only_statics_ = value; }
 
-    bool ShouldCollideLocked(const JPH::Body& body) const override {
+    bool allows(const JPH::Body& body, const BodyEntry& entry) const {
         const uint32_t motion = mobility(body);
-        if ((only_statics_ && motion != KHAOZ_MOBILITY_STATIC) ||
-            (selection_.mobility_mask != 0 && !(selection_.mobility_mask & motion)) ||
-            exclusions_.contains(body.GetUserData()))
-            return false;
+        return (!only_statics_ || motion == KHAOZ_MOBILITY_STATIC) &&
+               (selection_.mobility_mask == 0 || (selection_.mobility_mask & motion) != 0) &&
+               !exclusions_.contains(entry.logical_id) &&
+               (selection_.layer_mask == 0 || (entry.layer_mask & selection_.layer_mask) != 0);
+    }
+
+    bool ShouldCollideLocked(const JPH::Body& body) const override {
         const auto* entry = find_body_(body.GetUserData());
-        return entry && (selection_.layer_mask == 0 || (entry->layer_mask & selection_.layer_mask) != 0);
+        if (!entry || !allows(body, *entry))
+            return false;
+        const auto& geometry = *entry->shape.geometry;
+        return geometry.partitions.size() < geometry.leaves.size();
     }
 
   private:
@@ -108,13 +116,33 @@ class NearestHit {
 
     void add(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, float distance,
              JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
+        const auto feature = identity(entry, body, subshape, normal);
+        if (!entry.shape.geometry->partitions.contains(feature.leaf))
+            accept(entry, body, feature, distance, witness, normal, has_normal);
+    }
+
+    void add_partitions(const BodyEntry& entry, const JPH::Body& body, const PartitionedBody& installed) {
+        const auto& geometry = *entry.shape.geometry;
+        for (const auto& partition : geometry.partitions) {
+            const uint32_t leaf = partition.first;
+            if (const auto hit = query_partitioned_hull(body, installed, geometry, leaf, request_))
+                accept(entry, body, {leaf, hit->feature, false, JPH::Vec3::sZero()}, hit->distance, hit->point,
+                       hit->normal, hit->normal != JPH::Vec3::sZero());
+        }
+    }
+
+    khaoz_query_result result{};
+    bool valid = true;
+
+  private:
+    void accept(const BodyEntry& entry, const JPH::Body& body, const QueryIdentity& feature, float distance,
+                JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         if (!std::isfinite(distance) || !finite(from_vec(witness)) || (has_normal && !normal.IsNormalized())) {
             valid = false;
             return;
         }
         if (request_.kind != KHAOZ_QUERY_CAPSULE_PENETRATION && distance > request_.max_distance)
             return;
-        const auto feature = identity(entry, body, subshape, normal);
         if ((request_.flags & KHAOZ_QUERY_CULL_BACK_FACES) != 0 && feature.mesh &&
             feature.front.Dot(to_vec(request_.direction)) >= 0)
             return;
@@ -138,10 +166,6 @@ class NearestHit {
         }
     }
 
-    khaoz_query_result result{};
-    bool valid = true;
-
-  private:
     const khaoz_query& request_;
     float best_ = 0;
 };
@@ -240,13 +264,26 @@ bool valid_query(const khaoz_query& query) {
 }
 
 template <class FindBody>
-bool run_query(const JPH::NarrowPhaseQuery& solver, const khaoz_query& request, const FindBody& lookup,
-               SelectionFilter<FindBody>& selection, uint64_t generation, khaoz_query_result& output) {
+bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, const FindBody& lookup,
+               SelectionFilter<FindBody>& selection, std::span<const PartitionedBody> partitioned_bodies,
+               uint64_t generation, khaoz_query_result& output) {
     NearestHit nearest(request, generation);
     const auto origin = to_vec(request.pose.position);
     const auto direction = to_vec(request.direction);
     const bool penetration = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION;
     selection.only_statics(penetration);
+    for (const auto& installed : partitioned_bodies) {
+        const auto* entry = lookup(installed.logical_id);
+        if (!entry)
+            return false;
+        const JPH::BodyLockRead lock(physics.GetBodyLockInterface(), entry->id);
+        if (!lock.Succeeded())
+            return false;
+        const auto& body = lock.GetBody();
+        if (selection.allows(body, *entry))
+            nearest.add_partitions(*entry, body, installed);
+    }
+    const auto& solver = physics.GetNarrowPhaseQuery();
     if (request.kind == KHAOZ_QUERY_RAY) {
         const float range = request.max_distance > 0 ? request.max_distance : 1;
         const JPH::RRayCast ray(origin, direction * range);
@@ -304,14 +341,13 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto lookup = [this](uint64_t logical_id) { return find_body(logical_id); };
     SelectionFilter filter(selection, lookup);
-    const auto& solver = physics_.GetNarrowPhaseQuery();
     khaoz_query_result immediate{};
     std::vector<khaoz_query_result> bulk;
     if (requests.size() > 1)
         bulk.resize(requests.size());
     const auto output = bulk.empty() ? std::span(&immediate, 1) : std::span(bulk);
     for (size_t index = 0; index < requests.size(); ++index) {
-        if (!run_query(solver, requests[index], lookup, filter, generation_, output[index]))
+        if (!run_query(physics_, requests[index], lookup, filter, partitioned_bodies_, generation_, output[index]))
             return KHAOZ_ERROR_INTERNAL;
     }
     return copy_records(std::span<const khaoz_query_result>(output), dst, cap, counts);

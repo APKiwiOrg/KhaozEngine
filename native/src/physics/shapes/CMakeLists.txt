@@ -6,6 +6,11 @@ set(shapes_fp_boundaries
 target_sources(khaoz_native_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/src/abi/shapes_abi.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/represented_geometry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/authored_hull.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/hull_feature_touch.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/hull_contact_frame.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/hull_partition.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/hull_partition_query.cpp"
     ${shapes_fp_boundaries}
 )
 

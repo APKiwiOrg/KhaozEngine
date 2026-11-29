@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-internal readonly record struct FootprintProposalSources(SweepHit? Axis, SweepHit? Foot);
+internal delegate SweepHit? FootprintProposalSource(in SupportFootprintProposal proposal);
 
 internal static partial class PhysicsProofQueries
 {
@@ -77,10 +77,12 @@ internal static partial class PhysicsProofQueries
 
     internal static SupportFootprintResult QuerySupportFootprint(PhysicsEvidenceSnapshot? snapshot,
         in PhysicsSelection selection, in ProofPublication publication, in SupportFootprintRequest request,
-        in FootprintProposalSources proposals, Span<SupportFootprintMember> members, Span<ulong> joins,
+        FootprintProposalSource? proposalSource, Span<SupportFootprintMember> members, Span<ulong> joins,
         Span<int> candidates, SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry,
         bool certificationJoins = false)
     {
+        ArgumentNullException.ThrowIfNull(request.AxisProposal.Probe);
+        ArgumentNullException.ThrowIfNull(request.FootProposal.Probe);
         if (joins.Length < (long)members.Length * SupportFootprintResult.JoinWordsFor(members.Length))
             throw new ArgumentException("The join span does not hold a complete matrix.", nameof(joins));
         if (!publication.Matches(selection.Generation)) return SupportFootprintResult.Refused(CapsuleFeatureStatus.Unresolved);
@@ -90,12 +92,18 @@ internal static partial class PhysicsProofQueries
         PhysicsSelection statics = Statics(selection);
         var status = PhysicsCandidateIndex.Collect(snapshot, bounds, statics, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return scratch.Refused(FeatureStatus(status));
-        if (!AdmitProposal(proposals.Axis, snapshot!, statics, candidates[..count], request.AxisProposal) ||
-            !AdmitProposal(proposals.Foot, snapshot!, statics, candidates[..count], request.FootProposal))
+        SweepHit? axis = null, foot = null;
+        if (statics.Filter.Mobility != QueryMobility.Dynamics && proposalSource is not null)
+        {
+            axis = proposalSource(request.AxisProposal);
+            foot = proposalSource(request.FootProposal);
+        }
+        if (!AdmitProposal(axis, snapshot!, statics, candidates[..count], request.AxisProposal) ||
+            !AdmitProposal(foot, snapshot!, statics, candidates[..count], request.FootProposal))
             return scratch.Refused(CapsuleFeatureStatus.Unresolved);
 
-        scratch.Proposal(0, proposals.Axis);
-        scratch.Proposal(1, proposals.Foot);
+        scratch.Proposal(0, axis);
+        scratch.Proposal(1, foot);
         int work = count;
         var retained = candidates[..count];
         var evaluated = CollectFootprint(snapshot!, retained, scratch, geometry, bounds, ref work);

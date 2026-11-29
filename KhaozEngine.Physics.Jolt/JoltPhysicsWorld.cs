@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Physics.Jolt;
@@ -21,7 +23,10 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
     IPhysicsConcurrentReadSource, IPhysicsStaticMutationSource
 {
     private readonly NativeWorldHandle _native;
+    private readonly EvidenceReadInterceptor? _evidenceReadInterceptor;
+
     private readonly JoltWorldGate _gate = new();
+    private readonly JoltEvidencePublisher _proofEvidence;
     private bool _disposed;
     private bool _faulted;
     private long _geometryGeneration;
@@ -33,9 +38,29 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         internal static readonly TickEvidence Empty = new(0, [], []);
     }
 
-    private JoltPhysicsWorld(NativeWorldHandle native) => _native = native;
+    private JoltPhysicsWorld(NativeWorldHandle native, EvidenceReadInterceptor? evidenceReadInterceptor)
+    {
+        _native = native;
+        _evidenceReadInterceptor = evidenceReadInterceptor;
+        _proofEvidence = new(this);
+    }
 
-    internal static unsafe JoltPhysicsWorld Create(in JoltWorldOptions options)
+    internal IReadOnlyDictionary<int, khaoz_installed_shape> InstalledStatics => _statics;
+
+    internal khaoz_geometry_manifest[] CopyShapeManifest(ulong shape)
+    {
+        try
+        {
+            return CopyShapeGeometry<khaoz_geometry_manifest>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_MANIFEST);
+        }
+        catch (PhysicsWorldException ex) when (ex.Reason == PhysicsWorldFailureReason.Unsupported)
+        {
+            return [];
+        }
+    }
+
+    internal static unsafe JoltPhysicsWorld Create(in JoltWorldOptions options,
+        EvidenceReadInterceptor? evidenceReadInterceptor = null)
     {
         NativeWorldHandle native = NativeWorldHandle.Create(new khaoz_world_desc
         {
@@ -50,7 +75,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         });
         try
         {
-            return new JoltPhysicsWorld(native);
+            return new JoltPhysicsWorld(native, evidenceReadInterceptor);
         }
         catch
         {
@@ -120,10 +145,13 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         ulong completed = 0;
         try
         {
-            var evidence = new TickEvidence(pending,
-                CopyTick<khaoz_body_record>(pending, khaoz_record_kind.KHAOZ_RECORD_BODY),
-                CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT));
+            var bodies = CopyTick<khaoz_body_record>(pending, khaoz_record_kind.KHAOZ_RECORD_BODY);
+            var contacts = CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT);
+            if (!_proofEvidence.TryStage(pending, generation, out var staged))
+                throw new PhysicsEvidencePublicationException(pending, generation);
+            var evidence = new TickEvidence(pending, bodies, contacts);
             PhysicsBatch.Check(_native.Publish(pending, true, &completed));
+            _proofEvidence.Published(generation, staged);
             _evidence = evidence;
             _geometryGeneration = generation;
         }
@@ -133,21 +161,6 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
             _faulted = true;
             throw;
         }
-    }
-
-    private unsafe T[] CopyTick<T>(ulong tick, khaoz_record_kind kind) where T : unmanaged
-    {
-        khaoz_counts counts = default;
-        int status = _native.Read(tick, kind, null, 0, &counts);
-        if (status == 0)
-            return [];
-        if (status != (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
-            PhysicsBatch.Check(status);
-
-        T[] records = new T[counts.required];
-        fixed (T* destination = records)
-            PhysicsBatch.Check(_native.Read(tick, kind, destination, (uint)records.Length, &counts));
-        return records;
     }
 
     private unsafe void RefreshFaultState()
@@ -174,5 +187,6 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         _dynamics.Clear();
         _constraints.Clear();
         _evidence = TickEvidence.Empty;
+        _proofEvidence.Clear();
     }
 }

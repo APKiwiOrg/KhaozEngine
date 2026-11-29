@@ -7,6 +7,7 @@
 
 #include <cstring>
 #include <exception>
+#include <map>
 #include <memory>
 #include <span>
 #include <vector>
@@ -25,9 +26,28 @@ struct RepresentedLeaf {
     JPH::Quat rotation;
 };
 
+struct PartitionedBody {
+    uint64_t logical_id;
+    khaoz_pose install_pose;
+    JPH::Vec3 install_center;
+    JPH::Quat install_rotation;
+};
+
+struct PartitionedHull {
+    khaoz_pose leaf_pose{};
+    std::vector<JPH::Vec3> authored_points;
+    std::vector<std::vector<uint32_t>> polygons;
+    std::vector<JPH::Vec3> points;
+    uint32_t first_face = 0;
+    uint32_t face_count = 0;
+    uint32_t vertex_entries = 0;
+};
+
 struct RepresentedGeometry {
     std::vector<RepresentedLeaf> leaves;
     std::vector<khaoz_geometry_leaf> records;
+    std::vector<khaoz_geometry_manifest> manifest;
+    std::map<uint32_t, PartitionedHull> partitions;
     std::vector<khaoz_geometry_face> faces;
     std::vector<khaoz_geometry_vertex> vertices;
     std::vector<khaoz_geometry_triangle> triangles;
@@ -38,7 +58,8 @@ enum class GeometryRecordKind : uint8_t {
     leaf = KHAOZ_GEOMETRY_LEAF,
     face = KHAOZ_GEOMETRY_FACE,
     vertex = KHAOZ_GEOMETRY_VERTEX,
-    triangle = KHAOZ_GEOMETRY_TRIANGLE
+    triangle = KHAOZ_GEOMETRY_TRIANGLE,
+    manifest = KHAOZ_GEOMETRY_MANIFEST
 };
 
 struct PreparedShape {
@@ -88,6 +109,14 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
                           const khaoz_rigid_motion* motion = nullptr);
 bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGeometry& placed, uint64_t generation);
 
+struct PartitionedHullCook {
+    JPH::RefConst<JPH::Shape> shape;
+    float error = 0;
+    std::vector<khaoz_vec3> stock_points;
+    khaoz_shape_refusal_reason refusal = KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE;
+};
+
+PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, RepresentedGeometry& geometry);
 bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented, float& error);
 bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,
                 float& error);

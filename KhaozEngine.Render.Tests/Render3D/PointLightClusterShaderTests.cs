@@ -1,11 +1,28 @@
 using System;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
 public sealed class PointLightClusterShaderTests
 {
+    [Theory]
+    [InlineData("model.rigid")]
+    [InlineData("model.skinned")]
+    public void CompiledPointLightRecordsAndClusterWordsMatchTheHostStrides(string id)
+    {
+        var bundle = GpuShaderBundle.FromAssembly(typeof(PointLightClusterShaderTests).Assembly);
+        var fragment = new LitModelPackingTests.SpirvPacking(bundle.Get(id).Fragment.Spirv.Span);
+        fragment.AssertStorage(0, 1, ModelRenderer.PointLightRecordBytes,
+            (uint)Marshal.OffsetOf<ModelRenderer.PointLightGpuData>(nameof(ModelRenderer.PointLightGpuData.PosRadius)),
+            (uint)Marshal.OffsetOf<ModelRenderer.PointLightGpuData>(nameof(ModelRenderer.PointLightGpuData.ColorIntensity)),
+            (uint)Marshal.OffsetOf<ModelRenderer.PointLightGpuData>(nameof(ModelRenderer.PointLightGpuData.ShadowParams)));
+        fragment.AssertStorage(0, 2, 16);
+    }
+
     [Fact]
     public void EveryLitFragmentReadsTheSharedClusterBufferAtSetZeroBindingTwo()
     {

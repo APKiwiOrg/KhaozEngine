@@ -1,0 +1,6 @@
+{
+  "programs": [
+    { "id": "model.rigid", "source": "rigid.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "model.skinned", "source": "skinned.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

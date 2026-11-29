@@ -135,7 +135,8 @@ unavailable.
 Product CI tests the driver-free GPU ABI on every RID. A hosted Linux x64 job uses the staged
 shipping binary, native test binaries from the qualified Linux build and managed candidate
 tests from the product build. The tests run with the Khronos validation layer armed and check
-for zero validation errors. The timeout fixture holds work behind a real timeline semaphore
+for zero validation errors. The pump's lines would otherwise be discarded, so an armed candidate test
+process prints warnings and errors to the console and a failed zero-error check lists the latest ones. The timeout fixture holds work behind a real timeline semaphore
 so the first wait is inconclusive regardless of driver speed.
 
 ## Managed loader

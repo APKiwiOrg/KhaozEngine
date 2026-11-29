@@ -53,6 +53,18 @@ pkgconf while retaining SDL's Wayland discovery and protocol generation. The ima
 offscreen, dummy, X11 and Wayland drivers on Linux and requires the X11 and Wayland runtime
 loading paths.
 
+On Windows, SDL builds RawInput, XInput, Windows.Gaming.Input, DirectInput and HIDAPI with the
+static CRT. CMake uses SDL's actual SDK probes for XInput, Windows.Gaming.Input and DirectInput and
+requires the resulting drivers. It also requires DXGI and DXGI 1.6 for display and HDR discovery,
+Tablet PC support for pen gesture handling, RoAPI for WinRT initialization and Shell Scaling
+for DPI support.
+
+CMake pre-answers the GameInput header probe as absent because the driver requires GDK sources
+outside the vendor set. It also skips the Direct3D 9, Direct3D 11, DirectDraw and unused DXGI 1.5
+probes, the DirectSound and WASAPI header probes, the Media Foundation camera probe and the
+Windows Sensors probe. The platform build delegates rendering and audio to the engine's backends
+and disables SDL camera and sensor subsystems.
+
 ## ABI ownership
 
 `include/khaoz/khaoz_core.h` defines the library-wide ABI version, fixed-width status type, Cdecl

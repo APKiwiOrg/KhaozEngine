@@ -17,6 +17,9 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     private sealed record InstalledShape(ulong Revision, InstalledFeature[] Features);
     private sealed record InstalledFeature(PhysicsShape Shape, int[][]? Faces);
 
+    internal bool TryStage(ulong pendingTick, long generation, [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot) =>
+        TryStage(pendingTick, generation, out snapshot, out _);
+
     internal bool TryStage(ulong pendingTick, long generation, [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot,
         out khaoz_leaf_bounds[] leaves)
     {

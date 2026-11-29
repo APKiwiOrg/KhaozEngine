@@ -53,10 +53,12 @@ internal sealed class SpriteBatchMaskedTestRig : IDisposable
 
     internal string ShaderName(DrawBinding draw)
     {
-        string fragment = ((FakePipeline)draw.Pipeline!).Request!.Value.FragmentGlsl;
-        if (fragment == Factory.ShaderRequests[0].FragmentGlsl) return "Sprite2D";
-        if (fragment == MaskedSpriteShader.FragmentSource) return "Sprite2DMasked";
-        throw new InvalidOperationException("Unexpected sprite fragment shader.");
+        return ((FakePipeline)draw.Pipeline!).Request!.Value.Program?.Id switch
+        {
+            "sprite" => "Sprite2D",
+            "sprite.masked" => "Sprite2DMasked",
+            _ => throw new InvalidOperationException("Unexpected sprite program."),
+        };
     }
 
     internal object? MaskedOwner => MaskedOwnerFor(Batch);
@@ -136,9 +138,9 @@ internal sealed class SpriteBatchMaskedTestRig : IDisposable
         IGpuResourceSet? Set1, uint DynamicOffset, IGpuBuffer? VertexBuffer,
         uint VertexBufferOffset, uint VertexCount, uint InstanceCount, uint VertexStart, uint InstanceStart);
 
-    internal sealed class TrackedLayout(IGpuResourceLayout inner, GpuResourceLayoutDescription description) : IGpuResourceLayout
+    internal sealed class TrackedLayout(IGpuResourceLayout inner, GpuResourceLayoutDescription description) : IGpuResourceLayout, IFakeDescribedLayout
     {
-        internal GpuResourceLayoutDescription Description { get; } = description;
+        public GpuResourceLayoutDescription Description { get; } = description;
         internal bool Disposed { get; private set; }
         internal Exception? DisposalFailure { get; set; }
         internal Action? OnDispose { get; set; }
@@ -185,6 +187,11 @@ internal sealed class SpriteBatchMaskedTestRig : IDisposable
         {
             if (Failure == ConstructionFailure.Shader) throw CreationFailure;
             return inner.CreateShadersFromSpirv(vertGlsl, fragGlsl);
+        }
+        public IGpuShaderSet CreateShaders(GpuShaderProgram program)
+        {
+            if (Failure == ConstructionFailure.Shader) throw CreationFailure;
+            return inner.CreateShaders(program);
         }
         public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
         {

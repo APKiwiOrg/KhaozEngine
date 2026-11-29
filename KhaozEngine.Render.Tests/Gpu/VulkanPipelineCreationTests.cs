@@ -541,6 +541,63 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ACompiledProgram_IsCheckedAgainstItsLayoutsBeforeAnyNativeObject(bool swapped)
+        {
+            var fixture = new VulkanResourceFixture();
+            var owned = new List<IDisposable>();
+            try
+            {
+                IGpuShaderSet shaders = fixture.Factory.CreateShaders(
+                    GpuShaderBundle.FromAssembly(typeof(VulkanPipelineCreationTests).Assembly).Get("sprite"));
+                owned.Add(shaders);
+                var tex = new GpuResourceLayoutElement("Tex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment);
+                var samp = new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment);
+                IGpuResourceLayout textures = fixture.Factory.CreateResourceLayout(
+                    new GpuResourceLayoutDescription(swapped ? [samp, tex] : [tex, samp]));
+                owned.Add(textures);
+                IGpuResourceLayout vp = fixture.Factory.CreateResourceLayout(new GpuResourceLayoutDescription(
+                    new GpuResourceLayoutElement("Vp", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
+                owned.Add(vp);
+                GpuPipelineDescription description = Description(shaders, [textures, vp]);
+
+                if (swapped)
+                {
+                    ShaderValidationException refusal = Assert.Throws<ShaderValidationException>(
+                        () => fixture.Factory.CreateGraphicsPipeline(description));
+                    Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, refusal.Reason);
+                    Assert.Equal("sprite", refusal.Label);
+                    Assert.Equal(0, refusal.Set);
+                    Assert.Equal(0, refusal.Binding);
+                    Assert.Empty(fixture.DescriptorApi.PipelineLayouts);
+                    Assert.Empty(fixture.PipelineApi.Graphics);
+                    return;
+                }
+
+                IGpuPipeline pipeline = fixture.Factory.CreateGraphicsPipeline(description);
+                owned.Add(pipeline);
+                GpuPipelineConstructionIdentity identity = ((IGpuPipelineConstructionDiagnostics)pipeline).ConstructionIdentity;
+                GpuDiagnosticDigest[] digests =
+                [
+                    identity.PipelineSha256, identity.SourceSha256, identity.ShaderArtifactSha256, identity.LayoutSha256,
+                    identity.DiagnosticConfigurationSha256, identity.CodeGenerationSha256,
+                    .. identity.Stages.SelectMany(stage => new[] { stage.SourceSha256, stage.ShaderArtifactSha256 }),
+                ];
+                Assert.Equal(2, identity.Stages.Length);
+                Assert.All(digests, digest =>
+                {
+                    Assert.Equal(GpuDiagnosticStatus.Available, digest.Status);
+                    Assert.Matches("^[0-9a-f]{64}$", digest.Sha256);
+                });
+            }
+            finally
+            {
+                DisposeAll(owned);
+            }
+        }
+
         // ---- fixtures ----
 
         static GpuPipelineDescription Description(IGpuShaderSet shaders, IGpuResourceLayout[] layouts,

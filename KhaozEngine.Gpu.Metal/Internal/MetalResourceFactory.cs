@@ -176,6 +176,14 @@ namespace KhaozEngine.Gpu.Metal.Internal
         }
 
         /// <inheritdoc/>
+        public IGpuShaderSet CreateShaders(GpuShaderProgram program)
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU shader set");
+            return CreateShaderSetOnMacOs(program);
+        }
+
+        /// <inheritdoc/>
         /// <remarks>The compute sibling, with the workgroup size read out of the SPIR-V module rather than taken
         /// from a description nothing validates.</remarks>
         public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
@@ -262,6 +270,10 @@ namespace KhaozEngine.Gpu.Metal.Internal
         [MethodImpl(MethodImplOptions.NoInlining)]
         IGpuShaderSet CreateShaderSetOnMacOs(string vertGlsl, string fragGlsl, GpuShaderCompileOptions options)
             => Shaders.CreateShaderSet(vertGlsl, fragGlsl, options);
+
+        [SupportedOSPlatform("macos")]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        IGpuShaderSet CreateShaderSetOnMacOs(GpuShaderProgram program) => Shaders.CreateShaderSet(program);
 
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]

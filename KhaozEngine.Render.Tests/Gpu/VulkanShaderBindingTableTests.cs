@@ -28,7 +28,8 @@ namespace KhaozEngine.Tests.Gpu
     ///
     /// <para><b>IT READS THE REAL SOURCES.</b> The declarations are parsed out of the shipped GLSL constants
     /// themselves rather than transcribed, so a shader edit that moves a binding cannot pass by agreeing with a
-    /// copy of itself. The other side, the pipeline layout arrays, IS transcribed, in
+    /// copy of itself, and a compiled program's bindings are read from the binding table its bundle embeds. The
+    /// other side, the pipeline layout arrays, IS transcribed, in
     /// <see cref="VulkanDescriptorLimitTests.ShippedLayouts"/> and
     /// <see cref="VulkanDescriptorLimitTests.ShippedPipelines"/>, because reading it off the real renderers needs a
     /// device. One transcribed side and one real side is what makes the comparison mean something.</para>
@@ -49,10 +50,6 @@ namespace KhaozEngine.Tests.Gpu
         static readonly IReadOnlyDictionary<string, string> ProgramPipelines =
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["Sprite2D"] = "SpriteBatch",
-                ["Sprite2DMasked"] = "SpriteBatch masked",
-                ["GpuScaledCopy"] = "GpuScaledCopy",
-
                 ["Model"] = "ModelRenderer",
                 ["Foliage"] = "ModelRenderer foliage",
                 ["PreparedFoliage"] = "ModelRenderer prepared foliage",
@@ -362,6 +359,24 @@ namespace KhaozEngine.Tests.Gpu
                 }
             }
             Assert.True(problems.Count == 0, Report(problems));
+        }
+
+        public static TheoryData<string, string, string> BundledPrograms => new()
+        {
+            { "KhaozEngine.Render2D", "sprite", "SpriteBatch" },
+            { "KhaozEngine.Render2D", "sprite.masked", "SpriteBatch masked" },
+            { "KhaozEngine.Gpu", "scaledCopy", "GpuScaledCopy" },
+        };
+
+        /// <summary>A bundled program's binding table matches the layouts its pipeline is built with one to one.</summary>
+        [Theory, MemberData(nameof(BundledPrograms))]
+        public void EveryBundledProgram_MatchesItsPipelineLayoutsExactly(string assembly, string program, string pipeline)
+        {
+            GpuShaderBundle bundle = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly));
+            string[] slots = Assert.Single(VulkanDescriptorLimitTests.ShippedPipelines, p => p.Pipeline == pipeline).Slots;
+
+            GpuShaderBindingCheck.RequireMatches(bundle.Get(program),
+                slots.Select(slot => VulkanDescriptorLimitTests.ShippedLayouts[slot]).ToArray());
         }
 
         /// <summary>

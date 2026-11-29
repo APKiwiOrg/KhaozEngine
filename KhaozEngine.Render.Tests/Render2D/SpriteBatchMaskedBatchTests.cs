@@ -640,8 +640,12 @@ public class SpriteBatchMaskedBatchTests
         Assert.Equal(0, rig.InnerDevice.WaitForIdleCalls);
         Assert.Equal(0, rig.Forwarder.CommandListRequests);
         Assert.Single(rig.Factory.ResourceSets);
-        Assert.Equal(SpriteBatch.VertSrc, rig.Factory.ShaderRequests[1].VertexGlsl);
-        Assert.Equal(MaskedSpriteShader.FragmentSource, rig.Factory.ShaderRequests[1].FragmentGlsl);
+        GpuShaderProgram ordinaryProgram = rig.Factory.ShaderRequests[0].Program!;
+        GpuShaderProgram maskedProgram = rig.Factory.ShaderRequests[1].Program!;
+        Assert.Equal("sprite.masked", maskedProgram.Id);
+        Assert.Equal(ordinaryProgram.Vertex.Spirv.ToArray(), maskedProgram.Vertex.Spirv.ToArray());
+        Assert.Equal(ordinaryProgram.Vertex.Msl, maskedProgram.Vertex.Msl);
+        Assert.Equal(ordinaryProgram.Vertex.Hlsl, maskedProgram.Vertex.Hlsl);
         for (int i = 0; i < 2; i++)
         {
             var ordinary = rig.Factory.GraphicsPipelines[i].Description;

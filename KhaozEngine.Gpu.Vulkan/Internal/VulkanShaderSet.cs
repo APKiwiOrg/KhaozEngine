@@ -61,7 +61,33 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             FragmentModule = modules.GetOrCreate(fragmentSpirv);
         }
 
+        VulkanShaderSet(ulong vertexModule, ulong fragmentModule, VulkanShaderIdentity identity, GpuShaderProgram program)
+        {
+            VertexModule = vertexModule;
+            FragmentModule = fragmentModule;
+            DiagnosticIdentity = identity;
+            Program = program;
+        }
+
+        /// <summary>A shader set over a compiled program's SPIR-V, whose entry point slangc names <c>main</c>.</summary>
+        internal static VulkanShaderSet FromSpirv(VulkanShaderModuleCache modules, GpuShaderProgram program)
+        {
+            ArgumentNullException.ThrowIfNull(modules);
+            ArgumentNullException.ThrowIfNull(program);
+            // slangc cannot emit the float-controls mode, so a precise vertex stage gains it here as the GLSL path does.
+            ReadOnlySpan<byte> vertexSpirv = program.VertexPreciseMath
+                ? SpirvPreciseMath.Declare(program.Vertex.Spirv.ToArray())
+                : program.Vertex.Spirv.Span;
+            VulkanShaderIdentity identity = VulkanShaderIdentity.Program(program, vertexSpirv);
+            ulong vertex = modules.GetOrCreate(vertexSpirv);
+            ulong fragment = modules.GetOrCreate(program.Fragment.Spirv.Span);
+            return new VulkanShaderSet(vertex, fragment, identity, program);
+        }
+
         internal VulkanShaderIdentity DiagnosticIdentity { get; }
+
+        /// <summary>The compiled program this set was loaded from, or null for a GLSL pair.</summary>
+        internal GpuShaderProgram? Program { get; }
 
         static byte[] Compile(string glsl, GpuShaderStages stage, string tag, SpirvBytesCache? cache, SpirvCompileCache? compileCache, GpuShaderCompileOptions options = default)
             => cache?.GetOrCompile(SpirvFrontEnd.OptionsIdentity(tag, options), stage, glsl,

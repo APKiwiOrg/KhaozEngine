@@ -23,7 +23,7 @@ internal sealed class MetalPipelineDiagnostics
         _stages = stages;
         _x = x; _y = y; _z = z; _readLimits = readLimits; _readCounters = readCounters;
         var stageIdentities = stages.Select(s => new GpuPipelineStageIdentity(s.Stage.ToString().ToLowerInvariant(),
-            s.EntryPoint, GpuDiagnosticIdentityEncoding.Known(s.SourceSha256, "glsl.utf8/1"),
+            s.EntryPoint, GpuDiagnosticIdentityEncoding.Known(s.SourceSha256, s.SourceEncoding),
             GpuDiagnosticIdentityEncoding.Text(s.Msl, "msl.utf8/1"), new(null, "metal.native-artifact/1",
                 GpuDiagnosticStatus.Unsupported, "The source-compilation path retains no native Metal compiler artifact. MSL is source."))).ToImmutableArray();
         ConstructionIdentity = new(GpuDiagnosticIdentityEncoding.Known(stages.IsEmpty ? null : pipeline, "metal.pipeline/1"),
@@ -32,8 +32,10 @@ internal sealed class MetalPipelineDiagnostics
             stages.FirstOrDefault()?.Effective is { } effective ? GpuDiagnosticIdentityEncoding.Configuration(effective)
                 : GpuDiagnosticIdentityEncoding.Text(string.Join(" | ", stages.Select(s => s.Configuration)), "metal.diagnostic-configuration/1"),
             GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.MetalNative,
-                [new("frontend", SpirvFrontEndPin.Identity), new("msl.compile", MslCompilePin.Identity),
-                    new("msl.cross", MslCrossCompilePin.Identity), new("toolchain", SpirvToolchainVersion.Identity)]),
+                stages.Any(s => s.SourceEncoding == MetalShaderEvidence.BundleEncoding)
+                    ? [new("frontend", "khaozengine.shader-bundle/1"), new("msl.compile", MslCompilePin.Identity)]
+                    : [new("frontend", SpirvFrontEndPin.Identity), new("msl.compile", MslCompilePin.Identity),
+                        new("msl.cross", MslCrossCompilePin.Identity), new("toolchain", SpirvToolchainVersion.Identity)]),
             string.Join(" | ", stages.Select(s => s.Stage + ": " + s.Configuration)), x, y, z, stageIdentities);
     }
 

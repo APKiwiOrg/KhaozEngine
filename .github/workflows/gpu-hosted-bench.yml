@@ -124,6 +124,10 @@ jobs:
         if: inputs.renderer-perf-unit != '' || inputs.renderer-perf-manifest-sha256 != '' || inputs.renderer-perf-workload-sha != ''
         with:
           dotnet-version: '10.0.x'
+      - uses: ./renderer-perf-trusted/.github/actions/slangc-cache
+        if: inputs.renderer-perf-unit != '' || inputs.renderer-perf-manifest-sha256 != '' || inputs.renderer-perf-workload-sha != ''
+        with:
+          pins: renderer-perf-trusted/build/slangc.pins.json
       - name: Build trusted renderer admission verifier
         if: inputs.renderer-perf-unit != '' || inputs.renderer-perf-manifest-sha256 != '' || inputs.renderer-perf-workload-sha != ''
         working-directory: renderer-perf-trusted
@@ -280,6 +284,10 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+
+      # A ref from before the Slang shader build has neither the action nor shaders to compile.
+      - uses: ./.github/actions/slangc-cache
+        if: hashFiles('.github/actions/slangc-cache/action.yml') != ''
 
       - name: GPU, driver model and the GRID driver (Windows)
         if: runner.os == 'Windows'
@@ -496,6 +504,7 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: renderer-perf-trusted
           persist-credentials: false
+      - uses: ./renderer-perf-trusted/.github/actions/slangc-cache
       - name: Install PowerShell for renderer measurement (Linux)
         if: runner.os == 'Linux'
         shell: bash

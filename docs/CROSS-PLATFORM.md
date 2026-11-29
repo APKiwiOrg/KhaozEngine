@@ -5,9 +5,10 @@ gets one, and the GPU golden-snapshot net verifies rendering on each one through
 incumbent that used to sit behind all three was deleted in `18.0.0`
 ([#687](https://github.com/APKiwiOrg/KhaozEngine/issues/687)), and the shader toolchain it left behind was
 swapped out in the same release ([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)). `Veldrid.SPIRV`
-is gone. The toolchain is `Silk.NET.Shaderc` (glslang, the GLSL to SPIR-V front end) plus
-`Silk.NET.SPIRV.Cross` (the MSL and HLSL back end), still confined to `KhaozEngine.Gpu` and still the only
-place in the engine that compiles a shader.
+is gone. The runtime toolchain for GLSL shaders is `Silk.NET.Shaderc` (glslang, the GLSL to SPIR-V front end)
+plus `Silk.NET.SPIRV.Cross` (the MSL and HLSL back end), confined to `KhaozEngine.Gpu`. The 2D programs are Slang
+instead, compiled at build time into a bundle the engine assembly embeds ([SHADERS.md](SHADERS.md)), and the
+other families follow.
 
 ## Equipment coverage verification boundary
 
@@ -1270,6 +1271,10 @@ first attempt. Reruns and pushes to main each use their own run group.
 | `windows-console.yml` | 18:51 | Build the probe and driver from source and verify subsystem and console behavior on Windows |
 
 ## Authoring shaders that pass on all three backends
+
+Slang programs follow [SHADERS.md](SHADERS.md#writing-a-program): its writing rules, the binding rule and the
+Direct3D 11 register and varying rules, which the build step checks on every host so a program that breaks one
+fails the build instead of the Direct3D 11 leg. The rest of this section is about GLSL shaders.
 
 The GLSL shaders cross-compile through SPIRV-Cross to MSL (Metal), HLSL→FXC (Direct3D11), and SPIR-V (Vulkan).
 The three backends do NOT fail the same way, so a shader that renders correctly on Metal can be silently wrong on

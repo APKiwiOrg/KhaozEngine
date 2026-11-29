@@ -7,6 +7,10 @@ shader toolchains, in two different processes.
   `5d839de4` while it was still referenced.
 - `corpus.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
+`corpus.txt` covers the GLSL shaders only. The Slang programs (`sprite`, `sprite.masked`, `scaledCopy`) are
+compiled at build time, and the bundle hash files pin their bytes per payload
+([docs/SHADERS.md](../../../docs/SHADERS.md#bundle-hashes)).
+
 The comparison had to happen this way. Section 2.3 result 4 of
 `docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md` measured that the two libraries corrupt each other
 when both are loaded into one process: both statically link glslang and SPIRV-Tools, the second one

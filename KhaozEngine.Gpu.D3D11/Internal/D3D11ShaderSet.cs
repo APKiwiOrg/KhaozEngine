@@ -50,6 +50,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         }
 
         internal D3D11ShaderCompilation<D3D11PreparedGraphics> Preparation => _prepared;
+        /// <summary>The bundled program this set was compiled from, or null for a GLSL pair.</summary>
+        internal GpuShaderProgram? Program { get; init; }
 
         internal object VertexHandle => _resource.Value.Vertex;
         internal object PixelHandle => _resource.Value.Pixel;

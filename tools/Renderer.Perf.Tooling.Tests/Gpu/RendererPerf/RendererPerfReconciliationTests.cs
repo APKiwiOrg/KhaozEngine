@@ -54,8 +54,20 @@ public sealed class RendererPerfReconciliationTests
         var requests = rig.Commands.Events.Select(e => e.Pipeline).OfType<FakePipeline>()
             .Where(p => p.Request is not null).Select(p => p.Request!.Value).Distinct().ToArray();
         Assert.NotEmpty(requests);
+        byte[] bundle = RendererPerfExecutable.Render2DBundle();
+        Assert.Equal(RendererPerfRecipe.Hash(bundle), RendererPerfExecutable.ShaderHashes[RendererPerfExecutable.Render2DBundleKey]);
+        GpuShaderBundle hashed = GpuShaderBundle.Load(new System.IO.MemoryStream(bundle), RendererPerfExecutable.Render2DBundleKey);
         foreach (var request in requests)
         {
+            if (request.Program is { } program)
+            {
+                // A compiled program is covered when its code is in the bundle bytes the identity hashes.
+                Assert.Contains(hashed.Programs, p => p.Id == program.Id && p.Variant == program.Variant
+                    && p.Vertex.Spirv.Span.SequenceEqual(program.Vertex.Spirv.Span) && p.Fragment.Spirv.Span.SequenceEqual(program.Fragment.Spirv.Span)
+                    && p.Vertex.Msl == program.Vertex.Msl && p.Fragment.Msl == program.Fragment.Msl
+                    && p.Vertex.Hlsl == program.Vertex.Hlsl && p.Fragment.Hlsl == program.Fragment.Hlsl);
+                continue;
+            }
             Assert.Contains(RendererPerfRecipe.Hash(Encoding.UTF8.GetBytes(request.VertexGlsl)), hashes);
             string hash = RendererPerfRecipe.Hash(Encoding.UTF8.GetBytes(request.FragmentGlsl));
             Assert.True(hashes.Contains(hash), "Missing recorded fragment " + hash + "\n" + request.FragmentGlsl);

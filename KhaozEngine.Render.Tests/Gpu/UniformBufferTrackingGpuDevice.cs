@@ -155,6 +155,7 @@ namespace KhaozEngine.Tests.Gpu
             }
             public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
                 => _inner.CreateShadersFromSpirv(vertGlsl, fragGlsl);
+            public IGpuShaderSet CreateShaders(GpuShaderProgram program) => _inner.CreateShaders(program);
             public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
                 => _inner.CreateComputeShaderFromSpirv(computeGlsl);
             public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)

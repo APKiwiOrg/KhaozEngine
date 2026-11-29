@@ -42,33 +42,33 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// </exception>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static byte[] Compile(string hlsl, string profile, uint flags, string label)
+            => Compile(hlsl, profile, flags, label, D3D11ShaderProfile.EntryPoint);
+
+        /// <summary>Compile <paramref name="hlsl"/> as <see cref="Compile(string, string, uint, string)"/> does, from a named entry point.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static byte[] Compile(string hlsl, string profile, uint flags, string label, string entryPoint)
         {
             ArgumentNullException.ThrowIfNull(hlsl);
             ArgumentNullException.ThrowIfNull(profile);
+            ArgumentException.ThrowIfNullOrWhiteSpace(entryPoint);
 
             Blob? code = null;
             Blob? errors = null;
             try
             {
-                // The ANSI marshalling inside this overload passes the string's CHAR count as the byte count,
-                // which is correct precisely while the source is ASCII. Everything SPIRV-Cross emits is, and a
-                // non-ASCII byte would be mangled by the marshalling before it ever reached the length.
-                // null defines and null include, which is what Vortice's own convenience overloads pass down for
-                // "none". They are annotated non-nullable there, hence the suppressions: an empty ShaderMacro
-                // array is NOT the same thing, since the marshalling would hand FXC a zero-length array rather
-                // than the null pointer its contract asks for. Emitted HLSL is self-contained: SPIRV-Cross
-                // resolves every include and every macro before it writes a line.
+                // The ANSI marshalling passes the char count as the byte count, which holds while emitted HLSL
+                // (SPIRV-Cross or slangc) stays ASCII. That HLSL is self-contained, and FXC wants null, not empty, defines.
                 SharpGen.Runtime.Result result = Compiler.Compile(
-                    hlsl, null!, null!, D3D11ShaderProfile.EntryPoint, label, profile,
+                    hlsl, null!, null!, entryPoint, label, profile,
                     (ShaderFlags)flags, out code, out errors);
 
                 if (result.Failure || code is null)
                 {
                     string detail = errors is null ? "(FXC returned no diagnostic)" : errors.AsString();
                     throw new ShaderValidationException(ShaderValidationRefusal.D3D11FxcRejected,
-                        $"{label}: FXC rejected the cross-compiled HLSL for profile {profile} "
-                        + $"(HRESULT 0x{result.Code:X8}). This is HLSL that SPIRV-Cross emitted, so the line "
-                        + "numbers below are the EMITTED source, not the GLSL. FXC said: " + detail)
+                        $"{label}: FXC rejected the emitted HLSL for profile {profile} "
+                        + $"(HRESULT 0x{result.Code:X8}). The line numbers below are in that emitted HLSL, not "
+                        + "the GLSL or Slang source it came from. FXC said: " + detail)
                     {
                         Label = label,
                         Profile = profile,

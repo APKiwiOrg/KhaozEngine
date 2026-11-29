@@ -478,6 +478,7 @@ public sealed class RendererPerfCounterTests
         public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d) => _inner.CreateResourceLayout(d);
         public IGpuSampler CreateSampler(in GpuSamplerDescription d) => _inner.CreateSampler(d);
         public IGpuShaderSet CreateShadersFromSpirv(string v, string f) => _inner.CreateShadersFromSpirv(v, f);
+        public IGpuShaderSet CreateShaders(GpuShaderProgram program) => _inner.CreateShaders(program);
         public IGpuComputeShader CreateComputeShaderFromSpirv(string c) => new TestComputeShader();
         public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => new FakePipeline();
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => new TestComputePipeline();

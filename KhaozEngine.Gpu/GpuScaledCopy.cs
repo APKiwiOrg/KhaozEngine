@@ -29,41 +29,7 @@ namespace KhaozEngine.Gpu
     /// </summary>
     public sealed class GpuScaledCopy : IDisposable
     {
-        /// <summary>Render3D's fullscreen triangle, copied verbatim because this package does not reference
-        /// Render3D. It renders vertically flipped on every backend, which <see cref="FragmentSource"/>
-        /// corrects.</summary>
-        internal const string VertexSource = @"#version 450
-layout(location=0) out vec2 vUv;
-void main() {
-    vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    vUv = p;
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}";
-
-        /// <summary>One exact sample when the copy does not reduce, else four bilinear taps around the destination
-        /// texel's centre, averaged. Alpha is forced to one. V is flipped first, because no final blit follows this
-        /// pass to undo the fullscreen triangle's flip. Both paths are sampled and one is selected, so every
-        /// texture read stays in uniform control flow on every backend.</summary>
-        internal const string FragmentSource = @"#version 450
-layout(set=0, binding=0) uniform texture2D Src;
-layout(set=0, binding=1) uniform sampler Samp;
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-void main() {
-    // Every fullscreen pass renders flipped on every backend (PixelPostProcess.cs:316). No final blit follows here, so flip V.
-    vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
-    vec2 texel = vec2(dFdx(uv.x), dFdy(uv.y));   // one destination texel in source UV
-    vec2 footprint = abs(texel) * vec2(textureSize(sampler2D(Src, Samp), 0));   // source texels per destination texel
-    // At 1:1 uv lands on a source texel centre, so one bilinear sample returns that texel exactly.
-    vec3 exact = texture(sampler2D(Src, Samp), uv).rgb;
-    vec2 o = 0.25 * texel;   // a quarter of one destination texel in source UV
-    vec3 box = (texture(sampler2D(Src, Samp), uv + vec2(-o.x, -o.y)).rgb
-              + texture(sampler2D(Src, Samp), uv + vec2( o.x, -o.y)).rgb
-              + texture(sampler2D(Src, Samp), uv + vec2(-o.x,  o.y)).rgb
-              + texture(sampler2D(Src, Samp), uv + vec2( o.x,  o.y)).rgb) * 0.25;
-    bool reduces = footprint.x > 1.0 + 1.0 / 256.0 || footprint.y > 1.0 + 1.0 / 256.0;
-    oColor = vec4(reduces ? box : exact, 1.0);
-}";
+        static readonly Lazy<GpuShaderBundle> ShaderBundle = new(() => GpuShaderBundle.FromAssembly(typeof(GpuScaledCopy).Assembly));
 
         readonly IGpuDevice _device;
         readonly IGpuShaderSet _shaders;
@@ -82,7 +48,7 @@ void main() {
             ArgumentNullException.ThrowIfNull(device);
             _device = device;
             IGpuResourceFactory f = device.Factory;
-            _shaders = f.CreateShadersFromSpirv(VertexSource, FragmentSource);
+            _shaders = f.CreateShaders(ShaderBundle.Value.Get("scaledCopy"));
             _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Src", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));

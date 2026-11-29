@@ -9,6 +9,7 @@ namespace KhaozEngine.Physics.Jolt;
 
 internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
 {
+    private const int MaximumStockHullPoints = 256;
     private readonly object _sync = new();
     private readonly Dictionary<ulong, InstalledShape> _shapes = [];
     private long _liveGeneration = -1;
@@ -16,16 +17,11 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
 
     private sealed record InstalledShape(ulong Revision, InstalledFeature[] Features);
     private sealed record InstalledFeature(PhysicsShape Shape, int[][]? Faces);
+    private readonly record struct ExpectedLeaf(ColliderLeafKey Key, ulong Token, InstalledFeature Feature,
+        uint Mobility, bool Root);
 
     internal bool TryStage(ulong pendingTick, long generation, [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot) =>
-        TryStage(pendingTick, generation, out snapshot, out _);
-
-    internal bool TryStage(ulong pendingTick, long generation, [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot,
-        out khaoz_leaf_bounds[] leaves)
-    {
-        leaves = owner.CopyPendingLeafBounds(pendingTick);
-        return TryStageRows(leaves, generation, out snapshot);
-    }
+        TryStageRows(owner.CopyPendingLeafBounds(pendingTick), generation, out snapshot);
 
     internal PhysicsEvidenceSnapshot? ReadLive(long generation)
     {
@@ -60,9 +56,34 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot)
     {
         snapshot = null;
+        const uint stationary = (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC;
         var shapeTokens = new HashSet<ulong>();
-        var expected = new Dictionary<ColliderLeafKey, (ulong Token, InstalledFeature Feature, bool Root)>();
+        var expected = new Dictionary<(ulong Body, uint Leaf), ExpectedLeaf>();
         foreach (var (id, install) in owner.InstalledStatics)
+            if (!Register(id, install, stationary)) return false;
+        foreach (var (id, installed) in owner.InstalledDynamics)
+            if (!Register(id, installed.Shape, installed.Mobility)) return false;
+
+        foreach (ulong token in new List<ulong>(_shapes.Keys))
+            if (!shapeTokens.Contains(token))
+                _shapes.Remove(token);
+
+        if (rows.Length != expected.Count) return false;
+        var manifest = new ColliderLeafKey[expected.Count];
+        var leaves = new InstalledColliderLeaf[rows.Length];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            ref readonly var row = ref rows[i];
+            if (row.generation != (ulong)generation || !expected.Remove((row.logical_id, row.leaf_id), out var installed) ||
+                installed.Token != row.shape || installed.Mobility != row.mobility) return false;
+            manifest[i] = installed.Key;
+            leaves[i] = ToLeaf(installed.Key, row, installed.Feature, installed.Root);
+        }
+        Array.Sort(leaves, static (a, b) => a.LogicalBodyId == b.LogicalBodyId
+            ? a.LeafId.CompareTo(b.LeafId) : a.LogicalBodyId.CompareTo(b.LogicalBodyId));
+        return PhysicsEvidenceSnapshot.TryCreate(generation, leaves, manifest, out snapshot);
+
+        bool Register(int id, khaoz_installed_shape install, uint mobility)
         {
             if (install.generation > (ulong)generation || !shapeTokens.Add(install.shape)) return false;
             if (!_shapes.TryGetValue(install.shape, out var geometry))
@@ -71,31 +92,13 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
                 _shapes.Add(install.shape, geometry);
             }
             for (int leaf = 0; leaf < geometry.Features.Length; leaf++)
-                expected.Add(new(id, leaf, checked((long)geometry.Revision)), (install.shape, geometry.Features[leaf], geometry.Features.Length == 1));
+            {
+                var key = new ColliderLeafKey(id, leaf, checked((long)geometry.Revision), mobility != stationary);
+                if (!expected.TryAdd(((ulong)id, (uint)leaf), new(key, install.shape, geometry.Features[leaf], mobility,
+                    geometry.Features.Length == 1))) return false;
+            }
+            return true;
         }
-
-        foreach (ulong token in new List<ulong>(_shapes.Keys))
-            if (!shapeTokens.Contains(token))
-                _shapes.Remove(token);
-
-        if (rows.Length != expected.Count) return false;
-        var manifest = new ColliderLeafKey[expected.Count];
-        expected.Keys.CopyTo(manifest, 0);
-        var leaves = new InstalledColliderLeaf[rows.Length];
-        for (int i = 0; i < rows.Length; i++)
-        {
-            ref readonly var row = ref rows[i];
-            if (row.logical_id > int.MaxValue || row.leaf_id > int.MaxValue ||
-                row.generation != (ulong)generation || row.mobility != (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC ||
-                !owner.InstalledStatics.TryGetValue((int)row.logical_id, out var install))
-                return false;
-            var key = new ColliderLeafKey((int)row.logical_id, (int)row.leaf_id, checked((long)install.generation));
-            if (!expected.Remove(key, out var installed) || installed.Token != row.shape) return false;
-            leaves[i] = ToLeaf(key, row, installed.Feature, installed.Root);
-        }
-        Array.Sort(leaves, static (a, b) => a.LogicalBodyId == b.LogicalBodyId
-            ? a.LeafId.CompareTo(b.LeafId) : a.LogicalBodyId.CompareTo(b.LogicalBodyId));
-        return PhysicsEvidenceSnapshot.TryCreate(generation, leaves, manifest, out snapshot);
     }
 
     private bool TryCapture(khaoz_installed_shape install, [NotNullWhen(true)] out InstalledShape? shape)
@@ -190,7 +193,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         }
         if (entry != vertices.Length || points.Count < 4 || faces.Length < 4) return false;
         bool supported = faces.Length <= CapsuleFeatureTopology.MaximumFaces &&
-            points.Count <= CapsuleFeatureTopology.MaximumVertices && entry <= CapsuleFeatureTopology.MaximumFaceEntries;
+            points.Count <= MaximumStockHullPoints && entry <= CapsuleFeatureTopology.MaximumFaceEntries;
         hull = new(new ConvexHullShape(points.ToArray()), supported ? loops : null);
         return true;
     }
@@ -235,6 +238,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         return new(key.LogicalBodyId, key.LeafId, key.ShapeRevision, pose, feature.Shape, default,
             lower, upper, 0, certified)
         {
+            Dynamic = key.Dynamic,
             Basis = basis,
             HullFaces = feature.Faces,
             SweepSample = localSweep ? JoltSweepCorrespondence.Sample : null,

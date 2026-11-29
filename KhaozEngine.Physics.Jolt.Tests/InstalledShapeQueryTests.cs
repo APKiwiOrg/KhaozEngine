@@ -12,6 +12,24 @@ public sealed class InstalledShapeQueryTests
     private static Pose At(float y) => new(new Vector3(0, y, 0), Quaternion.Identity);
 
     [Fact]
+    public void OverCapHullWithoutAnOuterSolidRefusesBeforeInstallation()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var collinear = new Vector3[257];
+        for (int i = 0; i < collinear.Length; i++)
+            collinear[i] = new Vector3(i, 0, 0);
+        long generation = world.StaticGeometryGeneration;
+
+        var refused = Assert.Throws<PhysicsWorldException>(
+            () => world.AddStatic(new ConvexHullShape(collinear), Pose.Identity));
+
+        Assert.Equal(PhysicsWorldFailureReason.HullPartitionUnavailable, refused.Reason);
+        Assert.Equal(1ul, refused.LogicalId);
+        Assert.Equal(generation, world.StaticGeometryGeneration);
+        Assert.Empty(world.CopyLiveLeafBounds());
+    }
+
+    [Fact]
     public void OrdinaryAndSelectedQueriesHonorFilters()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

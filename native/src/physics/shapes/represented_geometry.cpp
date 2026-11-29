@@ -314,7 +314,10 @@ bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGe
         const auto magnitude = placed.center.Abs() +
                                JPH::Vec3::sReplicate(leaf.position_com.Abs().ReduceMax() +
                                                      JPH::Vec3::sMax(local.mMin.Abs(), local.mMax.Abs()).ReduceMax());
-        const auto padding = magnitude * (16 * std::numeric_limits<float>::epsilon());
+        const float partition_error =
+            placed.geometry->partitions.contains(id) ? placed.geometry->records[id].max_vertex_error : 0;
+        const auto padding =
+            magnitude * (16 * std::numeric_limits<float>::epsilon()) + JPH::Vec3::sReplicate(partition_error);
         const auto lower = from_vec(bounds.mMin - padding);
         const auto upper = from_vec(bounds.mMax + padding);
         const auto infinity = std::numeric_limits<float>::infinity();

@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
 
@@ -30,6 +31,47 @@ public sealed class CertifiedSweepBoundsTests
             simulation.BroadPhase.UpdateStaticBounds(index, new(float.NaN), new(101));
         }, hull.Value);
         Refused(Read(bepu, new(-2, 0, 0), new(4, 0, 0), exclusions: [hull]));
+    }
+
+    [Theory]
+    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    public void LargeAuthoredHullPreservesSolidQueries(bool jolt)
+    {
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        StaticHandle body = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        var outside = new Vector3(-3, 0.25f, 0.125f);
+        var inside = new Vector3(-0.75f, 0.25f, 0.125f);
+        var probe = new CapsuleShape(0.25f, 0.5f);
+
+        Assert.True(world.Raycast(outside, Vector3.UnitX, 5, out RayHit entry));
+        Assert.Equal(body, entry.Body);
+        Assert.InRange(entry.Distance, 1.999f, 2.001f);
+        Assert.InRange(Vector3.Dot(entry.Normal, -Vector3.UnitX), 0.999f, 1.001f);
+
+        Assert.True(world.Raycast(inside, Vector3.UnitX, 5, out RayHit initial));
+        Assert.Equal(body, initial.Body);
+        Assert.Equal(0f, initial.Distance);
+        Assert.Equal(inside, initial.Point);
+
+        Assert.True(world.SweepCapsule(probe, Pose.At(outside), Vector3.UnitX, 5, out SweepHit sweep));
+        Assert.Equal(body, sweep.Body);
+        Assert.InRange(sweep.Distance, 1.749f, 1.751f);
+        Assert.InRange(Vector3.Dot(sweep.Normal, -Vector3.UnitX), 0.999f, 1.001f);
+
+        Assert.True(world.ComputePenetration(probe, Pose.At(inside), out Vector3 penetration));
+        Assert.InRange(Vector3.Distance(penetration, new(-0.5f, 0, 0)), 0f, 0.001f);
+
+        world.Step(1f / 60f);
+        if (world is JoltPhysicsWorld candidate)
+        {
+            var leaf = Assert.Single(candidate.ReadCompletedLeafBounds().ToArray());
+            var manifest = Assert.Single(candidate.CopyShapeManifest(leaf.shape));
+            Assert.Equal(0u, leaf.leaf_id);
+            Assert.Equal(257u, manifest.feature_count);
+            var faces = candidate.CopyShapeFaces(leaf.shape);
+            Assert.Equal(257, faces.Length);
+            Assert.All(faces, face => Assert.True(face.leaf_id == 0 && face.vertex_count is 4 or 255));
+        }
     }
 
     [Fact]

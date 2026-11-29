@@ -106,6 +106,17 @@ JPH::RefConst<JPH::Shape> cook_leaf(const khaoz_shape_leaf_desc& desc, std::span
             refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
             return {};
         }
+        if (points.size() > JPH::ConvexHullShape::cMaxPointsInHull) {
+            const auto partition = cook_partitioned_hull(points, geometry);
+            if (partition.shape) {
+                row.max_vertex_error = partition.error;
+                return partition.shape;
+            }
+            if (!partition.use_stock_hull) {
+                refusal = KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE;
+                return {};
+            }
+        }
         JPH::ConvexHullShapeSettings settings;
         settings.mMaxConvexRadius = 0;
         settings.mPoints.reserve(points.size());
@@ -291,7 +302,10 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
         geometry->leaves.push_back({solver, position, rotation});
         geometry->records.push_back(row);
         khaoz_geometry_manifest manifest{id, row.kind, 1, 0};
-        if (row.kind == KHAOZ_SHAPE_HULL) {
+        if (const auto partition = geometry->partitions.find(id); partition != geometry->partitions.end()) {
+            manifest.feature_count = partition->second.face_count;
+            manifest.vertex_entries = partition->second.vertex_entries;
+        } else if (row.kind == KHAOZ_SHAPE_HULL) {
             const auto& hull = static_cast<const JPH::ConvexHullShape&>(*solver);
             manifest.feature_count = hull.GetNumFaces();
             for (uint32_t i = 0; i < manifest.feature_count; ++i)

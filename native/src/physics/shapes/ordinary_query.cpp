@@ -1,5 +1,7 @@
 #include "physics/world/world.hpp"
 
+#include "physics/shapes/hull_partition_query.hpp"
+
 #include "physics/world/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
@@ -14,6 +16,7 @@
 
 #include <cmath>
 #include <optional>
+#include <set>
 #include <tuple>
 #include <unordered_set>
 
@@ -108,13 +111,30 @@ class NearestHit {
 
     void add(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, float distance,
              JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
+        const auto feature = identity(entry, body, subshape, normal);
+        const auto& geometry = *entry.shape.geometry;
+        if (geometry.partitions.contains(feature.leaf)) {
+            if (partitions_.emplace(entry.logical_id, feature.leaf).second)
+                if (const auto hit = query_partitioned_hull(body, geometry, feature.leaf, request_))
+                    accept(entry, body, {feature.leaf, hit->feature, false, JPH::Vec3::sZero()}, hit->distance,
+                           hit->point, hit->normal, hit->normal != JPH::Vec3::sZero());
+            return;
+        }
+        accept(entry, body, feature, distance, witness, normal, has_normal);
+    }
+
+    khaoz_query_result result{};
+    bool valid = true;
+
+  private:
+    void accept(const BodyEntry& entry, const JPH::Body& body, const QueryIdentity& feature, float distance,
+                JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         if (!std::isfinite(distance) || !finite(from_vec(witness)) || (has_normal && !normal.IsNormalized())) {
             valid = false;
             return;
         }
         if (request_.kind != KHAOZ_QUERY_CAPSULE_PENETRATION && distance > request_.max_distance)
             return;
-        const auto feature = identity(entry, body, subshape, normal);
         if ((request_.flags & KHAOZ_QUERY_CULL_BACK_FACES) != 0 && feature.mesh &&
             feature.front.Dot(to_vec(request_.direction)) >= 0)
             return;
@@ -138,11 +158,8 @@ class NearestHit {
         }
     }
 
-    khaoz_query_result result{};
-    bool valid = true;
-
-  private:
     const khaoz_query& request_;
+    std::set<std::pair<uint64_t, uint32_t>> partitions_;
     float best_ = 0;
 };
 

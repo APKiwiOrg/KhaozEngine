@@ -45,7 +45,9 @@ registers its sources and tests in its own `src/physics/<area>/CMakeLists.txt`, 
 The root adds each physics area when its module list exists. ABI types use the `khaoz_` prefix.
 Enum members and constants use `KHAOZ_`. The source check needs Clang (`clang` on PATH or
 `CLANG` set to its executable). It parses the C11 umbrella for each supported RID and requires
-each parse to reach every public header. Public preprocessor conditionals are limited to
+each parse to reach every public header. Use printable 7-bit ASCII, C whitespace, LF line endings
+and no BOM in public headers. Write non-Windows visibility attributes with literal values. Only
+default visibility and Windows fixture dllexport count as exports. Public conditionals are limited to
 include guards, Windows checks, C++ linkage and fixture export decoration. The guard checks the
 generated C# separately. Keep vendor types and IDs inside `src/physics`.
 

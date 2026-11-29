@@ -23,7 +23,10 @@ VENDOR_NAME = re.compile(
     re.IGNORECASE,
 )
 COMMENTS_OR_STRINGS = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', re.S)
-DIRECTIVE = re.compile(r"^\s*(?:#|%:|\?\?=)\s*(\w+)\b(.*)$", re.M)
+DIRECTIVE = re.compile(r"^[ \t\v\f]*(?:#|%:)[ \t\v\f]*(\w+)\b(.*)$", re.M)
+TRIGRAPHS = dict(zip("=/'()!<>-", "#\\^[]|{}~"))
+C_TOKENS = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|"(?:\\[^\n]|[^"\\\n])*"?|'(?:\\[^\n]|[^'\\\n])*'?""", re.S)
+VISIBILITY = re.compile(r'(?:visibility|__visibility__)\s*\(\s*"(default|hidden|protected|internal)"\s*\)')
 INCLUDE = re.compile(r'(?:"([^"]+)"|<([^>]+)>)')
 INCLUDE_TRACE = re.compile(r"^\.+ (.+)$", re.M)
 INCLUDE_GUARD = re.compile(r"KHAOZ_[A-Z0-9_]+_H")
@@ -117,6 +120,33 @@ def clang_nodes(node):
         yield from clang_nodes(child)
 
 
+def expand_trigraphs(source):
+    return re.sub(r"\?\?([=/'()!<>-])", lambda m: TRIGRAPHS[m[1]], source)
+
+
+def public_c_tokens(source):
+    # C11 splices physical lines before replacing each comment with one space.
+    source = re.sub(r"\\[ \t\v\f]*\n", "", source)
+    return C_TOKENS.sub(lambda m: " " if m[0].startswith("/") else m[0], source)
+
+
+def is_export_attribute(attr, windows, headers, name):
+    if windows:
+        return attr["kind"] == "DLLExportAttr"
+    if attr["kind"] != "VisibilityAttr":
+        return False
+
+    # Clang's JSON omits the visibility value but retains the attribute's spelling range.
+    span = attr["range"]
+    begin, end = (loc.get("spellingLoc", loc) for loc in (span["begin"], span["end"]))
+    file = begin.get("file")
+    if file and file == end.get("file") and (source := headers.get(Path(file).resolve())) is not None:
+        spelling = source[begin["offset"]:end["offset"] + end["tokLen"]]
+        if match := VISIBILITY.fullmatch(public_c_tokens(expand_trigraphs(spelling))):
+            return match[1] == "default"
+    raise ValueError(f"public-visibility: {name}: cannot resolve literal visibility")
+
+
 def c_declarations(include_root, umbrella, public_headers, rid, target):
     clang = os.environ.get("CLANG") or "clang"
     windows = rid == "win-x64"
@@ -129,13 +159,12 @@ def c_declarations(include_root, umbrella, public_headers, rid, target):
     # This parse's include trace also records headers with no declarations in the JSON AST.
     visited = {umbrella}
     visited.update(Path(file).resolve() for file in INCLUDE_TRACE.findall(result.stderr))
-    missing = ", ".join(str(path.relative_to(include_root)) for path in sorted(public_headers - visited))
+    missing = ", ".join(str(path.relative_to(include_root)) for path in sorted(public_headers.keys() - visited))
     if missing:
         raise ValueError(f"{rid}: missing public headers from the Clang parse: {missing}")
 
     declarations = set()
     exports = {}
-    export_attribute = "DLLExportAttr" if windows else "VisibilityAttr"
     for decl in clang_nodes(parse_clang_ast(result.stdout)):
         kind = decl.get("kind")
         name = decl.get("name")
@@ -150,7 +179,7 @@ def c_declarations(include_root, umbrella, public_headers, rid, target):
             continue
 
         declarations.add((path, kind, name))
-        if not any(child.get("kind") == export_attribute for child in decl.get("inner", ())):
+        if not any(is_export_attribute(child, windows, public_headers, name) for child in decl.get("inner", ())):
             continue
         names = exports.setdefault(path, set())
         if (kind != "FunctionDecl" or name in names
@@ -235,7 +264,7 @@ def check_public_conditionals(path, source, directives):
             if macro == "__cplusplus" and (directive != "endif" or not re.fullmatch(r'extern\s+"C"\s*\{|\}', body)):
                 raise ValueError(f"public-conditional: {path}: __cplusplus may only wrap C linkage")
             if macro == FIXTURE_MACRO and not re.fullmatch(
-                r"#\s*define\s+KHAOZ_API(?:\s+__declspec\s*\(\s*dllexport\s*\))?", body
+                r"(?:#|%:)\s*define\s+KHAOZ_API(?:\s+__declspec\s*\(\s*dllexport\s*\))?", body
             ):
                 raise ValueError(f"public-conditional: {path}: {FIXTURE_MACRO} may only select export decoration")
             if macro == guard and (directive != "endif" or source[match.end():].strip()):
@@ -245,8 +274,15 @@ def check_public_conditionals(path, source, directives):
     return guard
 
 
-def validate_public_header(include_root, path):
-    source = uncomment(path.read_text(encoding="utf-8"))
+def read_public_header(path):
+    data = path.read_bytes()
+    if invalid := re.search(rb"[^\t\n\v\f\x20-\x7e]", data):
+        raise ValueError(f"public-header-byte: {path}: offset={invalid.start()} byte=0x{invalid[0][0]:02x}")
+    return data.decode("ascii")
+
+
+def validate_public_header(include_root, path, contents):
+    source = public_c_tokens(contents)
     check_vendor_tokens(path, DIRECTIVE.sub("", source))
     directives = list(DIRECTIVE.finditer(source))
     guard = check_public_conditionals(path, source, directives)
@@ -307,18 +343,19 @@ def source_check(root, exports):
     umbrella = include_root / "khaoz/khaoz_native.h"
     area_headers = {include_root / "khaoz" / f"khaoz_{area}.h" for area in AREAS}
     public_headers = {path for path in include_root.rglob("*") if path.is_file()} | area_headers | {umbrella}
+    headers = {path: read_public_header(path) for path in sorted(public_headers)}
     guards = {}
-    for header in sorted(public_headers):
-        guard = validate_public_header(include_root, header)
-        if guard is not None:
-            if guard in guards:
+    for header, contents in headers.items():
+        # Clang's MSVC target leaves C11 trigraphs untranslated.
+        for spelling in dict.fromkeys((expand_trigraphs(contents), contents)):
+            guard = validate_public_header(include_root, header, spelling)
+            if guard is not None and guards.setdefault(guard, header) != header:
                 raise ValueError(f"public-conditional: {header}: {guard} is also used by {guards[guard]}")
-            guards[guard] = header
 
     declarations = set()
     target_exports = {}
     for rid, target in C_TARGETS.items():
-        target_declarations, target_exports[rid] = c_declarations(include_root, umbrella, public_headers, rid, target)
+        target_declarations, target_exports[rid] = c_declarations(include_root, umbrella, headers, rid, target)
         declarations.update(target_declarations)
     for path, kind, name in sorted(declarations):
         require_engine_name(path, name, ENGINE_CONSTANT if kind == "EnumConstantDecl" else ENGINE_NAME)

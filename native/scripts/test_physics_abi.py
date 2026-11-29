@@ -104,7 +104,12 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
         self.assert_passed(self.run_guard("--source"))
         for opening, content, extra in (
             ("#ifdef __linux__", "typedef int EMotionType;", None),
+            ("#if defined(_WIN32) /*\n*/ || defined(UNLISTED)", "typedef int khaoz_test_alias;", None),
+            ("/* prefix */ %:ifde\\\nf UNLISTED", "typedef int khaoz_test_alias;", None),
+            ("??=ifde??/\v\nf UNLISTED", "typedef int khaoz_test_alias;", None),
+            ('#define KHAOZ_TEXT "??/"/*"\n#ifdef UNLISTED', "typedef int khaoz_test_alias; /* */", None),
             ("#ifdef __linux__", '#include "platform_bridge.h"', "typedef int EMotionType;"),
+            ("// ??/\n#ifdef UNLISTED", "typedef int khaoz_test_alias;\n// ??/", None),
             ("#ifdef KHAOZ_EXPERIMENTAL", "typedef int khaoz_test_experimental;", None),
         ):
             with self.subTest(opening=opening, content=content):
@@ -117,6 +122,34 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
                     world.write_text(clean)
                     bridge.unlink(missing_ok=True)
 
+    def test_public_header_bytes(self):
+        header = self.headers / "khaoz_world.h"
+        prefix = b"/* public "
+        for source, offset in (
+            (b"\xef\xbb\xbf#ifdef UNLISTED\ntypedef int EMotionType;\n#endif\n", 0),
+            (prefix + b"\xc3\xa9 */\n", len(prefix)),
+            (b"// header\r\n", 9),
+            (prefix + b"\0 */\n", len(prefix)),
+        ):
+            with self.subTest(source=source):
+                header.write_bytes(source)
+                result = self.run_guard("--source")
+                self.assert_rejected(result, str(header))
+                self.assertRegex(result.stderr, rf"\boffset={offset}\b")
+
+    def test_nondefault_visibility_does_not_export_core(self):
+        header = self.headers / "khaoz_core.h"
+        clean = header.read_text()
+        world = self.headers / "khaoz_world.h"
+        with world.open("a") as out:
+            out.write('#ifndef _WIN32\n__attribute__((visibility("hidden"))) void khaoz_private(void);\n#endif\n')
+        self.assert_passed(self.run_guard("--source"))
+        for visibility in ("hidden", "protected"):
+            with self.subTest(visibility=visibility):
+                header.write_text(clean.replace('visibility("default")', f'visibility("{visibility}")'))
+                result = self.run_guard("--source")
+                self.assert_rejected(result, "khaoz_native_abi_version")
+
     def test_rejects_vendor_alias_in_non_windows_branch(self):
         self.assert_passed(self.run_guard("--source"))
         with (self.headers / "khaoz_world.h").open("a") as header:
@@ -128,7 +161,9 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
         (self.headers / "platform_bridge.h").write_text("#pragma once\n")
         with (self.headers / "khaoz_world.h").open("a") as header:
             header.write('#ifndef _WIN32\n#include "platform_bridge.h"\n#endif\n')
-        self.assert_rejected(self.run_guard("--source"), "win-x64: missing public headers")
+        result = self.run_guard("--source")
+        self.assert_rejected(result, "win-x64")
+        self.assertIn("khaoz/platform_bridge.h", result.stderr.replace("\\", "/"))
 
     def test_source_requires_a_clang_ast(self):
         with self.subTest("compiler missing"):

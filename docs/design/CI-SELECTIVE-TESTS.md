@@ -164,7 +164,8 @@ The Linux `Test: tooling` stage runs the script and hook fixtures on full runs a
 reach their inputs. Package wrappers and their shared policy scripts force a full run because the
 census proof exercises their refusal to pack a census build.
 
-Changes in the native compile scope run the four hosted native RID builds and native lint.
+Changes in the native compile scope run the four hosted native RID builds, native lint, the verified
+native package and its supported and unsupported RID smokes.
 Each build tests the linked C ABI and the managed loader against its native artifact. The native
 tests require those artifacts, so the Linux product job compiles the test project while each native
 job runs it. The native build and lint contracts are in the [native README](../../native/README.md).

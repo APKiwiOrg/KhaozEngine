@@ -71,6 +71,13 @@ class NativeAbiGuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(code, result.stderr)
 
+    def test_lists_optional_domains_once_in_stable_order(self):
+        write_lf(self.root / "native/areas.txt",
+                 "core core\nworld physics\nshape physics\nwindow platform\ndraw gpu\n")
+        result = self.run_guard("--list-domains")
+        self.assert_passed(result)
+        self.assertEqual(result.stdout.strip(), "gpu;physics;platform")
+
     def test_transitive_vendor_header(self):
         with (self.headers / "khaoz_world.h").open("a", newline="\n") as header:
             header.write('#include "khaoz_private_bridge.h"\n')

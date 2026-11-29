@@ -47,7 +47,8 @@ KhaozEngine.TileWorld.Physics.Tests/Fixtures/*.json text eol=lf
 # Slang sources reach slangc normalised to LF, and the pin keeps checkouts identical too.
 *.slang text eol=lf
 
-# Keep upstream bytes intact and native ABI inputs and generated bindings on LF.
+# Preserve Git blob bytes for native source verification on every platform.
+native/** text=auto eol=lf
 native/third_party/*/** -text
 native/third_party/README.md text eol=lf
 native/third_party/*/files.sha256 text eol=lf
@@ -56,3 +57,4 @@ native/managed/*.g.cs text eol=lf
 native/areas.txt text eol=lf
 native/exports/*.txt text eol=lf
 native/scripts/*.sh text eol=lf
+native/smoke/*.sh text eol=lf

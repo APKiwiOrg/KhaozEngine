@@ -32,6 +32,7 @@ jobs:
       build: ${{ steps.plan.outputs.build }}
       water: ${{ steps.plan.outputs.water }}
       native: ${{ steps.plan.outputs.native }}
+      native-domains: ${{ steps.native-domains.outputs.domains }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,9 +75,16 @@ jobs:
               echo "reason=$SCOPE_REASON. $counts."
             fi
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
-            echo "native=$(jq -r '.build_roots | index("KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj") != null' <<< "$plan")"
+            echo "native=$(jq -r '.native' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
+      - id: native-domains
+        name: Resolve native build domains
+        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'true'
+        shell: bash
+        run: |
+          domains=$(python3 -B native/scripts/check-native-abi.py --list-domains)
+          echo "domains=$domains" >> "$GITHUB_OUTPUT"
 
   linux:
     name: Linux x64 product
@@ -301,7 +309,7 @@ jobs:
             image: quay.io/pypa/manylinux_2_28_aarch64@sha256:126d9eea9d6b1717f3e17b2b3ac51da04ef159a5f935dac36fe92d621dc8f246
     env:
       BUILD_DIR: native/out/build/${{ matrix.preset }}
-      DOMAINS: ''
+      DOMAINS: ${{ needs.scope.outputs.native-domains }}
       PRESET: ${{ matrix.preset }}
       RID: ${{ matrix.rid }}
     steps:
@@ -317,37 +325,26 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
         run: |
-          docker run --rm -v "$PWD:/src" -w /src/native -e PRESET -e DOMAINS "$IMAGE" bash -euxo pipefail -c '
+          docker run --rm -v "$PWD:/src" -w /src/native -e RID -e PRESET -e DOMAINS="$DOMAINS" "$IMAGE" bash -euxo pipefail -c '
             export PATH="$PATH:/root/.local/bin"
             bash scripts/install-linux-build-packages.sh "$DOMAINS"
             command -v ninja >/dev/null || pipx install ninja==1.13.2
-            cmake --preset "$PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
-            cmake --build --preset "$PRESET"
-            ctest --preset "$PRESET" --no-tests=error
+            build="$PWD/out/build/$PRESET"
+            /opt/python/cp312-cp312/bin/python -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS"
+            cd "$build/source/native"
+            ctest --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
           '
-          library="$BUILD_DIR/libkhaoz_native.so"
-          python3 native/scripts/check-native-abi.py --binary "$RID" "$library" --domains "$DOMAINS"
-          deps=$(readelf -d "$library")
-          if grep -Eq 'libstdc\+\+|libgcc_s' <<< "$deps"; then
-            echo "::error::$library imports the dynamic C++ runtime"
-            exit 1
-          fi
-          newest=$(objdump -T "$library" | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -Vu | tail -1)
-          test -n "$newest"
-          test "$(printf '%s\n2.28\n' "$newest" | sort -V | tail -1)" = 2.28
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest
+          sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
       - name: Build and test macOS
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          (cd native && cmake --preset "$PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS" &&
-            cmake --build --preset "$PRESET" && ctest --preset "$PRESET" --no-tests=error)
-          library="$BUILD_DIR/libkhaoz_native.dylib"
-          python3 native/scripts/check-native-abi.py --binary "$RID" "$library" --domains "$DOMAINS"
-          deps=$(otool -L "$library")
-          cxx_runtime=$(awk 'NR > 1 && $1 ~ /libc\+\+([.].*)?[.]dylib$/ { print $1 }' <<< "$deps")
-          test "$cxx_runtime" = /usr/lib/libc++.1.dylib
-          min_os=$(otool -l "$library" | awk '$1 == "cmd" {build = ($2 == "LC_BUILD_VERSION")} build && $1 == "minos" {print $2}')
-          test "$min_os" = 15.0
+          python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS"
+          build="$PWD/$BUILD_DIR"
+          (cd "$build/source/native" && ctest --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml")
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest
+          sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "${ImageOS:?} ${ImageVersion:?}"
       - name: Build and test Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -360,35 +357,162 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          Push-Location native
-          cmake --preset $env:PRESET "-DKHAOZ_NATIVE_DOMAINS=$env:DOMAINS"
-          cmake --build --preset $env:PRESET
-          ctest --preset $env:PRESET --no-tests=error
+          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS"
+          $build = Join-Path $PWD $env:BUILD_DIR
+          $ctestResults = Join-Path $build "ctest.xml"
+          Push-Location (Join-Path $build "source/native")
+          ctest --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
+          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest
 
-          $library = "$env:BUILD_DIR/khaoz_native.dll"
-          python native/scripts/check-native-abi.py --binary $env:RID $library "--domains=$env:DOMAINS"
-          $deps = dumpbin /NOLOGO /DEPENDENTS $library | Out-String
-          if ($deps -match 'VCRUNTIME|MSVCP|ucrtbase|api-ms-win-crt') {
-            throw "The Windows native library imports the dynamic C++ runtime."
-          }
-      - name: 'Test: managed native loader'
+          $env:KhaozNativePython = 'python'
+          $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
+          & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
+      - name: 'Test: managed native'
         shell: bash
+        run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: khaoz-native-stage-${{ matrix.rid }}
+          path: ${{ runner.temp }}/native-stage
+          if-no-files-found: error
+          retention-days: 7
+
+  native-pack:
+    name: 'Package: native'
+    needs: [scope, native-build]
+    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: khaoz-native-stage-*
+          path: ${{ runner.temp }}/native-parts
+      - name: Pack and inspect KhaozEngine.Native
+        id: pack
+        shell: bash
+        env:
+          KhaozNativeDomains: ${{ needs.scope.outputs.native-domains }}
         run: |
           mkdir -p local-feed
+          stage="$RUNNER_TEMP/native-stage"
+          output="$RUNNER_TEMP/native-package"
+          python3 -B native/scripts/check-stage.py "$stage" --merge-parts "$RUNNER_TEMP/native-parts" --domains="$KhaozNativeDomains"
+          version=$(dotnet msbuild native/KhaozEngine.Native.csproj -getProperty:KhaozEngineVersion)
+          dotnet pack native/KhaozEngine.Native.csproj -c Release -p:KhaozNativeStage="$stage" -o "$output/feed"
+          python3 -B native/scripts/check-native-package.py "$output/feed/KhaozEngine.Native.$version.nupkg" "$stage" "$version" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          cp "$stage/inventory.json" "$output/"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: khaoz-native-package
+          path: ${{ runner.temp }}/native-package
+          if-no-files-found: error
+          retention-days: 7
+
+  native-smoke:
+    name: 'Test: native-smoke-${{ matrix.rid }}'
+    needs: [scope, native-pack]
+    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: osx-arm64
+            runner: macos-15
+          - rid: win-x64
+            runner: windows-2025
+          - rid: linux-x64
+            runner: ubuntu-24.04
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+    env:
+      RID: ${{ matrix.rid }}
+      KHAOZ_NATIVE_VERSION: ${{ needs.native-pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: khaoz-native-package
+          path: ${{ runner.temp }}/native-package
+      - name: Verify macOS smoke host
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          sw_vers
+          uname -m
+          [[ "$(sw_vers -productVersion)" == 15.* && "$(uname -m)" == arm64 ]]
+      - name: 'Test: native package JIT on clean Linux SDK'
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          SDK_IMAGE: mcr.microsoft.com/dotnet/sdk:10.0@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-jit"
+          mkdir -m 700 "$RUNNER_TEMP/native-jit/runtime"
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -w /src \
+            -v "$RUNNER_TEMP/native-package/feed:/feed:ro" -v "$RUNNER_TEMP/native-jit:/out" \
+            -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
+            -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" sh native/smoke/run.sh "$RID" jit /out
+      - name: 'Test: native package JIT and NativeAOT on hosted runtime'
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/native-smoke"
+          feed="$RUNNER_TEMP/native-package/feed"
           if [[ "$RUNNER_OS" == Windows ]]; then
-            asset_path="$(cygpath -m "$PWD/$BUILD_DIR")"
-          else
-            asset_path="$PWD/$BUILD_DIR"
+            out="$(cygpath -m "$out")"
+            feed="$(cygpath -m "$feed")"
           fi
-          dotnet test KhaozEngine.Native.Tests -c Release -p:KhaozNativeLibPath="$asset_path" \
-            --logger 'trx;LogFileName=loader.trx' --results-directory "$RUNNER_TEMP/native-results"
-          python -c '
-          import sys
-          from xml.etree import ElementTree
-          counts = ElementTree.parse(sys.argv[1]).find(".//{*}Counters").attrib
-          assert int(counts["total"]) >= 10 and counts["passed"] == counts["total"], counts
-          ' "$RUNNER_TEMP/native-results/loader.trx"
+          export KHAOZ_NATIVE_FEED="$feed"
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            NUGET_PACKAGES="$out/jit-cache" sh native/smoke/run.sh "$RID" jit "$out/jit"
+          fi
+          NUGET_PACKAGES="$out/aot-cache" sh native/smoke/run.sh "$RID" aot "$out/aot"
+
+  native-smoke-unsupported:
+    name: 'Test: native-smoke-unsupported'
+    needs: [scope, native-pack]
+    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      KHAOZ_NATIVE_VERSION: ${{ needs.native-pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: khaoz-native-package
+          path: ${{ runner.temp }}/native-package
+      - name: 'Test: UnsupportedRid on Linux musl'
+        shell: bash
+        env:
+          SDK_IMAGE: mcr.microsoft.com/dotnet/sdk:10.0-alpine-amd64@sha256:19a9b6214e3e78ffabc3469de57aeccb4d388bacb14de1e98533e7f94c34f4b3
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-unsupported"
+          mkdir -m 700 "$RUNNER_TEMP/native-unsupported/runtime"
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -w /src \
+            -v "$RUNNER_TEMP/native-package/feed:/feed:ro" -v "$RUNNER_TEMP/native-unsupported:/out" \
+            -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
+            -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" sh native/smoke/run.sh linux-musl-x64 unsupported /out
 
   native-lint:
     name: 'Test: native-lint'
@@ -397,6 +521,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
+      DOMAINS: ${{ needs.scope.outputs.native-domains }}
       CLANG: clang-18
       CC: clang-18
       CXX: clang++-18
@@ -413,6 +538,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-18
+          sudo bash native/scripts/install-linux-build-packages.sh "$DOMAINS" ubuntu
           pipx install clang-format==23.1.5
           pipx install clang-tidy==23.1.4
       - name: Verify ABI declarations and vendored bytes
@@ -420,10 +546,13 @@ jobs:
           sh native/scripts/refresh-third-party.sh --check
           python3 native/scripts/check-native-abi.py --source
           python3 native/scripts/test_native_abi.py
+          python3 -B native/scripts/test_floor_audit.py
+          python3 -B native/scripts/test_stage_qualification.py
+          python3 -B native/scripts/test_native_ci.py
       - name: Check first-party compile commands and sources
         working-directory: native
         run: |
-          cmake --preset linux-x64-asan
+          cmake --preset linux-x64-asan -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           python3 scripts/check-vendored-includes.py -p out/build/linux-x64-asan
           git ls-files -z -- 'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --
@@ -442,7 +571,12 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1
         run: |
           cmake --build --preset linux-x64-asan
-          ctest --preset linux-x64-asan --no-tests=error
+          ctest --preset linux-x64-asan --no-tests=error --output-junit "$PWD/out/build/linux-x64-asan/ctest.xml"
+          python3 -B scripts/check-required-tests.py out/build/linux-x64-asan/ctest.xml --suite ctest
+      - name: 'Test: native pack contract'
+        run: |
+          mkdir -p local-feed
+          python3 -B native/scripts/test_native_pack.py
       - name: Check generated bindings
         run: |
           mkdir -p local-feed
@@ -451,7 +585,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint]
+    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -469,7 +603,7 @@ jobs:
             ${{ needs.scope.result == 'success' && format('{0} {1} {2}',
                 needs.scope.outputs.reuse == 'true' && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false') && 'water-arm64' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-lint' || '') || '' }}
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-lint native-pack native-smoke native-smoke-unsupported' || '') || '' }}
           full: ${{ needs.scope.result == 'success' && needs.scope.outputs.reuse == 'true' && 'false' || needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           scope-reason: ${{ needs.scope.outputs.reason }}

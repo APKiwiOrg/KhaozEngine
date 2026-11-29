@@ -363,15 +363,7 @@ def tool_output(*command):
     return subprocess.run(command, check=True, capture_output=True, text=True, errors="replace").stdout
 
 
-def binary_exports(rid, library):
-    if rid.startswith("osx-"):
-        names = tool_output("nm", "-gUj", library).split()
-        return {name.removeprefix("_") for name in names}
-    if rid.startswith("linux-"):
-        lines = tool_output("nm", "-D", "--defined-only", "--format=posix", library).splitlines()
-        return {line.split()[0] for line in lines if line.strip()}
-
-    output = tool_output("dumpbin", "/NOLOGO", "/EXPORTS", library)
+def pe_exports(output, library):
     table = re.split(r"(?m)^\s*ordinal\s+hint\s+RVA\s+name\s*$", output, maxsplit=1)
     if len(table) != 2:
         raise ValueError(f"could not read the PE export table: {library}")
@@ -382,12 +374,26 @@ def binary_exports(rid, library):
         columns = line.split()
         if not columns or not columns[0].isdigit():
             continue
+        if "(forwarded to" in line:
+            raise ValueError(f"unexpected forwarded PE export: {line.strip()}")
         if len(columns) < 4 or columns[3] == "[NONAME]":
             raise ValueError(f"unexpected ordinal-only PE export: {line.strip()}")
-        if len(columns) > 4 and columns[4] == "=":
-            raise ValueError(f"unexpected forwarded PE export: {line.strip()}")
+        if len(columns) > 4 and (len(columns) != 6 or columns[4] != "=" or columns[5] != columns[3]):
+            raise ValueError(f"unexpected aliased PE export: {line.strip()}")
         exports.add(columns[3])
     return exports
+
+
+def binary_exports(rid, library):
+    if rid.startswith("osx-"):
+        names = tool_output("nm", "-gUj", library).split()
+        return {name.removeprefix("_") for name in names}
+    if rid.startswith("linux-"):
+        lines = tool_output("nm", "-D", "--defined-only", "--format=posix", library).splitlines()
+        return {line.split()[0] for line in lines if line.strip()}
+
+    output = tool_output("dumpbin", "/NOLOGO", "/EXPORTS", library)
+    return pe_exports(output, library)
 
 
 def main():

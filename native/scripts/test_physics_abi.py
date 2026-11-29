@@ -1,5 +1,6 @@
 """Contracts for the source and linked export guards."""
 
+import importlib.util
 import os
 import platform
 import subprocess
@@ -11,6 +12,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / "native/scripts/check-physics-abi.py"
+SPEC = importlib.util.spec_from_file_location("check_physics_abi", GUARD)
+PHYSICS_ABI = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(PHYSICS_ABI)
 AREAS = ("core", "world", "shapes", "dynamics", "cloth", "checkpoint")
 
 
@@ -66,6 +70,26 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
     def assert_rejected(self, result, code):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(code, result.stderr)
+
+    def test_pe_exports(self):
+        with self.subTest(row="plain export"):
+            output = "    ordinal hint RVA      name\n1    0 00001140 khaoz_native_abi_version\nSummary\n"
+            self.assertEqual(PHYSICS_ABI.pe_exports(output, "khaoz_native.dll"), {"khaoz_native_abi_version"})
+        with self.subTest(row="identity export"):
+            output = "    ordinal hint RVA      name\n2    1 00001150 khaoz_last_error_message = khaoz_last_error_message\nSummary\n"
+            self.assertEqual(PHYSICS_ABI.pe_exports(output, "khaoz_native.dll"), {"khaoz_last_error_message"})
+        with self.subTest(row="aliased export"):
+            output = "    ordinal hint RVA      name\n3    2 00001160 khaoz_native_abi_version = other_symbol\nSummary\n"
+            with self.assertRaises(ValueError):
+                PHYSICS_ABI.pe_exports(output, "khaoz_native.dll")
+        with self.subTest(row="forwarded export"):
+            output = "    ordinal hint RVA      name\n4    3          khaoz_native_abi_version (forwarded to OTHER.khaoz_native_abi_version)\nSummary\n"
+            with self.assertRaises(ValueError):
+                PHYSICS_ABI.pe_exports(output, "khaoz_native.dll")
+        with self.subTest(row="ordinal-only export"):
+            output = "    ordinal hint RVA      name\n5    4 00001170 [NONAME]\nSummary\n"
+            with self.assertRaises(ValueError):
+                PHYSICS_ABI.pe_exports(output, "khaoz_native.dll")
 
     def test_transitive_vendor_header(self):
         with (self.headers / "khaoz_world.h").open("a", newline="\n") as header:

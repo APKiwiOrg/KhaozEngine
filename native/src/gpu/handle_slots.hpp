@@ -1,0 +1,148 @@
+#pragma once
+
+#include "abi.hpp"
+
+#include <array>
+#include <atomic>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace khaoz::gpu {
+
+enum class handle_flag : uint16_t {
+    staging = 1u << 8u,
+    mapped = 1u << 9u,
+};
+
+struct handle_record {
+    khaoz_gpu_handle owner;
+    uint64_t properties;
+
+    uint32_t kind() const noexcept { return static_cast<uint32_t>(properties & 0xffu); }
+    uint32_t payload() const noexcept { return static_cast<uint32_t>(properties >> 32u); }
+    bool has(handle_flag flag) const noexcept { return (properties & static_cast<uint16_t>(flag)) != 0; }
+};
+
+class handle_slots {
+  public:
+    khaoz_gpu_handle add(const handle_record& record, std::shared_ptr<void> value) {
+        const auto index = take_index();
+        auto& slot = at(index);
+        const auto token = prefix | (uint64_t{++slot.generation} << index_bits) | index;
+        slot.owner.store(record.owner);
+        slot.properties.store(record.properties);
+        slot.value = std::move(value);
+        slot.token.store(token);
+        return token;
+    }
+
+    std::optional<handle_record> inspect(khaoz_gpu_handle id) const noexcept {
+        const auto* slot = find(id);
+        if (slot == nullptr || slot->token.load() != id)
+            return std::nullopt;
+
+        // Sequentially consistent loads bracket the metadata with its unique live generation.
+        handle_record record{slot->owner.load(), slot->properties.load()};
+        return slot->token.load() == id ? std::optional{record} : std::nullopt;
+    }
+
+    std::shared_ptr<void> get(khaoz_gpu_handle id) const { return at(index_of(id)).value; }
+
+    std::shared_ptr<void> remove(khaoz_gpu_handle id) noexcept { return recycle(index_of(id)); }
+
+    void set_flag(khaoz_gpu_handle id, handle_flag flag, bool enabled) noexcept {
+        auto& properties = at(index_of(id)).properties;
+        const auto mask = uint64_t{static_cast<uint16_t>(flag)};
+        if (enabled)
+            properties.fetch_or(mask);
+        else
+            properties.fetch_and(~mask);
+    }
+
+    std::atomic_uint64_t& properties(khaoz_gpu_handle id) noexcept { return at(index_of(id)).properties; }
+
+    std::vector<std::shared_ptr<void>> remove_owned(khaoz_gpu_handle owner) {
+        std::vector<std::shared_ptr<void>> children;
+        size_t count{};
+        for (uint32_t index = 0; index < extent_; ++index)
+            count += owned(at(index), owner);
+        children.reserve(count);
+        for (uint32_t index = 0; index < extent_; ++index) {
+            if (owned(at(index), owner))
+                children.push_back(recycle(index));
+        }
+        return children;
+    }
+
+  private:
+    static constexpr uint64_t prefix = 0x4700000000000000ULL;
+    static constexpr uint64_t prefix_mask = 0xff00000000000000ULL;
+    static constexpr uint32_t index_bits = 24;
+    static constexpr uint32_t capacity = 1u << index_bits;
+    static constexpr uint32_t page_size = 1u << 12u;
+    static constexpr uint32_t no_free_index = std::numeric_limits<uint32_t>::max();
+    static_assert(std::atomic_uint64_t::is_always_lock_free);
+
+    struct slot {
+        std::atomic_uint64_t token{};
+        std::atomic_uint64_t owner{};
+        std::atomic_uint64_t properties{};
+        std::shared_ptr<void> value;
+        uint32_t generation{};
+        uint32_t next_free{};
+    };
+
+    using page = std::array<slot, page_size>;
+    static_assert(std::atomic<page*>::is_always_lock_free);
+
+    static uint32_t index_of(khaoz_gpu_handle id) noexcept { return static_cast<uint32_t>(id & (capacity - 1)); }
+
+    const slot* find(khaoz_gpu_handle id) const noexcept {
+        if ((id & prefix_mask) != prefix)
+            return nullptr;
+        const auto index = index_of(id);
+        const auto* page = pages_[index / page_size].load(std::memory_order_acquire);
+        return page == nullptr ? nullptr : &(*page)[index % page_size];
+    }
+
+    slot& at(uint32_t index) const noexcept {
+        return (*pages_[index / page_size].load(std::memory_order_relaxed))[index % page_size];
+    }
+
+    uint32_t take_index() {
+        if (free_ != no_free_index) {
+            const auto index = free_;
+            free_ = at(index).next_free;
+            return index;
+        }
+        if (extent_ == capacity)
+            refuse(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_GPU_REASON_STALE, "The GPU handle namespace is exhausted");
+        auto& page = pages_.at(extent_ / page_size);
+        if (page.load(std::memory_order_relaxed) == nullptr)
+            page.store(new handle_slots::page{}, std::memory_order_release);
+        return extent_++;
+    }
+
+    std::shared_ptr<void> recycle(uint32_t index) noexcept {
+        auto& slot = at(index);
+        slot.token.store(0);
+        if (slot.generation != std::numeric_limits<uint32_t>::max()) {
+            slot.next_free = free_;
+            free_ = index;
+        }
+        return std::move(slot.value);
+    }
+
+    static bool owned(const slot& entry, khaoz_gpu_handle owner) noexcept {
+        return entry.token.load() != 0 && entry.owner.load() == owner;
+    }
+
+    // Published pages remain addressable while probes use their slots without the registry lock.
+    std::array<std::atomic<page*>, capacity / page_size> pages_{};
+    uint32_t extent_{};
+    uint32_t free_{no_free_index};
+};
+
+} // namespace khaoz::gpu

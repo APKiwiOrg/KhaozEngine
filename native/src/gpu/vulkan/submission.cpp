@@ -1,6 +1,8 @@
 #include "device.hpp"
+#include "gpu/handles.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 
 namespace khaoz::vulkan {
@@ -12,18 +14,17 @@ void device::require_open() const {
 
 void device::require_live() const {
     require_open();
-    if (lost_) {
-        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, "The GPU device is lost", 0,
-                    VK_ERROR_DEVICE_LOST);
-    }
-    if (uncertain_submission_ != VK_SUCCESS)
-        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "A previous GPU submit has an unknown outcome", 0,
-                    uncertain_submission_);
+    require_unfaulted(fault_);
+}
+
+void device::publish_fault(VkResult result) {
+    fault_ = result;
+    gpu::registry().set_device_fault(token_, std::bit_cast<uint32_t>(static_cast<int32_t>(result)));
 }
 
 void device::queue_check(VkResult result, const char* message) {
     if (result == VK_ERROR_DEVICE_LOST) {
-        lost_ = true;
+        publish_fault(result);
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, message, 0, result);
     }
     check(result, message);
@@ -55,7 +56,7 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
         if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY)
             pending_.pop_back();
         else
-            uncertain_submission_ = result;
+            publish_fault(result);
         queue_check(result, "Could not submit GPU work");
     }
 
@@ -66,7 +67,7 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
 }
 
 uint64_t device::poll() {
-    if (!closing_ && uncertain_submission_ == VK_SUCCESS && completed_ != submitted_) {
+    if (!closing_ && fault_ == VK_SUCCESS && completed_ != submitted_) {
         uint64_t through{};
         queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through), "Could not poll GPU completion");
         completed_ = std::max(completed_, through);
@@ -76,7 +77,7 @@ uint64_t device::poll() {
 
 bool device::wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
     require_open();
-    if (lost_)
+    if (is_lost())
         return true;
     require_live();
     if (completed_ == submitted_) {

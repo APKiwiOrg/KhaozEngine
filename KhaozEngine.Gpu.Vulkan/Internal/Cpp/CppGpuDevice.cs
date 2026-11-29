@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
@@ -10,6 +12,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 internal sealed unsafe class CppGpuDevice : IGpuDevice
 {
     ulong _handle;
+    Queue<ulong>? _deferredChildReleases;
     readonly bool _softwareAdapter;
     readonly CppValidationDelivery? _validation;
 
@@ -29,8 +32,15 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
     }
 
     internal object Lifetime { get; } = new();
-    internal ulong Handle => _handle != 0 ? _handle : throw new ObjectDisposedException(nameof(CppGpuDevice));
-    internal bool IsDisposed => _handle == 0;
+    internal ulong Handle
+    {
+        get
+        {
+            ulong handle = Volatile.Read(ref _handle);
+            return handle != 0 ? handle : throw new ObjectDisposedException(nameof(CppGpuDevice));
+        }
+    }
+    internal bool IsDisposed => Volatile.Read(ref _handle) == 0;
     internal bool IsDisposing { get; private set; }
     public GpuBackendKind Backend => GpuBackendKind.VulkanNative;
     public GpuCapabilities Capabilities { get; }
@@ -80,18 +90,54 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
             if (IsDisposed || IsDisposing) return;
             handle = _handle;
             IsDisposing = true;
+            Monitor.PulseAll(Lifetime);
         }
 
         try
         {
             khaoz_gpu_refusal refusal;
             Check(khaoz_gpu_device_destroy(handle, &refusal), in refusal, nameof(Dispose));
-            lock (Lifetime) _handle = 0;
+            lock (Lifetime)
+            {
+                Volatile.Write(ref _handle, 0);
+                _deferredChildReleases?.Clear();
+            }
             _validation?.Dispose();
         }
         finally
         {
             lock (Lifetime) IsDisposing = false;
+        }
+    }
+
+    internal void ReleaseChild(ulong child)
+    {
+        if (IsDisposed) return;
+        if (IsDisposing)
+        {
+            (_deferredChildReleases ??= new Queue<ulong>()).Enqueue(child);
+            return;
+        }
+
+        DestroyChild(child);
+    }
+
+    void DestroyChild(ulong child)
+    {
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_resource_destroy(Handle, child, &refusal), in refusal, nameof(Dispose));
+    }
+
+    void ReleaseDeferredChildren()
+    {
+        lock (Lifetime)
+        {
+            if (IsDisposed || IsDisposing || _deferredChildReleases is not { } releases) return;
+            while (releases.TryPeek(out ulong child))
+            {
+                DestroyChild(child);
+                releases.Dequeue();
+            }
         }
     }
 
@@ -108,6 +154,7 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
         uint completed;
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_device_wait(Handle, timeoutNanoseconds, &completed, &refusal), in refusal, nameof(WaitForIdle));
+        if (completed != 0) ReleaseDeferredChildren();
         _validation?.ThrowIfLatched(nameof(WaitForIdle));
         return completed != 0;
     }

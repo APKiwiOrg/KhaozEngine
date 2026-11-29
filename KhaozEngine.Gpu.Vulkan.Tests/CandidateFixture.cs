@@ -7,11 +7,15 @@ internal sealed class CandidateFixture : IDisposable
 {
     internal enum Command : byte
     {
+        FailNextIdle = 1,
         ReportValidationError = 5,
         NoDevices = 6,
         RejectAdapters = 7,
         RequireSyncValidation = 8,
         RequireValidationOff = 9,
+        HoldSubmit = 10,
+        AwaitSubmit = 11,
+        ReleaseSubmit = 12,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

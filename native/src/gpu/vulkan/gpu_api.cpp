@@ -15,7 +15,10 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* des
         auto device = std::make_shared<khaoz::vulkan::device>();
         device->open(request);
         device->deliver_validation();
-        *id = registry().add(0, KHAOZ_GPU_KIND_DEVICE, device);
+        std::lock_guard lock(device->mutex);
+        const auto token = registry().add(0, KHAOZ_GPU_KIND_DEVICE, device);
+        device->bind_token(token);
+        *id = token;
     });
 }
 

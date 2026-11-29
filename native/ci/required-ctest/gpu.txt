@@ -2,6 +2,7 @@ gpu.Abi.DescriptorSize
 gpu.Abi.DescriptorVersion
 gpu.Abi.InvalidDevice
 gpu.Abi.LoaderUnavailable
+gpu.Abi.RefusesCaseOnlyFilter
 gpu.Device.HeadlessDevice
 gpu.Device.BufferTransfer
 gpu.Device.WrongOwner
@@ -14,3 +15,4 @@ gpu.Wait.DestroyDrainsWorkHeldInFlight
 gpu.Wait.PollAndReadDoNotWaitBehindAnActiveDrain
 gpu.Wait.PollAndReadDoNotWaitBehindSubmission
 gpu.Wait.ValidationSinkRunsOutsideSubmissionLock
+gpu.Wait.ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice

@@ -22,42 +22,42 @@ if(BUILD_TESTING)
         file(WRITE "${portable_ctest}" "")
     endif()
 
-    set(required_gpu_cases "${PROJECT_SOURCE_DIR}/ci/required-ctest/gpu.txt")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${required_gpu_cases}")
-    file(STRINGS "${required_gpu_cases}" gpu_cases)
-
-    function(add_gpu_suite group)
+    function(add_gpu_case name group case)
         set(portable)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT group STREQUAL "Abi")
             set(portable PORTABLE "${portable_ctest}")
         endif()
 
-        foreach(name IN LISTS gpu_cases)
-            if(NOT name MATCHES "^gpu[.]${group}[.]([A-Za-z0-9_]+)$")
-                continue()
+        khaoz_add_doctest("${name}" 1 TARGET khaoz_native_gpu_tests ${portable}
+            --case-sensitive=true "--test-suite=Gpu${group}" "--test-case=${case}")
+        if(group STREQUAL "Abi")
+            set_tests_properties("${name}" PROPERTIES ENVIRONMENT
+                "KHAOZ_NATIVE_VULKAN_LOADER=${PROJECT_BINARY_DIR}/uninstalled-gpu-loader.file")
+        else()
+            set_tests_properties("${name}" PROPERTIES LABELS gpu-driver)
+        endif()
+        if(group STREQUAL "Wait")
+            set_tests_properties("${name}" PROPERTIES ENVIRONMENT
+                "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
+            if(portable)
+                file(APPEND "${portable_ctest}"
+                    "set_tests_properties(${name} PROPERTIES ENVIRONMENT \"KHAOZ_NATIVE_VULKAN_LOADER=./libkhaoz_gpu_wait_fixture.so\")\n")
             endif()
-            khaoz_add_doctest("${name}" 1 TARGET khaoz_native_gpu_tests ${portable}
-                "--test-suite=Gpu${group}" "--test-case=${CMAKE_MATCH_1}")
-            if(group STREQUAL "Abi")
-                set_tests_properties("${name}" PROPERTIES ENVIRONMENT
-                    "KHAOZ_NATIVE_VULKAN_LOADER=${PROJECT_BINARY_DIR}/uninstalled-gpu-loader.file")
-            else()
-                set_tests_properties("${name}" PROPERTIES LABELS gpu-driver)
-            endif()
-            if(group STREQUAL "Wait")
-                set_tests_properties("${name}" PROPERTIES ENVIRONMENT
-                    "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
-                if(portable)
-                    file(APPEND "${portable_ctest}"
-                        "set_tests_properties(${name} PROPERTIES ENVIRONMENT \"KHAOZ_NATIVE_VULKAN_LOADER=./libkhaoz_gpu_wait_fixture.so\")\n")
-                endif()
-            endif()
+        endif()
+    endfunction()
+
+    function(add_gpu_suite group)
+        foreach(case IN LISTS ARGN)
+            add_gpu_case("gpu.${group}.${case}" "${group}" "${case}")
         endforeach()
     endfunction()
 
-    add_gpu_suite(Abi)
-    add_gpu_suite(Device)
+    add_gpu_suite(Abi DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable)
+    add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
+    set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
+    add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
+        SelectorCanCreateAnotherDevice)
     if(UNIX)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
@@ -68,7 +68,9 @@ if(BUILD_TESTING)
         target_include_directories(khaoz_gpu_wait_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
         target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
-        add_gpu_suite(Wait)
+        add_gpu_suite(Wait InconclusiveWait LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
+            PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
+            ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice)
 
     endif()
 endif()

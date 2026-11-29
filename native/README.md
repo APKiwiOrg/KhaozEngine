@@ -89,11 +89,15 @@ The core thread-local error buffer also carries a human-readable diagnostic.
 The candidate supports buffer upload, copy, staging map and fenced readback. Submission and
 recording operations serialize per device. A drain snapshots the submitted timeline and releases
 the device lock before waiting. Fence polls and fenced readback return not-ready if the registry
-or device is busy. A busy readback leaves its destination untouched. Probes observe completion
+or device is busy. Readback validates token generations, ownership, the staging window and
+device fault status before trying either lock. A busy readback leaves its destination untouched.
+The published handle slots keep that metadata readable without locks. Probes observe completion
 without destroying resources. Submit and drain retire completed recordings. Recordings retain
 their resources through observed completion, including a submission
 that reports device loss after it may have accepted the work. Teardown waits for device idle
-even after loss. An inconclusive teardown leaves the device and child handles available for retry.
+even after loss. An inconclusive teardown leaves native children available for retry.
+A managed child disposed during teardown is revoked immediately. A successful teardown
+or the next successful drain releases its native token.
 
 Validation can be off, logging, strict or synchronization validation. The driver callback copies
 diagnostics, and the ABI delivers them outside native locks at blocking call boundaries. A
@@ -183,7 +187,8 @@ jobs builds once, runs CTest and runs registered managed tests against the stage
 CTest JUnit results must include each required case, with no skipped or failed results.
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
-The GPU manifest declares individual cases. Driver-free jobs require the `gpu.Abi.` cases,
+The required GPU roster is independent of CTest registration. Both ABI and driver groups
+must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
 and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.

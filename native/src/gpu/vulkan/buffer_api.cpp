@@ -1,5 +1,6 @@
 #include "dispatch.hpp"
 
+#include <bit>
 #include <limits>
 
 namespace {
@@ -11,6 +12,11 @@ void require_map_mode(uint32_t mode) {
     if (mode > KHAOZ_GPU_MAP_READ_WRITE) {
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "The map mode is invalid");
     }
+}
+
+void require_readable_device(khaoz_gpu_handle owner) {
+    const auto record = registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
+    require_unfaulted(static_cast<VkResult>(std::bit_cast<int32_t>(record.payload())));
 }
 
 } // namespace
@@ -29,7 +35,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const kh
 
         auto value = std::make_shared<khaoz::vulkan::buffer>(
             device.allocator, khaoz::vulkan::buffer_allocation{request.size_bytes, request.usage, false});
-        *id = registry().add(owner, KHAOZ_GPU_KIND_BUFFER, std::move(value));
+        const bool staging = value->staging;
+        *id = registry().add_buffer(owner, std::move(value), request.size_bytes, staging);
     });
 }
 
@@ -69,6 +76,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_h
             require_unmapped(*target, id);
         } while (target->last_use > device.completed());
         *data = target->map(mode);
+        registry().set_mapped(id, true);
     });
 }
 
@@ -80,18 +88,36 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu
         if (!target->mapped) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The buffer is not mapped", id);
         }
-        target->unmap();
+        try {
+            target->unmap();
+        } catch (...) {
+            registry().set_mapped(id, target->mapped);
+            throw;
+        }
+        registry().set_mapped(id, false);
     });
 }
 
 // The C ABI passes fixed-width handles and checks their kind and owner before use.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                   khaoz_gpu_handle fence_id, uint32_t offset, void* data,
                                                   uint32_t length, uint32_t* completed, khaoz_gpu_refusal* refusal) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
     return call(refusal, [&] {
         output(completed) = 0;
         require_data(data, length);
+        require_readable_device(owner);
+        const auto buffer_record = registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
+        registry().inspect(owner, fence_id, KHAOZ_GPU_KIND_FENCE);
+        require_range(buffer_record.payload(), {offset, length}, id);
+        if (!buffer_record.has(handle_flag::staging))
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_STAGING, "The buffer requires staging usage", id);
+        if (buffer_record.has(handle_flag::mapped))
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MAPPED, "The buffer is mapped", id);
+        if (offset % 4 != 0)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALIGNMENT, "The read offset must be aligned", id);
+
         const auto device = try_device_for(owner);
         if (device == nullptr)
             return;
@@ -104,21 +130,16 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle owner, khaoz_
         const auto completion = registry().try_get<khaoz::vulkan::fence>(owner, fence_id, KHAOZ_GPU_KIND_FENCE);
         if (completion == nullptr)
             return;
-        require_range(target->size, {offset, length}, id);
-        require_staging(*target, id);
         require_unmapped(*target, id);
-        if (offset % 4 != 0) {
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALIGNMENT, "The read offset must be aligned", id);
-        }
 
+        require_readable_device(owner);
         if (device->is_closing())
             return;
-        device->require_live();
         const auto through = device->poll();
         if (completion->completion == 0 || completion->completion > through || target->last_use > through)
             return;
         if (length != 0)
-            target->read(offset, data, length);
+            translate_device_loss(*device, [&] { target->read(offset, data, length); });
         *completed = 1;
     });
 }

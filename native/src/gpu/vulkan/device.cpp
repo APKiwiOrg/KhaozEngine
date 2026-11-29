@@ -192,7 +192,7 @@ khaoz_gpu_device_info device::describe() const {
     description.validation_armed = validation_.armed;
     description.validation_errors = validation_.errors.load(std::memory_order_relaxed);
     description.software_adapter = physical.llvmpipe;
-    description.device_lost = lost_;
+    description.device_lost = is_lost();
     return description;
 }
 
@@ -207,7 +207,8 @@ void device::close(std::unique_lock<std::mutex>& lock) {
         check(result, "Could not drain the device for teardown");
     }
 
-    lost_ = lost_ || result == VK_ERROR_DEVICE_LOST;
+    if (result == VK_ERROR_DEVICE_LOST)
+        publish_fault(result);
     waits_drained_.wait(lock, [&] { return active_waits_ == 0; });
 }
 

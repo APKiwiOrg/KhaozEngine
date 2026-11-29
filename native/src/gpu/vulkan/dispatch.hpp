@@ -17,19 +17,23 @@ struct deliver_validation_on_exit {
     ~deliver_validation_on_exit() { owner.deliver_validation(); }
 };
 
+template <class F> void translate_device_loss(device& owner, F body) {
+    try {
+        body();
+    } catch (const gpu::refusal_error& error) {
+        if (error.details.driver_result == VK_ERROR_DEVICE_LOST)
+            owner.queue_check(VK_ERROR_DEVICE_LOST, error.message);
+        throw;
+    }
+}
+
 template <class F> khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
     return gpu::call(refusal, [&] {
         const auto device = device_for(owner);
         const deliver_validation_on_exit delivery{*device};
         std::unique_lock lock(device->mutex);
         device->require_live();
-        try {
-            body(*device, lock);
-        } catch (const gpu::refusal_error& error) {
-            if (error.details.driver_result == VK_ERROR_DEVICE_LOST)
-                device->queue_check(VK_ERROR_DEVICE_LOST, error.message);
-            throw;
-        }
+        translate_device_loss(*device, [&] { body(*device, lock); });
     });
 }
 

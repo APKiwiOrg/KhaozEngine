@@ -68,6 +68,12 @@ struct headless {
         return resource;
     }
 
+    khaoz_gpu_handle fence() const {
+        khaoz_gpu_handle completion{};
+        ok(khaoz_gpu_fence_create(id, &completion, nullptr));
+        return completion;
+    }
+
     khaoz_gpu_handle recording() const {
         khaoz_gpu_handle commands{};
         ok(khaoz_gpu_commands_create(id, &commands, nullptr));
@@ -441,6 +447,74 @@ TEST_SUITE("GpuWait") {
         REQUIRE(completed == 1);
         CHECK(destination == contents);
         device.verify_and_close();
+    }
+
+    TEST_CASE("ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice") {
+        const wait_control control;
+        headless foreign;
+        const auto foreign_fence = foreign.fence();
+        headless device;
+        const auto target = device.buffer(KHAOZ_GPU_BUFFER_STAGING);
+        const auto completion = device.fence();
+        const auto stale = device.fence();
+        ok(khaoz_gpu_resource_destroy(device.id, stale, nullptr));
+        const auto replacement = device.fence();
+        CHECK(replacement != stale);
+
+        const auto list = device.recording();
+        const uint32_t contents = 0xfeed;
+        ok(khaoz_gpu_commands_update_buffer(device.id, list, target, 0, &contents, sizeof(contents), nullptr));
+        ok(khaoz_gpu_commands_end(device.id, list, nullptr));
+
+        control.invoke(gpu_fixture_command::hold_submit);
+        auto submission =
+            std::async(std::launch::async, [&] { return khaoz_gpu_submit(device.id, list, &completion, 1, nullptr); });
+        control.invoke(gpu_fixture_command::await_submit);
+
+        struct probe_result {
+            khaoz_status status{};
+            uint32_t completed{1};
+            uint32_t destination{0x68};
+            khaoz_gpu_refusal refusal{};
+        };
+        const auto read = [&](khaoz_gpu_handle fence, uint32_t offset) {
+            probe_result result;
+            result.status = khaoz_gpu_buffer_try_read(device.id, target, fence, offset, &result.destination,
+                                                      sizeof(result.destination), &result.completed, &result.refusal);
+            return result;
+        };
+        const auto other = read(foreign_fence, 0);
+        const auto revoked = read(stale, 0);
+        const auto unaligned = read(completion, 1);
+        const auto valid = read(completion, 0);
+        control.invoke(gpu_fixture_command::release_submit);
+        ok(submission.get());
+
+        CHECK(other.status == KHAOZ_ERROR_WRONG_OWNER);
+        CHECK(other.refusal.reason == KHAOZ_GPU_REASON_OWNER);
+        CHECK(other.refusal.subject == foreign_fence);
+        CHECK(other.refusal.expected_owner == device.id);
+        CHECK(other.refusal.actual_owner == foreign.id);
+        CHECK(revoked.status == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(revoked.refusal.reason == KHAOZ_GPU_REASON_STALE);
+        CHECK(revoked.refusal.subject == stale);
+        CHECK(unaligned.status == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(unaligned.refusal.reason == KHAOZ_GPU_REASON_ALIGNMENT);
+        CHECK(unaligned.refusal.subject == target);
+        for (const auto& result : {other, revoked, unaligned, valid}) {
+            CHECK(result.completed == 0);
+            CHECK(result.destination == 0x68);
+        }
+        ok(valid.status);
+        uint32_t completed{};
+        uint32_t destination{};
+        ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
+        ok(khaoz_gpu_buffer_try_read(device.id, target, completion, 0, &destination, sizeof(destination), &completed,
+                                     nullptr));
+        REQUIRE(completed == 1);
+        CHECK(destination == contents);
+        device.verify_and_close();
+        foreign.verify_and_close();
     }
 
     TEST_CASE("ValidationSinkRunsOutsideSubmissionLock") {

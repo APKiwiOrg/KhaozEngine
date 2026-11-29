@@ -56,18 +56,18 @@ class NativeCiTests(unittest.TestCase):
 
     def test_selected_ctest_domain_requires_each_declared_case(self):
         suite = "ctest"
-        domain_cases = ["gpu.RequiredFirst", "gpu.RequiredSecond"]
+        domain_cases = ["example.RequiredFirst", "example.RequiredSecond"]
         names = CTEST_NAMES + domain_cases
         with tempfile.TemporaryDirectory() as temp:
             native = Path(temp)
-            declaration = native / "ci" / "required-ctest" / "gpu.txt"
+            declaration = native / "ci" / "required-ctest" / "example.txt"
             declaration.parent.mkdir(parents=True)
             declaration.write_text("\n".join(domain_cases) + "\n", encoding="utf-8")
-            self.assertEqual(CHECK_RESULTS(results(suite, names), suite, "gpu", native), len(names))
+            self.assertEqual(CHECK_RESULTS(results(suite, names), suite, "example", native), len(names))
             for name in domain_cases:
                 with self.subTest(name=name), self.assertRaises(ValueError):
                     incomplete = results(suite, ["unrelated" if item == name else item for item in names])
-                    CHECK_RESULTS(incomplete, suite, "gpu", native)
+                    CHECK_RESULTS(incomplete, suite, "example", native)
 
     def test_gpu_manifest_requires_each_case_in_its_job(self):
         abi = "gpu.Abi.DescriptorSize"
@@ -88,6 +88,27 @@ class NativeCiTests(unittest.TestCase):
                     for invalid in (["unrelated" if name == required else name for name in names], names + [required]):
                         with self.assertRaises(ValueError):
                             CHECK_RESULTS(results("ctest", invalid), suite, domains, native)
+
+    def test_gpu_manifest_rejects_an_empty_abi_or_driver_group(self):
+        abi = "gpu.Abi.DescriptorSize"
+        driver = "gpu.Device.BufferTransfer"
+        with tempfile.TemporaryDirectory() as temp:
+            native = Path(temp)
+            declaration = native / "ci" / "required-ctest" / "gpu.txt"
+            declaration.parent.mkdir(parents=True)
+            declaration.write_text(f"{abi}\n{driver}\n", encoding="utf-8")
+            self.assertEqual(CHECK_RESULTS(results("ctest", CTEST_NAMES + [abi]), "ctest", "gpu", native),
+                             len(CTEST_NAMES) + 1)
+            self.assertEqual(CHECK_RESULTS(results("ctest", [driver]), "ctest-gpu", native=native), 1)
+            for manifest in (abi, driver):
+                declaration.write_text(manifest + "\n", encoding="utf-8")
+                for suite, names, domains in (
+                    ("ctest", CTEST_NAMES + ([abi] if manifest == abi else []), "gpu"),
+                    ("ctest-gpu-abi", CTEST_NAMES + ([abi] if manifest == abi else []), ""),
+                    ("ctest-gpu", [driver if manifest == driver else "unrelated"], ""),
+                ):
+                    with self.subTest(manifest=manifest, suite=suite), self.assertRaises(ValueError):
+                        CHECK_RESULTS(results("ctest", names), suite, domains, native)
 
     def test_required_cases_must_execute_and_pass(self):
         for suite, names in (("loader", LOADER_NAMES), ("ctest", CTEST_NAMES)):

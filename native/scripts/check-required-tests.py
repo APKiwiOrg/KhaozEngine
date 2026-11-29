@@ -60,6 +60,10 @@ REQUIRED = {
     "managed-gpu-wait": {
         GPU_CLASS + case for case in (
             "InconclusiveWaitPreservesWorkForTheNextDrain",
+            "ChildDisposalSurvivesFailedDeviceTeardown",
+            'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "foreign")',
+            'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "stale")',
+            'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "unaligned")',
             "ZeroEnumeratedDevicesCarryTheCount",
             "IneligibleDevicesCarryTheCandidateDiagnostics",
             'ValidationModesControlLayerFeaturesAndStrictDiagnostics(mode: "off")',
@@ -83,8 +87,15 @@ def domain_ctest_names(domains, native):
     return required
 
 
-def gpu_driver_case(name):
-    return name.startswith(("gpu.Device.", "gpu.Wait."))
+def gpu_ctest_groups(native):
+    names = domain_ctest_names("gpu", native)
+    abi = {name for name in names if name.startswith("gpu.Abi.")}
+    driver = {name for name in names if name.startswith(("gpu.Device.", "gpu.Wait."))}
+    if not abi or not driver:
+        raise ValueError("GPU required CTest roster needs both ABI and driver cases")
+    if len(abi) + len(driver) != len(names):
+        raise ValueError("GPU required CTest roster contains an unrecognised case group")
+    return abi, driver
 
 
 def check_results(root, suite, domains="", native=NATIVE):
@@ -104,10 +115,14 @@ def check_results(root, suite, domains="", native=NATIVE):
 
     required = REQUIRED[suite]
     if suite == "ctest":
-        required = required | {name for name in domain_ctest_names(domains, native) if not gpu_driver_case(name)}
+        selected = domain_set(domains)
+        required = required | domain_ctest_names(";".join(name for name in selected if name != "gpu"), native)
+        if "gpu" in selected:
+            abi, _ = gpu_ctest_groups(native)
+            required = required | abi
     elif suite in ("ctest-gpu-abi", "ctest-gpu"):
-        required = required | {name for name in domain_ctest_names("gpu", native)
-                     if gpu_driver_case(name) == (suite == "ctest-gpu")}
+        abi, driver = gpu_ctest_groups(native)
+        required = abi if suite == "ctest-gpu-abi" else driver
     counts = Counter(name for name, _ in results)
     missing = sorted(name for name in required if counts[name] != 1)
     failed = sorted(name for name, passed in results if not passed)

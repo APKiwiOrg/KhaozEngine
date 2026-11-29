@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -10,7 +11,14 @@ internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, 
     ulong _handle = handle;
 
     protected CppGpuDevice Owner { get; } = owner;
-    internal ulong Handle => _handle != 0 ? _handle : throw Disposed("GPU operation", kind, "The GPU resource is disposed.");
+    internal ulong Handle
+    {
+        get
+        {
+            ulong handle = Volatile.Read(ref _handle);
+            return handle != 0 ? handle : throw Disposed("GPU operation", kind, "The GPU resource is disposed.");
+        }
+    }
 
     internal static T Require<T>(object resource, string paramName, string operation) where T : CppGpuResource
     {
@@ -29,13 +37,9 @@ internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, 
     {
         lock (Owner.Lifetime)
         {
-            if (_handle == 0 || Owner.IsDisposing) return;
-            if (!Owner.IsDisposed)
-            {
-                khaoz_gpu_refusal refusal;
-                Check(khaoz_gpu_resource_destroy(Owner.Handle, _handle, &refusal), in refusal, nameof(Dispose));
-            }
-            _handle = 0;
+            if (_handle == 0) return;
+            Owner.ReleaseChild(_handle);
+            Volatile.Write(ref _handle, 0);
         }
     }
 }

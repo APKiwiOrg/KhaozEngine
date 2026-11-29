@@ -64,12 +64,13 @@ class device {
     device& operator=(const device&) = delete;
 
     void open(const khaoz_gpu_device_desc& desc);
+    void bind_token(khaoz_gpu_handle token) noexcept { token_ = token; }
     khaoz_gpu_device_info describe() const;
     void require_live() const;
     void require_open() const;
     bool is_closing() const { return closing_; }
     uint64_t completed() const { return completed_; }
-    bool is_lost() const { return lost_; }
+    bool is_lost() const { return fault_ == VK_ERROR_DEVICE_LOST; }
     void queue_check(VkResult result, const char* message);
     uint64_t submit(const std::shared_ptr<recording>& work);
     uint64_t poll();
@@ -90,6 +91,7 @@ class device {
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
     void retire_completed();
+    void publish_fault(VkResult result);
 
     loader module_;
     PFN_vkGetInstanceProcAddr get_instance_proc_{};
@@ -105,8 +107,8 @@ class device {
     std::condition_variable waits_drained_;
     size_t active_waits_{};
     bool closing_{};
-    bool lost_{};
-    VkResult uncertain_submission_{VK_SUCCESS};
+    khaoz_gpu_handle token_{};
+    VkResult fault_{VK_SUCCESS};
 };
 
 } // namespace khaoz::vulkan

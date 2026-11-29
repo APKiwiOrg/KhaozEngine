@@ -1,11 +1,8 @@
 #pragma once
 
-#include "abi.hpp"
+#include "handle_slots.hpp"
 
-#include <memory>
 #include <mutex>
-#include <unordered_map>
-#include <vector>
 
 namespace khaoz::gpu {
 
@@ -13,79 +10,75 @@ class handles {
   public:
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
         std::lock_guard lock(mutex_);
-        if (next_ == 0x4800000000000000ULL)
-            refuse(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_GPU_REASON_STALE, "The GPU handle namespace is exhausted");
-        const auto id = next_++;
-        entries_.emplace(id, entry{owner, kind, std::move(value)});
-        return id;
+        return slots_.add({owner, kind}, std::move(value));
+    }
+
+    template <class T>
+    khaoz_gpu_handle add_buffer(khaoz_gpu_handle owner, std::shared_ptr<T> value, uint32_t length, bool staging) {
+        uint64_t properties = (uint64_t{length} << 32u) | uint64_t{KHAOZ_GPU_KIND_BUFFER};
+        if (staging)
+            properties |= static_cast<uint16_t>(handle_flag::staging);
+        std::lock_guard lock(mutex_);
+        return slots_.add({owner, properties}, std::move(value));
     }
 
     template <class T> std::shared_ptr<T> get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) {
         std::lock_guard lock(mutex_);
-        return std::static_pointer_cast<T>(require(owner, id, kind).value);
+        inspect(owner, id, kind);
+        return std::static_pointer_cast<T>(slots_.get(id));
     }
 
     template <class T> std::shared_ptr<T> try_get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) {
         std::unique_lock lock(mutex_, std::try_to_lock);
         if (!lock)
             return {};
-        return std::static_pointer_cast<T>(require(owner, id, kind).value);
+        inspect(owner, id, kind);
+        return std::static_pointer_cast<T>(slots_.get(id));
+    }
+
+    handle_record inspect(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) const {
+        const auto item = slots_.inspect(id);
+        if (!item) {
+            throw refusal_error{KHAOZ_ERROR_STALE_HANDLE,
+                                {KHAOZ_GPU_REASON_STALE, 0, id, 0, 0, kind, 0},
+                                "The GPU handle is invalid or has been released"};
+        }
+        if ((kind != 0 && item->kind() != kind) || (owner != 0 && item->kind() == KHAOZ_GPU_KIND_DEVICE)) {
+            throw refusal_error{KHAOZ_ERROR_WRONG_KIND,
+                                {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, kind, item->kind()},
+                                "The GPU handle has the wrong kind"};
+        }
+        if (item->owner != owner) {
+            throw refusal_error{KHAOZ_ERROR_WRONG_OWNER,
+                                {KHAOZ_GPU_REASON_OWNER, 0, id, owner, item->owner, kind, item->kind()},
+                                "The resource belongs to another device"};
+        }
+        return *item;
+    }
+
+    void set_mapped(khaoz_gpu_handle id, bool mapped) noexcept { slots_.set_flag(id, handle_flag::mapped, mapped); }
+
+    // The owning device mutex excludes handle removal while publishing mutable status.
+    void set_device_fault(khaoz_gpu_handle id, uint32_t value) noexcept {
+        slots_.properties(id).store((uint64_t{value} << 32u) | uint64_t{KHAOZ_GPU_KIND_DEVICE});
     }
 
     std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
         std::lock_guard lock(mutex_);
-        require(owner, id, static_cast<khaoz_gpu_kind>(0));
-        return entries_.extract(id).mapped().value;
+        inspect(owner, id, static_cast<khaoz_gpu_kind>(0));
+        return slots_.remove(id);
     }
 
     std::vector<std::shared_ptr<void>> detach_device(khaoz_gpu_handle id) {
-        std::vector<std::shared_ptr<void>> children;
         std::lock_guard lock(mutex_);
-        size_t count = 0;
-        for (const auto& item : entries_)
-            count += item.second.owner == id;
-        children.reserve(count);
-        for (auto current = entries_.begin(); current != entries_.end();) {
-            if (current->second.owner == id) {
-                children.push_back(std::move(current->second.value));
-                current = entries_.erase(current);
-            } else {
-                ++current;
-            }
-        }
-        entries_.erase(id);
+        auto children = slots_.remove_owned(id);
+        slots_.remove(id);
         return children;
     }
 
   private:
-    struct entry {
-        khaoz_gpu_handle owner;
-        khaoz_gpu_kind kind;
-        std::shared_ptr<void> value;
-    };
-
-    const entry& require(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) {
-        const auto found = entries_.find(id);
-        if (found == entries_.end())
-            refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The GPU handle is invalid or has been released",
-                   id);
-        const auto& item = found->second;
-        if ((kind != 0 && item.kind != kind) || (owner != 0 && item.kind == KHAOZ_GPU_KIND_DEVICE)) {
-            throw refusal_error{KHAOZ_ERROR_WRONG_KIND,
-                                {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, kind, item.kind},
-                                "The GPU handle has the wrong kind"};
-        }
-        if (item.owner != owner) {
-            throw refusal_error{KHAOZ_ERROR_WRONG_OWNER,
-                                {KHAOZ_GPU_REASON_OWNER, 0, id, owner, item.owner, kind, item.kind},
-                                "The resource belongs to another device"};
-        }
-        return item;
-    }
-
     std::mutex mutex_;
-    khaoz_gpu_handle next_{0x4700000000000001ULL};
-    std::unordered_map<khaoz_gpu_handle, entry> entries_;
+    handle_slots slots_;
 };
 
 inline handles& registry() {

@@ -62,6 +62,9 @@ consumer target. Bindings are Cdecl and share the internal partial `KhaozNative`
 record needs C11 `sizeof` and `offsetof` values checked against C# `Unsafe.SizeOf` and field offsets.
 
 The managed gate resolves the library once in each process and retains the checked handle. It
-accepts app-local `runtimes/<rid>/native` assets and assets resolved through normal .NET native
-probing. A refusal carries its reason, the process RID, the expected ABI and the actual ABI when
-available. Loader tests run missing, stale and current libraries in isolated child processes.
+first checks the app-local `runtimes/<rid>/native` asset. When that file is absent, .NET native
+probing includes native directories selected from `.deps.json` and the adapter's assembly directory,
+where flattened builds put the library. The platform fallback retains `SafeDirectories`.
+A refusal carries its reason, the process RID, the expected ABI and the actual ABI when
+available. Loader tests run missing, stale and current libraries in isolated child processes
+with a working directory separate from the assemblies.

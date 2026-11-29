@@ -70,7 +70,8 @@ internal static class NativeLibraryGate
         string ridAsset = Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", file);
         bool loaded = File.Exists(ridAsset)
             ? NativeLibrary.TryLoad(ridAsset, out nint handle)
-            : NativeLibrary.TryLoad(LibraryName, typeof(NativeLibraryGate).Assembly, DllImportSearchPath.SafeDirectories, out handle);
+            : NativeLibrary.TryLoad(LibraryName, typeof(NativeLibraryGate).Assembly,
+                DllImportSearchPath.SafeDirectories | DllImportSearchPath.AssemblyDirectory, out handle);
         if (!loaded)
             return (new(NativeProbeStatus.LoadFailed, rid, ExpectedAbi, null), 0);
 

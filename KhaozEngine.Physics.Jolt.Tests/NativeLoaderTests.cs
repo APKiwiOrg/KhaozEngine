@@ -86,7 +86,7 @@ public sealed class NativeLoaderTests
 
             var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
             {
-                WorkingDirectory = probeDirectory.FullName,
+                WorkingDirectory = probeDirectory.CreateSubdirectory("working").FullName,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,

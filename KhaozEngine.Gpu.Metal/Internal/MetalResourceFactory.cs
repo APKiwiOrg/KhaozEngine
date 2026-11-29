@@ -197,6 +197,14 @@ namespace KhaozEngine.Gpu.Metal.Internal
         }
 
         /// <inheritdoc/>
+        public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU compute shader");
+            return CreateComputeShaderOnMacOs(program);
+        }
+
+        /// <inheritdoc/>
         /// <remarks>
         /// An <c>MTLRenderPipelineState</c> plus, for a pipeline with a depth output, an
         /// <c>MTLDepthStencilState</c>. Everything the pipeline DECIDES is resolved and refused on device-free
@@ -279,6 +287,10 @@ namespace KhaozEngine.Gpu.Metal.Internal
         [MethodImpl(MethodImplOptions.NoInlining)]
         IGpuComputeShader CreateComputeShaderOnMacOs(string computeGlsl, GpuShaderCompileOptions options)
             => Shaders.CreateComputeShader(computeGlsl, options);
+
+        [SupportedOSPlatform("macos")]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        IGpuComputeShader CreateComputeShaderOnMacOs(GpuComputeProgram program) => Shaders.CreateComputeShader(program);
 
         // NO POOL AT EITHER OF THESE TWO, for the same reason the shader pair above has none: the pipeline opens
         // one around its own native half, and the device-free resolution in front of it (the ownership checks,

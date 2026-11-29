@@ -1,3 +1,6 @@
+using System;
+using System.Security.Cryptography;
+using System.Text;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal;
 using Xunit;
@@ -91,5 +94,131 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(0, refusal.Set);
             Assert.Equal(secondBinding, refusal.Binding);
         }
+
+        [Fact]
+        public void The_bundled_kernel_uses_compute_only_indices_and_all_three_group_axes()
+        {
+            var liveness = new FakeMetalDeviceLiveness();
+            GpuComputeProgram program = ComputeProgram();
+            MetalMslProgram msl = MetalBundledProgram.Msl(program);
+            Assert.Equal(new MetalMslStage(MetalShaderStage.Compute, "wideKernel", program.Compute.Msl), Assert.Single(msl.Stages));
+
+            MetalComputeShader kernel = ComputeShader(liveness, program, msl);
+            var description = new GpuComputePipelineDescription(kernel, ComputeLayouts(liveness, wrongSlot: false));
+            (MetalComputeShader shader, MetalResourceLayout[] layouts) = MetalComputePipeline.Check(liveness, description);
+            var pipeline = new MetalComputePipeline(liveness, shader, layouts, default);
+
+            (int Set, int Binding, MetalIndexTableEntry Entry)[] expected =
+            [
+                (0, 0, new(MetalIndexSpace.Buffer, 0)),
+                (0, 1, new(MetalIndexSpace.Buffer, 3)),
+                (1, 0, new(MetalIndexSpace.Buffer, 15)),
+                (1, 1, new(MetalIndexSpace.Texture, 0)),
+                (1, 2, new(MetalIndexSpace.Sampler, 0)),
+            ];
+            foreach (var (set, binding, entry) in expected)
+            {
+                Assert.True(pipeline.Table.TryGetIndex(set, binding, MetalShaderStage.Compute, out var actual));
+                Assert.Equal(entry, actual);
+                Assert.False(pipeline.Table.TryGetIndex(set, binding, MetalShaderStage.Vertex, out _));
+                Assert.False(pipeline.Table.TryGetIndex(set, binding, MetalShaderStage.Fragment, out _));
+            }
+
+            Assert.Same(program, pipeline.Shader.Program);
+            Assert.Equal((8u, 4u, 2u), (pipeline.Shader.ThreadGroupSizeX, pipeline.Shader.ThreadGroupSizeY,
+                pipeline.Shader.ThreadGroupSizeZ));
+            var identity = pipeline.ConstructionIdentity;
+            Assert.Equal((8u, 4u, 2u), (identity.LocalSizeX, identity.LocalSizeY, identity.LocalSizeZ));
+            var stage = Assert.Single(identity.Stages);
+            Assert.Equal(("compute", "wideKernel"), (stage.Stage, stage.EntryPoint));
+            Assert.Equal(new GpuDiagnosticDigest(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(program.Compute.Msl))),
+                "khaozengine.bundle-msl/1", GpuDiagnosticStatus.Available, null), stage.SourceSha256);
+            Assert.Equal(GpuDiagnosticStatus.Unsupported, stage.ShaderArtifactSha256.Status);
+            Assert.Contains("program=hand-built,variant=wide", identity.CompilerFlags);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Bundled_compute_checks_layout_shape_before_metal_creation(bool wrongSlot)
+        {
+            var liveness = new FakeMetalDeviceLiveness();
+            GpuComputeProgram program = ComputeProgram();
+            MetalComputeShader shader = ComputeShader(liveness, program, MetalBundledProgram.Msl(program));
+            var description = new GpuComputePipelineDescription(shader, ComputeLayouts(liveness, wrongSlot));
+
+            if (!wrongSlot)
+            {
+                Assert.Same(shader, MetalComputePipeline.Check(liveness, description).Shader);
+                return;
+            }
+
+            var refusal = Assert.Throws<ShaderValidationException>(() => MetalComputePipeline.Check(liveness, description));
+            Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, refusal.Reason);
+            Assert.Equal("hand-built", refusal.Label);
+            Assert.Equal(1, refusal.Set);
+            Assert.Equal(1, refusal.Binding);
+        }
+
+        [Theory]
+        [InlineData(GpuResourceKind.UniformBuffer)]
+        [InlineData(GpuResourceKind.StructuredBufferReadOnly)]
+        [InlineData(GpuResourceKind.StructuredBufferReadWrite)]
+        public void Bundled_compute_refuses_buffer_indices_above_fifteen(GpuResourceKind kind)
+        {
+            var refusal = Assert.Throws<ShaderValidationException>(() => MetalShaderIndexTable.FromComputeEntries(
+                [new GpuShaderBinding("Buffer", 1, 0, kind, 16, 0)], "over-limit"));
+
+            Assert.Equal(ShaderValidationRefusal.MetalBundleBufferIndexOutOfRange, refusal.Reason);
+            Assert.Equal("over-limit", refusal.Label);
+            Assert.Equal(1, refusal.Set);
+            Assert.Equal(0, refusal.Binding);
+            Assert.Equal(16, refusal.ArgumentIndex);
+        }
+
+        [Fact]
+        public void Bundled_compute_refuses_two_bindings_with_the_same_native_buffer_slot()
+        {
+            var refusal = Assert.Throws<ShaderValidationException>(() => MetalShaderIndexTable.FromComputeEntries(
+            [
+                new GpuShaderBinding("Constants", 0, 0, GpuResourceKind.UniformBuffer, 2, 0),
+                new GpuShaderBinding("Output", 1, 0, GpuResourceKind.StructuredBufferReadWrite, 2, 0),
+            ], "collision"));
+
+            Assert.Equal(ShaderValidationRefusal.MetalResourceUseDuplicate, refusal.Reason);
+            Assert.Equal("collision", refusal.Label);
+            Assert.Equal(1, refusal.Set);
+            Assert.Equal(0, refusal.Binding);
+            Assert.Equal("buffer", refusal.Space);
+            Assert.Equal(2, refusal.ArgumentIndex);
+        }
+
+        static GpuComputeProgram ComputeProgram()
+            => new("hand-built", "wide",
+                new GpuShaderStageCode("wideKernel", default, "kernel void wideKernel() {}", ""),
+                [
+                    new GpuShaderBinding("Constants", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+                    new GpuShaderBinding("Input", 0, 1, GpuResourceKind.StructuredBufferReadOnly, 3, 0),
+                    new GpuShaderBinding("Output", 1, 0, GpuResourceKind.StructuredBufferReadWrite, 15, 0),
+                    new GpuShaderBinding("Image", 1, 1, GpuResourceKind.TextureReadWrite, 0, 1),
+                    new GpuShaderBinding("Sampler", 1, 2, GpuResourceKind.Sampler, 0, 0),
+                ], 8, 4, 2);
+
+        static MetalComputeShader ComputeShader(FakeMetalDeviceLiveness liveness, GpuComputeProgram program, MetalMslProgram msl)
+            => MetalBundledProgram.ComputeShader(liveness, new MetalCompiledStage(MetalShaderStage.Compute, default, default),
+                msl.Table, program, effective: null);
+
+        static IGpuResourceLayout[] ComputeLayouts(FakeMetalDeviceLiveness liveness, bool wrongSlot)
+            =>
+            [
+                new MetalResourceLayout(liveness, new GpuResourceLayoutDescription(
+                    new GpuResourceLayoutElement("Constants", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute),
+                    new GpuResourceLayoutElement("Input", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute))),
+                new MetalResourceLayout(liveness, new GpuResourceLayoutDescription(
+                    new GpuResourceLayoutElement("Output", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute),
+                    new GpuResourceLayoutElement("Image", wrongSlot ? GpuResourceKind.TextureReadOnly
+                        : GpuResourceKind.TextureReadWrite, GpuShaderStages.Compute),
+                    new GpuResourceLayoutElement("Sampler", GpuResourceKind.Sampler, GpuShaderStages.Compute))),
+            ];
     }
 }

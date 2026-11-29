@@ -164,4 +164,7 @@ public enum ShaderValidationRefusal
 
     /// <summary>Refuses a bundle lookup whose requested program kind differs from the existing key's kind.</summary>
     BundleProgramKindMismatch,
+
+    /// <summary>Refuses a bundled Metal buffer index outside 0 through 15.</summary>
+    MetalBundleBufferIndexOutOfRange,
 }

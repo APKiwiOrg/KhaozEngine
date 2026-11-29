@@ -1,4 +1,5 @@
 #include "khaoz/khaoz_platform.h"
+#include "platform/platform_state.hpp"
 
 #include <SDL3/SDL.h>
 #include <doctest/doctest.h>
@@ -14,6 +15,8 @@
 // The dummy driver supports relative mode but does not assign keyboard focus.
 extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
 extern "C" bool SDL_GetRelativeMouseMode();
+extern "C" void SDL_SendMouseMotion(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouse_id, bool relative, float x,
+                                    float y);
 
 namespace {
 static_assert(sizeof(khaoz_platform_event) == 60);
@@ -52,8 +55,8 @@ struct Window {
     }
 };
 
-struct Batch {
-    std::array<khaoz_platform_event, 32> events{};
+template <size_t EventCapacity = 32> struct Batch {
+    std::array<khaoz_platform_event, EventCapacity> events{};
     std::array<khaoz_platform_gamepad, 16> gamepads{};
     std::array<char, 96> text{};
     khaoz_platform_poll_result result{};
@@ -385,6 +388,33 @@ TEST_CASE("WindowAbiFocusRepeatCapture") {
     CHECK(std::string_view(batch.text.data(), batch.result.text_bytes) == "a\xc3\xa9");
     CHECK((batch.result.metrics.flags & KHAOZ_PLATFORM_WINDOW_CAPTURED) == 0);
     CHECK_FALSE(SDL_GetRelativeMouseMode());
+
+    SDL_SendMouseMotion(0, native, 0, false, 10, 20);
+    REQUIRE(khaoz_platform_window_set_capture(window.handle, 1, &result) == KHAOZ_OK);
+    REQUIRE(SDL_GetRelativeMouseMode());
+    pump();
+    REQUIRE(batch.poll(window) == KHAOZ_OK);
+
+    Batch<khaoz::platform::EventBuffer::event_limit> full;
+    const size_t wheel_count = full.events.size() - 2;
+    for (size_t i = 0; i < wheel_count; ++i)
+        wheel(id);
+    SDL_SendMouseMotion(0, native, 0, true, 15, 5);
+    REQUIRE(khaoz_platform_window_set_capture(window.handle, 0, &result) == KHAOZ_OK);
+    REQUIRE_FALSE(SDL_GetRelativeMouseMode());
+    pump();
+
+    REQUIRE(full.poll(window) == KHAOZ_OK);
+    REQUIRE(full.result.event_count == full.events.size());
+    CHECK(full.events[wheel_count - 1].kind == KHAOZ_PLATFORM_EVENT_WHEEL);
+    const auto& physical_motion = full.events[wheel_count];
+    CHECK(physical_motion.kind == KHAOZ_PLATFORM_EVENT_MOUSE_MOVE);
+    CHECK(physical_motion.x == 10);
+    CHECK(physical_motion.y == 20);
+    CHECK(physical_motion.dx == 15);
+    CHECK(physical_motion.dy == 5);
+    CHECK(full.events.back().kind == KHAOZ_PLATFORM_EVENT_CAPTURE);
+    CHECK(full.events.back().code == 0);
 }
 
 TEST_CASE("WindowAbiOverflowResynchronizes") {

@@ -64,8 +64,9 @@ batch starts with an input-reset event. Release held keys and buttons before app
 edges, and restore the focus value in the reset event's code. Focus changes and capture transitions
 remain ordered with key and pointer events. Key repeats and committed UTF-8 have independent
 records. Capture controls drain posted input before changing relative mode, without an OS pump or
-controller sample. Posted motion survives SDL's relative-mode flushes, and pointer modifiers are
-sampled when SDL posts each event. Mouse coordinates use window points, with event-time scales for
+controller sample. Earlier motion survives SDL's relative-mode flush, which still discards
+the cursor restore SDL emits during an explicit release. Pointer modifiers are sampled when SDL
+posts each event. Mouse coordinates use window points, with event-time scales for
 conversion to framebuffer pixels. Captured movement carries relative deltas while the pointer
 position stays anchored.
 Two-axis wheel records are independent of native gesture samples. The gamepad sample carries

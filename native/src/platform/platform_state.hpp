@@ -22,6 +22,7 @@ class PostedInput {
   public:
     bool install();
     uint32_t restore(SDL_Event& event) const;
+    static bool set_relative_mode(SDL_Window* window, bool enabled);
 
   private:
     SDL_EventType motion_type_{SDL_EVENT_FIRST};

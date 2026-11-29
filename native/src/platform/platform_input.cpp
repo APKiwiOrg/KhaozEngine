@@ -155,7 +155,7 @@ bool Window::set_capture(bool enabled) {
     if (enabled && !focused)
         return SDL_SetError("Pointer capture requires a focused window");
     seed_pointer();
-    if (!SDL_SetWindowRelativeMouseMode(native, enabled))
+    if (!PostedInput::set_relative_mode(native, enabled))
         return false;
     capture_changed(enabled, modifiers(SDL_GetModState()));
     return true;
@@ -178,7 +178,7 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
         focus.code = focused ? 1u : 0u;
         focus.modifiers = event_modifiers;
         enqueue(focus);
-        if (!focused && captured_ && SDL_SetWindowRelativeMouseMode(native, false))
+        if (!focused && captured_ && PostedInput::set_relative_mode(native, false))
             capture_changed(false, event_modifiers);
         break;
     }

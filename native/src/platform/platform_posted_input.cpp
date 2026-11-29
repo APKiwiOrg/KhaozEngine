@@ -1,6 +1,18 @@
 #include "platform_state.hpp"
 
+#include <utility>
+
 namespace khaoz::platform {
+namespace {
+
+thread_local bool changing_relative_mode{};
+
+struct RelativeModeChange {
+    const bool previous = std::exchange(changing_relative_mode, true);
+    ~RelativeModeChange() { changing_relative_mode = previous; }
+};
+
+} // namespace
 
 bool PostedInput::install() {
     if (motion_type_ == SDL_EVENT_FIRST) {
@@ -13,11 +25,17 @@ bool PostedInput::install() {
     return true;
 }
 
+bool PostedInput::set_relative_mode(SDL_Window* window, bool enabled) {
+    const RelativeModeChange change;
+    return SDL_SetWindowRelativeMouseMode(window, enabled);
+}
+
 bool SDLCALL PostedInput::stamp(void* userdata, SDL_Event* event) noexcept {
     switch (event->type) {
     case SDL_EVENT_MOUSE_MOTION:
-        // SDL flushes native motion on relative-mode changes, so keep posted motion under a private type.
-        event->motion.type = static_cast<const PostedInput*>(userdata)->motion_type_;
+        // Keep earlier motion, and leave SDL's in-call cursor restore visible to its motion flush.
+        if (!changing_relative_mode)
+            event->motion.type = static_cast<const PostedInput*>(userdata)->motion_type_;
         event->motion.reserved = modifiers(SDL_GetModState());
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -41,14 +59,14 @@ bool SDLCALL PostedInput::stamp(void* userdata, SDL_Event* event) noexcept {
 }
 
 uint32_t PostedInput::restore(SDL_Event& event) const {
-    if (event.type == static_cast<uint32_t>(motion_type_)) {
+    if (event.type == static_cast<uint32_t>(motion_type_))
         event.motion.type = SDL_EVENT_MOUSE_MOTION;
-        return event.motion.reserved;
-    }
     switch (event.type) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         return modifiers(event.key.mod);
+    case SDL_EVENT_MOUSE_MOTION:
+        return event.motion.reserved;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
         return event.button.reserved;

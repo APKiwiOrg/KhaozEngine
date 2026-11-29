@@ -246,10 +246,39 @@ public sealed class PhysicsCandidateIndexTests
     }
 
     [Theory]
-    [InlineData("enclosed")]
-    [InlineData("non-binary32")]
-    [InlineData("mismatched")]
-    public void UnsupportedCurvedSourceRefusesNeighborhoodAndFootprintAtomically(string source)
+    [InlineData("different axis", CapsuleSweepStatus.Unresolved)]
+    [InlineData("different radial basis", CapsuleSweepStatus.Unresolved)]
+    [InlineData("matching", CapsuleSweepStatus.Hit)]
+    public void CallbackFreeCylinderRequiresAgreementBetweenBothMaps(string source, CapsuleSweepStatus expected)
+    {
+        var x = FeaturePoint.Exact(Vector3.UnitX);
+        var y = FeaturePoint.Exact(Vector3.UnitY);
+        var z = FeaturePoint.Exact(Vector3.UnitZ);
+        var upside = FeaturePoint.Exact(-Vector3.UnitY);
+        var backward = FeaturePoint.Exact(-Vector3.UnitX);
+        var map = source switch
+        {
+            "different axis" => InstalledPoseOperator.CreateForTests(x, y, z, Vector3.Zero, x, z, upside),
+            "different radial basis" => InstalledPoseOperator.CreateForTests(x, y, z, Vector3.Zero, z, y, backward),
+            _ => InstalledPoseOperator.CreateForTests(x, z, upside, Vector3.Zero, x, z, upside)
+        };
+        InstalledColliderLeaf leaf = new(1, 0, 3, Pose.Identity, new CylinderShape(0.75f, 2f), default,
+            new(-2), new(2), 0, true) { ExactMap = map };
+        bool admitted = PhysicsEvidenceSnapshot.TryCreate(Generation, [leaf], [Key(leaf)], out var snapshot);
+        var result = PhysicsProofQueries.SweepCapsuleCertified(snapshot, new PhysicsSelection(Generation),
+            new CapsuleQueryDimensions(0.25f, 0), Pose.At(new(0, 0, 1.125f)), Vector3.Zero, new int[1],
+            new CapsuleSweepProofScratch());
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(source == "matching", admitted);
+    }
+
+    [Theory]
+    [InlineData("enclosed", 0f, false)]
+    [InlineData("non-binary32", 0f, false)]
+    [InlineData("mismatched", 0f, false)]
+    [InlineData("mismatched", 100f, false)]
+    [InlineData("matching", 100f, true)]
+    public void CurvedSourceAdmissionPrecedesBothSupportQueries(string source, float centerX, bool expectedAdmitted)
     {
         using var world = new BepuPhysicsWorld(Vector3.Zero);
         using var lease = world.AcquireQueryReadLease();
@@ -265,11 +294,13 @@ public sealed class PhysicsCandidateIndexTests
         var representedY = source == "mismatched" ? FeaturePoint.Exact(new Vector3(0, 0.99f, 0)) : y;
         var x = FeaturePoint.Exact(Vector3.UnitX);
         var z = FeaturePoint.Exact(Vector3.UnitZ);
-        var map = InstalledPoseOperator.CreateForTests(x, y, z, Vector3.Zero, x, representedY, z);
+        var center = new Vector3(centerX, 0, 0);
+        var map = InstalledPoseOperator.CreateForTests(x, y, z, center, x, representedY, z);
         Assert.True(map.IsResolved);
-        InstalledColliderLeaf leaf = new(1, 0, 3, Pose.Identity, new SphereShape(0.5f), default,
-            new(-2), new(2), 0, true) { ExactMap = map };
-        Assert.True(PhysicsEvidenceSnapshot.TryCreate(generation, [leaf], [Key(leaf)], out var snapshot));
+        InstalledColliderLeaf leaf = new(1, 0, 3, Pose.At(center), new SphereShape(0.5f), default,
+            center - new Vector3(2), center + new Vector3(2), 0, true) { ExactMap = map };
+        bool admitted = PhysicsEvidenceSnapshot.TryCreate(generation, [leaf], [Key(leaf)], out var snapshot);
+        var expectedStatus = expectedAdmitted ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.Unresolved;
 
         var probe = new CapsuleShape(0.25f, 0);
         var pose = Pose.At(new(0, 0.75f, 0));
@@ -279,7 +310,7 @@ public sealed class PhysicsCandidateIndexTests
         ulong[] joins = [ulong.MaxValue];
         var neighborhood = PhysicsProofQueries.QuerySupportNeighborhood(snapshot, selection, publication, probe, pose,
             0.001f, elements, joins, candidates, new SupportNeighborhoodProof(), new CapsuleFeatureCaptureScratch());
-        Assert.Equal(CapsuleFeatureStatus.Unresolved, neighborhood.Status);
+        Assert.Equal(expectedStatus, neighborhood.Status);
         Assert.Equal([elementSentinel], elements);
         Assert.Equal([ulong.MaxValue], joins);
 
@@ -289,9 +320,11 @@ public sealed class PhysicsCandidateIndexTests
         SupportFootprintMember[] members = [memberSentinel];
         var footprint = PhysicsProofQueries.QuerySupportFootprint(snapshot, selection, publication, request, default,
             members, joins, candidates, new SupportFootprintProof(), new CapsuleFeatureCaptureScratch());
-        Assert.Equal(CapsuleFeatureStatus.Unresolved, footprint.Status);
+        Assert.Equal(expectedStatus, footprint.Status);
         Assert.Equal([memberSentinel], members);
         Assert.Equal([ulong.MaxValue], joins);
+        Assert.Equal([Sentinel], candidates);
+        Assert.Equal(expectedAdmitted, admitted);
     }
 
     [Theory]

@@ -46,11 +46,24 @@ internal sealed class PhysicsEvidenceSnapshot
                 staticMeshFamilies[leaf.LogicalBodyId] != mesh) return false;
 
             var admitted = new AdmittedColliderLeaf(leaf, shape);
-            if (!ValidateFeatureIds(admitted) || !PhysicsRepresentedBounds.Encloses(admitted)) return false;
+            if (!ValidateFeatureIds(admitted) || !ValidateCurvedSource(admitted) ||
+                !PhysicsRepresentedBounds.Encloses(admitted)) return false;
             installed[i] = admitted;
         }
         snapshot = new(generation, installed);
         return true;
+    }
+
+    static bool ValidateCurvedSource(in AdmittedColliderLeaf leaf)
+    {
+        if (leaf.Represented is not (SphereShape or CapsuleShape or CylinderShape) ||
+            (!leaf.Certified && leaf.ExactMap is null)) return true;
+        if (!PhysicsLeafGeometry.TryMap(leaf, out var map) ||
+            !SupportCurvedGeometry.RepresentedColumn(map.Y, map.RepresentedY, out _)) return false;
+
+        return leaf.Represented is not CylinderShape || leaf.SweepError is not null ||
+            (map.X.SameExact(map.RepresentedX) && map.Y.SameExact(map.RepresentedY) &&
+                map.Z.SameExact(map.RepresentedZ));
     }
 
     static bool TryOwnShape(in InstalledColliderLeaf leaf, [NotNullWhen(true)] out PhysicsShape? shape)

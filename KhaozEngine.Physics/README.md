@@ -33,6 +33,8 @@ enumerated installation manifest and generation. The snapshot owns its geometry,
 feature ID buffers and exposes read-only access. Each static uses one support ID layout, so admission
 refuses a static that mixes mesh and convex leaves. Candidate collection admits the whole selected
 domain before pruning and writes nothing on incomplete traversal or insufficient capacity.
+Snapshot admission checks the represented support axis of curved leaves. A cylinder with no
+operational sweep callback requires exact agreement between its forward and represented bases.
 
 Adapters authenticate their source and query view. Bepu continues to validate its own installed
 shapes and trees. Contact samples come from each adapter's complete per-leaf narrow phase. The

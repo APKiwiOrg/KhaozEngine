@@ -56,7 +56,7 @@ internal static class SupportCurvedGeometry
         return CapsuleFeatureStatus.Complete;
     }
 
-    static bool RepresentedColumn(FeaturePoint point, FeaturePoint represented, out Vector3 column)
+    internal static bool RepresentedColumn(FeaturePoint point, FeaturePoint represented, out Vector3 column)
     {
         column = default;
         if (!Represented(point.X, represented.X, out float x) || !Represented(point.Y, represented.Y, out float y) ||

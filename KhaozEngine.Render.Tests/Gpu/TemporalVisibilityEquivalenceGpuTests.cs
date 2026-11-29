@@ -146,6 +146,57 @@ public sealed class TemporalVisibilityEquivalenceGpuTests(ITestOutputHelper outp
         Assert.True(unmet.Length == 0, "reported paths too thin: " + string.Join(", ", unmet));
     }
 
+    [GpuTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SlangDecisionMatchesMaterializedDOnOrdinaryAndBinadeCases(bool binade)
+    {
+        var program = TemporalVisibilitySlangFixture.Program("decision");
+        using var run = new TemporalVisibilityEquivalenceProbe(512, SoftwareTarget, compiledDecision: program);
+        var inputs = new TemporalVisibilityEquivalenceInputs(1707, 960, 1707UL * 7919 + 960);
+        using var textures = new TemporalVisibilityEquivalenceProbe.Textures(run.Device, inputs);
+        var display = new Vector2(2560, 1440);
+        var decision = binade
+            ? run.Run(textures, display, new(float.Epsilon, -0.2109375f), new(-0.25f, 0f), 11, binade: true)
+            : run.Run(textures, display, new(-0.375f, -0.055555552f), new(0.25f, -0.3888889f), 1);
+        AssertExactSlangDecision(run, decision, binade);
+    }
+
+    void AssertExactSlangDecision(TemporalVisibilityEquivalenceProbe run, TemporalVisibilityEquivalenceProbe.Outputs result,
+        bool binade)
+    {
+        var counts = new long[Enum.GetValues<Flag>().Length];
+        long fastChanges = 0, slowChanges = 0;
+        for (int i = 0; i < result.Centre.Length; i++)
+        {
+            ulong flags = TemporalVisibilityEquivalenceProbe.Combine(result, i);
+            if ((flags & (1UL << (int)Flag.ChangeMismatch)) != 0)
+            {
+                if ((flags & (1UL << (int)Flag.ReportedFast)) != 0) fastChanges++;
+                else slowChanges++;
+                if (fastChanges + slowChanges <= 8)
+                    output.WriteLine($"Site {result.Centre[i]:R}, path {result.NewFlags[i]:R}, "
+                        + $"D 0x{BitConverter.SingleToUInt32Bits(result.DChange[i]):x8}, "
+                        + $"Slang 0x{BitConverter.SingleToUInt32Bits(result.NewChange[i]):x8}");
+            }
+            for (int bit = 0; bit < counts.Length; bit++)
+                if ((flags & (1UL << bit)) != 0) counts[bit]++;
+        }
+
+        output.WriteLine($"{run.Device.Backend} on {run.Device.Capabilities.DeviceName}, Slang {(binade ? "binade" : "ordinary")}: "
+            + Describe(counts));
+        output.WriteLine($"Change differences by path, fast {fastChanges}, slow {slowChanges}");
+        Assert.Equal(result.Centre.LongLength, counts[(int)Flag.Written]);
+        Assert.True(counts[(int)Flag.ReportedFast] > 0);
+        Assert.True(counts[(int)Flag.ReportedSlow] > 0);
+        if (binade) Assert.True(counts[(int)Flag.ReportedSlowBinade] > 0);
+        else Assert.True(counts[(int)Flag.ReportedRangeSkip] > 0);
+        Assert.Equal(0, counts[(int)Flag.DecisionMismatch]);
+        Assert.Equal(0, counts[(int)Flag.ValidityMismatch]);
+        Assert.Equal(0, counts[(int)Flag.ChangeMismatch]);
+        Assert.Equal(0, counts[(int)Flag.ReportedPathMismatch]);
+    }
+
     // The binade draws' jitter, each against a previous jitter of the other signs: every sign pair, zero, the float
     // after zero and the float before one half.
     static readonly (string Name, Vector2 Jitter, Vector2 Previous)[] BinadeDraws =

@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
@@ -54,8 +55,14 @@ namespace KhaozEngine.Tests.Render3D
         [Theory]
         [MemberData(nameof(RigPrograms))]
         public void TheDRewriteIsTheProgramDShipped(string program, string sha256)
-            => Assert.Equal(sha256,
-                TemporalVisibilityFrozenD.Sha256(TemporalVisibilityFrozenD.ToShippedD(Program(program))));
+        {
+            string legacy = TemporalVisibilityFrozenD.ToShippedD(Program(program));
+            var (role, half) = FrozenRole(program);
+            string materialized = TemporalVisibilityFrozenDClosure.Fragment(role, half,
+                TemporalVisibilityFrozenDClosure.Lock.Precise);
+            Assert.Equal(sha256, TemporalVisibilityFrozenD.Sha256(materialized));
+            Assert.Equal(legacy, materialized);
+        }
 
         /// <summary>D prime is the program D shipped with production's lock release helper in place of D's, and
         /// nothing else apart.</summary>
@@ -65,6 +72,12 @@ namespace KhaozEngine.Tests.Render3D
         {
             string prime = TemporalVisibilityFrozenD.ToD(Program(program));
             string shipped = TemporalVisibilityFrozenD.ToShippedD(Program(program));
+            var (role, half) = FrozenRole(program);
+            string materialized = TemporalVisibilityFrozenDClosure.Fragment(role, half,
+                TemporalVisibilityFrozenDClosure.Lock.Ordered);
+            Assert.Equal(prime, materialized);
+            if (role is not (TemporalVisibilityFrozenDClosure.Role.Prepare or TemporalVisibilityFrozenDClosure.Role.DepthStore))
+                AssertFxcSourcePin(program, materialized);
             int helpers = Count(prime, ShaderSources.TemporalLockReleaseGlsl);
             Assert.Equal(helpers, Count(shipped, TemporalVisibilityFrozenD.LockReleaseGlsl));
             Assert.Equal(prime.Replace(ShaderSources.TemporalLockReleaseGlsl, TemporalVisibilityFrozenD.LockReleaseGlsl,
@@ -73,6 +86,42 @@ namespace KhaozEngine.Tests.Render3D
             Assert.DoesNotMatch(@"\bprecise\b", prime);
             Assert.True(helpers == (Program(program).Contains("temporalReleaseLock(", StringComparison.Ordinal) ? 1 : 0),
                 $"{program}: {helpers} lock release helpers in D prime");
+        }
+
+        [Theory]
+        [MemberData(nameof(RigProgramNames))]
+        public void MaterializedPrecisionFloorReplaysBothLegacyLocks(string program)
+        {
+            var (role, half) = FrozenRole(program);
+            string source = Program(program);
+            Assert.Equal(TemporalVisibilityFrozenD.ToShippedDWithPrecisionFloor(source),
+                TemporalVisibilityFrozenDClosure.Fragment(role, half, TemporalVisibilityFrozenDClosure.Lock.Precise,
+                    precisionFloor: true));
+            Assert.Equal(TemporalVisibilityFrozenD.ToDWithPrecisionFloor(source),
+                TemporalVisibilityFrozenDClosure.Fragment(role, half, TemporalVisibilityFrozenDClosure.Lock.Ordered,
+                    precisionFloor: true));
+        }
+
+        [Fact]
+        public void TheMaterializedDecisionPairReplaysTheLegacyCompilerInputs()
+        {
+            Assert.Equal(ShaderSources.FullscreenVert, TemporalVisibilityFrozenDClosure.FullscreenVertex);
+            Assert.Equal(TemporalVisibilityEquivalenceProbe.DSource.Replace("\r\n", "\n", StringComparison.Ordinal),
+                TemporalVisibilityFrozenDClosure.Decision);
+        }
+
+        [Fact]
+        public void TheMaterializedFxcDecisionMatchesItsHistoricalCompilerInput()
+        {
+            string frozen = TemporalVisibilityFrozenDClosure.FxcDecision;
+            Assert.Equal(D3D11FxcValidationTests.DHelperProgram.Replace("\r\n", "\n", StringComparison.Ordinal), frozen);
+            AssertFxcSourcePin("DecisionHelper", frozen);
+        }
+
+        static void AssertFxcSourcePin(string program, string materialized)
+        {
+            string path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "taa-visibility-dxbc", program + ".d.glsl.sha256");
+            Assert.Equal(File.ReadAllText(path).Trim(), TemporalVisibilityFrozenD.Sha256(materialized));
         }
 
         [Fact]
@@ -107,6 +156,21 @@ namespace KhaozEngine.Tests.Render3D
             foreach ((string program, string sha256) in TemporalVisibilityFrozenDMask.ProgramSha256) data.Add(program, sha256);
             return data;
         }
+
+        static (TemporalVisibilityFrozenDClosure.Role Role, bool Half) FrozenRole(string program) => program switch
+        {
+            nameof(ShaderSources.TemporalPrepareFrag) => (TemporalVisibilityFrozenDClosure.Role.Prepare, false),
+            nameof(ShaderSources.TemporalDepthStoreFrag) => (TemporalVisibilityFrozenDClosure.Role.DepthStore, false),
+            nameof(ShaderSources.TemporalResolveFrag) => (TemporalVisibilityFrozenDClosure.Role.Resolve, false),
+            nameof(ShaderSources.TemporalResolveHalfFrag) => (TemporalVisibilityFrozenDClosure.Role.Resolve, true),
+            nameof(ShaderSources.TemporalAccumulateFrag) => (TemporalVisibilityFrozenDClosure.Role.Accumulate, false),
+            nameof(ShaderSources.TemporalAccumulateHalfFrag) => (TemporalVisibilityFrozenDClosure.Role.Accumulate, true),
+            nameof(ShaderSources.TemporalAccumulateAtDisplaySizeFrag)
+                => (TemporalVisibilityFrozenDClosure.Role.AccumulateDisplay, false),
+            nameof(ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag)
+                => (TemporalVisibilityFrozenDClosure.Role.AccumulateDisplay, true),
+            _ => throw new ArgumentOutOfRangeException(nameof(program)),
+        };
 
         static string Program(string name) => name switch
         {

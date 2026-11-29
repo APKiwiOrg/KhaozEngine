@@ -1,0 +1,76 @@
+{
+  "programs": [
+    {
+      "id": "temporalVisibilityProbe.decision",
+      "source": "decision.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "previousLoads",
+          "defines": {
+            "KHAOZ_TEMPORAL_PREVIOUS_LOADS": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "depthLoads",
+          "defines": {
+            "KHAOZ_TEMPORAL_DEPTH_LOADS": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "historyLoads",
+          "defines": {
+            "KHAOZ_TEMPORAL_PREVIOUS_LOADS": "1",
+            "KHAOZ_TEMPORAL_DEPTH_LOADS": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalVisibilityProbe.gather",
+      "source": "gather.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain"
+    },
+    {
+      "id": "temporalVisibilityProbe.math",
+      "source": "math.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

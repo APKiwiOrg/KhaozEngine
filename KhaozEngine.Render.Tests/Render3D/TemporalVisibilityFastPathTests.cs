@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -36,6 +37,23 @@ namespace KhaozEngine.Tests.Render3D
             }
             Assert.True(generated == Lf(ShaderSources.TemporalVisibilityReleasesGlsl),
                 $"ShaderSources.TemporalVisibilityReleasesGlsl is not the generator's text. Rewrite it with {WriteEnvVar}=1.");
+        }
+
+        [Fact]
+        public void CheckedInSlangMatchesItsGeneratorByteForByte()
+        {
+            string script = SourcePath("scripts", ".", "generate-temporal-visibility.py");
+            var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? "python" : "python3")
+            {
+                UseShellExecute = false,
+                RedirectStandardError = true,
+            };
+            start.ArgumentList.Add(script);
+            start.ArgumentList.Add("--check");
+            using Process process = Process.Start(start)!;
+            string error = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            Assert.True(process.ExitCode == 0, error);
         }
 
         /// <summary>A CRLF checkout gives the generator's verbatim blocks and the committed constant CRLF line endings.

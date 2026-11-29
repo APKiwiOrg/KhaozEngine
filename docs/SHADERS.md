@@ -515,6 +515,18 @@ slangc's HLSL reflection numbers varyings in declaration order and ignores `vk::
 system-value parameter no binding, so a bindingless `SV_Position` parameter counts as the vertex output or the
 fragment input by stage.
 
+### Temporal visibility authoring
+
+The temporal visibility Slang module takes the case, mask and texture handles as parameters. Its generated
+fixed-index block keeps the current 3-by-3 and the two history 4-by-4 reads in the order used by the GLSL
+decision. Run `python3 scripts/generate-temporal-visibility.py --check` to verify the checked-in LF bytes,
+or pass `--update` to regenerate them after an authoring change.
+
+The standalone render test fixture uses the same module. Metal sets `KHAOZ_TEMPORAL_CURRENT_LOADS` for the
+checked decision and `KHAOZ_TEMPORAL_HALF` for narrow accumulation. Separate test variants substitute point loads
+for the previous visibility or stored-depth gathers. The frozen GLSL assets record the compiler inputs for
+original D, D-prime, and pre-fold Fine. The renderer still uses its existing GLSL programs.
+
 ### Precise vertex math
 
 A manifest program with `"vertexPreciseMath": true` gets the same precise policy as a precise GLSL pair:

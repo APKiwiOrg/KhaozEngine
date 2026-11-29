@@ -67,6 +67,15 @@ void main() {
     [GpuTheory]
     [MemberData(nameof(Cases))]
     public void EveryGatherComponentEqualsLoadBits(int width, int height, bool depth)
+        => CheckGather(width, height, depth, null);
+
+    [GpuTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SlangGatherComponentsKeepTheLegacyLoadBits(bool depth)
+        => CheckGather(1707, 960, depth, TemporalVisibilitySlangFixture.Program("gather"));
+
+    void CheckGather(int width, int height, bool depth, GpuShaderProgram? compiled)
     {
         using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
         IGpuDevice device = gpu.GpuDevice;
@@ -75,7 +84,7 @@ void main() {
         using IGpuTexture source = device.Factory.CreateTexture(GpuTextureDescription.Texture2D((uint)width,
             (uint)height, format, GpuTextureUsage.Sampled));
         device.UpdateTexture(source, input, 0, 0, (uint)width, (uint)height);
-        byte[][] gathered = Render(device, source, Program(true));
+        byte[][] gathered = Render(device, source, Program(true), compiled);
         byte[][] loaded = Render(device, source, Program(false));
         var misses = new long[4];
         var seen = new bool[4, 256];
@@ -163,7 +172,7 @@ void main() {
         return MemoryMarshal.AsBytes(bits.AsSpan()).ToArray();
     }
 
-    static byte[][] Render(IGpuDevice device, IGpuTexture source, string fragment)
+    static byte[][] Render(IGpuDevice device, IGpuTexture source, string fragment, GpuShaderProgram? compiled = null)
     {
         var owned = new List<IDisposable>();
         T Own<T>(T item) where T : IDisposable { owned.Add(item); return item; }
@@ -177,7 +186,9 @@ void main() {
             IGpuResourceLayout layout = Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Source", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
-            IGpuShaderSet shaders = Own(factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, fragment));
+            IGpuShaderSet shaders = Own(compiled is null
+                ? factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, fragment)
+                : factory.CreateShaders(compiled));
             IGpuPipeline pipeline = Own(factory.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendAttachments = Enumerable.Repeat(GpuBlendAttachment.OverrideBlend, 4).ToArray(),

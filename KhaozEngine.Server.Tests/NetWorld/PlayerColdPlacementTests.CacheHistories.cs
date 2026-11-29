@@ -4,6 +4,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Tests.NetWorld.Fixtures;
 using KhaozEngine.Tests.WaterPrismCensus;
 using KhaozEngine.TileWorld.Physics;

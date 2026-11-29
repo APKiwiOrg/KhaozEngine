@@ -43,10 +43,34 @@ stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, atmosphere LUTs
 temporal resolve and its supporting passes. GLSL graphics programs go through
 `CreateShadersFromSpirv`. The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
-The ocean row and column passes share `khaoz.oceanFft`. Each workgroup transforms four packed complex
-fields in place, with one thread per butterfly and 8 KiB of shared scratch at 256 points. The row pass
-evolves the spectrum and transforms it along X. The column pass transforms along Z and writes two
-disjoint layer ranges of one RGBA16F array for the GLSL water shaders to sample.
+### Ocean FFT
+
+`ocean.row` and `ocean.column` are the two Slang translations of the ocean's inverse FFT. Both use
+`computeMain` and select `n32`, `n64`, `n128` or `n256` through the manifest's `KE_OCEAN_N` define.
+Each pass dispatches `(N, cascadeCount, 1)` groups of `(N / 2, 1, 1)` threads. The row pass evolves the
+spectrum and transforms it along X. The column pass transforms along Z, accumulates foam and writes
+the maps. Their shared `khaoz.oceanFft` module uses bit-reversed input and positive inverse twiddles
+without normalization. Each lane handles one butterfly across four packed complex fields. The module
+contributes no descriptor slots. Its workgroup-local scratch is 8 KiB at 256 points, and workgroup
+barriers separate the reads and writes in each in-place stage.
+
+All bindings are in set 0 and visible to compute. Both passes use the same 80-byte uniform block with
+three cascade vectors followed by timing and foam vectors.
+
+| Pass | Binding | Resource | Metal slot | D3D11 register |
+|---|---|---|---|---|
+| Both | 0 | `Params`, uniform buffer | buffer 0 | `b0` |
+| Row | 1 | `H0Buf`, read-write structured buffer for the initial spectrum | buffer 1 | `u0` |
+| Row | 2 | `WorkBuf`, read-write structured buffer for row results | buffer 2 | `u1` |
+| Column | 1 | `WorkBuf`, read-write structured buffer for row results | buffer 1 | `u0` |
+| Column | 2 | `FoamBuf`, read-write structured buffer for foam history | buffer 2 | `u1` |
+| Column | 3 | `OceanMap`, storage texture | texture 0 | `u2` |
+
+The column shader uses store-only `WTexture2DArray<float4>` with `rgba16f`, so D3D11 needs no typed
+UAV load. For `C` cascades, the array's first `C` layers carry displacement and its next `C` layers
+carry slope, foam and Jacobian. The water shaders sample this array through the existing GLSL path.
+The column dispatch and sampling draw share the scene's command list. When water uses mipmaps, the
+producer copies the output layers to a sampled array and builds its mip chain on that list before the draw.
 
 ## The manifest
 
@@ -126,12 +150,14 @@ Put shared types and functions in a named module under the root manifest folder.
 `import khaoz.shared;`. Shared modules declare no global resources because slangc numbers an imported module's
 globals after the entry file's own, which would break the Direct3D 11 register rule.
 
-Render3D keeps the shared post modules in `Shaders/khaoz/`.
+Render3D keeps its shared modules in `Shaders/khaoz/`. A compute module may own workgroup-local scratch
+because it requires no pipeline binding.
 
 | Module | Contract |
 |---|---|
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
 | `khaoz.fullscreen` | `fullscreenTriangle` generates the shared `FullscreenVaryings` from the vertex index. UV is at `TEXCOORD0` before `SV_Position`, and the triangle uses the backend-specific vertex-index path described above. |
+| `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |
 
 Each post entry file defines its vertex wrapper alongside the fragment entry.
@@ -153,9 +179,10 @@ chooses the remaining fields.
 
 - `graphics` has `vertexPreciseMath` and the `vertex` and `fragment` stages.
 - `compute` has `workgroupSize`, an array of three positive 32-bit unsigned integers in X, Y, Z order,
-  and one `compute` stage.
+  and one `compute` stage. It uses default math. The wire refuses precision fields on compute entries.
 
-A stage carries its Slang `entryPoint`, SPIR-V as base64, MSL and HLSL. For compute, the loader verifies
+Each entry allows only the fields for its kind. A stage carries `entryPoint`, base64 `spirv`, `msl` and
+`hlsl`. For compute, the loader verifies
 that SPIR-V declares exactly one compute entry named `main` and that its single literal `LocalSize` matches
 `workgroupSize`. It refuses a `BuiltIn WorkgroupSize` decoration because Vulkan gives it precedence over the
 literal mode. Metal and Direct3D 11 use the stored Slang entry point name.
@@ -323,13 +350,13 @@ resolve the real slangc inside the default test filter, so those jobs need netwo
 
 ## Loading a program
 
-`IGpuResourceFactory.CreateShaders(GpuShaderProgram)` turns a bundled program into a shader set that a graphics
-pipeline names like any other.
-
 `IGpuShaderProgramSource` resolves graphics with `Get` and compute with `GetCompute`, using exact id and
-variant keys. `GpuComputeProgram` exposes one compiled stage, the binding table and three validated
-workgroup dimensions. The interface defaults for `GetCompute` and `CreateComputeShader(GpuComputeProgram)`
-throw `NotSupportedException` until an implementation supports the compiled compute path.
+variant keys. A custom source that inherits the `GetCompute` default throws `NotSupportedException`.
+`IGpuResourceFactory.CreateShaders(GpuShaderProgram)` produces a graphics shader set.
+`CreateComputeShader(GpuComputeProgram)` produces a single compute shader that reports the program's three
+validated workgroup dimensions. Factories implement or forward the creation method for each kind they serve.
+Inherited factory defaults throw `GpuCompiledShaderUnsupportedException`, derived from
+`NotSupportedException`, with `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
 
 - Vulkan hands each stage's SPIR-V to `vkCreateShaderModule` through the device's shared module cache, so two
   programs with the same stage bytes share one module. The entry point is `main` because slangc names every

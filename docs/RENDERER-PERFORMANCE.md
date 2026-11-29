@@ -303,13 +303,13 @@ held per-pass frame by the 2 GiB unit budget divided by 16,944 frames.
 The recorder builds its metric keys once per recorder, and the codec encodes each layout's sorted order once,
 so report bytes are identical to encoding the same metrics as a map.
 
-Shader identities hash the exact UTF-8 bytes of every GLSL source, including composed programs and shared
-fragments, and the exact bytes of the shader bundle Render2D embeds, which carries SpriteBatch's compiled
-programs (`bundle.KhaozEngine.Render2D`). Multiline C# literals retain their source file's checkout line endings
-when compiled. The shader providers, ocean templates and temporal uniform declarations therefore use
-`text eol=lf` in `.gitattributes`, alongside embedded control shaders and approvals. The Slang sources behind the
-bundle take the `*.slang` rule, and the build step normalises them to LF, so the bundle bytes are the same on
-every host.
+Shader identities hash the exact UTF-8 bytes of the GLSL sources, including composed programs and shared
+fragments, and the raw embedded bundle bytes for SpriteBatch (`bundle.KhaozEngine.Render2D`) and the post and
+ocean FFT programs (`bundle.KhaozEngine.Render3D`). This ties authorizations to the shader inputs the
+measurement uses. Multiline C# literals retain their source file's checkout line endings when compiled.
+GLSL providers and temporal uniform declarations use `text eol=lf` in `.gitattributes`, alongside embedded
+control shaders and approvals. The `*.slang` rule and the build step's LF normalization make the bundle bytes
+match across hosts.
 Normalizing only the hash would hide source changes and detach the identity from the compiler input.
 New exact-byte providers must join the attributes and `RendererPerfIdentityCheckoutTests` inventory.
 That class also refuses any string hashed into `ShaderSha256` that carries a carriage return, so a provider

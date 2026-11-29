@@ -1356,7 +1356,9 @@ This applies even when optional post effects are disabled. See the [compiled sha
   deliberately not a knob, so `Procedural` remains the right answer for a small body of water. Requires
   `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. Priming costs one GPU stall.
   Steady frames consume the previous frame's row results without a stall. `Internal.OceanSpectrum` bakes the
-  spectrum, and `Rendering.OceanFftProducer` selects the compiled row and column variants in `Shaders/ocean/`.
+  spectrum. `Rendering.OceanFftProducer` selects the bundled Slang row and column variants at 32, 64, 128 or
+  256 points. The column pass writes the array sampled by the GLSL water shaders. Custom factories serving
+  this path forward `CreateComputeShader(GpuComputeProgram)`.
   See the [FFT ocean design](../docs/design/FFT-OCEAN-DESIGN-2026-07-26.md) and [attribution](../NOTICE.md).
 - Water surface grid (`WaterSettings.GridMode`, a `WaterGridMode`): `CameraFocused` (the default) is the fixed
   97x97 budget warped toward the camera by `GridFocusBias`. Each displaced plane gets its own slice of one shared,

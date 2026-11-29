@@ -540,12 +540,11 @@ What it owns today:
     about the GPU, so those members reported FALSE. Keep the gate: `CreateFence()` throws on a backend that
     answers false rather than return a fence that lies, and a caller that cannot get one keeps whatever it did
     before.
-- **Compiled shader programs.** `GpuShaderBundle.FromAssembly(assembly)` reads the Slang bundle an engine
-  assembly embeds, `Get(id, variant)` returns a `GpuShaderProgram` (its stages and binding table), and
-  `IGpuResourceFactory.CreateShaders(program)` turns it into a shader set any graphics pipeline can name. The
-  interface default throws `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`.
-  `GetCompute(id, variant)` returns a `GpuComputeProgram` with its bindings and validated workgroup dimensions.
-  The three native factories accept it through `CreateComputeShader(program)`.
+- **Compiled shader programs.** `GpuShaderBundle.FromAssembly(assembly)` loads the embedded Slang v2 bundle.
+  Rebuild assemblies that embed v1. Use `Get(id, variant)` with `CreateShaders(GpuShaderProgram)` for graphics
+  and `GetCompute(id, variant)` with `CreateComputeShader(GpuComputeProgram)` for compute. Compute programs
+  carry a binding table and validated workgroup dimensions. Either inherited factory default throws
+  `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`.
   Pipeline creation requires the program's bindings and the pipeline's layouts to match one to one, refused with
   `BundleLayoutMismatch`. [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
 - **A shader source is compiled to SPIR-V once per process** (since 17.37.0,
@@ -609,11 +608,10 @@ What it owns today:
     letting the same call succeed on three and throw on the fourth
     ([#602](https://github.com/APKiwiOrg/KhaozEngine/issues/602)). An offset that is not is an
     `ArgumentOutOfRangeException` naming the side it came from. The size is unconstrained.
-  - **The workgroup size comes from the shader, not from you.** `IGpuComputeShader.ThreadGroupSizeX/Y/Z` is read
-    out of the compiled SPIR-V module's `LocalSize` execution mode and is what the pipeline is built with, so there
-    is no second copy of `layout(local_size_x = ...)` to drift (which would be invisible on Vulkan/D3D11 and
-    silently wrong on Metal, the only backend that reads it). Do declare it: omitting the layout is legal GLSL and
-    compiles in the 1x1x1 default, which dispatches one invocation per group rather than failing.
+  - **Read workgroup dimensions from the shader.** `IGpuComputeShader.ThreadGroupSizeX/Y/Z` reports the
+    validated bundle triple for a compiled program or the SPIR-V module's `LocalSize` for a GLSL program.
+    Metal uses the dimensions at dispatch, so C# needs no copy of them. Omitting the workgroup layout from
+    GLSL compiles in a 1x1x1 default and dispatches one invocation per group.
   - **Ordering rules, since there is no barrier call.** Compute writes a storage texture that a graphics pass then
     samples: record BOTH in the SAME command list and create the texture `Storage | Sampled`. A dispatch or a draw
     that reads a storage buffer an earlier dispatch in the SAME command list wrote sees the write, with no drain
@@ -657,9 +655,8 @@ What it owns today:
   uniform buffers validates clean now.
 
   It degrades rather than false-positives: an index space carrying an argument the join cannot resolve is
-  dropped silently instead of guessed at. The engine's own shader-source tests use this to validate every
-  embedded production shader, and games can validate their custom shaders the same way in their own fast test
-  suites.
+  dropped silently instead of guessed at. The engine's shader-source tests and custom GLSL tests can use
+  this device-free check. Bundled Slang goes through the shader build step and exact pipeline layout checks.
 
 This package builds NO device since 18.0.0, and the containment is complete: the resource, command and device
 surface is the engine-owned `IGpuDevice` / `IGpuResourceFactory` / `IGpuCommandList` interface set, the backend
@@ -711,7 +708,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` | Refuses a framebuffer-dependent command when no framebuffer is bound. | `Command` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.DepthAttachmentMissing` | Refuses a depth clear when the bound framebuffer declares no depth attachment. | `Command` |
 | `GpuDynamicBindingException`, `GpuDynamicBindingRefusal.DynamicElementMissing` | Refuses a nonzero dynamic offset on a set with no dynamic layout element, on all three native backends. | `ParamName`, `Backend`, `Set`, `DynamicOffset` |
-| `GpuCompiledShaderUnsupportedException`, `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` | Refuses a compiled graphics program when the factory inherits the default `CreateShaders` implementation. | `ProgramId`, `Variant` (empty for the default variant), `FactoryType` |
+| `GpuCompiledShaderUnsupportedException`, `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` | Refuses compiled graphics or compute when the factory inherits the default `CreateShaders` or `CreateComputeShader` implementation. | `ProgramId`, `Variant` (empty for the default variant), `FactoryType` |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleCorrupt` | Refuses a shader bundle that is not JSON or has a malformed field, a resource kind that is not a `GpuResourceKind` member name or a repeated program variant. Also refuses a program whose bindings in a set do not run from 0 without a gap, or that puts two bindings on one set and binding. | `Label` (the bundle origin or resource name) and `InnerException` for a malformed bundle. For a program's bindings, `Label` (the program id), `Set` and `Binding` (the first binding out of place in set then binding order). |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleFormatUnsupported` | Refuses a shader bundle whose `format` is not `khaoz-shader-bundle` or whose `version` is not `GpuShaderBundle.FormatVersion`. | `Label` (the bundle origin), `FormatVersion` (the version found, null when absent) |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleLayoutMismatch` | Refuses a pipeline whose resource layouts do not match its compiled program one to one: a binding with no layout element of its kind at its set and binding, a declared element no binding reads, or two bindings on one set and binding. Empty layouts, trailing or for a set the program does not read, are allowed. | `Label` (the program id), `Set`, `Binding` (the first unmatched position in set then binding order), `Stage` for compute |

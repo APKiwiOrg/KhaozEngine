@@ -1085,7 +1085,9 @@ this backend at all. `SpirvLocalSize` still hand-parses the workgroup size out o
 takes it from the module while the seam's `IGpuComputeShader.ThreadGroupSize*` has to report it.
 
 A bundled graphics or compute program passes its build-time HLSL straight to the same FXC call from its
-Slang entry points. Its pipeline checks the HLSL registers against the layout rule.
+Slang entry points. Bundled compute uses default math and reports the bundle's validated group dimensions.
+Its pipeline checks the HLSL registers against the layout rule. Read-only textures and structured buffers
+share the `t` sequence, and storage textures and writable structured buffers share `u`.
 [docs/SHADERS.md](../docs/SHADERS.md#loading-a-program) describes that path.
 
 Owning the FXC call is what buys the three things below.

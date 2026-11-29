@@ -6,7 +6,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-11-29
+2026-11-30
 
 - Width-bounded swing guides form a collision sheet from their roots to their virtual tips. Capsules and
   lower-layer chains can contact the cloth between guides. A detected crossing keeps its opening side
@@ -74,8 +74,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   passes load through `CreateShaders(GpuShaderProgram)`, and the renderer performance identity includes the
   Render3D bundle.
   [Shaders](docs/SHADERS.md)
+- The ocean FFT loads its Slang row and column programs from the Render3D bundle for 32, 64, 128 and 256 points.
+  The column pass writes the same displacement and derivative layers for water to sample.
+  [Ocean FFT](docs/SHADERS.md#ocean-fft)
+- Shader bundles now use format v2 with typed graphics and compute entries. Compute entries carry their
+  validated workgroup dimensions. Rebuild assemblies that embed v1 bundles before loading them with this
+  reader.
 - Factories serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
-  must implement or forward `CreateShaders(GpuShaderProgram)`. The interface default refuses with
+  must implement or forward `CreateShaders(GpuShaderProgram)`. Factories serving the FFT ocean must implement
+  or forward `CreateComputeShader(GpuComputeProgram)`. Either interface default refuses with
   `GpuCompiledShaderUnsupportedException`, a `NotSupportedException` with a reason, program id, variant
   and factory type. Scene construction requires compiled programs even with optional post effects disabled.
 - A pipeline built from a compiled program refuses resource layouts that do not match its bindings one to one
@@ -84,8 +91,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   with `BundleMissing`, `BundleFormatUnsupported` or `BundleCorrupt`, and `ShaderValidationException.FormatVersion`
   names the version it read. An unknown program or variant refuses with `BundleProgramUnknown` or
   `BundleVariantUnknown`.
-- The renderer performance shader identity hashes the Render2D shader bundle in place of the SpriteBatch GLSL,
-  so performance authorizations recorded before this release no longer match.
+- The renderer performance shader identity hashes the Render2D and Render3D bundles in place of the
+  SpriteBatch and ocean FFT GLSL. Performance authorizations recorded before this release no longer match.
 
 ## 24.11.0
 

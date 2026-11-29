@@ -1158,6 +1158,11 @@ in the device's teardown window, the same rule a shared `VkDescriptorSetLayout` 
 and nothing else, with no options token in it, because these bytes ARE the emission: two equal SPIR-V modules are
 the same module to the driver whatever produced them.
 
+`CreateShaders(GpuShaderProgram)` and `CreateComputeShader(GpuComputeProgram)` load bundled SPIR-V through
+that same cache and use entry point `main`. Bundled compute reports the literal workgroup dimensions the
+bundle reader validated against SPIR-V. Pipeline creation checks the declared resource layouts against the
+bundled binding table before creating native pipeline objects.
+
 **A program's `set` and `binding` are its layout and element indices.** The backend uses the indices
 declared by GLSL or recorded in a compiled bundle. `VulkanShaderBindingTableTests` checks the indices and
 resource kinds in both paths against the pipeline layouts. For example, `SpriteBatch` uses set 1 for its

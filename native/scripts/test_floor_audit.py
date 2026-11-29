@@ -43,6 +43,13 @@ PE_DEPS = """\
     KERNEL32.dll
 """
 
+ELF_WITHOUT_ISA_NOTE = ELF.split("      Properties:", 1)[0]
+ARM_ELF = ELF_WITHOUT_ISA_NOTE.replace("Advanced Micro Devices X86-64", "AArch64")
+
+
+def compile_entry(file, options):
+    return {"file": file, "arguments": ["cc", *options, "-c", file]}
+
 
 class FloorAuditRejectsWrongArchOrUnexpectedRuntime(unittest.TestCase):
     def test_linux_accepts_baseline_for_each_rid(self):
@@ -95,6 +102,38 @@ class FloorAuditRejectsWrongArchOrUnexpectedRuntime(unittest.TestCase):
         ]:
             with self.subTest(header=header, dependencies=dependencies), self.assertRaises(ValueError):
                 AUDIT["audit_windows"](header, dependencies)
+
+    def test_compile_commands_reject_above_floor_even_with_clean_metadata(self):
+        cases = [
+            ("linux-x64", ("-march=x86-64", "-msse2"), ("-msse3", "-mssse3", "-msse4.2", "-mavx2",
+             "-mfma", "-mbmi2", "-mf16c", "-mlzcnt", "-mpopcnt", "-march=x86-64-v2")),
+            ("linux-arm64", ("-march=armv8-a+simd",),
+             ("-march=armv8-a+sve", "-march=armv8.2-a", "-mcpu=neoverse-v1", "+lse")),
+            ("osx-arm64", ("-arch", "arm64"),
+             ("-march=armv8.2-a+sve", "-mcpu=apple-m4", "+sme2")),
+            ("win-x64", ("/arch:SSE2",), ("/arch:AVX2", "-arch:AVX512")),
+        ]
+        for rid, baseline, higher in cases:
+            clean = compile_entry("baseline.cpp", baseline)
+            with self.subTest(rid=rid, control="baseline"):
+                if rid == "linux-x64":
+                    AUDIT["audit_linux"](rid, ELF_WITHOUT_ISA_NOTE)
+                elif rid == "linux-arm64":
+                    AUDIT["audit_linux"](rid, ARM_ELF)
+                elif rid == "osx-arm64":
+                    AUDIT["audit_macos"](MACH_HEADER, MACH_LOADS)
+                else:
+                    AUDIT["audit_windows"](PE_HEADER, PE_DEPS)
+                AUDIT["audit_target_flags"](rid, [clean, compile_entry("second.c", baseline)])
+            for option in higher:
+                with self.subTest(rid=rid, option=option), self.assertRaises(ValueError):
+                    AUDIT["audit_target_flags"](rid, [clean, compile_entry("second.c", (*baseline, option))])
+
+    def test_absent_compile_evidence_cannot_use_elf_note_as_proof(self):
+        AUDIT["audit_linux"]("linux-x64", ELF)
+        for entries in ([], [compile_entry("baseline.cpp", ())]):
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                AUDIT["audit_target_flags"]("linux-x64", entries)
 
 
 if __name__ == "__main__":

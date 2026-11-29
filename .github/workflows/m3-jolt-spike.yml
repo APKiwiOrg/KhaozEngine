@@ -68,6 +68,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
           sh native/scripts/refresh-third-party.sh --check
           mkdir -p stage/receipt
+          git rev-parse HEAD > stage/receipt/head.txt
+          printf 'Run %s attempt %s RID %s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$RID" > stage/receipt/identity.txt
           cat > stage/offline.cmake <<'CMAKE'
           set(FETCHCONTENT_FULLY_DISCONNECTED ON CACHE BOOL "Use vendored sources")
           CMAKE
@@ -118,8 +120,7 @@ jobs:
           else:
               raise SystemExit("Outbound connection unexpectedly succeeded")
           PY
-            cmake --preset "$PRESET" -C ../stage/offline.cmake \
-              -DCMAKE_C_FLAGS=-march=armv8-a+simd -DCMAKE_CXX_FLAGS=-march=armv8-a+simd
+            cmake --preset "$PRESET" -C ../stage/offline.cmake
             cmake --build --preset "$PRESET"
             ctest --preset "$PRESET" --no-tests=error --timeout 300 \
               --output-junit "$GITHUB_WORKSPACE/stage/receipt/ctest.xml"
@@ -173,58 +174,18 @@ jobs:
             $rules | Remove-NetFirewallRule
           }
 
-      - name: Verify target flags, native tests and stripped library
+      - name: Verify compile flags, native tests and stripped library
         shell: bash
         run: |
-          python - "$RID" "$BUILD_DIR" <<'PY' | tee stage/receipt/toolchain.txt
-          import json
-          import re
-          import sys
-          from pathlib import Path
-
-          rid, build = sys.argv[1], Path(sys.argv[2])
-          compiler, = (build / "CMakeFiles").glob("*/CMakeCXXCompiler.cmake")
-          for line in compiler.read_text(encoding="utf-8").splitlines():
-              if re.match(r"set\(CMAKE_CXX_COMPILER(?:_ID|_VERSION)? ", line):
-                  print(line)
-          flags = {
-              "linux-x64": {"-march=x86-64", "-msse2", "-ffp-contract=off"},
-              "linux-arm64": {"-march=armv8-a+simd", "-ffp-contract=off"},
-              "osx-arm64": {"-march=armv8-a+simd", "-ffp-contract=off",
-                            "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE"},
-              "win-x64": {"/arch:SSE2", "/MT", "/fp:precise"},
-          }[rid]
-          advanced = re.compile(
-              r"^(?:-m(?:arch=|cpu=|sse|ssse|avx|fma|bmi|popcnt|lzcnt|tzcnt|f16c)|/arch:|/M[DT])"
-          )
-          banned_defines = re.compile(r"^[-/]D(?:JPH_USE_(?:SSE|AVX|FMADD|LZCNT|TZCNT|F16C)|JPH_DOUBLE_PRECISION)")
-          entries = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
-          commands = [entry for entry in entries if Path(entry["file"]).suffix == ".cpp"]
-          assert commands, "No C++ compile commands"
-          defines = set()
-          for entry in commands:
-              tokens = set(entry["command"].replace('"', "").split())
-              if rid == "win-x64":
-                  tokens = {"/" + token[1:] if token.startswith(("-MT", "-MD")) else token for token in tokens}
-              missing = flags - tokens
-              if rid == "win-x64" and "/fp:strict" in tokens:
-                  missing.discard("/fp:precise")
-              assert not missing, (entry["file"], sorted(missing))
-              assert not any(advanced.match(token) and token not in flags for token in tokens), entry
-              assert not any(banned_defines.match(token) or token in
-                             ("-ffast-math", "-Ofast", "-ffp-contract=fast", "-ffp-contract=on", "/fp:fast")
-                             for token in tokens), entry
-              defines.update(token for token in tokens if re.match(r"^[-/]D(?:JPH_|_LIBCPP_|_GLIBCXX_)", token))
-          assert any(token.endswith("JPH_CROSS_PLATFORM_DETERMINISTIC") for token in defines), defines
-          print(f"{len(commands)} C++ commands, {rid} flags: {' '.join(sorted(flags))}")
-          print(f"Compile defines: {' '.join(sorted(defines))}")
-          PY
+          python native/scripts/check-physics-build-flags.py "$RID" "$BUILD_DIR/compile_commands.json" \
+            | tee stage/receipt/toolchain.txt
           python native/scripts/check-required-tests.py stage/receipt/ctest.xml \
             --require abi.AbiHeaderIsC11 --require khaoz_native_abi | tee stage/receipt/ctest-counts.txt
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" stage
           lib=$(find "stage/lib/$RID" -type f)
           python native/scripts/check-physics-abi.py --binary "$RID" "$lib"
-          python native/scripts/check-runtime-floor.py "$RID" "$lib" | tee stage/receipt/runtime.txt
+          python native/scripts/check-runtime-floor.py "$RID" "$lib" "$BUILD_DIR/compile_commands.json" \
+            | tee stage/receipt/runtime.txt
 
       - name: 'Test: managed loader'
         shell: bash
@@ -239,8 +200,6 @@ jobs:
       - name: Record library and symbol identities
         shell: bash
         run: |
-          git rev-parse HEAD > stage/receipt/head.txt
-          printf 'Run %s attempt %s RID %s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$RID" > stage/receipt/identity.txt
           python - "$RID" <<'PY' | tee stage/receipt/sizes.txt
           import hashlib
           import sys
@@ -296,6 +255,14 @@ jobs:
             printf '```\n'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: failure()
+        with:
+          name: m3-jolt-receipt-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          path: stage/receipt/
+          if-no-files-found: ignore
+          retention-days: 7
+
   native-lint:
     name: 'Test: native-lint'
     runs-on: ubuntu-24.04
@@ -327,6 +294,8 @@ jobs:
           sh native/scripts/refresh-third-party.sh --check
           python3 native/scripts/test_physics_abi.py
           python3 native/scripts/test_floor_audit.py
+          python3 native/scripts/test_physics_build_flags.py
+          python3 native/scripts/test_spike_receipts.py
           python3 native/scripts/test_pack_rejects_missing_rid.py
           python3 native/scripts/check-physics-abi.py --source
       - name: Check first-party compile commands and sources

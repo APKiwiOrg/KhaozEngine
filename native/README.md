@@ -26,15 +26,18 @@ build-slot --label m3-loader -- dotnet test KhaozEngine.Physics.Jolt.Tests -c Re
 sh native/scripts/refresh-third-party.sh --check
 python3 native/scripts/check-physics-abi.py --source
 python3 native/scripts/check-physics-abi.py --binary osx-arm64 "native/out/build/$rid_preset/libkhaoz_native.dylib"
-python3 native/scripts/check-runtime-floor.py osx-arm64 "native/out/build/$rid_preset/libkhaoz_native.dylib"
+python3 native/scripts/check-runtime-floor.py osx-arm64 "native/out/build/$rid_preset/libkhaoz_native.dylib" "native/out/build/$rid_preset/compile_commands.json"
 ```
 
 The hosted PR workflow records the checkout head with the loader results, checks the linked export
 set on each supported RID and publishes the stripped libraries and separate debug symbols.
 Native configure and build run with vendored sources and outbound networking denied. Build receipts
 record the compiler, target flags, no-egress check, runtime dependencies and separate library and symbol
-hashes. The floor audit checks system libc++ and macOS 15.0, system-only Windows imports and the
-glibc 2.28 ceiling on Linux.
+hashes. The floor audit checks per-file target flags and records the SHA-256 of both the library
+and its compilation database. Linux builds declare the baseline architecture explicitly, and macOS
+uses the default Apple arm64 target. The audit also checks system libc++ and macOS 15.0, system-only
+Windows imports and the glibc 2.28 ceiling on Linux. Build failures publish their available receipts
+in a separate diagnostic artifact.
 
 The [cloth fixture packet](../tools/JoltSpike/cloth/README.md) grades both underlayers against
 their visible geometry and physical bounds using only managed code. From the repository root:

@@ -4,6 +4,9 @@ The spike builds `khaoz_native`, the native library used by the opt-in
 `KhaozEngine.Physics.Jolt` adapter. Bepu remains the engine default. The adapter and its tests
 are separate projects outside the solution. Neither is packable.
 
+The managed [installed geometry proofs](../KhaozEngine.Physics/README.md#installed-geometry-proofs)
+share exact predicates and output rules while each adapter authenticates its own evidence.
+
 ## Build and validate
 
 The native build needs CMake 3.28 or newer, Ninja and a C++20 compiler. The spike was developed with

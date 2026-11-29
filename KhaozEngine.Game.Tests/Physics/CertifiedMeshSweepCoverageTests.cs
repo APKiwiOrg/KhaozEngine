@@ -244,7 +244,7 @@ public sealed class CertifiedMeshSweepCoverageTests
         var root = new BepuPhysics.RigidPose(pose.Position, pose.Orientation);
         Assert.True(native.TryPose(root, out var map));
         Vector3 centre = native.LeafPose.Position + new Vector3(0.03125f);
-        var leaf = new InstalledSweepLeaf(native, native.LeafPose, map);
+        var leaf = native.ProofLeaf(native.LeafPose, map);
         Assert.True(InstalledSweepBounds.TryOperationalError(leaf, centre, Vector3.Zero, 0.5f, out double error));
         var q = new BepuUtilities.QuaternionWide
         { X = new(pose.Orientation.X), Y = new(pose.Orientation.Y), Z = new(pose.Orientation.Z), W = new(pose.Orientation.W) };

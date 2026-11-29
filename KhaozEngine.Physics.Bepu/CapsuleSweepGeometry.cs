@@ -100,11 +100,11 @@ internal static class CapsuleSweepGeometry
             hull.GetPoint(i, out points[i]);
             if (!vertices.Contains(points[i])) return false;
         }
-        if (!InstalledPoseOperator.TryCreate(new RigidPose(Vector3.Zero, Quaternion.Identity), out var map)) return false;
+        if (!BepuInstalledPose.TryCreate(new RigidPose(Vector3.Zero, Quaternion.Identity), out var map)) return false;
         Vector3[] locals = vertices.ToArray();
         var exact = new FeaturePoint[locals.Length];
         for (int i = 0; i < locals.Length; i++) exact[i] = FeaturePoint.Exact(locals[i]);
-        var topology = new CapsuleFeaturePolyhedron(shape, local, new RigidPose(Vector3.Zero, Quaternion.Identity),
+        var topology = new CapsuleFeaturePolyhedron(Pose.Identity,
             0, locals, exact, faces, map);
         // The existing exact validator proves finite planar convex faces, opposite edge
         // pairing, Euler closure and connected cyclic vertex links. No plane epsilon is used.
@@ -125,7 +125,7 @@ internal static class CapsuleSweepGeometry
         }
         else if (leafIndex != 0) return false;
         if (!geometry.TryPose(parent, out InstalledPoseOperator map)) return false;
-        leaf = new(geometry, geometry.LeafPose, map);
+        leaf = geometry.ProofLeaf(geometry.LeafPose, map);
         return true;
     }
 

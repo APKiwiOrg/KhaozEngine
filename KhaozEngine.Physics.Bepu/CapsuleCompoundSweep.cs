@@ -23,7 +23,7 @@ internal static class CapsuleCompoundSweep
             // compound or a mesh child, whose installation remains unsupported.
             if (!child.ShapeIndex.Exists || (type != default(Box).TypeId && type != default(ConvexHull).TypeId &&
                 type != default(Sphere).TypeId && type != default(Capsule).TypeId && type != default(Cylinder).TypeId) ||
-                !InstalledPoseOperator.TryCreate(child.LocalPose, out _) ||
+                !BepuInstalledPose.TryCreate(child.LocalPose, out _) ||
                 !CapsuleSweepGeometry.TryCapture(shapes, child.ShapeIndex, out var native) || native is null) return false;
             children[i] = new(native, root, child.LocalPose, i);
         }
@@ -42,7 +42,7 @@ internal static class CapsuleCompoundSweep
         {
             var child = children[i];
             if (!child.TryPose(pose, out var map)) return Refuse(ref work);
-            scratch.Pending[i] = new(child, child.LeafPose, map);
+            scratch.Pending[i] = child.ProofLeaf(child.LeafPose, map);
         }
         bool hit = false;
         float lower = float.PositiveInfinity, upper = float.PositiveInfinity, error = 0;

@@ -13,21 +13,21 @@ public class CapsuleFeatureLocalDomainTests
     public void LocalVertexAdmissionUsesTheClosedRangeDomain(float magnitude, CapsuleFeatureStatus expected,
         bool correspondenceResolved)
     {
-        Assert.True(InstalledPoseOperator.TryCreate(new(Vector3.Zero, Quaternion.Identity), out var transform));
+        Assert.True(BepuInstalledPose.TryCreate(new(Vector3.Zero, Quaternion.Identity), out var transform));
         Vector3 vertex = new(magnitude, -magnitude, magnitude);
         Assert.Equal(correspondenceResolved, RepresentedGeometryTransforms.PosePoint(Pose.Identity, vertex).IsResolved);
-        Assert.Equal(expected, CapsuleFeatureGeometry.TransformVertex(vertex, Pose.Identity, transform, out _));
+        Assert.Equal(expected, CapsuleFeatureTopology.TransformVertex(vertex, Pose.Identity, transform, out _));
     }
 
     [Fact]
     public void AdmittedLocalVertexStillRefusesAnOutOfDomainWorldEnclosure()
     {
         var pose = Pose.At(Vector3.UnitX);
-        Assert.True(InstalledPoseOperator.TryCreate(new(pose.Position, pose.Orientation), out var transform));
+        Assert.True(BepuInstalledPose.TryCreate(new(pose.Position, pose.Orientation), out var transform));
         Vector3 vertex = new(2048, 0, 0);
         Assert.True(RepresentedGeometryTransforms.PosePoint(pose, vertex).IsResolved);
         Assert.Equal(CapsuleFeatureStatus.Unsupported,
-            CapsuleFeatureGeometry.TransformVertex(vertex, pose, transform, out _));
+            CapsuleFeatureTopology.TransformVertex(vertex, pose, transform, out _));
     }
 
     [Fact]
@@ -36,15 +36,15 @@ public class CapsuleFeatureLocalDomainTests
         using var world = new BepuPhysicsWorld(Vector3.Zero);
         var pose = new Pose(Vector3.Zero, new(0.6f, 0.8f, 0, 0));
         var target = world.AddStatic(new BoxShape(new(128, 1, 1)), pose);
-        Assert.True(InstalledPoseOperator.TryCreate(new(pose.Position, pose.Orientation), out var transform));
+        Assert.True(BepuInstalledPose.TryCreate(new(pose.Position, pose.Orientation), out var transform));
         for (int i = 0; i < 8; i++)
         {
             Vector3 vertex = new((i & 1) == 0 ? -128 : 128, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1);
             Assert.Equal(CapsuleFeatureStatus.Complete,
-                CapsuleFeatureGeometry.TransformVertex(vertex, pose, transform, out _));
+                CapsuleFeatureTopology.TransformVertex(vertex, pose, transform, out _));
         }
         Assert.Equal(CapsuleFeatureStatus.Complete,
-            CapsuleFeatureGeometry.TransformVertex(new(-128, 1, 1), pose, transform, out var corner));
+            CapsuleFeatureTopology.TransformVertex(new(-128, 1, 1), pose, transform, out var corner));
         // These represented coordinates are the independent blocking witness in the range proof.
         Vector3 axis = new(36.81000518798828125f, -122.600006103515625f, -1.0010001659393310546875f);
         FeaturePoint axisPoint = FeaturePoint.Exact(axis);

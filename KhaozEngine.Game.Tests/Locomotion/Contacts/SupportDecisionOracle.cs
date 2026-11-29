@@ -64,6 +64,7 @@ internal static class SupportDecisionOracle
         IPhysicsWorld world, IPhysicsQueryLease lease, StaticHandle owner, bool mesh,
         CapsuleFeatureResult result, CapsuleIncidentFace[] incident)
     {
+        if (scene.Fault is { } fault) return new(result.Status, result.Status, fault);
         V centre = V.From(question.Pose.Position), offset = V.UnitY * R.From(question.Length / 2d);
         R radius = R.From(question.Radius), band = R.From(question.Band);
         var geometry = scene.Faces.Select(face => ReadFace(face, centre - offset, centre + offset)).ToArray();
@@ -93,6 +94,7 @@ internal static class SupportDecisionOracle
         IPhysicsSupportNeighborhood receiver, IPhysicsQueryLease lease, SupportNeighborhoodResult observed,
         SupportElement[] elements, ulong[] joins)
     {
+        if (scene.Fault is { } fault) return new(observed.Status, observed.Status, fault);
         V centre = V.From(question.Pose.Position), offset = V.UnitY * R.From(question.Length / 2d);
         R radius = R.From(question.Radius), band = R.From(question.Band);
         var faces = scene.Faces.Select(face => ReadFace(face, centre - offset, centre + offset)).ToArray();
@@ -100,7 +102,11 @@ internal static class SupportDecisionOracle
             Neighborhood(question, scene.Faces, faces, receiver, lease, radius, band, observed, elements, joins);
         if (observed.Status == CapsuleFeatureStatus.Complete)
         {
-            foreach (var member in elements.AsSpan(0, observed.Elements))
+            var members = elements.AsSpan(0, observed.Elements).ToArray();
+            for (int i = 1; i < members.Length; i++)
+                if ((members[i - 1].Static.Value, members[i - 1].ElementId).CompareTo((members[i].Static.Value, members[i].ElementId)) >= 0)
+                    return resultAudit with { NumericFailure = "members are not ordered by static then element" };
+            foreach (var member in members)
                 if (!scene.Addresses.Matches(member)) return resultAudit with { NumericFailure = $"invalid authored element {member.AuthoredElementId}" };
             if (!ReferenceEquals(observed.Lease, lease) || !ReferenceEquals(observed.QueryWorld, receiver) ||
                 !ReferenceEquals(observed.SourceWorld, lease.SourceWorld) ||
@@ -121,16 +127,21 @@ internal static class SupportDecisionOracle
             return resultAudit with { NumericFailure = "capacity refusal fits the destination" };
         if (observed.Status == CapsuleFeatureStatus.CapacityExceeded && observed.RequiredElements <= SupportNeighborhoodResult.MaximumElements)
         {
-            // A short destination hides the lower bounds that admit members just beyond the exact band.
+            // A short destination cannot show a member the exact band excludes, so the audited full answer counts them.
             var full = ReadNeighborhood(question, scene, receiver, lease, out int count);
-            var failure = full.NumericFailure ?? (full.Actual == CapsuleFeatureStatus.Complete && count == observed.RequiredElements
-                ? null : "capacity requirement differs from the certified neighborhood");
+            var failure = resultAudit.NumericFailure ?? full.NumericFailure ??
+                (full.Actual == CapsuleFeatureStatus.Complete && count == observed.RequiredElements
+                    ? null : "capacity requirement differs from the certified neighborhood");
             return new(CapsuleFeatureStatus.CapacityExceeded, observed.Status, failure);
         }
         return resultAudit;
     }
 
     static R Min(R a, R b) => a < b ? a : b;
+
+    // A count that fits the maximum is settled by the audited full answer. A larger one has only this set to answer to.
+    static bool Miscounts(int published, int required) => published < required ||
+        published > SupportNeighborhoodResult.MaximumElements && published != required;
 
     internal static Audit Curved(SupportEquivalenceQueryAnchor question, IReadOnlyList<OracleTangent> geometry,
         IPhysicsSupportNeighborhood receiver, IPhysicsQueryLease lease, SupportNeighborhoodResult result,
@@ -140,13 +151,23 @@ internal static class SupportDecisionOracle
         var half = new OracleVector(0, question.Length * 0.5, 0);
         var contacts = geometry.ToDictionary(tangent => (tangent.Static, tangent.ElementId),
             tangent => SupportNeighborhoodOracle.TangentContact(tangent, centre - half, centre + half));
-        var required = contacts.Where(row => row.Value.Distance - question.Radius <= question.Band &&
-            row.Value.Height >= -question.Band).Select(row => row.Key).ToArray();
+        bool Reaches((StaticHandle, int) id, double reach) => contacts[id].Distance - question.Radius <= reach &&
+            contacts[id].Height >= -question.Band;
+        string? unread = null;
+        var beyond = contacts.Keys.Where(id => !Reaches(id, question.Band) && Reaches(id, CertifiedBandReach.Probe(question.Band)))
+            .ToDictionary(id => id, id => (Func<SupportElement, bool>)(member => member.Kind == SupportElementKind.Tangent &&
+                contacts[id].Distance - question.Radius >= member.SeparationLower &&
+                contacts[id].Distance - question.Radius <= member.SeparationUpper));
+        var reaching = result.Status is CapsuleFeatureStatus.Complete or CapsuleFeatureStatus.CapacityExceeded
+            ? CertifiedBandReach.Read(question, receiver, lease, beyond, out unread) : [];
+        var required = contacts.Keys.Where(id => Reaches(id, question.Band) || reaching.Contains(id)).ToArray();
         var expected = required.Length > elements.Length ? CapsuleFeatureStatus.CapacityExceeded : CapsuleFeatureStatus.Complete;
+        if (unread is not null) return new(expected, result.Status, unread);
         if (result.Status != CapsuleFeatureStatus.Complete)
             return new(expected, result.Status, result.Status == CapsuleFeatureStatus.CapacityExceeded &&
-                result.RequiredElements != required.Length ? $"expected {required.Length} curved elements" : null);
+                Miscounts(result.RequiredElements, required.Length) ? $"expected {required.Length} curved elements" : null);
         var members = elements.AsSpan(0, result.Elements).ToArray();
+        var radii = geometry.ToDictionary(tangent => (tangent.Static, tangent.ElementId), tangent => tangent.Radius);
         if (joins.Take(result.Elements * result.JoinWordsPerRow).Any(word => word != 0))
             return new(expected, result.Status, "tangent neighborhood contains a join");
         var ids = members.Select(member => (member.Static, member.ElementId)).ToHashSet();
@@ -159,6 +180,7 @@ internal static class SupportDecisionOracle
             if (element.Kind != SupportElementKind.Tangent ||
                 !ValidMember(element, question.Band) ||
                 !contacts.TryGetValue((element.Static, element.ElementId), out var hit) ||
+                !StatedErrorCeilings.Member(element, question.Length, radii[(element.Static, element.ElementId)]) ||
                 !(hit.Height >= -question.Band) ||
                 !((OracleVector.From(element.Witness) - hit.Witness).Length <= element.PositionErrorMetres) ||
                 !((OracleVector.From(element.Normal) - hit.Normal).Length <= element.NormalError) ||
@@ -201,21 +223,30 @@ internal static class SupportDecisionOracle
         FaceDistance[] faces, IPhysicsSupportNeighborhood receiver, IPhysicsQueryLease lease, R radius, R band,
         SupportNeighborhoodResult observed, SupportElement[] elements, ulong[] joins)
     {
-        var required = faces.Where(face =>
-            face.Matches.Any(pair => Front(pair, face, band) && pair.Distance <= (radius + band).Square())).ToArray();
+        var polygonMap = polygons.ToDictionary(face => face.ElementId);
+        bool Reaches(FaceDistance face, R reach) =>
+            face.Matches.Any(pair => Front(pair, face, band) && pair.Distance <= (radius + reach).Square());
+        (StaticHandle, int) Key(FaceDistance face) => (polygonMap[face.Identity].Static, face.Identity);
+        string? failure = null;
+        var beyond = faces.Where(face => !Reaches(face, band) && Reaches(face, R.From(CertifiedBandReach.Probe(question.Band))))
+            .ToDictionary(Key, face => (Func<SupportElement, bool>)(member => member.Kind == SupportElementKind.Polygon &&
+                face.Matches.Any(pair => Front(pair, face, band) &&
+                    WithinSeparation(member.SeparationLower, member.SeparationUpper, pair.Distance, radius))));
+        var reaching = observed.Status is CapsuleFeatureStatus.Complete or CapsuleFeatureStatus.CapacityExceeded
+            ? CertifiedBandReach.Read(question, receiver, lease, beyond, out failure) : [];
+        var required = faces.Where(face => Reaches(face, band) || reaching.Contains(Key(face))).ToArray();
         CapsuleFeatureStatus status = required.Length <= elements.Length
             ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.CapacityExceeded;
         if (observed.Status != CapsuleFeatureStatus.Complete)
-            return new(status, observed.Status, observed.Status == CapsuleFeatureStatus.CapacityExceeded &&
-                observed.RequiredElements != required.Length ? $"expected {required.Length} polygon members" : null);
-        string? failure = null;
-        var polygonMap = polygons.ToDictionary(face => face.ElementId);
+            return new(status, observed.Status, failure ?? (observed.Status == CapsuleFeatureStatus.CapacityExceeded &&
+                Miscounts(observed.RequiredElements, required.Length) ? $"expected {required.Length} polygon members" : null));
         var publishedIds = new HashSet<int>();
         var map = faces.ToDictionary(face => face.Identity);
         foreach (var element in elements.AsSpan(0, observed.Elements))
         {
             if (!publishedIds.Add(element.ElementId) || !polygonMap.TryGetValue(element.ElementId, out var polygon) ||
-                element.Static != polygon.Static || !ValidMember(element, question.Band))
+                element.Static != polygon.Static || !ValidMember(element, question.Band) ||
+                !StatedErrorCeilings.Member(element, question.Length, double.PositiveInfinity))
                 return new(status, observed.Status, $"invalid polygon member {element.ElementId}");
             if (!map.TryGetValue(element.ElementId, out var face))
             {
@@ -340,6 +371,8 @@ internal static class SupportDecisionOracle
             return new(status, observed.Status, "closest witness misses its stated enclosure");
         if (first.Length != 1)
             return new(status, observed.Status, "complete feature has multiple minimizing witnesses");
+        if (!StatedErrorCeilings.Feature(observed, incident.AsSpan(0, observed.Written)))
+            return new(status, observed.Status, "stated error interval exceeds its publication ceiling");
         var expected = faces.Where(face => face.Contains(first[0].Geometry)).Select(face => face.Identity).Order().ToArray();
         if (expected.Length == 0 || slots!.Identify(first[0].Geometry, expected[0]) != (observed.FeatureId, observed.Kind))
             return new(status, observed.Status, "closest feature address or incidence differs from its represented witness");

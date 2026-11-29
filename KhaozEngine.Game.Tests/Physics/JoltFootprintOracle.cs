@@ -49,7 +49,14 @@ internal static class JoltFootprintOracle
                 continue;
             }
             Assert.Equal((uint)khaoz_shape_kind.KHAOZ_SHAPE_HULL, leaf.kind);
-            foreach (var face in faces.Where(face => face.leaf_id == leaf.leaf_id))
+            var loops = faces.Where(face => face.leaf_id == leaf.leaf_id).ToArray();
+            var interior = OracleVector.From(Vector3.Zero);
+            int corners = 0;
+            foreach (var face in loops)
+                for (int i = 0; i < face.vertex_count; i++, corners++)
+                    interior += OracleVector.From(Vector(vertices[checked((int)face.first_vertex) + i].position));
+            interior *= 1.0 / corners;
+            foreach (var face in loops)
             {
                 int first = checked((int)face.first_vertex), count = checked((int)face.vertex_count);
                 var local = new Vector3[count];
@@ -59,8 +66,7 @@ internal static class JoltFootprintOracle
                     local[i] = Vector(vertices[first + i].position);
                     ids[i] = checked((int)vertices[first + i].feature_id);
                 }
-                Vector3 winding = Vector3.Cross(local[1] - local[0], local[2] - local[0]);
-                if (Vector3.Dot(winding, Vector(face.normal)) < 0)
+                if (OracleVector.Dot(Area(local), OracleVector.From(local[0]) - interior) < 0)
                 {
                     System.Array.Reverse(local);
                     System.Array.Reverse(ids);
@@ -70,6 +76,15 @@ internal static class JoltFootprintOracle
         }
         Assert.NotEmpty(result);
         return result;
+    }
+
+    // Outward winding comes from the convex solid itself: a loop's area vector points away from an interior point.
+    private static OracleVector Area(Vector3[] loop)
+    {
+        var area = OracleVector.From(Vector3.Zero);
+        for (int i = 0; i < loop.Length; i++)
+            area += OracleVector.Cross(OracleVector.From(loop[i]), OracleVector.From(loop[(i + 1) % loop.Length]));
+        return area;
     }
 
     private static CapturedPolyhedronFace Transform(StaticHandle owner, int feature, Pose pose, IEnumerable<Vector3> local, int[]? ids = null)

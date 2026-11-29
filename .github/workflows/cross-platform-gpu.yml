@@ -246,17 +246,18 @@ concurrency:
   group: >-
     ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
-        (github.event_name == 'pull_request' && github.run_attempt == 1 &&
+        (github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 &&
         format('cross-platform-gpu-pr-{0}', github.event.pull_request.number) ||
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.run_id)) }}
   cancel-in-progress: >-
     ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'pull_request' && github.run_attempt == 1) }}
+        (github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1) }}
 
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, unlabeled]
   # Weekly full suite on all backends, including both Vulkan validation tiers.
   schedule:
     - cron: '0 18 * * 0'
@@ -397,6 +398,12 @@ jobs:
   # The leg table supplies the backend and shard combinations. The Scope step on push and pull_request
   # publishes whether the matrix should run. GitHub evaluates the job condition before expanding the matrix.
   legs:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (!contains(github.event.pull_request.labels.*.name, 'ci/product-only') &&
+       !contains(github.event.pull_request.labels.*.name, 'ci/gpu-by-dispatch') &&
+       (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' ||
+        github.event.label.name == 'ci/gpu-by-dispatch'))
     name: select legs
     runs-on: ubuntu-26.04
     # Takes seconds. Five minutes is the floor for a job this short.

@@ -1,12 +1,22 @@
+using DemandDiagnostics = KhaozEngine.Diagnostics.CapacityDemandDiagnostics;
+using KhaozEngine.Diagnostics;
 using System;
 using System.Buffers.Binary;
 
 namespace KhaozEngine.Render2D;
 
-public enum ImageDecodeStatus { Invalid, Unsupported, CapacityExceeded }
+public enum ImageDecodeStatus { Invalid, Unsupported, CapacityExceeded, BackendUnavailable }
 public sealed class ImageDecodeRefusal(ImageDecodeStatus status, string detail) : Exception(detail)
 {
+    internal ImageDecodeRefusal(ImageDecodeException refusal) : this(refusal.Status, refusal.Message)
+    {
+        BackendFailure = refusal.BackendFailure;
+        RequiredPeakBytes = refusal.RequiredPeakBytes;
+    }
+
     public ImageDecodeStatus Status { get; } = status;
+    public NativeImageBackendFailure? BackendFailure { get; }
+    public ulong? RequiredPeakBytes { get; }
 }
 
 public readonly record struct ImageDecodeInfo(int Width, int Height, int Channels, int EncodedBytes);
@@ -62,5 +72,10 @@ public static class ImageDecodeAdmission
     }
 
     internal static long Demand(ImageDecodeInfo info) => checked(256L + 2L * info.EncodedBytes + 12L * info.Width * info.Height);
+
+    internal static bool CheckPeak(decimal peak, long maxPeakBytes, object? allowanceSource) =>
+        DemandDiagnostics.Check(null, "ImageRgba.MaxPeakBytes.1", "MaxPeakBytes", 0, peak, maxPeakBytes,
+            peak > maxPeakBytes, CapacityDemandLifetime.Transient, allowanceSource: allowanceSource);
+
     static ImageDecodeRefusal Invalid(string detail) => new(ImageDecodeStatus.Invalid, detail);
 }

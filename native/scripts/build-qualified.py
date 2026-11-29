@@ -10,7 +10,7 @@ import subprocess
 from native_isa import audit_target_flags
 from native_source import NATIVE, committed_files, export_snapshot, source_identity, verify_contents
 from native_stage import LIBRARIES, domain_set, sha256
-from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_vendor_components
+from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
 
 
 def build_qualified(rid, preset, build, domains, native=NATIVE):
@@ -41,7 +41,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE):
         "rid": rid, "source": source, "domains": domains, "target_flags": flags,
         "compile_database_sha256": sha256(database),
         "build_library_sha256": sha256(build / LIBRARIES[rid]),
-        "vendor_components": shipping_vendor_components(build, snapshot, commands),
+        "notice_inputs": shipping_notice_inputs(build, snapshot, commands),
     }
     (build / "qualified-build.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     print(f"Qualified {rid} across {len(commands)} shipping compile commands with {receipt['compile_database_sha256']}")

@@ -193,14 +193,26 @@ class StageQualificationTests(unittest.TestCase):
             (native / "areas.txt").write_text("core core\nfixture fixture\n")
             notices = native / "notices"
             notices.mkdir()
-            (notices / "fixture.json").write_text(json.dumps({
+            manifest = {
                 "fixture": {"all": ["notices/fixture.txt"]},
                 "fixture_header": {rid: ["notices/header.txt"]},
+                "fixture/generated": {rid: ["notices/generated.txt"]},
                 "unused_vendor": {"all": ["notices/unused.txt"]},
+            }
+            manifest_file = notices / "fixture.json"
+            manifest_file.write_text(json.dumps(manifest))
+            (notices / "required-groups.json").write_text(json.dumps({
+                "fixture/generated": ["build/generated/bundled.c"],
             }))
             (notices / "fixture.txt").write_text("Fixture source notice\n")
             (notices / "header.txt").write_text("Fixture header notice\n")
+            (notices / "generated.txt").write_text("Fixture bundled notice\n")
             (notices / "unused.txt").write_text("Unused vendor notice\n")
+            with (native / "CMakeLists.txt").open("a") as cmake:
+                cmake.write(
+                    'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/bundled.c" "int bundled(void) { return 0; }")\n'
+                    'target_sources(khaoz_native PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/bundled.c")\n'
+                )
             git(root, "add", "native")
             git(root, "commit", "-qm", "fixture notice inputs")
             source = pack_source_identity(native)
@@ -214,7 +226,7 @@ class StageQualificationTests(unittest.TestCase):
             for entry in entries.values():
                 entry["source"] = source
                 entry["domains"] = ["fixture"]
-            entries[rid]["vendor_components"] = receipt["vendor_components"]
+            entries[rid]["notice_inputs"] = receipt["notice_inputs"]
             split_fixture_parts(stage, entries, parts)
 
             assembled = root / "assembled"
@@ -222,10 +234,21 @@ class StageQualificationTests(unittest.TestCase):
             document = (assembled / "THIRD-PARTY-NOTICES.txt").read_text()
             self.assertIn(f"[{rid}] notices/fixture.txt\nFixture source notice\n", document)
             self.assertIn(f"[{rid}] notices/header.txt\nFixture header notice\n", document)
+            self.assertIn(f"[{rid}] notices/generated.txt\nFixture bundled notice\n", document)
             self.assertNotIn("Unused vendor notice", document)
 
+            omitted = root / "omitted"
+            manifest["fixture/generated"] = {"linux-arm64": ["notices/generated.txt"]}
+            manifest_file.write_text(json.dumps(manifest))
+            with self.assertRaises(MissingVendorNotice) as failure:
+                MERGE(parts, omitted, ["fixture"], source, native=native)
+            self.assertEqual((failure.exception.rid, failure.exception.component), (rid, "fixture/generated"))
+            self.assertFalse(omitted.exists())
+            manifest["fixture/generated"] = {rid: ["notices/generated.txt"]}
+            manifest_file.write_text(json.dumps(manifest))
+
             wrong_rid = "linux-arm64"
-            entries[wrong_rid]["vendor_components"] = ["fixture_header"]
+            entries[wrong_rid]["notice_inputs"] = ["third_party/fixture_header/vendor.h"]
             inventory = parts / f"khaoz-native-stage-{wrong_rid}" / "inventory.json"
             inventory.write_text(json.dumps({wrong_rid: entries[wrong_rid]}))
             refused = root / "refused"

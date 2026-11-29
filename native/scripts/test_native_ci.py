@@ -53,7 +53,8 @@ class NativeCiTests(unittest.TestCase):
             libraries = root / "system libraries"
             libraries.mkdir()
             self.assertEqual(subprocess.run([*check, str(libraries)]).returncode, 0)
-            for name in ("libX11.so.6", "libxcb.so.1", "libwayland-client.so.0", "libxkbcommon.so.0",
+            for name in ("libX11.so.6", "libXext.so.6", "libXfixes.so.3", "libXi.so.6", "libXrandr.so.2",
+                         "libxcb.so.1", "libwayland-client.so.0", "libxkbcommon.so.0",
                          "libasound.so.2", "libpulse.so.0", "libpipewire-0.3.so.0", "libvulkan.so.1"):
                 with self.subTest(name=name):
                     library = libraries / name
@@ -61,6 +62,43 @@ class NativeCiTests(unittest.TestCase):
                     result = subprocess.run([*check, str(libraries)], capture_output=True)
                     self.assertEqual(result.returncode, 1)
                     library.unlink()
+
+    def test_headless_linux_checks_alternate_loader_paths(self):
+        check = ["sh", str(SCRIPTS.parent / "smoke/check-headless-linux.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            libraries = root / "system libraries"
+            alternate = root / "alternate libraries"
+            libraries.mkdir()
+            alternate.mkdir()
+            cache_tool = root / "ldconfig"
+            cache_tool.write_text('#!/bin/sh\ncat "$HEADLESS_FIXTURE_CACHE"\n')
+            cache_tool.chmod(0o700)
+            cache = root / "cache.txt"
+            for location in ("LD_LIBRARY_PATH", "symlink", "cache"):
+                with self.subTest(location=location):
+                    environment = os.environ.copy()
+                    environment.pop("LD_LIBRARY_PATH", None)
+                    link = libraries / "nested"
+                    if location == "symlink":
+                        link.symlink_to(alternate, target_is_directory=True)
+                    elif location == "LD_LIBRARY_PATH":
+                        environment[location] = str(alternate)
+                    args = [*check, str(libraries)]
+                    library = alternate / "libvulkan.so.1"
+                    if location == "cache":
+                        environment["PATH"] = f"{root}{os.pathsep}{environment['PATH']}"
+                        environment["HEADLESS_FIXTURE_CACHE"] = str(cache)
+                        args.insert(-1, "--loader-cache")
+                        cache.write_text("")
+                    self.assertEqual(subprocess.run(args, env=environment).returncode, 0)
+                    library.touch()
+                    if location == "cache":
+                        cache.write_text(f"libvulkan.so.1 (libc6) => {alternate}/renamed.so\n")
+                    self.assertEqual(subprocess.run(args, env=environment, capture_output=True).returncode, 1)
+                    library.unlink()
+                    if location == "symlink":
+                        link.unlink()
 
     def test_same_count_cannot_replace_a_required_case(self):
         for suite, names in (("loader", LOADER_NAMES), ("ctest", CTEST_NAMES)):

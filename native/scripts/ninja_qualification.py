@@ -46,7 +46,7 @@ def shipping_compile_commands(build):
     return selected
 
 
-def shipping_vendor_components(build, snapshot, commands):
+def shipping_notice_inputs(build, snapshot, commands):
     vendor = snapshot / "third_party"
     outputs = {build / entry["output"] for entry in commands}
     paths = {Path(entry["directory"]) / entry["file"] for entry in commands}
@@ -66,11 +66,11 @@ def shipping_vendor_components(build, snapshot, commands):
     if outputs:
         missing = ", ".join(sorted(str(output.relative_to(build)) for output in outputs))
         raise ValueError(f"Ninja reported no valid compiler dependencies for {missing}")
-    components = set()
+    inputs = set()
     for path in paths:
         resolved = path.resolve()
         if resolved.is_relative_to(vendor):
-            relative = resolved.relative_to(vendor)
-            if len(relative.parts) > 1:
-                components.add(relative.parts[0])
-    return sorted(components)
+            inputs.add(resolved.relative_to(snapshot).as_posix())
+        elif resolved.is_relative_to(build) and not resolved.is_relative_to(snapshot):
+            inputs.add("build/" + resolved.relative_to(build).as_posix())
+    return sorted(inputs)

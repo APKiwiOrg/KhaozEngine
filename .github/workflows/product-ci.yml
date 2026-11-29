@@ -471,7 +471,7 @@ jobs:
             -v "$RUNNER_TEMP/native-package/feed:/feed:ro" -v "$RUNNER_TEMP/native-jit:/out" \
             -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
             -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" sh -ec '
-              sh native/smoke/check-headless-linux.sh /lib /usr/lib /usr/local/lib
+              sh native/smoke/check-headless-linux.sh --loader-cache /lib /usr/lib /usr/local/lib
               exec sh native/smoke/run.sh "$1" jit /out
             ' sh "$RID"
       - name: 'Test: native package JIT and NativeAOT on hosted runtime'
@@ -486,6 +486,9 @@ jobs:
           export KHAOZ_NATIVE_FEED="$feed"
           if [[ "$RUNNER_OS" != Linux ]]; then
             NUGET_PACKAGES="$out/jit-cache" sh native/smoke/run.sh "$RID" jit "$out/jit"
+          fi
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            NUGET_PACKAGES="$out/portable-cache" sh native/smoke/run.sh "$RID" portable "$out/portable"
           fi
           NUGET_PACKAGES="$out/aot-cache" sh native/smoke/run.sh "$RID" aot "$out/aot"
 

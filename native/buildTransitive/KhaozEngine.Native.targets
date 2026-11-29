@@ -1,6 +1,19 @@
 <Project>
-  <ItemGroup>
-    <None Include="$(MSBuildThisFileDirectory)../THIRD-PARTY-NOTICES.txt"
-          Link="THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="Always" />
-  </ItemGroup>
+  <PropertyGroup>
+    <_KhaozNativePackageDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</_KhaozNativePackageDirectory>
+  </PropertyGroup>
+  <Target Name="KhaozEngineNativeNoticesForPublish"
+          BeforeTargets="_ComputeFilesToBundle;_HandleFileConflictsForPublish;_GetCurrentAndPriorPublishFileWrites">
+    <FindUnderPath Path="$(_KhaozNativePackageDirectory)runtimes" Files="@(ResolvedFileToPublish)">
+      <Output TaskParameter="InPath" ItemName="_KhaozNativePublishedAsset" />
+    </FindUnderPath>
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(_KhaozNativePackageDirectory)THIRD-PARTY-NOTICES.txt"
+                             Condition="'%(_KhaozNativePublishedAsset.RelativePath)' != ''">
+        <RelativePath>$([System.Text.RegularExpressions.Regex]::Replace('%(_KhaozNativePublishedAsset.RelativePath)', '[^/\\]+$', 'THIRD-PARTY-NOTICES.txt'))</RelativePath>
+        <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

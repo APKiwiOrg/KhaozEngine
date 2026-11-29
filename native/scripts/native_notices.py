@@ -14,6 +14,15 @@ class MissingVendorNotice(ValueError):
         super().__init__(f"{rid} compiled {component} without a selected domain's notice")
 
 
+def required_components(inputs, bundled):
+    components = {PurePosixPath(path).parts[1] for path in inputs if path.startswith("third_party/")}
+    for component, selectors in bundled.items():
+        if any(path == selector or (selector.endswith("/") and path.startswith(selector))
+               for path in inputs for selector in selectors):
+            components.add(component)
+    return sorted(components)
+
+
 def render_notices(native, domains, entries):
     registered = {line.split()[1] for line in (native / "areas.txt").read_text(encoding="utf-8").splitlines()
                   if line.strip() and not line.lstrip().startswith("#")}
@@ -23,9 +32,10 @@ def render_notices(native, domains, entries):
         if path.is_file():
             manifests.append(json.loads(path.read_text(encoding="utf-8")))
 
+    bundled = json.loads((native / "notices/required-groups.json").read_text(encoding="utf-8"))
     sections = {}
     for rid, entry in sorted(entries.items()):
-        for component in entry["vendor_components"]:
+        for component in required_components(entry["notice_inputs"], bundled):
             paths = set()
             for manifest in manifests:
                 variants = manifest.get(component, {})

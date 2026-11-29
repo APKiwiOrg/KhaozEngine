@@ -77,11 +77,14 @@ def check_entry(rid, entry, domains, abi):
         raise ValueError(f"{rid} has invalid source provenance")
     if type(entry["abi"]) is not int or entry["abi"] != abi or entry["domains"] != domains:
         raise ValueError(f"{rid} does not match requested ABI {abi} and domains {domains}")
-    components = entry["vendor_components"]
-    if (not isinstance(components, list)
-            or any(not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_.+-]+", name) for name in components)
-            or components != sorted(set(components))):
-        raise ValueError(f"{rid} has an invalid vendor component inventory")
+    inputs = entry["notice_inputs"]
+    if (not isinstance(inputs, list) or any(
+            not isinstance(name, str) or "\\" in name or ".." in PurePosixPath(name).parts
+            or PurePosixPath(name).as_posix() != name
+            or not name.startswith(("third_party/", "build/"))
+            or len(PurePosixPath(name).parts) < (3 if name.startswith("third_party/") else 2)
+            for name in inputs) or inputs != sorted(set(inputs))):
+        raise ValueError(f"{rid} has an invalid notice input inventory")
 
     facts = entry["runtime"]
     toolchain = entry["toolchain"]

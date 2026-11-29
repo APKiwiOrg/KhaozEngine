@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-[ "$#" -eq 3 ] || { echo "usage: $0 <rid> <jit|aot|unsupported> <output-dir>" >&2; exit 2; }
+[ "$#" -eq 3 ] || { echo "usage: $0 <rid> <jit|portable|aot|unsupported> <output-dir>" >&2; exit 2; }
 rid=$1
 mode=$2
 out=$3
@@ -11,12 +11,13 @@ out=$3
 project="$(dirname "$0")/NativeSmoke.csproj"
 
 case "$mode" in
-    jit|unsupported) set -- --self-contained false ;;
-    aot) set -- -p:KhaozNativeSmokeAot=true ;;
+    jit|unsupported) set -- -r "$rid" --self-contained false ;;
+    portable) set -- --self-contained false ;;
+    aot) set -- -r "$rid" -p:KhaozNativeSmokeAot=true ;;
     *) echo "Unknown smoke mode: $mode" >&2; exit 2 ;;
 esac
 
-dotnet publish "$project" -c Release -r "$rid" "$@" -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" \
+dotnet publish "$project" -c Release "$@" -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" \
     --artifacts-path "$out/artifacts" -o "$out/app"
 mkdir "$out/working"
 case "$rid:$mode" in

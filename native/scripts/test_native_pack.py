@@ -66,7 +66,7 @@ def fixture(stage):
         entries[rid] = {
             "library": write_asset(stage, f"lib/{rid}/{name}", fixture_library(rid)),
             "symbols": symbols,
-            "abi": 5, "domains": [], "source": source.copy(), "runtime": facts, "vendor_components": [],
+            "abi": 5, "domains": [], "source": source.copy(), "runtime": facts, "notice_inputs": [],
             "toolchain": {"compiler_id": "fixture", "compiler_version": "1", "cmake_version": "3.28",
                           "generator": "Ninja", "generator_version": "1.13", "image": "fixture", "target_flags": flags,
                           "compile_database_sha256": "a" * 64, "build_library_sha256": "b" * 64},
@@ -156,7 +156,7 @@ class NativePackTests(unittest.TestCase):
                 if error == "wrong-domains":
                     entry["domains"] = ["extra"]
                 if error == "unmapped-component":
-                    entry["vendor_components"] = ["fixture"]
+                    entry["notice_inputs"] = ["third_party/fixture/vendor.c"]
                 if error == "wrong-notices":
                     (stage / NOTICE).write_bytes(b"Altered notice")
                 (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")

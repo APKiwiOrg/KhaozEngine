@@ -1,6 +1,8 @@
 #pragma once
 
 #include "handle_table.hpp"
+#include "khaoz/khaoz_checkpoint.h"
+#include "physics/checkpoint/checkpoint_body_order.hpp"
 #include "physics/dynamics/constraint_entry.hpp"
 
 #include <Jolt/Jolt.h>
@@ -18,6 +20,8 @@
 
 namespace khaoz::physics {
 
+class CheckpointReader;
+class CheckpointWriter;
 class WorldRuntime;
 WorldRuntime& runtime();
 
@@ -86,6 +90,8 @@ struct BodyEntry {
     PreparedShape shape;
     uint32_t layer_mask = 0;
     float sleep_threshold = -1;
+    float mass = 0;
+    uint64_t insertion_order = 0;
 
     PlacedGeometry place(const JPH::Body& body, khaoz_token token) const;
 };
@@ -123,6 +129,11 @@ class World {
     khaoz_status read_dynamic(khaoz_token token, khaoz_body_record& record) const;
     khaoz_status rebase(khaoz_vec3 new_origin);
 
+    khaoz_status read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& counts) const;
+    khaoz_status rebind_checkpoint(khaoz_token source, khaoz_token& rebound) const;
+    static khaoz_status restore_checkpoint(std::span<const uint8_t> bytes, khaoz_token& token,
+                                           khaoz_checkpoint_failure_reason& failure);
+
     static khaoz_status create(const khaoz_world_desc& desc, khaoz_token& token);
     static khaoz_status destroy(khaoz_token token);
     static khaoz_status acquire(khaoz_token token, std::shared_ptr<World>& world);
@@ -130,6 +141,19 @@ class World {
     bool destroyed = false;
 
   private:
+    static khaoz_status construct(const khaoz_world_desc& desc, std::shared_ptr<World>& world,
+                                  uint32_t unavailable_identity = 0);
+    static void register_world(std::shared_ptr<World> world, khaoz_token& token);
+    void save_topology(CheckpointWriter& out) const;
+    void restore_topology(CheckpointReader& in);
+    void save_bodies(CheckpointWriter& out) const;
+    void restore_bodies(CheckpointReader& in);
+    void save_constraints(CheckpointWriter& out) const;
+    void restore_constraints(CheckpointReader& in);
+    void save_tick(CheckpointWriter& out) const;
+    void restore_tick(CheckpointReader& in);
+    khaoz_token checkpoint_token(khaoz_token source) const noexcept;
+
     khaoz_status apply_single_target(const khaoz_batch_view& batch, khaoz_operation_error& error);
     void prepare_rigid_response();
     void finish_rigid_response();
@@ -165,6 +189,10 @@ class World {
     uint64_t generation_ = 0;
     JPH::BodyIDVector body_ids_;
     uint32_t body_capacity_;
+    khaoz_world_desc descriptor_;
+    CheckpointBodyOrder body_order_;
+    uint64_t next_body_order_ = 0;
+    uint32_t checkpoint_source_ = 0;
     uint32_t contact_capacity_;
     uint32_t worker_mode_;
     bool faulted_ = false;

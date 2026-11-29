@@ -1,0 +1,152 @@
+#include "checkpoint_archive.hpp"
+#include "checkpoint_build.hpp"
+#include "physics/world/fp_scope.hpp"
+#include "physics/world/world.hpp"
+
+#include <string_view>
+
+namespace khaoz::physics {
+namespace {
+
+constexpr uint32_t magic = 0x50434a4b;
+constexpr uint32_t schema = 1;
+constexpr std::string_view build = KHAOZ_CHECKPOINT_BUILD " " __DATE__ " " __TIME__;
+constexpr size_t header_size = 3 * sizeof(uint32_t) + build.size() + sizeof(uint64_t);
+
+uint64_t checksum(std::span<const uint8_t> payload) {
+    uint64_t result = 14695981039346656037ull;
+    for (const auto byte : payload)
+        result = (result ^ byte) * 1099511628211ull;
+    return result;
+}
+
+template <class Archive, class Desc> void descriptor(Archive& ar, Desc& desc) {
+    ar(desc.gravity, desc.body_capacity, desc.pair_capacity, desc.contact_capacity, desc.scratch_capacity,
+       desc.worker_mode);
+}
+
+} // namespace
+
+khaoz_status World::read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& counts) const {
+    if (faulted_)
+        return KHAOZ_ERROR_FAULTED;
+    if (pending_.id != 0)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (!body_order_.matches(physics_.GetNumBodies()))
+        return KHAOZ_ERROR_UNSUPPORTED;
+
+    const FpScope fp;
+    CheckpointWriter payload;
+    descriptor(payload, descriptor_);
+    payload(identity_);
+    save_topology(payload);
+    CheckpointRecorder state;
+    physics_.SaveState(state);
+    payload.blob(state.bytes());
+    if (payload.bytes().size() > UINT32_MAX - header_size)
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+
+    counts.required = uint32_t(header_size + payload.bytes().size());
+    if (cap < counts.required)
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+    if (!dst)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+
+    CheckpointWriter header;
+    header(magic, schema);
+    for (const auto c : build)
+        header(uint8_t(c));
+    header(uint32_t(payload.bytes().size()), checksum(payload.bytes()));
+    std::memcpy(dst, header.bytes().data(), header_size);
+    std::memcpy(dst + header_size, payload.bytes().data(), payload.bytes().size());
+    counts.written = counts.required;
+    return KHAOZ_OK;
+}
+
+khaoz_status World::restore_checkpoint(std::span<const uint8_t> bytes, khaoz_token& token,
+                                       khaoz_checkpoint_failure_reason& failure) {
+    const auto refuse = [&](khaoz_checkpoint_failure_reason reason, khaoz_status status) {
+        failure = reason;
+        return status;
+    };
+    if (bytes.size() < header_size)
+        return refuse(KHAOZ_CHECKPOINT_TRUNCATED, KHAOZ_ERROR_INVALID_ARGUMENT);
+
+    CheckpointReader header(bytes);
+    uint32_t tag, version;
+    header(tag, version);
+    if (tag != magic)
+        return refuse(KHAOZ_CHECKPOINT_CORRUPT, KHAOZ_ERROR_INVALID_ARGUMENT);
+    if (version != schema)
+        return refuse(KHAOZ_CHECKPOINT_WRONG_SCHEMA, KHAOZ_ERROR_UNSUPPORTED);
+    if (!std::ranges::equal(header.take(build.size()), build))
+        return refuse(KHAOZ_CHECKPOINT_WRONG_BUILD, KHAOZ_ERROR_UNSUPPORTED);
+
+    uint32_t size;
+    uint64_t hash;
+    header(size, hash);
+    const auto payload = bytes.subspan(header_size);
+    if (payload.size() < size)
+        return refuse(KHAOZ_CHECKPOINT_TRUNCATED, KHAOZ_ERROR_INVALID_ARGUMENT);
+    if (payload.size() != size || checksum(payload) != hash)
+        return refuse(KHAOZ_CHECKPOINT_CORRUPT, KHAOZ_ERROR_INVALID_ARGUMENT);
+
+    const FpScope fp;
+    try {
+        CheckpointReader reader(payload);
+        khaoz_world_desc desc{sizeof(khaoz_world_desc), KHAOZ_NATIVE_ABI_VERSION, {}, 0, 0, 0, 0, 0};
+        descriptor(reader, desc);
+        uint32_t source;
+        reader(source);
+        if (source == 0 || source > Token::max_identity)
+            throw InvalidCheckpoint{};
+        std::shared_ptr<World> world;
+        const auto status = construct(desc, world, source);
+        if (status == KHAOZ_ERROR_INVALID_ARGUMENT)
+            throw InvalidCheckpoint{};
+        if (status != KHAOZ_OK)
+            return status;
+
+        world->checkpoint_source_ = source;
+        world->restore_topology(reader);
+        CheckpointRecorder state(reader.blob());
+        if (!reader.empty() || !world->physics_.RestoreState(state) || !state.consumed())
+            throw InvalidCheckpoint{};
+        register_world(std::move(world), token);
+        return KHAOZ_OK;
+    } catch (const InvalidCheckpoint&) {
+        return refuse(KHAOZ_CHECKPOINT_CORRUPT, KHAOZ_ERROR_INVALID_ARGUMENT);
+    } catch (const BodyInstallRefusal& error) {
+        if (error.status == KHAOZ_ERROR_OUT_OF_MEMORY)
+            return error.status;
+        return refuse(KHAOZ_CHECKPOINT_CORRUPT, KHAOZ_ERROR_INVALID_ARGUMENT);
+    }
+}
+
+khaoz_token World::checkpoint_token(khaoz_token source) const noexcept {
+    if (source == 0)
+        return 0;
+    constexpr auto local_mask = (uint64_t{1} << 40u) - 1;
+    return (source & local_mask) | (uint64_t(identity_) << 40u);
+}
+
+khaoz_status World::rebind_checkpoint(khaoz_token source, khaoz_token& rebound) const {
+    if (checkpoint_source_ == 0 || Token::identity(source) != checkpoint_source_)
+        return KHAOZ_ERROR_WRONG_WORLD;
+    const auto token = checkpoint_token(source);
+    const BodyEntry* body;
+    const std::shared_ptr<ConstraintEntry>* joint;
+    auto status = bodies_.find(token, body);
+    if (status == KHAOZ_ERROR_WRONG_KIND) {
+        if (Token::check(token, HandleKind::shape, identity_) == KHAOZ_OK) {
+            const auto owner = Token::make(identity_, HandleKind::body, Token::generation(token), Token::slot(token));
+            status = bodies_.find(owner, body);
+        } else
+            status = constraints_.find(token, joint);
+    }
+    if (status == KHAOZ_OK)
+        rebound = token;
+    return status;
+}
+
+} // namespace khaoz::physics

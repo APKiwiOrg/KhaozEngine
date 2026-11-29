@@ -55,6 +55,12 @@ bool valid_constraint(const khaoz_constraint_desc& desc) {
     return !limited || (std::isfinite(desc.minimum) && std::isfinite(desc.maximum) && desc.minimum <= desc.maximum);
 }
 
+template <class Settings>
+JPH::TwoBodyConstraint* create_joint(const Settings& settings, JPH::Body& a, JPH::Body& b, ConstraintEntry& entry) {
+    entry.settings = new Settings(settings);
+    return settings.Create(a, b);
+}
+
 JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_constraint_desc& desc,
                                     ConstraintEntry& entry) {
     const auto point_a = to_vec(desc.a.anchor) - a.GetShape()->GetCenterOfMass();
@@ -68,7 +74,7 @@ JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_cons
         settings.mSpace = local;
         settings.mPoint1 = point_a;
         settings.mPoint2 = point_b;
-        return settings.Create(a, b);
+        return create_joint(settings, a, b, entry);
     }
     case KHAOZ_CONSTRAINT_HINGE: {
         JPH::HingeConstraintSettings settings;
@@ -91,7 +97,7 @@ JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_cons
                                               entry.damping};
         }
         settings.mMotorSettings.SetTorqueLimit(entry.max_force);
-        return settings.Create(a, b);
+        return create_joint(settings, a, b, entry);
     }
     case KHAOZ_CONSTRAINT_SLIDER: {
         JPH::SliderConstraintSettings settings;
@@ -109,7 +115,7 @@ JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_cons
         settings.mMotorSettings.SetForceLimit(entry.max_force);
         if (desc.drive == KHAOZ_DRIVE_SLIDER_POSITION)
             entry.target = std::clamp(entry.target, desc.minimum, desc.maximum);
-        return settings.Create(a, b);
+        return create_joint(settings, a, b, entry);
     }
     case KHAOZ_CONSTRAINT_DISTANCE: {
         JPH::DistanceConstraintSettings settings;
@@ -119,7 +125,7 @@ JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_cons
         settings.mMinDistance = std::max(0.0f, desc.minimum);
         settings.mMaxDistance = std::max(settings.mMinDistance, desc.maximum);
         settings.mLimitsSpringSettings = spring;
-        return settings.Create(a, b);
+        return create_joint(settings, a, b, entry);
     }
     case KHAOZ_CONSTRAINT_WELD: {
         JPH::FixedConstraintSettings settings;
@@ -128,7 +134,7 @@ JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_cons
         settings.mPoint2 = b.GetInverseCenterOfMassTransform() * (a.GetCenterOfMassTransform() * point_a);
         settings.mAxisX2 = rotation_b_inverse * (rotation_a * JPH::Vec3::sAxisX());
         settings.mAxisY2 = rotation_b_inverse * (rotation_a * JPH::Vec3::sAxisY());
-        return settings.Create(a, b);
+        return create_joint(settings, a, b, entry);
     }
     default:
         return nullptr;
@@ -214,7 +220,10 @@ void wake_constraint(JPH::BodyInterface& bodies, const ConstraintEntry& entry) {
 }
 
 World::~World() {
-    constraints_.for_each([this](const auto& entry) { physics_.RemoveConstraint(entry->joint.GetPtr()); });
+    constraints_.for_each([this](const auto& entry) {
+        if (entry && entry->joint)
+            physics_.RemoveConstraint(entry->joint.GetPtr());
+    });
 }
 
 void World::remove_constraint(const ConstraintEntry& entry) {

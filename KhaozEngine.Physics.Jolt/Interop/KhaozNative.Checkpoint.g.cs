@@ -1,0 +1,31 @@
+using System.Runtime.InteropServices;
+
+namespace KhaozEngine.Native.Interop;
+
+internal enum khaoz_checkpoint_failure_reason
+{
+    KHAOZ_CHECKPOINT_NONE = 0,
+    KHAOZ_CHECKPOINT_WRONG_BUILD = 1,
+    KHAOZ_CHECKPOINT_WRONG_SCHEMA = 2,
+    KHAOZ_CHECKPOINT_TRUNCATED = 3,
+    KHAOZ_CHECKPOINT_CORRUPT = 4,
+}
+
+internal static unsafe partial class KhaozNative
+{
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_physics_checkpoint_read([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint cap, khaoz_counts* counts);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_physics_checkpoint_restore([NativeTypeName("const uint8_t *")] byte* data, [NativeTypeName("uint32_t")] uint len, [NativeTypeName("khaoz_token *")] ulong* restored_world);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("uint32_t")]
+    public static extern uint khaoz_physics_checkpoint_failure();
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_physics_checkpoint_rebind([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("khaoz_token")] ulong source, [NativeTypeName("khaoz_token *")] ulong* rebound);
+}

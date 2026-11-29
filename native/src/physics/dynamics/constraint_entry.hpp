@@ -9,6 +9,7 @@ namespace khaoz::physics {
 struct ConstraintEntry {
     UnassignedBody anchor;
     JPH::Ref<JPH::TwoBodyConstraint> joint;
+    JPH::Ref<JPH::TwoBodyConstraintSettings> settings;
     khaoz_token token = 0;
     khaoz_token body_a = 0;
     khaoz_token body_b = 0;

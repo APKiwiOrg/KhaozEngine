@@ -1,0 +1,4 @@
+khaoz_physics_checkpoint_read
+khaoz_physics_checkpoint_restore
+khaoz_physics_checkpoint_failure
+khaoz_physics_checkpoint_rebind

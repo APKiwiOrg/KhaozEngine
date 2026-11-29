@@ -101,6 +101,7 @@ class device {
     recording& texture_setup();
     void flush_texture_setup();
     void require_image_support(const VkImageCreateInfo& image) const;
+    bool supports_color_blend(VkFormat format) const;
     std::shared_ptr<buffer> acquire_upload(uint32_t length);
     void recycle_upload(std::shared_ptr<buffer>& chunk) noexcept;
     uint64_t poll();

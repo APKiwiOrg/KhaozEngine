@@ -210,6 +210,12 @@ void device::require_image_support(const VkImageCreateInfo& image) const {
     check(result, "Could not query texture format support");
 }
 
+bool device::supports_color_blend(VkFormat format) const {
+    VkFormatProperties properties{};
+    instance_api_.vkGetPhysicalDeviceFormatProperties(physical.handle, format, &properties);
+    return (properties.optimalTilingFeatures & gpu::abi_u32(VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) != 0;
+}
+
 khaoz_gpu_device_info device::describe() const {
     static_assert(sizeof(physical.properties.deviceName) == sizeof(khaoz_gpu_device_info::adapter_name));
     khaoz_gpu_device_info description{};

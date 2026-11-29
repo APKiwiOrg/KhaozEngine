@@ -21,6 +21,7 @@ internal static unsafe class CppNativeExports
         nameof(khaoz_gpu_texture_unmap), nameof(khaoz_gpu_commands_copy_texture), nameof(khaoz_gpu_sampler_create),
         nameof(khaoz_gpu_shader_program_create),
         nameof(khaoz_gpu_resource_layout_create), nameof(khaoz_gpu_resource_set_create),
+        nameof(khaoz_gpu_graphics_pipeline_create),
     ];
 
     internal static void Require()

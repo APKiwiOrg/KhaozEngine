@@ -10,6 +10,7 @@
 #include <cstring>
 #include <future>
 #include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -675,16 +676,24 @@ class wait_control {
     void* module_;
 };
 
-khaoz_gpu_handle pipeline_fixture_program(const headless& device) {
+khaoz_gpu_handle pipeline_fixture_program(const headless& device,
+                                          std::span<const khaoz_gpu_shader_binding> bindings = {}) {
     const khaoz_gpu_shader_stage_desc vertex{
         sizeof(vertex), KHAOZ_GPU_DESCRIPTOR_VERSION, shader_fixture_words.data(), "vert", shader_fixture_bytes, 4, 0};
     auto fragment = vertex;
     fragment.entry_point = "frag";
-    const khaoz_gpu_shader_program_desc desc{
-        sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &vertex, &fragment, nullptr, 0};
+    const khaoz_gpu_shader_program_desc desc{sizeof(desc),    KHAOZ_GPU_DESCRIPTOR_VERSION,          &vertex, &fragment,
+                                             bindings.data(), static_cast<uint32_t>(bindings.size())};
     khaoz_gpu_handle program{};
     ok(khaoz_gpu_shader_program_create(device.id, &desc, &program, nullptr));
     return program;
+}
+
+khaoz_gpu_handle pipeline_fixture_layout(const headless& device, const khaoz_gpu_resource_layout_element& element) {
+    const khaoz_gpu_resource_layout_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &element, 1};
+    khaoz_gpu_handle layout{};
+    ok(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, nullptr));
+    return layout;
 }
 
 khaoz_gpu_graphics_pipeline_desc pipeline_fixture_desc(khaoz_gpu_handle program) {
@@ -723,25 +732,114 @@ void submit_transfer(const headless& device, const transfer_destination& target)
 
 TEST_SUITE("GpuWait") {
     TEST_CASE("GraphicsPipelinesSharePipelineLayoutBySetList") {
+        using khaoz::gpu::abi_u32;
         headless device;
         const wait_control control;
-        auto desc = pipeline_fixture_desc(pipeline_fixture_program(device));
+        const auto sampler = abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER);
+        const std::array bindings{
+            khaoz_gpu_shader_binding{sizeof(khaoz_gpu_shader_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, sampler}};
+        auto desc = pipeline_fixture_desc(pipeline_fixture_program(device, bindings));
+        auto element =
+            khaoz_gpu_resource_layout_element{sizeof(khaoz_gpu_resource_layout_element), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                              sampler, abi_u32(KHAOZ_GPU_SHADER_FRAGMENT), 0};
+        const auto first = pipeline_fixture_layout(device, element);
+        const auto compatible = pipeline_fixture_layout(device, element);
+        REQUIRE(first != compatible);
+        element.stages |= abi_u32(KHAOZ_GPU_SHADER_VERTEX);
+        const auto different = pipeline_fixture_layout(device, element);
+        desc.layout_count = 1;
+        desc.layouts = &first;
         khaoz_gpu_handle pipeline{};
         ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, nullptr));
-        const auto empty = control.pipeline_info().layout;
-        REQUIRE(empty != 0);
+        const auto canonical = control.pipeline_info().layout;
+        REQUIRE(canonical != 0);
+        desc.layouts = &different;
+        ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, nullptr));
+        const auto incompatible = control.pipeline_info().layout;
+        REQUIRE(incompatible != 0);
+        CHECK(incompatible != canonical);
+        desc.layouts = &compatible;
+        ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, nullptr));
+        CHECK(control.pipeline_info().layout == canonical);
+        device.verify_and_close();
+    }
 
-        const khaoz_gpu_resource_layout_desc layout_desc{sizeof(layout_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, nullptr, 0};
-        khaoz_gpu_handle layout{};
-        ok(khaoz_gpu_resource_layout_create(device.id, &layout_desc, &layout, nullptr));
-        desc.layouts = &layout;
-        desc.layout_count = 1;
+    TEST_CASE("GraphicsPipelineRefusesAggregateDescriptorLimit") {
+        using khaoz::gpu::abi_u32;
+        auto kind = KHAOZ_GPU_RESOURCE_SAMPLER;
+        auto rule = KHAOZ_GPU_PIPELINE_LIMIT_STAGE_SAMPLERS;
+        auto stage = abi_u32(KHAOZ_GPU_SHADER_FRAGMENT);
+        uint32_t limit = 1;
+        SUBCASE("samplers count against each visible stage") {}
+        SUBCASE("fragment resources include color outputs") {
+            kind = KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY;
+            rule = KHAOZ_GPU_PIPELINE_LIMIT_STAGE_RESOURCES;
+            limit = 2;
+        }
+        SUBCASE("storage buffers count across disjoint stages") {
+            kind = KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY;
+            rule = KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS;
+            stage = 0;
+        }
+
+        const wait_control control;
+        control.invoke(gpu_fixture_command::limit_pipeline_descriptors);
+        headless device;
+        auto element =
+            khaoz_gpu_resource_layout_element{sizeof(khaoz_gpu_resource_layout_element), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                              abi_u32(kind), abi_u32(KHAOZ_GPU_SHADER_FRAGMENT), 0};
+        std::array layouts{pipeline_fixture_layout(device, element), khaoz_gpu_handle{}};
+        if (stage == 0)
+            element.stages = abi_u32(KHAOZ_GPU_SHADER_VERTEX);
+        layouts[1] = pipeline_fixture_layout(device, element);
+        std::array bindings{khaoz_gpu_shader_binding{sizeof(khaoz_gpu_shader_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, 0,
+                                                     0, abi_u32(kind)},
+                            khaoz_gpu_shader_binding{sizeof(khaoz_gpu_shader_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, 1,
+                                                     0, abi_u32(kind)}};
+        auto desc = pipeline_fixture_desc(pipeline_fixture_program(device, bindings));
+        desc.layouts = layouts.data();
+        desc.layout_count = static_cast<uint32_t>(layouts.size());
+        khaoz_gpu_handle pipeline{};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(pipeline == 0);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_PIPELINE_DESCRIPTOR_LIMIT));
+        CHECK(refusal.binding == abi_u32(rule));
+        CHECK(refusal.shader_stage == stage);
+        CHECK(refusal.invalid_value == limit + 1);
+        CHECK(refusal.limit == limit);
+
+        element.stages = abi_u32(KHAOZ_GPU_SHADER_VERTEX);
+        if (stage == 0) {
+            element.kind = bindings[1].kind = abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER);
+            desc.program = pipeline_fixture_program(device, bindings);
+        }
+        layouts[1] = pipeline_fixture_layout(device, element);
         ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, nullptr));
-        const auto one_set = control.pipeline_info().layout;
-        REQUIRE(one_set != 0);
-        CHECK(one_set != empty);
+        REQUIRE(pipeline != 0);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment") {
+        using khaoz::gpu::abi_u32;
+        const wait_control control;
+        control.invoke(gpu_fixture_command::disable_bgra8_blending);
+        headless device;
+        auto desc = pipeline_fixture_desc(pipeline_fixture_program(device));
+        auto color = *desc.colors;
+        color.blend_enabled = 1;
+        desc.colors = &color;
+        khaoz_gpu_handle pipeline{};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(pipeline == 0);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_PIPELINE_COLOR_BLEND));
+        CHECK(refusal.invalid_value == color.format);
+        CHECK(refusal.binding == 0);
+
+        color.blend_enabled = 0;
         ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, nullptr));
-        CHECK(control.pipeline_info().layout == one_set);
+        REQUIRE(pipeline != 0);
         device.verify_and_close();
     }
 

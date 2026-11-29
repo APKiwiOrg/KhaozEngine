@@ -145,6 +145,13 @@ struct outputs {
                 unmapped(KHAOZ_GPU_PIPELINE_FIELD_PIXEL_FORMAT, attachment.format);
             require_support(owner, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
             require_limits(attachment.blend_enabled <= 1);
+            if (attachment.blend_enabled != 0 && !owner.supports_color_blend(format)) {
+                khaoz_gpu_refusal details{};
+                details.reason = abi_u32(KHAOZ_GPU_REASON_PIPELINE_COLOR_BLEND);
+                details.invalid_value = attachment.format;
+                details.binding = static_cast<uint32_t>(colors.size());
+                throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The color attachment does not support blending"};
+            }
             const VkPipelineColorBlendAttachmentState blend{attachment.blend_enabled,
                                                             blend_factor(attachment.source_color),
                                                             blend_factor(attachment.destination_color),

@@ -1,5 +1,7 @@
 #include "khaoz/khaoz_gpu.h"
 
+#include <stdlib.h>
+
 uint32_t KHAOZ_CALL khaoz_native_abi_version(void) { return KHAOZ_NATIVE_ABI_VERSION; }
 
 uint32_t KHAOZ_CALL khaoz_last_error_message(char* dst, uint32_t cap) {
@@ -13,5 +15,5 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* des
     (void)desc;
     (void)device;
     (void)refusal;
-    return KHAOZ_ERROR_INVALID_ARGUMENT;
+    abort();
 }

@@ -13,6 +13,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/submission.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
+    vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp)
 
@@ -84,6 +85,17 @@ if(BUILD_TESTING)
     if(UNIX)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
+        set(gpu_exports "${PROJECT_SOURCE_DIR}/exports/gpu.txt")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${gpu_exports}")
+        file(STRINGS "${gpu_exports}" gpu_fixture_symbols)
+        list(REMOVE_ITEM gpu_fixture_symbols khaoz_gpu_graphics_pipeline_create khaoz_gpu_device_create)
+        # Abort if startup calls a GPU entry before verifying the whole manifest.
+        set(gpu_fixture_stubs "#include \"khaoz/khaoz_core.h\"\n#include <stdlib.h>\n")
+        foreach(symbol IN LISTS gpu_fixture_symbols)
+            string(APPEND gpu_fixture_stubs "KHAOZ_API void KHAOZ_CALL ${symbol}(void) { abort(); }\n")
+        endforeach()
+        file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gpu_partial_stubs.c" CONTENT "${gpu_fixture_stubs}")
+        target_sources(khaoz_gpu_partial_fixture PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gpu_partial_stubs.c")
         target_include_directories(khaoz_gpu_partial_fixture PRIVATE "${PROJECT_SOURCE_DIR}/include")
         target_link_libraries(khaoz_gpu_partial_fixture PRIVATE khaoz_native_warnings)
         set_target_properties(khaoz_gpu_partial_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -92,6 +104,7 @@ if(BUILD_TESTING)
         target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
+            GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait
             LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
             PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock

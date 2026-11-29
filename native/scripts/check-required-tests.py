@@ -73,13 +73,15 @@ REQUIRED = {
             'CandidateAcceptsTheSharedAdapterSelector(selector: "cpu")',
             'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing")',
             'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "stale")',
-            'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "partial")',
+            'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-pipeline-export")',
             'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-driver-loader")',
         )
     },
     "managed-gpu-wait": {
         GPU_CLASS + case for case in (
             "InconclusiveWaitPreservesWorkForTheNextDrain",
+            "GraphicsPipelineReportsStageResourceLimit",
+            "GraphicsPipelineReportsColorAttachmentBlendFormat",
             "PreciseVertexProgramRefusesMissingFloatControls",
             "ShaderCompilationDoesNotBlockFencePolling",
             "ParkedDescriptorAllocationLeavesQueueOperationsAvailable",

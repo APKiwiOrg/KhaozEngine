@@ -36,4 +36,6 @@ enum class gpu_fixture_command : uint8_t {
     await_descriptor_allocation,
     release_descriptor_allocation,
     fail_next_descriptor_free,
+    limit_pipeline_descriptors,
+    disable_bgra8_blending,
 };

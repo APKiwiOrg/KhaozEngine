@@ -253,8 +253,10 @@ TEST_SUITE("GpuDescriptorRetirement") {
             retained = value;
             commands_for(device.id, commands)->active->retain(value);
         }
-        REQUIRE(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr) == KHAOZ_OK);
         REQUIRE(khaoz_gpu_resource_destroy(device.id, pipeline, nullptr) == KHAOZ_OK);
+        CHECK_FALSE(retained.expired());
+        CHECK(device.driver.pipeline_live);
+        REQUIRE(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr) == KHAOZ_OK);
         uint32_t completed{};
         REQUIRE(khaoz_gpu_device_wait(device.id, 0, &completed, nullptr) == KHAOZ_OK);
         CHECK(completed == 0);

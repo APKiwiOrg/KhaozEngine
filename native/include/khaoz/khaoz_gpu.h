@@ -57,12 +57,32 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_SET_BUFFER_ALIGNMENT = 42,
     KHAOZ_GPU_REASON_SET_BUFFER_LIMIT = 43,
     KHAOZ_GPU_REASON_SET_TEXTURE_USAGE = 44,
-    KHAOZ_GPU_REASON_PIPELINE_LAYOUT = 45,
-    KHAOZ_GPU_REASON_GRAPHICS_PIPELINE = 46,
+    KHAOZ_GPU_REASON_PIPELINE_LAYOUT = 45,   /* driver_result: vkCreatePipelineLayout result. */
+    KHAOZ_GPU_REASON_GRAPHICS_PIPELINE = 46, /* driver_result: vkCreateGraphicsPipelines result. */
+    /* invalid_value: requested dynamic uniforms, limit: maximum, binding: set layout count. */
     KHAOZ_GPU_REASON_PIPELINE_DYNAMIC_LIMIT = 47,
+    /* binding: khaoz_gpu_pipeline_field, invalid_value: the rejected value. */
     KHAOZ_GPU_REASON_PIPELINE_ENUM = 48,
-    KHAOZ_GPU_REASON_PIPELINE_FEATURE = 49,
-    KHAOZ_GPU_REASON_PIPELINE_BINDINGS = 50
+    KHAOZ_GPU_REASON_PIPELINE_FEATURE = 49,  /* binding: khaoz_gpu_pipeline_field requiring unavailable support. */
+    KHAOZ_GPU_REASON_PIPELINE_BINDINGS = 50, /* invalid_value: set index, binding: binding index. */
+    /* binding: khaoz_gpu_pipeline_limit, invalid_value: requested count. */
+    /* limit: maximum, shader_stage: khaoz_gpu_shader_stage or zero for a whole-layout limit. */
+    KHAOZ_GPU_REASON_PIPELINE_DESCRIPTOR_LIMIT = 51,
+    /* invalid_value: khaoz_gpu_pixel_format, binding: color attachment index. */
+    KHAOZ_GPU_REASON_PIPELINE_COLOR_BLEND = 52
+};
+
+enum khaoz_gpu_pipeline_limit {
+    KHAOZ_GPU_PIPELINE_LIMIT_BOUND_SETS = 0,
+    KHAOZ_GPU_PIPELINE_LIMIT_STAGE_SAMPLERS = 1,
+    KHAOZ_GPU_PIPELINE_LIMIT_STAGE_UNIFORM_BUFFERS = 2,
+    KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_BUFFERS = 3,
+    KHAOZ_GPU_PIPELINE_LIMIT_STAGE_SAMPLED_IMAGES = 4,
+    KHAOZ_GPU_PIPELINE_LIMIT_STAGE_RESOURCES = 5,
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLERS = 6,
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS = 7,
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS = 8,
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES = 9
 };
 
 enum khaoz_gpu_kind {

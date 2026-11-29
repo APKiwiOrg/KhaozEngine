@@ -17,7 +17,7 @@ public sealed partial class CandidateTests
     [NativeTheory]
     [InlineData("missing")]
     [InlineData("stale")]
-    [InlineData("partial")]
+    [InlineData("missing-pipeline-export")]
     [InlineData("missing-driver-loader")]
     public async Task CandidateNativeAssetRefusalsCarryTheirIdentifiers(string scenario)
     {
@@ -37,7 +37,7 @@ public sealed partial class CandidateTests
             {
                 "missing" => null,
                 "stale" => FixturePath("KE_GPU_STALE_NATIVE_LIBRARY"),
-                "partial" => FixturePath("KE_GPU_PARTIAL_NATIVE_LIBRARY"),
+                "missing-pipeline-export" => FixturePath("KE_GPU_PARTIAL_NATIVE_LIBRARY"),
                 "missing-driver-loader" => Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", native),
                 _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
             };
@@ -110,7 +110,7 @@ public sealed partial class CandidateTests
         {
             "missing" => (uint?)null,
             "stale" => ExpectedAbi - 1,
-            "partial" => ExpectedAbi,
+            "missing-pipeline-export" => ExpectedAbi,
             _ => throw new ArgumentOutOfRangeException(nameof(args)),
         }, error.ActualAbi);
         return 0;

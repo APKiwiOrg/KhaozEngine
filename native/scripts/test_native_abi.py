@@ -78,6 +78,17 @@ class NativeAbiGuardTests(unittest.TestCase):
         self.assert_passed(result)
         self.assertEqual(result.stdout.strip(), "gpu;physics;platform")
 
+    def test_candidate_preflight_matches_gpu_manifest(self):
+        guard = runpy.run_path(str(GUARD))
+        path = self.root / "CppNativeExports.cs"
+        pipeline = "khaoz_gpu_graphics_pipeline_create"
+        manifest = {"khaoz_gpu_device_create", pipeline}
+        write_lf(path, f"static string[] Required = [nameof(khaoz_gpu_device_create), nameof({pipeline}),];\n")
+        guard["compare"]("candidate GPU preflight", manifest, guard["candidate_gpu_exports"](path))
+        write_lf(path, "static string[] Required = [nameof(khaoz_gpu_device_create),];\n")
+        with self.assertRaises(ValueError):
+            guard["compare"]("candidate GPU preflight", manifest, guard["candidate_gpu_exports"](path))
+
     def test_transitive_vendor_header(self):
         with (self.headers / "khaoz_world.h").open("a", newline="\n") as header:
             header.write('#include "khaoz_private_bridge.h"\n')

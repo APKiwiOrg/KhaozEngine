@@ -353,6 +353,21 @@ def generated_exports(path):
     return names
 
 
+def candidate_gpu_exports(path):
+    source = uncomment(path.read_text(encoding="utf-8"))
+    initializer = re.search(r"\bRequired\s*=\s*\[([^\]]*)\]\s*;", source)
+    if initializer is None:
+        raise ValueError(f"missing candidate GPU preflight list: {path}")
+    entries = [entry.strip() for entry in initializer[1].strip().removesuffix(",").split(",")]
+    names = set()
+    for entry in entries:
+        symbol = re.fullmatch(r"nameof\(\s*(khaoz_gpu_[a-z0-9_]+)\s*\)", entry)
+        if symbol is None or symbol[1] in names:
+            raise ValueError(f"unrecognized or duplicate candidate GPU preflight entry: {path}: {entry}")
+        names.add(symbol[1])
+    return names
+
+
 def source_check(root, exports):
     include_root = (root / "native/include").resolve()
     interop = root / "native/managed"
@@ -387,6 +402,10 @@ def source_check(root, exports):
     for area, expected in exports.items():
         managed = interop / f"KhaozNative.{area.capitalize()}.g.cs"
         compare(f"{area} generated imports", expected, generated_exports(managed))
+
+    if "gpu" in exports:
+        preflight = root / "KhaozEngine.Gpu.Vulkan/Internal/Cpp/CppNativeExports.cs"
+        compare("candidate GPU preflight", exports["gpu"], candidate_gpu_exports(preflight))
 
     area_bindings = {interop / f"KhaozNative.{area.capitalize()}.g.cs" for area in exports}
     for managed in interop.rglob("*.g.cs"):

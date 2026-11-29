@@ -3,6 +3,7 @@ using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_pipeline_field;
+using static KhaozEngine.Native.Interop.khaoz_gpu_pipeline_limit;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
@@ -116,9 +117,26 @@ internal sealed unsafe partial class CppGpuFactory
                     Message(nameof(CreateGraphicsPipeline)))
                 { Label = label, Set = (int)refusal.invalid_value, Binding = (int)refusal.binding };
             case KHAOZ_GPU_REASON_PIPELINE_DYNAMIC_LIMIT:
-                VulkanDescriptorLimits.RequirePipelineWithinLimit((int)refusal.invalid_value,
+                VulkanDescriptorLimits.RequirePipelineWithinLimit((int)Math.Min(refusal.invalid_value, int.MaxValue),
                     (uint)refusal.limit, (int)refusal.binding);
                 break;
+            case KHAOZ_GPU_REASON_PIPELINE_DESCRIPTOR_LIMIT:
+                throw new VulkanDescriptorLimitException(VulkanDescriptorLimitRefusal.PipelineDescriptorLimitExceeded,
+                    Message(nameof(CreateGraphicsPipeline)))
+                {
+                    LimitName = PipelineLimitName((khaoz_gpu_pipeline_limit)refusal.binding),
+                    RequestedCount = (int)Math.Min(refusal.invalid_value, int.MaxValue),
+                    Limit = (uint)refusal.limit,
+                    Stage = refusal.shader_stage == 0 ? null : (GpuShaderStages)refusal.shader_stage,
+                };
+            case KHAOZ_GPU_REASON_PIPELINE_COLOR_BLEND:
+                throw new VulkanFeatureException(VulkanFeatureRefusal.ColorAttachmentBlendUnsupported,
+                    Message(nameof(CreateGraphicsPipeline)))
+                {
+                    FeatureName = "VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT",
+                    Format = (GpuPixelFormat)refusal.invalid_value,
+                    AttachmentIndex = (int)refusal.binding,
+                };
             case KHAOZ_GPU_REASON_PIPELINE_ENUM:
                 var field = (khaoz_gpu_pipeline_field)refusal.binding;
                 string parameter = field switch
@@ -151,6 +169,21 @@ internal sealed unsafe partial class CppGpuFactory
         KHAOZ_GPU_PIPELINE_FIELD_BLEND_OPERATION => (GpuBlendFunction)value,
         KHAOZ_GPU_PIPELINE_FIELD_PIXEL_FORMAT => (GpuPixelFormat)value,
         _ => value,
+    };
+
+    static string PipelineLimitName(khaoz_gpu_pipeline_limit limit) => limit switch
+    {
+        KHAOZ_GPU_PIPELINE_LIMIT_BOUND_SETS => "maxBoundDescriptorSets",
+        KHAOZ_GPU_PIPELINE_LIMIT_STAGE_SAMPLERS => "maxPerStageDescriptorSamplers",
+        KHAOZ_GPU_PIPELINE_LIMIT_STAGE_UNIFORM_BUFFERS => "maxPerStageDescriptorUniformBuffers",
+        KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_BUFFERS => "maxPerStageDescriptorStorageBuffers",
+        KHAOZ_GPU_PIPELINE_LIMIT_STAGE_SAMPLED_IMAGES => "maxPerStageDescriptorSampledImages",
+        KHAOZ_GPU_PIPELINE_LIMIT_STAGE_RESOURCES => "maxPerStageResources",
+        KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLERS => "maxDescriptorSetSamplers",
+        KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS => "maxDescriptorSetUniformBuffers",
+        KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS => "maxDescriptorSetStorageBuffers",
+        KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES => "maxDescriptorSetSampledImages",
+        _ => throw new ArgumentOutOfRangeException(nameof(limit), limit, "Unknown native pipeline limit."),
     };
 }
 

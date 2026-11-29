@@ -47,6 +47,10 @@ bool observe_shader_modes{};
 bool hold_descriptor_allocation{};
 bool descriptor_allocation_entered{};
 bool fail_descriptor_free{};
+bool limit_next_pipeline_descriptors{};
+bool limit_pipeline_descriptors{};
+bool disable_next_bgra8_blending{};
+bool disable_bgra8_blending{};
 struct shader_modes {
     uint32_t observed;
     uint32_t precise;
@@ -224,6 +228,25 @@ VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice device, VkPhysicalDeviceP
     }
 }
 
+VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDeviceProperties* result) {
+    const auto query =
+        entry_point<PFN_vkGetPhysicalDeviceProperties>(instance_proc(held_instance, "vkGetPhysicalDeviceProperties"));
+    query(device, result);
+    if (limit_pipeline_descriptors) {
+        result->limits.maxPerStageDescriptorSamplers = 1;
+        result->limits.maxPerStageResources = 2;
+        result->limits.maxDescriptorSetStorageBuffers = 1;
+    }
+}
+
+VKAPI_ATTR void VKAPI_CALL format_properties(VkPhysicalDevice device, VkFormat format, VkFormatProperties* result) {
+    const auto query = entry_point<PFN_vkGetPhysicalDeviceFormatProperties>(
+        instance_proc(held_instance, "vkGetPhysicalDeviceFormatProperties"));
+    query(device, format, result);
+    if (disable_bgra8_blending && format == VK_FORMAT_B8G8R8A8_UNORM)
+        result->optimalTilingFeatures &= ~khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
+}
+
 void record_shader_modes(const VkShaderModuleCreateInfo& desc) {
     constexpr uint32_t op_entry_point = 15;
     constexpr uint32_t op_execution_mode = 16;
@@ -299,6 +322,8 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
                                                VkInstance* result) {
     reject_adapters = std::exchange(reject_next_adapters, false);
     disable_float_controls = std::exchange(disable_next_float_controls, false);
+    limit_pipeline_descriptors = std::exchange(limit_next_pipeline_descriptors, false);
+    disable_bgra8_blending = std::exchange(disable_next_bgra8_blending, false);
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
     if (std::exchange(require_sync_validation, false)) {
@@ -457,6 +482,12 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::fail_next_descriptor_free:
         fail_descriptor_free = true;
         break;
+    case gpu_fixture_command::limit_pipeline_descriptors:
+        limit_next_pipeline_descriptors = true;
+        break;
+    case gpu_fixture_command::disable_bgra8_blending:
+        disable_next_bgra8_blending = true;
+        break;
     }
 }
 
@@ -485,6 +516,10 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
         return entry_point<PFN_vkVoidFunction>(enumerate_devices);
     if (symbol == "vkGetPhysicalDeviceProperties2")
         return entry_point<PFN_vkVoidFunction>(properties);
+    if (symbol == "vkGetPhysicalDeviceProperties")
+        return entry_point<PFN_vkVoidFunction>(core_properties);
+    if (symbol == "vkGetPhysicalDeviceFormatProperties")
+        return entry_point<PFN_vkVoidFunction>(format_properties);
     if (symbol == "vkGetPhysicalDeviceFeatures2")
         return entry_point<PFN_vkVoidFunction>(features);
     if (symbol == "vkGetDeviceProcAddr" && instance != VK_NULL_HANDLE) {

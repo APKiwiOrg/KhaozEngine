@@ -70,6 +70,9 @@ class graphics_pipeline_compiler {
 };
 
 class device;
+void require_pipeline_set_count(const VkPhysicalDeviceLimits& limits, uint32_t count);
+void require_pipeline_descriptor_limits(const VkPhysicalDeviceLimits& limits, const pipeline_set_layouts& sets,
+                                        uint32_t color_outputs);
 std::shared_ptr<graphics_pipeline> create_graphics_pipeline(device& owner, const shader_program& program,
                                                             pipeline_set_layouts sets,
                                                             const khaoz_gpu_graphics_pipeline_desc& desc);

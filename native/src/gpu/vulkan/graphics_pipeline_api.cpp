@@ -1,6 +1,5 @@
 #include "dispatch.hpp"
 
-#include <algorithm>
 #include <set>
 #include <utility>
 
@@ -53,23 +52,6 @@ void check_bindings(const shader_program& program, const pipeline_set_layouts& s
     }
 }
 
-void check_dynamic_limit(const pipeline_set_layouts& sets, uint32_t limit) {
-    constexpr auto dynamic_type = std::ranges::find(descriptor_types, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC);
-    constexpr auto type_index = static_cast<size_t>(dynamic_type - descriptor_types.begin());
-    uint32_t dynamic{};
-    for (const auto& layout : sets)
-        dynamic += layout->counts[type_index];
-    if (dynamic <= limit)
-        return;
-
-    khaoz_gpu_refusal details{};
-    details.reason = abi_u32(KHAOZ_GPU_REASON_PIPELINE_DYNAMIC_LIMIT);
-    details.invalid_value = dynamic;
-    details.binding = static_cast<uint32_t>(sets.size());
-    details.limit = limit;
-    throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The pipeline exceeds the dynamic uniform limit"};
-}
-
 } // namespace
 
 khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle owner,
@@ -81,9 +63,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle owne
         const auto program = registry().get<shader_program>(owner, request.program, KHAOZ_GPU_KIND_SHADER_PROGRAM);
         require_data(request.layouts, request.layout_count);
         const auto& limits = device.physical.properties.limits;
-        if (request.layout_count > limits.maxBoundDescriptorSets)
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
-                   "The pipeline exceeds the bound descriptor set limit");
+        require_pipeline_set_count(limits, request.layout_count);
         pipeline_set_layouts sets;
         sets.reserve(request.layout_count);
         for (const auto handle : std::span(request.layouts, request.layout_count))
@@ -92,7 +72,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle owne
         auto value = create_child_unlocked(device, lock, [&] {
             auto layouts = std::move(sets);
             check_bindings(*program, layouts);
-            check_dynamic_limit(layouts, limits.maxDescriptorSetUniformBuffersDynamic);
+            require_pipeline_descriptor_limits(limits, layouts, request.color_count);
             return create_graphics_pipeline(device, *program, std::move(layouts), request);
         });
         *pipeline = publish_child(device, lock, std::move(value), [&](const auto& child) {

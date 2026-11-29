@@ -1,4 +1,5 @@
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -39,6 +40,52 @@ public sealed partial class CandidateTests
 
         using var matching = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
         using var pipeline = device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, matching));
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void GraphicsPipelineReportsStageResourceLimit()
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.LimitPipelineDescriptors);
+        using var device = Open();
+        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
+        var desc = PipelineDescription(shaders, layout);
+        using var atLimit = device.Factory.CreateGraphicsPipeline(desc);
+
+        desc.Outputs = new(null, GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R8G8B8A8UNorm);
+        desc.BlendAttachments = [GpuBlendAttachment.OverrideBlend, GpuBlendAttachment.OverrideBlend];
+        var failure = Assert.Throws<VulkanDescriptorLimitException>(() => device.Factory.CreateGraphicsPipeline(desc));
+        Assert.Equal(VulkanDescriptorLimitRefusal.PipelineDescriptorLimitExceeded, failure.Reason);
+        Assert.Equal("maxPerStageResources", failure.LimitName);
+        Assert.Equal(GpuShaderStages.Fragment, failure.Stage);
+        Assert.Equal(3, failure.RequestedCount);
+        Assert.Equal(2u, failure.Limit);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void GraphicsPipelineReportsColorAttachmentBlendFormat()
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.DisableBgra8Blending);
+        using var device = Open();
+        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
+        var desc = PipelineDescription(shaders, layout);
+        desc.Outputs = new(null, GpuPixelFormat.B8G8R8A8UNorm);
+        desc.BlendAttachments = [GpuBlendAttachment.AlphaBlend];
+        var failure = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateGraphicsPipeline(desc));
+        Assert.Equal(VulkanFeatureRefusal.ColorAttachmentBlendUnsupported, failure.Reason);
+        Assert.Equal("VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT", failure.FeatureName);
+        Assert.Equal(GpuPixelFormat.B8G8R8A8UNorm, failure.Format);
+        Assert.Equal(0, failure.AttachmentIndex);
+
+        desc.BlendAttachments = [GpuBlendAttachment.OverrideBlend];
+        using var noBlend = device.Factory.CreateGraphicsPipeline(desc);
         AssertValidated(device);
     }
 

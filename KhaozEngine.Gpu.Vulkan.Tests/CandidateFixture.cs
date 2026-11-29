@@ -31,6 +31,8 @@ internal sealed class CandidateFixture : IDisposable
         HoldDescriptorAllocation = 21,
         AwaitDescriptorAllocation = 22,
         ReleaseDescriptorAllocation = 23,
+        LimitPipelineDescriptors = 25,
+        DisableBgra8Blending = 26,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

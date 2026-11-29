@@ -7,4 +7,6 @@ public enum VulkanFeatureRefusal
     RequiredFeatureMissing,
     /// <summary>Refuses a feature outside the native candidate profile.</summary>
     CandidateFeatureUnavailable,
+    /// <summary>Refuses blending on a color attachment whose format lacks blend support.</summary>
+    ColorAttachmentBlendUnsupported,
 }

@@ -226,6 +226,7 @@ def main():
     parser.add_argument("-p", required=True, type=Path, metavar="BUILD_DIR")
     build = parser.parse_args().p.resolve()
     vendor = (Path(__file__).resolve().parents[1] / "third_party").resolve()
+    generated_sdl = build / "src" / "platform" / "sdl"
 
     subject = build / "compile_commands.json"
     try:
@@ -236,7 +237,7 @@ def main():
         for entry in entries:
             directory = (build / entry["directory"]).resolve()
             source = (directory / entry["file"]).resolve()
-            if source.is_relative_to(vendor):
+            if source.is_relative_to(vendor) or source.is_relative_to(generated_sdl):
                 continue
             subject = source
             checked += 1

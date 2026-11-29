@@ -301,7 +301,7 @@ jobs:
             image: quay.io/pypa/manylinux_2_28_aarch64@sha256:126d9eea9d6b1717f3e17b2b3ac51da04ef159a5f935dac36fe92d621dc8f246
     env:
       BUILD_DIR: native/out/build/${{ matrix.preset }}
-      DOMAINS: ''
+      DOMAINS: platform
       PRESET: ${{ matrix.preset }}
       RID: ${{ matrix.rid }}
     steps:
@@ -321,10 +321,23 @@ jobs:
             export PATH="$PATH:/root/.local/bin"
             bash scripts/install-linux-build-packages.sh "$DOMAINS"
             command -v ninja >/dev/null || pipx install ninja==1.13.2
+            for tool in pkg-config pkgconf; do
+              while executable=$(type -P "$tool"); do mv -- "$executable" "$executable.disabled"; done
+              if command -v "$tool"; then exit 1; fi
+            done
             cmake --preset "$PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
             cmake --build --preset "$PRESET"
             ctest --preset "$PRESET" --no-tests=error
+            /opt/python/cp312-cp312/bin/python scripts/report-sdl-build.py "out/build/$PRESET"
           '
+          platform_test="$BUILD_DIR/src/platform/tests/khaoz_native_platform_tests"
+          platform_deps=$(readelf -d "$platform_test")
+          awk '/\(NEEDED\)/ {print}' <<< "$platform_deps"
+          unexpected=$(awk '/\(NEEDED\)/ && $NF !~ /^\[(lib(c|m|dl|pthread|rt)[.]so[.][0-9]+|ld-linux-[[:alnum:]_-]+[.]so[.][0-9]+)\]$/ {print}' <<< "$platform_deps")
+          if [[ -n "$unexpected" ]]; then
+            echo "::error::Unexpected platform test dependencies: $unexpected"
+            exit 1
+          fi
           library="$BUILD_DIR/libkhaoz_native.so"
           python3 native/scripts/check-native-abi.py --binary "$RID" "$library" --domains "$DOMAINS"
           deps=$(readelf -d "$library")
@@ -341,6 +354,9 @@ jobs:
         run: |
           (cd native && cmake --preset "$PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS" &&
             cmake --build --preset "$PRESET" && ctest --preset "$PRESET" --no-tests=error)
+          platform_test="$BUILD_DIR/src/platform/tests/khaoz_native_platform_tests"
+          otool -L "$platform_test"
+          ninja -C "$BUILD_DIR" -t commands khaoz_native_platform_tests | tail -1
           library="$BUILD_DIR/libkhaoz_native.dylib"
           python3 native/scripts/check-native-abi.py --binary "$RID" "$library" --domains "$DOMAINS"
           deps=$(otool -L "$library")
@@ -366,12 +382,26 @@ jobs:
           ctest --preset $env:PRESET --no-tests=error
           Pop-Location
 
+          dumpbin /NOLOGO /DEPENDENTS "$env:BUILD_DIR/src/platform/tests/khaoz_native_platform_tests.exe"
+          ninja -C $env:BUILD_DIR -t commands khaoz_native_platform_tests | Select-Object -Last 1
+
           $library = "$env:BUILD_DIR/khaoz_native.dll"
           python native/scripts/check-native-abi.py --binary $env:RID $library "--domains=$env:DOMAINS"
           $deps = dumpbin /NOLOGO /DEPENDENTS $library | Out-String
           if ($deps -match 'VCRUNTIME|MSVCP|ucrtbase|api-ms-win-crt') {
             throw "The Windows native library imports the dynamic C++ runtime."
           }
+      - name: Record SDL compile inputs and verify vendored bytes
+        shell: bash
+        run: |
+          export PYTHON=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export PYTHON=python
+          fi
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            "$PYTHON" native/scripts/report-sdl-build.py "$BUILD_DIR"
+          fi
+          sh native/scripts/refresh-third-party.sh --check
       - name: 'Test: managed native loader'
         shell: bash
         run: |
@@ -400,6 +430,7 @@ jobs:
       CLANG: clang-18
       CC: clang-18
       CXX: clang++-18
+      DOMAINS: platform
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -412,7 +443,8 @@ jobs:
       - name: Install LLVM tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-18
+          sudo apt-get install -y clang-18 libwayland-dev libegl-dev libxkbcommon-dev libdbus-1-dev libudev-dev \
+            libx11-dev libxcursor-dev libxext-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev libxss-dev libxtst-dev
           pipx install clang-format==23.1.5
           pipx install clang-tidy==23.1.4
       - name: Verify ABI declarations and vendored bytes
@@ -423,7 +455,11 @@ jobs:
       - name: Check first-party compile commands and sources
         working-directory: native
         run: |
-          cmake --preset linux-x64-asan
+          for tool in pkg-config pkgconf; do
+            while executable=$(type -P "$tool"); do sudo mv -- "$executable" "$executable.disabled"; done
+            if command -v "$tool"; then exit 1; fi
+          done
+          cmake --preset linux-x64-asan -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           python3 scripts/check-vendored-includes.py -p out/build/linux-x64-asan
           git ls-files -z -- 'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --
@@ -431,14 +467,16 @@ jobs:
           import json
           from pathlib import Path
           vendor = Path("third_party").resolve()
-          commands = json.loads(Path("out/build/linux-x64-asan/compile_commands.json").read_text())
+          build = Path("out/build/linux-x64-asan").resolve()
+          commands = json.loads((build / "compile_commands.json").read_text())
           for source in sorted({Path(c["file"]).resolve() for c in commands}):
-              if not source.is_relative_to(vendor):
+              if not (source.is_relative_to(vendor) or source.is_relative_to(build / "src/platform/sdl")):
                   print(source)
           ' | xargs -n 1 -P 4 clang-tidy -quiet -p out/build/linux-x64-asan --config-file="$PWD/.clang-tidy"
       - name: Test with ASan and UBSan
         working-directory: native
         env:
+          ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: halt_on_error=1
         run: |
           cmake --build --preset linux-x64-asan

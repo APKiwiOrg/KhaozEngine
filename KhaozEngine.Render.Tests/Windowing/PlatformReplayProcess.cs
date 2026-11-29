@@ -89,13 +89,57 @@ internal static class PlatformReplayProcess
     internal static void Minimized(uint window, bool minimized) => Assert.Equal(1, SetMinimized(window, minimized ? 1 : 0));
     internal static void Focus(uint window) => Assert.Equal(1, SetFocus(window));
     internal static void KeyDown(uint window, ScanCode code, bool repeat = false) =>
-        Assert.Equal(1, PostKey(window, (int)code, repeat ? 1 : 0));
-    internal static void Text(uint window, bool committed) => Assert.Equal(1, PostText(window, committed ? 1 : 0));
+        Assert.Equal(1, PostKey(new KeySample(window, code, repeat)));
+    internal static void Text(uint window, bool committed) =>
+        Assert.Equal(1, PostText(new TextSample(window, committed)));
     internal static void Pointer(uint window, float x, float y, float dx = 0, float dy = 0, bool button = false) =>
-        Assert.Equal(1, PostPointer(window, button ? 1 : 0, x, y, dx, dy));
-    internal static void Wheel(uint window, int copies = 1) => Assert.Equal(copies, PostWheel(window, copies));
-    internal static void SetPad(uint id, bool down, short leftY) => Assert.Equal(1, WritePad(id, down ? 1 : 0, leftY));
+        Assert.Equal(1, PostPointer(new PointerSample(window, x, y, dx, dy, button)));
+    internal static void Wheel(uint window, int copies = 1) =>
+        Assert.Equal(copies, PostWheel(new WheelSample(window, copies)));
+    internal static void SetPad(uint id, bool down, short leftY) =>
+        Assert.Equal(1, WritePad(new PadSample(id, leftY, down)));
     internal static void DetachPad(uint id) => Assert.Equal(1, RemovePad(id));
+
+    [StructLayout(LayoutKind.Sequential)]
+    readonly struct KeySample(uint window, ScanCode code, bool repeat)
+    {
+        public readonly uint Window = window;
+        public readonly int ScanCode = (int)code;
+        public readonly int Repeat = repeat ? 1 : 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    readonly struct TextSample(uint window, bool committed)
+    {
+        public readonly uint Window = window;
+        public readonly int Committed = committed ? 1 : 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    readonly struct PointerSample(uint window, float x, float y, float dx, float dy, bool button)
+    {
+        public readonly uint Window = window;
+        public readonly int Button = button ? 1 : 0;
+        public readonly float X = x;
+        public readonly float Y = y;
+        public readonly float Dx = dx;
+        public readonly float Dy = dy;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    readonly struct WheelSample(uint window, int copies)
+    {
+        public readonly uint Window = window;
+        public readonly int Copies = copies;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    readonly struct PadSample(uint id, short leftY, bool down)
+    {
+        public readonly uint Id = id;
+        public readonly short LeftY = leftY;
+        public readonly ushort Down = (ushort)(down ? 1 : 0);
+    }
 
     const string Fixture = "khaoz_platform_replay";
 
@@ -112,22 +156,22 @@ internal static class PlatformReplayProcess
     static extern int SetMinimized(uint window, int minimized);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_key", CallingConvention = CallingConvention.Cdecl)]
-    static extern int PostKey(uint window, int code, int repeat);
+    static extern int PostKey(in KeySample sample);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_text", CallingConvention = CallingConvention.Cdecl)]
-    static extern int PostText(uint window, int sample);
+    static extern int PostText(in TextSample sample);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_pointer", CallingConvention = CallingConvention.Cdecl)]
-    static extern int PostPointer(uint window, int button, float x, float y, float dx, float dy);
+    static extern int PostPointer(in PointerSample sample);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_wheel", CallingConvention = CallingConvention.Cdecl)]
-    static extern int PostWheel(uint window, int copies);
+    static extern int PostWheel(in WheelSample sample);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_attach_pad", CallingConvention = CallingConvention.Cdecl)]
     internal static extern uint AttachPad();
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_set_pad", CallingConvention = CallingConvention.Cdecl)]
-    static extern int WritePad(uint id, int down, short leftY);
+    static extern int WritePad(in PadSample sample);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_detach_pad", CallingConvention = CallingConvention.Cdecl)]
     static extern int RemovePad(uint id);

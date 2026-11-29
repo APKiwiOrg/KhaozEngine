@@ -95,7 +95,7 @@ class Dyadic {
         if (out.sign_ < 0) {
             uint64_t one = 1;
             for (auto& word : out.words_) {
-                one += ~word;
+                one += 0xFFFFFFFFull - word;
                 word = uint32_t(one);
                 one >>= 32u;
             }

@@ -5,3 +5,5 @@ khaoz_cloth_reset
 khaoz_cloth_release
 khaoz_cloth_correct
 khaoz_cloth_remove_support
+khaoz_cloth_correct_contacts
+khaoz_cloth_reject_tick

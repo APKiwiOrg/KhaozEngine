@@ -14,12 +14,19 @@ UnassignedBody WearableCloth::create_body(JPH::BodyInterface& interface, std::sp
         settings->mVertices[i].mPosition = {fitted[i].x, fitted[i].y, fitted[i].z};
     JPH::SoftBodyCreationSettings creation(settings, JPH::RVec3::sZero(), JPH::Quat::sIdentity(), cloth_layer);
     creation.mNumIterations = iterations;
-    creation.mFriction = kinetic_friction;
+    creation.mFriction = 0;
     creation.mVertexRadius = half_thickness;
-    creation.mLinearDamping = damping;
+    creation.mLinearDamping = 0;
     creation.mAllowSleeping = false;
     creation.mUpdatePosition = false;
-    return UnassignedBody(interface.CreateSoftBodyWithoutID(creation), {&interface});
+    UnassignedBody body(interface.CreateSoftBodyWithoutID(creation), {&interface});
+    if (body) {
+        auto& particles = *static_cast<JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
+        particles.SetKhaozConstraintDamping(damping);
+        if (air_decay > 0)
+            particles.SetGravityFactor(0);
+    }
+    return body;
 }
 
 void WearableCloth::skin(JPH::Body& body, std::span<const khaoz_vec3> targets, JPH::TempAllocator& scratch) {
@@ -42,7 +49,7 @@ bool WearableCloth::capture(JPH::Body& body) {
         auto contact = contacts[i];
         if (contact.normal_response == 0)
             contact.before_friction = position;
-        candidate[i] = {accepted[i].current, position, nodes[i].source_id, contact};
+        candidate[i] = {solver_opening[i], position, nodes[i].source_id, contact};
     }
     return true;
 }
@@ -63,10 +70,17 @@ bool World::capture_cloth_tick() {
 void World::finish_cloth_tick(bool accept) noexcept {
     for (const auto& cloth : wearable_cloth_) {
         if (accept) {
-            cloth->accepted.swap(cloth->candidate);
-            cloth->generation = cloth->staged;
+            for (size_t i = 0; i < cloth->candidate.size(); ++i)
+                cloth->solver_opening[i] = cloth->candidate[i].current;
+            cloth->advanced = cloth->staged;
+            if (!cloth->reject_readback) {
+                cloth->accepted.swap(cloth->candidate);
+                cloth->generation = cloth->staged;
+            }
         }
         cloth->staged = 0;
+        cloth->corrected = false;
+        cloth->reject_readback = false;
     }
 }
 

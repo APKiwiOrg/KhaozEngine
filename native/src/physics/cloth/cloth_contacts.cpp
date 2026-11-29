@@ -44,7 +44,7 @@ void CosmeticContacts::OnSoftBodyContactAdded(const JPH::Body& body, const JPH::
         const auto support =
             std::ranges::find_if(cloth.support_motion, [&](const auto& row) { return row.id == rigid; });
         const auto normal = -manifold.GetContactNormal(particle);
-        const auto opening = inverse * to_vec(cloth.accepted[i].current);
+        const auto opening = inverse * to_vec(cloth.solver_opening[i]);
         const auto prior_motion = cloth.prior_velocity[i] * cloth_tick_seconds;
         const auto stock_delta = particle.mPosition - opening;
         const auto load = particle.mKhaozContactProjection * float(cloth.iterations);
@@ -60,8 +60,6 @@ void CosmeticContacts::OnSoftBodyContactAdded(const JPH::Body& body, const JPH::
 
         const auto point = transform * manifold.GetLocalContactPoint(particle);
         const auto motion = tangent(inverse.Multiply3x3(point - support->closing_to_opening * point), normal);
-        if (motion.LengthSq() <= 1e-16f)
-            continue;
         const auto relative = tangent(prior_motion - motion, normal);
         const auto actual = tangent(stock_delta, normal);
         // Jolt uses the static-frame friction branch for kinematic body contacts.

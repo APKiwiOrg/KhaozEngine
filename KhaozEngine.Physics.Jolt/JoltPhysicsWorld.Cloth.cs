@@ -36,7 +36,7 @@ internal sealed partial class JoltPhysicsWorld
     internal ulong InstallClothSupport(PhysicsShape shape, Pose pose, ulong id, float friction, bool cosmeticOnly = true)
     {
         using var write = EnterClothMutation();
-        if (shape is not (BoxShape or CapsuleShape or SphereShape or ConvexHullShape) ||
+        if (shape is not (BoxShape or CapsuleShape or SphereShape or ConvexHullShape or TriangleMeshShape) ||
             shape is ConvexHullShape { Points.Length: > 64 } || _clothSupportShapes.Count >= 64)
             throw new ArgumentException("Cloth supports require a bounded convex shape.", nameof(shape));
 
@@ -60,6 +60,7 @@ internal sealed partial class JoltPhysicsWorld
             khaoz_shape_kind.KHAOZ_SHAPE_SPHERE => new WearableClothSupport(installed.body, Pose.Identity,
                 Vector3.Zero, size.X),
             khaoz_shape_kind.KHAOZ_SHAPE_BOX => new WearableClothSupport(installed.body, Pose.Identity, size),
+            khaoz_shape_kind.KHAOZ_SHAPE_MESH => ReadClothMesh(installed.shape, leaf.leaf_id) with { Body = installed.body },
             _ => ReadClothHull(installed.body, installed.shape, leaf, true),
         };
         _clothSupportShapes.Add(installed.body, geometry);
@@ -76,21 +77,27 @@ internal sealed partial class JoltPhysicsWorld
         ClothMovedSupports();
     }
 
-    internal WearableClothPose WithInstalledClothScene(in WearableClothPose pose) =>
-        WithInstalledClothScene(pose, CopyLiveLeafBounds());
+    internal WearableClothPose WithInstalledClothScene(in WearableClothPose pose, in ClothSweptGeometry.Bounds swept) =>
+        WithInstalledClothScene(pose, swept, CopyLiveLeafBounds());
 
-    internal WearableClothPose WithInstalledClothScene(in WearableClothPose pose, ReadOnlySpan<khaoz_leaf_bounds> leaves)
+    internal WearableClothPose WithInstalledClothScene(in WearableClothPose pose, in ClothSweptGeometry.Bounds swept,
+        ReadOnlySpan<khaoz_leaf_bounds> leaves)
     {
         if (leaves.IsEmpty)
             return pose;
 
-        var supports = new List<WearableClothSupport>(pose.Supports.Length + leaves.Length);
+        var supports = new List<WearableClothSupport>(Math.Min(64, pose.Supports.Length + leaves.Length));
         foreach (var support in pose.Supports.Span)
             supports.Add(support);
         foreach (ref readonly var leaf in leaves)
         {
             if (_registeredClothShapes.ContainsValue(leaf.shape))
                 continue;
+            if (leaf.mobility == (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC &&
+                !swept.Overlaps(new ClothSweptGeometry.Bounds(Vector(leaf.minimum), Vector(leaf.maximum))))
+                continue;
+            if (supports.Count == 64)
+                return pose with { SceneOverflow = true };
             var key = (leaf.shape, leaf.leaf_id);
             if (!_worldClothShapes.TryGetValue(key, out var geometry))
             {
@@ -100,12 +107,6 @@ internal sealed partial class JoltPhysicsWorld
 
             Pose placement = new(Vector(leaf.pose.position), new(leaf.pose.orientation.x, leaf.pose.orientation.y,
                 leaf.pose.orientation.z, leaf.pose.orientation.w));
-            if (geometry.ConservativeBounds)
-            {
-                Vector3 minimum = Vector(leaf.minimum), maximum = Vector(leaf.maximum);
-                geometry = geometry with { Extents = .5f * (maximum - minimum) };
-                placement = Pose.At(.5f * (minimum + maximum));
-            }
             supports.Add(geometry with { Pose = placement });
         }
         return pose with { Supports = supports.ToArray() };
@@ -122,9 +123,50 @@ internal sealed partial class JoltPhysicsWorld
             khaoz_shape_kind.KHAOZ_SHAPE_SPHERE => new(token, Pose.Identity, Vector3.Zero, size.X),
             khaoz_shape_kind.KHAOZ_SHAPE_BOX => new(token, Pose.Identity, size),
             khaoz_shape_kind.KHAOZ_SHAPE_HULL => ReadClothHull(token, token, leaf, false),
-            _ => new(token, Pose.Identity, Vector3.One, ConservativeBounds: true),
+            khaoz_shape_kind.KHAOZ_SHAPE_CYLINDER => ReadClothCylinder(token, size),
+            _ => ReadClothMesh(token, bounds.leaf_id),
         };
         return geometry with { Leaf = bounds.leaf_id };
+    }
+
+    private WearableClothSupport ReadClothMesh(ulong shape, uint leaf)
+    {
+        var facets = ImmutableArray.CreateBuilder<ClothSweptGeometry.Triangle>();
+        Vector3 extent = Vector3.Zero;
+        foreach (var row in CopyShapeTriangles(shape))
+        {
+            if (row.leaf_id != leaf)
+                continue;
+            var triangle = new ClothSweptGeometry.Triangle(Vector(row.a), Vector(row.b), Vector(row.c));
+            facets.Add(triangle);
+            extent = Vector3.Max(extent, Vector3.Max(Vector3.Abs(triangle.Min), Vector3.Abs(triangle.Max)));
+        }
+        return new(shape, Pose.Identity, extent, Mesh: facets.ToImmutable());
+    }
+
+    private static WearableClothSupport ReadClothCylinder(ulong shape, Vector3 size)
+    {
+        const int sides = 32;
+        float radius = size.X / MathF.Cos(MathF.PI / sides);
+        float half = .5f * size.Y;
+        var vertices = ImmutableArray.CreateBuilder<Vector3>(2 * sides);
+        var faces = ImmutableArray.CreateBuilder<WearableClothTriangle>();
+        for (int i = 0; i < sides; i++)
+        {
+            float angle = MathF.Tau * i / sides;
+            float x = radius * MathF.Cos(angle), z = radius * MathF.Sin(angle);
+            vertices.Add(new(x, -half, z));
+            vertices.Add(new(x, half, z));
+            int a = 2 * i, b = 2 * ((i + 1) % sides);
+            faces.Add(new(a, b, b + 1));
+            faces.Add(new(a, b + 1, a + 1));
+            if (i > 0 && i + 1 < sides)
+            {
+                faces.Add(new(0, b, a));
+                faces.Add(new(1, a + 1, b + 1));
+            }
+        }
+        return new(shape, Pose.Identity, Vector3.Zero, HullVertices: vertices.MoveToImmutable(), HullFaces: faces.ToImmutable());
     }
 
     internal WearableClothSupport ClothSupportAt(ulong body, Pose pose)

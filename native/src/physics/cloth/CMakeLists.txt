@@ -5,6 +5,7 @@ set(cloth_fp_boundaries
     "${CMAKE_CURRENT_SOURCE_DIR}/cloth_history.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/cloth_contacts.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/cloth_correction.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cloth_material.cpp"
 
 )
 

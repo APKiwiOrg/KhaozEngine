@@ -60,30 +60,39 @@ authored fitted material as its seed and validates intrinsic lining, outer and r
 against the posed supports. The fixed band follows separate skin targets.
 
 The proof reads represented leaf geometry and live or pending transforms for ordinary world
-colliders, including statics installed by gameplay. For other represented leaf types it uses
-conservative bounds. Registered moving supports use the same geometry as their installed
+colliders, including statics installed by gameplay. Meshes use represented triangle surfaces
+and cylinders have an outward convex approximation. Conservative swept bounds discard distant
+statics and cap the tracked scene to 64 leaves. Registered moving supports use the same geometry as their installed
 colliders and a complete pose set. Cosmetic-only supports collide with cloth and stay out of
 rigid queries and replay evidence. Outfit swaps can retire them through the cloth support
 removal command. A shared gameplay support keeps its ordinary rigid behavior.
 
 The visible proof tests actual adjacent fixed intervals and the requested presentation. It
-checks moving supports and non-neighbor folds, and can project a capsule witness back through
-the detailed mapping to free material nodes. Each projection pass fits within a total 4 mm
-per-node displacement, checks pins and material strain, and proves the resulting sweep under
-one shared work budget. The projection uses the closest face or edge witness and validates
+checks moving supports and non-neighbor folds. The bounded face solver projects the active
+capsule contact inequalities together through the detailed mapping to free material nodes.
+It limits total node displacement to 4 mm, checks skin and strains and proves the resulting
+sweep under one shared work budget. The projection uses the closest face or edge witness and validates
 the free nodes against the posed skin, max distance and backstop. The world writer applies
 validated positions and a bounded normal velocity correction to Jolt's pending cloth state
 before publishing the tick. The next tick starts from those positions. During a refused
 interval the last published surface stays readable. Publication resumes after an endpoint refit
 and a clear continuous tick. The posed fallback uses the same checks during handoff.
 
-Native publish copies material history in source order. Coordinate re-expression translates
+Native publish copies accepted material in source order. Refused endpoints advance the private
+solver recovery history while rigid publication completes and the accepted cloth stays readable. Coordinate re-expression translates
 material, proof and published histories with the epoch and keeps any refused interval active.
 Teleport recreates the solver body from the fitted reset positions so Jolt computes
 both local bounds before discovering destination contacts. The solver's kinematic contact
-callback reads the normal displacement accumulated at the plane constraints and
-caps both added position and velocity changes to a 1 mm equivalent per tick. The ABI exposes
+callback reads the normal displacement accumulated at the plane constraints. The cloth
+adapter uses one support-relative friction law with stock cloth friction zero. Face corrections
+carry the witness normal, support motion and load to the native velocity update. The 1 mm
+tangential cap applies to particle displacement and velocity changes. The ABI exposes
 the pre-friction position, normal response and applied deltas for qualification receipts.
+
+Membrane edge compliance is scaled by contributing rest area and the material coordinate
+metric. The solver receives strain damping separately from isotropic decay. Authored normal
+air drag projects the gravity-predicted velocity along rest-area weighted current face
+normals and decays the projected velocity at the coefficient divided by density.
 
 The ordinary headless suite verifies the named holds and generation retention. The spike workflow's
 `Test: cloth-qualification` job runs the four cape rows with `KE_JOLT_CLOTH_QUALIFY=1`. That

@@ -54,6 +54,8 @@ typedef struct khaoz_cloth_bind_desc {
     float damping;
     uint32_t solver_iterations;
     uint64_t epoch;
+    float normal_air_drag;
+    float density;
 } khaoz_cloth_bind_desc;
 
 typedef struct khaoz_cloth_support {
@@ -100,6 +102,12 @@ typedef struct khaoz_cloth_vertex {
     khaoz_cloth_contact contact;
 } khaoz_cloth_vertex;
 
+typedef struct khaoz_cloth_face_response {
+    khaoz_vec3 normal;
+    khaoz_vec3 support_motion;
+    float load;
+} khaoz_cloth_face_response;
+
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_bind(khaoz_token world, const khaoz_cloth_bind_desc* desc,
                                                    khaoz_token* cloth);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_pose(khaoz_token world, khaoz_token cloth,
@@ -108,6 +116,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_read(khaoz_token world, khaoz_toke
                                                    khaoz_cloth_vertex* dst, uint32_t cap, khaoz_counts* counts);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_correct(khaoz_token world, khaoz_token cloth, uint64_t generation,
                                                       const khaoz_vec3* positions, uint32_t count);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_correct_contacts(khaoz_token world, khaoz_token cloth,
+                                                               uint64_t generation, const khaoz_vec3* positions,
+                                                               const khaoz_cloth_face_response* response,
+                                                               uint32_t count);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_reject_tick(khaoz_token world, khaoz_token cloth, uint64_t generation);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_remove_support(khaoz_token world, khaoz_token support);
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_reset(khaoz_token world, khaoz_token cloth,

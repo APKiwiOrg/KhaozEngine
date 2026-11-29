@@ -79,9 +79,15 @@ public sealed class WearableClothReviewTests
         var corrected = session.CurrentMaterial.ToArray();
         Assert.True(corrected[0].Y - session.NativeContactEvidence[0].current.y > .0001f);
 
-        session.Advance(new(2d / 120, new[] { moved }, moved));
+        var retreat = pose;
+        status = session.Advance(new(2d / 120, new[] { retreat }, retreat));
+        Assert.Equal(WearableClothRefusal.None, status.Reason);
         for (int i = 0; i < corrected.Length; i++)
             Assert.Equal(corrected[i], JoltPhysicsWorld.Vector(session.NativeContactEvidence[i].previous));
+
+        float expectedGravity = 9.81f * (17f / 32f) / (120 * 120);
+        Assert.InRange(session.NativeContactEvidence[0].current.y, corrected[0].Y - expectedGravity - .00012f,
+            corrected[0].Y - expectedGravity + .00012f);
     }
 
     [Fact]

@@ -99,7 +99,9 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
     const FpScope fp;
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
-    if (pending_.id || !valid(desc))
+    if (pending_.id || !valid(desc) || !std::isfinite(desc.density) || desc.density <= 0 ||
+        !std::isfinite(desc.normal_air_drag) || desc.normal_air_drag < 0 ||
+        !std::isfinite(desc.normal_air_drag / desc.density))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
     JPH::Ref<JPH::SoftBodySharedSettings> settings = new JPH::SoftBodySharedSettings;
@@ -114,12 +116,15 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
     cloth->iterations = desc.solver_iterations;
     cloth->half_thickness = desc.half_thickness;
     cloth->damping = desc.damping;
+    cloth->air_decay = desc.normal_air_drag / desc.density;
     cloth->static_friction = desc.static_friction;
     cloth->kinetic_friction = desc.kinetic_friction;
     cloth->nodes.assign(desc.nodes, desc.nodes + desc.node_count);
     cloth->accepted.resize(desc.node_count);
     cloth->candidate.resize(desc.node_count);
     cloth->opening.resize(desc.node_count);
+    cloth->solver_opening.resize(desc.node_count);
+    cloth->setup_material();
     cloth->closing.resize(desc.node_count);
     cloth->joints.resize(desc.node_count);
     cloth->contacts.resize(desc.node_count);
@@ -130,6 +135,7 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
         const auto& node = desc.nodes[i];
         cloth->accepted[i] = {node.fitted, node.fitted, node.source_id, {0, {}, node.fitted, {}, {}, 0}};
         cloth->opening[i] = node.fitted;
+        cloth->solver_opening[i] = node.fitted;
     }
 
     HandleTable<std::shared_ptr<WearableCloth>, HandleKind::cloth>::Reservation reservation(cloth_);

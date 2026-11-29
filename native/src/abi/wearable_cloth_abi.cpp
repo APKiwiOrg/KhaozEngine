@@ -57,3 +57,20 @@ khaoz_status KHAOZ_CALL khaoz_cloth_remove_support(khaoz_token world, khaoz_toke
     return khaoz::abi::with_world<std::unique_lock<std::shared_mutex>>(
         world, [&](auto& value) { return value.remove_cloth_support(support); });
 }
+
+// World, cloth and generation occupy fixed ABI slots. NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_cloth_correct_contacts(khaoz_token world, khaoz_token cloth, uint64_t generation,
+                                                     const khaoz_vec3* positions,
+                                                     const khaoz_cloth_face_response* response, uint32_t count) {
+    if (!positions || !response || count == 0 || count > 4096)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    return khaoz::abi::with_world<std::unique_lock<std::shared_mutex>>(world, [&](auto& value) {
+        return value.correct_cloth(cloth, std::span(positions, count), generation, std::span(response, count));
+    });
+}
+
+// World, cloth and generation occupy fixed ABI slots. NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_cloth_reject_tick(khaoz_token world, khaoz_token cloth, uint64_t generation) {
+    return khaoz::abi::with_world<std::unique_lock<std::shared_mutex>>(
+        world, [&](auto& value) { return value.reject_cloth_tick(cloth, generation); });
+}

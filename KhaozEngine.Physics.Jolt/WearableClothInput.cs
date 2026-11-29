@@ -43,12 +43,12 @@ internal readonly record struct WearableClothMaterialTriangle(WearableClothLayer
 internal readonly record struct WearableClothBind(ulong Source, WearableClothNode[] Nodes, WearableClothTriangle[] Faces,
     WearableClothEdge[] Edges, WearableClothBend[] Bends, WearableClothDetail[] Detail, WearableClothTriangle[] VisibleFaces,
     float HalfThickness, float StaticFriction, float KineticFriction, float Damping,
-    ImmutableArray<WearableClothMaterialTriangle> Material = default);
+    ImmutableArray<WearableClothMaterialTriangle> Material = default, float NormalAirDrag = 0, float Density = 1);
 internal readonly record struct WearableClothSupport(ulong Body, Pose Pose, Vector3 Extents, float Radius = 0,
     ImmutableArray<Vector3> HullVertices = default, ImmutableArray<WearableClothTriangle> HullFaces = default,
-    uint Leaf = 0, bool ConservativeBounds = false);
+    uint Leaf = 0, ImmutableArray<ClothSweptGeometry.Triangle> Mesh = default);
 internal readonly record struct WearableClothPose(ulong Epoch, ReadOnlyMemory<Vector3> Skin, ReadOnlyMemory<Vector3> Fallback,
-    ReadOnlyMemory<WearableClothSupport> Supports);
+    ReadOnlyMemory<WearableClothSupport> Supports, bool SceneOverflow = false);
 internal readonly record struct WearableClothFrame(double Time, ReadOnlyMemory<WearableClothPose> Ticks,
     WearableClothPose Pose, float ClothWeight = 1);
 
@@ -64,6 +64,7 @@ internal enum WearableClothRefusal
     RefusedInterval,
     SkinConstraint,
     SupportValidation,
+    NativeWriteback,
 }
 
 internal readonly record struct WearableClothWitness(int Face, int OtherFace, ulong Support, float SignedDistance,
@@ -73,7 +74,7 @@ internal enum WearableClothFitFailure { None, NoCorrection, ExcessStrain, Unreso
 
 internal readonly record struct WearableClothStatus(WearableClothRefusal Reason, ulong Source, ulong Epoch,
     int BroadVisits = 0, int NarrowCandidates = 0, WearableClothWitness Witness = default, bool Recovered = false,
-    int Tick = 0, WearableClothFitFailure FitFailure = WearableClothFitFailure.None);
+    int Tick = 0, WearableClothFitFailure FitFailure = WearableClothFitFailure.None, int NativeStatus = 0);
 
 internal readonly record struct WearableClothSurface(ulong Generation, ReadOnlyMemory<Vector3> Previous,
     ReadOnlyMemory<Vector3> Current, WearableClothStatus Status)

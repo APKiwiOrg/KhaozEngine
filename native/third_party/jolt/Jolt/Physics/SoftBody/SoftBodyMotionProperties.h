@@ -106,6 +106,7 @@ public:
 	const AABox &						GetLocalBounds() const						{ return mLocalBounds; }
 
 	void								RefreshKhaozContactBounds(float inDeltaTime, Vec3Arg inGravityDisplacement);
+	void								SetKhaozConstraintDamping(float inSeconds) { mKhaozConstraintDamping = inSeconds; }
 
 	/// Get the volume of the soft body. Note can become negative if the shape is inside out!
 	float								GetVolume() const							{ return GetVolumeTimesSix() / 6.0f; }
@@ -345,6 +346,7 @@ private:
 	atomic<bool>						mNeedContactCallback = false;				///< True if the soft body has collided with anything in the last update
 	bool								mEnableSkinConstraints = true;				///< If skin constraints are enabled
 	bool								mSkinStatePreviousPositionValid = false;	///< True if the skinning was updated in the last update so that the previous position of the skin state is valid
+	float								mKhaozConstraintDamping = 0.0f;
 };
 
 JPH_NAMESPACE_END

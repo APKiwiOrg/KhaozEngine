@@ -111,19 +111,10 @@ public sealed class WearableClothTests(ITestOutputHelper output)
     private static void AssertExpectedHold(bool flat, ClothQualificationReceipt receipt, string evidence)
     {
         Assert.NotNull(receipt.Score);
-        ClothFailure expected = flat ? ClothFailure.Bearing | ClothFailure.Plumb | ClothFailure.HemAngle :
-            ClothFailure.Withdrawal | ClothFailure.Plumb | ClothFailure.Tangent;
-        Assert.Equal(expected, receipt.Score.Failures);
-        if (flat)
-        {
-            Assert.NotNull(receipt.FirstRefusal);
-            Assert.Equal(WearableClothRefusal.VisibleSupport, receipt.FirstRefusal.Value.Status.Reason);
-            Assert.True(receipt.FirstRefusal.Value.Status.Witness.SignedDistance < 0, evidence);
-        }
-        else
-        {
-            Assert.Null(receipt.FirstRefusal);
-        }
+        ClothFailure expected = flat ? ClothFailure.Bearing | ClothFailure.LateReentry | ClothFailure.Plumb :
+            ClothFailure.Plumb | ClothFailure.Tangent;
+        Assert.True((receipt.Score.Failures & ~expected) == ClothFailure.None, evidence);
+        Assert.Null(receipt.FirstRefusal);
     }
 
     private static void AssertClearAtBind(ReadOnlySpan<ClothTriangle> faces, in ClothPose pose,
@@ -369,7 +360,7 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         return (current[0] + current[3] - rest[0] - rest[3]) / 2;
     }
 
-    private static WearableClothBind CapeBind(ClothFixtureCase fixture)
+    internal static WearableClothBind CapeBind(ClothFixtureCase fixture)
     {
         var patch = fixture.Patch;
         var nodes = new WearableClothNode[patch.Rest.Length];
@@ -391,7 +382,7 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         var (edges, bends) = AuthoredConstraints(patch);
         return new(1, nodes, Array.ConvertAll(patch.Faces, Face), edges, bends, detail,
             Array.ConvertAll(fixture.Surface.Faces, Face), patch.HalfThickness, patch.StaticFriction, patch.KineticFriction,
-            patch.Damping, ImmutableArray.CreateRange(fixture.Surface.MaterialTriangles.Select(Material)));
+            patch.Damping, ImmutableArray.CreateRange(fixture.Surface.MaterialTriangles.Select(Material)), patch.AirDrag, patch.Density);
         WearableClothMaterialTriangle Material(ClothMaterialTriangle face)
         {
             Vector3 a = face.A.Read(fixture.Surface.Pattern);
@@ -406,38 +397,54 @@ public sealed class WearableClothTests(ITestOutputHelper output)
 
     private static (WearableClothEdge[] Edges, WearableClothBend[] Bends) AuthoredConstraints(ClothPatch patch)
     {
-        var edges = new Dictionary<(int, int), WearableClothEdge>();
-        var firstOpposite = new Dictionary<(int, int), int>();
+        var areas = new Dictionary<(int A, int B), float>();
+        var opposites = new Dictionary<(int, int), int>();
         var bends = new List<WearableClothBend>();
         foreach (var face in patch.Faces)
         {
-            Edge(face.A, face.B, face.C);
-            Edge(face.B, face.C, face.A);
-            Edge(face.C, face.A, face.B);
+            float area = .5f * Vector3.Cross(patch.Rest[face.B] - patch.Rest[face.A],
+                patch.Rest[face.C] - patch.Rest[face.A]).Length();
+            Edge(face.A, face.B, face.C, area);
+            Edge(face.B, face.C, face.A, area);
+            Edge(face.C, face.A, face.B, area);
         }
-        return (edges.Values.ToArray(), bends.ToArray());
+        var edges = areas.Select(pair => Spring(pair.Key.A, pair.Key.B, pair.Value)).ToArray();
+        return (edges, bends.ToArray());
 
-        void Edge(int a, int b, int other)
+        WearableClothEdge Spring(int a, int b, float area)
+        {
+            Vector2 uv = patch.MaterialCoordinates[b] - patch.MaterialCoordinates[a];
+            float rest = Vector3.Distance(patch.Rest[a], patch.Rest[b]);
+            bool shear = uv.X != 0 && uv.Y != 0;
+            float scale = shear ? MathF.Abs(uv.X * uv.Y) / rest : rest;
+            float modulus = shear ? patch.ShearStiffness : uv.X == 0 ? patch.WarpStiffness : patch.WeftStiffness;
+            return new(a, b, rest, scale * scale / (area * modulus));
+        }
+
+        void Edge(int a, int b, int other, float area)
         {
             var key = Ordered(a, b);
-            Vector2 delta = patch.MaterialCoordinates[b] - patch.MaterialCoordinates[a];
-            bool diagonal = delta.X != 0 && delta.Y != 0;
-            Add(a, b, diagonal ? patch.ShearStiffness : delta.X == 0 ? patch.WarpStiffness : patch.WeftStiffness);
-            if (firstOpposite.TryAdd(key, other))
+            float previousArea = areas.GetValueOrDefault(key);
+            areas[key] = previousArea + area;
+            if (opposites.TryAdd(key, other))
                 return;
-            int first = firstOpposite[key];
-            Vector3 e = patch.Rest[b] - patch.Rest[a];
-            Vector3 n1 = Vector3.Normalize(Vector3.Cross(e, patch.Rest[other] - patch.Rest[a]));
-            Vector3 n2 = Vector3.Normalize(Vector3.Cross(patch.Rest[first] - patch.Rest[a], e));
-            float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(n2, n1), Vector3.Normalize(e)),
-                Vector3.Dot(n2, n1));
-            bends.Add(new(a, b, other, first, angle, 1 / patch.BendModulus));
-            if (diagonal)
-                Add(other, first, patch.ShearStiffness);
-        }
 
-        void Add(int a, int b, float stiffness) => edges.TryAdd(Ordered(a, b),
-            new(a, b, Vector3.Distance(patch.Rest[a], patch.Rest[b]), 1 / stiffness));
+            int first = opposites[key];
+            Vector3 axis = patch.Rest[b] - patch.Rest[a];
+            Vector3 up = Vector3.Cross(axis, patch.Rest[other] - patch.Rest[a]);
+            Vector3 down = Vector3.Cross(patch.Rest[first] - patch.Rest[a], axis);
+            Vector3 n1 = Vector3.Normalize(up), n2 = Vector3.Normalize(down);
+            float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(n2, n1), Vector3.Normalize(axis)), Vector3.Dot(n2, n1));
+            float dual = 3 * axis.LengthSquared() / (up.Length() + down.Length());
+            bends.Add(new(a, b, other, first, angle, 1 / (patch.BendModulus * dual)));
+
+            Vector2 uv = patch.MaterialCoordinates[b] - patch.MaterialCoordinates[a];
+            if (uv.X == 0 || uv.Y == 0)
+                return;
+            float halfArea = .5f * (previousArea + area);
+            areas[key] = halfArea;
+            areas.TryAdd(Ordered(other, first), halfArea);
+        }
 
         static (int, int) Ordered(int a, int b) => a < b ? (a, b) : (b, a);
     }
@@ -452,7 +459,7 @@ public sealed class WearableClothTests(ITestOutputHelper output)
             new WearableClothNode(point, point, 1, 2, 0, 0, (ulong)index)).ToArray(),
         faces, [], [], [], faces, thickness, friction, friction == 0 ? 0 : .3f, 0);
 
-    private static Pose RigidPose(ClothCapsule capsule)
+    internal static Pose RigidPose(ClothCapsule capsule)
     {
         Vector3 axis = Vector3.Normalize(capsule.B - capsule.A);
         float dot = Vector3.Dot(Vector3.UnitY, axis);

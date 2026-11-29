@@ -121,7 +121,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_dynamics_layout(uint32_t record, uint32
 }
 
 KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_cloth_layout(uint32_t record, uint32_t member) {
-    static const uint32_t layouts[][16] = {
+    static const uint32_t layouts[][18] = {
         {7, SIZE(cloth_node), OFFSET(cloth_node, rest), OFFSET(cloth_node, fitted), OFFSET(cloth_node, inverse_mass),
          OFFSET(cloth_node, max_distance), OFFSET(cloth_node, backstop_distance), OFFSET(cloth_node, backstop_radius),
          OFFSET(cloth_node, source_id)},
@@ -130,12 +130,13 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_cloth_layout(uint32_t record, uint32_t 
          OFFSET(cloth_edge, compliance)},
         {6, SIZE(cloth_bend), OFFSET(cloth_bend, a), OFFSET(cloth_bend, b), OFFSET(cloth_bend, opposite_a),
          OFFSET(cloth_bend, opposite_b), OFFSET(cloth_bend, rest_angle), OFFSET(cloth_bend, compliance)},
-        {14, SIZE(cloth_bind_desc), OFFSET(cloth_bind_desc, nodes), OFFSET(cloth_bind_desc, triangles),
+        {16, SIZE(cloth_bind_desc), OFFSET(cloth_bind_desc, nodes), OFFSET(cloth_bind_desc, triangles),
          OFFSET(cloth_bind_desc, edges), OFFSET(cloth_bind_desc, bends), OFFSET(cloth_bind_desc, node_count),
          OFFSET(cloth_bind_desc, triangle_count), OFFSET(cloth_bind_desc, edge_count),
          OFFSET(cloth_bind_desc, bend_count), OFFSET(cloth_bind_desc, half_thickness),
          OFFSET(cloth_bind_desc, static_friction), OFFSET(cloth_bind_desc, kinetic_friction),
-         OFFSET(cloth_bind_desc, damping), OFFSET(cloth_bind_desc, solver_iterations), OFFSET(cloth_bind_desc, epoch)},
+         OFFSET(cloth_bind_desc, damping), OFFSET(cloth_bind_desc, solver_iterations), OFFSET(cloth_bind_desc, epoch),
+         OFFSET(cloth_bind_desc, normal_air_drag), OFFSET(cloth_bind_desc, density)},
         {3, SIZE(cloth_support), OFFSET(cloth_support, body), OFFSET(cloth_support, opening),
          OFFSET(cloth_support, closing)},
         {7, SIZE(cloth_pose_batch), OFFSET(cloth_pose_batch, opening), OFFSET(cloth_pose_batch, closing),
@@ -149,6 +150,8 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_cloth_layout(uint32_t record, uint32_t 
         {6, SIZE(cloth_contact), OFFSET(cloth_contact, support), OFFSET(cloth_contact, normal),
          OFFSET(cloth_contact, before_friction), OFFSET(cloth_contact, friction_delta),
          OFFSET(cloth_contact, friction_velocity_delta), OFFSET(cloth_contact, normal_response)},
+        {3, SIZE(cloth_face_response), OFFSET(cloth_face_response, normal), OFFSET(cloth_face_response, support_motion),
+         OFFSET(cloth_face_response, load)},
     };
     if (record >= sizeof(layouts) / sizeof(layouts[0]) || member >= sizeof(layouts[0]) / sizeof(layouts[0][0]))
         return UINT32_MAX;

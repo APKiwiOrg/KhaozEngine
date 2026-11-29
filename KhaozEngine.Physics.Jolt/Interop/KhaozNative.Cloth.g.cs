@@ -103,6 +103,10 @@ internal unsafe partial struct khaoz_cloth_bind_desc
 
     [NativeTypeName("uint64_t")]
     public ulong epoch;
+
+    public float normal_air_drag;
+
+    public float density;
 }
 
 internal partial struct khaoz_cloth_support
@@ -197,6 +201,15 @@ internal partial struct khaoz_cloth_vertex
     public khaoz_cloth_contact contact;
 }
 
+internal partial struct khaoz_cloth_face_response
+{
+    public khaoz_vec3 normal;
+
+    public khaoz_vec3 support_motion;
+
+    public float load;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -214,6 +227,14 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_cloth_correct([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("khaoz_token")] ulong cloth, [NativeTypeName("uint64_t")] ulong generation, [NativeTypeName("const khaoz_vec3 *")] khaoz_vec3* positions, [NativeTypeName("uint32_t")] uint count);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_cloth_correct_contacts([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("khaoz_token")] ulong cloth, [NativeTypeName("uint64_t")] ulong generation, [NativeTypeName("const khaoz_vec3 *")] khaoz_vec3* positions, [NativeTypeName("const khaoz_cloth_face_response *")] khaoz_cloth_face_response* response, [NativeTypeName("uint32_t")] uint count);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_cloth_reject_tick([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("khaoz_token")] ulong cloth, [NativeTypeName("uint64_t")] ulong generation);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

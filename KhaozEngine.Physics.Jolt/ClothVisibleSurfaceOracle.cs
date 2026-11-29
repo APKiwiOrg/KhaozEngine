@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native.Interop;
 using static KhaozEngine.Physics.Jolt.ClothSweptGeometry;
 
 namespace KhaozEngine.Physics.Jolt;
@@ -52,6 +53,7 @@ internal sealed class ClothVisibleSurfaceOracle
     internal WearableClothSurface Surface { get; private set; }
     internal ReadOnlySpan<Vector3> StagedVertices => _hasSurface ? _current : _stage;
     internal ReadOnlySpan<Vector3> RawVisible => _rawVisible;
+    internal ReadOnlySpan<khaoz_cloth_face_response> ContactResponse => _fit.Response;
     internal ReadOnlySpan<Vector3> AttemptedMaterial => _hasAttempted ? _attemptedMaterial : default;
 
     internal static bool Valid(in WearableClothBind bind)
@@ -124,7 +126,12 @@ internal sealed class ClothVisibleSurfaceOracle
         var pose = frame.Pose;
         _status = new(WearableClothRefusal.None, _bind.Source, pose.Epoch);
         bool clear;
-        if (nodes.Length != _bind.Nodes.Length || !(frame.ClothWeight is >= 0 and <= 1) || !Valid(pose) || !TryReconstruct(nodes, pose.Fallback.Span))
+        if (pose.SceneOverflow)
+        {
+            _status = _status with { Reason = WearableClothRefusal.WorkLimit };
+            clear = false;
+        }
+        else if (nodes.Length != _bind.Nodes.Length || !(frame.ClothWeight is >= 0 and <= 1) || !Valid(pose) || !TryReconstruct(nodes, pose.Fallback.Span))
         {
             _status = _status with { Reason = WearableClothRefusal.InvalidInput };
             clear = false;
@@ -168,14 +175,15 @@ internal sealed class ClothVisibleSurfaceOracle
             return clear;
 
         nodes.CopyTo(_fitSource);
+        _fit.ClearResponse();
         if (!captureRaw)
             _stage.CopyTo(_rawVisible ??= new Vector3[_stage.Length], 0);
         if (captureRaw)
             _attemptedMaterial ??= new Vector3[nodes.Length];
-        for (int pass = 0; pass < 2; pass++)
+        for (int pass = 0; pass < 4; pass++)
         {
-            bool projected = _fit.TryProject(_stage, frame.Pose.Supports.Span, _fitSource, nodes, ref _broad,
-                ref _narrow, out var failure);
+            bool projected = _fit.TryProject(_stage, this, frame.Pose, _fitSource, nodes, ref _broad,
+                ref _narrow, ref _work, out var failure);
             if (captureRaw)
             {
                 nodes.CopyTo(_attemptedMaterial);
@@ -366,8 +374,6 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private bool SupportsClear(ReadOnlySpan<WearableClothSupport> supports)
     {
-        if (_hasSurface && _supportCount != supports.Length)
-            return Refuse(WearableClothRefusal.InvalidInput);
         if (supports.IsEmpty)
             return true;
 
@@ -379,7 +385,7 @@ internal sealed class ClothVisibleSurfaceOracle
         for (int i = 0; i < supports.Length; i++)
         {
             var close = supports[i];
-            var open = _hasSurface ? _supports[i] : close;
+            var open = OpeningSupport(close);
             if (!SameGeometry(open, close))
                 return Refuse(WearableClothRefusal.InvalidInput);
             Bounds moving = Sweep(open, close);
@@ -408,16 +414,53 @@ internal sealed class ClothVisibleSurfaceOracle
                     ref readonly Bounds faceBounds = ref tree.FaceBounds(face);
                     if (!moving.Overlaps(faceBounds) || !MayReach(faceBounds, open, close))
                         continue;
-                    if (_narrow == MaxNarrowCandidates)
-                        return Refuse(WearableClothRefusal.WorkLimit);
-                    _narrow++;
-                    if (!SupportClear(Read(previous, faces[face]), Read(_stage, faces[face]), open, close,
-                        ref _work, out float distance, out float fraction))
-                        return Refuse(_work == 0 ? WearableClothRefusal.WorkLimit : WearableClothRefusal.VisibleSupport,
-                            new(face, -1, close.Body, distance, fraction));
+                    Triangle before = Read(previous, faces[face]), after = Read(_stage, faces[face]);
+                    if (!CheckSupportFace(face, before, after, open, close))
+                        return false;
                 }
             }
         }
+        return true;
+    }
+
+    internal WearableClothSupport OpeningSupport(in WearableClothSupport close)
+    {
+        if (_hasSurface)
+            for (int i = 0; i < _supportCount; i++)
+                if (_supports[i].Body == close.Body && _supports[i].Leaf == close.Leaf)
+                    return _supports[i];
+        return close;
+    }
+
+    private bool CheckSupportFace(int face, in Triangle before, in Triangle after,
+        in WearableClothSupport open, in WearableClothSupport close)
+    {
+        if (close.Mesh.IsDefaultOrEmpty)
+        {
+            if (!SpendNarrow())
+                return false;
+            return SupportClear(before, after, open, close, ref _work, out float distance, out float fraction) ||
+                Refuse(_work == 0 ? WearableClothRefusal.WorkLimit : WearableClothRefusal.VisibleSupport,
+                    new(face, -1, close.Body, distance, fraction));
+        }
+
+        for (int i = 0; i < close.Mesh.Length; i++)
+        {
+            if (!SpendNarrow())
+                return false;
+            if (!MeshTriangleClear(before, after, open, close, close.Mesh[i], ref _work,
+                out float distance, out float fraction))
+                return Refuse(_work == 0 ? WearableClothRefusal.WorkLimit : WearableClothRefusal.VisibleSupport,
+                    new(face, i, close.Body, distance, fraction));
+        }
+        return true;
+    }
+
+    private bool SpendNarrow()
+    {
+        if (_narrow == MaxNarrowCandidates)
+            return Refuse(WearableClothRefusal.WorkLimit);
+        _narrow++;
         return true;
     }
 
@@ -493,13 +536,15 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private static bool SameGeometry(in WearableClothSupport a, in WearableClothSupport b) =>
         a.Body == b.Body && a.Leaf == b.Leaf && a.Radius == b.Radius && a.Extents == b.Extents &&
-        a.HullVertices.Equals(b.HullVertices) && a.HullFaces.Equals(b.HullFaces);
+        a.HullVertices.Equals(b.HullVertices) && a.HullFaces.Equals(b.HullFaces) && a.Mesh.Equals(b.Mesh);
 
     private static bool ValidSupport(in WearableClothSupport support)
     {
         if (!Finite(support.Pose.Position) || !(MathF.Abs(support.Pose.Orientation.LengthSquared() - 1) < 1e-5f) ||
             !Finite(support.Extents) || !float.IsFinite(support.Radius) || support.Radius < 0)
             return false;
+        if (!support.Mesh.IsDefaultOrEmpty)
+            return support.Radius == 0 && support.HullVertices.IsDefaultOrEmpty && support.HullFaces.IsDefaultOrEmpty;
         if (support.Radius > 0)
             return support.HullVertices.IsDefaultOrEmpty && support.HullFaces.IsDefaultOrEmpty;
         if (support.HullVertices.IsDefaultOrEmpty)

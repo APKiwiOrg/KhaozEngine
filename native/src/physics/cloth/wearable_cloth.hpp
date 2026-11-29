@@ -24,11 +24,19 @@ struct WearableCloth {
     uint32_t iterations = 0;
     float half_thickness = 0;
     float damping = 0;
+    float air_decay = 0;
     float static_friction = 0;
     float kinetic_friction = 0;
     uint64_t epoch = 0;
     uint64_t generation = 0;
     uint64_t staged = 0;
+    uint64_t advanced = 0;
+    bool corrected = false;
+    bool reject_readback = false;
+    std::vector<khaoz_vec3> solver_opening;
+    std::vector<float> rest_areas;
+    std::vector<float> air_area_inverse;
+    JPH::Array<JPH::Vec3> drag;
     std::vector<khaoz_cloth_node> nodes;
     std::vector<khaoz_cloth_vertex> accepted;
     std::vector<khaoz_cloth_vertex> candidate;
@@ -43,6 +51,8 @@ struct WearableCloth {
     UnassignedBody create_body(JPH::BodyInterface& interface, std::span<const khaoz_vec3> fitted);
     void skin(JPH::Body& rigid, std::span<const khaoz_vec3> targets, JPH::TempAllocator& scratch);
     bool capture(JPH::Body& rigid);
+    void apply_drag(const JPH::Body& rigid, JPH::Vec3Arg gravity);
+    void setup_material();
 };
 
 class CosmeticContacts final : public JPH::SoftBodyContactListener {

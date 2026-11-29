@@ -60,7 +60,7 @@ khaoz_status World::pose_cloth(khaoz_token token, const khaoz_cloth_pose_batch& 
         cloth.staged = 0;
         return KHAOZ_OK;
     }
-    if (cloth.staged || cloth.generation == UINT64_MAX || pose.generation != cloth.generation + 1 ||
+    if (cloth.staged || cloth.advanced == UINT64_MAX || pose.generation != cloth.advanced + 1 ||
         pose.node_count != cloth.nodes.size() || !pose.opening || !pose.closing ||
         pose.support_count > cloth_max_supports || (pose.support_count && !pose.supports))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -123,6 +123,7 @@ khaoz_status World::start_cloth_tick(float dt, uint32_t collision_steps) {
         if (!lock.SucceededAndIsInBroadPhase())
             return KHAOZ_ERROR_INTERNAL;
         auto& body = lock.GetBody();
+        cloth->apply_drag(body, physics_.GetGravity());
         std::fill(cloth->contacts.begin(), cloth->contacts.end(), khaoz_cloth_contact{});
         const auto& vertices = cloth->motion->GetVertices();
         for (size_t i = 0; i < vertices.size(); ++i)

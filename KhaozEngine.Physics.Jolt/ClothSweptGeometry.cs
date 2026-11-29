@@ -26,6 +26,29 @@ internal static class ClothSweptGeometry
             Min.Z <= other.Max.Z && Max.Z >= other.Min.Z;
     }
 
+    internal static Bounds SceneBounds(in WearableClothBind bind, ReadOnlySpan<Vector3> opening,
+        ReadOnlySpan<Vector3> closing, ReadOnlySpan<Vector3> fallback)
+    {
+        Vector3 minimum = new(float.PositiveInfinity), maximum = new(float.NegativeInfinity);
+        Include(opening, ref minimum, ref maximum);
+        Include(closing, ref minimum, ref maximum);
+        Include(fallback, ref minimum, ref maximum);
+        float offset = bind.HalfThickness;
+        foreach (var detail in bind.Detail)
+            offset = MathF.Max(offset, MathF.Abs(detail.SignedOffset));
+        var margin = new Vector3(offset + ClothContactFit.MaxCorrection + Roundoff);
+        return new(minimum - margin, maximum + margin);
+
+        static void Include(ReadOnlySpan<Vector3> positions, ref Vector3 minimum, ref Vector3 maximum)
+        {
+            foreach (Vector3 point in positions)
+            {
+                minimum = Vector3.Min(minimum, point);
+                maximum = Vector3.Max(maximum, point);
+            }
+        }
+    }
+
     internal static Triangle Read(ReadOnlySpan<Vector3> positions, WearableClothTriangle face) =>
         new(positions[face.A], positions[face.B], positions[face.C]);
 
@@ -49,6 +72,11 @@ internal static class ClothSweptGeometry
                 return new(shape.Pose.Position - size, shape.Pose.Position + size);
             }
 
+            if (!shape.Mesh.IsDefaultOrEmpty)
+            {
+                Vector3 extent = new(shape.Extents.Length());
+                return new(shape.Pose.Position - extent, shape.Pose.Position + extent);
+            }
             Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
             for (int i = 0; i < VertexCount(shape); i++)
             {
@@ -85,6 +113,15 @@ internal static class ClothSweptGeometry
             ref work, out distance, out fraction);
     }
 
+    internal static bool MeshTriangleClear(in Triangle prior, in Triangle next, in WearableClothSupport opening,
+        in WearableClothSupport closing, in Triangle facet, ref int work, out float distance, out float fraction)
+    {
+        var probe = new SweepProbe(prior, next, opening, closing, facet);
+        return Clear(probe, 0, 1, probe.Distance(0), probe.Distance(1), Motion(prior, next,
+            closing.Pose.Position - opening.Pose.Position) + Rotation(opening, closing),
+            Roundoff, 0, ref work, out distance, out fraction);
+    }
+
     internal static bool FoldClear(in Triangle a, in Triangle b, in Triangle c, in Triangle d, ref int work,
         out float distance, out float fraction)
     {
@@ -98,7 +135,7 @@ internal static class ClothSweptGeometry
     {
         private readonly Triangle _a, _b, _c, _d;
         private readonly WearableClothSupport _open, _close;
-        private readonly bool _support;
+        private readonly bool _support, _mesh;
 
         internal SweepProbe(Triangle a, Triangle b, Triangle c, Triangle d) =>
             (_a, _b, _c, _d) = (a, b, c, d);
@@ -106,14 +143,20 @@ internal static class ClothSweptGeometry
         internal SweepProbe(Triangle a, Triangle b, WearableClothSupport open, WearableClothSupport close) =>
             (_a, _b, _open, _close, _support) = (a, b, open, close, true);
 
+        internal SweepProbe(Triangle a, Triangle b, WearableClothSupport open, WearableClothSupport close, Triangle facet) =>
+            (_a, _b, _open, _close, _c, _mesh) = (a, b, open, close, facet, true);
+
         internal float Distance(float t)
         {
             Triangle visible = _a.At(_b, t);
-            return _support ? SignedDistance(visible, _open with
-            {
-                Pose = new Pose(Vector3.Lerp(_open.Pose.Position, _close.Pose.Position, t),
-                    Quaternion.Slerp(_open.Pose.Orientation, _close.Pose.Orientation, t)),
-            }) : TriangleDistance(visible, _c.At(_d, t));
+            if (!_support && !_mesh)
+                return TriangleDistance(visible, _c.At(_d, t));
+
+            Pose pose = new(Vector3.Lerp(_open.Pose.Position, _close.Pose.Position, t),
+                Quaternion.Slerp(_open.Pose.Orientation, _close.Pose.Orientation, t));
+            return _mesh
+                ? TriangleDistance(visible, new(Transform(_c.A, pose), Transform(_c.B, pose), Transform(_c.C, pose)))
+                : SignedDistance(visible, _open with { Pose = pose });
         }
     }
 
@@ -161,13 +204,14 @@ internal static class ClothSweptGeometry
     }
 
     internal static float CapsuleSeparation(in Triangle triangle, in WearableClothSupport shape,
-        out Vector3 normal, out Vector3 weights)
+        out Vector3 normal, out Vector3 weights, out Vector3 point)
     {
         Vector3 axis = Vector3.Transform(shape.Extents, shape.Pose.Orientation);
         Vector3 a = shape.Pose.Position - axis, b = shape.Pose.Position + axis;
         float squared = SegmentTriangle(a, b, triangle, out Vector3 axisPoint, out Vector3 facePoint);
         normal = squared > 0 ? (facePoint - axisPoint) / MathF.Sqrt(squared) : Vector3.Zero;
         weights = Barycentric(triangle, facePoint);
+        point = axisPoint + normal * shape.Radius;
         return MathF.Sqrt(squared) - shape.Radius;
     }
 
@@ -256,6 +300,9 @@ internal static class ClothSweptGeometry
             gap = MathF.Max(gap, MathF.Max(low - max, min - high));
         }
     }
+
+    internal static Vector3 Transform(Vector3 local, in Pose pose) =>
+        Vector3.Transform(local, pose.Orientation) + pose.Position;
 
     private static int VertexCount(in WearableClothSupport shape) => shape.HullVertices.IsDefaultOrEmpty ? 8 : shape.HullVertices.Length;
 

@@ -71,6 +71,7 @@ public sealed class PhysicsBatchTests
             CheckLayout<khaoz_cloth_reset_desc>(layout, 7);
             CheckLayout<khaoz_cloth_vertex>(layout, 8);
             CheckLayout<khaoz_cloth_contact>(layout, 9);
+            CheckLayout<khaoz_cloth_face_response>(layout, 10);
         }
         finally
         {

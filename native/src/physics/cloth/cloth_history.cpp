@@ -43,7 +43,12 @@ khaoz_status World::reset_cloth(khaoz_token token, const khaoz_cloth_reset_desc&
                 !finite(from_vec(to_vec(row.current) + translation)) ||
                 !finite(from_vec(to_vec(row.contact.before_friction) + translation)))
                 return KHAOZ_ERROR_INVALID_ARGUMENT;
+        for (const auto& point : cloth.solver_opening)
+            if (!finite(from_vec(to_vec(point) + translation)))
+                return KHAOZ_ERROR_INVALID_ARGUMENT;
         interface.SetPosition(cloth.body, position, JPH::EActivation::Activate);
+        for (auto& point : cloth.solver_opening)
+            point = from_vec(to_vec(point) + translation);
         for (auto& row : cloth.accepted) {
             row.previous = from_vec(to_vec(row.previous) + translation);
             row.current = from_vec(to_vec(row.current) + translation);
@@ -64,9 +69,11 @@ khaoz_status World::reset_cloth(khaoz_token token, const khaoz_cloth_reset_desc&
         cloth.body = installed->GetID();
         cloth.motion = static_cast<JPH::SoftBodyMotionProperties*>(installed->GetMotionProperties());
         interface.AddBody(cloth.body, JPH::EActivation::Activate);
-        for (uint32_t i = 0; i < desc.node_count; ++i)
+        for (uint32_t i = 0; i < desc.node_count; ++i) {
+            cloth.solver_opening[i] = desc.skin[i];
             cloth.accepted[i] = {
                 desc.skin[i], desc.skin[i], cloth.nodes[i].source_id, {0, {}, desc.skin[i], {}, {}, 0}};
+        }
     }
 
     for (const auto& support : supports) {

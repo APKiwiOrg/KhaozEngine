@@ -149,7 +149,9 @@ class World {
                             uint32_t cap) const;
     khaoz_status reset_cloth(khaoz_token token, const khaoz_cloth_reset_desc& desc);
     khaoz_status release_cloth(khaoz_token token);
-    khaoz_status correct_cloth(khaoz_token token, std::span<const khaoz_vec3> positions, uint64_t generation);
+    khaoz_status correct_cloth(khaoz_token token, std::span<const khaoz_vec3> positions, uint64_t generation,
+                               std::span<const khaoz_cloth_face_response> response = {});
+    khaoz_status reject_cloth_tick(khaoz_token token, uint64_t generation);
     khaoz_status remove_cloth_support(khaoz_token token);
 
     static khaoz_status create(const khaoz_world_desc& desc, khaoz_token& token);

@@ -68,7 +68,8 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
         };
         bool retain = _token != 0 && Compatible(owned) && pose.Skin.Span.SequenceEqual(_lastSkin);
         Vector3[] fitted = retain ? (Vector3[])_nodes.Clone() : Array.ConvertAll(owned.Nodes, static node => node.Fitted);
-        var scene = _world.WithInstalledClothScene(pose);
+        var scene = _world.WithInstalledClothScene(pose,
+            ClothSweptGeometry.SceneBounds(owned, fitted, fitted, pose.Fallback.Span));
         bool clear = StageReplacement(owned, scene, fitted, allowFit: !retain, out var presentation, out var fixedProof,
             out status, out var raw, Evidence is not null);
         RawContact = raw;
@@ -208,6 +209,10 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
                 return status with { Reason = WearableClothRefusal.SupportValidation };
         }
 
+        for (int i = 0; i < _lastSkin.Length; i++)
+            if (Vector3.DistanceSquared(_lastSkin[i] + translation, pose.Skin.Span[i]) > 1e-10f)
+                return status;
+
         Vector3[] material = Translated(_nodes, translation);
         Vector3[] previous = Translated(_previousNodes, translation);
         var presented = Surface with
@@ -239,7 +244,8 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
             return new(WearableClothRefusal.StaleEpoch, _bind.Source, pose.Epoch);
 
         Vector3[] current = pose.Skin.ToArray();
-        var scene = _world.WithInstalledClothScene(pose);
+        var scene = _world.WithInstalledClothScene(pose,
+            ClothSweptGeometry.SceneBounds(_bind, current, current, pose.Fallback.Span));
         if (!StageReplacement(_bind, scene, current, allowFit: true, out var presentation, out var fixedProof,
             out var status, out var raw))
             return status;
@@ -297,6 +303,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
     private bool Compatible(in WearableClothBind bind) =>
         bind.HalfThickness == _bind.HalfThickness && bind.StaticFriction == _bind.StaticFriction &&
         bind.KineticFriction == _bind.KineticFriction && bind.Damping == _bind.Damping &&
+        bind.NormalAirDrag == _bind.NormalAirDrag && bind.Density == _bind.Density &&
         bind.Nodes.AsSpan().SequenceEqual(_bind.Nodes) && bind.Faces.AsSpan().SequenceEqual(_bind.Faces) &&
         bind.Edges.AsSpan().SequenceEqual(_bind.Edges) && bind.Bends.AsSpan().SequenceEqual(_bind.Bends) &&
         bind.Detail.AsSpan().SequenceEqual(_bind.Detail) && bind.VisibleFaces.AsSpan().SequenceEqual(_bind.VisibleFaces) &&
@@ -333,7 +340,8 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
         if (recovering)
             presentation.OpenFrom(_fixedProof!);
 
-        var scene = frame with { Pose = _world.WithInstalledClothScene(frame.Pose) };
+        var scene = frame with { Pose = _world.WithInstalledClothScene(frame.Pose,
+            ClothSweptGeometry.SceneBounds(_bind, _nodes, _displayNodes, frame.Pose.Fallback.Span)) };
         if (presentation.TryStage(scene, _displayNodes, out var candidate))
         {
             candidate = candidate with { Status = candidate.Status with { Recovered = recovering, Tick = _tick } };

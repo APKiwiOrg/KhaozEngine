@@ -18,10 +18,20 @@ internal sealed class ClothQualificationReceipt(bool flat, bool batch) : IWearab
 
     internal ClothQualificationRefusal? FirstRefusal { get; private set; }
     internal ClothScore? Score { get; set; }
+    internal int PeakBroadVisits { get; private set; }
+    internal int PeakNarrowCandidates { get; private set; }
+    internal int RefusedSamples { get; private set; }
+    internal int RecoveredSamples { get; private set; }
     internal bool Passed => FirstRefusal is null && Score is { Passed: true };
 
     internal void Observe(double time, in WearableClothStatus status)
     {
+        if (status.Reason != WearableClothRefusal.None)
+            RefusedSamples++;
+        if (status.Recovered)
+            RecoveredSamples++;
+        PeakBroadVisits = Math.Max(PeakBroadVisits, status.BroadVisits);
+        PeakNarrowCandidates = Math.Max(PeakNarrowCandidates, status.NarrowCandidates);
         if (status.Reason != WearableClothRefusal.None || status.Recovered)
             FirstRefusal ??= new(time, status);
     }
@@ -53,7 +63,11 @@ internal sealed class ClothQualificationReceipt(bool flat, bool batch) : IWearab
 
         string file = $"cloth-{(flat ? "flat" : "raised")}-{(batch ? "batch" : "direct")}.json";
         Directory.CreateDirectory(directory);
-        var result = new { Flat = flat, Batch = batch, Qualified = Passed, FirstRefusal, Score, Captures = _captures };
+        var result = new
+        {
+            Flat = flat, Batch = batch, Qualified = Passed, FirstRefusal, Score, PeakBroadVisits, PeakNarrowCandidates,
+            RefusedSamples, RecoveredSamples, Captures = _captures,
+        };
         var options = new JsonSerializerOptions
         {
             IncludeFields = true,

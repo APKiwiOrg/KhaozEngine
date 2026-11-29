@@ -1,0 +1,240 @@
+name: M3 Jolt spike
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/m3-jolt-spike.yml
+      - .config/dotnet-tools.json
+      - .gitattributes
+      - Directory.Build.*
+      - Directory.Packages.props
+      - NuGet.Config
+      - build/**
+      - KhaozEngine.CodeHealth.Analyzers/**
+      - KhaozEngine.Physics.Jolt/**
+      - KhaozEngine.Physics.Jolt.Tests/**
+      - native/**
+
+concurrency:
+  group: m3-jolt-spike-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SPIKE_HEAD: ${{ github.event.pull_request.head.sha }}
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  native-build:
+    name: 'Build: native-${{ matrix.rid }}'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            runner: ubuntu-24.04
+            preset: linux-x64
+            image: quay.io/pypa/manylinux_2_28_x86_64@sha256:55a36963bc0504cdf004011001c1072306402f0b8b83be5a5eba7068f93eec53
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+            preset: linux-arm64
+            image: quay.io/pypa/manylinux_2_28_aarch64@sha256:126d9eea9d6b1717f3e17b2b3ac51da04ef159a5f935dac36fe92d621dc8f246
+          - rid: osx-arm64
+            runner: macos-26
+            preset: macos-arm64
+            image: ''
+          - rid: win-x64
+            runner: windows-2025
+            preset: windows-x64
+            image: ''
+    env:
+      BUILD_DIR: native/out/build/${{ matrix.preset }}
+      PRESET: ${{ matrix.preset }}
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SPIKE_HEAD }}
+          persist-credentials: false
+      - name: Verify checkout and vendored bytes
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
+          sh native/scripts/refresh-third-party.sh --check
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: 'Build: Linux ABI'
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src/native -e PRESET "$IMAGE" bash -euxo pipefail -c '
+            export PATH="$PATH:/root/.local/bin"
+            cmake --version
+            command -v ninja >/dev/null || pipx install ninja==1.13.2
+            cmake --preset "$PRESET"
+            cmake --build --preset "$PRESET"
+            ctest --preset "$PRESET" --no-tests=error
+          '
+
+      - name: 'Build: macOS ABI'
+        if: runner.os == 'macOS'
+        working-directory: native
+        shell: bash
+        run: |
+          cmake --preset "$PRESET"
+          cmake --build --preset "$PRESET"
+          ctest --preset "$PRESET" --no-tests=error
+
+      - name: 'Build: Windows ABI'
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CC: cl
+          CXX: cl
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          Push-Location native
+          cmake --preset $env:PRESET
+          cmake --build --preset $env:PRESET
+          ctest --preset $env:PRESET --no-tests=error
+          Pop-Location
+
+          New-Item -ItemType Directory -Path stage/native, stage/symbols
+          Copy-Item "$env:BUILD_DIR/khaoz_native.dll" stage/native/
+          Copy-Item "$env:BUILD_DIR/khaoz_native.pdb" stage/symbols/
+          python native/scripts/check-physics-abi.py --binary $env:RID stage/native/khaoz_native.dll
+          $deps = dumpbin /NOLOGO /DEPENDENTS stage/native/khaoz_native.dll | Out-String
+          if ($deps -match 'VCRUNTIME|MSVCP|ucrtbase|api-ms-win-crt') {
+            throw "The Windows native library imports the dynamic C++ runtime."
+          }
+
+      - name: 'Package: Linux symbols and library'
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p stage/native stage/symbols
+          lib=stage/native/libkhaoz_native.so
+          cp "$BUILD_DIR/libkhaoz_native.so" "$lib"
+          objcopy --only-keep-debug "$lib" stage/symbols/libkhaoz_native.so.debug
+          strip --strip-unneeded "$lib"
+          objcopy --add-gnu-debuglink=stage/symbols/libkhaoz_native.so.debug "$lib"
+          python3 native/scripts/check-physics-abi.py --binary "$RID" "$lib"
+          deps=$(readelf -d "$lib")
+          if grep -Eq 'libstdc\+\+|libgcc_s' <<< "$deps"; then
+            echo "::error::$lib imports the dynamic C++ runtime"
+            exit 1
+          fi
+          newest=$(objdump -T "$lib" | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -Vu | tail -1)
+          test -n "$newest"
+          test "$(printf '%s\n2.28\n' "$newest" | sort -V | tail -1)" = 2.28
+          printf 'Highest required glibc version %s\n' "$newest"
+
+      - name: 'Package: macOS symbols and library'
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p stage/native stage/symbols
+          lib=stage/native/libkhaoz_native.dylib
+          cp "$BUILD_DIR/libkhaoz_native.dylib" "$lib"
+          dsymutil "$lib" -o stage/symbols/libkhaoz_native.dylib.dSYM
+          strip -x "$lib"
+          python3 native/scripts/check-physics-abi.py --binary "$RID" "$lib"
+          otool -L "$lib"
+
+      - name: 'Test: managed loader'
+        shell: bash
+        run: |
+          mkdir -p local-feed stage/receipt
+          dotnet test KhaozEngine.Physics.Jolt.Tests -c Release -p:KhaozNativeLibPath="$PWD/$BUILD_DIR" \
+            --filter FullyQualifiedName~NativeLoaderTests --logger 'trx;LogFileName=loader.trx' \
+            --results-directory stage/receipt
+          python -c '
+          from xml.etree import ElementTree
+          counts = ElementTree.parse("stage/receipt/loader.trx").find(".//{*}Counters").attrib
+          assert int(counts["total"]) >= 6 and counts["passed"] == counts["total"], counts
+          '
+          git rev-parse HEAD > stage/receipt/head.txt
+          {
+            printf '| Stage | Result | Detail |\n| --- | --- | --- |\n'
+            printf '| Build | Passed | %s, head %s |\n' "$RID" "$SPIKE_HEAD"
+            printf '| Test | Passed | Native CTest, linked exports and managed loader |\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: m3-jolt-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          path: |
+            stage/native/
+            stage/receipt/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: m3-jolt-symbols-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
+          path: stage/symbols/
+          if-no-files-found: error
+          retention-days: 7
+
+  native-lint:
+    name: 'Test: native lint'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SPIKE_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Verify checkout and ABI guard contracts
+        run: |
+          test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
+          python3 native/scripts/test_physics_abi.py
+          python3 native/scripts/check-physics-abi.py --source
+      - name: Install LLVM tools
+        run: |
+          pipx install clang-format==23.1.5
+          pipx install clang-tidy==23.1.4
+      - name: Check first-party compile commands and sources
+        working-directory: native
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          set -o pipefail
+          cmake --preset linux-x64
+          python3 scripts/check-vendored-includes.py -p out/build/linux-x64
+          git ls-files -z -- 'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' | xargs -0 clang-format --dry-run --Werror --
+          python3 -c '
+          import json
+          from pathlib import Path
+          vendor = (Path("third_party").resolve(), Path("out/build/linux-x64/jolt").resolve())
+          commands = json.loads(Path("out/build/linux-x64/compile_commands.json").read_text())
+          for source in sorted({Path(c["file"]).resolve() for c in commands}):
+              if not any(source.is_relative_to(folder) for folder in vendor):
+                  print(source)
+          ' | xargs -n 1 -P 4 clang-tidy -quiet -p out/build/linux-x64 --config-file="$PWD/.clang-tidy"
+      - name: Check generated bindings
+        run: |
+          mkdir -p local-feed
+          dotnet tool restore
+          sh native/scripts/generate-bindings.sh
+          test -z "$(git status --porcelain -- KhaozEngine.Physics.Jolt/Interop)"
+          printf 'Native lint passed on head %s.\n' "$SPIKE_HEAD" >> "$GITHUB_STEP_SUMMARY"

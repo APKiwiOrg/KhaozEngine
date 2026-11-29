@@ -1,0 +1,57 @@
+# M3 native physics spike
+
+The spike builds `khaoz_native`, the native library used by the opt-in
+`KhaozEngine.Physics.Jolt` adapter. Bepu remains the engine default. The adapter and its tests
+are separate projects outside the solution. Neither is packable.
+
+## Build and validate
+
+The native build needs CMake 3.28 or newer, Ninja and a C++20 compiler. The spike was developed with
+CMake 4.5.1, Ninja 1.13.2 and LLVM 23.1.6 tools. It builds from [vendored sources](third_party/README.md)
+without fetching dependencies. Jolt builds as a hidden static CPU library in float precision, with
+cross-platform determinism, SSE2 on x64 and NEON on arm64. The build disables compute, profiling,
+debug rendering and floating-point contraction. macOS targets 15.0 with the system libc++ and
+extensive hardening. Windows uses the static C++ runtime. Hosted Linux builds use a glibc 2.28
+environment and link libstdc++ and libgcc statically.
+
+Choose a preset for the host from `macos-arm64`, `windows-x64`, `linux-x64`,
+`linux-arm64` and `linux-x64-asan`. On Windows, use an x64 Visual Studio developer shell.
+From the repository root on arm64 macOS:
+
+```sh
+mkdir -p local-feed
+rid_preset=macos-arm64
+build-slot --label m3-abi -- sh -c '(cd native && cmake --preset "$1") && cmake --build "native/out/build/$1" && ctest --test-dir "native/out/build/$1" -R abi --output-on-failure' _ "$rid_preset"
+build-slot --label m3-loader -- dotnet test KhaozEngine.Physics.Jolt.Tests -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$rid_preset" --filter FullyQualifiedName~NativeLoaderTests
+sh native/scripts/refresh-third-party.sh --check
+python3 native/scripts/check-physics-abi.py --source
+python3 native/scripts/check-physics-abi.py --binary osx-arm64 "native/out/build/$rid_preset/libkhaoz_native.dylib"
+```
+
+The hosted PR workflow records the checkout head with the loader results, checks the linked export
+set on each supported RID and publishes the stripped libraries and separate debug symbols.
+
+## ABI and area ownership
+
+The C11 umbrella is `include/khaoz/khaoz_native.h`. The core provides ABI version 4, signed 32-bit
+status codes and a thread-local diagnostic string. The last-error call returns the byte count
+excluding NUL. A non-null pointer and positive capacity receive a NUL-terminated prefix.
+C++ exceptions stay behind the native guard.
+
+Core, world, shapes, dynamics, cloth and checkpoint each own a header and an
+`exports/<area>.txt` fragment. Their union controls the platform linker maps. Each physics area
+registers its sources and tests in its own `src/physics/<area>/CMakeLists.txt`, using the
+`khaoz_native_objects` and `khaoz_native_tests` targets. ABI translations belong in `src/abi`.
+The root adds each physics area when its module list exists. Guard public headers and generated
+imports against vendor names and keep vendor types and IDs inside `src/physics`.
+
+Restore local tools with `dotnet tool restore` before generating bindings. ClangSharp 23.1.5 runs
+on .NET 11. The adapter targets .NET 10. Run `sh native/scripts/generate-bindings.sh` for all active
+areas or pass one area name. Each area uses a freestanding C11 parse with the same x64 Windows
+consumer target. Bindings are Cdecl and share the internal partial `KhaozNative` type. A shared
+record needs C11 `sizeof` and `offsetof` values checked against C# `Unsafe.SizeOf` and field offsets.
+
+The managed gate resolves the library once in each process and retains the checked handle. It
+accepts app-local `runtimes/<rid>/native` assets and assets resolved through normal .NET native
+probing. A refusal carries its reason, the process RID, the expected ABI and the actual ABI when
+available. Loader tests run missing, stale and current libraries in isolated child processes.

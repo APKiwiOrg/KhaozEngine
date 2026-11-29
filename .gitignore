@@ -82,3 +82,6 @@ networked-walk-world.db-shm
 
 # Build-home workaround dir used by agent worktrees (HOME redirect for the gitconfig TCC issue)
 .buildhome/
+
+# Native CMake build output.
+/native/out/

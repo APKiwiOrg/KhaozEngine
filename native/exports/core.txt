@@ -1,0 +1,2 @@
+khaoz_native_abi_version
+khaoz_last_error_message

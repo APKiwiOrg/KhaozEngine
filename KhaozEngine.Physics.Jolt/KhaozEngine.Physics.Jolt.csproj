@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Movement.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.TileWorld.Physics.Tests" />
+    <InternalsVisibleTo Include="JoltSpike.Trace" />
+    <InternalsVisibleTo Include="NativeSmoke" />
+    <InternalsVisibleTo Include="JoltSpike.Cost" />
+  </ItemGroup>
+</Project>

@@ -44,3 +44,9 @@ tools/Renderer.Perf.Tests/authorized/*.json text eol=lf
 # Tile installation compatibility fixtures are compared byte for byte.
 KhaozEngine.TileWorld.Physics.Tests/Fixtures/*.json text eol=lf
 *.navbake binary
+
+# Keep the exact upstream bytes recorded by the native dependency manifest on every checkout.
+native/third_party/*/** -text
+native/third_party/README.md text eol=lf
+native/third_party/jolt/files.sha256 text eol=lf
+native/scripts/*.sh text eol=lf

@@ -1,0 +1,4 @@
+#ifndef KHAOZ_CHECKPOINT_H
+#define KHAOZ_CHECKPOINT_H
+
+#endif

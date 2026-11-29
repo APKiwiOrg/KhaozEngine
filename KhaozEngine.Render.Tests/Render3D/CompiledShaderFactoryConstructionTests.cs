@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -143,6 +144,99 @@ public sealed class CompiledShaderFactoryConstructionTests
     }
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    public void ParticleRollbackPreservesTheRefusalAndReleasesOtherHandles(
+        bool refuseSkyDisposal, bool refuseDrain, bool refuseTimestamp)
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var handles = (FakeGpuResourceFactory)gpu.Factory;
+        var factory = new CompiledFactory(handles);
+        using var device = new RecordingDevice(gpu, factory);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        var refusal = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, "Particle pipeline refused.")
+        { Label = "effects.particle", Set = 0, Binding = 0 };
+        var cleanupFailure = new InvalidOperationException();
+        var clock = new CleanupClock(refuseTimestamp);
+        using var logs = new LogManager(new LoggerOptions { Synchronous = true, Clock = clock });
+        using var logScope = Log.Use(logs);
+        FakeTexture? sky = null;
+        handles.PipelineCreationFailure = d =>
+        {
+            if ((d.ShaderSet as FakeShaderSet)?.Program?.Id != refusal.Label) return null;
+
+            sky = Assert.Single(handles.Textures, texture => texture.Format == GpuPixelFormat.R16G16B16A16Float);
+            if (refuseSkyDisposal) sky.OnDispose = () => throw cleanupFailure;
+            return refusal;
+        };
+        if (refuseDrain) gpu.OnWaitForIdle = () => throw cleanupFailure;
+
+        try
+        {
+            var caught = Assert.Throws<ShaderValidationException>(() => ConstructEffect("particle", device, retired));
+            Assert.Same(refusal, caught);
+            Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, caught.Reason);
+            Assert.Equal("effects.particle", caught.Label);
+            Assert.Equal(0, caught.Set);
+            Assert.Equal(0, caught.Binding);
+            Assert.NotNull(sky);
+            Assert.Equal(!refuseSkyDisposal, sky.Disposed);
+            Assert.Equal(refuseSkyDisposal || refuseDrain, clock.TimestampRequested);
+            AssertNoLiveResources(handles, factory, failedRelease: refuseSkyDisposal ? sky : null);
+        }
+        finally
+        {
+            gpu.OnWaitForIdle = null;
+            if (sky is { Disposed: false })
+            {
+                sky.OnDispose = null;
+                sky.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public void ConstructionRetainsAnOwnerWithAnUnreleasedAtmosphereChild()
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var handles = (FakeGpuResourceFactory)gpu.Factory;
+        handles.StrictBufferDisposal = true;
+        using var construction = new ResourceConstruction();
+        var atmosphere = construction.Own(new AtmosphereBindings(gpu));
+        var sky = Assert.IsType<FakeTexture>(atmosphere.SkyView);
+        var failure = new InvalidOperationException();
+        sky.OnDispose = () => throw failure;
+
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(atmosphere.Dispose));
+        Assert.True(Assert.IsType<FakeBuffer>(atmosphere.Uniforms).Disposed);
+        Assert.True(Assert.IsType<FakeSampler>(atmosphere.SkySampler).Disposed);
+
+        construction.Dispose();
+        Assert.False(sky.Disposed);
+        sky.OnDispose = null;
+        construction.Dispose();
+        Assert.True(sky.Disposed);
+        Assert.Null(Record.Exception(atmosphere.Dispose));
+    }
+
+    sealed class CleanupClock(bool refuse) : IClock
+    {
+        internal bool TimestampRequested { get; private set; }
+
+        public DateTimeOffset Now
+        {
+            get
+            {
+                TimestampRequested = true;
+                if (refuse) throw new InvalidOperationException();
+                return DateTimeOffset.UnixEpoch;
+            }
+        }
+    }
+
+    [Theory]
     [InlineData("beam")]
     [InlineData("textured-billboard")]
     [InlineData("trail")]
@@ -265,9 +359,11 @@ public sealed class CompiledShaderFactoryConstructionTests
         Render3DSnapshot.CaptureSequence(8, 8, _ => { }, (_, _) => { }, frames: 1, onFrame: (_, _) => { }, warmupFrames: 1, shadows: shadows);
     }
 
-    static void AssertNoLiveResources(FakeGpuResourceFactory handles, LegacyFactory factory, AtmosphereBindings? borrowed = null)
+    static void AssertNoLiveResources(FakeGpuResourceFactory handles, LegacyFactory factory, AtmosphereBindings? borrowed = null,
+        FakeTexture? failedRelease = null)
     {
-        Assert.DoesNotContain(handles.Textures, texture => !texture.Disposed && !ReferenceEquals(texture, borrowed?.SkyView));
+        Assert.DoesNotContain(handles.Textures, texture => !texture.Disposed
+            && !ReferenceEquals(texture, borrowed?.SkyView) && !ReferenceEquals(texture, failedRelease));
         Assert.DoesNotContain(handles.Framebuffers, framebuffer => !framebuffer.Disposed);
         Assert.DoesNotContain(handles.Buffers, buffer => !buffer.Disposed && !ReferenceEquals(buffer, borrowed?.Uniforms));
         Assert.DoesNotContain(handles.Samplers, sampler => !sampler.Disposed && !ReferenceEquals(sampler, borrowed?.SkySampler));

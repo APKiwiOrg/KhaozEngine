@@ -23,16 +23,27 @@ internal sealed class ResourceConstruction(Action? drain = null) : IDisposable
         // Vulkan records texture setup and device uploads before submission.
         if (drain is not null) TryRelease(drain);
         for (int i = _owned.Count - 1; i >= 0; i--)
-            TryRelease(_owned[i].Dispose);
-        _owned.Clear();
+            if (TryRelease(_owned[i].Dispose)) _owned.RemoveAt(i);
     }
 
-    internal static void TryRelease(Action release)
+    internal static bool TryRelease(Action release)
     {
-        try { release(); }
+        try
+        {
+            release();
+            return true;
+        }
         catch (Exception failure)
         {
-            Log.For<ResourceConstruction>().Error("Could not release an uncommitted renderer resource.", failure);
+            try
+            {
+                Log.For<ResourceConstruction>().Error("Could not release an uncommitted renderer resource.", failure);
+            }
+            catch
+            {
+                // A caller-supplied clock can throw while reporting cleanup.
+            }
+            return false;
         }
     }
 }

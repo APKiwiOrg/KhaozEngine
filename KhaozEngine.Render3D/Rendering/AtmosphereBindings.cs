@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
@@ -17,6 +18,10 @@ internal sealed class AtmosphereBindings : IDisposable
     internal IGpuBuffer Uniforms { get; }
     internal IGpuTexture SkyView { get; }
     internal IGpuSampler SkySampler { get; }
+    bool _uniformsReleased;
+    bool _skyViewReleased;
+    bool _skySamplerReleased;
+
     /// <summary>Enabled flag in the most recently recorded UBO. Disabled effects share their alpha matrix lane.</summary>
     internal bool Enabled { get; set; }
 
@@ -62,8 +67,25 @@ internal sealed class AtmosphereBindings : IDisposable
 
     public void Dispose()
     {
-        SkySampler.Dispose();
-        SkyView.Dispose();
-        Uniforms.Dispose();
+        ExceptionDispatchInfo? firstFailure = null;
+        Release(SkySampler, ref _skySamplerReleased, ref firstFailure);
+        Release(SkyView, ref _skyViewReleased, ref firstFailure);
+        Release(Uniforms, ref _uniformsReleased, ref firstFailure);
+        firstFailure?.Throw();
+    }
+
+    static void Release(IDisposable resource, ref bool released, ref ExceptionDispatchInfo? firstFailure)
+    {
+        if (released) return;
+
+        try
+        {
+            resource.Dispose();
+            released = true;
+        }
+        catch (Exception failure)
+        {
+            firstFailure ??= ExceptionDispatchInfo.Capture(failure);
+        }
     }
 }

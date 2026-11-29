@@ -14,7 +14,7 @@ namespace JPH {
 class BodyInterface;
 class ConvexHullShape;
 class MeshShape;
-}
+} // namespace JPH
 
 namespace khaoz::physics {
 
@@ -65,10 +65,9 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
 bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const JPH::Body& body, khaoz_token token,
                          uint64_t generation, uint32_t layer_mask, const RepresentedGeometry& geometry);
 
-bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented,
-                     float& error);
-bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points,
-                RepresentedGeometry& geometry, float& error);
+bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented, float& error);
+bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,
+                float& error);
 bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, std::span<const uint32_t> indices,
                 RepresentedGeometry& geometry, float& error);
 

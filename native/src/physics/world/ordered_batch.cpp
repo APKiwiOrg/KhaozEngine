@@ -29,8 +29,8 @@ using PreparedOperation = std::variant<AddBox, RemoveStatic>;
 
 struct BatchPreflight {
     BatchPreflight(const khaoz_batch_view& view, JPH::PhysicsSystem& physics, khaoz_operation_error& error,
-                   const HandleTable<BodyEntry, HandleKind::body>& installed,
-                   const LogicalBodies& logical_ids, uint32_t body_capacity)
+                   const HandleTable<BodyEntry, HandleKind::body>& installed, const LogicalBodies& logical_ids,
+                   uint32_t body_capacity)
         : view(view), error(error), installed(installed), logical_ids(logical_ids), slots(installed),
           bodies(physics.GetBodyInterface()), live_bodies(physics.GetNumBodies()), body_capacity(body_capacity) {
         staged.reserve(view.operation_count);
@@ -50,8 +50,13 @@ struct BatchPreflight {
         if (!decode(command, payload))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         error.logical_id = payload.logical_id;
-        const BodyInstall install{payload.logical_id, payload.pose, KHAOZ_MOBILITY_STATIC,
-                                  default_layer, payload.friction, payload.restitution, 0};
+        const BodyInstall install{payload.logical_id,
+                                  payload.pose,
+                                  KHAOZ_MOBILITY_STATIC,
+                                  default_layer,
+                                  payload.friction,
+                                  payload.restitution,
+                                  0};
         if (!valid_box(payload.half_extents) || !valid_body_install(install))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         const auto key = presence.try_emplace(payload.logical_id, logical_ids.contains(payload.logical_id)).first;

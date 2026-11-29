@@ -161,7 +161,8 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
             abi::set_last_error("The step exceeded its contact evidence budget.");
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         }
-        if (!capture_bodies() || !capture_leaves(pending_.leaves, generation_ + 1) || !std::all_of(pending_.contacts.begin(), pending_.contacts.end(), [](const auto& row) {
+        if (!capture_bodies() || !capture_leaves(pending_.leaves, generation_ + 1) ||
+            !std::all_of(pending_.contacts.begin(), pending_.contacts.end(), [](const auto& row) {
                 return finite(row.normal) && finite(row.witness_a) && finite(row.witness_b) &&
                        std::isfinite(row.penetration);
             })) {

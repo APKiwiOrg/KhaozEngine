@@ -159,9 +159,9 @@ jobs:
           Push-Location native
           try {
             foreach ($program in 'cmake', 'ninja', 'cl', 'link', 'lib', 'rc', 'mt', 'git', 'curl') {
-              $exe = Get-Command "$program.exe" -CommandType Application
-              $rules += New-NetFirewallRule -DisplayName "M3 native build $program" -Direction Outbound `
-                -Action Block -Profile Any -Program $exe.Source
+              foreach ($exe in @(Get-Command "$program.exe" -CommandType Application -All -ErrorAction SilentlyContinue)) {
+                $rules += New-NetFirewallRule -DisplayName "M3 native build $program $($exe.Source)" -Direction Outbound -Action Block -Profile Any -Program $exe.Source
+              }
             }
             cmake -DEXPECT_CONNECTED=OFF -P $probe | Tee-Object ../stage/receipt/no-egress.txt
             cmake --preset $env:PRESET -C ../stage/offline.cmake `
@@ -358,7 +358,7 @@ jobs:
           clang-18 --version | tee ../stage/asan/toolchain.txt
           sudo unshare --net --setuid "$(id -u)" --setgid "$(id -g)" -- \
             env CC=clang-18 CXX=clang++-18 bash -euo pipefail -c '
-              test "$(ls /sys/class/net)" = lo
+              test "$(awk -F: '\''NR > 2 { gsub(/ /, "", $1); print $1 }'\'' /proc/self/net/dev)" = lo
               echo "Isolated network namespace, only loopback present"
               cmake --preset linux-x64-asan -C "$1"
               cmake --build --preset linux-x64-asan

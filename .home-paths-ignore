@@ -9,3 +9,6 @@ KhaozEngine.Foundation.Tests/Diagnostics/ReportRedactorTests.cs
 KhaozEngine.Foundation.Tests/Diagnostics/ReporterIdentityRedactionTests.cs
 KhaozEngine.Foundation.Tests/Logging/CrashReportTests.cs
 KhaozEngine.Foundation.Tests/Updates/SystemUpdaterEnvironmentTests.cs
+
+# vendored upstream SDL bytes, not ours to rewrite
+native/third_party/sdl3/

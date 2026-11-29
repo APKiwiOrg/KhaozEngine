@@ -238,6 +238,10 @@ M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cro
 separately. This label skips only the GPU workflow's PR jobs. A dispatch or scheduled run keeps
 its usual coverage. Landing and milestone gates carry neither label and run every leg.
 
+GitHub attaches labels given at PR creation after the `opened` event, so that first run still starts
+every workflow. Label a new held PR before pushing the commit that should skip, or reopen it once
+labelled.
+
 Removing a skip label lets the workflows it guards run against the current PR diff, subject to
 normal scope and any remaining skip label. Adding a label starts no run. Removing an unrelated
 label starts no jobs. Label removals use a separate concurrency group for each run so they cannot

@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using Silk.NET.SPIRV;
@@ -64,28 +63,34 @@ public sealed class BackgroundUboLayoutTests
                 nuint memberSize;
                 Assert.Equal(Result.Success, cross.CompilerGetDeclaredStructMemberSize(compiler, type, i, &memberSize));
                 Assert.Equal(member.Size, memberSize);
+                CrossType* memberType = cross.CompilerGetTypeHandle(compiler, cross.TypeGetMemberType(type, i));
                 if (member.Size > 16)
                 {
                     // Slang can wrap a std140 array in a single-member struct.
-                    CrossType* array = cross.CompilerGetTypeHandle(compiler, cross.TypeGetMemberType(type, i));
                     CrossType* owner = type;
                     uint index = i;
-                    if (cross.TypeGetBasetype(array) == Basetype.Struct)
+                    if (cross.TypeGetBasetype(memberType) == Basetype.Struct)
                     {
-                        Assert.Equal(1u, cross.TypeGetNumMemberTypes(array));
+                        Assert.Equal(1u, cross.TypeGetNumMemberTypes(memberType));
                         uint wrappedOffset;
-                        Assert.Equal(Result.Success, cross.CompilerTypeStructMemberOffset(compiler, array, 0, &wrappedOffset));
+                        Assert.Equal(Result.Success, cross.CompilerTypeStructMemberOffset(compiler, memberType, 0, &wrappedOffset));
                         Assert.Equal(0u, wrappedOffset);
-                        owner = array;
+                        owner = memberType;
                         index = 0;
-                        array = cross.CompilerGetTypeHandle(compiler, cross.TypeGetMemberType(owner, index));
+                        memberType = cross.CompilerGetTypeHandle(compiler, cross.TypeGetMemberType(owner, index));
                     }
-                    Assert.Equal(1u, cross.TypeGetNumArrayDimensions(array));
-                    Assert.Equal(8u, cross.TypeGetArrayDimension(array, 0));
+                    Assert.Equal(1u, cross.TypeGetNumArrayDimensions(memberType));
+                    Assert.Equal(8u, cross.TypeGetArrayDimension(memberType, 0));
                     uint stride;
                     Assert.Equal(Result.Success, cross.CompilerTypeStructMemberArrayStride(compiler, owner, index, &stride));
                     Assert.Equal(16u, stride);
                 }
+                else
+                    Assert.Equal(0u, cross.TypeGetNumArrayDimensions(memberType));
+
+                Assert.Equal(Basetype.FP32, cross.TypeGetBasetype(memberType));
+                Assert.Equal(4u, cross.TypeGetVectorSize(memberType));
+                Assert.Equal(1u, cross.TypeGetColumns(memberType));
             }
         }
         finally

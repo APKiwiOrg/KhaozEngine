@@ -7,32 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// WHAT <see cref="GpuRasterizerState.DepthClipEnabled"/> DOES TO PIXELS, asserted on whichever real device
-    /// the leg is running (https://github.com/APKiwiOrg/KhaozEngine/issues/598).
-    ///
-    /// <para><b>THIS IS A PARITY ROW, SO IT IS BACKEND-AGNOSTIC ON PURPOSE.</b> It creates its device through
-    /// <see cref="GpuDeviceContext.CreateHeadless()"/>, which honours <c>KE_GRAPHICS_BACKEND</c>, so the ONE class
-    /// runs on all five golden legs plus the incumbent Metal one and asserts the same two claims on each. That is
-    /// the whole point: the flag was read by Direct3D 11 and Vulkan and by neither Metal path, and nothing in the
-    /// suite could see the disagreement because the goldens are baked per backend family and never compared
-    /// across one.</para>
-    ///
-    /// <para><b>THE GEOMETRY IS A QUAD THAT CROSSES THE NEAR PLANE, WITH ITS OWN CONTROL IN THE SAME DRAW.</b>
-    /// Clip-space z runs linearly with x, from -0.5 at the left edge to +0.5 at the right, so it passes through
-    /// zero at the horizontal centre: the LEFT half sits in front of the near plane and the RIGHT half sits
-    /// inside the frustum. Clipping cuts the left half and keeps the right. Clamping keeps both and pins the left
-    /// half's depth at 0. Reading one pixel from each half therefore separates "the flag was honoured" from "the
-    /// draw did not happen at all", which a single-sample test cannot do.</para>
-    ///
-    /// <para><b>THE VARYING AXIS IS x RATHER THAN y BECAUSE ONE OF THEM IS BACKEND-DEPENDENT.</b> Clip-space y
-    /// points opposite ways on Vulkan and the rest, and this suite pins
-    /// <c>InvertVertexOutputY = false</c> (<see cref="KhaozEngine.Gpu.Internal.HlslCrossCompilePin"/>), so a
-    /// vertically-varying quad would sample the two halves the other way round on one leg. x is untouched
-    /// everywhere. Depth is read the same way: the same pin sets <c>FixClipSpaceZ = false</c>, so the z written
-    /// here IS the [0,1] clip-space value every backend rasterizes, with no injected correction, which is the
-    /// convention the engine's own shaders already use (z=1 in <c>sky.background</c>).</para>
-    /// </summary>
+    /// <summary>Verifies near-plane clipping and clamping on the selected GPU backend.</summary>
     public sealed class DepthClipModeGpuTests
     {
         const uint W = 32, H = 8;
@@ -183,8 +158,8 @@ void main() { o = vec4(0.0, 1.0, 0.0, 1.0); }";
             IGpuDevice device = ctx.GpuDevice;
             IGpuResourceFactory f = device.Factory;
 
-            // Two triangles. z is a pure function of x (z = x * 0.5), so it is -0.5 at the left edge, 0 at the
-            // horizontal centre and +0.5 at the right: the left half is in front of the near plane.
+            // Vary depth along X so backend clip-space Y orientation cannot flip the sampled halves.
+            // The quad crosses near depth zero under the shared [0,1] clip convention.
             var quad = new[]
             {
                 new Vector3(-1, -1, -0.5f), new Vector3(1, -1, 0.5f), new Vector3(-1, 1, -0.5f),

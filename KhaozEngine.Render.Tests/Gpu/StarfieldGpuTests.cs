@@ -157,17 +157,7 @@ namespace KhaozEngine.Tests.Gpu
 
             AssertOpaqueBoxUnchanged(solid, star, clearLuma);
 
-            // 4) Non-star background pixels still sit at the clear colour. Checks 1-3 above all pass even if
-            // PackUbo or the Scene3D.cs call site never got BgColor to the shader at all: Res (which drives the
-            // star pattern via hash(cell)) is untouched by that failure, so stars would still appear outside the
-            // box, the box's own geometry would still be untouched, and the whole background (bar the stars)
-            // would just paint pure black instead of the clear colour. Nothing above samples a non-star
-            // background pixel's actual colour, so that regression is invisible without this. Reuse the same
-            // "not a star" threshold (clearLuma + 50) as starsOutside above so both checks agree on what counts
-            // as a star. (Verified independently to fail under a BgColor-black sabotage: see task-7-report.md.
-            // Note check 2 above also incidentally trips on that same sabotage, since the coverage guard only
-            // proves the block is MOSTLY covered by the box, not fully, so a few leaked background pixels in the
-            // sampled block pick up the corruption too. This check is the one that catches it BY DESIGN.)
+            // The median of non-star pixels detects a lost clear colour even when the stars still draw.
             float medianBgLuma = MedianBackgroundLuma(star, clearLuma + 50f);
             Assert.True(Math.Abs(medianBgLuma - clearLuma) <= 1f,
                 $"the overwhelming majority of Starfield background pixels should still sit at the clear colour (median={medianBgLuma}, clear={clearLuma})");

@@ -24,19 +24,23 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
         self.interop = self.root / "KhaozEngine.Physics.Jolt/Interop"
         for directory in (self.headers, self.exports, self.interop):
             directory.mkdir(parents=True)
-        functions = ("KHAOZ_API uint32_t KHAOZ_CALL khaoz_native_abi_version(void);\n"
-                     "KHAOZ_API uint32_t KHAOZ_CALL khaoz_last_error_message(char* dst, uint32_t cap);\n")
+        core = ("#include <stdint.h>\n"
+                "#define KHAOZ_API __declspec(dllexport)\n"
+                "#define KHAOZ_CALL __cdecl\n"
+                "typedef int32_t khaoz_status;\n"
+                "KHAOZ_API uint32_t KHAOZ_CALL khaoz_native_abi_version(void);\n"
+                "KHAOZ_API uint32_t KHAOZ_CALL khaoz_last_error_message(char* dst, uint32_t cap);\n")
         includes = []
         for area in AREAS:
             name = f"khaoz_{area}.h"
             includes.append(f'#include "{name}"\n')
-            (self.headers / name).write_text(functions if area == "core" else "")
+            (self.headers / name).write_text(core if area == "core" else "")
             (self.exports / f"{area}.txt").write_text(
                 "khaoz_native_abi_version\nkhaoz_last_error_message\n" if area == "core" else "")
         (self.headers / "khaoz_native.h").write_text("".join(includes))
         (self.headers / "khaoz_world.h").write_text(
             "typedef uint32_t khaoz_test_count;\n"
-            "typedef void (KHAOZ_CALL *khaoz_test_callback)(khaoz_test_count count);\n"
+            "typedef void (KHAOZ_CALL *khaoz_test_count_callback)(khaoz_test_count count);\n"
             "typedef enum { KHAOZ_TEST_EMPTY, KHAOZ_TEST_FULL = (1 << 2) } khaoz_test_mode;\n")
         (self.interop / "KhaozNative.Core.g.cs").write_text(
             "namespace KhaozEngine.Native.Interop;\n"
@@ -49,10 +53,11 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
             "    [InlineArray(2)] internal struct _items_e__FixedBuffer { public uint e0; }\n"
             "}\n")
 
-    def run_guard(self, *args):
+    def run_guard(self, *args, clang=None):
+        env = None if clang is None else {**os.environ, "CLANG": str(clang)}
         return subprocess.run(
             [sys.executable, GUARD, "--root", self.root, *args],
-            text=True, capture_output=True, check=False,
+            text=True, capture_output=True, check=False, env=env,
         )
 
     def assert_passed(self, result):
@@ -71,10 +76,17 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
         bridge.write_text("#include <Jolt/Jolt.h>\n")
         self.assert_rejected(self.run_guard("--source"), "vendor-include")
 
+    def test_engine_named_const_callback(self):
+        with (self.headers / "khaoz_world.h").open("a") as header:
+            header.write("typedef void (*const khaoz_test_callback)(void);\n")
+        self.assert_passed(self.run_guard("--source"))
+
     def test_vendor_named_public_declaration(self):
         for surface, declaration in (
             ("c", "typedef int JPH_BodyID;"),
             ("c", "typedef int EMotionType;"),
+            ("c", "typedef khaoz_status (*const EMotionType)(void);"),
+            ("c", "typedef khaoz_status (*EMotionType[2])(void);"),
             ("c", "enum khaoz_test_mode { Static = 0 };"),
             ("csharp", "internal struct JoltBodyID { }"),
             ("csharp", "internal enum EMotionType { KHAOZ_MOTION_STATIC }"),
@@ -89,6 +101,14 @@ class PhysicsAbiRejectsVendorHeaderOrExport(unittest.TestCase):
                     self.assert_rejected(self.run_guard("--source"), "vendor-declaration")
                 finally:
                     path.write_text(clean)
+
+    def test_source_requires_a_clang_ast(self):
+        with self.subTest("compiler missing"):
+            self.assert_rejected(self.run_guard("--source", clang=self.root / "missing-clang"), "missing-clang")
+        with self.subTest("compiler cannot parse a header"):
+            with (self.headers / "khaoz_world.h").open("a") as header:
+                header.write("#error invalid ABI header\n")
+            self.assert_rejected(self.run_guard("--source"), "error:")
 
     def test_extra_linked_export(self):
         system = platform.system()

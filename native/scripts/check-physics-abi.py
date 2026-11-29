@@ -2,6 +2,8 @@
 """Verify the engine-owned C and C# ABI and the complete linked export set."""
 
 import argparse
+import json
+import os
 import re
 import subprocess
 import sys
@@ -19,12 +21,7 @@ COMMENTS_OR_STRINGS = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.
 DIRECTIVE = re.compile(r"^\s*(?:#|%:|\?\?=)\s*(\w+)\b(.*)$", re.M)
 INCLUDE = re.compile(r'(?:"([^"]+)"|<([^>]+)>)')
 ENGINE_CONSTANT = re.compile(r"KHAOZ_[A-Z0-9_]+")
-C_TAG = re.compile(r"\b(?:struct|union|enum)\s+([A-Za-z_]\w*)")
-C_ALIAS = re.compile(r"\b([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)*$")
-C_FUNCTION_POINTER_ALIAS = re.compile(
-    r"\(\s*(?:KHAOZ_CALL\s+)?\*\s*([A-Za-z_]\w*)\s*\)\s*\([^;{}]*\)\s*$"
-)
-C_FUNCTION_ALIAS = re.compile(r"\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*$")
+C_NAMED_DECLARATIONS = {"TypedefDecl", "RecordDecl", "EnumDecl", "EnumConstantDecl", "FunctionDecl", "VarDecl"}
 CS_TYPE = re.compile(r"\b(class|struct|enum|interface|record(?:\s+(?:class|struct))?)\s+(@?[A-Za-z_]\w*)")
 CS_ALIAS = re.compile(r"\b(?:using\s+(@?[A-Za-z_]\w*)\s*=|delegate\s+[\w.*]+\s+(@?[A-Za-z_]\w*)\s*\()")
 CS_CONSTANT = re.compile(r"\bconst\s+[\w.]+\s+(@?[A-Za-z_]\w*)\s*=")
@@ -34,7 +31,6 @@ CS_HELPER_CLASSES = {"KhaozNative", "NativeTypeNameAttribute", "NativeAnnotation
 CS_FIXED_BUFFER = re.compile(
     r"\[InlineArray\(\d+\)\]\s+(?:\w+\s+)*struct\s+(_[A-Za-z_]\w*_e__FixedBuffer)\b"
 )
-C_EXPORT = re.compile(r"\bKHAOZ_API\s+[^;{}]+?\bKHAOZ_CALL\s+(\w+)\s*\(")
 CS_IMPORT = re.compile(
     r'\[DllImport\(([^\]]+)\)\]\s*(?:\[[^\]]+\]\s*)*'
     r"(?:\w+\s+)*extern\s+[\w*]+\s+(\w+)\s*\("
@@ -53,35 +49,28 @@ def check_vendor_tokens(path, source):
         raise ValueError(f"vendor-declaration: {path}: {match[0]}")
 
 
-
 def require_engine_name(path, identifier, pattern):
     if not pattern.fullmatch(identifier.removeprefix("@")):
         raise ValueError(f"vendor-declaration: {path}: {identifier} needs an engine-owned name")
 
 
-def split_outer(source, separator, terminator=None):
+def split_enum_members(source):
     depth = 0
     start = 0
     for i, char in enumerate(source):
-        if depth == 0:
-            if char == terminator:
-                yield source[start:i]
-                return
-            if char == separator:
-                yield source[start:i]
-                start = i + 1
+        if depth == 0 and char == ",":
+            yield source[start:i]
+            start = i + 1
         if char in "([{":
             depth += 1
         elif char in ")]}":
             depth -= 1
-    if terminator is not None:
-        raise ValueError("unterminated ABI declaration")
     yield source[start:]
 
 
 def check_enum_members(path, declarations):
     for body in ENUM_BODY.findall(declarations):
-        for member in split_outer(body, ","):
+        for member in split_enum_members(body):
             if not member.strip():
                 continue
             match = ENUM_MEMBER.match(member)
@@ -90,16 +79,64 @@ def check_enum_members(path, declarations):
             require_engine_name(path, match[1], ENGINE_CONSTANT)
 
 
-def check_c_type_names(path, declarations):
-    for name in C_TAG.findall(declarations):
-        require_engine_name(path, name, ENGINE_NAME)
-    for start in re.finditer(r"\btypedef\b", declarations):
-        for part in split_outer(declarations[start.end():], ",", ";"):
-            alias = C_FUNCTION_POINTER_ALIAS.search(part) or C_FUNCTION_ALIAS.search(part) or C_ALIAS.search(part)
-            if alias is None:
-                raise ValueError(f"unrecognized ABI typedef: {path}: {part.strip()}")
-            require_engine_name(path, alias[1], ENGINE_NAME)
-    check_enum_members(path, declarations)
+def parse_clang_ast(output):
+    last_file = None
+
+    # Clang elides repeated filenames across locations, including ranges and macro locations.
+    def decode_location(node):
+        nonlocal last_file
+        if "offset" in node and "tokLen" in node:
+            last_file = node.get("file", last_file)
+            if last_file is None:
+                raise ValueError("Clang AST location is missing its source file")
+            node["file"] = last_file
+        return node
+
+    try:
+        ast = json.loads(output, object_hook=decode_location)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"could not decode Clang AST: {error}") from error
+    if not isinstance(ast, dict) or ast.get("kind") != "TranslationUnitDecl" or not isinstance(ast.get("inner"), list):
+        raise ValueError("Clang AST did not contain a translation unit")
+    return ast
+
+
+def clang_nodes(node):
+    yield node
+    for child in node.get("inner", ()):
+        yield from clang_nodes(child)
+
+
+def c_exports(include_root, header):
+    # The Windows fixture view makes export visibility and Cdecl explicit.
+    clang = os.environ.get("CLANG") or "clang"
+    output = tool_output(
+        clang, "-x", "c", "-std=c11", "-pedantic-errors", "-ffreestanding",
+        "--target=x86_64-pc-windows-msvc", "-DKHAOZ_NATIVE_FIXTURE_BUILD",
+        "-fsyntax-only", "-Xclang", "-ast-dump=json", "-I", include_root, header,
+    )
+    exports = {}
+    for decl in clang_nodes(parse_clang_ast(output)):
+        kind = decl.get("kind")
+        name = decl.get("name")
+        if kind not in C_NAMED_DECLARATIONS or not name or decl.get("isImplicit"):
+            continue
+        location = decl.get("loc", {})
+        file = location.get("expansionLoc", location).get("file")
+        if file is None:
+            continue
+        path = Path(file).resolve()
+        if not path.is_relative_to(include_root):
+            continue
+
+        require_engine_name(path, name, ENGINE_CONSTANT if kind == "EnumConstantDecl" else ENGINE_NAME)
+        if not any(child.get("kind") == "DLLExportAttr" for child in decl.get("inner", ())):
+            continue
+        names = exports.setdefault(path, set())
+        if kind != "FunctionDecl" or not decl["type"]["qualType"].endswith("__attribute__((cdecl))") or name in names:
+            raise ValueError(f"unrecognized or duplicate C export declaration: {path}: {name}")
+        names.add(name)
+    return exports
 
 
 def check_cs_type_names(path, source):
@@ -116,6 +153,7 @@ def check_cs_type_names(path, source):
     for name in CS_CONSTANT.findall(declarations):
         require_engine_name(path, name, ENGINE_CONSTANT)
     check_enum_members(path, declarations)
+
 
 def export_lists(root):
     areas = {}
@@ -149,8 +187,7 @@ def scan_headers(include_root, path, headers):
     source = uncomment(path.read_text(encoding="utf-8"))
     declarations = DIRECTIVE.sub("", source)
     check_vendor_tokens(path, declarations)
-    check_c_type_names(path, COMMENTS_OR_STRINGS.sub(" ", declarations))
-    headers[path] = declarations
+    headers.add(path)
     for directive, argument in DIRECTIVE.findall(source):
         if directive not in {"include", "include_next", "import"}:
             check_vendor_tokens(path, argument)
@@ -174,13 +211,6 @@ def scan_headers(include_root, path, headers):
             raise ValueError(f"public include escapes the ABI header tree or is missing: {path}: {name}")
 
 
-def c_exports(path, source):
-    exports = C_EXPORT.findall(source)
-    if len(exports) != len(set(exports)) or source.count("KHAOZ_API") != len(exports):
-        raise ValueError(f"unrecognized or duplicate C export declaration: {path}")
-    return set(exports)
-
-
 def generated_exports(path):
     if not path.is_file():
         return set()
@@ -200,22 +230,33 @@ def generated_exports(path):
 def source_check(root, exports):
     include_root = (root / "native/include").resolve()
     interop = root / "KhaozEngine.Physics.Jolt/Interop"
-    headers = {}
-    scan_headers(include_root, include_root / "khaoz/khaoz_native.h", headers)
+    umbrella = include_root / "khaoz/khaoz_native.h"
+    headers = set()
+    scan_headers(include_root, umbrella, headers)
+    area_headers = {include_root / "khaoz" / f"khaoz_{area}.h" for area in AREAS}
+    missing_headers = ", ".join(header.name for header in sorted(area_headers - headers))
+    if missing_headers:
+        raise ValueError(f"areas missing from khaoz_native.h: {missing_headers}")
+
+    translation_units = [umbrella]
+    for header in sorted(include_root.rglob("*.h")):
+        if header not in headers:
+            scan_headers(include_root, header, headers)
+            translation_units.append(header)
+
+    declared_exports = {}
+    for header in translation_units:
+        for path, names in c_exports(include_root, header).items():
+            declared_exports.setdefault(path, set()).update(names)
+
     for area, expected in exports.items():
         header = include_root / "khaoz" / f"khaoz_{area}.h"
-        if header not in headers:
-            raise ValueError(f"area missing from khaoz_native.h: {area}")
-        compare(f"{area} C declarations", expected, c_exports(header, headers[header]))
+        compare(f"{area} C declarations", expected, declared_exports.get(header, set()))
         managed = interop / f"KhaozNative.{area.capitalize()}.g.cs"
         compare(f"{area} generated imports", expected, generated_exports(managed))
 
-    area_headers = {include_root / "khaoz" / f"khaoz_{area}.h" for area in AREAS}
-    for header in include_root.rglob("*.h"):
-        scan_headers(include_root, header, headers)
-    for header, content in headers.items():
-        if header not in area_headers:
-            compare(f"exports outside the ABI areas in {header}", set(), c_exports(header, content))
+    for header in sorted(declared_exports.keys() - area_headers):
+        compare(f"exports outside the ABI areas in {header}", set(), declared_exports[header])
 
     area_bindings = {interop / f"KhaozNative.{area.capitalize()}.g.cs" for area in AREAS}
     for managed in interop.glob("*.g.cs"):

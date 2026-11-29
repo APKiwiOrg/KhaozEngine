@@ -210,6 +210,10 @@ jobs:
     name: 'Test: native lint'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      CLANG: clang-18
+      CC: clang-18
+      CXX: clang++-18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -220,20 +224,19 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Install LLVM tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18
+          pipx install clang-format==23.1.5
+          pipx install clang-tidy==23.1.4
       - name: Verify checkout and ABI guard contracts
         run: |
           test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
           python3 native/scripts/test_physics_abi.py
           python3 native/scripts/check-physics-abi.py --source
-      - name: Install LLVM tools
-        run: |
-          pipx install clang-format==23.1.5
-          pipx install clang-tidy==23.1.4
       - name: Check first-party compile commands and sources
         working-directory: native
-        env:
-          CC: clang
-          CXX: clang++
         run: |
           set -o pipefail
           cmake --preset linux-x64

@@ -129,8 +129,8 @@ void require_pipeline_descriptor_limits(const VkPhysicalDeviceLimits& limits, co
 
     require_dynamic_uniform_limit(total.dynamic_uniforms, limits, sets);
     require_limit({KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLERS, total.samplers, limits.maxDescriptorSetSamplers});
-    require_limit(
-        {KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS, total.uniforms, limits.maxDescriptorSetUniformBuffers});
+    require_limit({KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS, total.uniform_total(),
+                   limits.maxDescriptorSetUniformBuffers});
     require_limit(
         {KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS, total.storage, limits.maxDescriptorSetStorageBuffers});
     require_limit(

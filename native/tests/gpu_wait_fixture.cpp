@@ -236,6 +236,7 @@ VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDe
         result->limits.maxPerStageDescriptorSamplers = 1;
         result->limits.maxPerStageResources = 2;
         result->limits.maxDescriptorSetStorageBuffers = 1;
+        result->limits.maxDescriptorSetUniformBuffers = 1;
     }
 }
 

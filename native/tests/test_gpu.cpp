@@ -770,6 +770,7 @@ TEST_SUITE("GpuWait") {
         auto rule = KHAOZ_GPU_PIPELINE_LIMIT_STAGE_SAMPLERS;
         auto stage = abi_u32(KHAOZ_GPU_SHADER_FRAGMENT);
         uint32_t limit = 1;
+        uint32_t second_dynamic = 0;
         SUBCASE("samplers count against each visible stage") {}
         SUBCASE("fragment resources include color outputs") {
             kind = KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY;
@@ -781,6 +782,12 @@ TEST_SUITE("GpuWait") {
             rule = KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS;
             stage = 0;
         }
+        SUBCASE("plain and dynamic uniforms count together across the layout") {
+            kind = KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER;
+            rule = KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS;
+            stage = 0;
+            second_dynamic = 1;
+        }
 
         const wait_control control;
         control.invoke(gpu_fixture_command::limit_pipeline_descriptors);
@@ -791,6 +798,7 @@ TEST_SUITE("GpuWait") {
         std::array layouts{pipeline_fixture_layout(device, element), khaoz_gpu_handle{}};
         if (stage == 0)
             element.stages = abi_u32(KHAOZ_GPU_SHADER_VERTEX);
+        element.dynamic_offset = second_dynamic;
         layouts[1] = pipeline_fixture_layout(device, element);
         std::array bindings{khaoz_gpu_shader_binding{sizeof(khaoz_gpu_shader_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, 0,
                                                      0, abi_u32(kind)},
@@ -810,6 +818,7 @@ TEST_SUITE("GpuWait") {
         CHECK(refusal.limit == limit);
 
         element.stages = abi_u32(KHAOZ_GPU_SHADER_VERTEX);
+        element.dynamic_offset = 0;
         if (stage == 0) {
             element.kind = bindings[1].kind = abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER);
             desc.program = pipeline_fixture_program(device, bindings);

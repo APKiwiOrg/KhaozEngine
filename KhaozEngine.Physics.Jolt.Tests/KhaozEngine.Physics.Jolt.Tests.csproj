@@ -12,7 +12,11 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
   </ItemGroup>
-  <Target Name="RequireNativeTestAssetPath" BeforeTargets="VSTest">
+  <ItemGroup>
+    <EmbeddedResource Include="Fixtures/Cloth/*" LogicalName="Cloth.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="RequireNativeTestAssetPath" BeforeTargets="VSTest"
+          Condition="'$(VSTestTestCaseFilter)' != 'FullyQualifiedName~ClothFixturePacketTests'">
     <Error Condition="'$(KhaozNativeLibPath)' == ''" Text="Set KhaozNativeLibPath to the native build output directory." />
   </Target>
 

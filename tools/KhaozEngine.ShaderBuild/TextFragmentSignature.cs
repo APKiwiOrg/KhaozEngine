@@ -10,11 +10,12 @@ internal static class TextFragmentSignature
 {
     private const string Attribute = @"\[\[(?<attribute>[^\]]+)\]\]";
     private const string TypeName = @"(?:metal::)?(?<type>\w+)";
+    private const string DeclarationStart = @"(?m)(?:^[ \t]*|(?<=[;}])[ \t]*)";
     private static readonly Regex NonCode = new(
         """ /\*[\s\S]*?\*/ | //(?:\\\r?\n|[^\r\n])* | "(?:\\[\s\S]|[^"\\])*" | '(?:\\[\s\S]|[^'\\])*' """,
         RegexOptions.IgnorePatternWhitespace);
     private static readonly Regex Declaration = new(
-        @"^\s*(?:(?:(?<modifier>inout|in|out|linear|nointerpolation|noperspective|centroid|sample|precise|const)|"
+        @"^\s*(?:(?:(?<modifier>inout|in|out|uniform|linear|nointerpolation|noperspective|centroid|sample|precise|const)|"
         + Attribute + @")\s+)*" + TypeName);
     private static readonly Regex Definition = new(@"\G(?:\s*(?::\s*\w+|" + Attribute + @"))*\s*\{");
     private static readonly Regex ArrayElement = new(@"\G\s*<\s*" + TypeName);
@@ -23,6 +24,9 @@ internal static class TextFragmentSignature
     private static readonly Regex MetalInput = new(@"^user\s*\(\s*(?i:TEXCOORD)_?(?<index>[0-9]*)\s*\)\z");
     private static readonly Regex HlslColor = new(@":\s*SV_Target(?<index>[0-9]*)\b", RegexOptions.IgnoreCase);
     private static readonly Regex HlslInput = new(@":\s*TEXCOORD(?<index>[0-9]*)\b", RegexOptions.IgnoreCase);
+    private static readonly Regex HlslSemantic = new(@"(?<!:):\s*[A-Za-z_]\w*\s*\z");
+    private static readonly Regex HlslValueType = new(
+        @"^(?:(?:bool|dword|u?int|float|half|double|min10float|min16float|min12int|min16int|min16uint)(?:[1-4](?:x[1-4])?)?|vector|matrix)\z");
     private static readonly Regex IntegralInput = new(@"^(?:bool|u?char|u?short|u?int|u?long|min(?:12|16)int|min16uint)[1-4]?\z");
 
     internal static FragmentCarrierSignature Read(string entryPoint, string source, bool metal)
@@ -33,7 +37,7 @@ internal static class TextFragmentSignature
                 destination[index] = text[index] is '\n' or '\r' ? text[index] : ' ';
         }));
 
-        var (result, parameters) = ReadEntry(source, entryPoint);
+        var (result, parameters) = ReadEntry(source, entryPoint, metal);
         var signature = new FragmentCarrierSignature();
         ReadColors(result, metal, source, signature);
         foreach (string parameter in parameters)
@@ -48,18 +52,52 @@ internal static class TextFragmentSignature
         return signature;
     }
 
-    private static (string Result, List<string> Parameters) ReadEntry(string source, string entryPoint)
+    private static EntryDefinition ReadEntry(string source, string entryPoint, bool metal)
     {
-        var head = @"(?m)^[ \t]*(?:" + Attribute + @"\s*)*(?:precise\s+)?" + TypeName
-            + @"\s+" + Regex.Escape(entryPoint) + @"\s*\(";
+        var head = DeclarationStart + "(?:" + Attribute + @"\s*|\[[^\]\r\n]+\]\s*|(?:precise|const|inline|static|export)\s+)*"
+            + TypeName + @"(?:[ \t]*<[^;\r\n{}]+>)?\s+" + Regex.Escape(entryPoint) + @"\s*\(";
+        var definitions = new List<EntryDefinition>();
         foreach (var entry in GlobalMatches(source, head))
         {
+            if (metal && !MetalAttributes(entry.Value).Contains("fragment"))
+                continue;
             var (parameters, parameterEnd) = ReadCommaList(source, entry.Index + entry.Length, ')');
             var body = Definition.Match(source, parameterEnd);
             if (body.Success)
-                return (entry.Groups["type"].Value + source[parameterEnd..(body.Index + body.Length - 1)], parameters);
+                definitions.Add(new EntryDefinition(entry.Groups["type"].Value + source[parameterEnd..(body.Index + body.Length - 1)], parameters));
         }
-        throw new FormatException("The entry definition is missing.");
+        if (!metal && definitions.Count > 1)
+            definitions.RemoveAll(definition => !CouldBeHlslEntry(source, definition));
+        if (definitions.Count == 0)
+            throw new FormatException("No fragment entry definition could be identified.");
+        if (definitions.Count > 1)
+            throw new ShaderBuildException(ShaderBuildFailure.AmbiguousFragmentEntryPoint,
+                $"Multiple {(metal ? "Metal" : "HLSL")} definitions could be the fragment entry point '{entryPoint}'.")
+            { EntryPoint = entryPoint };
+        return definitions[0];
+    }
+
+    private static bool CouldBeHlslEntry(string source, EntryDefinition definition)
+    {
+        // SM5 HLSL has no stage marker. Ordinary scalar and vector shader I/O requires semantics.
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
+        return CouldCarryHlslIo(source, definition.Result, visiting)
+            && definition.Parameters.All(parameter => CouldCarryHlslIo(source, parameter, visiting));
+    }
+
+    private static bool CouldCarryHlslIo(string source, string declaration, HashSet<string> visiting)
+    {
+        var parsed = Declaration.Match(declaration);
+        if (HlslSemantic.IsMatch(declaration) || parsed.Groups["modifier"].Captures.Any(modifier => modifier.Value == "uniform"))
+            return true;
+        var type = parsed.Groups["type"].Value;
+        if (HlslValueType.IsMatch(type))
+            return false;
+        if (!visiting.Add(type))
+            return true;
+        var possible = StructMembers(source, type).All(member => CouldCarryHlslIo(source, member, visiting));
+        visiting.Remove(type);
+        return possible;
     }
 
     private static IEnumerable<Match> GlobalMatches(string source, string pattern)
@@ -118,9 +156,11 @@ internal static class TextFragmentSignature
     {
         if (type.Length == 0)
             return [];
-        var pattern = @"(?m)^[ \t]*struct\s+" + Regex.Escape(type) + @"\s*\{(?<body>[^{}]*)\}\s*;";
-        var definition = GlobalMatches(source, pattern).FirstOrDefault();
-        return definition?.Groups["body"].Value.Split(';', StringSplitOptions.RemoveEmptyEntries) ?? [];
+        var pattern = DeclarationStart + @"struct\s+" + Regex.Escape(type) + @"\s*\{(?<body>[^{}]*)\}\s*;";
+        var definitions = GlobalMatches(source, pattern).Take(2).ToArray();
+        if (definitions.Length > 1)
+            throw new FormatException($"The interface struct '{type}' has multiple definitions.");
+        return definitions.FirstOrDefault()?.Groups["body"].Value.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
     }
 
     private static void ReadColors(string declaration, bool metal, string source, FragmentCarrierSignature signature)
@@ -207,4 +247,6 @@ internal static class TextFragmentSignature
         var digits = match.Groups["index"].ValueSpan;
         return digits.IsEmpty ? 0u : uint.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture);
     }
+
+    private sealed record EntryDefinition(string Result, List<string> Parameters);
 }

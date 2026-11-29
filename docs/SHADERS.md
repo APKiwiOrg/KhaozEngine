@@ -167,6 +167,8 @@ The build checks the emitted color attachment indices and input interpolation as
 An invalid `fragmentTargetDefines` map, including any such map on a compute variant, sets `Parameter` to the
 offending property, target or macro name. A fragment signature mismatch across targets names the
 `EntryPoint` and `Varying`.
+If multiple emitted definitions could be the fragment entry, the build raises `AmbiguousFragmentEntryPoint`
+with `ProgramId` and `EntryPoint`.
 
 ## Writing a program
 

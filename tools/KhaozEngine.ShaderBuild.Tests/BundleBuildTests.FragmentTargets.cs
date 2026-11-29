@@ -149,24 +149,111 @@ public sealed partial class BundleBuildTests
             {
                 float4 ignored [[color(3)]];
             };
-            struct FragmentOutput
+            struct InnerOutput
             {
                 float4 colorValue [[vendor::color(7), color(0)]];
             };
-            struct FragmentInput
+            struct FragmentOutput
+            {
+                InnerOutput result;
+            };
+            struct InnerInput
             {
                 // float2 ignored [[flat, user(TEXCOORD_4)]];
                 [[flat]] float2 uv [[vendor::user(TEXCOORD_7), user(TEXCOORD)]];
+                array<array<uint2, int(2)>, int(2)> samples [[user(TEXCOORD_1)]];
             };
+            struct FragmentInput
+            {
+                InnerInput varyings;
+            };
+            constant char helperText[] = "\
+            [[fragment]] HelperOutput fragmentMain() { return {}; }\
+            ";
             HelperOutput fragmentMain(float2 ignored [[user(TEXCOORD_8)]]);
             HelperOutput fragmentMainOther() { return {}; }
             [[fragment]] FragmentOutput fragmentMain(FragmentInput input [[stage_in]]) { return {}; }
+            HelperOutput fragmentMain(uint ignored) { return {}; }
             """;
 
         var signature = TextFragmentSignature.Read("fragmentMain", source, metal: true);
 
         Assert.Equal([0u], signature.Colors);
+        Assert.Equal(
+            [new KeyValuePair<uint, FragmentInterpolation>(0, FragmentInterpolation.Flat), new(1, FragmentInterpolation.Flat)],
+            signature.Inputs.OrderBy(pair => pair.Key));
+    }
+
+    [Fact]
+    public void Hlsl_overload_selection_follows_nested_interface_semantics()
+    {
+        const string source = """
+            struct InnerInput { uint2 samples[2] : TEXCOORD0; };
+            struct PixelInput { InnerInput input; };
+            struct InnerOutput { float4 color : SV_Target1; };
+            struct PixelOutput { InnerOutput output; };
+            float4 fragmentMain(uint helper) { return float4(helper); } PixelOutput fragmentMain(PixelInput input) { return (PixelOutput)0; }
+            """;
+
+        var signature = TextFragmentSignature.Read("fragmentMain", source, metal: false);
+
+        Assert.Equal([1u], signature.Colors);
         Assert.Equal(new KeyValuePair<uint, FragmentInterpolation>(0, FragmentInterpolation.Flat), Assert.Single(signature.Inputs));
+    }
+
+    [Theory]
+    [InlineData("METAL_ENTRY_OVERLOAD")]
+    [InlineData("HLSL_ENTRY_OVERLOAD")]
+    public void An_emitted_helper_overload_cannot_replace_the_fragment_entry(string define)
+    {
+        var manifest = CreateOverloadFixture();
+        var original = BuildOverloadedFragment(manifest, define, "");
+        if (define == "METAL_ENTRY_OVERLOAD")
+            Assert.Matches(@"(?s)metal::ReviewProbeResult fragmentMain\(uint helperValue\).*?\[\[fragment\]\]\s+\w+\s+fragmentMain\(", original.Msl);
+        else
+            Assert.Matches(@"(?s)float4 fragmentMain\(uint helperValue\).*?float4 fragmentMain\(float2 [^)]*\)\s*:\s*SV_TARGET\b", original.Hlsl);
+
+        AssertStageBytesEqual(original, BuildOverloadedFragment(manifest, define,
+            """, "fragmentTargetDefines":{"metal":{"UNUSED_PROBE":"1"}} """));
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildOverloadedFragment(manifest, define,
+            """, "fragmentTargetDefines":{"hlsl":{"MOVE_OUTPUT":"1"}} """));
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal("overloadProbe", refusal.ProgramId);
+        Assert.Equal("fragmentMain", refusal.EntryPoint);
+        Assert.Equal("SV_Target0", refusal.Varying);
+    }
+
+    [Fact]
+    public void An_hlsl_carrier_with_two_possible_fragment_definitions_is_refused()
+    {
+        var manifest = CreateOverloadFixture();
+        const string define = "HLSL_AMBIGUOUS_ENTRY";
+        var original = BuildOverloadedFragment(manifest, define, "");
+        Assert.Matches(@"(?s)fragmentMain\(uint helperValue : SV_SampleIndex\)\s*:\s*SV_Target0\b.*?fragmentMain\(float2 [^)]*\)\s*:\s*SV_TARGET\b", original.Hlsl);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildOverloadedFragment(manifest, define,
+            """, "fragmentTargetDefines":{"metal":{"UNUSED_PROBE":"1"}} """));
+        Assert.Equal(ShaderBuildFailure.AmbiguousFragmentEntryPoint, refusal.Failure);
+        Assert.Equal("overloadProbe", refusal.ProgramId);
+        Assert.Equal("fragmentMain", refusal.EntryPoint);
+    }
+
+    private string CreateOverloadFixture()
+    {
+        var folder = CopyFixtures(Path.Combine(AppContext.BaseDirectory, "Fixtures", "fragmentTargets"),
+            Path.Combine(_folder, "entry-overload"), crlf: false, "entryOverload.slang");
+        return Path.Combine(folder, "programs.json");
+    }
+
+    private static GpuShaderStageCode BuildOverloadedFragment(string manifest, string define, string targetDefines)
+    {
+        File.WriteAllText(manifest, $$$"""
+            {"programs":[{"id":"overloadProbe","source":"entryOverload.slang","vertex":"vertexMain","fragment":"fragmentMain",
+              "variants":[{"name":"","defines":{"{{{define}}}":"1"}{{{targetDefines}}}}]}]}
+            """);
+        using var stream = new MemoryStream(CompileTargetFixture(manifest));
+        return GpuShaderBundle.Load(stream, "entry-overload").Get("overloadProbe").Fragment;
     }
 
     private static byte[] CompileTargetFixture(string manifest) =>

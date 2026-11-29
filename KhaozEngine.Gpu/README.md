@@ -279,6 +279,11 @@ What it owns today:
   or zero when unknown. Vulkan intersects `maxImageDimension2D`, `maxFramebufferWidth` and
   `maxFramebufferHeight`. Metal uses the Mac-family guarantee of 16384 and Direct3D 11 the feature-level
   11 guarantee of 16384. Optional larger-target paths fall back when the limit is unknown or exceeded.
+  `AttachmentUsages` reports exact single-sample attachment usage combinations by `GpuPixelFormat`.
+  Use `GetAttachmentUsages(format)` to check the complete usage you need. Each entry is one supported
+  combination drawn from `RenderTarget`, `RenderTarget | Sampled`, `DepthStencil` or `DepthStencil | Sampled`.
+  The flags in an entry work together. An empty list means the format supports no attachment
+  combination. When the query returns null, follow the provider's usual allocation or fallback path.
   `MaxStorageBufferRangeBytes` is the maximum admitted whole storage
   binding in bytes, or zero when unknown. Vulkan retains `maxStorageBufferRange` from the selected
   physical device. Direct3D 11 folds its adapter-dependent resource guarantee with the full raw-view
@@ -784,6 +789,9 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuFramebufferException`, `GpuFramebufferRefusal.AttachmentShapeMismatch` | Refuses attachments that do not share one size and sample count. | `Attachment`, `Width`, `Height`, `SampleCount`, `ExpectedWidth`, `ExpectedHeight`, `ExpectedSampleCount` |
 | `GpuFramebufferException`, `GpuFramebufferRefusal.AttachmentViewMissing` | Refuses an attachment with no required native render view. | `ParamName`, `Attachment`, `ActualUsage`, `RequiredUsage`, `IsStaging`, `NativeHandleKind` |
 | `GpuFramebufferException`, `GpuFramebufferRefusal.NoAttachments` | Refuses a framebuffer with no colour or depth attachment. | `ParamName`, `ColourAttachmentCount`, `HasDepth` |
+| `GpuFramebufferException`, `GpuFramebufferRefusal.ColourAttachmentCountExceeded` | Refuses a framebuffer above the colour attachment limit. | `ParamName`, `ColourAttachmentCount`, `MaxColourAttachmentCount` |
+| `GpuFramebufferException`, `GpuFramebufferRefusal.DuplicateAttachment` | Refuses a framebuffer with a repeated texture. | `ParamName`, `AttachmentIndex`, `AttachmentToken` |
+| `GpuFramebufferException`, `GpuFramebufferRefusal.ExtentExceeded` | Refuses a framebuffer whose extent exceeds a device axis limit. | `ParamName`, `Width`, `Height`, the exceeded `MaxWidth` or `MaxHeight` |
 | `GpuPipelineOutputsException`, `GpuPipelineOutputsRefusal.BlendCountMismatch` | Refuses a graphics pipeline whose blend state count differs from its colour outputs. | `ParamName`, `DeclaredBlendCount`, `ColourOutputCount`, `PipelineKind` |
 | `GpuResourceLayoutException`, `GpuResourceLayoutRefusal.DynamicOffsetUnsupportedForKind` | Refuses a dynamic offset on a resource kind the backend cannot rebase. | `ParamName`, `Backend`, `ElementName`, `Binding`, `ResourceKind` |
 | `GpuTextureTransferArgumentException`, `GpuTextureTransferRefusal.MipChainRequired` | Refuses mip generation without a real texture and multiple mip levels. | `ParamName`, `MipLevels`, `IsStaging`, `NativeHandleMissing` |

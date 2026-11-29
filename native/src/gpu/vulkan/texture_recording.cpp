@@ -26,7 +26,23 @@ VkBufferImageCopy staged_region(const texture& image, texture_plane plane, VkExt
 void recording::initialize(const std::shared_ptr<texture>& target) {
     retain(target);
     const VkImageSubresourceRange range{target->aspects, 0, target->desc.mip_levels, 0, target->layers};
-    layouts_.initialize(commands, {target->handle, range, target->resting});
+    constexpr auto color = gpu::abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET);
+    constexpr auto depth = gpu::abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
+    if ((target->desc.usage & (color | depth)) == 0) {
+        layouts_.initialize(commands, {target->handle, range, target->resting});
+        return;
+    }
+
+    constexpr auto clear_layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    layouts_.initialize(commands, {target->handle, range, clear_layout});
+    if ((target->desc.usage & depth) != 0) {
+        const VkClearDepthStencilValue clear{};
+        owner_.api.vkCmdClearDepthStencilImage(commands, target->handle, clear_layout, &clear, 1, &range);
+    } else {
+        const VkClearColorValue clear{};
+        owner_.api.vkCmdClearColorImage(commands, target->handle, clear_layout, &clear, 1, &range);
+    }
+    layouts_.finish_initialization(commands, {target->handle, range, target->resting}, clear_layout);
 }
 
 void recording::transition_texture(const texture& target, VkImageSubresourceRange range, image_use use) {

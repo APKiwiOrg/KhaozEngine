@@ -106,7 +106,8 @@ if(BUILD_TESTING)
         target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
-            DepthStencilClearKeepsSeparateStoreActions
+            DepthStencilClearKeepsSeparateStoreActions AttachmentInitializationClearsAllMipsAndLayers
+            GraphicsPipelineRefusesMultisamplingOnCapableAdapter
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait
             LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight

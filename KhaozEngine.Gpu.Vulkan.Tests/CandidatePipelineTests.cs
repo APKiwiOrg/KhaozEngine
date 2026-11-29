@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Tests.Native;
@@ -15,6 +16,36 @@ public sealed partial class CandidateTests
         using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
         using var pipeline = device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
         Assert.NotNull(pipeline);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void GraphicsPipelineRefusesMultisamplingOnCapableAdapter()
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.AttachmentProfile);
+        using var device = Open();
+        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
+        var desc = PipelineDescription(shaders, layout);
+        using var singleSample = device.Factory.CreateGraphicsPipeline(desc);
+
+        desc.Outputs = desc.Outputs.WithSampleCount(4);
+        var unsupported = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateGraphicsPipeline(desc));
+        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, unsupported.Reason);
+        Assert.Equal("Multisampling", unsupported.FeatureName);
+
+        desc.Outputs = desc.Outputs.WithSampleCount(3);
+        var malformed = Assert.Throws<ArgumentOutOfRangeException>(() => device.Factory.CreateGraphicsPipeline(desc));
+        Assert.Equal("sampleCount", malformed.ParamName);
+        Assert.Equal(3u, malformed.ActualValue);
+
+        shaders.Dispose();
+        desc.Outputs = desc.Outputs.WithSampleCount(4);
+        var beforeNative = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateGraphicsPipeline(desc));
+        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, beforeNative.Reason);
+        Assert.Equal("Multisampling", beforeNative.FeatureName);
         AssertValidated(device);
     }
 

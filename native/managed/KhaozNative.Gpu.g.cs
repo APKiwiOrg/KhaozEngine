@@ -64,6 +64,9 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_FRAMEBUFFER_NOT_BOUND = 56,
     KHAOZ_GPU_REASON_DEPTH_ATTACHMENT_MISSING = 57,
     KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX = 58,
+    KHAOZ_GPU_REASON_FRAMEBUFFER_COLOR_COUNT = 59,
+    KHAOZ_GPU_REASON_FRAMEBUFFER_DUPLICATE_ATTACHMENT = 60,
+    KHAOZ_GPU_REASON_FRAMEBUFFER_EXTENT = 61,
 }
 
 internal enum khaoz_gpu_pipeline_limit
@@ -909,6 +912,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_framebuffer_create([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_framebuffer_desc *")] khaoz_gpu_framebuffer_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* framebuffer, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_require_recording([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

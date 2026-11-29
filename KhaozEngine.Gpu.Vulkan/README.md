@@ -1979,10 +1979,12 @@ Candidate graphics pipeline creation checks the compiled program's bindings agai
 declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering
 formats from its output description and shares a pipeline layout with the same ordered set layouts.
 
-The candidate reports color and depth attachment format masks for single-sample textures.
-It also reports the subset that can be sampled. Framebuffers use mip zero and layer zero of
-their attachments. Clear-only recordings fold clears into the dynamic-rendering load operations
-and preserve the requested store actions. Color attachments can be copied to staging for readback.
+The candidate reports single-sample color and depth attachment usage combinations under
+`GpuCapabilities.AttachmentUsages`. Its graphics pipelines also require one sample. Texture
+creation queues a transparent black color clear or a zero depth and stencil clear over the
+entire attachment. Framebuffers use mip zero and layer zero of their attachments. Clear-only
+recordings fold clears into the dynamic-rendering load operations and preserve the requested
+store actions. Color attachments can be copied to staging for readback.
 
 
 See [docs/DEPENDENCY-SEAMS.md](../docs/DEPENDENCY-SEAMS.md), "Out-of-package graphics backends", for the

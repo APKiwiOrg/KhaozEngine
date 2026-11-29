@@ -177,12 +177,17 @@ TEST_SUITE("GpuDevice") {
                                      1,
                                      0};
         const auto color = device.texture(image);
+        const auto second_color = device.texture(image);
         image.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
         const auto before_end = device.texture(image);
+        const auto after_switch = device.texture(image);
         const auto after_end = device.texture(image);
-        const khaoz_gpu_framebuffer_desc target{sizeof(target), KHAOZ_GPU_DESCRIPTOR_VERSION, &color, 1, 0};
+        khaoz_gpu_framebuffer_desc target{sizeof(target), KHAOZ_GPU_DESCRIPTOR_VERSION, &color, 1, 0};
         khaoz_gpu_handle framebuffer{};
         ok(khaoz_gpu_framebuffer_create(device.id, &target, &framebuffer, nullptr));
+        target.colors = &second_color;
+        khaoz_gpu_handle second_framebuffer{};
+        ok(khaoz_gpu_framebuffer_create(device.id, &target, &second_framebuffer, nullptr));
         const auto commands = device.recording();
         ok(khaoz_gpu_commands_set_framebuffer(device.id, commands, framebuffer, nullptr, nullptr));
         khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 0, 1};
@@ -191,12 +196,17 @@ TEST_SUITE("GpuDevice") {
         clear.red = 0;
         clear.green = 1;
         ok(khaoz_gpu_commands_clear_color(device.id, commands, &clear, nullptr));
+        ok(khaoz_gpu_commands_set_framebuffer(device.id, commands, second_framebuffer, nullptr, nullptr));
+        clear.green = 0;
+        clear.blue = 1;
+        ok(khaoz_gpu_commands_clear_color(device.id, commands, &clear, nullptr));
         ok(khaoz_gpu_resource_destroy(device.id, framebuffer, nullptr));
         ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
         ok(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr));
 
         const auto copy = device.recording();
-        ok(khaoz_gpu_commands_copy_texture(device.id, copy, color, after_end, nullptr, nullptr));
+        ok(khaoz_gpu_commands_copy_texture(device.id, copy, color, after_switch, nullptr, nullptr));
+        ok(khaoz_gpu_commands_copy_texture(device.id, copy, second_color, after_end, nullptr, nullptr));
         ok(khaoz_gpu_commands_end(device.id, copy, nullptr));
         ok(khaoz_gpu_submit(device.id, copy, nullptr, 0, nullptr));
         uint32_t completed{};
@@ -212,7 +222,8 @@ TEST_SUITE("GpuDevice") {
             ok(khaoz_gpu_texture_unmap(device.id, texture, nullptr));
         };
         verify(before_end, std::array<uint8_t, 8>{255, 0, 0, 255, 255, 0, 0, 255});
-        verify(after_end, std::array<uint8_t, 8>{0, 255, 0, 255, 0, 255, 0, 255});
+        verify(after_switch, std::array<uint8_t, 8>{0, 255, 0, 255, 0, 255, 0, 255});
+        verify(after_end, std::array<uint8_t, 8>{0, 0, 255, 255, 0, 0, 255, 255});
         device.verify_and_close();
     }
 
@@ -633,6 +644,18 @@ TEST_SUITE("GpuDevice") {
     }
 }
 
+namespace {
+
+uint32_t combined_depth_stencil_format(const khaoz_gpu_device_info& info) {
+    using khaoz::gpu::abi_u32;
+    const auto d32 = abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT);
+    const auto d24 = abi_u32(KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT);
+    REQUIRE((info.depth_attachment_formats & ((1u << d32) | (1u << d24))) != 0);
+    return (info.depth_attachment_formats & (1u << d32)) != 0 ? d32 : d24;
+}
+
+} // namespace
+
 TEST_SUITE("GpuWait") {
     TEST_CASE("FiniteDrainFlushesQueuedTextureSetup") {
         using khaoz::gpu::abi_u32;
@@ -729,17 +752,25 @@ class wait_control {
     }
 
     gpu_fixture_depth_rendering depth_rendering() const {
-        const auto address = dlsym(module_, "gpu_fixture_last_depth_rendering");
+        return observe<gpu_fixture_depth_rendering>("gpu_fixture_last_depth_rendering");
+    }
+
+    gpu_fixture_attachment_initialization attachment_initialization() const {
+        return observe<gpu_fixture_attachment_initialization>("gpu_fixture_last_attachment_initialization");
+    }
+
+  private:
+    template <class T> T observe(const char* name) const {
+        const auto address = dlsym(module_, name);
         // POSIX defines dlsym conversion to the named function's declared type.
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        const auto read = reinterpret_cast<void (*)(gpu_fixture_depth_rendering*)>(address);
+        const auto read = reinterpret_cast<void (*)(T*)>(address);
         REQUIRE(read != nullptr);
-        gpu_fixture_depth_rendering info{};
+        T info{};
         read(&info);
         return info;
     }
 
-  private:
     void* module_;
 };
 
@@ -798,16 +829,60 @@ void submit_transfer(const headless& device, const transfer_destination& target)
 } // namespace
 
 TEST_SUITE("GpuWait") {
+    TEST_CASE("AttachmentInitializationClearsAllMipsAndLayers") {
+        using khaoz::gpu::abi_u32;
+        const wait_control control;
+        auto request = headless_request();
+        request.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC);
+        headless device(request);
+        khaoz_gpu_device_info info{};
+        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        khaoz_gpu_texture_desc image{sizeof(image),
+                                     KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                     4,
+                                     4,
+                                     3,
+                                     2,
+                                     combined_depth_stencil_format(info),
+                                     abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL),
+                                     1,
+                                     1};
+        const auto verify_range = [&](const gpu_fixture_attachment_initialization& clear) {
+            CHECK(clear.base_mip == 0);
+            CHECK(clear.mip_count == image.mip_levels);
+            CHECK(clear.base_layer == 0);
+            CHECK(clear.layer_count == image.array_layers);
+        };
+
+        device.texture(image);
+        const auto depth = control.attachment_initialization();
+        CHECK(depth.depth == 0);
+        CHECK(depth.stencil == 0);
+        CHECK(depth.aspects == (abi_u32(VK_IMAGE_ASPECT_DEPTH_BIT) | abi_u32(VK_IMAGE_ASPECT_STENCIL_BIT)));
+        verify_range(depth);
+
+        image.format = abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM);
+        image.usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET);
+        device.texture(image);
+        const auto color = control.attachment_initialization();
+        CHECK(color.color == std::array<float, 4>{});
+        CHECK(color.aspects == abi_u32(VK_IMAGE_ASPECT_COLOR_BIT));
+        verify_range(color);
+        uint32_t completed{};
+        ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
+        CHECK(completed == 1);
+        device.verify_and_close();
+    }
+
     TEST_CASE("DepthStencilClearKeepsSeparateStoreActions") {
         using khaoz::gpu::abi_u32;
         const wait_control control;
-        headless device;
+        auto request = headless_request();
+        request.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC);
+        headless device(request);
         khaoz_gpu_device_info info{};
         ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
-        const auto d32 = abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT);
-        const auto d24 = abi_u32(KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT);
-        REQUIRE((info.depth_attachment_formats & ((1u << d32) | (1u << d24))) != 0);
-        const auto format = (info.depth_attachment_formats & (1u << d32)) != 0 ? d32 : d24;
+        const auto format = combined_depth_stencil_format(info);
         auto usage = abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
         if ((info.sampled_depth_attachment_formats & (1u << format)) != 0)
             usage |= abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
@@ -839,8 +914,39 @@ TEST_SUITE("GpuWait") {
         ok(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr));
         ok(khaoz_gpu_device_wait(device.id, 0, &completed, nullptr));
         CHECK(completed == 0);
+        CHECK(control.depth_rendering().attachment_live);
         ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
         CHECK(completed == 1);
+        CHECK_FALSE(control.depth_rendering().attachment_live);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("GraphicsPipelineRefusesMultisamplingOnCapableAdapter") {
+        using khaoz::gpu::abi_u32;
+        const wait_control control;
+        control.invoke(gpu_fixture_command::attachment_profile);
+        headless device;
+        auto desc = pipeline_fixture_desc(pipeline_fixture_program(device));
+        khaoz_gpu_handle pipeline{};
+        khaoz_gpu_refusal refusal{};
+        desc.sample_count = 4;
+        CHECK(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(pipeline == 0);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_PIPELINE_FEATURE));
+        CHECK(refusal.binding == abi_u32(KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT));
+        CHECK(refusal.invalid_value == 4);
+
+        desc.sample_count = 3;
+        CHECK(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(pipeline == 0);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_PIPELINE_ENUM));
+        CHECK(refusal.binding == abi_u32(KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT));
+        CHECK(refusal.invalid_value == 3);
+
+        desc.sample_count = 1;
+        ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, nullptr));
+        CHECK(pipeline != 0);
         device.verify_and_close();
     }
 

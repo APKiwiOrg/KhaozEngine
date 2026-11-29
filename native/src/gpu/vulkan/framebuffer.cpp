@@ -38,8 +38,8 @@ std::shared_ptr<const texture> require_attachment(khaoz_gpu_handle owner, frameb
                           "The texture has no view for the requested attachment role");
     }
     if (std::ranges::find(result.colors, image) != result.colors.end())
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
-               "A framebuffer cannot list the same color attachment twice", attachment.id);
+        refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_DUPLICATE_ATTACHMENT, details,
+                          "A framebuffer cannot list the same color attachment twice");
     return image;
 }
 
@@ -55,9 +55,14 @@ khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle owner, con
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FRAMEBUFFER_EMPTY,
                    "The framebuffer has no attachments");
         const auto& limits = device.physical.properties.limits;
-        if (request.color_count >
-            std::min<uint32_t>({64u, limits.maxColorAttachments, limits.maxFragmentOutputAttachments}))
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Too many framebuffer attachments");
+        const auto max_colors =
+            std::min<uint32_t>({64u, limits.maxColorAttachments, limits.maxFragmentOutputAttachments});
+        if (request.color_count > max_colors) {
+            khaoz_gpu_refusal details{};
+            details.invalid_value = request.color_count;
+            details.limit = max_colors;
+            refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_COLOR_COUNT, details, "Too many framebuffer attachments");
+        }
 
         auto value = std::make_shared<framebuffer>();
         value->colors.reserve(request.color_count);
@@ -68,12 +73,26 @@ khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle owner, con
             value->depth = require_attachment(
                 owner, *value,
                 {request.depth, std::numeric_limits<uint32_t>::max(), abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL)});
-        if (value->extent.width > limits.maxFramebufferWidth || value->extent.height > limits.maxFramebufferHeight)
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The framebuffer exceeds adapter dimensions");
+        const bool width_exceeded = value->extent.width > limits.maxFramebufferWidth;
+        if (width_exceeded || value->extent.height > limits.maxFramebufferHeight) {
+            khaoz_gpu_refusal details{};
+            details.binding = width_exceeded ? 0u : 1u;
+            details.invalid_value = width_exceeded ? value->extent.width : value->extent.height;
+            details.limit = width_exceeded ? limits.maxFramebufferWidth : limits.maxFramebufferHeight;
+            refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_EXTENT, details,
+                              "The framebuffer exceeds adapter dimensions");
+        }
         *id = publish_child(device, lock, std::move(value), [&](const auto& child) {
             return registry().add(owner, KHAOZ_GPU_KIND_FRAMEBUFFER, child);
         });
     });
+}
+
+// The ABI checks the fixed-width handles against their kinds and owner.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_gpu_commands_require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                             khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto&, auto&) { require_recording(owner, commands); });
 }
 
 // The ABI checks the fixed-width handles against their kinds and owner.

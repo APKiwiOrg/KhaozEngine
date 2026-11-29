@@ -28,10 +28,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         {
             MaxFragmentStorageBuffers = 0,
             SupportsShaderFloatControls = info.shader_float_controls != 0,
-            ColorAttachmentFormatMask = info.color_attachment_formats,
-            SampledColorAttachmentFormatMask = info.sampled_color_attachment_formats,
-            DepthAttachmentFormatMask = info.depth_attachment_formats,
-            SampledDepthAttachmentFormatMask = info.sampled_depth_attachment_formats,
+            AttachmentUsages = CppAttachmentCapabilities.Read(in info),
             MaxColorAttachments = (int)info.max_color_attachments,
             MaxRenderTexture2DDimension = info.max_render_texture_dimension,
         };

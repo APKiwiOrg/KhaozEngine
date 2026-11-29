@@ -50,4 +50,19 @@ public sealed class GpuFramebufferException : ArgumentException
 
     /// <summary>The has depth reported by the refusing validator, when relevant to the reason.</summary>
     public bool? HasDepth { get; init; }
+
+    /// <summary>The maximum colour attachment count for a count refusal.</summary>
+    public uint? MaxColourAttachmentCount { get; init; }
+
+    /// <summary>The zero-based index of the offending colour attachment for a duplicate refusal.</summary>
+    public uint? AttachmentIndex { get; init; }
+
+    /// <summary>The native resource token of the duplicated attachment.</summary>
+    public ulong? AttachmentToken { get; init; }
+
+    /// <summary>The width limit when width caused the extent refusal.</summary>
+    public uint? MaxWidth { get; init; }
+
+    /// <summary>The height limit when height caused the extent refusal.</summary>
+    public uint? MaxHeight { get; init; }
 }

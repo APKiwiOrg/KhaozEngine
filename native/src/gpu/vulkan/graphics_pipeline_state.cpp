@@ -97,15 +97,16 @@ VkSampleCountFlagBits samples(uint32_t count) {
     case 1:
         return VK_SAMPLE_COUNT_1_BIT;
     case 2:
-        return VK_SAMPLE_COUNT_2_BIT;
     case 4:
-        return VK_SAMPLE_COUNT_4_BIT;
     case 8:
-        return VK_SAMPLE_COUNT_8_BIT;
     case 16:
-        return VK_SAMPLE_COUNT_16_BIT;
-    case 32:
-        return VK_SAMPLE_COUNT_32_BIT;
+    case 32: {
+        khaoz_gpu_refusal details{};
+        details.reason = abi_u32(KHAOZ_GPU_REASON_PIPELINE_FEATURE);
+        details.binding = abi_u32(KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT);
+        details.invalid_value = count;
+        throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The graphics pipeline requires multisampling"};
+    }
     default:
         unmapped(KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT, count);
     }

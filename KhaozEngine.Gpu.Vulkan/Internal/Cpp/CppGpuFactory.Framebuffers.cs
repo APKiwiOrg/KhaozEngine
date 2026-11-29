@@ -57,6 +57,27 @@ internal sealed unsafe partial class CppGpuFactory
             throw new GpuFramebufferException(GpuFramebufferRefusal.NoAttachments,
                 "A framebuffer requires an attachment.", nameof(colour))
             { ColourAttachmentCount = colour.Length, HasDepth = depth is not null };
+        if (reason == KHAOZ_GPU_REASON_FRAMEBUFFER_COLOR_COUNT)
+            throw new GpuFramebufferException(GpuFramebufferRefusal.ColourAttachmentCountExceeded,
+                Message(nameof(CreateFramebuffer)), nameof(colour))
+            { ColourAttachmentCount = (int)refusal.invalid_value, MaxColourAttachmentCount = (uint)refusal.limit };
+        if (reason == KHAOZ_GPU_REASON_FRAMEBUFFER_DUPLICATE_ATTACHMENT)
+            throw new GpuFramebufferException(GpuFramebufferRefusal.DuplicateAttachment,
+                Message(nameof(CreateFramebuffer)), nameof(colour))
+            { AttachmentIndex = refusal.binding, AttachmentToken = refusal.subject };
+        if (reason == KHAOZ_GPU_REASON_FRAMEBUFFER_EXTENT)
+        {
+            bool depthOnly = colour.Length == 0;
+            var first = depthOnly ? depth! : colour[0];
+            throw new GpuFramebufferException(GpuFramebufferRefusal.ExtentExceeded,
+                Message(nameof(CreateFramebuffer)), depthOnly ? nameof(depth) : nameof(colour))
+            {
+                Width = first.Width,
+                Height = first.Height,
+                MaxWidth = refusal.binding == 0 ? (uint)refusal.limit : null,
+                MaxHeight = refusal.binding == 1 ? (uint)refusal.limit : null,
+            };
+        }
         if (reason is not (KHAOZ_GPU_REASON_FRAMEBUFFER_VIEW or KHAOZ_GPU_REASON_FRAMEBUFFER_SHAPE))
             return;
 

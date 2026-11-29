@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 struct gpu_fixture_pipeline_info {
@@ -19,6 +20,18 @@ struct gpu_fixture_depth_rendering {
     uint32_t stencil_load;
     uint32_t depth_store;
     uint32_t stencil_store;
+    bool attachment_live;
+};
+
+struct gpu_fixture_attachment_initialization {
+    std::array<float, 4> color;
+    float depth;
+    uint32_t stencil;
+    uint32_t aspects;
+    uint32_t base_mip;
+    uint32_t mip_count;
+    uint32_t base_layer;
+    uint32_t layer_count;
 };
 
 enum class gpu_fixture_command : uint8_t {
@@ -49,4 +62,5 @@ enum class gpu_fixture_command : uint8_t {
     fail_next_descriptor_free,
     limit_pipeline_descriptors,
     disable_bgra8_blending,
+    attachment_profile,
 };

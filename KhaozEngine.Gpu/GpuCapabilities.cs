@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace KhaozEngine.Gpu
 {
     /// <summary>
@@ -80,17 +83,15 @@ namespace KhaozEngine.Gpu
         /// Metal reports the Mac-family guarantee and Direct3D 11 its feature-level 11 minimum.</summary>
         public uint MaxRenderTexture2DDimension { get; init; }
 
-        /// <summary>Supported color attachment formats as GpuPixelFormat bits, or null when unreported.</summary>
-        public uint? ColorAttachmentFormatMask { get; init; }
+        /// <summary>Supported single-sample attachment usage combinations by format, or null when unreported.</summary>
+        public IReadOnlyDictionary<GpuPixelFormat, IReadOnlyList<GpuTextureUsage>>? AttachmentUsages { get; init; }
 
-        /// <summary>Supported sampled color attachment formats as GpuPixelFormat bits, or null when unreported.</summary>
-        public uint? SampledColorAttachmentFormatMask { get; init; }
-
-        /// <summary>Supported depth attachment formats as GpuPixelFormat bits, or null when unreported.</summary>
-        public uint? DepthAttachmentFormatMask { get; init; }
-
-        /// <summary>Supported sampled depth attachment formats as GpuPixelFormat bits, or null when unreported.</summary>
-        public uint? SampledDepthAttachmentFormatMask { get; init; }
+        /// <summary>Returns flags supported together for a single-sample attachment, empty for unsupported, or null when unreported.</summary>
+        public IReadOnlyList<GpuTextureUsage>? GetAttachmentUsages(GpuPixelFormat format)
+        {
+            if (AttachmentUsages is null) return null;
+            return AttachmentUsages.TryGetValue(format, out var usages) ? usages : Array.Empty<GpuTextureUsage>();
+        }
 
         /// <summary>True if the device implements fixed timestamp pools and non-blocking resolution of usable
         /// elapsed ticks. Defaults to false. Unsupported pool creation throws <see cref="System.NotSupportedException"/>,

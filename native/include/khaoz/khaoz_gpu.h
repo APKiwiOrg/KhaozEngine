@@ -63,7 +63,8 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_PIPELINE_DYNAMIC_LIMIT = 47,
     /* binding: khaoz_gpu_pipeline_field, invalid_value: the rejected value. */
     KHAOZ_GPU_REASON_PIPELINE_ENUM = 48,
-    KHAOZ_GPU_REASON_PIPELINE_FEATURE = 49,  /* binding: khaoz_gpu_pipeline_field requiring unavailable support. */
+    /* binding: khaoz_gpu_pipeline_field, invalid_value: requested count for the sample count field. */
+    KHAOZ_GPU_REASON_PIPELINE_FEATURE = 49,
     KHAOZ_GPU_REASON_PIPELINE_BINDINGS = 50, /* invalid_value: set index, binding: binding index. */
     /* binding: khaoz_gpu_pipeline_limit, invalid_value: requested count. */
     /* limit: maximum, shader_stage: khaoz_gpu_shader_stage or zero for a whole-layout limit. */
@@ -78,7 +79,13 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_FRAMEBUFFER_NOT_BOUND = 56,
     KHAOZ_GPU_REASON_DEPTH_ATTACHMENT_MISSING = 57,
     /* invalid_value: attempted color attachment index. */
-    KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX = 58
+    KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX = 58,
+    /* invalid_value: requested color count, limit: maximum color count. */
+    KHAOZ_GPU_REASON_FRAMEBUFFER_COLOR_COUNT = 59,
+    /* subject: duplicated texture token, binding: later color attachment index. */
+    KHAOZ_GPU_REASON_FRAMEBUFFER_DUPLICATE_ATTACHMENT = 60,
+    /* invalid_value: extent on the offending axis, binding: zero for width or one for height, limit: axis maximum. */
+    KHAOZ_GPU_REASON_FRAMEBUFFER_EXTENT = 61
 };
 
 enum khaoz_gpu_pipeline_limit {
@@ -530,6 +537,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle 
                                                                const khaoz_gpu_framebuffer_desc* desc,
                                                                khaoz_gpu_handle* framebuffer,
                                                                khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_require_recording(khaoz_gpu_handle device,
+                                                                       khaoz_gpu_handle commands,
+                                                                       khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_framebuffer(khaoz_gpu_handle device, khaoz_gpu_handle commands,
                                                                      khaoz_gpu_handle framebuffer,
                                                                      const khaoz_gpu_attachment_store_desc* stores,

@@ -22,6 +22,7 @@ class image_layout_tracker {
     explicit image_layout_tracker(const VolkDeviceTable& api) : api_(api) {}
 
     void initialize(VkCommandBuffer commands, const tracked_image_range& image) const;
+    void finish_initialization(VkCommandBuffer commands, const tracked_image_range& image, VkImageLayout initial) const;
     void transition(VkCommandBuffer commands, const tracked_image_range& image, image_use use);
     void restore(VkCommandBuffer commands);
 

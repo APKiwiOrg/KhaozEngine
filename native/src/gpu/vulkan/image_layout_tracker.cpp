@@ -50,6 +50,12 @@ void image_layout_tracker::initialize(VkCommandBuffer commands, const tracked_im
     emit(commands, 1, &change);
 }
 
+void image_layout_tracker::finish_initialization(VkCommandBuffer commands, const tracked_image_range& image,
+                                                 VkImageLayout initial) const {
+    const auto change = barrier(image.handle, image.range, {initial, image.resting});
+    emit(commands, 1, &change);
+}
+
 void image_layout_tracker::transition(VkCommandBuffer commands, const tracked_image_range& image, image_use use) {
     barriers_.clear();
     const auto& range = image.range;

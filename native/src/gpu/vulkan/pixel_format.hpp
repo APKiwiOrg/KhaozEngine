@@ -56,7 +56,7 @@ inline VkImageUsageFlags texture_image_usage(uint32_t usage) {
     using gpu::abi_u32;
     VkImageUsageFlags result = abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT) | abi_u32(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL)) != 0)
-        result = abi_u32(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+        result = abi_u32(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) | abi_u32(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)) != 0)
         result |= abi_u32(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED)) != 0)

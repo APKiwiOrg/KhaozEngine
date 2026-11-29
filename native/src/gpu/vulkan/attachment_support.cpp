@@ -12,6 +12,7 @@ constexpr auto color_usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET);
 constexpr auto depth_usage = abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
 constexpr auto sampled_usage = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
 constexpr auto last_format = abi_u32(KHAOZ_GPU_FORMAT_RGBA32_FLOAT);
+static_assert(last_format < 32);
 
 } // namespace
 

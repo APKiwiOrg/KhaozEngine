@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -24,7 +25,7 @@ internal sealed unsafe partial class CppGpuFactory
             throw new ArgumentOutOfRangeException(nameof(d), "A texture requires nonempty dimensions, levels and layers.");
         if ((color || depth) && (uint)d.Format > (uint)GpuPixelFormat.R32G32B32A32Float)
             throw new ArgumentOutOfRangeException("value", d.Format, "The attachment format is unknown.");
-        if ((color || depth) && !SupportsAttachment(d.Format, d.Usage, depth))
+        if ((color || depth) && device.Capabilities.GetAttachmentUsages(d.Format)?.Contains(d.Usage) == false)
             throw Unsupported(nameof(CreateTexture));
 
         var desc = new khaoz_gpu_texture_desc
@@ -45,17 +46,6 @@ internal sealed unsafe partial class CppGpuFactory
         Check(khaoz_gpu_texture_create(device.Handle, &desc, &handle, &refusal), in refusal,
             nameof(CreateTexture), nameof(d), "texture");
         return new CppGpuTexture(device, handle, d);
-    }
-
-    bool SupportsAttachment(GpuPixelFormat format, GpuTextureUsage usage, bool depth)
-    {
-        var capabilities = device.Capabilities;
-        bool sampled = (usage & GpuTextureUsage.Sampled) != 0;
-        uint mask = (depth
-            ? sampled ? capabilities.SampledDepthAttachmentFormatMask : capabilities.DepthAttachmentFormatMask
-            : sampled ? capabilities.SampledColorAttachmentFormatMask : capabilities.ColorAttachmentFormatMask)
-            .GetValueOrDefault();
-        return (mask & (1u << (int)format)) != 0;
     }
 
     public IGpuSampler CreateSampler(in GpuSamplerDescription d) => CreateSampler(d, ownsSampler: true);

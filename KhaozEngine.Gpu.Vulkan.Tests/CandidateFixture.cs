@@ -33,6 +33,7 @@ internal sealed class CandidateFixture : IDisposable
         ReleaseDescriptorAllocation = 23,
         LimitPipelineDescriptors = 25,
         DisableBgra8Blending = 26,
+        AttachmentProfile = 27,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

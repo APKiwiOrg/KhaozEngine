@@ -22653,6 +22653,13 @@ allow a black render target. Use `AntiAliasing.ResolveFor` to choose the largest
 than the request, or FXAA when no multisample member fits. The native factory rejects unsupported direct
 requests before creating an image.
 
+To choose a single-sample attachment, call `GpuCapabilities.GetAttachmentUsages(format)` with its
+`GpuPixelFormat`. Look for the exact combination needed by the pass. Use `RenderTarget` or
+`DepthStencil` for the attachment role, with `Sampled` in the same entry if a shader reads it.
+An empty result rules out attachment use for that format. A null result means the provider does
+not report this capability, so use its usual allocation or fallback path. Consult
+`SupportedMsaaSampleCounts` separately for multisampled rendering.
+
 **`GpuBufferUsage.Dynamic` does NOT make a buffer CPU-mappable there, where it does on `GpuBackendKind.Vulkan`.**
 Only `GpuBufferUsage.Staging` buffers and staging textures can be mapped on the native backend. The reason is the
 uniform ring: the only dynamic buffers this engine creates are uniform buffers, those are ring-backed and

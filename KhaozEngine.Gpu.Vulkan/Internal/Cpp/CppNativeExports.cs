@@ -22,7 +22,8 @@ internal static unsafe class CppNativeExports
         nameof(khaoz_gpu_shader_program_create),
         nameof(khaoz_gpu_resource_layout_create), nameof(khaoz_gpu_resource_set_create),
         nameof(khaoz_gpu_graphics_pipeline_create),
-        nameof(khaoz_gpu_framebuffer_create), nameof(khaoz_gpu_commands_set_framebuffer),
+        nameof(khaoz_gpu_framebuffer_create), nameof(khaoz_gpu_commands_require_recording),
+        nameof(khaoz_gpu_commands_set_framebuffer),
         nameof(khaoz_gpu_commands_clear_color), nameof(khaoz_gpu_commands_clear_depth),
     ];
 

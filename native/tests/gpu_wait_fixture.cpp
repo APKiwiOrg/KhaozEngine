@@ -2,6 +2,7 @@
 #include "gpu/vulkan/loader.hpp"
 #include "gpu_fixture_control.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <condition_variable>
 #include <cstdlib>
@@ -51,6 +52,8 @@ bool limit_next_pipeline_descriptors{};
 bool limit_pipeline_descriptors{};
 bool disable_next_bgra8_blending{};
 bool disable_bgra8_blending{};
+bool next_attachment_profile{};
+bool attachment_profile{};
 struct shader_modes {
     uint32_t observed;
     uint32_t precise;
@@ -58,6 +61,8 @@ struct shader_modes {
 shader_modes shader_modes_seen{};
 gpu_fixture_pipeline_info last_pipeline{};
 gpu_fixture_depth_rendering last_depth_rendering{};
+gpu_fixture_attachment_initialization last_attachment_initialization{};
+VkImageView last_depth_view{};
 
 void report_validation_error();
 
@@ -233,6 +238,12 @@ VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDe
     const auto query =
         entry_point<PFN_vkGetPhysicalDeviceProperties>(instance_proc(held_instance, "vkGetPhysicalDeviceProperties"));
     query(device, result);
+    if (attachment_profile) {
+        result->limits.framebufferColorSampleCounts |= khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
+        result->limits.maxFramebufferWidth = 2;
+        result->limits.maxFramebufferHeight = 3;
+        result->limits.maxColorAttachments = 2;
+    }
     if (limit_pipeline_descriptors) {
         result->limits.maxPerStageDescriptorSamplers = 1;
         result->limits.maxPerStageResources = 2;
@@ -247,6 +258,24 @@ VKAPI_ATTR void VKAPI_CALL format_properties(VkPhysicalDevice device, VkFormat f
     query(device, format, result);
     if (disable_bgra8_blending && format == VK_FORMAT_B8G8R8A8_UNORM)
         result->optimalTilingFeatures &= ~khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL image_format_properties(VkPhysicalDevice device, VkFormat format, VkImageType type,
+                                                       VkImageTiling tiling, VkImageUsageFlags usage,
+                                                       VkImageCreateFlags flags, VkImageFormatProperties* result) {
+    const auto query = entry_point<PFN_vkGetPhysicalDeviceImageFormatProperties>(
+        instance_proc(held_instance, "vkGetPhysicalDeviceImageFormatProperties"));
+    const auto color = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+    const auto depth = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    const auto sampled = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_SAMPLED_BIT);
+    if (attachment_profile && (usage & sampled) != 0 &&
+        ((format == VK_FORMAT_B8G8R8A8_UNORM && (usage & color) != 0) ||
+         (format == VK_FORMAT_D32_SFLOAT && (usage & depth) != 0)))
+        return VK_ERROR_FORMAT_NOT_SUPPORTED;
+    const auto status = query(device, format, type, tiling, usage, flags, result);
+    if (status == VK_SUCCESS && attachment_profile && (usage & color) != 0)
+        result->sampleCounts |= khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
+    return status;
 }
 
 void record_shader_modes(const VkShaderModuleCreateInfo& desc) {
@@ -326,6 +355,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     disable_float_controls = std::exchange(disable_next_float_controls, false);
     limit_pipeline_descriptors = std::exchange(limit_next_pipeline_descriptors, false);
     disable_bgra8_blending = std::exchange(disable_next_bgra8_blending, false);
+    attachment_profile = std::exchange(next_attachment_profile, false);
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
     if (std::exchange(require_sync_validation, false)) {
@@ -377,6 +407,8 @@ VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRend
         std::lock_guard lock(control);
         last_depth_rendering = {};
         if (const auto* depth = rendering->pDepthAttachment; depth != nullptr) {
+            last_depth_view = depth->imageView;
+            last_depth_rendering.attachment_live = last_depth_view != VK_NULL_HANDLE;
             last_depth_rendering.clear_depth = depth->clearValue.depthStencil.depth;
             last_depth_rendering.depth_layout = khaoz::gpu::abi_u32(depth->imageLayout);
             last_depth_rendering.depth_load = khaoz::gpu::abi_u32(depth->loadOp);
@@ -392,12 +424,63 @@ VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRend
     find<PFN_vkCmdBeginRendering>(held_device, "vkCmdBeginRendering")(command, rendering);
 }
 
+VKAPI_ATTR void VKAPI_CALL destroy_image_view(VkDevice device, VkImageView view,
+                                              const VkAllocationCallbacks* allocator) {
+    find<PFN_vkDestroyImageView>(device, "vkDestroyImageView")(device, view, allocator);
+    std::lock_guard lock(control);
+    if (view == last_depth_view) {
+        last_depth_rendering.attachment_live = false;
+        last_depth_view = VK_NULL_HANDLE;
+    }
+}
+
+gpu_fixture_attachment_initialization initialization_range(const VkImageSubresourceRange& range) {
+    return {.color = {},
+            .depth = 0,
+            .stencil = 0,
+            .aspects = range.aspectMask,
+            .base_mip = range.baseMipLevel,
+            .mip_count = range.levelCount,
+            .base_layer = range.baseArrayLayer,
+            .layer_count = range.layerCount};
+}
+
+VKAPI_ATTR void VKAPI_CALL clear_depth_image(VkCommandBuffer command, VkImage image, VkImageLayout layout,
+                                             const VkClearDepthStencilValue* clear, uint32_t count,
+                                             const VkImageSubresourceRange* ranges) {
+    if (count != 0) {
+        std::lock_guard lock(control);
+        last_attachment_initialization = initialization_range(ranges[0]);
+        last_attachment_initialization.depth = clear->depth;
+        last_attachment_initialization.stencil = clear->stencil;
+    }
+    find<PFN_vkCmdClearDepthStencilImage>(held_device, "vkCmdClearDepthStencilImage")(command, image, layout, clear,
+                                                                                      count, ranges);
+}
+
+VKAPI_ATTR void VKAPI_CALL clear_color_image(VkCommandBuffer command, VkImage image, VkImageLayout layout,
+                                             const VkClearColorValue* clear, uint32_t count,
+                                             const VkImageSubresourceRange* ranges) {
+    if (count != 0) {
+        std::lock_guard lock(control);
+        last_attachment_initialization = initialization_range(ranges[0]);
+        std::ranges::copy(std::span(clear->float32), last_attachment_initialization.color.begin());
+    }
+    find<PFN_vkCmdClearColorImage>(held_device, "vkCmdClearColorImage")(command, image, layout, clear, count, ranges);
+}
+
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
     const std::string_view symbol{name};
     if (device != VK_NULL_HANDLE)
         held_device = device;
     if (symbol == "vkQueueSubmit2")
         return entry_point<PFN_vkVoidFunction>(submit);
+    if (symbol == "vkDestroyImageView")
+        return entry_point<PFN_vkVoidFunction>(destroy_image_view);
+    if (symbol == "vkCmdClearColorImage")
+        return entry_point<PFN_vkVoidFunction>(clear_color_image);
+    if (symbol == "vkCmdClearDepthStencilImage")
+        return entry_point<PFN_vkVoidFunction>(clear_depth_image);
     if (symbol == "vkCmdBeginRendering")
         return entry_point<PFN_vkVoidFunction>(begin_rendering);
     if (symbol == "vkWaitSemaphores")
@@ -512,6 +595,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::disable_bgra8_blending:
         disable_next_bgra8_blending = true;
         break;
+    case gpu_fixture_command::attachment_profile:
+        next_attachment_profile = true;
+        break;
     }
 }
 
@@ -531,6 +617,12 @@ gpu_fixture_last_depth_rendering(gpu_fixture_depth_rendering* info) {
     *info = last_depth_rendering;
 }
 
+extern "C" __attribute__((visibility("default"))) void
+gpu_fixture_last_attachment_initialization(gpu_fixture_attachment_initialization* info) {
+    std::lock_guard lock(control);
+    *info = last_attachment_initialization;
+}
+
 extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
 vkGetInstanceProcAddr(VkInstance instance, const char* name) {
     if (instance_proc == nullptr)
@@ -548,6 +640,8 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
         return entry_point<PFN_vkVoidFunction>(properties);
     if (symbol == "vkGetPhysicalDeviceProperties")
         return entry_point<PFN_vkVoidFunction>(core_properties);
+    if (symbol == "vkGetPhysicalDeviceImageFormatProperties")
+        return entry_point<PFN_vkVoidFunction>(image_format_properties);
     if (symbol == "vkGetPhysicalDeviceFormatProperties")
         return entry_point<PFN_vkVoidFunction>(format_properties);
     if (symbol == "vkGetPhysicalDeviceFeatures2")

@@ -48,6 +48,11 @@ internal sealed unsafe partial class CppGpuFactory
         for (int i = 0; i < attachments.Length; i++)
             attachments[i] = DescribeAttachment(colors[i], blends[i]);
 
+        uint sampleCount = (uint)Math.Max(d.Outputs.SampleCount, 1);
+        _ = VulkanFormats.ToSampleCount(sampleCount);
+        if (sampleCount != 1)
+            throw Unsupported("Multisampling");
+
         fixed (ulong* layoutList = handles)
         fixed (khaoz_gpu_vertex_binding* bindingList = bindings)
         fixed (khaoz_gpu_vertex_attribute* attributeList = attributes)
@@ -68,7 +73,7 @@ internal sealed unsafe partial class CppGpuFactory
                 color_count = (uint)attachments.Length,
                 has_depth = d.Outputs.Depth.HasValue ? 1u : 0u,
                 depth_format = (uint)d.Outputs.Depth.GetValueOrDefault(),
-                sample_count = (uint)Math.Max(d.Outputs.SampleCount, 1),
+                sample_count = sampleCount,
                 topology = (uint)d.Topology,
                 cull = (uint)d.Rasterizer.CullMode,
                 fill = (uint)d.Rasterizer.FillMode,
@@ -152,6 +157,7 @@ internal sealed unsafe partial class CppGpuFactory
                 {
                     KHAOZ_GPU_PIPELINE_FIELD_DEPTH_CLAMP => VulkanFeatureChain.DepthClamp,
                     KHAOZ_GPU_PIPELINE_FIELD_INDEPENDENT_BLEND => VulkanFeatureChain.IndependentBlend,
+                    KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT => "Multisampling",
                     _ => VulkanFeatureChain.FillModeNonSolid,
                 });
         }

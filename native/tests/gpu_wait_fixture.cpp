@@ -4,9 +4,11 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <mutex>
+#include <new>
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -17,9 +19,8 @@ PFN_vkGetInstanceProcAddr instance_proc{};
 PFN_vkGetDeviceProcAddr device_proc{};
 VkDevice held_device{};
 VkInstance held_instance{};
-VkSemaphore gate{};
-uint64_t submitted{};
-uint64_t released{};
+std::vector<VkSemaphore> gates;
+size_t released{};
 std::mutex control;
 std::condition_variable changed;
 bool lose_submit{};
@@ -69,16 +70,17 @@ template <class Target, class Source> Target entry_point(Source address) {
 template <class F> F find(VkDevice device, const char* name) { return entry_point<F>(device_proc(device, name)); }
 
 VkResult release(VkDevice device, uint64_t cutoff) {
-    if (released >= cutoff)
-        return VK_SUCCESS;
     VkSemaphoreSignalInfo signal{};
     signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO;
-    signal.semaphore = gate;
-    signal.value = cutoff;
-    const auto result = find<PFN_vkSignalSemaphore>(device, "vkSignalSemaphore")(device, &signal);
-    if (result == VK_SUCCESS)
-        released = cutoff;
-    return result;
+    signal.value = 1;
+    // Signal once per gate for https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/8212.
+    for (; released < gates.size() && released < cutoff; ++released) {
+        signal.semaphore = gates[released];
+        const auto result = find<PFN_vkSignalSemaphore>(device, "vkSignalSemaphore")(device, &signal);
+        if (result != VK_SUCCESS)
+            return result;
+    }
+    return VK_SUCCESS;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSubmitInfo2* submits, VkFence fence) {
@@ -92,33 +94,39 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
         report_validation_error();
     if (count != 1 || submits->waitSemaphoreInfoCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
-    if (gate == VK_NULL_HANDLE) {
-        VkSemaphoreTypeCreateInfo type{};
-        type.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
-        type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
-        VkSemaphoreCreateInfo desc{};
-        desc.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-        desc.pNext = &type;
-        const auto result =
-            find<PFN_vkCreateSemaphore>(held_device, "vkCreateSemaphore")(held_device, &desc, nullptr, &gate);
-        if (result != VK_SUCCESS)
-            return result;
+    try {
+        gates.push_back(VK_NULL_HANDLE);
+    } catch (const std::bad_alloc&) {
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+    VkSemaphoreTypeCreateInfo type{};
+    type.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+    type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+    VkSemaphoreCreateInfo desc{};
+    desc.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    desc.pNext = &type;
+    const auto created =
+        find<PFN_vkCreateSemaphore>(held_device, "vkCreateSemaphore")(held_device, &desc, nullptr, &gates.back());
+    if (created != VK_SUCCESS) {
+        gates.pop_back();
+        return created;
     }
 
     VkSemaphoreSubmitInfo hold{};
     hold.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    hold.semaphore = gate;
-    hold.value = submitted + 1;
+    hold.semaphore = gates.back();
+    hold.value = 1;
     hold.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     auto work = *submits;
     work.waitSemaphoreInfoCount = 1;
     work.pWaitSemaphoreInfos = &hold;
     const auto result = find<PFN_vkQueueSubmit2>(held_device, "vkQueueSubmit2")(queue, 1, &work, fence);
-    if (result == VK_SUCCESS) {
-        ++submitted;
-        if (std::exchange(lose_submit, false))
-            return VK_ERROR_DEVICE_LOST;
+    if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+        find<PFN_vkDestroySemaphore>(held_device, "vkDestroySemaphore")(held_device, gates.back(), nullptr);
+        gates.pop_back();
     }
+    if (result == VK_SUCCESS && std::exchange(lose_submit, false))
+        return VK_ERROR_DEVICE_LOST;
     return result;
 }
 
@@ -126,7 +134,7 @@ VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* 
     if (timeout != 0) {
         std::unique_lock lock(control);
         await_permission(lock);
-        const uint64_t cutoff = release_only_waited_submissions ? info->pValues[0] : submitted;
+        const uint64_t cutoff = release_only_waited_submissions ? info->pValues[0] : gates.size();
         const auto result = release(device, cutoff);
         if (result != VK_SUCCESS)
             return result;
@@ -140,7 +148,7 @@ VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
         if (std::exchange(fail_idle, false))
             return VK_ERROR_OUT_OF_HOST_MEMORY;
         await_permission(lock);
-        const auto result = release(device, submitted);
+        const auto result = release(device, gates.size());
         if (result != VK_SUCCESS)
             return result;
     }
@@ -148,13 +156,12 @@ VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
 }
 
 VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks* allocator) {
-    if (gate != VK_NULL_HANDLE) {
-        find<PFN_vkDestroySemaphore>(device, "vkDestroySemaphore")(device, gate, nullptr);
-        gate = VK_NULL_HANDLE;
-    }
+    for (const auto semaphore : gates)
+        find<PFN_vkDestroySemaphore>(device, "vkDestroySemaphore")(device, semaphore, nullptr);
+    gates.clear();
     find<PFN_vkDestroyDevice>(device, "vkDestroyDevice")(device, allocator);
     held_device = VK_NULL_HANDLE;
-    submitted = released = 0;
+    released = 0;
     release_only_waited_submissions = false;
     observe_shader_modes = false;
 }

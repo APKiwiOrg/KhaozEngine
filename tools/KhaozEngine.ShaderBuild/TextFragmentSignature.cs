@@ -9,85 +9,134 @@ namespace KhaozEngine.ShaderBuild;
 internal static class TextFragmentSignature
 {
     private const string Attribute = @"\[\[(?<attribute>[^\]]+)\]\]";
-    private static readonly Regex Struct = new(@"(?m)^\s*struct\s+(?<type>\w+)\s*\{(?<body>[^{}]*)\}\s*;");
+    private const string TypeName = @"(?:metal::)?(?<type>\w+)";
+    private static readonly Regex NonCode = new(
+        """ /\*[\s\S]*?\*/ | //(?:\\\r?\n|[^\r\n])* | "(?:\\[\s\S]|[^"\\])*" | '(?:\\[\s\S]|[^'\\])*' """,
+        RegexOptions.IgnorePatternWhitespace);
     private static readonly Regex Declaration = new(
         @"^\s*(?:(?:(?<modifier>inout|in|out|linear|nointerpolation|noperspective|centroid|sample|precise|const)|"
-        + Attribute + @")\s+)*(?<type>\w+)");
-    private static readonly Regex MetalAttributes = new(Attribute);
-    private static readonly Regex MetalColor = new(@"\bcolor\s*\(\s*(?<index>[0-9]+)\s*\)");
-    private static readonly Regex MetalInput = new(@"\buser\s*\(\s*TEXCOORD_?(?<index>[0-9]*)\s*\)", RegexOptions.IgnoreCase);
+        + Attribute + @")\s+)*" + TypeName);
+    private static readonly Regex Definition = new(@"\G(?:\s*(?::\s*\w+|" + Attribute + @"))*\s*\{");
+    private static readonly Regex ArrayElement = new(@"\G\s*<\s*" + TypeName);
+    private static readonly Regex MetalAttributeGroup = new(Attribute);
+    private static readonly Regex MetalColor = new(@"^color\s*\(\s*(?<index>[0-9]+)\s*\)\z");
+    private static readonly Regex MetalInput = new(@"^user\s*\(\s*(?i:TEXCOORD)_?(?<index>[0-9]*)\s*\)\z");
     private static readonly Regex HlslColor = new(@":\s*SV_Target(?<index>[0-9]*)\b", RegexOptions.IgnoreCase);
     private static readonly Regex HlslInput = new(@":\s*TEXCOORD(?<index>[0-9]*)\b", RegexOptions.IgnoreCase);
     private static readonly Regex IntegralInput = new(@"^(?:bool|u?char|u?short|u?int|u?long|min(?:12|16)int|min16uint)[1-4]?\z");
 
     internal static FragmentCarrierSignature Read(string entryPoint, string source, bool metal)
     {
-        var entry = Regex.Match(source,
-            @"(?m)^[ \t]*(?:" + Attribute + @"\s*)*(?<type>\w+)\s+" + Regex.Escape(entryPoint) + @"\s*\(");
-        if (!entry.Success)
-            throw new FormatException("The entry declaration is missing.");
-        var (parameters, parameterEnd) = ReadParameters(source, entry.Index + entry.Length);
-        int body = source.IndexOf('{', parameterEnd);
-        if (body < 0)
-            throw new FormatException("The entry body is missing.");
+        source = NonCode.Replace(source, match => string.Create(match.Length, match.Value, (destination, text) =>
+        {
+            for (int index = 0; index < text.Length; index++)
+                destination[index] = text[index] is '\n' or '\r' ? text[index] : ' ';
+        }));
 
-        var structs = Struct.Matches(source).ToDictionary(match => match.Groups["type"].Value,
-            match => match.Groups["body"].Value.Split(';', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
+        var (result, parameters) = ReadEntry(source, entryPoint);
         var signature = new FragmentCarrierSignature();
-        ReadColors(entry.Groups["type"].Value + source[parameterEnd..body], metal, structs, signature);
-        foreach (var parameter in parameters)
+        ReadColors(result, metal, source, signature);
+        foreach (string parameter in parameters)
         {
             var modifiers = Declaration.Match(parameter).Groups["modifier"].Captures.Select(capture => capture.Value);
             if (!metal && modifiers.Any(modifier => modifier is "out" or "inout"))
-                ReadColors(parameter, metal, structs, signature);
-            if (!modifiers.Contains("out") && (!metal || parameter.Contains("[[stage_in]]", StringComparison.Ordinal)
+                ReadColors(parameter, metal, source, signature);
+            if (!modifiers.Contains("out") && (!metal || MetalAttributes(parameter).Contains("stage_in")
                 || MetalIndex(MetalInput, parameter) is not null))
-                ReadInputs(parameter, metal, structs, signature, inherited: null);
+                ReadInputs(parameter, metal, source, signature, inherited: null);
         }
         return signature;
     }
 
-    private static (List<string> Parameters, int End) ReadParameters(string source, int start)
+    private static (string Result, List<string> Parameters) ReadEntry(string source, string entryPoint)
     {
-        var parameters = new List<string>();
+        var head = @"(?m)^[ \t]*(?:" + Attribute + @"\s*)*(?:precise\s+)?" + TypeName
+            + @"\s+" + Regex.Escape(entryPoint) + @"\s*\(";
+        foreach (var entry in GlobalMatches(source, head))
+        {
+            var (parameters, parameterEnd) = ReadCommaList(source, entry.Index + entry.Length, ')');
+            var body = Definition.Match(source, parameterEnd);
+            if (body.Success)
+                return (entry.Groups["type"].Value + source[parameterEnd..(body.Index + body.Length - 1)], parameters);
+        }
+        throw new FormatException("The entry definition is missing.");
+    }
+
+    private static IEnumerable<Match> GlobalMatches(string source, string pattern)
+    {
+        int scope = 0;
+        int cursor = 0;
+        foreach (Match match in Regex.Matches(source, pattern))
+        {
+            for (; cursor < match.Index; cursor++)
+            {
+                if (source[cursor] == '{')
+                    scope++;
+                else if (source[cursor] == '}')
+                    scope--;
+            }
+            if (scope == 0)
+                yield return match;
+        }
+    }
+
+    private static (List<string> Items, int End) ReadCommaList(string source, int start, char? terminator = null)
+    {
+        var items = new List<string>();
         int nesting = 0;
         for (int cursor = start; cursor < source.Length; cursor++)
         {
-            switch (source[cursor])
+            char character = source[cursor];
+            if (nesting == 0 && character == terminator)
+            {
+                if (cursor > start)
+                    items.Add(source[start..cursor]);
+                return (items, cursor + 1);
+            }
+            switch (character)
             {
                 case '(' or '<' or '[':
                     nesting++;
                     break;
-                case ')' when nesting == 0:
-                    if (cursor > start)
-                        parameters.Add(source[start..cursor]);
-                    return (parameters, cursor + 1);
                 case ')' or '>' or ']':
                     nesting--;
                     break;
                 case ',' when nesting == 0:
-                    parameters.Add(source[start..cursor]);
+                    items.Add(source[start..cursor]);
                     start = cursor + 1;
                     break;
             }
         }
-        throw new FormatException("The entry parameter list is unterminated.");
+        if (terminator is not null)
+            throw new FormatException("The entry parameter list is unterminated.");
+        if (start < source.Length)
+            items.Add(source[start..]);
+        return (items, source.Length);
     }
 
-    private static void ReadColors(string declaration, bool metal, Dictionary<string, string[]> structs, FragmentCarrierSignature signature)
+    private static IEnumerable<string> StructMembers(string source, string type)
+    {
+        if (type.Length == 0)
+            return [];
+        var pattern = @"(?m)^[ \t]*struct\s+" + Regex.Escape(type) + @"\s*\{(?<body>[^{}]*)\}\s*;";
+        var definition = GlobalMatches(source, pattern).FirstOrDefault();
+        return definition?.Groups["body"].Value.Split(';', StringSplitOptions.RemoveEmptyEntries) ?? [];
+    }
+
+    private static void ReadColors(string declaration, bool metal, string source, FragmentCarrierSignature signature)
     {
         if ((metal ? MetalIndex(MetalColor, declaration) : Index(HlslColor.Match(declaration))) is { } color)
             signature.Colors.Add(color);
-        else if (structs.TryGetValue(Declaration.Match(declaration).Groups["type"].Value, out var members))
-            foreach (string member in members)
-                ReadColors(member, metal, structs, signature);
+        else
+            foreach (string member in StructMembers(source, Declaration.Match(declaration).Groups["type"].Value))
+                ReadColors(member, metal, source, signature);
     }
 
-    private static void ReadInputs(string declaration, bool metal, Dictionary<string, string[]> structs,
+    private static void ReadInputs(string declaration, bool metal, string source,
         FragmentCarrierSignature signature, FragmentInterpolation? inherited)
     {
         var parsed = Declaration.Match(declaration);
-        var type = parsed.Groups["type"].Value;
+        var type = InputElementType(declaration, parsed.Groups["type"], metal);
         var interpolation = inherited ?? ReadInterpolation(declaration, parsed, metal);
         if ((metal ? MetalIndex(MetalInput, declaration) : Index(HlslInput.Match(declaration))) is { } location)
         {
@@ -95,17 +144,27 @@ internal static class TextFragmentSignature
             var fallback = IntegralInput.IsMatch(type) ? FragmentInterpolation.Flat : FragmentInterpolation.Default;
             signature.Inputs.Add(location, interpolation ?? fallback);
         }
-        else if (structs.TryGetValue(type, out var members))
-            foreach (string member in members)
-                ReadInputs(member, metal, structs, signature, interpolation);
+        else
+            foreach (string member in StructMembers(source, type))
+                ReadInputs(member, metal, source, signature, interpolation);
+    }
+
+    private static string InputElementType(string declaration, Group type, bool metal)
+    {
+        // HLSL appends array extents to the declarator. Metal wraps the type in array<T, N>.
+        while (metal && type.Value == "array")
+        {
+            var element = ArrayElement.Match(declaration, type.Index + type.Length);
+            if (!element.Success)
+                break;
+            type = element.Groups["type"];
+        }
+        return type.Value;
     }
 
     private static FragmentInterpolation? ReadInterpolation(string declaration, Match parsed, bool metal)
     {
-        var qualifiers = metal
-            ? MetalAttributes.Matches(declaration).SelectMany(attribute => attribute.Groups["attribute"].Value.Split(','))
-                .Select(qualifier => qualifier.Trim())
-            : parsed.Groups["modifier"].Captures.Select(modifier => modifier.Value);
+        var qualifiers = metal ? MetalAttributes(declaration) : parsed.Groups["modifier"].Captures.Select(modifier => modifier.Value);
         FragmentInterpolation? mode = null;
         foreach (string qualifier in qualifiers)
         {
@@ -126,10 +185,17 @@ internal static class TextFragmentSignature
         return mode;
     }
 
+    private static IEnumerable<string> MetalAttributes(string declaration)
+    {
+        foreach (Match group in MetalAttributeGroup.Matches(declaration))
+            foreach (string attribute in ReadCommaList(group.Groups["attribute"].Value, 0).Items)
+                yield return attribute.Trim();
+    }
+
     private static uint? MetalIndex(Regex attributePattern, string declaration)
     {
-        foreach (Match attribute in MetalAttributes.Matches(declaration))
-            if (Index(attributePattern.Match(attribute.Groups["attribute"].Value)) is { } index)
+        foreach (string attribute in MetalAttributes(declaration))
+            if (Index(attributePattern.Match(attribute)) is { } index)
                 return index;
         return null;
     }

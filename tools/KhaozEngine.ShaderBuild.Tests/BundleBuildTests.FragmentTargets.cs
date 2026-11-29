@@ -96,18 +96,77 @@ public sealed partial class BundleBuildTests
     [InlineData("FLAT_INPUT")]
     [InlineData("CENTROID_INPUT")]
     [InlineData("SAMPLE_INPUT")]
+    [InlineData("INTEGER_SCALAR_INPUT")]
     [InlineData("INTEGER_INPUT")]
+    [InlineData("INTEGER_ARRAY_INPUT")]
     public void Equivalent_emitted_input_interpolation_allows_target_defines(string macro)
     {
         var folder = CopyFragmentTargetFixture(Path.Combine(_folder, "interpolation"));
         var path = Path.Combine(folder, "programs.json");
+        var metalDefine = macro is "INTEGER_SCALAR_INPUT" or "INTEGER_ARRAY_INPUT" ? "INTERPOLATION_PROBE" : "USE_HALF";
         File.WriteAllText(path, $$"""
             {"programs":[{"id":"interpolation","source":"precision.slang","vertex":"vertexMain","fragment":"fragmentMain",
               "variants":[{"name":"","defines":{"SHARED_GAIN":"3.0","{{macro}}":"1"},
-                "fragmentTargetDefines":{"metal":{"USE_HALF":"1"} } }]}]}
+                "fragmentTargetDefines":{"metal":{"{{metalDefine}}":"1"} } }]}]}
             """);
 
         Assert.NotEmpty(CompileTargetFixture(path));
+    }
+
+    [Fact]
+    public void A_comment_in_emitted_hlsl_cannot_replace_the_fragment_definition()
+    {
+        var folder = CopyFragmentTargetFixture(Path.Combine(_folder, "entry-comment"));
+        var path = Path.Combine(folder, "programs.json");
+        string Manifest(string targetDefines) => $$$"""
+            {"programs":[{"id":"commented","source":"precision.slang","vertex":"vertexMain","fragment":"fragmentMain",
+              "variants":[{"name":"","defines":{"SHARED_GAIN":"3.0","HLSL_ENTRY_COMMENT":"1"}{{{targetDefines}}}}]}]}
+            """;
+        GpuShaderStageCode BuildFragment(string targetDefines)
+        {
+            File.WriteAllText(path, Manifest(targetDefines));
+            using var stream = new MemoryStream(CompileTargetFixture(path));
+            return GpuShaderBundle.Load(stream, "entry-comment").Get("commented").Fragment;
+        }
+
+        var original = BuildFragment("");
+        Assert.Matches(@"/\*\s*float4 fragmentMain\(\) : SV_Target7[^\r\n]*\s*\*/", original.Hlsl);
+        AssertStageBytesEqual(original, BuildFragment(""", "fragmentTargetDefines":{"metal":{"COMMENT_PROBE":"1"}} """));
+
+        var refusal = Assert.Throws<ShaderBuildException>(
+            () => BuildFragment(""", "fragmentTargetDefines":{"hlsl":{"MOVE_OUTPUT":"1"}} """));
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal("commented", refusal.ProgramId);
+        Assert.Equal("fragmentMain", refusal.EntryPoint);
+        Assert.Equal("SV_Target0", refusal.Varying);
+    }
+
+    [Fact]
+    public void Metal_signature_uses_the_entry_definition_and_exact_attribute_names()
+    {
+        const string source = """
+            struct HelperOutput
+            {
+                float4 ignored [[color(3)]];
+            };
+            struct FragmentOutput
+            {
+                float4 colorValue [[vendor::color(7), color(0)]];
+            };
+            struct FragmentInput
+            {
+                // float2 ignored [[flat, user(TEXCOORD_4)]];
+                [[flat]] float2 uv [[vendor::user(TEXCOORD_7), user(TEXCOORD)]];
+            };
+            HelperOutput fragmentMain(float2 ignored [[user(TEXCOORD_8)]]);
+            HelperOutput fragmentMainOther() { return {}; }
+            [[fragment]] FragmentOutput fragmentMain(FragmentInput input [[stage_in]]) { return {}; }
+            """;
+
+        var signature = TextFragmentSignature.Read("fragmentMain", source, metal: true);
+
+        Assert.Equal([0u], signature.Colors);
+        Assert.Equal(new KeyValuePair<uint, FragmentInterpolation>(0, FragmentInterpolation.Flat), Assert.Single(signature.Inputs));
     }
 
     private static byte[] CompileTargetFixture(string manifest) =>

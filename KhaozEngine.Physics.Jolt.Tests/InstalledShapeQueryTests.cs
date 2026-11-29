@@ -30,6 +30,25 @@ public sealed class InstalledShapeQueryTests
     }
 
     [Fact]
+    public void ReducedHullWithInteriorPaddingKeepsStockFaces()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var vertices = new Vector3[257];
+        for (int corner = 0; corner < 8; corner++)
+            vertices[corner] = new((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1,
+                (corner & 4) == 0 ? -1 : 1);
+        vertices[8] = new(0, MathF.BitIncrement(1f), 0);
+
+        StaticHandle installed = world.AddStatic(new ConvexHullShape(vertices), Pose.Identity);
+
+        var leaf = Assert.Single(world.CopyLiveLeafBounds());
+        Assert.Equal((ulong)installed.Value, leaf.logical_id);
+        var faces = world.CopyShapeFaces(leaf.shape);
+        Assert.Equal(6, faces.Length);
+        Assert.All(faces, face => Assert.Equal(4u, face.vertex_count));
+    }
+
+    [Fact]
     public void OrdinaryAndSelectedQueriesHonorFilters()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

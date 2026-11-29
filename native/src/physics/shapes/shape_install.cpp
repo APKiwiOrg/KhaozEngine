@@ -410,6 +410,9 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
     auto staged = stage_body(solver, shape, install, initial);
     bodies_.reserve_new_slots(slots.new_slots());
     logical_ids_.reserve(logical_ids_.size() + 1);
+    const bool partitioned = !shape.geometry->partitions.empty();
+    if (partitioned)
+        partitioned_body_ids_.reserve(partitioned_body_ids_.size() + 1);
     logical_ids_.emplace(install.logical_id, reserved);
     if (!solver.AssignBodyID(staged.get())) {
         logical_ids_.erase(install.logical_id);
@@ -425,6 +428,8 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
         solver.AddBody(id, install.mobility != KHAOZ_MOBILITY_STATIC ? JPH::EActivation::Activate
                                                                      : JPH::EActivation::DontActivate);
+        if (partitioned)
+            partitioned_body_ids_.push_back(install.logical_id);
         ++generation_;
         return token;
     } catch (...) {

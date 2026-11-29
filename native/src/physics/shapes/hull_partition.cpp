@@ -205,9 +205,19 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
     positions.reserve(points.size());
     for (const auto point : points)
         positions.push_back(to_vec(point));
-    JPH::ConvexHullBuilder builder(positions);
+    using HullResult = JPH::ConvexHullBuilder::EResult;
     const char* build_error = nullptr;
-    if (builder.Initialize(int(points.size()), hull_tolerance, build_error) != JPH::ConvexHullBuilder::EResult::Success)
+    {
+        JPH::ConvexHullBuilder stock(positions);
+        const float stock_tolerance = JPH::ConvexHullShapeSettings{}.mHullTolerance;
+        const auto result = stock.Initialize(JPH::ConvexHullShape::cMaxPointsInHull, stock_tolerance, build_error);
+        if (result == HullResult::Success)
+            return {{}, 0, true};
+        if (result != HullResult::MaxVerticesReached)
+            return {};
+    }
+    JPH::ConvexHullBuilder builder(positions);
+    if (builder.Initialize(int(points.size()), hull_tolerance, build_error) != HullResult::Success)
         return {};
     JPH::Vec3 apex;
     float volume = 0;
@@ -217,8 +227,6 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
     const auto faces = outer_faces(builder, points, apex);
     if (faces.size() < 4)
         return {};
-    if (builder.GetNumVerticesUsed() <= JPH::ConvexHullShape::cMaxPointsInHull)
-        return {{}, 0, true};
 
     // Pyramids from one interior point meet only on shared cuts and cover the outer hull.
     JPH::StaticCompoundShapeSettings compound;

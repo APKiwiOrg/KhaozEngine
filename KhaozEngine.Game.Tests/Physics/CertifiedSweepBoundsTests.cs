@@ -61,6 +61,13 @@ public sealed class CertifiedSweepBoundsTests
         Assert.True(world.ComputePenetration(probe, Pose.At(inside), out Vector3 penetration));
         Assert.InRange(Vector3.Distance(penetration, new(-0.5f, 0, 0)), 0f, 0.001f);
 
+        foreach (float range in new[] { 0f, 5f })
+        {
+            Assert.True(world.SweepCapsule(probe, Pose.At(inside), -Vector3.UnitX, range, out SweepHit initialSweep));
+            Assert.Equal(body, initialSweep.Body);
+            Assert.Equal(0f, initialSweep.Distance);
+        }
+
         world.Step(1f / 60f);
         if (world is JoltPhysicsWorld candidate)
         {
@@ -72,6 +79,30 @@ public sealed class CertifiedSweepBoundsTests
             Assert.Equal(257, faces.Length);
             Assert.All(faces, face => Assert.True(face.leaf_id == 0 && face.vertex_count is 4 or 255));
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    public void LargeAuthoredHullReportsInsideRayInBothDirections(bool jolt)
+    {
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        StaticHandle body = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        // The radial coordinates of prism vertex 43 scaled inward by one binary32 step from one.
+        var origin = new Vector3(0, 3.9143424f, 6.976956f);
+        using (var excluded = world.CreateQueryViewExcludingStatics([body]))
+        {
+            foreach (Vector3 direction in new[] { Vector3.UnitX, -Vector3.UnitX })
+            {
+                Assert.True(world.Raycast(origin, direction, 5, out RayHit hit));
+                Assert.Equal(body, hit.Body);
+                Assert.Equal(0f, hit.Distance);
+                Assert.Equal(origin, hit.Point);
+                Assert.False(excluded.Raycast(origin, direction, 5, out _));
+            }
+        }
+
+        world.RemoveStatic(body);
+        Assert.False(world.Raycast(origin, Vector3.UnitX, 5, out _));
     }
 
     [Fact]

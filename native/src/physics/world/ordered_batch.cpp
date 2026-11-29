@@ -2,6 +2,7 @@
 
 #include "fp_scope.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <unordered_set>
 #include <variant>
@@ -465,6 +466,8 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
                 if (batch.operations[index].tag == KHAOZ_OP_REMOVE_DYNAMIC)
                     remove_body_constraints(remove->token);
                 status = execute_remove(preflight.bodies, bodies_, logical_ids_, *remove);
+                if (status == KHAOZ_OK)
+                    std::erase(partitioned_body_ids_, remove->logical_id);
             } else if (const auto* velocity = std::get_if<ChangeVelocity>(&entry)) {
                 const auto& command = velocity->value;
                 error = {velocity->logical_id, command.body, index, 0};

@@ -16,7 +16,6 @@
 
 #include <cmath>
 #include <optional>
-#include <set>
 #include <tuple>
 #include <unordered_set>
 
@@ -38,14 +37,20 @@ template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
 
     void only_statics(bool value) { only_statics_ = value; }
 
-    bool ShouldCollideLocked(const JPH::Body& body) const override {
+    bool allows(const JPH::Body& body, const BodyEntry& entry) const {
         const uint32_t motion = mobility(body);
-        if ((only_statics_ && motion != KHAOZ_MOBILITY_STATIC) ||
-            (selection_.mobility_mask != 0 && !(selection_.mobility_mask & motion)) ||
-            exclusions_.contains(body.GetUserData()))
-            return false;
+        return (!only_statics_ || motion == KHAOZ_MOBILITY_STATIC) &&
+               (selection_.mobility_mask == 0 || (selection_.mobility_mask & motion) != 0) &&
+               !exclusions_.contains(entry.logical_id) &&
+               (selection_.layer_mask == 0 || (entry.layer_mask & selection_.layer_mask) != 0);
+    }
+
+    bool ShouldCollideLocked(const JPH::Body& body) const override {
         const auto* entry = find_body_(body.GetUserData());
-        return entry && (selection_.layer_mask == 0 || (entry->layer_mask & selection_.layer_mask) != 0);
+        if (!entry || !allows(body, *entry))
+            return false;
+        const auto& geometry = *entry->shape.geometry;
+        return geometry.partitions.size() < geometry.leaves.size();
     }
 
   private:
@@ -112,15 +117,18 @@ class NearestHit {
     void add(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, float distance,
              JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         const auto feature = identity(entry, body, subshape, normal);
+        if (!entry.shape.geometry->partitions.contains(feature.leaf))
+            accept(entry, body, feature, distance, witness, normal, has_normal);
+    }
+
+    void add_partitions(const BodyEntry& entry, const JPH::Body& body) {
         const auto& geometry = *entry.shape.geometry;
-        if (geometry.partitions.contains(feature.leaf)) {
-            if (partitions_.emplace(entry.logical_id, feature.leaf).second)
-                if (const auto hit = query_partitioned_hull(body, geometry, feature.leaf, request_))
-                    accept(entry, body, {feature.leaf, hit->feature, false, JPH::Vec3::sZero()}, hit->distance,
-                           hit->point, hit->normal, hit->normal != JPH::Vec3::sZero());
-            return;
+        for (const auto& partition : geometry.partitions) {
+            const uint32_t leaf = partition.first;
+            if (const auto hit = query_partitioned_hull(body, geometry, leaf, request_))
+                accept(entry, body, {leaf, hit->feature, false, JPH::Vec3::sZero()}, hit->distance, hit->point,
+                       hit->normal, hit->normal != JPH::Vec3::sZero());
         }
-        accept(entry, body, feature, distance, witness, normal, has_normal);
     }
 
     khaoz_query_result result{};
@@ -159,7 +167,6 @@ class NearestHit {
     }
 
     const khaoz_query& request_;
-    std::set<std::pair<uint64_t, uint32_t>> partitions_;
     float best_ = 0;
 };
 
@@ -257,13 +264,26 @@ bool valid_query(const khaoz_query& query) {
 }
 
 template <class FindBody>
-bool run_query(const JPH::NarrowPhaseQuery& solver, const khaoz_query& request, const FindBody& lookup,
-               SelectionFilter<FindBody>& selection, uint64_t generation, khaoz_query_result& output) {
+bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, const FindBody& lookup,
+               SelectionFilter<FindBody>& selection, std::span<const uint64_t> partitioned_bodies, uint64_t generation,
+               khaoz_query_result& output) {
     NearestHit nearest(request, generation);
     const auto origin = to_vec(request.pose.position);
     const auto direction = to_vec(request.direction);
     const bool penetration = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION;
     selection.only_statics(penetration);
+    for (const auto logical_id : partitioned_bodies) {
+        const auto* entry = lookup(logical_id);
+        if (!entry)
+            return false;
+        const JPH::BodyLockRead lock(physics.GetBodyLockInterface(), entry->id);
+        if (!lock.Succeeded())
+            return false;
+        const auto& body = lock.GetBody();
+        if (selection.allows(body, *entry))
+            nearest.add_partitions(*entry, body);
+    }
+    const auto& solver = physics.GetNarrowPhaseQuery();
     if (request.kind == KHAOZ_QUERY_RAY) {
         const float range = request.max_distance > 0 ? request.max_distance : 1;
         const JPH::RRayCast ray(origin, direction * range);
@@ -321,14 +341,13 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const auto lookup = [this](uint64_t logical_id) { return find_body(logical_id); };
     SelectionFilter filter(selection, lookup);
-    const auto& solver = physics_.GetNarrowPhaseQuery();
     khaoz_query_result immediate{};
     std::vector<khaoz_query_result> bulk;
     if (requests.size() > 1)
         bulk.resize(requests.size());
     const auto output = bulk.empty() ? std::span(&immediate, 1) : std::span(bulk);
     for (size_t index = 0; index < requests.size(); ++index) {
-        if (!run_query(solver, requests[index], lookup, filter, generation_, output[index]))
+        if (!run_query(physics_, requests[index], lookup, filter, partitioned_body_ids_, generation_, output[index]))
             return KHAOZ_ERROR_INTERNAL;
     }
     return copy_records(std::span<const khaoz_query_result>(output), dst, cap, counts);

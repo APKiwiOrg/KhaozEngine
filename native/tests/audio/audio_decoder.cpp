@@ -319,6 +319,27 @@ TEST_CASE("MP3 framing preserves complete PCM before EOF or a short frame") {
         silent_frames({.count = 4, .length = 313});
         complete_frames = 9;
     }
+    SUBCASE("anchored free format follows the longest header chain") {
+        complete_frames = 5;
+        SUBCASE("equal chain lengths prefer the larger spacing") { complete_frames = 3; }
+        SUBCASE("more physical frames than ancillary headers") {}
+        silent_frames({.count = complete_frames, .length = 208});
+        file.seekp(64);
+        file.write("\xff\xfb\0\xc0", 4);
+        file.seekp(128);
+        file.write("\xff\xfb\0\0", 4);
+    }
+    SUBCASE("a confirmed free-format size takes precedence after a gap") {
+        silent_frames({.count = 5, .length = 208});
+        file.put(0);
+        const auto suffix = file.tellp();
+        silent_frames({.count = 5, .length = 208});
+        for (const auto offset : {64, 128, 192, 256, 320, 384}) {
+            file.seekp(suffix + static_cast<std::streamoff>(offset));
+            file.write("\xff\xfb\0\xc0", 4);
+        }
+        complete_frames = 10;
+    }
     SUBCASE("version-one VBRI clears the Xing count") {
         silent_frames({.count = 3, .length = 208, .bitrate_field = 0x50});
         file.seekp(21);

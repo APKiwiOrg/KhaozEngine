@@ -46,7 +46,6 @@ class Mp3Stream {
     std::span<const uint8_t> peek(size_t required) noexcept;
     std::optional<Mp3FrameHeader> header_at(size_t offset) noexcept;
     bool skip_leading_id3() noexcept;
-    bool confirms_run(const Mp3FrameHeader& candidate, size_t free_format_bytes, SyncFrames count) noexcept;
     bool find_free_format_size(const Mp3FrameHeader& candidate, SyncFrames count) noexcept;
     std::optional<Mp3FrameHeader> find_frame_run() noexcept;
 

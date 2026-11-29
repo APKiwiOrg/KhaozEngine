@@ -54,6 +54,34 @@ Mp3Counts xing_counts(std::span<const uint8_t> tag) noexcept {
     return counts;
 }
 
+struct FrameRunLength {
+    size_t headers = 0;
+    size_t complete = 0;
+};
+
+FrameRunLength measure_run(std::span<const uint8_t> window, const Mp3FrameHeader& first,
+                           size_t free_format_bytes) noexcept {
+    FrameRunLength length;
+    auto header = first;
+    for (;;) {
+        ++length.headers;
+        const auto size = header.frame_size(free_format_bytes);
+        if (size == 0 || size > window.size()) {
+            return length;
+        }
+        ++length.complete;
+        window = window.subspan(size);
+        if (window.size() < mp3_header_bytes) {
+            return length;
+        }
+        const auto next = parse_mp3_header(window.first<mp3_header_bytes>());
+        if (!next || !first.compatible_with(*next) || (next->unpadded_bytes == 0) != (first.unpadded_bytes == 0)) {
+            return length;
+        }
+        header = *next;
+    }
+}
+
 } // namespace
 
 size_t Mp3FrameHeader::frame_size(size_t free_format_bytes) const noexcept {
@@ -126,46 +154,43 @@ bool Mp3Stream::skip_leading_id3() noexcept {
     }
 }
 
-bool Mp3Stream::confirms_run(const Mp3FrameHeader& candidate, size_t free_format_bytes, SyncFrames count) noexcept {
-    size_t offset = candidate.frame_size(free_format_bytes);
-    for (size_t i = 1; i < static_cast<size_t>(count); ++i) {
-        const auto next = header_at(offset);
-        if (!next || !candidate.compatible_with(*next)) {
-            return false;
-        }
-        const auto size = next->frame_size(free_format_bytes);
-        if (size == 0) {
-            return false;
-        }
-        offset += size;
-    }
-    return count == SyncFrames::anchored_free_format || peek(offset).size() >= offset;
-}
-
 bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrames count) noexcept {
-    // A free-format header has no frame size until the next sync supplies its distance.
-    const auto first_possible = mp3_header_bytes + candidate.side_info_bytes + candidate.padding;
-    const auto last_possible = mp3_max_frame_bytes - 1 + candidate.padding;
-    for (auto distance = first_possible; distance <= last_possible; ++distance) {
-        const auto next = header_at(distance);
-        if (next && next->unpadded_bytes == 0 && candidate.compatible_with(*next) &&
-            confirms_run(candidate, distance - candidate.padding, count)) {
-            free_format_bytes_ = distance - candidate.padding;
-            return true;
+    const auto window = peek(buffer_.size());
+    const auto minimum = static_cast<size_t>(count);
+    if (count == SyncFrames::search && free_format_bytes_ != 0 &&
+        measure_run(window, candidate, free_format_bytes_).complete >= minimum) {
+        return true;
+    }
+
+    size_t best_size = 0;
+    size_t best_headers = 0;
+    const auto first_size = mp3_header_bytes + candidate.side_info_bytes;
+    for (size_t size = first_size; size < mp3_max_frame_bytes && size + candidate.padding < window.size(); ++size) {
+        const auto run = measure_run(window, candidate, size);
+        const auto confirmed = count == SyncFrames::search ? run.complete : run.headers;
+        if (confirmed >= minimum && run.headers >= best_headers) {
+            best_size = size;
+            best_headers = run.headers;
         }
     }
-    return false;
+    if (best_size == 0) {
+        return false;
+    }
+    free_format_bytes_ = best_size;
+    return true;
 }
 
 std::optional<Mp3FrameHeader> Mp3Stream::find_frame_run() noexcept {
-    free_format_bytes_ = 0;
     while (peek(mp3_header_bytes).size() >= mp3_header_bytes) {
         const auto header = header_at(0);
         if (header && (format_.sample_rate == 0 || format_.compatible_with(*header))) {
-            const bool confirmed = header->unpadded_bytes != 0
-                                       ? confirms_run(*header, free_format_bytes_, SyncFrames::search)
-                                       : find_free_format_size(*header, SyncFrames::search);
-            if (confirmed) {
+            if (header->unpadded_bytes == 0) {
+                if (find_free_format_size(*header, SyncFrames::search)) {
+                    return header;
+                }
+            } else if (measure_run(peek(buffer_.size()), *header, 0).complete >=
+                       static_cast<size_t>(SyncFrames::search)) {
+                free_format_bytes_ = 0;
                 return header;
             }
         }

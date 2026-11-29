@@ -1,0 +1,154 @@
+"""Contracts for auditing native floating-point environment access."""
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+GUARD = Path(__file__).with_name("check-physics-fp-scope.py")
+BOUNDARIES = (
+    "src/physics/world/ordered_batch.cpp",
+    "src/physics/world/tick_publication.cpp",
+    "src/physics/world/worker_pool.cpp",
+    "src/physics/world/world.cpp",
+    "tests/test_physics_world.cpp",
+)
+ABI_VERSION = "src/abi/abi_version.cpp"
+WORKER_POOL = "src/physics/world/worker_pool.cpp"
+ENVIRONMENT_HEADER = "src/physics/world/fp_environment.hpp"
+
+
+class PhysicsFpScopeTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix="ke-physics-fp-scope-")
+        self.addCleanup(scratch.cleanup)
+        self.native = Path(scratch.name) / "native fixture"
+        self.guard = self.native / "scripts" / GUARD.name
+        self.guard.parent.mkdir(parents=True)
+        shutil.copyfile(GUARD, self.guard)
+
+        self.entries = {}
+        for source in (*BOUNDARIES, ABI_VERSION):
+            self.write_source(source, "\n")
+            flags = ["-frounding-math"] if source in BOUNDARIES else []
+            self.entries[source] = {
+                "directory": str(self.native),
+                "file": source,
+                "command": " ".join(["clang++", *flags, "-c", source]),
+            }
+        self.write_source(ENVIRONMENT_HEADER, "#pragma fenv_access(on)\n")
+
+    def write_source(self, source, content):
+        path = self.native / source
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    def run_guard(self):
+        database = self.native / "compile_commands.json"
+        database.write_text(json.dumps(list(self.entries.values())), encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, self.guard, database], text=True, capture_output=True, check=False,
+        )
+
+    def assert_passed(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def assert_rejected(self, result, source):
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(source, result.stderr.replace("\\", "/"))
+
+    def test_unchanged_tree_passes(self):
+        self.assert_passed(self.run_guard())
+
+    def test_quoted_option_leaks_to_non_boundary(self):
+        self.entries[ABI_VERSION]["command"] += ' "-frounding-math"'
+        self.assert_rejected(self.run_guard(), ABI_VERSION)
+
+    def test_later_option_disables_boundary_access(self):
+        self.entries[WORKER_POOL]["command"] += " -fno-rounding-math"
+        self.assert_rejected(self.run_guard(), WORKER_POOL)
+
+    def test_fp_model_overrides_earlier_options(self):
+        self.entries[WORKER_POOL]["command"] += " -ffp-model=precise"
+        self.assert_rejected(self.run_guard(), WORKER_POOL)
+        self.entries[WORKER_POOL]["command"] += " -ffp-model=strict"
+        self.assert_passed(self.run_guard())
+
+    def test_arguments_take_precedence_without_flattening_operands(self):
+        entry = self.entries[ABI_VERSION]
+        entry["command"] += " -frounding-math"
+        entry["arguments"] = ["clang++", "-DPROBE_LABEL=has spaces -frounding-math ", "-c", ABI_VERSION]
+        self.assert_passed(self.run_guard())
+        entry["arguments"].append("-frounding-math")
+        self.assert_rejected(self.run_guard(), ABI_VERSION)
+
+    def test_msvc_force_include_preserves_backslashes_and_spaces(self):
+        cl = r'"C:\Program Files\MSVC\cl.exe" /fp:precise'
+        header = str(self.native / ENVIRONMENT_HEADER).replace("/", "\\")
+        for source, entry in self.entries.items():
+            include = f' /FI"{header}"' if source in BOUNDARIES else ""
+            entry["command"] = f"{cl}{include} /c {source}"
+        self.assert_passed(self.run_guard())
+
+        self.entries[ABI_VERSION]["command"] += f' /FI "{header}"'
+        self.assert_rejected(self.run_guard(), ABI_VERSION)
+
+    def test_msvc_force_include_by_include_path_leaks(self):
+        self.entries[ABI_VERSION]["command"] = (
+            r'"C:\Program Files\MSVC\cl.exe" /fp:precise /I src '
+            f"/FIphysics/world/fp_environment.hpp /c {ABI_VERSION}"
+        )
+        self.assertEqual(self.run_guard().returncode, 1)
+
+    def test_msvc_force_include_absolute_path_ignores_case(self):
+        header = str(self.native / ENVIRONMENT_HEADER).replace("/", "\\").upper()
+        self.entries[WORKER_POOL]["command"] = (
+            r'"C:\Program Files\MSVC\cl.exe" /fp:precise '
+            f'/FI"{header}" /c {WORKER_POOL}'
+        )
+        self.assertEqual(self.run_guard().returncode, 0)
+
+    def test_msvc_force_include_upper_case_by_include_path_leaks(self):
+        self.entries[ABI_VERSION]["command"] = (
+            r'"C:\Program Files\MSVC\cl.exe" /fp:precise /I src '
+            f"/FIphysics/world/FP_ENVIRONMENT.HPP /c {ABI_VERSION}"
+        )
+        self.assertEqual(self.run_guard().returncode, 1)
+
+    def test_msvc_force_include_same_name_different_header_fails(self):
+        other_header = self.native / "scratch" / "fp_environment.hpp"
+        other_header.parent.mkdir(parents=True)
+        other_header.write_text("\n", encoding="utf-8")
+        self.entries[WORKER_POOL]["command"] = (
+            r'"C:\Program Files\MSVC\cl.exe" /fp:precise '
+            f'/FI"{other_header}" /c {WORKER_POOL}'
+        )
+        self.assertEqual(self.run_guard().returncode, 1)
+
+    def test_pragma_in_public_header_leaks(self):
+        self.write_source("include/khaoz/khaoz_core.h", "#pragma STDC FENV_ACCESS ON\n")
+        self.assertEqual(self.run_guard().returncode, 1)
+
+    def test_pragma_spelling_inside_comment_is_allowed(self):
+        self.write_source(ABI_VERSION, "/*\n#pragma STDC FENV_ACCESS ON\n*/\n")
+        self.assert_passed(self.run_guard())
+
+    def test_stray_pragma_in_first_party_source_or_header(self):
+        for source, pragma in (
+            (ABI_VERSION, "#pragma STDC FENV_ACCESS ON\n"),
+            ("tests/stray_fp.hpp", "#pragma fenv_access(on)\n"),
+            ("src/abi/stray_fp.hpp", '_Pragma("STDC FENV_ACCESS ON")\n'),
+            ("src/abi/stray_fp.hpp", "__pragma(fenv_access(on))\n"),
+        ):
+            with self.subTest(source=source):
+                self.write_source(source, pragma)
+                self.assert_rejected(self.run_guard(), source)
+                self.write_source(source, "\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

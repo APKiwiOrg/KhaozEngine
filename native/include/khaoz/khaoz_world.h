@@ -1,4 +1,140 @@
 #ifndef KHAOZ_WORLD_H
 #define KHAOZ_WORLD_H
 
+#include "khaoz_core.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef uint64_t khaoz_token;
+
+enum khaoz_worker_mode { KHAOZ_WORKER_SINGLE = 0, KHAOZ_WORKER_POOL = 1 };
+
+enum khaoz_operation_tag { KHAOZ_OP_ADD_STATIC_BOX = 1, KHAOZ_OP_REMOVE_STATIC = 2 };
+
+enum khaoz_record_kind { KHAOZ_RECORD_BODY = 1, KHAOZ_RECORD_CONTACT = 2 };
+
+typedef struct khaoz_vec3 {
+    float x;
+    float y;
+    float z;
+} khaoz_vec3;
+
+typedef struct khaoz_quat {
+    float x;
+    float y;
+    float z;
+    float w;
+} khaoz_quat;
+
+typedef struct khaoz_pose {
+    khaoz_vec3 position;
+    khaoz_quat orientation;
+} khaoz_pose;
+
+typedef struct khaoz_world_desc {
+    uint32_t byte_size;
+    uint32_t abi_version;
+    khaoz_vec3 gravity;
+    uint32_t body_capacity;
+    uint32_t pair_capacity;
+    uint32_t contact_capacity;
+    uint32_t scratch_capacity;
+    uint32_t worker_mode;
+} khaoz_world_desc;
+
+typedef struct khaoz_operation {
+    uint32_t tag;
+    uint32_t payload_offset;
+    uint32_t payload_size;
+} khaoz_operation;
+
+/* Exactly one of token and the one-based index of an earlier create must be nonzero. */
+typedef struct khaoz_reference {
+    khaoz_token token;
+    uint32_t operation_plus_one;
+    uint32_t reserved;
+} khaoz_reference;
+
+typedef struct khaoz_static_box {
+    uint64_t logical_id;
+    khaoz_vec3 half_extents;
+    khaoz_pose pose;
+    float friction;
+    float restitution;
+} khaoz_static_box;
+
+typedef struct khaoz_remove_static {
+    khaoz_reference body;
+    uint64_t logical_id;
+} khaoz_remove_static;
+
+typedef struct khaoz_operation_result {
+    khaoz_token token;
+    uint64_t logical_id;
+} khaoz_operation_result;
+
+/* Inputs are borrowed for the call. Results have one entry per operation and are written only on success. */
+typedef struct khaoz_batch_view {
+    const khaoz_operation* operations;
+    const void* payload;
+    khaoz_operation_result* results;
+    uint32_t operation_count;
+    uint32_t payload_size;
+    uint32_t result_capacity;
+} khaoz_batch_view;
+
+/* A UINT32_MAX index means the failure is not attributable to an operation. */
+typedef struct khaoz_operation_error {
+    uint64_t logical_id;
+    khaoz_token token;
+    uint32_t operation_index;
+    uint32_t reserved;
+} khaoz_operation_error;
+
+typedef struct khaoz_counts {
+    uint32_t written;
+    uint32_t required;
+} khaoz_counts;
+
+typedef struct khaoz_body_record {
+    uint64_t logical_id;
+    khaoz_pose pose;
+    khaoz_vec3 linear_velocity;
+    khaoz_vec3 angular_velocity;
+    uint32_t sleeping;
+} khaoz_body_record;
+
+/* One row per witness pair. The normal points from body_a toward body_b. */
+typedef struct khaoz_contact_record {
+    uint64_t body_a;
+    uint64_t body_b;
+    uint32_t feature_a;
+    uint32_t feature_b;
+    khaoz_vec3 normal;
+    khaoz_vec3 witness_a;
+    khaoz_vec3 witness_b;
+    float penetration;
+    uint32_t point_count;
+    uint32_t reserved;
+} khaoz_contact_record;
+
+/* Right-handed Y-up SI coordinates with XYZW quaternions. Zero tokens are invalid. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_world_create(const khaoz_world_desc* desc, khaoz_token* world);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_world_destroy(khaoz_token world);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_apply(khaoz_token world, const khaoz_batch_view* batch,
+                                                      khaoz_operation_error* error);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_step_prepare(khaoz_token world, float dt, uint32_t collision_steps,
+                                                             uint64_t* pending);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_publish(khaoz_token world, uint64_t pending, uint32_t accept,
+                                                        uint64_t* completed);
+/* Cap is in records. A short read leaves dst untouched. Only the preparing thread may read a pending tick. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_read(khaoz_token world, uint64_t tick, uint32_t record_kind, void* dst,
+                                                     uint32_t cap, khaoz_counts* counts);
+
+#ifdef __cplusplus
+}
+#endif
+
 #endif

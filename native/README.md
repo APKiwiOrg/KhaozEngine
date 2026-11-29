@@ -75,3 +75,37 @@ where flattened builds put the library. The platform fallback retains `SafeDirec
 A refusal carries its reason, the process RID, the expected ABI and the actual ABI when
 available. Loader tests run missing, stale and current libraries in isolated child processes
 with a working directory separate from the assemblies.
+
+## World transactions and ticks
+
+The internal adapter installs static boxes through an owning world handle. Explicit fixture selection
+uses `PhysicsSpikeWorlds` with `KE_JOLT_SPIKE=1` for Jolt. Set `KhaozNativeLibPath` to the native build
+directory when building an opted-in fixture project. An unavailable candidate fails at creation.
+Production and the existing physics fixtures keep Bepu as their default.
+
+World options supply the ABI version, gravity and positive body, pair, contact and scratch budgets.
+The single-thread solver is the reference. Pooled steps share one synchronous admission and count
+the caller in a budget of at most four threads. Solver entry and workers use round-to-nearest with
+subnormals enabled, and entry restores the caller's floating-point state on exit. Dynamic rounding
+is enabled per source file at these boundaries. The native audit checks the effective compile options
+and keeps FP environment pragmas in the designated header. Contraction stays off.
+
+Each ordered batch has a bounded byte payload, one result slot per operation and a diagnostic with
+the failing index and logical ID where available. Preflight checks capacity and references at each
+command. Static adds stage the box and body and validate the body's computed world bounds.
+A remove can refer to a live body token or an earlier add in the same batch. Tokens check world
+identity, object kind and generation. Logical IDs belong to the caller and stay distinct from the
+recycled token slots. Failed preflight preserves the world, token generations and result span.
+
+A step prepares an unpublished tick. Its preparing thread can read the pending poses and contact
+witnesses to refresh managed evidence before accepting the tick. Capacity loss or rejection after
+solver execution faults the world. The last completed tick remains readable for diagnostics.
+A short copy writes zero records and reports the required count for the same tick. Body rows sort
+by logical ID. Contact rows sort by normalized body and witness data, with zero feature IDs for the
+box seed. Positions use metres in a right-handed, Y-up space and rotations use XYZW quaternions.
+
+Read leases are thread-affine. Concurrent readers share a stable generation, and a nested read on
+the same thread reuses its interval. Explicit leases cannot nest. Mutations and disposal wait for
+admitted readers, and new readers wait behind queued writers. A static mutation lease holds the
+writer across edits and revision reads. Dynamics, constraints and collision queries remain part of
+the later spike areas.

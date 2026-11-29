@@ -4,6 +4,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Movement.Tests" />
@@ -11,5 +12,17 @@
     <InternalsVisibleTo Include="JoltSpike.Trace" />
     <InternalsVisibleTo Include="NativeSmoke" />
     <InternalsVisibleTo Include="JoltSpike.Cost" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(KhaozNativeLibPath)' != ''">
+    <_KhaozNativeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_KhaozNativeRid>
+    <_KhaozNativeRid Condition="'$(_KhaozNativeRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_KhaozNativeRid>
+    <_KhaozNativeFile Condition="'$(_KhaozNativeRid)' == 'win-x64'">khaoz_native.dll</_KhaozNativeFile>
+    <_KhaozNativeFile Condition="'$(_KhaozNativeRid)' == 'osx-arm64'">libkhaoz_native.dylib</_KhaozNativeFile>
+    <_KhaozNativeFile Condition="'$(_KhaozNativeRid)' == 'linux-x64' or '$(_KhaozNativeRid)' == 'linux-arm64'">libkhaoz_native.so</_KhaozNativeFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_KhaozNativeFile)' != ''">
+    <None Include="$(KhaozNativeLibPath)/$(_KhaozNativeFile)"
+          Link="runtimes/$(_KhaozNativeRid)/native/$(_KhaozNativeFile)"
+          CopyToOutputDirectory="Always" />
   </ItemGroup>
 </Project>

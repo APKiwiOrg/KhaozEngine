@@ -34,7 +34,7 @@ public readonly record struct CapsuleIncidentFace(int FaceId, Vector3 Normal, fl
 {
     internal int? AuthoredFace { get; init; }
     /// <summary>The authored incident face address, or -1 when correspondence is unproved.</summary>
-    public int AuthoredFaceId => AuthoredFace ?? FaceId;
+    internal int AuthoredFaceId => AuthoredFace ?? FaceId;
 }
 
 /// <summary>Immutable query data. A refusal has no usable witness, lease or written face prefix.
@@ -54,7 +54,7 @@ public readonly struct CapsuleFeatureResult
     public int FeatureId { get; }
     internal int? AuthoredFeature { get; init; }
     /// <summary>The authored face, edge or vertex address, or -1 when correspondence is unproved.</summary>
-    public int AuthoredFeatureId => AuthoredFeature ?? FeatureId;
+    internal int AuthoredFeatureId => AuthoredFeature ?? FeatureId;
     public CapsuleFeatureKind Kind { get; }
     public Vector3 AxisPoint { get; }
     public Vector3 GeometryPoint { get; }

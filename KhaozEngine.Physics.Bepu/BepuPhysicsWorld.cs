@@ -132,7 +132,8 @@ public sealed partial class BepuPhysicsWorld : IPhysicsWorld
         BepuAuthoredFeatures? authored = shape switch
         {
             ConvexHullShape or CompoundShape => new(),
-            TriangleMeshShape mesh => new() { Mesh = AuthoredMeshInventory.TryCreate(mesh) },
+            TriangleMeshShape mesh when mesh.Indices.Length % 3 == 0 &&
+                mesh.Indices.Length / 3 <= CapsuleFeatureMesh.MaximumTriangles => BepuAuthoredFeatures.SourceOrderedMesh,
             _ => null,
         };
         var shapeIndex = ShapeFactory.Add(_sim, _pool, shape, authored);

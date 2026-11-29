@@ -11,7 +11,8 @@ internal readonly record struct CapsuleFeatureMeshEdge(int A, int B, int FirstFa
 /// <summary>One uncached unit-scale installed mesh, with complete exact source incidence. Raw
 /// triangle IDs survive coplanar seams. Signed zero is canonicalized, but no other vertices weld.</summary>
 internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[] vertices, int[][] faces,
-    InstalledPoseOperator transform, int leafId = 0, ReadOnlyMemory<int> authoredFaces = default, AuthoredMeshInventory? inventory = null)
+    InstalledPoseOperator transform, int leafId = 0, ReadOnlyMemory<int> authoredFaces = default,
+    AuthoredMeshInventory? inventory = null, bool usesSourceTriangles = false)
 {
     int[] _vertexAddresses = [];
     List<int> _edgeAddresses = [];
@@ -19,7 +20,7 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
     internal int AuthoredFeatureId(int slot)
     {
         if (slot < Faces.Length) return FaceId(slot);
-        if (inventory is null) return -1;
+        if (inventory is null && !usesSourceTriangles) return -1;
         int edge = slot - Faces.Length;
         if (edge < Edges.Length) return _edgeAddresses[edge];
         return _vertexAddresses[edge - Edges.Length];

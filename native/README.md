@@ -288,12 +288,15 @@ and support footprint proofs. Contact queries reconstruct signed samples from th
 their finite features. Ambiguous configurations and exhausted work limits refuse without publishing a
 prefix. Footprint proposals reconstruct the first contact from the selected represented features.
 Ordinary cast tolerances do not supply proof evidence. An exact endpoint contact is part of
-the closed proposal path. Support and closest-feature evidence carry authored addresses. Both
-backends map cooked hull faces, edges and vertices to the same source boundary inventory.
+the closed proposal path. Support and closest-feature proofs carry authored addresses as internal
+evidence alongside the public result IDs. Both backends map cooked hull faces, edges and vertices
+to the same source boundary inventory.
 Coplanar fragments and their internal diagonals share the source patch address. Retained corners
 locate a generated corner when its represented position lies on the finite patch. Unproved
 addresses remain -1 in every compound leaf. The frozen digest projects repeated authored addresses
-to the first matching control slot. Mesh addresses come from authored triangle incidence.
+to the first matching control slot. Mesh addresses come from authored triangle incidence. Bepu
+preserves source triangle and corner order, so its closest-feature proof derives those addresses
+from the installed triangles during capture.
 Static geometry capture uses stable installed
 leaf and feature addresses. Static evidence rays retain the selected ordinary hit's installed leaf
 under the same read lease. `PhysicsEvidenceCurrentnessException` identifies stale or mismatched

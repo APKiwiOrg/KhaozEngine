@@ -51,7 +51,7 @@ public readonly record struct SupportFootprintMember(StaticHandle Static, Suppor
 {
     internal int? AuthoredElement { get; init; }
     /// <summary>The authored element address, or -1 when correspondence is unproved.</summary>
-    public int AuthoredElementId => AuthoredElement ?? ElementId;
+    internal int AuthoredElementId => AuthoredElement ?? ElementId;
 }
 
 /// <summary>An atomic complete footprint query. Members counts raw pairs, Witnesses counts their occupied

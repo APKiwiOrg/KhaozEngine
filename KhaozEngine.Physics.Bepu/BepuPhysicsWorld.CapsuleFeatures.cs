@@ -70,7 +70,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleFeatures
         if (description.Shape.Type == default(Mesh).TypeId)
         {
             CapsuleFeatureStatus meshCaptured = BepuCapsuleFeatureMesh.Capture(_sim, description.Shape, description.Pose,
-                out CapsuleFeatureMesh? mesh, _authoredStatics.GetValueOrDefault(target.Value)?.Mesh);
+                out CapsuleFeatureMesh? mesh, _authoredStatics.GetValueOrDefault(target.Value)?.MeshUsesSourceTriangles == true);
             if (meshCaptured != CapsuleFeatureStatus.Complete) return CapsuleFeatureResult.Refused(meshCaptured);
             return CapsuleFeatureMeshQuery.Query(mesh!, receiver, lease, target, capsule, pose,
                 maximumSeparationMetres, faces);

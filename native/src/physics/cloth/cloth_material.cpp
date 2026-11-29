@@ -26,13 +26,13 @@ void WearableCloth::setup_material() {
     drag.resize(nodes.size());
 }
 
-void WearableCloth::refresh_next_bounds(const JPH::Body& body, JPH::Vec3Arg gravity) const {
-    const auto local = body.GetCenterOfMassTransform().Multiply3x3Transposed(gravity);
+void WearableCloth::refresh_next_bounds(const JPH::Body& soft_body, JPH::Vec3Arg gravity) const {
+    const auto local = soft_body.GetCenterOfMassTransform().Multiply3x3Transposed(gravity);
     const float factor = air_decay > 0 || metric ? 1.0f : .5f * (1 + 1.0f / float(iterations));
     motion->RefreshKhaozContactBounds(cloth_tick_seconds, factor * JPH::Square(cloth_tick_seconds) * local);
 }
 
-void WearableCloth::predict_velocity(const JPH::Body& body, JPH::Vec3Arg gravity) {
+void WearableCloth::predict_velocity(const JPH::Body& soft_body, JPH::Vec3Arg gravity) {
     const FpScope fp;
     const auto& particles = motion->GetVertices();
     for (size_t i = 0; i < nodes.size(); ++i)
@@ -40,7 +40,7 @@ void WearableCloth::predict_velocity(const JPH::Body& body, JPH::Vec3Arg gravity
     if (air_decay == 0 && !metric)
         return;
     const float loss = -std::expm1(-air_decay * cloth_tick_seconds);
-    const auto gravity_step = body.GetCenterOfMassTransform().Multiply3x3Transposed(gravity) * cloth_tick_seconds;
+    const auto gravity_step = soft_body.GetCenterOfMassTransform().Multiply3x3Transposed(gravity) * cloth_tick_seconds;
     std::fill(drag.begin(), drag.end(), JPH::Vec3::sZero());
     for (size_t i = 0; i < shared->mFaces.size(); ++i) {
         const auto& face = shared->mFaces[i];

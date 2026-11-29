@@ -19,29 +19,30 @@ UnassignedBody WearableCloth::create_body(JPH::BodyInterface& interface, std::sp
     creation.mLinearDamping = 0;
     creation.mAllowSleeping = false;
     creation.mUpdatePosition = false;
-    UnassignedBody body(interface.CreateSoftBodyWithoutID(creation), {&interface});
-    if (body) {
-        auto& particles = *static_cast<JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
+    UnassignedBody created(interface.CreateSoftBodyWithoutID(creation), {&interface});
+    if (created) {
+        auto& particles = *static_cast<JPH::SoftBodyMotionProperties*>(created->GetMotionProperties());
         particles.SetKhaozConstraintDamping(damping);
         if (air_decay > 0 || metric)
             particles.SetGravityFactor(0);
     }
-    return body;
+    return created;
 }
 
-void WearableCloth::skin(JPH::Body& body, std::span<const khaoz_vec3> targets, JPH::TempAllocator& scratch) {
-    const auto transform = body.GetCenterOfMassTransform();
+void WearableCloth::skin(JPH::Body& soft_body, std::span<const khaoz_vec3> targets, JPH::TempAllocator& scratch) {
+    const auto transform = soft_body.GetCenterOfMassTransform();
     const auto inverse = transform.InversedRotationTranslation();
-    auto& motion = *static_cast<JPH::SoftBodyMotionProperties*>(body.GetMotionProperties());
-    const auto& vertices = motion.GetSettings()->mVertices;
+    auto& soft_motion = *static_cast<JPH::SoftBodyMotionProperties*>(soft_body.GetMotionProperties());
+    const auto& vertices = soft_motion.GetSettings()->mVertices;
     for (size_t i = 0; i < targets.size(); ++i)
         joints[i] = JPH::Mat44::sTranslation(inverse * to_vec(targets[i]) - JPH::Vec3(vertices[i].mPosition));
-    motion.SkinVertices(transform, joints.data(), uint32_t(joints.size()), false, scratch);
+    soft_motion.SkinVertices(transform, joints.data(), uint32_t(joints.size()), false, scratch);
 }
 
-bool WearableCloth::capture(JPH::Body& body) {
-    const auto transform = body.GetCenterOfMassTransform();
-    const auto& vertices = static_cast<const JPH::SoftBodyMotionProperties*>(body.GetMotionProperties())->GetVertices();
+bool WearableCloth::capture(JPH::Body& soft_body) {
+    const auto transform = soft_body.GetCenterOfMassTransform();
+    const auto& vertices =
+        static_cast<const JPH::SoftBodyMotionProperties*>(soft_body.GetMotionProperties())->GetVertices();
     for (size_t i = 0; i < vertices.size(); ++i) {
         const auto position = from_vec(transform * vertices[i].mPosition);
         if (!finite(position))

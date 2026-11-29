@@ -76,14 +76,15 @@ Production and the existing physics fixtures keep Bepu as their default.
 World options supply the ABI version, gravity and positive body, pair, contact and scratch budgets.
 The single-thread solver is the reference. Pooled steps share one synchronous admission and count
 the caller in a budget of at most four threads. Solver entry and workers use round-to-nearest with
-subnormals enabled, and entry restores the caller's floating-point state on exit.
+subnormals enabled, and entry restores the caller's floating-point state on exit. The engine code
+that changes this state enables dynamic floating-point rounding and disables contraction.
 
 Each ordered batch has a bounded byte payload, one result slot per operation and a diagnostic with
-the failing index and logical ID where available. Static adds stage the box and body before changing
-the live world. A remove can refer to a live body token or an earlier add in the same batch. Tokens
-check world identity, object kind and generation. Logical IDs belong to the caller and stay distinct
-from the recycled token slots. Preflight checks the capacity and references at each command.
-Failed preflight preserves the world, token generations and result span.
+the failing index and logical ID where available. Preflight checks capacity and references at each
+command. Static adds stage the box and body and validate the body's computed world bounds.
+A remove can refer to a live body token or an earlier add in the same batch. Tokens check world
+identity, object kind and generation. Logical IDs belong to the caller and stay distinct from the
+recycled token slots. Failed preflight preserves the world, token generations and result span.
 
 A step prepares an unpublished tick. Its preparing thread can read the pending poses and contact
 witnesses to refresh managed evidence before accepting the tick. Capacity loss or rejection after

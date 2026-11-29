@@ -3,15 +3,26 @@
 #include "khaoz/khaoz_native.h"
 #include "physics/world/world.hpp"
 
+#include "physics/world/worker_pool.hpp"
+
+#include <Jolt/Core/FPFlushDenormals.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Core/Memory.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cfenv>
+#include <chrono>
 #include <cstdint>
+#include <future>
+#include <limits>
+#include <new>
 #include <span>
 #include <thread>
+#include <utility>
 
 namespace {
 
@@ -83,36 +94,162 @@ uint64_t publish(khaoz_token world) {
     return completed;
 }
 
+void check_result_storage(std::span<const khaoz_operation_result> results,
+                          std::span<const khaoz_operation_result> sentinels) {
+    CHECK(std::ranges::equal(std::as_bytes(results), std::as_bytes(sentinels)));
+}
+
+void check_only_body(const WorldOwner& world, uint64_t logical_id) {
+    const auto tick = publish(world.token);
+    khaoz_counts counts{};
+    khaoz_body_record body{};
+    REQUIRE(khaoz_physics_read(world.token, tick, KHAOZ_RECORD_BODY, &body, 1, &counts) == KHAOZ_OK);
+    CHECK(counts.written == 1);
+    CHECK(body.logical_id == logical_id);
+}
+
+#if defined(JPH_USE_SSE)
+constexpr uint32_t flush_mask = uint32_t{_MM_FLUSH_ZERO_MASK} | uint32_t{_MM_DENORMALS_ZERO_MASK};
+using FlushSubnormals = JPH::FPControlWord<flush_mask, flush_mask>;
+#else
+using FlushSubnormals = JPH::FPFlushDenormals;
+#endif
+
+class RestoreFpEnvironment {
+  public:
+    RestoreFpEnvironment() { REQUIRE(std::fegetenv(&original_) == 0); }
+    ~RestoreFpEnvironment() { std::fesetenv(&original_); }
+
+    RestoreFpEnvironment(const RestoreFpEnvironment&) = delete;
+    RestoreFpEnvironment& operator=(const RestoreFpEnvironment&) = delete;
+
+  private:
+    std::fenv_t original_{};
+};
+
+struct FpObservation {
+    int rounding;
+    uint32_t midpoint;
+    uint32_t subnormal_output;
+    uint32_t subnormal_input;
+};
+
+FpObservation observe_fp() noexcept {
+    const volatile float one = 1.0f;
+    const volatile float half_ulp = 0x1p-24f;
+    const volatile float minimum_normal = std::numeric_limits<float>::min();
+    const volatile float near_half = 0x1.000002p-1f;
+    const volatile float minimum_subnormal = std::numeric_limits<float>::denorm_min();
+    const volatile float normal_scale = 0x1p23f;
+    return {std::fegetround(), std::bit_cast<uint32_t>(one + half_ulp),
+            std::bit_cast<uint32_t>(minimum_normal * near_half),
+            std::bit_cast<uint32_t>(minimum_subnormal * normal_scale)};
+}
+
+void check_caller_fp(const FpObservation& state) {
+    CHECK(state.rounding == FE_UPWARD);
+    CHECK(state.midpoint == 0x3f800001u);
+    CHECK(state.subnormal_output == 0u);
+    CHECK(state.subnormal_input == 0u);
+}
+
+void check_solver_fp(const FpObservation& state) {
+    CHECK(state.rounding == FE_TONEAREST);
+    CHECK(state.midpoint == 0x3f800000u);
+    CHECK(state.subnormal_output == 0x00400000u);
+    CHECK(state.subnormal_input == 0x00800000u);
+}
+
+class RefuseJoltAllocation {
+  public:
+    explicit RefuseJoltAllocation(FpObservation& inside) noexcept
+        : original_(std::exchange(JPH::Allocate, fail)), aligned_(std::exchange(JPH::AlignedAllocate, fail_aligned)) {
+        inside_ = &inside;
+    }
+
+    ~RefuseJoltAllocation() {
+        JPH::Allocate = original_;
+        JPH::AlignedAllocate = aligned_;
+        inside_ = nullptr;
+    }
+
+    RefuseJoltAllocation(const RefuseJoltAllocation&) = delete;
+    RefuseJoltAllocation& operator=(const RefuseJoltAllocation&) = delete;
+
+  private:
+    [[noreturn]] static void* fail(size_t) {
+        *inside_ = observe_fp();
+        throw std::bad_alloc();
+    }
+
+    [[noreturn]] static void* fail_aligned(size_t size, size_t) { fail(size); }
+
+    static inline FpObservation* inside_ = nullptr;
+    JPH::AllocateFunction original_;
+    JPH::AlignedAllocateFunction aligned_;
+};
+
 } // namespace
 
 TEST_SUITE("physics_world") {
 
     TEST_CASE("LateBadReferenceLeavesWorldUnchanged") {
         const WorldOwner world;
+        const WorldOwner control;
         const auto existing = add(world.token, 10);
+        add(control.token, 10);
+        const auto retired = add(world.token, 11);
+        const auto control_retired = add(control.token, 11);
+        REQUIRE(remove(world.token, retired, 11) == KHAOZ_OK);
+        REQUIRE(remove(control.token, control_retired, 11) == KHAOZ_OK);
+
         const Payloads payloads{box(20), khaoz_remove_static{{0, 9, 0}, 30}};
         const std::array operations{
             khaoz_operation{KHAOZ_OP_ADD_STATIC_BOX, 0, sizeof(payloads.first)},
             khaoz_operation{KHAOZ_OP_REMOVE_STATIC, offsetof(decltype(payloads), second), sizeof(payloads.second)},
         };
-        std::array<khaoz_operation_result, 2> results{{{90, 91}, {92, 93}}};
+        const std::array<khaoz_operation_result, 2> sentinels{{{90, 91}, {92, 93}}};
+        auto results = sentinels;
         khaoz_operation_error error{};
         CHECK(apply(world.token, payloads, operations, results, error) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(error.operation_index == 1);
         CHECK(error.logical_id == 30);
-        CHECK(results[0].token == 90);
-        CHECK(results[1].token == 92);
-        const auto tick = publish(world.token);
-        khaoz_counts counts{};
-        khaoz_body_record body{};
-        REQUIRE(khaoz_physics_read(world.token, tick, KHAOZ_RECORD_BODY, &body, 1, &counts) == KHAOZ_OK);
-        CHECK(counts.written == 1);
-        CHECK(body.logical_id == 10);
-        REQUIRE(remove(world.token, existing, 10) == KHAOZ_OK);
+        check_result_storage(results, sentinels);
+        check_only_body(world, 10);
+
         const auto next = add(world.token, 20);
-        CHECK(next != existing);
-        CHECK(remove(world.token, existing, 10) == KHAOZ_ERROR_STALE_HANDLE);
+        const auto control_next = add(control.token, 20);
+        using khaoz::physics::Token;
+        REQUIRE(Token::slot(control_next) == Token::slot(control_retired));
+        CHECK(Token::slot(next) == Token::slot(retired));
+        CHECK(Token::generation(next) == Token::generation(control_next));
+        CHECK(remove(world.token, retired, 11) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(remove(world.token, existing, 10) == KHAOZ_OK);
         CHECK(remove(world.token, next, 20) == KHAOZ_OK);
+    }
+
+    TEST_CASE("OverflowingWorldBoundsRefuseTheWholeBatch") {
+        const WorldOwner world;
+        const auto existing = add(world.token, 10);
+        auto overflowing = box(30);
+        overflowing.pose.position.x = 3e38f;
+        overflowing.half_extents.x = 2e38f;
+        const Payloads payloads{box(20), overflowing};
+        const std::array operations{
+            khaoz_operation{KHAOZ_OP_ADD_STATIC_BOX, 0, sizeof(payloads.first)},
+            khaoz_operation{KHAOZ_OP_ADD_STATIC_BOX, offsetof(decltype(payloads), second), sizeof(payloads.second)},
+        };
+        const std::array<khaoz_operation_result, 2> sentinels{{{90, 91}, {92, 93}}};
+        auto results = sentinels;
+        khaoz_operation_error error{};
+        REQUIRE(apply(world.token, payloads, operations, results, error) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(error.operation_index == 1);
+        CHECK(error.logical_id == 30);
+        check_result_storage(results, sentinels);
+        check_only_body(world, 10);
+        CHECK(remove(world.token, existing, 10) == KHAOZ_OK);
+        add(world.token, 20);
+        add(world.token, 30);
     }
 
     TEST_CASE("EarlierStagedCreateCanBeRemovedBeforePublication") {
@@ -259,16 +396,78 @@ TEST_SUITE("physics_world") {
         }
     }
 
-    TEST_CASE("SolverEntryRestoresTheCallersRoundingMode") {
+    TEST_CASE("SolverEntryRestoresTheCallersFpEnvironment") {
+#if defined(_MSC_VER) && (!defined(_M_FP_STRICT) || defined(_M_FP_CONTRACT))
+        FAIL_CHECK("MSVC world tests require floating-point environment access with contraction disabled");
+#endif
         const WorldOwner world(KHAOZ_WORKER_POOL);
-        const int previous = std::fegetround();
-        REQUIRE(std::fesetround(FE_DOWNWARD) == 0);
+        const RestoreFpEnvironment restore;
+        const FlushSubnormals flush;
+        REQUIRE(std::fesetround(FE_UPWARD) == 0);
+        check_caller_fp(observe_fp());
+
         uint64_t pending = 0;
-        const auto status = khaoz_physics_step_prepare(world.token, 1.0f / 60, 1, &pending);
-        const int restored = std::fegetround();
-        REQUIRE(std::fesetround(previous) == 0);
-        CHECK(status == KHAOZ_OK);
-        CHECK(restored == FE_DOWNWARD);
+        CHECK(khaoz_physics_step_prepare(world.token, 1.0f / 60, 1, &pending) == KHAOZ_OK);
+        check_caller_fp(observe_fp());
+    }
+
+    TEST_CASE("PhysicsWorkerRoundsToNearestAndPreservesSubnormals") {
+        struct WorkerObservation {
+            FpObservation initial;
+            int mode_change;
+            FpObservation dirty;
+            FpObservation reset;
+            std::thread::id thread;
+        };
+
+        const WorldOwner world;
+        const RestoreFpEnvironment restore;
+        const FlushSubnormals flush;
+        REQUIRE(std::fesetround(FE_UPWARD) == 0);
+        check_caller_fp(observe_fp());
+
+        std::promise<WorkerObservation> observation;
+        auto completed = observation.get_future();
+        auto pool = khaoz::physics::make_worker_pool(1);
+        const auto job = pool->CreateJob("Physics FP probe", JPH::Color::sWhite, [&observation] {
+            const auto initial = observe_fp();
+            const FlushSubnormals worker_flush;
+            const auto mode_change = std::fesetround(FE_UPWARD);
+            const auto dirty = observe_fp();
+            khaoz::physics::initialize_worker_fp(0);
+            observation.set_value({initial, mode_change, dirty, observe_fp(), std::this_thread::get_id()});
+        });
+        REQUIRE(job.IsValid());
+        REQUIRE(completed.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+        const auto worker = completed.get();
+        CHECK(worker.thread != std::this_thread::get_id());
+        CHECK(worker.mode_change == 0);
+        check_caller_fp(worker.dirty);
+        check_solver_fp(worker.initial);
+        check_solver_fp(worker.reset);
+        check_caller_fp(observe_fp());
+    }
+
+    TEST_CASE("AbiExceptionTranslationRestoresTheCallersFpEnvironment") {
+        const WorldOwner world;
+        const RestoreFpEnvironment restore;
+        const FlushSubnormals flush;
+        REQUIRE(std::fesetround(FE_UPWARD) == 0);
+        check_caller_fp(observe_fp());
+
+        const std::array operations{khaoz_operation{KHAOZ_OP_ADD_STATIC_BOX, 0, sizeof(khaoz_static_box)}};
+        std::array<khaoz_operation_result, 1> results{};
+        khaoz_operation_error error{};
+        FpObservation inside{};
+        khaoz_status status;
+        {
+            const RefuseJoltAllocation fault(inside);
+            status = apply(world.token, box(10), operations, results, error);
+        }
+        CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+        check_solver_fp(inside);
+        check_caller_fp(observe_fp());
+        add(world.token, 10);
     }
 
 } // TEST_SUITE

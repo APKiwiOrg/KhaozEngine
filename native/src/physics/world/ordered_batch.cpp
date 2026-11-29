@@ -86,6 +86,10 @@ struct BatchPreflight {
         if (!body)
             return KHAOZ_ERROR_OUT_OF_MEMORY;
 
+        const auto& bounds = body->GetWorldSpaceBounds();
+        if (!bounds.IsValid() || !finite(from_vec(bounds.mMin)) || !finite(from_vec(bounds.mMax)))
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+
         auto node = detached_keys.extract(detached_keys.insert(payload.logical_id).first);
         staged.emplace_back(AddBox{std::move(body), std::move(node), token});
         key->second = true;

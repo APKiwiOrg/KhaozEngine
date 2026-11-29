@@ -1,3 +1,5 @@
+#include "worker_pool.hpp"
+
 #include "world.hpp"
 
 #include "abi/last_error.hpp"
@@ -38,17 +40,23 @@ class Registration {
 
 } // namespace
 
+void initialize_worker_fp(int) noexcept { FpScope::set_solver_mode(); }
+
+std::unique_ptr<JPH::JobSystemThreadPool> make_worker_pool(int worker_count) {
+    auto pool = std::make_unique<JPH::JobSystemThreadPool>();
+    pool->SetThreadInitFunction(initialize_worker_fp);
+    pool->Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, worker_count);
+    return pool;
+}
+
 class WorldRuntime {
   public:
     JPH::JobSystem& jobs(uint32_t mode) {
         if (mode == KHAOZ_WORKER_SINGLE)
             return single_;
         if (!pool_) {
-            auto pool = std::make_unique<JPH::JobSystemThreadPool>();
-            pool->SetThreadInitFunction([](int) { FpScope::set_solver_mode(); });
             const auto budget = std::clamp(std::thread::hardware_concurrency(), 1u, 4u);
-            pool->Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, int(budget - 1));
-            pool_ = std::move(pool);
+            pool_ = make_worker_pool(int(budget - 1));
         }
         return *pool_;
     }

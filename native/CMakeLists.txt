@@ -55,10 +55,16 @@ set(ENABLE_INSTALL OFF)
 add_subdirectory(third_party/jolt/Build jolt SYSTEM EXCLUDE_FROM_ALL)
 set_target_properties(Jolt PROPERTIES POSITION_INDEPENDENT_CODE ON MSVC_RUNTIME_LIBRARY MultiThreaded)
 
+# Engine code changes the FP environment at solver boundaries.
 if(MSVC)
-    add_compile_options(/W4 /WX /fp:precise "$<$<COMPILE_LANGUAGE:CXX>:/permissive->")
+    add_compile_options(/W4 /WX /fp:strict "$<$<COMPILE_LANGUAGE:CXX>:/permissive->")
 else()
     add_compile_options(-Wall -Wextra -Wpedantic -Werror)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-ffp-model=strict>")
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-frounding-math>")
+    endif()
 endif()
 
 find_package(Threads REQUIRED)

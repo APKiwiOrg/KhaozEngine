@@ -1,7 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 
-directory=$(dirname "$0")/../ci/linux-packages
+case "${2:-manylinux}" in
+    manylinux)
+        package_lists=linux-packages
+        install=(dnf -y install)
+        ;;
+    ubuntu)
+        package_lists=linux-lint-packages
+        install=(apt-get install -y)
+        ;;
+    *) exit 2 ;;
+esac
+directory=$(dirname "$0")/../ci/$package_lists
 IFS=';' read -r -a selected <<< "${1:-}"
 packages=()
 for domain in core ${selected[@]+"${selected[@]}"}; do
@@ -16,6 +27,9 @@ for domain in core ${selected[@]+"${selected[@]}"}; do
     fi
 done
 if [[ -n "${packages[0]:-}" ]]; then
-    mapfile -t unique < <(printf '%s\n' "${packages[@]}" | LC_ALL=C sort -u)
-    dnf -y install "${unique[@]}"
+    unique=()
+    while IFS= read -r package; do
+        unique+=("$package")
+    done < <(printf '%s\n' "${packages[@]}" | LC_ALL=C sort -u)
+    "${install[@]}" "${unique[@]}"
 fi

@@ -20,7 +20,8 @@ mkdir "$out"
 lib="$out/lib/$rid/$name"
 symbols="$out/symbols/$rid"
 mkdir -p "$(dirname "$lib")" "$symbols"
-cp "$build/$name" "$lib"
+domains=$(sed -n 's/^KHAOZ_NATIVE_DOMAINS:STRING=//p' "$build/CMakeCache.txt" | tr -d '\r')
+"$python" -B "$scripts/qualified_build.py" "$build" "$rid" "$lib" --domains="$domains"
 
 case "$rid" in
     linux-*)
@@ -37,7 +38,6 @@ case "$rid" in
         ;;
 esac
 
-domains=$(sed -n 's/^KHAOZ_NATIVE_DOMAINS:STRING=//p' "$build/CMakeCache.txt" | tr -d '\r')
 facts=$("$python" -B "$scripts/check-runtime-floor.py" "$rid" "$lib" --domains="$domains")
 "$python" -B "$scripts/check-native-abi.py" --binary "$rid" "$lib" --domains="$domains"
 "$python" -B "$scripts/write-stage-inventory.py" "$build" "$rid" "$out" "$image" "$facts"

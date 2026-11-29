@@ -11,10 +11,20 @@ from native_stage import LIBRARIES, domain_set, source_identity, validate, write
 
 
 def merge(parts, stage, domains, source):
+    expected = {f"khaoz-native-stage-{rid}": rid for rid in LIBRARIES}
+    actual = {path.name for path in parts.iterdir()}
+    if actual != set(expected):
+        raise ValueError(f"Native stage parts differ: missing {sorted(set(expected) - actual)}, "
+                         f"extra {sorted(actual - set(expected))}")
     entries = {}
-    for rid in LIBRARIES:
-        part = parts / f"khaoz-native-stage-{rid}"
+    for name, rid in expected.items():
+        part = parts / name
+        if part.is_symlink() or not part.is_dir():
+            raise ValueError(f"Expected a stage part directory: {part}")
         entries.update(validate(part, domains, {rid}, source, require_current_commit=True))
+    stage.mkdir(parents=True)
+    for name, rid in expected.items():
+        part = parts / name
         for folder in ("lib", "symbols"):
             shutil.copytree(part / folder / rid, stage / folder / rid)
     write_inventory(stage, entries)
@@ -30,7 +40,6 @@ def main():
         source = source_identity()
         domains = domain_set(args.domains)
         if args.merge_parts:
-            args.stage.mkdir(parents=True)
             merge(args.merge_parts, args.stage, domains, source)
         validate(args.stage, domains, set(LIBRARIES), source)
     except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:

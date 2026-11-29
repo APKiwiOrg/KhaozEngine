@@ -7,6 +7,7 @@ import re
 import subprocess
 
 from native_binary_identity import check_binary_identity
+from native_isa import BASELINE_OPTIONS, ISA, allowed_machine_options
 
 NATIVE = Path(__file__).resolve().parents[1]
 LIBRARIES = {
@@ -15,21 +16,18 @@ LIBRARIES = {
     "osx-arm64": "libkhaoz_native.dylib",
     "win-x64": "khaoz_native.dll",
 }
-ISA = {
-    "linux-arm64": ("NEON", "-march=armv8-a"),
-    "linux-x64": ("SSE2", "-march=x86-64"),
-    "osx-arm64": ("NEON", "-march=armv8-a"),
-    "win-x64": ("SSE2", "/arch:SSE2"),
-}
 
 
-def git(revision):
-    return subprocess.check_output(["git", "rev-parse", revision], cwd=NATIVE, text=True).strip()
-
-
-def source_identity():
-    commit = git("HEAD")
-    return {"commit": commit, "tree": git(f"{commit}^{{tree}}"), "native_inputs": git(f"{commit}:native")}
+def source_identity(native=NATIVE):
+    root = native.parent.resolve()
+    git = ["git", "--no-optional-locks", "-c", f"safe.directory={root}", "-C", str(root)]
+    dirty = subprocess.check_output([*git, "status", "--porcelain=v1", "--untracked-files=all", "--", "native"],
+                                    text=True)
+    if dirty:
+        raise ValueError(f"Native inputs must match the committed tree:\n{dirty.rstrip()}")
+    commit, tree, native_inputs = subprocess.check_output(
+        [*git, "rev-parse", "HEAD", "HEAD^{tree}", "HEAD:native"], text=True).splitlines()
+    return {"commit": commit, "tree": tree, "native_inputs": native_inputs}
 
 
 def abi_version():
@@ -58,11 +56,14 @@ def symbol_path(rid):
     return f"symbols/{rid}/{name}.debug"
 
 
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def describe_asset(stage, relative):
     path = stage / relative
-    with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return {"path": relative, "size": path.stat().st_size, "sha256": digest}
+    return {"path": relative, "size": path.stat().st_size, "sha256": sha256(path)}
 
 
 def read_inventory(stage):
@@ -91,9 +92,13 @@ def check_entry(rid, entry, domains, abi):
 
     facts = entry["runtime"]
     toolchain = entry["toolchain"]
-    isa, flag = ISA[rid]
-    if facts["isa"] != isa or not isinstance(toolchain["target_flags"], list) or flag not in toolchain["target_flags"]:
-        raise ValueError(f"{rid} is missing the {isa} target flag")
+    flags = toolchain["target_flags"]
+    if (facts["isa"] != ISA[rid] or not isinstance(flags, list)
+            or not BASELINE_OPTIONS[rid] <= set(flags) <= allowed_machine_options(rid)):
+        raise ValueError(f"{rid} does not carry audited {ISA[rid]} target options")
+    if any(not re.fullmatch(r"[0-9a-f]{64}", toolchain[field])
+           for field in ("compile_database_sha256", "build_library_sha256")):
+        raise ValueError(f"{rid} is missing qualified build digests")
     if any(not isinstance(toolchain[key], str) or not toolchain[key] for key in
            ("compiler_id", "compiler_version", "cmake_version", "generator", "generator_version", "image")):
         raise ValueError(f"{rid} is missing toolchain provenance")

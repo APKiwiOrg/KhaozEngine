@@ -127,15 +127,6 @@ set_property(TARGET khaoz_native APPEND PROPERTY LINK_DEPENDS "${export_map}")
 if(CMAKE_GENERATOR STREQUAL "Ninja")
     execute_process(COMMAND "${CMAKE_MAKE_PROGRAM}" --version
         OUTPUT_VARIABLE generator_version OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-    find_package(Git QUIET)
-    if(Git_FOUND)
-        get_filename_component(repository_root "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
-        execute_process(
-            COMMAND "${GIT_EXECUTABLE}" -c "safe.directory=${repository_root}" -C "${repository_root}"
-                rev-parse HEAD "HEAD^{tree}" "HEAD:native"
-            OUTPUT_VARIABLE build_source OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-        file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/stage-source.txt" "${build_source}\n")
-    endif()
     file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/stage-toolchain.txt" CONTENT [=[
 compiler_id=@CMAKE_CXX_COMPILER_ID@
 compiler_version=@CMAKE_CXX_COMPILER_VERSION@

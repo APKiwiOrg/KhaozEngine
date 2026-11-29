@@ -1,0 +1,39 @@
+"""Verify that staging receives the library and database from the qualified build."""
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+from native_stage import LIBRARIES, domain_set, sha256, source_identity
+
+
+def verify_build(build, rid, domains, source):
+    receipt = json.loads((build / "qualified-build.json").read_text(encoding="utf-8"))
+    if receipt["rid"] != rid or receipt["domains"] != domains or receipt["source"] != source:
+        raise ValueError("Qualified build identity does not match the requested stage")
+    if (sha256(build / "compile_commands.json") != receipt["compile_database_sha256"]
+            or sha256(build / LIBRARIES[rid]) != receipt["build_library_sha256"]):
+        raise ValueError("Qualified compile database or library changed after the build")
+    return receipt
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("rid", choices=LIBRARIES)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--domains", default="")
+    args = parser.parse_args()
+    try:
+        receipt = verify_build(args.build, args.rid, domain_set(args.domains), source_identity())
+        shutil.copyfile(args.build / LIBRARIES[args.rid], args.destination)
+        if sha256(args.destination) != receipt["build_library_sha256"]:
+            raise ValueError("The copied library does not match the qualified build")
+    except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"Native stage refused: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

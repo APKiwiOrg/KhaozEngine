@@ -10,8 +10,9 @@ exercise the library and native fixtures.
 ## Build and test
 
 Use CMake 3.28 or newer, Ninja and Python 3.11 or newer. Configure and build on the host that
-matches the RID. The Windows build uses an x64 MSVC developer shell. In the commands below,
-`native_part` is an absolute path to a new stage directory.
+matches the RID. The Windows build uses an x64 MSVC developer shell. For a qualified stage,
+start with clean committed native inputs. In the example, `native_build` and `native_part` are
+absolute paths to new directories.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
@@ -21,21 +22,21 @@ matches the RID. The Windows build uses an x64 MSVC developer shell. In the comm
 | linux-arm64 | `linux-arm64` | Baseline NEON, glibc 2.28 ceiling and static libstdc++ and libgcc |
 
 ```sh
-cd native
-cmake --preset macos-arm64
-cmake --build --preset macos-arm64
-ctest --preset macos-arm64 --no-tests=error
-cd ..
+python3 -B native/scripts/build-qualified.py osx-arm64 macos-arm64 "$native_build"
+(cd native && ctest --preset macos-arm64 --test-dir "$native_build" --no-tests=error --output-junit "$native_build/ctest.xml")
+python3 -B native/scripts/check-required-tests.py "$native_build/ctest.xml" --suite ctest
 mkdir -p local-feed
-sh native/scripts/stage-library.sh native/out/build/macos-arm64 osx-arm64 "$native_part" "$(sw_vers -productVersion)"
-dotnet test KhaozEngine.Native.Tests -c Release -p:KhaozNativeLibPath="$native_part/lib/osx-arm64" -p:KhaozNativeFixturePath="$PWD/native/out/build/macos-arm64"
+sh native/scripts/stage-library.sh "$native_build" osx-arm64 "$native_part" "$(sw_vers -productVersion)"
+dotnet test KhaozEngine.Native.Tests -c Release -p:KhaozNativeLibPath="$native_part/lib/osx-arm64" -p:KhaozNativeFixturePath="$native_build"
 ```
 
 The `linux-x64-asan` preset enables AddressSanitizer and UndefinedBehaviorSanitizer. Builds use
 vendored sources from the checkout. See [Native third-party dependencies](third_party/README.md)
 for the offline hash check and explicit refresh command. A selected domain can list its manylinux
 build packages in `native/ci/linux-packages/<domain>.txt`, one package per line. The hosted Linux
-build installs the union for core and the selected domains before CMake runs.
+build installs the union for core and the selected domains before CMake runs. Ubuntu sanitizer
+and lint jobs use the same domains and install their prerequisites from
+`native/ci/linux-lint-packages/<domain>.txt`.
 
 ## ABI ownership
 
@@ -93,9 +94,11 @@ The stage's `inventory.json` maps each RID to the relative library and symbol pa
 digests and byte sizes, ABI, configured optional domains, compiler and generator versions, image
 identity, target flags and measured runtime floor facts. Each entry carries the commit, repository
 tree and `native/` tree from a committed checkout. Product CI builds all four RID parts at the
-same commit. CMake records the source identity at configure time. The pack validator uses the
-`native/` tree as its reuse key so a managed-only change outside `native/` can reuse that complete
-stage.
+same commit. A qualified build starts in a fresh directory, audits every compile command and
+records the audited database and linked library digests. Staging checks those digests and records
+them beside the stripped library digest. Qualified build, staging and packing require committed
+native inputs. The pack validator uses the `native/` tree as its reuse key so a managed-only
+change outside `native/` can reuse that complete stage.
 
 `dotnet pack` on `native/KhaozEngine.Native.csproj` requires `KhaozNativeStage` to point to a
 validated full stage and uses the shared engine version. If the build selected optional domains,
@@ -106,6 +109,7 @@ the stage artifact. Pack verification uses an isolated feed outside the checkout
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs the managed loader tests against the staged shipping library.
+JUnit and TRX results must include each required case, with no skipped or failed results.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory

@@ -16,8 +16,8 @@ ASSETS = {
     "linux-arm64": ("libkhaoz_native.so", "libkhaoz_native.so.debug", "NEON", ["-march=armv8-a"]),
     "linux-x64": ("libkhaoz_native.so", "libkhaoz_native.so.debug", "SSE2", ["-march=x86-64"]),
     "osx-arm64": ("libkhaoz_native.dylib", "libkhaoz_native.dylib.dSYM/Contents/Resources/DWARF/libkhaoz_native.dylib",
-                  "NEON", ["-arch arm64", "-march=armv8-a"]),
-    "win-x64": ("khaoz_native.dll", "khaoz_native.pdb", "SSE2", ["/arch:SSE2"]),
+                  "NEON", ["-arch=arm64", "-march=armv8-a", "-mmacosx-version-min=15.0"]),
+    "win-x64": ("khaoz_native.dll", "khaoz_native.pdb", "SSE2", ["/arch:sse2"]),
 }
 
 
@@ -66,7 +66,8 @@ def fixture(stage):
             "symbols": symbols,
             "abi": 5, "domains": [], "source": source.copy(), "runtime": facts,
             "toolchain": {"compiler_id": "fixture", "compiler_version": "1", "cmake_version": "3.28",
-                          "generator": "Ninja", "generator_version": "1.13", "image": "fixture", "target_flags": flags},
+                          "generator": "Ninja", "generator_version": "1.13", "image": "fixture", "target_flags": flags,
+                          "compile_database_sha256": "a" * 64, "build_library_sha256": "b" * 64},
         }
     return entries
 

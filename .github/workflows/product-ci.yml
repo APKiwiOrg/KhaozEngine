@@ -325,21 +325,22 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
         run: |
-          docker run --rm -v "$PWD:/src" -w /src/native -e PRESET -e DOMAINS="$DOMAINS" "$IMAGE" bash -euxo pipefail -c '
+          docker run --rm -v "$PWD:/src" -w /src/native -e RID -e PRESET -e DOMAINS="$DOMAINS" "$IMAGE" bash -euxo pipefail -c '
             export PATH="$PATH:/root/.local/bin"
             bash scripts/install-linux-build-packages.sh "$DOMAINS"
             command -v ninja >/dev/null || pipx install ninja==1.13.2
-            cmake --preset "$PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
-            cmake --build --preset "$PRESET"
-            ctest --preset "$PRESET" --no-tests=error
+            /opt/python/cp312-cp312/bin/python -B scripts/build-qualified.py "$RID" "$PRESET" "out/build/$PRESET" --domains="$DOMAINS"
+            ctest --preset "$PRESET" --no-tests=error --output-junit "$PWD/out/build/$PRESET/ctest.xml"
           '
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
       - name: Build and test macOS
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          (cd native && cmake --preset "$PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS" &&
-            cmake --build --preset "$PRESET" && ctest --preset "$PRESET" --no-tests=error)
+          python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS"
+          (cd native && ctest --preset "$PRESET" --no-tests=error --output-junit "$PWD/out/build/$PRESET/ctest.xml")
+          python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "${ImageOS:?} ${ImageVersion:?}"
       - name: Build and test Windows
         if: runner.os == 'Windows'
@@ -353,11 +354,12 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS"
+          $ctestResults = Join-Path $PWD "$env:BUILD_DIR/ctest.xml"
           Push-Location native
-          cmake --preset $env:PRESET "-DKHAOZ_NATIVE_DOMAINS=$env:DOMAINS"
-          cmake --build --preset $env:PRESET
-          ctest --preset $env:PRESET --no-tests=error
+          ctest --preset $env:PRESET --no-tests=error --output-junit $ctestResults
           Pop-Location
+          python -B native/scripts/check-required-tests.py $ctestResults --suite ctest
 
           $env:KhaozNativePython = 'python'
           $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
@@ -375,7 +377,7 @@ jobs:
           dotnet test KhaozEngine.Native.Tests -c Release -p:KhaozNativeLibPath="$library_dir" \
             -p:KhaozNativeFixturePath="$fixture_dir" --logger 'trx;LogFileName=loader.trx' \
             --results-directory "$RUNNER_TEMP/native-results"
-          python -B native/scripts/check-required-tests.py "$RUNNER_TEMP/native-results/loader.trx" --minimum 10
+          python -B native/scripts/check-required-tests.py "$RUNNER_TEMP/native-results/loader.trx" --suite loader
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: khaoz-native-stage-${{ matrix.rid }}
@@ -470,10 +472,11 @@ jobs:
         env:
           SDK_IMAGE: mcr.microsoft.com/dotnet/sdk:10.0@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d
         run: |
-          mkdir "$RUNNER_TEMP/native-jit"
+          mkdir -p "$RUNNER_TEMP/native-jit"
+          mkdir -m 700 "$RUNNER_TEMP/native-jit/runtime"
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -w /src \
             -v "$RUNNER_TEMP/native-package/feed:/feed:ro" -v "$RUNNER_TEMP/native-jit:/out" \
-            -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
+            -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
             -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" sh native/smoke/run.sh "$RID" jit /out
       - name: 'Test: native package JIT and NativeAOT on hosted runtime'
         shell: bash
@@ -511,10 +514,11 @@ jobs:
         env:
           SDK_IMAGE: mcr.microsoft.com/dotnet/sdk:10.0-alpine-amd64@sha256:19a9b6214e3e78ffabc3469de57aeccb4d388bacb14de1e98533e7f94c34f4b3
         run: |
-          mkdir "$RUNNER_TEMP/native-unsupported"
+          mkdir -p "$RUNNER_TEMP/native-unsupported"
+          mkdir -m 700 "$RUNNER_TEMP/native-unsupported/runtime"
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -w /src \
             -v "$RUNNER_TEMP/native-package/feed:/feed:ro" -v "$RUNNER_TEMP/native-unsupported:/out" \
-            -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
+            -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
             -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" sh native/smoke/run.sh linux-musl-x64 unsupported /out
 
   native-lint:
@@ -524,6 +528,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
+      DOMAINS: ${{ needs.scope.outputs.native-domains }}
       CLANG: clang-18
       CC: clang-18
       CXX: clang++-18
@@ -540,6 +545,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-18
+          sudo bash native/scripts/install-linux-build-packages.sh "$DOMAINS" ubuntu
           pipx install clang-format==23.1.5
           pipx install clang-tidy==23.1.4
       - name: Verify ABI declarations and vendored bytes
@@ -547,10 +553,13 @@ jobs:
           sh native/scripts/refresh-third-party.sh --check
           python3 native/scripts/check-native-abi.py --source
           python3 native/scripts/test_native_abi.py
+          python3 -B native/scripts/test_floor_audit.py
+          python3 -B native/scripts/test_stage_qualification.py
+          python3 -B native/scripts/test_native_ci.py
       - name: Check first-party compile commands and sources
         working-directory: native
         run: |
-          cmake --preset linux-x64-asan
+          cmake --preset linux-x64-asan -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           python3 scripts/check-vendored-includes.py -p out/build/linux-x64-asan
           git ls-files -z -- 'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --
@@ -569,7 +578,8 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1
         run: |
           cmake --build --preset linux-x64-asan
-          ctest --preset linux-x64-asan --no-tests=error
+          ctest --preset linux-x64-asan --no-tests=error --output-junit "$PWD/out/build/linux-x64-asan/ctest.xml"
+          python3 -B scripts/check-required-tests.py out/build/linux-x64-asan/ctest.xml --suite ctest
       - name: 'Test: native pack contract'
         run: |
           mkdir -p local-feed

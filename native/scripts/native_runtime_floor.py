@@ -12,7 +12,7 @@ def tool(*command):
     return subprocess.check_output(command, text=True, errors="replace", env={**os.environ, "LC_ALL": "C"})
 
 
-def linux(library):
+def linux(rid, library):
     dynamic = tool("readelf", "-dW", library)
     if re.search(r"\((?:RPATH|RUNPATH|FILTER|AUXILIARY|AUDIT|DEPAUDIT)\)", dynamic):
         raise ValueError("Unexpected ELF dynamic search or load directive")
@@ -29,6 +29,10 @@ def linux(library):
     newest = max(tuple(map(int, name.removeprefix("GLIBC_").split("."))) for name in names)
     if newest > (2, 28):
         raise ValueError(f"glibc {'.'.join(map(str, newest))} exceeds the 2.28 ceiling")
+    notes = tool("readelf", "-nW", library)
+    isa = re.findall(r"\bx86 ISA needed:\s*(.+)$", notes, re.M)
+    if isa and (rid != "linux-x64" or isa != ["x86-64-baseline"]):
+        raise ValueError(f"Unexpected required ELF ISA: {isa}")
     return {"dependencies": dependencies, "highest_glibc": ".".join(map(str, newest))}
 
 
@@ -65,7 +69,7 @@ def windows(library):
 def inspect_runtime(rid, library, domains):
     check_binary_identity(rid, library)
     if rid.startswith("linux-"):
-        facts = linux(library)
+        facts = linux(rid, library)
     elif rid == "osx-arm64":
         facts = macos(library)
     else:

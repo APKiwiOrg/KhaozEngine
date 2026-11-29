@@ -121,6 +121,7 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
             Assert.Equal(0x8000u, flags);
             return new([1, 2, 3], 8, 4, 2);
         }
+        public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
         public object CreateShader(byte[] dxbc, D3D11ShaderStage stage)
         {
             Assert.Equal(new byte[] { 1, 2, 3 }, dxbc);

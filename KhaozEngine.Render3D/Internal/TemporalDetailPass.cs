@@ -23,18 +23,22 @@ internal sealed class TemporalDetailPass
     readonly IGpuResourceLayout _fineLayout;
     IGpuPipeline? _classifyPipeline, _resolvePipeline, _updatePipeline;
     IGpuSampler? _sampler;
+    readonly IGpuResourceFactory _factory;
 
     internal TemporalDetailPass(IGpuDevice gd, TemporalHistory history, TemporalDetailStore store,
-        IGpuResourceLayout resolveLayout, IGpuResourceLayout fineLayout, Func<string, string>? fragmentSourceForTests)
+        IGpuResourceLayout resolveLayout, IGpuResourceLayout fineLayout, Func<string, string>? fragmentSourceForTests,
+        bool writesStores = false)
     {
         _fineLayout = fineLayout;
+        _factory = gd.Factory;
+        WritesStores = writesStores;
         try
         {
             IGpuResourceFactory f = gd.Factory;
             _classification = Target(f, history, TemporalFormats.DetailClassification);
             for (int child = 0; child < 4; child++) _children[child] = Target(f, history, TemporalFormats.HistoryColor);
             if (history.CaptureDetailPathForTests) _transport = Target(f, history, GpuPixelFormat.R32G32B32A32Float);
-            _classificationFrame = f.CreateFramebuffer(null, _classification);
+            if (!writesStores) _classificationFrame = f.CreateFramebuffer(null, _classification);
             _classifyLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(T("DetailColor")));
             _updateLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 T("Child0"), T("Child1"), T("Child2"), T("Child3"), S("LinearClamp")));
@@ -42,15 +46,17 @@ internal sealed class TemporalDetailPass
             TemporalResolvePrecision precision = TemporalResolvePrecisionPolicy.For(gd);
             string Fragment(string source) => TemporalVisibilityGatherPolicy.ForBackend(
                 fragmentSourceForTests?.Invoke(source) ?? source, gd.Backend);
-            _classifyShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                Fragment(ShaderSources.TemporalDetailClassifyFragment(precision)));
+            _classifyShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, Fragment(writesStores
+                ? ShaderSources.TemporalDetailClassifyStoreFragment(precision)
+                : ShaderSources.TemporalDetailClassifyFragment(precision)));
             // One checked resolve for every certificate state. A certified specialization rounds the shared
             // accumulation's float32 values differently on some compilers, and the stored detail amplifies that.
             _resolveShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
                 Fragment(ShaderSources.TemporalDetailResolveFragment(precision, _transport is not null)));
             _updateShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, Fragment(ShaderSources.TemporalDetailUpdateFrag));
-            _classifyPipeline = TemporalResolveRenderer.Fullscreen(f, _classifyShaders,
-                [resolveLayout, _classifyLayout], _classificationFrame.Outputs);
+            _classifyPipeline = TemporalResolveRenderer.Fullscreen(f, _classifyShaders, [resolveLayout, _classifyLayout],
+                writesStores ? new GpuOutputDescription(null, TemporalFormats.DetailClassification,
+                    TemporalFormats.PreviousDepth, ShadowVisibilityTargets.Format) : _classificationFrame!.Outputs);
             // R, state and the four children, then the test-only transport after them.
             var outputs = new GpuPixelFormat[TemporalDetailMath.ResolveAttachments + (_transport is null ? 0 : 1)];
             Array.Fill(outputs, TemporalFormats.HistoryColor);
@@ -83,11 +89,19 @@ internal sealed class TemporalDetailPass
         f.CreateTexture(GpuTextureDescription.Texture2D((uint)history.DisplayWidth, (uint)history.DisplayHeight,
             format, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
 
-    internal void Resolve(IGpuCommandList cl, IGpuResourceSet inputs, int write, RenderPassProfiling? profiling)
+    /// <summary>Whether the validity pass also writes previous depth and the visibility history.</summary>
+    internal bool WritesStores { get; }
+
+    /// <summary>The validity pass's target with the write index's previous depth and visibility. The caller owns it.</summary>
+    internal IGpuFramebuffer CreateStoringTarget(IGpuTexture previousDepth, IGpuTexture visibility) =>
+        _factory.CreateFramebuffer(null, _classification!, previousDepth, visibility);
+
+    internal void Resolve(IGpuCommandList cl, IGpuResourceSet inputs, int write, RenderPassProfiling? profiling,
+        IGpuFramebuffer? storingTarget = null)
     {
         using (profiling?.Pass(cl, "temporal.detail-classify") ?? default)
         {
-            cl.SetFramebuffer(_classificationFrame!);
+            cl.SetFramebuffer(storingTarget ?? _classificationFrame!);
             cl.SetPipeline(_classifyPipeline!);
             cl.SetGraphicsResourceSet(0, inputs);
             cl.SetGraphicsResourceSet(1, _classifySets[write]!);
@@ -111,6 +125,12 @@ internal sealed class TemporalDetailPass
 
     /// <summary>Borrowed transport export for test readback. Never dispose or write it.</summary>
     internal IGpuTexture TransportForTests => _transport!;
+
+    /// <summary>Borrowed validity classification for test readback. Never dispose or write it.</summary>
+    internal IGpuTexture ClassificationForTests => _classification!;
+
+    /// <summary>Borrowed resolve child target for test readback. Never dispose or write it.</summary>
+    internal IGpuTexture ChildForTests(int child) => _children[child]!;
 
     internal IGpuResourceSet ReadSet(int write) => _fineSets[write]!;
 

@@ -49,6 +49,12 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             TopologyKind = description.Topology;
             BlendFactor = description.BlendFactor;
             ResourceLayouts = D3D11ResourceLayout.RequireAll(description.ResourceLayouts, "graphics");
+            if (shaders is D3D11ShaderSet { Program: { } program })
+            {
+                GpuShaderBindingCheck.RequireMatches(program,
+                    Array.ConvertAll(ResourceLayouts, layout => new GpuResourceLayoutDescription(layout.Elements.ToArray())));
+                D3D11RegisterScheme.RequireBundleRegisters(program, ResourceLayouts);
+            }
 
             InputElements = D3D11InputLayoutPlan.Build(description.VertexLayouts, out uint[] strides);
             VertexStrides = strides;

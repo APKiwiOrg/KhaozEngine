@@ -40,19 +40,33 @@ internal sealed record D3D11ShaderEvidence(string Source, string Artifact, strin
 
     internal static D3D11ShaderEvidence Capture(string source, ReadOnlySpan<byte> dxbc, string stage, uint flags,
         D3D11DiagnosticOptions options, ID3D11ShaderReflectionApi api)
+        => Capture(source, "glsl.utf8/1", "main",
+            KhaozEngine.Gpu.Internal.SpirvFrontEndPin.Identity + ";" + KhaozEngine.Gpu.Internal.HlslCrossCompilePin.Identity,
+            [new("frontend", KhaozEngine.Gpu.Internal.SpirvFrontEndPin.Identity),
+                new("hlsl", KhaozEngine.Gpu.Internal.HlslCrossCompilePin.Identity), new("toolchain", KhaozEngine.Gpu.Internal.SpirvToolchainVersion.Identity)],
+            dxbc, stage, flags, options, api);
+
+    /// <summary>Evidence for one stage of a bundled program, whose source is the bundled HLSL rather than GLSL.</summary>
+    internal static D3D11ShaderEvidence Bundled(GpuShaderProgram program, GpuShaderStageCode code, ReadOnlySpan<byte> dxbc,
+        string stage, uint flags, D3D11DiagnosticOptions options, ID3D11ShaderReflectionApi api)
+        => Capture(code.Hlsl, "khaozengine.bundle-hlsl/1", code.EntryPoint,
+            $"khaozengine.shader-bundle/1,program={program.Id},variant={program.Variant}",
+            [new("frontend", "khaozengine.shader-bundle/1")], dxbc, stage, flags, options, api);
+
+    static D3D11ShaderEvidence Capture(string source, string sourceEncoding, string entryPoint, string frontEnd,
+        ImmutableArray<GpuDiagnosticOption> frontEndOptions, ReadOnlySpan<byte> dxbc, string stage, uint flags,
+        D3D11DiagnosticOptions options, ID3D11ShaderReflectionApi api)
     {
         string sourceHash = Hash(Encoding.UTF8.GetBytes(source));
         string profile = stage switch { "vertex" => "vs_5_0", "pixel" => "ps_5_0", "compute" => "cs_5_0", _ => throw new ArgumentOutOfRangeException(nameof(stage)) };
-        string compilerFlags = $"D3DCompile Flags1=0x{flags:X8},Flags2=0,entry=main,profile={profile};"
-            + KhaozEngine.Gpu.Internal.SpirvFrontEndPin.Identity + ";" + KhaozEngine.Gpu.Internal.HlslCrossCompilePin.Identity;
+        string compilerFlags = $"D3DCompile Flags1=0x{flags:X8},Flags2=0,entry={entryPoint},profile={profile};" + frontEnd;
         compilerFlags += ";diagnostics=" + options.Configuration;
         string configuration = options.Configuration + "," + compilerFlags;
-        var stageIdentity = new GpuPipelineStageIdentity(stage, "main",
-            KhaozEngine.Gpu.Internal.GpuDiagnosticIdentityEncoding.Text(source, "glsl.utf8/1"), null,
+        var stageIdentity = new GpuPipelineStageIdentity(stage, entryPoint,
+            KhaozEngine.Gpu.Internal.GpuDiagnosticIdentityEncoding.Text(source, sourceEncoding), null,
             KhaozEngine.Gpu.Internal.GpuDiagnosticIdentityEncoding.Bytes(dxbc, "dxbc.bytes/1"));
         ImmutableArray<GpuDiagnosticOption> codeGenerationOptions = [new("d3d.flags1", flags.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)), new("d3d.flags2", "0"),
-                new("d3d.profile", profile), new("entry", "main"), new("frontend", KhaozEngine.Gpu.Internal.SpirvFrontEndPin.Identity),
-                new("hlsl", KhaozEngine.Gpu.Internal.HlslCrossCompilePin.Identity), new("toolchain", KhaozEngine.Gpu.Internal.SpirvToolchainVersion.Identity)];
+                new("d3d.profile", profile), new("entry", entryPoint), .. frontEndOptions];
         var codeGeneration = KhaozEngine.Gpu.Internal.GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.Direct3D11Native, codeGenerationOptions);
         D3D11ShaderEvidence Evidence(GpuDiagnosticStatus status, string? reason, ImmutableArray<GpuPipelineStatistic> statistics,
             string? rawFlags = null, string? rawConfiguration = null, ImmutableArray<GpuDiagnosticFailure> failures = default, bool countsComplete = false)

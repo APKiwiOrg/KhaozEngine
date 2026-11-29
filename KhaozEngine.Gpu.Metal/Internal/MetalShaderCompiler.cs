@@ -108,6 +108,15 @@ namespace KhaozEngine.Gpu.Metal.Internal
             return new MetalShaderSet(_liveness, CompileOnMacOs(program, options), _tables.Canonical(program.Table), evidence);
         }
 
+        /// <summary>Compile a compiled program's bundled MSL, with its index table from the bundled bindings.</summary>
+        [SupportedOSPlatform("macos")]
+        internal MetalShaderSet CreateShaderSet(GpuShaderProgram program)
+        {
+            MetalMslProgram msl = MetalBundledProgram.Msl(program);
+            MetalCompiledStage[] stages = CompileOnMacOs(msl, MetalBundledProgram.Options(program));
+            return MetalBundledProgram.ShaderSet(_liveness, stages, _tables.Canonical(msl.Table), program, _effective);
+        }
+
         /// <summary>Emit a GLSL 450 compute source to MSL and compile it.</summary>
         /// <exception cref="ShaderValidationException">The source failed to compile to SPIR-V, failed to
         /// cross-compile, declares no resolvable workgroup size, its emission could not be read, or Metal

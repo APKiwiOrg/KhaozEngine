@@ -69,10 +69,13 @@ internal sealed partial class TemporalResolveRenderer
 
     void StoreVisibility(IGpuCommandList commands, TemporalHistory history)
     {
-        using var profile = Profiling?.Pass(commands, "temporal.visibility-store", executed: !VisibilityHistory.StoredThisFrame) ?? default;
+        bool drawn = FoldsDetailStores(history);
+        using var profile = Profiling?.Pass(commands, "temporal.visibility-store",
+            executed: !drawn && !VisibilityHistory.StoredThisFrame) ?? default;
         if (VisibilityHistory.StoredThisFrame) return;
-        VisibilityHistory.Store(commands, _visibilityInput!, history.WriteIndex, LastCurrentVisibilityFullyLit);
-        // Only publish jitter after the copy was successfully recorded for this frame.
+        if (drawn) VisibilityHistory.StoreDrawn(history.WriteIndex, LastCurrentVisibilityFullyLit);
+        else VisibilityHistory.Store(commands, _visibilityInput!, history.WriteIndex, LastCurrentVisibilityFullyLit);
+        // Only publish jitter after this frame's store was successfully recorded.
         _savedJitter = new Vector2(LastUniforms.Jitter.X, LastUniforms.Jitter.Y);
     }
 

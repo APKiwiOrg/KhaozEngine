@@ -5,15 +5,9 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>The device-free half of <see cref="GpuScaledCopy"/>: its shader pair compiles and cross-compiles
-    /// through the shipped toolchain, and a destination its pipeline cannot render into is refused by name before
-    /// anything is recorded. The pixels are pinned by <see cref="GpuScaledCopyGpuTests"/>.</summary>
+    /// <summary>The device-free half of <see cref="GpuScaledCopy"/>. The pixels are pinned by <see cref="GpuScaledCopyGpuTests"/>.</summary>
     public sealed class GpuScaledCopyTests
     {
-        [Fact]
-        public void The_sources_validate_through_the_shipped_toolchain()
-            => ShaderValidation.ValidatePair(GpuScaledCopy.VertexSource, GpuScaledCopy.FragmentSource, "GpuScaledCopy");
-
         [Fact]
         public void A_destination_that_is_not_one_RGBA8_attachment_is_refused()
         {

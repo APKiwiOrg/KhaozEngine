@@ -60,6 +60,11 @@ public sealed class TemporalFixture : IDisposable
 
     public int DisplayHeight { get; private set; }
 
+    /// <summary>Records each frame's draws and copies through to the device's own list once set. Null by default.</summary>
+    internal RecordingGpuCommandList? Recorder { get; private set; }
+
+    internal RecordingGpuCommandList RecordSteps() => Recorder ??= new RecordingGpuCommandList(_commands) { Steps = [] };
+
     /// <summary>Wall time of the last frame's Submit and drain, in milliseconds: the GPU work plus its submission.</summary>
     public double LastSubmitMilliseconds { get; private set; }
 
@@ -94,11 +99,14 @@ public sealed class TemporalFixture : IDisposable
             && Scene.TemporalResolveRendererForTests is null)
             Scene.InstallTemporalResolveForTests(source => TemporalDetailGateVariants.Rewrite(source, TemporalDetailGateVariants.Selected));
         submission?.Begin();
-        using (GpuRecording.Open(Device, _commands, "TemporalFixture.Frame"))
+        IGpuCommandList commands = (IGpuCommandList?)Recorder ?? _commands;
+        Recorder?.Clear();
+        Recorder?.Steps?.Clear();
+        using (GpuRecording.Open(Device, commands, "TemporalFixture.Frame"))
         {
-            begin?.Invoke(_commands);
-            Scene.RenderInternal(_commands, DisplayWidth, DisplayHeight, Target);
-            end?.Invoke(_commands);
+            begin?.Invoke(commands);
+            Scene.RenderInternal(commands, DisplayWidth, DisplayHeight, Target);
+            end?.Invoke(commands);
         }
         long submitted = Stopwatch.GetTimestamp();
         if (submission is null) Device.Submit(_commands);

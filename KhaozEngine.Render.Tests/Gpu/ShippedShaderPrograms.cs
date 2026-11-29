@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
-using KhaozEngine.Render2D;
 using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu
@@ -24,10 +23,11 @@ namespace KhaozEngine.Tests.Gpu
     /// set rather than a sample of it. Derived from every non-test call site of
     /// <c>IGpuResourceFactory.CreateShadersFromSpirv</c> and <c>CreateComputeShaderFromSpirv</c>, which is
     /// exhaustive by construction: creating a shader is only possible through that factory, so no helper can hide
-    /// a program from this list.
+    /// a program from this list. Programs a renderer loads from a compiled Slang bundle through
+    /// <c>CreateShaders</c> are not GLSL and are covered by <c>ShaderBundleHashTests</c> instead.
     ///
     /// <para>
-    /// DEDUPLICATED BY SOURCE PAIR, not by call site. The catalog contains 160 graphics pairs and eight compute
+    /// DEDUPLICATED BY SOURCE PAIR, not by call site. The catalog contains 157 graphics pairs and eight compute
     /// kernels. The <c>Line</c> pair is created three times (<c>DepthLineRenderer</c>, and <c>LineRenderer</c> plus
     /// <c>FillRenderer</c> through <c>OverlayRenderer</c>), and identical sources cross-compile to identical
     /// HLSL, so three rows would be three copies of one fact. Where a pair has several call sites the name is its
@@ -51,16 +51,9 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>The cascade resolutions <c>OceanFftProducer</c> can compile a kernel for.</summary>
         public static readonly int[] OceanResolutions = { 32, 64, 128, 256 };
 
-        /// <summary>Every distinct shipped vertex and fragment pair, 102 of them.</summary>
+        /// <summary>Every distinct shipped vertex and fragment pair.</summary>
         static IEnumerable<ShippedGraphicsProgram> BaseGraphicsPrograms()
         {
-            // Render2D.
-            yield return new("Sprite2D", SpriteBatch.VertSrc, SpriteBatch.FragSrc);
-            yield return new("Sprite2DMasked", SpriteBatch.VertSrc, MaskedSpriteShader.FragmentSource);
-
-            // Gpu, the frame capture downscale.
-            yield return new("GpuScaledCopy", GpuScaledCopy.VertexSource, GpuScaledCopy.FragmentSource);
-
             // Render3D model and terrain.
             yield return new("Model", ShaderSources.ModelVert, ShaderSources.ModelFrag, 15);
             yield return new("Foliage", ShaderSources.FoliageVert, ShaderSources.ModelFrag, 15);

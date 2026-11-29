@@ -1076,13 +1076,17 @@ plus a full-range RAW view.
 
 ## The shader path: GLSL to HLSL to our own FXC call
 
-**GLSL 450 stays the single source and the backend calls FXC itself.** `CreateShadersFromSpirv` and
+**GLSL 450 stays the single source for GLSL pairs, and the backend calls FXC itself.** `CreateShadersFromSpirv` and
 `CreateComputeShaderFromSpirv` cross-compile through the internal SPIRV-Cross helper in `KhaozEngine.Gpu`,
 whose signatures are engine types, then compile the emitted HLSL to `vs_5_0` / `ps_5_0` / `cs_5_0` with
 `Vortice.D3DCompiler` at optimization level 3. DXC is not an alternative and not a preference: DXC emits DXIL,
 Direct3D 11 consumes DXBC, and there is no supported DXC path to DXBC, so Shader Model 6.x is unreachable from
 this backend at all. `SpirvLocalSize` still hand-parses the workgroup size out of the module, because D3D11
 takes it from the module while the seam's `IGpuComputeShader.ThreadGroupSize*` has to report it.
+
+A bundled program (`CreateShaders(GpuShaderProgram)`) skips the cross-compile: its build-time HLSL goes straight
+to the same FXC call from its Slang entry points, and a pipeline built from it checks its HLSL registers
+against the layout rule. [docs/SHADERS.md](../docs/SHADERS.md#loading-a-program) describes that path.
 
 Owning the FXC call is what buys the three things below.
 

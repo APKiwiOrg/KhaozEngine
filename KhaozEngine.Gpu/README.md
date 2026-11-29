@@ -540,6 +540,12 @@ What it owns today:
     about the GPU, so those members reported FALSE. Keep the gate: `CreateFence()` throws on a backend that
     answers false rather than return a fence that lies, and a caller that cannot get one keeps whatever it did
     before.
+- **Compiled shader programs.** `GpuShaderBundle.FromAssembly(assembly)` reads the Slang bundle an engine
+  assembly embeds, `Get(id, variant)` returns a `GpuShaderProgram` (its stages and binding table), and
+  `IGpuResourceFactory.CreateShaders(program)` turns it into a shader set any graphics pipeline can name. The
+  interface default throws `NotSupportedException`, so an external factory keeps compiling until it opts in.
+  Pipeline creation requires the program's bindings and the pipeline's layouts to match one to one, refused with
+  `BundleLayoutMismatch`. [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
 - **A shader source is compiled to SPIR-V once per process** (since 17.37.0,
   [#640](https://github.com/APKiwiOrg/KhaozEngine/issues/640)) - `CreateShadersFromSpirv` and
   `CreateComputeShaderFromSpirv` go through a process-wide memo in front of glslang, keyed on the source, the stage
@@ -703,6 +709,12 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` | Refuses a framebuffer-dependent command when no framebuffer is bound. | `Command` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.DepthAttachmentMissing` | Refuses a depth clear when the bound framebuffer declares no depth attachment. | `Command` |
 | `GpuDynamicBindingException`, `GpuDynamicBindingRefusal.DynamicElementMissing` | Refuses a nonzero dynamic offset on a set with no dynamic layout element, on all three native backends. | `ParamName`, `Backend`, `Set`, `DynamicOffset` |
+| `ShaderValidationException`, `ShaderValidationRefusal.BundleCorrupt` | Refuses a shader bundle that is not JSON or has a malformed field, a resource kind that is not a `GpuResourceKind` member name or a repeated program variant. Also refuses a program whose bindings in a set do not run from 0 without a gap, or that puts two bindings on one set and binding. | `Label` (the bundle origin or resource name) and `InnerException` for a malformed bundle. For a program's bindings, `Label` (the program id), `Set` and `Binding` (the first binding out of place in set then binding order). |
+| `ShaderValidationException`, `ShaderValidationRefusal.BundleFormatUnsupported` | Refuses a shader bundle whose `format` is not `khaoz-shader-bundle` or whose `version` is not `GpuShaderBundle.FormatVersion`. | `Label` (the bundle origin), `FormatVersion` (the version found, null when absent) |
+| `ShaderValidationException`, `ShaderValidationRefusal.BundleLayoutMismatch` | Refuses a pipeline whose resource layouts do not match its compiled program one to one: a binding with no layout element of its kind at its set and binding, a declared element no binding reads, or two bindings on one set and binding. Empty layouts, trailing or for a set the program does not read, are allowed. | `Label` (the program id), `Set`, `Binding` (the first unmatched position in set then binding order) |
+| `ShaderValidationException`, `ShaderValidationRefusal.BundleMissing` | Refuses `GpuShaderBundle.FromAssembly` on an assembly that embeds no `<AssemblyName>.khaoz.shaders.json` resource, a build misconfiguration rather than corrupt data. | `Label` (the resource name) |
+| `ShaderValidationException`, `ShaderValidationRefusal.BundleProgramUnknown` | Refuses a bundle lookup of a program id the bundle does not contain. | `Label` (the program id) |
+| `ShaderValidationException`, `ShaderValidationRefusal.BundleVariantUnknown` | Refuses a bundle lookup of a variant the program does not have. | `Label` (the program id) |
 | `ShaderValidationException`, `ShaderValidationRefusal.ComputeLocalSizeMissing` | Refuses a compute module without a literal local-size execution mode. | `Label` |
 | `ShaderValidationException`, `ShaderValidationRefusal.ComputeLocalSizeSpecialized` | Refuses a compute local size requiring specialization constant evaluation. | `Label`, `ExecutionMode` |
 | `ShaderValidationException`, `ShaderValidationRefusal.CrossCompileFailed` | Refuses a shader translation after a structured cross-compiler failure is caught. | `Label`, `Stage`, `Target`, `InnerException` |
@@ -710,6 +722,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationException`, `ShaderValidationRefusal.CrossNativeCallFailed` | Refuses a failed SPIRV-Cross native operation. | `Label`, `Operation`, `ResultCode`, `Diagnostic` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11FxcOutputEmpty` | Refuses successful FXC compilation that produced no bytecode. | `Label`, `Profile` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11FxcRejected` | Refuses emitted HLSL rejected by FXC. | `Label`, `Profile`, `HResult`, `Diagnostic` |
+| `ShaderValidationException`, `ShaderValidationRefusal.D3D11RegisterMismatch` | Refuses a Direct3D 11 graphics pipeline whose compiled program names an HLSL register for a binding other than the one the layout rule gives its set and binding. Runs after the `BundleLayoutMismatch` check passes. | `Label` (the program id), `Set`, `Binding` (the first mismatched binding in set then binding order) |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11UserSemanticHole` | Refuses a holed user-semantic sequence that the native compiler can miscompile. | `Label`, `Semantic`, `FirstMissingIndex`, `RepairSourcePaths` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11VertexModuleEmpty` | Refuses reflection of an empty compiled vertex module. | `Label` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11VertexReflectionFailed` | Refuses a vertex module whose compiled signature cannot be reflected. | `Label`, `Diagnostic`, `InnerException` |
@@ -939,8 +952,9 @@ to capture size before readback.
   has finished every submission that used it. A frame capture tap passes `FrameCaptureContext.Retire`. With no
   `retire` it stays alive until `Dispose`.
 
-The vertex stage is Render3D's fullscreen triangle copied verbatim, since this package does not reference
-Render3D. Every fullscreen pass over it renders vertically flipped on every backend, and the post chain undoes
+The pass is the `scaledCopy` program of this package's shader bundle ([docs/SHADERS.md](../docs/SHADERS.md)),
+created once through `CreateShaders`. Its vertex stage is Render3D's fullscreen triangle ported to Slang, since
+this package does not reference Render3D. Every fullscreen pass over it renders vertically flipped on every backend, and the post chain undoes
 that with a parity flip in its final blit. No blit follows this pass, so the fragment flips V itself.
 `GpuScaledCopyGpuTests` pins the orientation and channel order with a four quadrant source.
 

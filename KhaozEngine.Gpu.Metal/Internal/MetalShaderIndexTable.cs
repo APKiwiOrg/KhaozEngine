@@ -251,6 +251,56 @@ namespace KhaozEngine.Gpu.Metal.Internal
             return Build(layouts, rebuilt, label);
         }
 
+        /// <summary>Build the table for a compiled program from its bundled bindings, every binding visible to both stages.</summary>
+        internal static MetalShaderIndexTable FromEntries(IReadOnlyList<GpuShaderBinding> bindings, string label)
+        {
+            ArgumentNullException.ThrowIfNull(bindings);
+
+            var sets = new List<List<GpuResourceLayoutElement>>();
+            var entries = new Dictionary<MetalIndexTableKey, MetalIndexTableEntry>();
+            foreach (GpuShaderBinding binding in bindings.OrderBy(b => b.Set).ThenBy(b => b.Binding))
+            {
+                while (sets.Count <= binding.Set) sets.Add([]);
+                List<GpuResourceLayoutElement> elements = sets[binding.Set];
+                if (binding.Binding < elements.Count)
+                {
+                    throw new ShaderValidationException(ShaderValidationRefusal.MetalResourceUseDuplicate,
+                        $"{label} set={Text(binding.Set)} binding={Text(binding.Binding)}: the program declares two "
+                        + "bindings here, so one Metal argument would answer for both.")
+                    {
+                        Label = label,
+                        Set = binding.Set,
+                        Binding = binding.Binding,
+                    };
+                }
+
+                // A pipeline's layout element M is binding M on every backend, and a gap has no kind to declare.
+                if (binding.Binding > elements.Count)
+                {
+                    throw new ShaderValidationException(ShaderValidationRefusal.MetalBindingIndexInvalid,
+                        $"{label} set={Text(binding.Set)} binding={Text(binding.Binding)}: the program declares "
+                        + $"only {Text(elements.Count)} bindings before it in that set, so no layout element "
+                        + "position matches it.")
+                    {
+                        Label = label,
+                        Set = binding.Set,
+                        Binding = binding.Binding,
+                        ElementCount = elements.Count,
+                    };
+                }
+
+                elements.Add(new GpuResourceLayoutElement(binding.Name, binding.Kind,
+                    GpuShaderStages.Vertex | GpuShaderStages.Fragment));
+                var entry = new MetalIndexTableEntry(MetalIndexSpaces.For(binding.Kind), binding.MetalIndex);
+                entries.Add(new MetalIndexTableKey(binding.Set, binding.Binding, MetalShaderStage.Vertex), entry);
+                entries.Add(new MetalIndexTableKey(binding.Set, binding.Binding, MetalShaderStage.Fragment), entry);
+            }
+
+            var layouts = new GpuResourceLayoutDescription[sets.Count];
+            for (int set = 0; set < sets.Count; set++) layouts[set] = new GpuResourceLayoutDescription([.. sets[set]]);
+            return new MetalShaderIndexTable(entries, layouts);
+        }
+
         /// <summary>
         /// THE AUTHORED ASSIGNMENT, DERIVED FROM THE LAYOUTS, which is the whole of what row 10 replaced a parse
         /// with. <see cref="MslIndexRemap"/> holds the rule and <c>SpirvCrossCompile</c> installs it on the

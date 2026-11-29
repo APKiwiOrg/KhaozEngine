@@ -66,12 +66,30 @@ internal sealed class TemporalVisibilityHistory
     internal void Store(IGpuCommandList commands, IGpuTexture source, int writeIndex, bool fullyLit = false)
     {
         if (StoredThisFrame) return;
+        CheckWriteIndex(writeIndex);
+        commands.CopyTexture(source, Texture(writeIndex));
+        Publish(writeIndex, fullyLit);
+    }
+
+    /// <summary>Publish this frame's store, as Store does after its copy, once a draw has written the write index's texture.</summary>
+    internal void StoreDrawn(int writeIndex, bool fullyLit)
+    {
+        if (StoredThisFrame) return;
+        CheckWriteIndex(writeIndex);
+        Publish(writeIndex, fullyLit);
+    }
+
+    void CheckWriteIndex(int writeIndex)
+    {
         if (_owner is null || _owner.ResolveFrameIndex < 0 || writeIndex != _owner.WriteIndex)
             throw new InvalidOperationException("Visibility must store the colour owner's active write index.");
-        commands.CopyTexture(source, Texture(writeIndex));
+    }
+
+    void Publish(int writeIndex, bool fullyLit)
+    {
         _fullyLit[writeIndex] = fullyLit;
         _seededIndex = writeIndex;
-        _storedFrame = _owner.ResolveFrameIndex;
+        _storedFrame = _owner!.ResolveFrameIndex;
     }
 
     internal void Release(GpuRetireQueue? retired)

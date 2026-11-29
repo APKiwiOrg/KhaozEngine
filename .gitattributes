@@ -6,6 +6,7 @@ KhaozEngine.TileWorld.Physics.Tests/Fixtures/FrozenWater/FrozenTile*.cs text eol
 KhaozEngine.Render.Tests/Gpu/goldens/*.txt text eol=lf
 # Synthetic renderer profile publication goldens preserve exact UTF-8 output bytes.
 tools/Renderer.Perf.Tooling.Tests/Fixtures/renderer-profiles/*.expected.txt text eol=lf
+tools/KhaozEngine.ShaderBuild.Tests/Fixtures/hanging-slangc.sh text eol=lf
 KhaozEngine.MapDoc.Tests/Fixtures/FormatFour/** text eol=lf
 # Support certification fixtures are pinned by SHA-256 over their bytes, so a CRLF checkout breaks them.
 KhaozEngine.Game.Tests/Locomotion/Contacts/Fixtures/*.json text eol=lf
@@ -24,14 +25,12 @@ KhaozEngine.Render3D/Internal/CascadeShadowSelectionSource.cs text eol=lf
 KhaozEngine.Render3D/Internal/WaterColumnShaderSource.cs text eol=lf
 KhaozEngine.Render3D/Internal/WaterColumnShadowSource.cs text eol=lf
 KhaozEngine.Render3D/Internal/WaterRefractionShaderSource.cs text eol=lf
-KhaozEngine.Render2D/SpriteBatch.cs text eol=lf
-KhaozEngine.Render2D/MaskedSpriteShader.cs text eol=lf
-KhaozEngine.Gpu/GpuScaledCopy.cs text eol=lf
 # Test literals that are frozen copies of those sources, or snippets compared with, spliced into or hashed with
 # them, take the same pin. Otherwise a Windows checkout compares CRLF test text against LF shipped text.
 KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenD.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenDMask.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenDLaterChanges.cs text eol=lf
+KhaozEngine.Render.Tests/Fixtures/taa-fine-frozen/*.glsl text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalLockReleaseProbe.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalDetailGateReadback.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalDetailResultGpuTests.cs text eol=lf
@@ -44,6 +43,9 @@ tools/Renderer.Perf.Tests/authorized/*.json text eol=lf
 # Tile installation compatibility fixtures are compared byte for byte.
 KhaozEngine.TileWorld.Physics.Tests/Fixtures/*.json text eol=lf
 *.navbake binary
+
+# Slang sources reach slangc normalised to LF, and the pin keeps checkouts identical too.
+*.slang text eol=lf
 
 # Keep the exact upstream bytes recorded by the native dependency manifest on every checkout.
 native/third_party/*/** -text

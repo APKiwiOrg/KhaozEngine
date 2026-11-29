@@ -11,6 +11,12 @@ public static partial class ShippedShaderPrograms
             ShaderSources.TemporalDetailClassifyFragment(TemporalResolvePrecision.Full));
         yield return new("TemporalDetailClassifyHalf", ShaderSources.FullscreenVert,
             ShaderSources.TemporalDetailClassifyFragment(TemporalResolvePrecision.Half));
+        yield return new("TemporalDetailClassifyStore", ShaderSources.FullscreenVert,
+            ShaderSources.TemporalDetailClassifyStoreFragment(TemporalResolvePrecision.Full));
+        yield return new("TemporalDetailClassifyStoreHalf", ShaderSources.FullscreenVert,
+            ShaderSources.TemporalDetailClassifyStoreFragment(TemporalResolvePrecision.Half));
+        yield return new("TemporalDepthVisibilityStore", ShaderSources.FullscreenVert,
+            ShaderSources.TemporalDepthVisibilityStoreFrag);
         yield return new("TemporalDetailResolve", ShaderSources.FullscreenVert,
             ShaderSources.TemporalDetailResolveFragment(TemporalResolvePrecision.Full));
         yield return new("TemporalDetailResolveHalf", ShaderSources.FullscreenVert,

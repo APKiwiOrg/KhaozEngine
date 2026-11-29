@@ -64,6 +64,59 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Same(shaders.Table, plan.Table);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ACompiledProgram_IsCheckedAgainstItsLayoutsBeforeAnyNativeObject(bool swapped)
+        {
+            GpuShaderProgram program = GpuShaderBundle.FromAssembly(typeof(MetalPipelinePlanTests).Assembly).Get("sprite");
+            MetalShaderSet shaders = MetalBundledProgram.ShaderSet(_liveness,
+                [
+                    new MetalCompiledStage(MetalShaderStage.Vertex, default, default),
+                    new MetalCompiledStage(MetalShaderStage.Fragment, default, default),
+                ],
+                MetalBundledProgram.Msl(program).Table, program, effective: null);
+            var tex = new GpuResourceLayoutElement("Tex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment);
+            var samp = new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment);
+            GpuPipelineDescription description = Description(shaders,
+                new MetalResourceLayout(_liveness, new GpuResourceLayoutDescription(swapped ? [samp, tex] : [tex, samp])),
+                new MetalResourceLayout(_liveness, new GpuResourceLayoutDescription(
+                    new GpuResourceLayoutElement("Vp", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true))));
+
+            if (swapped)
+            {
+                ShaderValidationException refusal = Assert.Throws<ShaderValidationException>(
+                    () => MetalGraphicsPipelinePlan.Build(_liveness, description));
+                Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, refusal.Reason);
+                Assert.Equal("sprite", refusal.Label);
+                Assert.Equal(0, refusal.Set);
+                Assert.Equal(0, refusal.Binding);
+                return;
+            }
+
+            var pipeline = new MetalGraphicsPipeline(
+                _liveness, MetalGraphicsPipelinePlan.Build(_liveness, description), default, default);
+            GpuPipelineConstructionIdentity identity = pipeline.ConstructionIdentity;
+            Assert.Equal(2, identity.Stages.Length);
+            var available = new List<GpuDiagnosticDigest>
+            {
+                identity.PipelineSha256, identity.SourceSha256, identity.LayoutSha256,
+                identity.DiagnosticConfigurationSha256, identity.CodeGenerationSha256,
+            };
+            foreach (GpuPipelineStageIdentity stage in identity.Stages)
+            {
+                available.Add(stage.SourceSha256);
+                available.Add(Assert.IsType<GpuDiagnosticDigest>(stage.EmittedSourceSha256));
+                Assert.Equal(GpuDiagnosticStatus.Unsupported, stage.ShaderArtifactSha256.Status);
+            }
+            Assert.All(available, digest =>
+            {
+                Assert.Equal(GpuDiagnosticStatus.Available, digest.Status);
+                Assert.Matches("^[0-9a-f]{64}$", digest.Sha256);
+            });
+            Assert.NotEqual(GpuDiagnosticStatus.Invalid, pipeline.ReadCompilerReport().Status);
+        }
+
         /// <summary>An element count that disagrees is the same failure through a different arm, and a pipeline
         /// with no layouts at all against a shader that reflected one is the case a caller reaches by forgetting
         /// the array rather than by getting it wrong.</summary>

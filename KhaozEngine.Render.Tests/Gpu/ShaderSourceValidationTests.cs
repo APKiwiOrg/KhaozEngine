@@ -2,7 +2,6 @@ using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
-using KhaozEngine.Render2D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
@@ -39,7 +38,6 @@ namespace KhaozEngine.Tests.Gpu
     /// <item>FullscreenVert+TemporalProbeFrag (TemporalCountProbe, the on-request temporal counts)</item>
     /// <item>FullscreenVert+TemporalPrepareFrag and FullscreenVert+TemporalAccumulateFrag (TemporalSplitResolve, the
     /// resolve's split entry point)</item>
-    /// <item>SpriteBatch VertSrc+FragSrc (Render2D)</item>
     /// <item>The temporal motion variants of the model, skinned, CPU-skinned, foliage, splat and tile-ground passes
     /// and the five motion-preserving transparent fragments (built only against a model target with the motion
     /// attachment)</item>
@@ -369,10 +367,6 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void ShadowDepthCutoutInverted()
             => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutInvertedFrag, "ShadowDepthCutoutInverted");
-
-        [Fact]
-        public void Sprite2D()
-            => ShaderValidation.ValidatePair(SpriteBatch.VertSrc, SpriteBatch.FragSrc, "Sprite2D");
 
         [Fact]
         public void BrokenSourceThrows()

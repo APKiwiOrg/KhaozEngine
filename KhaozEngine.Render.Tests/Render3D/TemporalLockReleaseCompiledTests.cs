@@ -19,12 +19,12 @@ internal static class TemporalLockReleaseSpirv
     internal const int BarriersPerRelease = 12;
 
     /// <summary>The detail history programs that include the release, written out rather than discovered. Its
-    /// classification carries the accumulation's text but keeps only validity, so its unused lock compiles away. Its
+    /// classifications carry the accumulation's text but keep only validity, so their unused lock compiles away. Its
     /// resolve, debug view and count probe evaluate the lock twice, for the candidate prefix and for the history the
     /// pixel takes, so each compiles two releases.</summary>
     internal static readonly string[] DetailIncluders =
     [
-        "TemporalDetailClassify", "TemporalDetailClassifyHalf",
+        "TemporalDetailClassify", "TemporalDetailClassifyHalf", "TemporalDetailClassifyStore", "TemporalDetailClassifyStoreHalf",
         "TemporalDetailResolve", "TemporalDetailResolveHalf", "TemporalDetailDebug", "TemporalDetailDebugHalf",
         "TemporalDetailProbe", "TemporalDetailProbeHalf",
     ];

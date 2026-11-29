@@ -1122,6 +1122,12 @@ signature workarounds. The Direct3D 11 package's shader section is seventy lines
 eight, which is not luck: that phase confined the cross-compile edge to one file in `KhaozEngine.Gpu` precisely
 so a later backend could take the half it needs.
 
+A bundled program (`CreateShaders(GpuShaderProgram)`) skips even the front end: its build-time SPIR-V goes to
+`vkCreateShaderModule` through the same module cache, with entry point `main`, and a precise vertex stage gets
+`SignedZeroInfNanPreserve 32` declared through `SpirvPreciseMath.Declare` before module creation. The pipeline
+checks the program's binding table against its layouts first. [docs/SHADERS.md](../docs/SHADERS.md#loading-a-program)
+describes that path.
+
 **So this backend takes the FRONT END only, and that split is the whole Metal-facing carrying cost of the
 phase.** `SpirvCrossCompile` was split along the seam it already had: `SpirvFrontEnd` is glslang (GLSL to
 SPIR-V) and `SpirvCrossCompile` keeps SPIRV-Cross (SPIR-V to HLSL). This package reaches the front end across

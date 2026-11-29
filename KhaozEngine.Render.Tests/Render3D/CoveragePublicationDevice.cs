@@ -67,6 +67,7 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
     { var layout = (FakeResourceLayout)Resources.CreateResourceLayout(d); Layouts.Add(layout); return layout; }
     public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => Resources.CreateResourceSet(d);
     public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => Resources.CreateShadersFromSpirv(vertex, fragment);
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => Resources.CreateShaders(program);
     public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment, GpuShaderCompileOptions options)
     {
         if (options.PreciseMath)

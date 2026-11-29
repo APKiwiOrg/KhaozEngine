@@ -6,6 +6,8 @@
     <Description>GPU backend selection, device and command interfaces, resource retirement, compute dispatch, shader validation and diagnostics. Native Metal, Direct3D 11 and Vulkan devices are supplied by the sibling backend packages.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Compiled into the embedded shader bundle by build/KhaozEngine.Shaders.targets, see docs/SHADERS.md. -->
+    <KhaozShaderManifest>Shaders/programs.json</KhaozShaderManifest>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.Primitives/KhaozEngine.Primitives.csproj" />

@@ -6,7 +6,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-11-26
+2026-11-29
 
 - Width-bounded swing guides form a collision sheet from their roots to their virtual tips. Capsules and
   lower-layer chains can contact the cloth between guides. A detected crossing keeps its opening side
@@ -53,9 +53,31 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   program, pipeline, sampler and parameter buffer are gone. The reset stores the same colour bits on Apple Metal
   hardware and on the hosted Direct3D 11 and Vulkan software rasterizers. Fine has not run on Direct3D 11 or
   Vulkan hardware. [#1838](https://github.com/APKiwiOrg/KhaozEngine/issues/1838)
+- The fine temporal history skips work whose result is already decided. Its validity pass leaves early on
+  unreadable history and checks state before fetching colour, and the resolve skips the validity halo on still
+  pixels. At Native the validity pass also writes previous depth and the visibility history, so the separate
+  depth draw and the visibility copy are gone. At Quality the depth draw writes the visibility history. Every
+  stored and presented byte matches the earlier programs on Apple Metal hardware and on the hosted Direct3D 11
+  and Vulkan software rasterizers. Fine has not run on Direct3D 11 or Vulkan hardware.
+  [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
 - The default temporal history mode now has asserted limits of its own on the moving protocols on all three
   backends, where it was only reported. They hold on Apple Metal hardware and on the hosted Direct3D 11 and
   Vulkan software rasterizers. [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
+- The 2D shaders are Slang, compiled at build time into a bundle the owning assembly embeds. `SpriteBatch`,
+  masked sprite draws and `GpuScaledCopy` load their programs through `GpuShaderBundle` and
+  `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` and no longer compile GLSL at load. Every factory they
+  draw through now receives a compiled program, so a fake or wrapping factory that serves them must implement or
+  forward `CreateShaders`. Their pixels match the committed goldens on all three backends. Games and players
+  need no new tool. Building the engine fetches the pinned slangc 2026.23, checks its SHA-256 and caches it
+  under `KHAOZ_SLANGC_CACHE`, and `SLANGC` names a local copy instead. [Shaders](docs/SHADERS.md)
+- A pipeline built from a compiled program refuses resource layouts that do not match its bindings one to one
+  with `ShaderValidationRefusal.BundleLayoutMismatch`, and Direct3D 11 refuses bundled HLSL registers that
+  differ from its layout rule with `D3D11RegisterMismatch`. A missing, stale or malformed bundle refuses at load
+  with `BundleMissing`, `BundleFormatUnsupported` or `BundleCorrupt`, and `ShaderValidationException.FormatVersion`
+  names the version it read. An unknown program or variant refuses with `BundleProgramUnknown` or
+  `BundleVariantUnknown`.
+- The renderer performance shader identity hashes the Render2D shader bundle in place of the SpriteBatch GLSL,
+  so performance authorizations recorded before this release no longer match.
 
 ## 24.11.0
 

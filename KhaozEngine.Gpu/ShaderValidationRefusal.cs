@@ -140,4 +140,25 @@ public enum ShaderValidationRefusal
 
     /// <summary>Refuses an unfamiliar precise MSL multiplication helper. Operation names the helper.</summary>
     PreciseMslHelperUnsupported,
+
+    /// <summary>Refuses a shader bundle of another format name or version.</summary>
+    BundleFormatUnsupported,
+
+    /// <summary>Refuses a shader bundle that is unreadable, has a malformed field, or has a program whose bindings do not form a layout.</summary>
+    BundleCorrupt,
+
+    /// <summary>Refuses a lookup of a program id the bundle does not contain.</summary>
+    BundleProgramUnknown,
+
+    /// <summary>Refuses a lookup of a variant the program does not have.</summary>
+    BundleVariantUnknown,
+
+    /// <summary>Refuses pipeline layouts that do not match a compiled program's bindings one to one by set, binding and kind.</summary>
+    BundleLayoutMismatch,
+
+    /// <summary>Refuses a compiled program whose HLSL register differs from the one its layout position gives.</summary>
+    D3D11RegisterMismatch,
+
+    /// <summary>Refuses an assembly that embeds no shader bundle resource.</summary>
+    BundleMissing,
 }

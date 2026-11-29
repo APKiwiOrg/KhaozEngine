@@ -46,6 +46,7 @@ internal sealed class MapGpuDevice : IGpuDevice, IGpuResourceFactory
     public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d) => new MapGpuResource();
     public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => new MapGpuResource();
     public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl) => new MapGpuResource();
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => new MapGpuResource();
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => new MapGpuResource();
     public IGpuCommandList CreateCommandList() => new MapGpuCommands();
     public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => throw new NotSupportedException();

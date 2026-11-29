@@ -5,6 +5,20 @@ internal static partial class ShaderSources
     // Each variant shares every original rule through named source seams. Existing programs compose precisely
     // the old pieces and are held by their original source and bytecode pins.
     internal static string TemporalDetailClassifyFragment(TemporalResolvePrecision precision) =>
+        TemporalDetailClassify(precision, "", "");
+
+    /// <summary>The validity pass that also writes previous depth and the visibility history, for matching grids.</summary>
+    internal static string TemporalDetailClassifyStoreFragment(TemporalResolvePrecision precision) =>
+        TemporalDetailClassify(precision, @"layout(location=1) out vec4 oDepth;
+layout(location=2) out vec4 oVisibility;
+", @"    ivec2 storeTexel = ivec2(gl_FragCoord.xy);
+    float storeNdcDepth = texelFetch(sampler2D(SceneDepth, LinearClamp), storeTexel, 0).r;
+    vec2 storeMotion = texelFetch(sampler2D(MotionTex, LinearClamp), storeTexel, 0).rg;
+    float storeViewDepth = temporalViewDepth(storeMotion, storeNdcDepth);
+    oDepth = vec4(storeViewDepth + vUv.x * 1.0e-30, 0.0, 0.0, 1.0);
+" + TemporalVisibilityStoreGlsl("oVisibility", "storeTexel", "LinearClamp"));
+
+    static string TemporalDetailClassify(TemporalResolvePrecision precision, string storeOutputs, string storeWrites) =>
         "#version 450\n" + DetailPrecision(precision) + TemporalResolvePreparationGlsl + @"
 layout(set=1, binding=0) uniform texture2D DetailColor;
 vec4 detailClassification;
@@ -18,8 +32,8 @@ vec4 detailClassification;
 " + TemporalAccumulateReturnGlsl + TemporalResolvePixelGlsl + TemporalDetailValidityGlsl + @"
 layout(location=0) in vec2 vUv;
 layout(location=0) out vec4 oClassification;
-void main() {
-    temporalDetailClassifyPixel(ivec2(gl_FragCoord.xy));
+" + storeOutputs + @"void main() {
+" + storeWrites + @"    temporalDetailClassifyPixel(ivec2(gl_FragCoord.xy));
     uint flags = uint(detailClassification.w);
     // A quarter-code bias preserves integer flags under both truncating and nearest UNORM writes.
     // Keep the shared resolve ABI without colour samples. Four signed-32-bit widths and the readiness bit
@@ -57,6 +71,8 @@ uint detailFlags(ivec2 pixel) {
     return uint(round(texelFetch(sampler2D(DetailClassification, LinearClamp), pixel, 0).r * 255.0));
 }
 bool detailGate(float motion) {
+    // The gate denies a still pixel whatever its halo holds, so the nine reads are skipped.
+    [[dont_flatten]] if (detailStill(motion)) return false;
     ivec2 last = ivec2(Sizes.zw) - ivec2(1);
     uint distrust = 0u;
     for (int y = -1; y <= 1; y++)

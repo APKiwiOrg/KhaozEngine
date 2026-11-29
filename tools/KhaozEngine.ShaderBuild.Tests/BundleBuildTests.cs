@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -105,22 +106,36 @@ public sealed class BundleBuildTests : IDisposable
                 : new[] { "TEXCOORD0", "SV_POSITION" }, linkage);
         }
 
-        foreach (var (kind, metalTable, hlslFile) in new[]
-        {
-            (GpuResourceKind.UniformBuffer, "buffer", "b"),
-            (GpuResourceKind.TextureReadOnly, "texture", "t"),
-            (GpuResourceKind.Sampler, "sampler", "s"),
-        })
-        {
-            var bindings = expected.Where(binding => binding.Kind == kind).ToArray();
-            var mslIndices = Regex.Matches(program.Fragment.Msl, $@"\[\[{metalTable}\((\d+)\)\]\]")
-                .Select(match => int.Parse(match.Groups[1].Value)).Order();
-            var hlslRegisters = Regex.Matches(program.Fragment.Hlsl, $@"\bregister\({hlslFile}(\d+)\)")
-                .Select(match => int.Parse(match.Groups[1].Value)).Order();
-            Assert.Equal(bindings.Select(binding => binding.MetalIndex), mslIndices);
-            Assert.Equal(bindings.Select(binding => binding.HlslRegister), hlslRegisters);
-        }
+        AssertEmittedResourceSlots(program.Fragment.Msl, program.Fragment.Hlsl, expected);
     }
+
+    private static void AssertEmittedResourceSlots(string msl, string hlsl, GpuShaderBinding[] expected)
+    {
+        var slots = expected.Select(binding =>
+        {
+            var (metalFile, hlslFile) = binding.Kind switch
+            {
+                GpuResourceKind.UniformBuffer => ("buffer", "b"),
+                GpuResourceKind.TextureReadOnly => ("texture", "t"),
+                GpuResourceKind.Sampler => ("sampler", "s"),
+                _ => throw new InvalidOperationException($"No register file for {binding.Kind}."),
+            };
+            return (Metal: (binding.Name, metalFile, binding.MetalIndex),
+                Hlsl: (binding.Name, hlslFile, binding.HlslRegister));
+        }).OrderBy(slot => slot.Metal.Name, StringComparer.Ordinal).ToArray();
+
+        Assert.Equal(slots.Select(slot => slot.Metal), ReadEmittedResourceSlots(msl,
+            @"\b(?<name>\w+?)(?:_\d+)?\s*\[\[(?<file>buffer|texture|sampler)\((?<index>\d+)\)\]\]"));
+        Assert.Equal(slots.Select(slot => slot.Hlsl), ReadEmittedResourceSlots(hlsl,
+            @"\b(?<name>\w+?)(?:_\d+)?\s*:\s*register\((?<file>[a-z])(?<index>\d+)\)"));
+    }
+
+    private static (string Name, string File, int Index)[] ReadEmittedResourceSlots(string source, string pattern) =>
+        Regex.Matches(source, pattern)
+            .Select(match => (Name: match.Groups["name"].Value, File: match.Groups["file"].Value,
+                Index: int.Parse(match.Groups["index"].Value, CultureInfo.InvariantCulture)))
+            .OrderBy(slot => slot.Name, StringComparer.Ordinal)
+            .ToArray();
 
     [Fact]
     public void Two_staging_folders_build_the_same_bytes_for_an_importing_program()

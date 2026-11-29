@@ -88,9 +88,7 @@ public sealed class AtmosphereFogHorizonGpuTests : IClassFixture<AtmosphereGolde
         Assert.InRange(Vector3.Distance(expectedTransmission, Rgb(1)), 0, .001f);
         Assert.Equal(Vector3.One, Rgb(2));
         Assert.Equal(Vector3.One, Rgb(3));
-        Assert.Equal(1f, Channel(1, 3));
-        Assert.Equal(1f, Channel(2, 3));
-        Assert.Equal(1f, Channel(3, 3));
+        Assert.Equal((1f, 1f, 1f), (Channel(1, 3), Channel(2, 3), Channel(3, 3)));
     }
 
     [GpuFact]

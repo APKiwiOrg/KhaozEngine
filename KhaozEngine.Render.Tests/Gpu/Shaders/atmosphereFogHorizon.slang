@@ -25,15 +25,19 @@ float4 fragmentMain(float4 position : SV_Position) : SV_Target0
     }
 
     AtmosphereParameters parameters = Atmo;
-    if (position.x >= 3.0) parameters.Planet.w = 0.0;
-    bool enabled = position.x < 2.0 || position.x >= 3.0;
+    bool activeFog = position.x < 2.0;
+    bool vacuum = position.x >= 3.0;
+    if (vacuum) parameters.Planet.w = 0.0;
+    bool enabled = activeFog || vacuum;
+    float3 color = float3(0.25, 0.5, 0.75);
     float3 transmission;
-    float3 additive = shadeAtmosphereFog(parameters, SkyView, SkySampler, float3(1.0), point,
+    float3 additive = shadeAtmosphereFog(parameters, SkyView, SkySampler, color, point,
         true, enabled, transmission);
     float3 ordinaryTransmission;
-    float3 ordinary = shadeAtmosphereFog(parameters, SkyView, SkySampler, float3(1.0), point,
+    float3 ordinary = shadeAtmosphereFog(parameters, SkyView, SkySampler, color, point,
         false, enabled, ordinaryTransmission);
-    bool hazeMatchesRoute = position.x < 2.0 ? any(ordinary > additive) : all(ordinary == additive);
-    return float4(transmission, all(additive == transmission) && all(ordinaryTransmission == transmission)
-        && hazeMatchesRoute ? 1.0 : 0.0);
+    bool colorMatchesRoute = activeFog
+        ? all(additive == color * transmission) && any(ordinary > additive)
+        : all(additive == color) && all(ordinary == color);
+    return float4(transmission, all(ordinaryTransmission == transmission) && colorMatchesRoute ? 1.0 : 0.0);
 }

@@ -1,0 +1,217 @@
+#include "world.hpp"
+
+#include "abi/last_error.hpp"
+#include "fp_scope.hpp"
+
+#include <Jolt/Physics/Body/Body.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <tuple>
+
+namespace khaoz::physics {
+namespace {
+
+uint64_t calling_thread() noexcept {
+    static std::atomic<uint64_t> next{1};
+    thread_local const auto identity = next.fetch_add(1, std::memory_order_relaxed);
+    return identity;
+}
+
+auto contact_key(const khaoz_contact_record& row) noexcept {
+    return std::tie(row.body_a, row.body_b, row.feature_a, row.feature_b, row.witness_a.x, row.witness_a.y,
+                    row.witness_a.z, row.witness_b.x, row.witness_b.y, row.witness_b.z, row.normal.x, row.normal.y,
+                    row.normal.z, row.penetration, row.point_count);
+}
+
+khaoz_vec3 normalized(JPH::Vec3Arg v) noexcept {
+    const auto value = from_vec(v);
+    return {value.x == 0 ? 0 : value.x, value.y == 0 ? 0 : value.y, value.z == 0 ? 0 : value.z};
+}
+
+template <class Record>
+khaoz_status copy_records(const std::vector<Record>& records, void* dst, uint32_t cap, khaoz_counts& counts) {
+    counts.required = uint32_t(records.size());
+    if (cap < counts.required)
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+    if (!records.empty()) {
+        if (!dst)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        std::memcpy(dst, records.data(), records.size() * sizeof(Record));
+    }
+    counts.written = counts.required;
+    return KHAOZ_OK;
+}
+
+} // namespace
+
+void ContactCollector::begin(size_t limit) {
+    if (limit > capacity_) {
+        storage_ = std::make_unique_for_overwrite<khaoz_contact_record[]>(limit);
+        capacity_ = limit;
+    }
+    limit_ = limit;
+    next_.store(0, std::memory_order_relaxed);
+}
+
+bool ContactCollector::copy_to(std::vector<khaoz_contact_record>& records) const {
+    const auto written = next_.load(std::memory_order_relaxed);
+    if (written > limit_)
+        return false;
+    records.assign(storage_.get(), storage_.get() + size_t(written));
+    return true;
+}
+
+void ContactCollector::OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold,
+                                      JPH::ContactSettings&) {
+    record(a, b, manifold);
+}
+
+void ContactCollector::OnContactPersisted(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold,
+                                          JPH::ContactSettings&) {
+    record(a, b, manifold);
+}
+
+void ContactCollector::record(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold) noexcept {
+    if (a.GetUserData() == 0 || b.GetUserData() == 0)
+        return;
+    const auto count = manifold.mRelativeContactPointsOn1.size();
+    const auto start = next_.fetch_add(count, std::memory_order_relaxed);
+    if (start + count > limit_)
+        return;
+    const bool swap = a.GetUserData() > b.GetUserData();
+    const auto normal = normalized(swap ? -manifold.mWorldSpaceNormal : manifold.mWorldSpaceNormal);
+    for (uint32_t point = 0; point < count; ++point) {
+        const auto pa = normalized(manifold.GetWorldSpaceContactPointOn1(point));
+        const auto pb = normalized(manifold.GetWorldSpaceContactPointOn2(point));
+        storage_[size_t(start + point)] = {swap ? b.GetUserData() : a.GetUserData(),
+                                           swap ? a.GetUserData() : b.GetUserData(),
+                                           0,
+                                           0,
+                                           normal,
+                                           swap ? pb : pa,
+                                           swap ? pa : pb,
+                                           manifold.mPenetrationDepth == 0 ? 0 : manifold.mPenetrationDepth,
+                                           count,
+                                           0};
+    }
+}
+
+bool World::capture_bodies() {
+    physics_.GetBodies(body_ids_);
+    const auto& bodies = physics_.GetBodyInterface();
+    for (const auto id : body_ids_) {
+        const auto logical_id = bodies.GetUserData(id);
+        if (logical_id == 0)
+            continue;
+        JPH::RVec3 position;
+        JPH::Quat rotation;
+        JPH::Vec3 linear, angular;
+        bodies.GetPositionAndRotation(id, position, rotation);
+        bodies.GetLinearAndAngularVelocity(id, linear, angular);
+        const khaoz_body_record record{
+            logical_id,
+            {from_vec(position), {rotation.GetX(), rotation.GetY(), rotation.GetZ(), rotation.GetW()}},
+            from_vec(linear),
+            from_vec(angular),
+            bodies.IsActive(id) ? 0u : 1u};
+        if (!finite(record.pose.position) || !rotation.IsNormalized() || !finite(record.linear_velocity) ||
+            !finite(record.angular_velocity))
+            return false;
+        pending_.bodies.push_back(record);
+    }
+    std::sort(pending_.bodies.begin(), pending_.bodies.end(),
+              [](const auto& a, const auto& b) { return a.logical_id < b.logical_id; });
+    return true;
+}
+
+khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pending) {
+    pending = 0;
+    if (faulted_)
+        return KHAOZ_ERROR_FAULTED;
+    const FpScope fp;
+    if (pending_.id != 0 || !std::isfinite(dt) || dt <= 0 || collision_steps == 0 ||
+        collision_steps > uint32_t(std::numeric_limits<int>::max()) || completed_.id == UINT64_MAX)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (dt / float(collision_steps) <= 0)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+
+    // A discrete manifold has at most four points. Linear casts can add a second callback per substep.
+    const uint64_t contact_rows = uint64_t(contact_capacity_) * collision_steps * 8;
+    if (contact_rows > UINT32_MAX)
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+
+    body_ids_.reserve(physics_.GetNumBodies());
+    pending_.bodies.clear();
+    pending_.bodies.reserve(physics_.GetNumBodies());
+    contacts_.begin(size_t(contact_rows));
+    try {
+        if (const auto status = update(dt, collision_steps); status != KHAOZ_OK) {
+            faulted_ = true;
+            return status;
+        }
+        if (!contacts_.copy_to(pending_.contacts)) {
+            faulted_ = true;
+            abi::set_last_error("The step exceeded its contact evidence budget.");
+            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+        }
+        if (!capture_bodies() || !std::all_of(pending_.contacts.begin(), pending_.contacts.end(), [](const auto& row) {
+                return finite(row.normal) && finite(row.witness_a) && finite(row.witness_b) &&
+                       std::isfinite(row.penetration);
+            })) {
+            faulted_ = true;
+            abi::set_last_error("The step returned non-finite physics evidence.");
+            return KHAOZ_ERROR_INTERNAL;
+        }
+        std::sort(pending_.contacts.begin(), pending_.contacts.end(),
+                  [](const auto& a, const auto& b) { return contact_key(a) < contact_key(b); });
+    } catch (...) {
+        faulted_ = true;
+        throw;
+    }
+
+    pending = pending_.id = completed_.id + 1;
+    writer_ = calling_thread();
+    return KHAOZ_OK;
+}
+
+khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) {
+    completed = completed_.id;
+    if (faulted_)
+        return KHAOZ_ERROR_FAULTED;
+    if (pending == 0 || pending_.id != pending || writer_ != calling_thread())
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+
+    writer_ = 0;
+    if (accept) {
+        std::swap(completed_, pending_);
+        completed = completed_.id;
+    } else {
+        faulted_ = true;
+    }
+    pending_.id = 0;
+    return faulted_ ? KHAOZ_ERROR_FAULTED : KHAOZ_OK;
+}
+
+khaoz_status World::read(uint64_t tick, RecordKind record_kind, void* dst, uint32_t cap, khaoz_counts& counts) const {
+    counts = {};
+    const Tick* result;
+    if (tick == completed_.id)
+        result = &completed_;
+    else if (tick == pending_.id && writer_ == calling_thread())
+        result = &pending_;
+    else
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    switch (record_kind) {
+    case RecordKind::body:
+        return copy_records(result->bodies, dst, cap, counts);
+    case RecordKind::contact:
+        return copy_records(result->contacts, dst, cap, counts);
+    default:
+        return KHAOZ_ERROR_UNSUPPORTED;
+    }
+}
+
+} // namespace khaoz::physics

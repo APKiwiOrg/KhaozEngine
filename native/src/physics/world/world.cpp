@@ -1,0 +1,100 @@
+#include "world.hpp"
+
+#include "fp_scope.hpp"
+
+#include <cmath>
+#include <unordered_map>
+
+namespace khaoz::physics {
+namespace {
+
+struct Registry {
+    std::mutex mutex;
+    uint32_t next_identity = 1;
+    std::unordered_map<uint32_t, std::shared_ptr<World>> worlds;
+};
+
+Registry& registry() {
+    runtime();
+    static Registry registry;
+    return registry;
+}
+
+khaoz_status check_world_token(khaoz_token token) {
+    const auto identity = Token::identity(token);
+    const auto status = Token::check(token, HandleKind::world, identity);
+    if (status != KHAOZ_OK)
+        return status;
+    return token == Token::make(identity, HandleKind::world, 1, 0) && identity != 0 ? KHAOZ_OK
+                                                                                    : KHAOZ_ERROR_STALE_HANDLE;
+}
+
+} // namespace
+
+bool finite(khaoz_vec3 value) noexcept {
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+World::World(uint32_t identity, const khaoz_world_desc& desc)
+    : runtime_(runtime()), scratch_(desc.scratch_capacity), bodies_(identity), body_capacity_(desc.body_capacity),
+      contact_capacity_(desc.contact_capacity), worker_mode_(desc.worker_mode) {
+    physics_.Init(desc.body_capacity, 0, desc.pair_capacity, desc.contact_capacity, layers_, layers_, layers_);
+    physics_.SetGravity(to_vec(desc.gravity));
+    physics_.SetContactListener(&contacts_);
+}
+
+khaoz_status World::create(const khaoz_world_desc& desc, khaoz_token& token) {
+    token = 0;
+    if (desc.abi_version != KHAOZ_NATIVE_ABI_VERSION)
+        return KHAOZ_ERROR_UNSUPPORTED;
+    if (!finite(desc.gravity) || desc.body_capacity == 0 || desc.body_capacity > Token::slot_count ||
+        desc.pair_capacity == 0 || desc.pair_capacity > Token::slot_count || desc.contact_capacity == 0 ||
+        desc.contact_capacity > Token::slot_count || desc.scratch_capacity == 0 || desc.worker_mode > KHAOZ_WORKER_POOL)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+
+    uint32_t identity;
+    auto& owners = registry();
+    {
+        const std::lock_guard lock(owners.mutex);
+        if (owners.next_identity > Token::max_identity)
+            return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+        identity = owners.next_identity++;
+    }
+
+    const FpScope fp;
+    auto world = std::make_shared<World>(identity, desc);
+    const std::lock_guard lock(owners.mutex);
+    owners.worlds.emplace(identity, std::move(world));
+    token = Token::make(identity, HandleKind::world, 1, 0);
+    return KHAOZ_OK;
+}
+
+khaoz_status World::acquire(khaoz_token token, std::shared_ptr<World>& world) {
+    const auto status = check_world_token(token);
+    if (status != KHAOZ_OK)
+        return status;
+    auto& owners = registry();
+    const std::lock_guard lock(owners.mutex);
+    const auto found = owners.worlds.find(Token::identity(token));
+    if (found == owners.worlds.end())
+        return KHAOZ_ERROR_STALE_HANDLE;
+    world = found->second;
+    return KHAOZ_OK;
+}
+
+khaoz_status World::destroy(khaoz_token token) {
+    std::shared_ptr<World> world;
+    const auto status = acquire(token, world);
+    if (status != KHAOZ_OK)
+        return status;
+    const std::lock_guard lock(world->mutex);
+    if (world->destroyed)
+        return KHAOZ_ERROR_STALE_HANDLE;
+    world->destroyed = true;
+    auto& owners = registry();
+    const std::lock_guard registry_lock(owners.mutex);
+    owners.worlds.erase(Token::identity(token));
+    return KHAOZ_OK;
+}
+
+} // namespace khaoz::physics

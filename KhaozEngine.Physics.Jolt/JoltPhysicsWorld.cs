@@ -1,0 +1,168 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Native.Interop;
+
+namespace KhaozEngine.Physics.Jolt;
+
+internal enum JoltWorkerMode
+{
+    Single = (int)khaoz_worker_mode.KHAOZ_WORKER_SINGLE,
+    Pool = (int)khaoz_worker_mode.KHAOZ_WORKER_POOL,
+}
+
+internal readonly record struct JoltWorldOptions(Vector3 Gravity, uint BodyCapacity, uint PairCapacity,
+    uint ContactCapacity, uint ScratchCapacity, JoltWorkerMode WorkerMode)
+{
+    internal static JoltWorldOptions Default { get; } = new(new Vector3(0f, -9.81f, 0f), 4096, 8192, 8192,
+        16 * 1024 * 1024, JoltWorkerMode.Single);
+}
+
+internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLeaseSource,
+    IPhysicsConcurrentReadSource, IPhysicsStaticMutationSource
+{
+    private readonly NativeWorldHandle _native;
+    private readonly JoltWorldGate _gate = new();
+    private bool _disposed;
+    private bool _faulted;
+    private long _geometryGeneration;
+    private long _staticGeneration;
+    private TickEvidence _evidence = TickEvidence.Empty;
+
+    private sealed record TickEvidence(ulong Tick, khaoz_body_record[] Bodies, khaoz_contact_record[] Contacts)
+    {
+        internal static readonly TickEvidence Empty = new(0, [], []);
+    }
+
+    private JoltPhysicsWorld(NativeWorldHandle native) => _native = native;
+
+    internal static unsafe JoltPhysicsWorld Create(in JoltWorldOptions options)
+    {
+        NativeWorldHandle native = NativeWorldHandle.Create(new khaoz_world_desc
+        {
+            byte_size = (uint)sizeof(khaoz_world_desc),
+            abi_version = KhaozNative.KHAOZ_NATIVE_ABI_VERSION,
+            gravity = PhysicsBatch.Vector(options.Gravity),
+            body_capacity = options.BodyCapacity,
+            pair_capacity = options.PairCapacity,
+            contact_capacity = options.ContactCapacity,
+            scratch_capacity = options.ScratchCapacity,
+            worker_mode = (uint)options.WorkerMode,
+        });
+        try
+        {
+            return new JoltPhysicsWorld(native);
+        }
+        catch
+        {
+            native.Dispose();
+            throw;
+        }
+    }
+
+    internal ulong CompletedTick
+    {
+        get
+        {
+            using var read = _gate.EnterRead();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _evidence.Tick;
+        }
+    }
+
+    public long StaticGeometryGeneration
+    {
+        get
+        {
+            using var read = _gate.EnterRead();
+            RequireLive();
+            return _staticGeneration;
+        }
+    }
+
+    internal ReadOnlyMemory<khaoz_body_record> ReadCompletedBodies()
+    {
+        using var read = _gate.EnterRead();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _evidence.Bodies;
+    }
+
+    internal ReadOnlyMemory<khaoz_contact_record> ReadCompletedContacts()
+    {
+        using var read = _gate.EnterRead();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _evidence.Contacts;
+    }
+
+    public unsafe void Step(float dt)
+    {
+        using var write = _gate.EnterWrite();
+        RequireLive();
+        if (!float.IsFinite(dt) || dt <= 0)
+            throw new ArgumentOutOfRangeException(nameof(dt), dt, "The timestep must be finite and positive.");
+
+        long generation = checked(_geometryGeneration + 1);
+        ulong pending = 0;
+        int status = _native.Prepare(dt, 1, &pending);
+        if (status != 0)
+        {
+            RefreshFaultState();
+            PhysicsBatch.Check(status);
+        }
+
+        ulong completed = 0;
+        try
+        {
+            var evidence = new TickEvidence(pending,
+                CopyTick<khaoz_body_record>(pending, khaoz_record_kind.KHAOZ_RECORD_BODY),
+                CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT));
+            PhysicsBatch.Check(_native.Publish(pending, true, &completed));
+            _evidence = evidence;
+            _geometryGeneration = generation;
+        }
+        catch
+        {
+            _native.Publish(pending, false, &completed);
+            _faulted = true;
+            throw;
+        }
+    }
+
+    private unsafe T[] CopyTick<T>(ulong tick, khaoz_record_kind kind) where T : unmanaged
+    {
+        khaoz_counts counts = default;
+        int status = _native.Read(tick, kind, null, 0, &counts);
+        if (status == 0)
+            return [];
+        if (status != (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
+            PhysicsBatch.Check(status);
+
+        T[] records = new T[counts.required];
+        fixed (T* destination = records)
+            PhysicsBatch.Check(_native.Read(tick, kind, destination, (uint)records.Length, &counts));
+        return records;
+    }
+
+    private unsafe void RefreshFaultState()
+    {
+        ulong completed = 0;
+        _faulted = _native.Publish(0, false, &completed) == (int)khaoz_status_code.KHAOZ_ERROR_FAULTED;
+    }
+
+    private void RequireLive()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_faulted)
+            PhysicsBatch.Check((int)khaoz_status_code.KHAOZ_ERROR_FAULTED);
+    }
+
+    public void Dispose()
+    {
+        using var write = _gate.EnterWrite();
+        if (_disposed)
+            return;
+        _disposed = true;
+        _native.Dispose();
+        _statics.Clear();
+        _evidence = TickEvidence.Empty;
+    }
+}

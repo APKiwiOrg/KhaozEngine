@@ -127,6 +127,9 @@ projection that failed validation.
 
 ## Untimed cost receipts
 
+See [Jolt spike evidence](../tools/JoltSpike/evidence/README.md) for the hosted campaign inputs,
+packaged fixture coverage and six-bar collector.
+
 `tools/JoltSpike/Cost` runs the same installed tile and active-dynamics recipes through Bepu and
 Jolt. Each tick applies commands, steps, runs the contact controller and ground probes, copies
 body and query results, and orders them by logical index. The receipt records the common input

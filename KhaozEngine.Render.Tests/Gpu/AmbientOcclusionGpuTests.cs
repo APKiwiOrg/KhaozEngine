@@ -50,6 +50,7 @@ public sealed class AmbientOcclusionGpuTests(ITestOutputHelper output)
         Assert.Equal(baseline, Capture(Vector3.Zero, .75f));
 
         int sample = (6 * Width + 7) * 4;
+        float[] foggedAtClearDepth = Capture(transmitted, .75f, backgroundDepth: depths[sample / 4]);
         Assert.Equal(new Vector3(destination.R, destination.G, destination.B), Rgb(baseline, sample));
         Vector3 fullLoss = Rgb(baseline, sample) - Rgb(unattenuated, sample);
         Vector3 foggedLoss = Rgb(baseline, sample) - Rgb(fogged, sample);
@@ -59,19 +60,21 @@ public sealed class AmbientOcclusionGpuTests(ITestOutputHelper output)
         AssertLossNear("Unattenuated GLSL reference", fullLoss, new(.021484375f, .01416015625f, .007080078125f));
         AssertLossNear("Fog-transmitted GLSL reference", foggedLoss, new(.0087890625f, .003662109375f, .0042724609375f));
         AssertLossNear("Fog transmission", foggedLoss, fullLoss * transmission);
+        AssertLossNear("Covered receiver at clear depth", Rgb(baseline, sample) - Rgb(foggedAtClearDepth, sample), foggedLoss);
         for (int i = 3; i < baseline.Length; i += 4)
         {
             Assert.Equal(destination.A, baseline[i]);
             Assert.Equal(baseline[i], fogged[i]);
             Assert.Equal(baseline[i], unattenuated[i]);
+            Assert.Equal(baseline[i], foggedAtClearDepth[i]);
         }
 
-        float[] Capture(Vector3 diffuse, float coverage, bool composite = true)
+        float[] Capture(Vector3 diffuse, float coverage, bool composite = true, float backgroundDepth = 1f)
         {
             using var commands = device.Factory.CreateCommandList();
             using (GpuRecording.Open(device, commands, nameof(AmbientOcclusionGpuTests)))
             {
-                Assert.True(ao.Prepare(commands, frame, settings, backgroundDepth: 1f));
+                Assert.True(ao.Prepare(commands, frame, settings, backgroundDepth));
                 commands.SetFramebuffer(ao.BlobFramebuffer);
                 commands.ClearColorTarget(0, destination);
                 commands.ClearColorTarget(1, new Color(diffuse.X, diffuse.Y, diffuse.Z, coverage));

@@ -20,6 +20,11 @@ check_sha256() {
     fi
 }
 
+# Staging sits outside the repository, so .gitattributes cannot stop Windows Git's autocrlf rewriting LF.
+apply_patch() {
+    git -c core.autocrlf=false apply "$@"
+}
+
 [ "$#" -eq 1 ] || fail "usage: $0 <component|--check>"
 checksums=$(awk 'length($1) == 64 && $1 !~ /[^0-9a-f]/ && NF == 2 { print $1 "  " $2 }' "$manifest" "$jolt_manifest")
 [ -n "$checksums" ] || fail "no file hashes in the manifests"
@@ -51,7 +56,7 @@ if [ "$name" = --check ]; then
     done <<FILES
 $patched
 FILES
-    (cd "$reverse_staging" && git apply --reverse "$patch_file" && printf '%s\n' "$upstream_patched" | check_sha256)
+    (cd "$reverse_staging" && apply_patch --reverse "$patch_file" && printf '%s\n' "$upstream_patched" | check_sha256)
     printf '%s\n' "Verified the vendored native inventory and hashes."
     exit
 fi
@@ -94,7 +99,7 @@ mkdir "$name"
 tar -xzf source.tar.gz -C "$name" --strip-components 1 "$@"
 printf '%s\n' "$selected" | check_sha256
 if [ "$name" = jolt ]; then
-    git apply "$patch_file"
+    apply_patch "$patch_file"
     printf '%s\n' "$patched" | check_sha256
 fi
 

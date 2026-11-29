@@ -13,7 +13,7 @@ public sealed class GpuShaderStageCode
         Hlsl = hlsl;
     }
 
-    /// <summary>The entry point name in every form.</summary>
+    /// <summary>The Slang entry point name used by MSL and HLSL, with SPIR-V using main.</summary>
     public string EntryPoint { get; }
 
     /// <summary>The SPIR-V module bytes.</summary>

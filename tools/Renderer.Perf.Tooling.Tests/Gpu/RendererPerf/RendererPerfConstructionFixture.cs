@@ -25,6 +25,7 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     internal Exception? FactoryFailure;
     internal IGpuPipeline? LastGraphicsBind;
     internal IGpuComputePipeline? LastComputeBind;
+    internal GpuComputeProgram? LastBundledComputeProgram { get; private set; }
     internal Action<string>? Trace;
     internal GpuCapabilities Features = new(false, true, "NVIDIA T4", supportsCompute: true, supportsCompletionFences: true)
     { SupportsTimestamps = true, MaxStorageBufferRangeBytes = 536870912 };
@@ -79,6 +80,12 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source)
     { ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt(); return new ComputeShader(source) { Owner = this }; }
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+    {
+        ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt();
+        LastBundledComputeProgram = program;
+        return new ComputeShader(program) { Owner = this };
+    }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
     { GraphicsAttempts++; ColdAction?.Invoke("pipeline"); Attempt(); return new GraphicsPipeline(this, Witness(d)); }
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
@@ -149,7 +156,8 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     sealed class ComputeShader : IGpuComputeShader
     {
         internal RendererPerfConstructionFixture? Owner { get; init; }
-        internal readonly string Source;
+        internal string? Source { get; }
+        internal GpuComputeProgram? Program { get; }
         internal ComputeShader(string source)
         {
             Source = source;
@@ -159,6 +167,12 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
                 return m.Success ? uint.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 1;
             }
             ThreadGroupSizeX = Size("x"); ThreadGroupSizeY = Size("y"); ThreadGroupSizeZ = Size("z");
+        }
+        internal ComputeShader(GpuComputeProgram program)
+        {
+            Program = program;
+            (ThreadGroupSizeX, ThreadGroupSizeY, ThreadGroupSizeZ) =
+                (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
         }
         public uint ThreadGroupSizeX { get; }
         public uint ThreadGroupSizeY { get; }
@@ -201,13 +215,16 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     internal GpuPipelineConstructionIdentity Witness(in GpuComputePipelineDescription d)
     {
         var s = (ComputeShader)d.Shader;
-        var stages = ImmutableArray.Create(Stage("compute", s.Source)); string layout = LayoutHash(d.ResourceLayouts);
+        var compiled = s.Program is { } program ? VulkanShaderIdentity.Program(program) : null;
+        var stages = compiled?.Stages ?? [Stage("compute", s.Source!)];
+        string layout = LayoutHash(d.ResourceLayouts);
         string pipeline = Hash(w =>
         {
             w.Write("compute,main,no-specialization"); w.Write(stages[0].ShaderArtifactSha256.Sha256!); w.Write(layout);
             w.Write(s.ThreadGroupSizeX); w.Write(s.ThreadGroupSizeY); w.Write(s.ThreadGroupSizeZ);
         });
-        return Identity(stages, pipeline, layout, s.ThreadGroupSizeX, s.ThreadGroupSizeY, s.ThreadGroupSizeZ);
+        var identity = Identity(stages, pipeline, layout, s.ThreadGroupSizeX, s.ThreadGroupSizeY, s.ThreadGroupSizeZ);
+        return compiled is null ? identity : identity with { CompilerFlags = compiled.CompilerFlags, CodeGenerationSha256 = compiled.CodeGeneration };
     }
     GpuPipelineConstructionIdentity Witness(in GpuPipelineDescription description)
     {

@@ -46,11 +46,19 @@ internal sealed record D3D11ShaderEvidence(string Source, string Artifact, strin
                 new("hlsl", KhaozEngine.Gpu.Internal.HlslCrossCompilePin.Identity), new("toolchain", KhaozEngine.Gpu.Internal.SpirvToolchainVersion.Identity)],
             dxbc, stage, flags, options, api);
 
-    /// <summary>Evidence for one stage of a bundled program, whose source is the bundled HLSL rather than GLSL.</summary>
+    /// <summary>Evidence for a stage compiled from bundled HLSL.</summary>
     internal static D3D11ShaderEvidence Bundled(GpuShaderProgram program, GpuShaderStageCode code, ReadOnlySpan<byte> dxbc,
         string stage, uint flags, D3D11DiagnosticOptions options, ID3D11ShaderReflectionApi api)
+        => Bundled(program.Id, program.Variant, code, dxbc, stage, flags, options, api);
+
+    internal static D3D11ShaderEvidence Bundled(GpuComputeProgram program, ReadOnlySpan<byte> dxbc,
+        uint flags, D3D11DiagnosticOptions options, ID3D11ShaderReflectionApi api)
+        => Bundled(program.Id, program.Variant, program.Compute, dxbc, "compute", flags, options, api);
+
+    static D3D11ShaderEvidence Bundled(string id, string variant, GpuShaderStageCode code, ReadOnlySpan<byte> dxbc,
+        string stage, uint flags, D3D11DiagnosticOptions options, ID3D11ShaderReflectionApi api)
         => Capture(code.Hlsl, "khaozengine.bundle-hlsl/1", code.EntryPoint,
-            $"khaozengine.shader-bundle/1,program={program.Id},variant={program.Variant}",
+            $"khaozengine.shader-bundle/1,program={id},variant={variant}",
             [new("frontend", "khaozengine.shader-bundle/1")], dxbc, stage, flags, options, api);
 
     static D3D11ShaderEvidence Capture(string source, string sourceEncoding, string entryPoint, string frontEnd,

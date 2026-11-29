@@ -72,6 +72,12 @@ records internal accumulation and display reconstruction. Each records two fragm
 same visibility copy, which adds no fullscreen draw (amendment 35). A Fine frame writes its depth and visibility
 stores from draws it already records, as the [fine colour store](#fine-colour-store) describes.
 
+The Display resolve's fused and split entries share the GLSL preparation and accumulation functions. The fused
+resolve and depth store use upper-left `gl_FragCoord` with texel fetches or pixel-centre UVs, preserving the scene
+orientation for the post chain. `TemporalResolveUniforms` and `TemporalDepthStoreUniforms` supply the GLSL block
+members so they stay aligned with the C# uploads. `TemporalResolveTuning` and `TemporalResolveMath` mirror the
+shader constants and helpers for CPU checks.
+
 Inputs: the internal colour after transparents, the opaque-only colour copy, depth, motion vectors, the previous
 frame's depth and the history, plus current and previous R8 key-shadow visibility and previous internal-pixel
 jitter. Outputs: the display-resolution colour and the new history. Missing visibility uses a fully lit fallback.
@@ -1706,7 +1712,7 @@ Implementation review established the contract amendments below.
     which runs after the tonemap, reads the outline's lines with the rest of the image. The sharpen still precedes
     palette quantize in both orders, so it never sharpens a palette step, and in every other mode it still precedes the
     outline.
-29. The outline ahead of the resolve is one draw at the internal size. It reads the lit colour and the resolve's copy
+29. `post.edgeTemporal` draws once at the internal size ahead of the resolve. It reads the lit colour and the resolve's copy
     of the opaque image at the same texel, runs the edge test once and writes both, so the history and the reactive
     estimate see the same lines. It reads every image at its own pixel centre, so nothing flips. It writes into the
     internal ping pair, which the scene keeps on a resolving frame while the outline runs and releases when it stops:

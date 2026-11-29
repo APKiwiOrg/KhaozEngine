@@ -47,7 +47,7 @@ namespace KhaozEngine.Render3D.Internal
     /// clock was scrubbed), and re-priming there costs one drain rather than one frame of a stale sea.
     /// </para>
     /// </summary>
-    internal sealed class OceanFrameClock
+    internal struct OceanFrameClock
     {
         /// <summary>Upper bound on a frame delta, seconds. A paused frame, a first frame or a step backwards must
         /// not inject a foam spike or run the dissipation backwards, so the delta is clamped into

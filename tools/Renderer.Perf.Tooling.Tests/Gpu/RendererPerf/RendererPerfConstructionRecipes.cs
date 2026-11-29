@@ -6,7 +6,9 @@ namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
 internal enum RendererPerfFactoryKind { Shader, Layout, GraphicsPipeline, ComputePipeline }
 internal sealed record RendererPerfStageSource(string Stage, string EntryPoint, string Source, uint LocalX, uint LocalY, uint LocalZ);
-internal sealed record RendererPerfShaderRecipe(int Id, ImmutableArray<RendererPerfStageSource> Stages);
+internal sealed record RendererPerfBundleProgramReference(string Id, string Variant, GpuBackendKind Backend);
+internal sealed record RendererPerfShaderRecipe(int Id, ImmutableArray<RendererPerfStageSource> Stages,
+    RendererPerfBundleProgramReference? BundleProgram = null);
 internal sealed record RendererPerfLayoutRecipe(int Id, ImmutableArray<GpuResourceLayoutElement> Elements);
 internal sealed record RendererPerfVertexRecipe(uint Stride, uint InstanceStepRate, ImmutableArray<GpuVertexElement> Elements);
 internal sealed record RendererPerfGraphicsRecipe(Vector4 BlendFactor, ImmutableArray<GpuBlendAttachment> BlendAttachments,

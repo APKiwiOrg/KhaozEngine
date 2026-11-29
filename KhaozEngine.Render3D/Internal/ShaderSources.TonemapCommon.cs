@@ -3,7 +3,7 @@ namespace KhaozEngine.Render3D.Internal;
 internal static partial class ShaderSources
 {
     internal const string TonemapCommonGlsl = @"
-// Mirrors TonemapMath.Luma. Rec.601 luma, matching the local luma() the rest of the post chain (FxaaFrag/bloom) uses.
+// Rec.601 luma matches TonemapMath and the Slang FXAA and bloom passes.
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 // Mirrors TonemapMath.AcesFilm. ACES filmic fit (Krzysztof Narkowicz 2015): filmic S-curve with highlight desaturation toward white.
 vec3 acesFilm(vec3 x) {

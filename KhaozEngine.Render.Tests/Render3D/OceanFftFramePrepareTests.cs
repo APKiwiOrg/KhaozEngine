@@ -28,7 +28,7 @@ namespace KhaozEngine.Tests.Render3D
     {
         const float Dt = 1f / 60f;
         static readonly string[] Passes = ["ocean.column", "ocean.row"];
-        static readonly int[] Resolutions = [32, 64, 128, 256];
+        static readonly int[] BundledResolutions = [32, 64, 128, 256];
 
         public static TheoryData<string, int> Variants
         {
@@ -36,7 +36,7 @@ namespace KhaozEngine.Tests.Render3D
             {
                 var cases = new TheoryData<string, int>();
                 foreach (string id in Passes)
-                foreach (int resolution in Resolutions)
+                for (int resolution = OceanSpectrum.MinResolution; resolution <= OceanSpectrum.MaxResolution; resolution *= 2)
                     cases.Add(id, resolution);
                 return cases;
             }
@@ -96,7 +96,7 @@ namespace KhaozEngine.Tests.Render3D
         public void The_shipped_compute_bundles_contain_every_ocean_variant_and_no_other_kernels()
         {
             var expected = from id in Passes
-                           from resolution in Resolutions
+                           from resolution in BundledResolutions
                            select $"KhaozEngine.Render3D:{id}:n{resolution}";
             var discovered = ShippedShaderBundles.ComputeEntries()
                 .Select(entry => $"{entry.Assembly}:{entry.Program.Id}:{entry.Program.Variant}");

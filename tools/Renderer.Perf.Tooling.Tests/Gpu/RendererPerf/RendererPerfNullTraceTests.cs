@@ -60,12 +60,14 @@ public sealed class RendererPerfNullTraceTests
             Assert.Equal(age == 0 || invalidated, observer.Passes.Any(p => p.Key.Id == id));
             Assert.Equal(age > 0 && !invalidated, observer.Skipped.Any(p => p.Id == id));
         }
-        AssertLutDraw("sky.transmittance", "atmosphere.transmittance", age == 0 || invalidated);
-        AssertLutDraw("sky.multi-scattering", "atmosphere.multiple-scattering", age == 0 || invalidated);
-        AssertLutDraw("sky.sky-view", "atmosphere.sky-view", expected: true);
+        AssertBundledDraw("sky.transmittance", "atmosphere.transmittance", age == 0 || invalidated);
+        AssertBundledDraw("sky.multi-scattering", "atmosphere.multiple-scattering", age == 0 || invalidated);
+        AssertBundledDraw("sky.sky-view", "atmosphere.sky-view", expected: true);
+        AssertBundledDraw("sky.background", "background.sky", expected: true);
+        AssertBundledDraw("sky.starfield", "background.starfield", expected: false);
         Assert.Equal(Trace(rig.Commands), Trace(direct.Commands));
 
-        void AssertLutDraw(string programId, string passId, bool expected)
+        void AssertBundledDraw(string programId, string passId, bool expected)
         {
             var matching = draws.Where(e => e.Pipeline is FakePipeline { Request: { Program: { Variant: "" } program } }
                 && program.Id == programId).ToArray();

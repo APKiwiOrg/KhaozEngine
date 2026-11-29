@@ -162,8 +162,6 @@ namespace KhaozEngine.Tests.Gpu
                 ["TargetOutlineSkinnedFull"] = "TargetOutlineRenderer skinned full",
                 ["TargetOutlineSkinnedVisible"] = "TargetOutlineRenderer skinned visible",
 
-                ["Sky"] = "SkyRenderer",
-                ["Starfield"] = "StarfieldRenderer",
                 ["Water"] = "WaterRenderer",
                 ["WaterClipmap"] = "WaterRenderer",
                 ["BoundedWater"] = "WaterRenderer bounded",
@@ -368,6 +366,8 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "sky.transmittance", "", "AtmosphereRenderer transmittance"),
             ("KhaozEngine.Render3D", "sky.multi-scattering", "", "AtmosphereRenderer multi-scattering"),
             ("KhaozEngine.Render3D", "sky.sky-view", "", "AtmosphereRenderer sky-view"),
+            ("KhaozEngine.Render3D", "sky.background", "", "SkyRenderer"),
+            ("KhaozEngine.Render3D", "sky.starfield", "", "StarfieldRenderer"),
         ];
 
         public static TheoryData<string, string, string, string> BundledPrograms

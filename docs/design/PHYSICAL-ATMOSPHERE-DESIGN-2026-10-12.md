@@ -16,7 +16,7 @@ owner, before each is planned.
 
 ## The problem
 
-The engine sky (`SkySettings`, `SkyFrag`, `SkyMath`) is a two-colour ramp between a horizon and a zenith colour
+The engine sky (`SkySettings`, `sky.background`, `SkyMath`) is a two-colour ramp between a horizon and a zenith colour
 with a sun disc, a halo and extra discs. Games feed it hand-calibrated day, dusk and night palettes through
 `SunCycle`, and the same palettes set the key light, fill and ambient. There is no scattering model, no cloud of
 any kind and no fog term anywhere in the engine ([#45](https://github.com/APKiwiOrg/KhaozEngine/issues/45)).
@@ -101,7 +101,7 @@ defaults to false, so every existing scene, Ruinborne included, renders as befor
 **`AtmosphereModel`**, a public CPU implementation of the same model the shaders evaluate: transmittance, single
 scattering, the multi-scattering approximation, sky radiance along a direction and the derived lighting. It is the
 test oracle, and it drives the lighting so nothing is read back from the GPU. Shader functions name the C# method
-they mirror, the convention `SkyMath` and `SkyFrag` already follow.
+they mirror, as the procedural background follows `SkyMath`.
 
 **`AtmosphereRenderer`**, internal. It owns the LUT render targets and passes, the atmosphere UBO and the binding
 shared with every participating pipeline.

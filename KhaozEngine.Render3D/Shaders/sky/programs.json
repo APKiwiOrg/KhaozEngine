@@ -2,6 +2,8 @@
   "programs": [
     { "id": "sky.transmittance", "source": "transmittance.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "sky.multi-scattering", "source": "multi-scattering.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
-    { "id": "sky.sky-view", "source": "sky-view.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+    { "id": "sky.sky-view", "source": "sky-view.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "sky.background", "source": "background.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "sky.starfield", "source": "starfield.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
   ]
 }

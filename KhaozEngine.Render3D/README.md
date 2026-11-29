@@ -812,12 +812,11 @@ This applies even when optional post effects are disabled. See the [compiled sha
   `Sky.Enabled` and `Atmosphere.Enabled`. Either sky flag resolves to `Sky`, ahead of `Starfield` and `Solid`,
   with the physical atmosphere taking precedence over the legacy sky. Selecting `Solid` or `Starfield` disables
   atmosphere. Selecting `Sky` enables the legacy sky without opting into atmosphere.
-  Since 11.9.0 the starfield is a real background pass, `StarfieldRenderer`
-  (an internal `SkyRenderer` sibling): a fullscreen triangle at the far plane with a read-only `Equal` depth test
-  paints ONLY where the stored depth still equals the cleared far plane, i.e. background where no geometry drew,
-  writing `alpha = 1` before the ground decals. Procedural stars therefore flow through the whole post chain like
-  any other scene content: they quantize/dither with the retro passes, bloom, warp under screen-space distortion,
-  and tonemap in HDR, instead of being pasted on after the chain finished. `TransparentBackground` interaction: a
+  The sky and starfield draw fullscreen triangles at the far plane. Their read-only `Equal` depth test selects
+  pixels still at the cleared depth and leaves opaque geometry untouched. They write alpha 1 before ground decals.
+  The stars then flow through the post chain, including palette dithering, bloom, distortion and HDR tonemapping.
+  The internal renderers load the [compiled background programs](../docs/SHADERS.md#engine-programs) during
+  scene construction. With `TransparentBackground`, a
   non-`Solid` background always paints alpha 1, so a transparent composite needs
   `Background = BackgroundMode.Solid` set explicitly. `Render3DPreview` already forces `Post.Starfield = false`,
   which resolves to `Solid` through the derived getter.

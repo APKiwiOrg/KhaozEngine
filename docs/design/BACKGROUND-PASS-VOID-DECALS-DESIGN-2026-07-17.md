@@ -51,8 +51,7 @@ structurally a copy of it:
 - Writes `vec4(BgColor.rgb + vec3(star), 1.0)`.
 - The star function moves verbatim from the original final blit: the same `floor(uv * vec2(220.0, 124.0))` cell
   grid, the same `step(0.992, hash(cell)) * (0.55 + 0.45 * hash(cell + 3.7))`. It rebuilds its UV
-  from `gl_FragCoord` and a `Res` uniform lane instead of an interpolated `vUv`, matching the
-  backend-independent convention `SkyFrag` and `DecalFrag` already use.
+  from top-left pixel position and a `Res` uniform lane, matching the sky and decal passes.
 - One uniform buffer, per the Metal invariant (see AGENTS.md and the `GroundDecalRenderer` header).
 - `SetOutputs` rebuilds the pipeline when the MRT sample count changes for MSAA, same as `SkyRenderer`.
 

@@ -598,31 +598,6 @@ namespace KhaozEngine.Tests.Render3D
         public void FogBlendBlocks_AppendOneVec4WithoutChangingMatrixPrefix()
             => AtmosphereRendererTests.VerifyFogBlendLayout();
 
-        // ---- Sky background pass UBO (SkyRenderer) ----
-
-        [Fact]
-        public void SkyUbo_AppendsDirectionsAt480()
-        {
-            Assert.Equal(608, Marshal.SizeOf<SkyRenderer.SkyUbo>());
-            Assert.Equal((int)SkyRenderer.UboBytes, Marshal.SizeOf<SkyRenderer.SkyUbo>());
-            Assert.Equal(480, (int)Marshal.OffsetOf<SkyRenderer.SkyUbo>("DiscDirection"));
-            Assert.Equal(0, (int)Marshal.OffsetOf<SkyRenderer.SkyUbo>("Horizon"));
-            Assert.Equal(96, (int)Marshal.OffsetOf<SkyRenderer.SkyUbo>("DiscColor"));
-            Assert.Equal(224, (int)Marshal.OffsetOf<SkyRenderer.SkyUbo>("DiscPlace"));
-            Assert.Equal(352, (int)Marshal.OffsetOf<SkyRenderer.SkyUbo>("DiscHalo"));
-        }
-
-        [Fact]
-        public void SkyFrag_DeclaresEveryBlockMember()
-        {
-            // Assert every member of the Sky block is present (in the fragment that reads it), so a rename/reorder on
-            // the shader side that silently changes the layout trips here. Other half: ShaderSources.SkyFrag.
-            foreach (var member in new[] { "vec4 Horizon;", "vec4 Zenith;", "vec4 Res;", "vec4 Ground;",
-                "vec4 HorizonRay;", "vec4 HorizonUp;", "vec4 DiscColor[8];", "vec4 DiscPlace[8];", "vec4 DiscHalo[8];", "vec4 DiscDirection[8];" })
-                Assert.True(ShaderSources.SkyFrag.Contains(member),
-                    $"SkyFrag lost '{member}': the Sky UBO block drifted from SkyRenderer.SkyUbo. Fix ShaderSources.SkyFrag or the struct.");
-        }
-
         // ---- Water surface pass UBO (WaterRenderer) ----
 
         [Fact]

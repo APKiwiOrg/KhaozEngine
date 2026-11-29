@@ -1,9 +1,5 @@
-using System.Linq;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
-using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Render3D.Internal;
-using KhaozEngine.Render3D.Rendering;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -107,11 +103,7 @@ namespace KhaozEngine.Tests.Gpu
             => ShaderValidation.ValidatePair(ShaderSources.DecalVert, ShaderSources.DecalFrag, "Decal");
 
         [Fact]
-        public void Sky()
-            => ShaderValidation.ValidatePair(ShaderSources.SkyVert, ShaderSources.SkyFrag, "Sky");
-
-        [Fact]
-        public void Sky_SolarClippingMirrorsCpuHorizonCosine()
+        public void LegacyAtmosphereSolarClippingMirrorsCpuHorizonCosine()
         {
             Assert.Contains("float planetRatio = Atmo.Planet.x / cameraRadius;", ShaderSources.AtmosphereSkyConsumersGlsl);
             Assert.Contains("float horizonCosine = -sqrt(max(0.0, 1.0 - planetRatio * planetRatio));",
@@ -119,24 +111,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Contains("edge <= 0.0 || d.y <= horizonCosine", ShaderSources.AtmosphereSkyConsumersGlsl);
             Assert.DoesNotContain("AtmoPlanetOccludes", ShaderSources.AtmosphereSkyConsumersGlsl);
         }
-
-        [Fact]
-        public void Sky_ReflectsDenseUsedAtmosphereSuffix()
-        {
-            var pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.SkyVert, ShaderSources.SkyFrag);
-            var elements = Assert.Single(pair.Reflection.ResourceLayouts).Elements;
-            var layout = AtmosphereBindings.AppendLayout(
-                new GpuResourceLayoutElement("Sky", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
-            Assert.Equal(4, elements.Length);
-            Assert.Equal(layout.Select(e => e.Kind), elements.Select(e => e.Kind));
-            Assert.All(elements, e => Assert.Equal(GpuShaderStages.Fragment, e.Stages));
-            var metal = MetalShaderBuild.Pair(ShaderSources.SkyVert, ShaderSources.SkyFrag, null, "Sky");
-            metal.Table.RequireLayoutShape(new[] { new GpuResourceLayoutDescription(layout) }, "Sky");
-        }
-
-        [Fact]
-        public void Starfield()
-            => ShaderValidation.ValidatePair(ShaderSources.StarfieldVert, ShaderSources.StarfieldFrag, "Starfield");
 
         [Fact]
         public void Water()

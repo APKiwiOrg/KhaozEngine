@@ -117,6 +117,11 @@ public sealed class RendererPerfGeometryTraceTests
         rig.Scene.PassObserver = observer;
         rig.Frame(skin: false);
         Assert.Contains(observer.Passes, p => p.Key.Id == "background.starfield");
+        var draws = rig.Commands.Events.Where(e => e.Op.StartsWith("draw", StringComparison.Ordinal)).ToArray();
+        var starfield = Assert.Single(draws, e =>
+            e.Pipeline is FakePipeline { Request: { Program: { Id: "sky.starfield", Variant: "" } } });
+        Assert.Equal("background.starfield", starfield.Owner?.Id);
+        Assert.Equal(starfield, Assert.Single(draws, e => e.Owner?.Id == "background.starfield"));
     }
 
     [Theory]
@@ -178,9 +183,8 @@ public sealed class RendererPerfGeometryTraceTests
             || request.VertexGlsl == ShaderSources.PointShadowSkinnedVert || request.VertexGlsl == ShaderSources.PointShadowSkinnedDissolveVert
             || request.VertexGlsl == ShaderSources.PointShadowClearVert || request.VertexGlsl == ShaderSources.SplatMotionVert
             || request.VertexGlsl == ShaderSources.TileGroundMotionVert || request.VertexGlsl == ShaderSources.ModelCpuSkinnedMotionVert
-            || request.Program is { Variant: "", Id: "sky.transmittance" or "sky.multi-scattering" or "sky.sky-view" }
-            || request.FragmentGlsl == ShaderSources.SkyFrag
-            || request.FragmentGlsl == ShaderSources.StarfieldFrag;
+            || request.Program is { Variant: "",
+                Id: "sky.transmittance" or "sky.multi-scattering" or "sky.sky-view" or "sky.background" or "sky.starfield" };
     }
 
     sealed class ThrowingObserver(Exception failure, string callback) : IRenderPassObserver

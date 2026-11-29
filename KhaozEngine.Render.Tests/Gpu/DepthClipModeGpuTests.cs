@@ -31,7 +31,7 @@ namespace KhaozEngine.Tests.Gpu
     /// vertically-varying quad would sample the two halves the other way round on one leg. x is untouched
     /// everywhere. Depth is read the same way: the same pin sets <c>FixClipSpaceZ = false</c>, so the z written
     /// here IS the [0,1] clip-space value every backend rasterizes, with no injected correction, which is the
-    /// convention the engine's own shaders already use (<c>SkyVert</c>'s far-plane z=1).</para>
+    /// convention the engine's own shaders already use (z=1 in <c>sky.background</c>).</para>
     /// </summary>
     public sealed class DepthClipModeGpuTests
     {

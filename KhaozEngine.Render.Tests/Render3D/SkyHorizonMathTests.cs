@@ -8,11 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// Headless coverage of the world-horizon sky (<see cref="SkyHorizon.World"/>, #396): which frames get one, the
-    /// per-pixel view-ray elevation against an independent unproject, the ground band going over the sun, and the
-    /// camera sky agreeing with the water's reflected sky. <c>SkyFrag</c> mirrors this math.
-    /// </summary>
+    /// <summary>Checks the world-horizon gradient, view-ray elevation and ground blend shared by sky and reflections.</summary>
     public class SkyHorizonMathTests
     {
         static readonly Vector3 HorizonRgb = new(0.6f, 0.7f, 0.8f);

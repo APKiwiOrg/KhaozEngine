@@ -1,0 +1,96 @@
+using System;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
+using Silk.NET.SPIRV;
+using Silk.NET.SPIRV.Cross;
+using Xunit;
+
+namespace KhaozEngine.Tests.Render3D;
+
+public sealed class BackgroundUboLayoutTests
+{
+    [Fact]
+    public void SkyUbo_MatchesTheBundledFragmentBlock()
+        => VerifyUniformBlock<SkyRenderer.SkyUbo>("sky.background", 608, SkyRenderer.UboBytes,
+            ("Horizon", 0, 16), ("Zenith", 16, 16), ("Res", 32, 16), ("Ground", 48, 16),
+            ("HorizonRay", 64, 16), ("HorizonUp", 80, 16), ("DiscColor", 96, 128),
+            ("DiscPlace", 224, 128), ("DiscHalo", 352, 128), ("DiscDirection", 480, 128));
+
+    internal static unsafe void VerifyUniformBlock<T>(string id, int bytes, uint bufferBytes,
+        params (string Name, uint Offset, nuint Size)[] members) where T : struct
+    {
+        Assert.Equal(bytes, Marshal.SizeOf<T>());
+        Assert.Equal(bytes, (int)bufferBytes);
+        var fragment = Render3DShaderBundle.Get(id).Fragment.Spirv.Span;
+        using var cross = Cross.GetApi();
+        Context* context;
+        Assert.Equal(Result.Success, cross.ContextCreate(&context));
+        try
+        {
+            ParsedIr* ir;
+            fixed (byte* data = fragment)
+                Assert.Equal(Result.Success, cross.ContextParseSpirv(context, (uint*)data, (nuint)(fragment.Length / 4), &ir));
+            Compiler* compiler;
+            Assert.Equal(Result.Success, cross.ContextCreateCompiler(context, Backend.None, ir, CaptureMode.TakeOwnership, &compiler));
+            Resources* resources;
+            Assert.Equal(Result.Success, cross.CompilerCreateShaderResources(compiler, &resources));
+            ReflectedResource* uniforms;
+            nuint count;
+            Assert.Equal(Result.Success, cross.ResourcesGetResourceListForType(resources, ResourceType.UniformBuffer, &uniforms, &count));
+            uint block = 0;
+            foreach (var uniform in new ReadOnlySpan<ReflectedResource>(uniforms, (int)count))
+            {
+                if (cross.CompilerGetDecoration(compiler, uniform.Id, Decoration.DescriptorSet) != 0
+                    || cross.CompilerGetDecoration(compiler, uniform.Id, Decoration.Binding) != 0) continue;
+                Assert.Equal(0u, block);
+                block = uniform.BaseTypeId;
+            }
+            Assert.NotEqual(0u, block);
+            CrossType* type = cross.CompilerGetTypeHandle(compiler, block);
+            nuint size;
+            Assert.Equal(Result.Success, cross.CompilerGetDeclaredStructSize(compiler, type, &size));
+            Assert.Equal((nuint)bytes, size);
+            Assert.Equal((uint)members.Length, cross.TypeGetNumMemberTypes(type));
+            for (uint i = 0; i < members.Length; i++)
+            {
+                var member = members[i];
+                Assert.Equal(member.Name, cross.CompilerGetMemberNameS(compiler, block, i));
+                Assert.Equal(member.Offset, (uint)Marshal.OffsetOf<T>(member.Name));
+                uint offset;
+                Assert.Equal(Result.Success, cross.CompilerTypeStructMemberOffset(compiler, type, i, &offset));
+                Assert.Equal(member.Offset, offset);
+                nuint memberSize;
+                Assert.Equal(Result.Success, cross.CompilerGetDeclaredStructMemberSize(compiler, type, i, &memberSize));
+                Assert.Equal(member.Size, memberSize);
+                if (member.Size > 16)
+                {
+                    // Slang can wrap a std140 array in a single-member struct.
+                    CrossType* array = cross.CompilerGetTypeHandle(compiler, cross.TypeGetMemberType(type, i));
+                    CrossType* owner = type;
+                    uint index = i;
+                    if (cross.TypeGetBasetype(array) == Basetype.Struct)
+                    {
+                        Assert.Equal(1u, cross.TypeGetNumMemberTypes(array));
+                        uint wrappedOffset;
+                        Assert.Equal(Result.Success, cross.CompilerTypeStructMemberOffset(compiler, array, 0, &wrappedOffset));
+                        Assert.Equal(0u, wrappedOffset);
+                        owner = array;
+                        index = 0;
+                        array = cross.CompilerGetTypeHandle(compiler, cross.TypeGetMemberType(owner, index));
+                    }
+                    Assert.Equal(1u, cross.TypeGetNumArrayDimensions(array));
+                    Assert.Equal(8u, cross.TypeGetArrayDimension(array, 0));
+                    uint stride;
+                    Assert.Equal(Result.Success, cross.CompilerTypeStructMemberArrayStride(compiler, owner, index, &stride));
+                    Assert.Equal(16u, stride);
+                }
+            }
+        }
+        finally
+        {
+            cross.ContextDestroy(context);
+        }
+    }
+}

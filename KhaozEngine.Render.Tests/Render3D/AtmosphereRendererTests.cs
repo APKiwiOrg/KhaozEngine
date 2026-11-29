@@ -6,6 +6,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
@@ -49,7 +50,6 @@ public sealed class AtmosphereRendererTests
     [InlineData("SkinnedModelDissolve", 4)]
     [InlineData("Splat", 3)]
     [InlineData("TileGround", 3)]
-    [InlineData("Sky", 1)]
     [InlineData("Water", 7)]
     [InlineData("Decal", 4)]
     [InlineData("Particle", 6)]
@@ -71,7 +71,6 @@ public sealed class AtmosphereRendererTests
             "SkinnedModelDissolve" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag),
             "Splat" => (ShaderSources.SplatVert, ShaderSources.SplatFrag),
             "TileGround" => (ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag),
-            "Sky" => (ShaderSources.SkyVert, ShaderSources.SkyFrag),
             "Water" => (ShaderSources.WaterVert, ShaderSources.WaterFrag),
             "Decal" => (ShaderSources.DecalVert, ShaderSources.DecalFrag),
             "Particle" => (ShaderSources.ParticleVert, ShaderSources.ParticleFrag),
@@ -288,6 +287,58 @@ public sealed class AtmosphereRendererTests
         }
         Assert.False(Assert.IsType<FakeBuffer>(atmosphere.Uniforms).Disposed);
         Assert.False(Assert.IsType<FakeTexture>(atmosphere.SkyView).Disposed);
+    }
+
+    [Theory]
+    [InlineData("sky.background")]
+    [InlineData("sky.starfield")]
+    public void BackgroundPipeline_ReusesItsCompiledSetWithReadOnlyFarDepthAfterOutputChange(string id)
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var resources = new RenderResources(device, 8, 8, hdrColor: false);
+        using var sky = id == "sky.background" ? new SkyRenderer(device, resources.ColorDepthFB.Outputs) : null;
+        using var starfield = sky is null ? new StarfieldRenderer(device, resources.ColorDepthFB.Outputs) : null;
+        var original = Assert.Single(factory.Pipelines);
+        resources.Resize(8, 8, mipped: false, sampleCount: 4, bloomEnabled: false, hdrColor: false);
+        var multisampled = resources.ColorDepthFB.Outputs;
+        if (sky is not null) sky.SetOutputs(multisampled);
+        else starfield!.SetOutputs(multisampled);
+
+        using var commands = new NullGpuCommandList();
+        IGpuPipeline? bound = null;
+        commands.PipelineBinding = pipeline => bound = pipeline;
+        if (sky is not null)
+            sky.Draw(commands, resources, Matrix4x4.Identity, Matrix4x4.Identity, Vector3.UnitY, new SkySettings());
+        else starfield!.Draw(commands, resources, Color.Black);
+        var rebuilt = Assert.IsType<FakePipeline>(bound);
+        Assert.True(original.Disposed);
+        Assert.False(rebuilt.Disposed);
+
+        GpuShaderBinding[] expected = id == "sky.background"
+            ? [new("Sky", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+               new("Atmosphere", 0, 1, GpuResourceKind.UniformBuffer, 1, 1),
+               new("AtmoSkyView", 0, 2, GpuResourceKind.TextureReadOnly, 0, 0),
+               new("AtmoSkySampler", 0, 3, GpuResourceKind.Sampler, 0, 0)]
+            : [new("Starfield", 0, 0, GpuResourceKind.UniformBuffer, 0, 0)];
+        foreach (var (pipeline, samples) in new[] { (original, 1), (rebuilt, 4) })
+        {
+            var request = Assert.IsType<FakeGraphicsPipelineRequest>(pipeline.Request);
+            var program = Assert.IsType<GpuShaderProgram>(request.Program);
+            Assert.Equal(id, program.Id);
+            Assert.Empty(program.Variant);
+            Assert.Equal(expected, program.Bindings);
+            var desc = request.Description;
+            var elements = Assert.IsType<FakeResourceLayout>(Assert.Single(desc.ResourceLayouts)).Description.Elements;
+            Assert.Equal(expected.Select(binding => (binding.Name, binding.Kind)), elements.Select(element => (element.Name, element.Kind)));
+            Assert.All(elements, element => Assert.Equal(GpuShaderStages.Fragment, element.Stages));
+            Assert.Equal(GpuPrimitiveTopology.TriangleList, desc.Topology);
+            Assert.Empty(desc.VertexLayouts);
+            Assert.Equal(new GpuDepthStencilState(true, false, GpuComparison.Equal), desc.DepthStencil);
+            Assert.Equal(samples, desc.Outputs.SampleCount);
+        }
+        Assert.Same(original.Request!.Value.Description.ShaderSet, rebuilt.Request!.Value.Description.ShaderSet);
+        Assert.False(Assert.IsType<FakeShaderSet>(rebuilt.Request.Value.Description.ShaderSet).Disposed);
     }
 
     [Theory]

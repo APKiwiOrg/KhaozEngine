@@ -17,12 +17,14 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/post/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
 | `KhaozEngine.Render3D` | `Shaders/post/programs.json` | `post.transitionSolid`, `post.transitionCrossfade`, `post.motionVectorsView` | `TransitionRenderer`, `MotionVectorsView` |
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.transmittance`, `sky.multi-scattering`, `sky.sky-view` | `AtmosphereRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.background` | `SkyRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.starfield` | `StarfieldRenderer` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
 set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
 through the `khaoz.sprite` module, so both programs carry byte-identical vertex payloads. `Render3DShaderBundle`
-loads Render3D's bundle for the post chain, transitions, motion-vectors view and atmosphere LUTs. The blit
-samples the chain output with the orientation and transparency settings.
+loads Render3D's bundle for the post chain, transitions, motion-vectors view, atmosphere LUTs and backgrounds.
+The blit samples the chain output with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
 defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
 FXAA samples mip zero because the final blit generates the mip chain after FXAA. Both bloom blur axes share
@@ -40,6 +42,12 @@ the same flip to align its motion target with the final image and tests the back
 The atmosphere LUTs use top-left pixel centres and the shared `khaoz.atmosphere` transport. Transmittance
 integrates without input textures. Multi-scattering samples transmittance, and sky view samples both static
 LUTs. Physical settings invalidate the static pair, while sky view draws each enabled frame.
+The two background programs draw at the cleared far plane with a read-only Equal depth test. Both read
+pixel centres from position, and both paint alpha 1. The sky uses the shared directional LUT lookup and
+solar disc in `khaoz.atmosphere`. Its physical branch selects discs from uniform data so the one-pixel
+feather derivatives run before the planet-limb test discards radiance. The starfield hashes a fixed cell
+grid in screen space. Both renderers load their programs at construction and reuse the shader sets when
+the output pipeline is rebuilt.
 The Effects shaders use `TonemapCommonGlsl` for display-space overlays. Render3D's remaining GLSL fullscreen
 stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, target outlines and the
 temporal resolve and its supporting passes. The GLSL programs go through `CreateShadersFromSpirv`.
@@ -368,7 +376,8 @@ varying is a vertex input, vertex output or fragment input that is not a system 
 - The vertex output and the fragment input declare `SV_Position` after their user varyings. With the position
   first in one stage only, FXC places the first varying in a different register in each stage.
   A fragment that only consumes the first UV may declare that varying alone. A uniform fill such as
-  `post.transitionSolid` needs no fragment inputs.
+  `post.transitionSolid` needs no fragment inputs. The sky and starfield read only pixel position, so
+  their vertex entry points return only position. FXC can then link it in the same register in both stages.
 - A vertex stage with user varying outputs declares every output, the position included, in its return value
   (a struct with the position as its last field). FXC's register order for outputs split between `out`
   parameters and the return value is unverified, so the build step refuses that shape, and a position `out`

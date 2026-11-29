@@ -134,12 +134,8 @@ bool device::wait_until(std::unique_lock<std::mutex>& lock, timeline_wait reques
     wait_info.semaphoreCount = 1;
     wait_info.pSemaphores = &timeline_;
     wait_info.pValues = &request.cutoff;
-    ++active_waits_;
-    lock.unlock();
-    const VkResult result = api.vkWaitSemaphores(handle, &wait_info, request.timeout_ns);
-    lock.lock();
-    if (--active_waits_ == 0)
-        waits_drained_.notify_all();
+    const auto result =
+        while_unlocked(lock, [&] { return api.vkWaitSemaphores(handle, &wait_info, request.timeout_ns); });
     if (result == VK_TIMEOUT)
         return false;
     queue_check(result, "Could not wait for GPU completion");

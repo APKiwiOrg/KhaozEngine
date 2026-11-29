@@ -52,7 +52,6 @@ internal sealed unsafe partial class CppGpuFactory(CppGpuDevice device) : IGpuRe
     public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
         => throw Unsupported(nameof(CreateShadersFromSpirv));
 
-    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => throw Unsupported(nameof(CreateShaders));
     public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => throw Unsupported(nameof(CreateComputeShaderFromSpirv));
     public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
         => throw Unsupported(nameof(CreateComputeShaderFromSpirv));

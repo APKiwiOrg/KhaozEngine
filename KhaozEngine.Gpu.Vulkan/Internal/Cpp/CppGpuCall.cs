@@ -59,6 +59,15 @@ internal static unsafe class CppGpuCall
                 ExistingMode = (GpuMapMode)refusal.existing_map_mode,
                 Command = operation,
             },
+            KHAOZ_GPU_REASON_FLOAT_CONTROLS => new GpuShaderPolicyUnsupportedException(
+                GpuShaderPolicyRefusal.FloatControlsUnavailable, (GpuShaderStages)refusal.shader_stage),
+            KHAOZ_GPU_REASON_SPIRV_LENGTH => SpirvLength((int)refusal.invalid_value, message),
+            KHAOZ_GPU_REASON_SHADER_MODULE => new VulkanResultException(VulkanResultRefusal.NativeCallFailed, message)
+            {
+                Call = "vkCreateShaderModule",
+                ResultCode = refusal.driver_result,
+                ResultToken = VulkanResultCodes.Token(refusal.driver_result),
+            },
             KHAOZ_GPU_REASON_SAMPLER_ADDRESS =>
                 new ArgumentOutOfRangeException("value", (GpuSamplerAddress)refusal.invalid_value, message),
             KHAOZ_GPU_REASON_SAMPLER_FILTER =>
@@ -78,6 +87,13 @@ internal static unsafe class CppGpuCall
             },
         };
     }
+
+    internal static ShaderValidationArgumentException SpirvLength(int byteLength, string message)
+        => new(ShaderValidationRefusal.SpirvLengthInvalid, message, "spirv")
+        {
+            ByteLength = byteLength,
+            WordBytes = sizeof(uint),
+        };
 
     internal static string Message(string operation)
     {
@@ -105,6 +121,7 @@ internal static unsafe class CppGpuCall
         khaoz_gpu_kind.KHAOZ_GPU_KIND_FENCE => "fence",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_TEXTURE => "texture",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_SAMPLER => "sampler",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_SHADER_PROGRAM => "shader program",
         _ => "resource",
     };
 }

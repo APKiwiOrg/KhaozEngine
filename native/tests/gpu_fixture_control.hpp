@@ -18,4 +18,8 @@ enum class gpu_fixture_command : uint8_t {
     release_submit,
     report_during_submit,
     release_only_waited_submissions,
+    disable_float_controls,
+    hold_shader_creation,
+    await_shader_creation,
+    release_shader_creation,
 };

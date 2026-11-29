@@ -3,6 +3,7 @@
 #include "image_layout_tracker.hpp"
 #include "loader.hpp"
 #include "memory.hpp"
+#include "shader_module_cache.hpp"
 #include "validation.hpp"
 
 #include <array>
@@ -21,6 +22,7 @@ struct adapter {
     uint32_t queue_family{};
     bool llvmpipe{};
     bool portability_subset{};
+    bool shader_float_controls{};
     std::array<uint8_t, 16> persistent_id{};
     const char* rejection{};
 };
@@ -104,15 +106,33 @@ class device {
     void release() noexcept;
     void deliver_validation() noexcept { validation_.deliver(); }
 
+    template <class F> auto while_unlocked(std::unique_lock<std::mutex>& lock, F operation) {
+        const unlocked_operation active{*this, lock};
+        return operation();
+    }
+
     std::mutex mutex;
     VolkDeviceTable api{};
     VkDevice handle{};
+    shader_module_cache shader_modules{api, handle};
     VmaAllocator allocator{};
     adapter physical{};
     bool sampler_anisotropy{};
     bool sampler_lod_bias{};
 
   private:
+    class unlocked_operation {
+      public:
+        unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock);
+        ~unlocked_operation();
+        unlocked_operation(const unlocked_operation&) = delete;
+        unlocked_operation& operator=(const unlocked_operation&) = delete;
+
+      private:
+        device& owner_;
+        std::unique_lock<std::mutex>& lock_;
+    };
+
     void create_instance(uint32_t validation_mode);
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
@@ -141,8 +161,8 @@ class device {
     bool texture_setup_sealed_{};
     std::array<std::shared_ptr<buffer>, 4> free_uploads_{};
     size_t free_upload_count_{};
-    std::condition_variable waits_drained_;
-    size_t active_waits_{};
+    std::condition_variable operations_drained_;
+    size_t active_operations_{};
     bool closing_{};
     khaoz_gpu_handle token_{};
     VkResult fault_{VK_SUCCESS};

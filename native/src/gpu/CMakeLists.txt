@@ -11,11 +11,13 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/adapter.cpp vulkan/device.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/validation.cpp
+    vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp)
 
 if(BUILD_TESTING)
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
-        ../../tests/test_gpu_image_layout.cpp vulkan/image_layout_tracker.cpp)
+        ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp
+        vulkan/image_layout_tracker.cpp vulkan/shader_module_cache.cpp)
     target_include_directories(khaoz_native_gpu_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_gpu_tests PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings Threads::Threads khaoz_native_gpu_deps)
     set_target_properties(khaoz_native_gpu_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -55,12 +57,14 @@ if(BUILD_TESTING)
         endforeach()
     endfunction()
 
-    add_gpu_suite(Abi DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled)
+    add_gpu_suite(Abi DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
+        ShaderModuleCacheUsesBytesEntryAndPrecision)
     add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
-        SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation)
+        SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation
+        ShaderProgramCreatesModulesAndRetainsDeviceOwnership)
     if(UNIX)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
@@ -73,7 +77,8 @@ if(BUILD_TESTING)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait InconclusiveWait LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
             PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
-            ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation)
+            ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation
+            PreciseShaderProgramRequiresFloatControls)
 
     endif()
 endif()

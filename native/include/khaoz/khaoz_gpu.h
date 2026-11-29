@@ -43,7 +43,10 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_ALREADY_MAPPED = 28,
     KHAOZ_GPU_REASON_UPLOAD_DATA = 29,
     KHAOZ_GPU_REASON_SAMPLER_ADDRESS = 30,
-    KHAOZ_GPU_REASON_SAMPLER_FILTER = 31
+    KHAOZ_GPU_REASON_SAMPLER_FILTER = 31,
+    KHAOZ_GPU_REASON_FLOAT_CONTROLS = 32,
+    KHAOZ_GPU_REASON_SPIRV_LENGTH = 33,
+    KHAOZ_GPU_REASON_SHADER_MODULE = 34
 };
 
 enum khaoz_gpu_kind {
@@ -52,7 +55,8 @@ enum khaoz_gpu_kind {
     KHAOZ_GPU_KIND_COMMANDS = 3,
     KHAOZ_GPU_KIND_FENCE = 4,
     KHAOZ_GPU_KIND_TEXTURE = 5,
-    KHAOZ_GPU_KIND_SAMPLER = 6
+    KHAOZ_GPU_KIND_SAMPLER = 6,
+    KHAOZ_GPU_KIND_SHADER_PROGRAM = 7
 };
 
 enum khaoz_gpu_buffer_usage {
@@ -79,6 +83,7 @@ typedef struct khaoz_gpu_refusal {
     uint32_t existing_map_mode;
     uint32_t requested_map_mode;
     uint32_t invalid_value;
+    uint32_t shader_stage;
 } khaoz_gpu_refusal;
 
 enum khaoz_gpu_validation_mode {
@@ -133,6 +138,7 @@ typedef struct khaoz_gpu_device_info {
     uint32_t device_lost;
     uint32_t sampler_anisotropy;
     uint32_t sampler_lod_bias;
+    uint32_t shader_float_controls;
 } khaoz_gpu_device_info;
 
 typedef struct khaoz_gpu_buffer_desc {
@@ -229,6 +235,44 @@ typedef struct khaoz_gpu_sampler_desc {
     int32_t mip_lod_bias;
 } khaoz_gpu_sampler_desc;
 
+enum khaoz_gpu_resource_kind {
+    KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER = 0,
+    KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY = 1,
+    KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE = 2,
+    KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY = 3,
+    KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE = 4,
+    KHAOZ_GPU_RESOURCE_SAMPLER = 5
+};
+
+enum khaoz_gpu_shader_stage { KHAOZ_GPU_SHADER_VERTEX = 1, KHAOZ_GPU_SHADER_FRAGMENT = 16 };
+
+typedef struct khaoz_gpu_shader_stage_desc {
+    uint32_t size;
+    uint32_t version;
+    const void* spirv;
+    const char* entry_point;
+    uint32_t spirv_bytes;
+    uint32_t entry_point_bytes;
+    uint32_t precise;
+} khaoz_gpu_shader_stage_desc;
+
+typedef struct khaoz_gpu_shader_binding {
+    uint32_t size;
+    uint32_t version;
+    uint32_t set;
+    uint32_t binding;
+    uint32_t kind;
+} khaoz_gpu_shader_binding;
+
+typedef struct khaoz_gpu_shader_program_desc {
+    uint32_t size;
+    uint32_t version;
+    const khaoz_gpu_shader_stage_desc* vertex;
+    const khaoz_gpu_shader_stage_desc* fragment;
+    const khaoz_gpu_shader_binding* bindings;
+    uint32_t binding_count;
+} khaoz_gpu_shader_program_desc;
+
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* desc, khaoz_gpu_handle* device,
                                                           khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle device, khaoz_gpu_device_info* info,
@@ -295,6 +339,12 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_unmap(khaoz_gpu_handle devic
                                                           khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_sampler_create(khaoz_gpu_handle device, const khaoz_gpu_sampler_desc* desc,
                                                            khaoz_gpu_handle* sampler, khaoz_gpu_refusal* refusal);
+
+/* Descriptors and their contents are borrowed through the call. Entry point length excludes any terminator. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_shader_program_create(khaoz_gpu_handle device,
+                                                                  const khaoz_gpu_shader_program_desc* desc,
+                                                                  khaoz_gpu_handle* program,
+                                                                  khaoz_gpu_refusal* refusal);
 
 #ifdef __cplusplus
 }

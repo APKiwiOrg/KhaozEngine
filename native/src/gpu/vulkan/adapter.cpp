@@ -55,11 +55,15 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
         .driverInfo = {},
         .conformanceVersion = {},
     };
+    auto controls =
+        info<VkPhysicalDeviceFloatControlsProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES);
+    driver.pNext = &controls;
     auto id = info<VkPhysicalDeviceIDProperties>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES);
     id.pNext = &driver;
     auto extended = info<VkPhysicalDeviceProperties2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2);
     extended.pNext = &id;
     api.vkGetPhysicalDeviceProperties2(candidate, &extended);
+    result.shader_float_controls = controls.shaderSignedZeroInfNanPreserveFloat32 != VK_FALSE;
     result.llvmpipe =
         driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE || contains(result.properties.deviceName, "llvmpipe");
     std::ranges::copy(id.deviceUUID, result.persistent_id.begin());

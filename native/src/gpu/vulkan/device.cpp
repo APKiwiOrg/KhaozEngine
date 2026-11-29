@@ -217,7 +217,20 @@ khaoz_gpu_device_info device::describe() const {
     description.device_lost = is_lost();
     description.sampler_anisotropy = sampler_anisotropy;
     description.sampler_lod_bias = sampler_lod_bias;
+    description.shader_float_controls = physical.shader_float_controls;
     return description;
+}
+
+device::unlocked_operation::unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock)
+    : owner_(owner), lock_(lock) {
+    ++owner_.active_operations_;
+    lock_.unlock();
+}
+
+device::unlocked_operation::~unlocked_operation() {
+    lock_.lock();
+    if (--owner_.active_operations_ == 0)
+        owner_.operations_drained_.notify_all();
 }
 
 void device::close(std::unique_lock<std::mutex>& lock) {
@@ -233,7 +246,7 @@ void device::close(std::unique_lock<std::mutex>& lock) {
 
     if (result == VK_ERROR_DEVICE_LOST)
         publish_fault(result);
-    waits_drained_.wait(lock, [&] { return active_waits_ == 0; });
+    operations_drained_.wait(lock, [&] { return active_operations_ == 0; });
 }
 
 device::~device() { release(); }
@@ -242,6 +255,7 @@ void device::release() noexcept {
     if (handle != VK_NULL_HANDLE) {
         texture_setup_.reset();
         pending_.clear();
+        shader_modules.clear();
         for (auto& chunk : free_uploads_)
             chunk.reset();
         if (allocator != nullptr)

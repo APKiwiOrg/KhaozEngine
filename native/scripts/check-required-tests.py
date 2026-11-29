@@ -38,6 +38,7 @@ REQUIRED = {
     "managed-gpu": {
         GPU_CLASS + case for case in (
             "HeadlessCreationUsesTheCandidate",
+            "CompiledGraphicsProgramCreatesShaderSet",
             "BufferUploadAndReadbackUseTheCompletionFence",
             "SampledTextureUploadReachesRgbaReadback",
             "SamplerFactoryReportsInvalidEnumValues",
@@ -66,6 +67,8 @@ REQUIRED = {
     "managed-gpu-wait": {
         GPU_CLASS + case for case in (
             "InconclusiveWaitPreservesWorkForTheNextDrain",
+            "PreciseVertexProgramRefusesMissingFloatControls",
+            "ShaderCompilationDoesNotBlockFencePolling",
             "ChildDisposalSurvivesFailedDeviceTeardown",
             "OrdinaryTextureReadMapDrainsSubmittedWork",
             "IdleTextureWriteMapDoesNotDrainUnrelatedWork",

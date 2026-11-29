@@ -72,7 +72,7 @@ python3 native/scripts/check-native-abi.py --source
 
 ## GPU domain
 
-The `gpu` domain implements headless C++ Vulkan buffer and texture transfers. Product CI builds it into
+The `gpu` domain implements headless C++ Vulkan transfers and shader module creation. Product CI builds it into
 all four RIDs. The library loads without a Vulkan driver. Device creation resolves the system
 loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
 host-visible memory. A caller can pass a name or a synchronous selection callback. The managed
@@ -81,7 +81,7 @@ Selection uses an enumerated snapshot and may create another device before retur
 The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
 
 GPU ABI 6 uses size and shape version fields on input descriptors. Device, buffer, texture,
-sampler, command list and fence handles are opaque 64-bit tokens. They are valid only in the
+sampler, shader program, command list and fence handles are opaque 64-bit tokens. They are valid only in the
 creating process.
 The refusal record supplies a reason and, for ownership and kind refusals, the offending
 handle and the expected and actual identifiers. Vulkan call failures carry the driver result.
@@ -100,6 +100,11 @@ Each recording tracks layouts by image, aspect, mip and layer and restores resti
 when it ends. Upload storage is reused after the
 completion timeline releases it. Samplers support point and linear filters and use
 anisotropy when it is available. LOD bias is disabled on portability-subset adapters.
+Compiled graphics programs supply SPIR-V, entry names, precision flags and reflected
+bindings. The device caches modules by the effective words, entry name and precision.
+Precise shaders require the adapter's binary32 signed-zero, infinity and NaN preservation.
+Creation releases the device mutex for module lookup and driver work. Teardown waits for
+active creation before releasing the module cache.
 Render targets, depth textures, multisampling, generated mipmaps, pipelines, compute
 and timestamps are unavailable.
 

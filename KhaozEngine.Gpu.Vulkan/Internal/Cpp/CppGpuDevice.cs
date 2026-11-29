@@ -27,6 +27,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
             supportsShadowMaps: false, supportsCompletionFences: true)
         {
             MaxFragmentStorageBuffers = 0,
+            SupportsShaderFloatControls = info.shader_float_controls != 0,
         };
         var factory = new CppGpuFactory(this);
         Factory = factory;

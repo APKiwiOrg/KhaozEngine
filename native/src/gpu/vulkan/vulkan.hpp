@@ -32,14 +32,14 @@ template <class T, class Query> VkResult enumerate(std::vector<T>& items, Query 
     return result;
 }
 
-inline void check(VkResult result, const char* message) {
+inline void check(VkResult result, const char* message, khaoz_gpu_reason reason = KHAOZ_GPU_REASON_DRIVER) {
     if (result == VK_SUCCESS) {
         return;
     }
     if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
-        gpu::refuse(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_GPU_REASON_DRIVER, message, 0, result);
+        gpu::refuse(KHAOZ_ERROR_OUT_OF_MEMORY, reason, message, 0, result);
     }
-    gpu::refuse(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, message, 0, result);
+    gpu::refuse(KHAOZ_ERROR_INTERNAL, reason, message, 0, result);
 }
 
 inline void require_unfaulted(VkResult result) {

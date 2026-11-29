@@ -37,6 +37,9 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_UPLOAD_DATA = 29,
     KHAOZ_GPU_REASON_SAMPLER_ADDRESS = 30,
     KHAOZ_GPU_REASON_SAMPLER_FILTER = 31,
+    KHAOZ_GPU_REASON_FLOAT_CONTROLS = 32,
+    KHAOZ_GPU_REASON_SPIRV_LENGTH = 33,
+    KHAOZ_GPU_REASON_SHADER_MODULE = 34,
 }
 
 internal enum khaoz_gpu_kind
@@ -47,6 +50,7 @@ internal enum khaoz_gpu_kind
     KHAOZ_GPU_KIND_FENCE = 4,
     KHAOZ_GPU_KIND_TEXTURE = 5,
     KHAOZ_GPU_KIND_SAMPLER = 6,
+    KHAOZ_GPU_KIND_SHADER_PROGRAM = 7,
 }
 
 internal enum khaoz_gpu_buffer_usage
@@ -99,6 +103,9 @@ internal partial struct khaoz_gpu_refusal
 
     [NativeTypeName("uint32_t")]
     public uint invalid_value;
+
+    [NativeTypeName("uint32_t")]
+    public uint shader_stage;
 }
 
 internal enum khaoz_gpu_validation_mode
@@ -189,6 +196,9 @@ internal partial struct khaoz_gpu_device_info
 
     [NativeTypeName("uint32_t")]
     public uint sampler_lod_bias;
+
+    [NativeTypeName("uint32_t")]
+    public uint shader_float_controls;
 
     [InlineArray(256)]
     public partial struct _adapter_name_e__FixedBuffer
@@ -376,6 +386,85 @@ internal partial struct khaoz_gpu_sampler_desc
     public int mip_lod_bias;
 }
 
+internal enum khaoz_gpu_resource_kind
+{
+    KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER = 0,
+    KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY = 1,
+    KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE = 2,
+    KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY = 3,
+    KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE = 4,
+    KHAOZ_GPU_RESOURCE_SAMPLER = 5,
+}
+
+internal enum khaoz_gpu_shader_stage
+{
+    KHAOZ_GPU_SHADER_VERTEX = 1,
+    KHAOZ_GPU_SHADER_FRAGMENT = 16,
+}
+
+internal unsafe partial struct khaoz_gpu_shader_stage_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("const void *")]
+    public void* spirv;
+
+    [NativeTypeName("const char *")]
+    public sbyte* entry_point;
+
+    [NativeTypeName("uint32_t")]
+    public uint spirv_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint entry_point_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint precise;
+}
+
+internal partial struct khaoz_gpu_shader_binding
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint set;
+
+    [NativeTypeName("uint32_t")]
+    public uint binding;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+}
+
+internal unsafe partial struct khaoz_gpu_shader_program_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("const khaoz_gpu_shader_stage_desc *")]
+    public khaoz_gpu_shader_stage_desc* vertex;
+
+    [NativeTypeName("const khaoz_gpu_shader_stage_desc *")]
+    public khaoz_gpu_shader_stage_desc* fragment;
+
+    [NativeTypeName("const khaoz_gpu_shader_binding *")]
+    public khaoz_gpu_shader_binding* bindings;
+
+    [NativeTypeName("uint32_t")]
+    public uint binding_count;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -477,6 +566,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_sampler_create([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_sampler_desc *")] khaoz_gpu_sampler_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* sampler, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_shader_program_create([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_shader_program_desc *")] khaoz_gpu_shader_program_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* program, khaoz_gpu_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_GPU_DESCRIPTOR_VERSION 2u")]
     public const uint KHAOZ_GPU_DESCRIPTOR_VERSION = 2U;

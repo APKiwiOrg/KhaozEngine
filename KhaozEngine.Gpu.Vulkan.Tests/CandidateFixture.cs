@@ -20,6 +20,10 @@ internal sealed class CandidateFixture : IDisposable
         AwaitSubmit = 11,
         ReleaseSubmit = 12,
         ReleaseOnlyWaitedSubmissions = 14,
+        DisableFloatControls = 15,
+        HoldShaderCreation = 16,
+        AwaitShaderCreation = 17,
+        ReleaseShaderCreation = 18,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

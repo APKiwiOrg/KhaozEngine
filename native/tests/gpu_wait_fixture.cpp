@@ -34,6 +34,10 @@ bool hold_submit{};
 bool submit_entered{};
 bool report_during_submit{};
 bool release_only_waited_submissions{};
+bool disable_next_float_controls{};
+bool disable_float_controls{};
+bool hold_shader_creation{};
+bool shader_creation_entered{};
 
 void report_validation_error();
 
@@ -181,9 +185,40 @@ VKAPI_ATTR void VKAPI_CALL features(VkPhysicalDevice device, VkPhysicalDeviceFea
     }
 }
 
+VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties_out) {
+    const auto query =
+        entry_point<PFN_vkGetPhysicalDeviceProperties2>(instance_proc(held_instance, "vkGetPhysicalDeviceProperties2"));
+    query(device, properties_out);
+    if (!disable_float_controls)
+        return;
+    for (auto* extension = static_cast<VkBaseOutStructure*>(properties_out->pNext); extension != nullptr;
+         extension = extension->pNext) {
+        if (extension->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES) {
+            // Vulkan pNext headers identify the concrete structure before it is accessed.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            reinterpret_cast<VkPhysicalDeviceFloatControlsProperties*>(extension)
+                ->shaderSignedZeroInfNanPreserveFloat32 = VK_FALSE;
+        }
+    }
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_shader(VkDevice device, const VkShaderModuleCreateInfo* desc,
+                                             const VkAllocationCallbacks* allocator, VkShaderModule* result) {
+    {
+        std::unique_lock lock(control);
+        if (hold_shader_creation) {
+            shader_creation_entered = true;
+            changed.notify_all();
+            changed.wait(lock, [] { return !hold_shader_creation; });
+        }
+    }
+    return find<PFN_vkCreateShaderModule>(device, "vkCreateShaderModule")(device, desc, allocator, result);
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc, const VkAllocationCallbacks* allocator,
                                                VkInstance* result) {
     reject_adapters = std::exchange(reject_next_adapters, false);
+    disable_float_controls = std::exchange(disable_next_float_controls, false);
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
     if (std::exchange(require_sync_validation, false)) {
@@ -213,6 +248,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(submit);
     if (symbol == "vkWaitSemaphores")
         return entry_point<PFN_vkVoidFunction>(wait);
+    if (symbol == "vkCreateShaderModule")
+        return entry_point<PFN_vkVoidFunction>(create_shader);
     if (symbol == "vkDeviceWaitIdle")
         return entry_point<PFN_vkVoidFunction>(idle);
     if (symbol == "vkDestroyDevice")
@@ -274,6 +311,20 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::release_only_waited_submissions:
         release_only_waited_submissions = true;
         break;
+    case gpu_fixture_command::disable_float_controls:
+        disable_next_float_controls = true;
+        break;
+    case gpu_fixture_command::hold_shader_creation:
+        hold_shader_creation = true;
+        shader_creation_entered = false;
+        break;
+    case gpu_fixture_command::await_shader_creation:
+        changed.wait(lock, [] { return shader_creation_entered || !hold_shader_creation; });
+        break;
+    case gpu_fixture_command::release_shader_creation:
+        hold_shader_creation = false;
+        changed.notify_all();
+        break;
     }
 }
 
@@ -290,6 +341,8 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
         return entry_point<PFN_vkVoidFunction>(create_instance);
     if (symbol == "vkEnumeratePhysicalDevices")
         return entry_point<PFN_vkVoidFunction>(enumerate_devices);
+    if (symbol == "vkGetPhysicalDeviceProperties2")
+        return entry_point<PFN_vkVoidFunction>(properties);
     if (symbol == "vkGetPhysicalDeviceFeatures2")
         return entry_point<PFN_vkVoidFunction>(features);
     if (symbol == "vkGetDeviceProcAddr" && instance != VK_NULL_HANDLE) {

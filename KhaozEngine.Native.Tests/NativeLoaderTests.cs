@@ -114,12 +114,12 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_refusal.expected_owner), nameof(khaoz_gpu_refusal.actual_owner),
                  nameof(khaoz_gpu_refusal.expected_kind), nameof(khaoz_gpu_refusal.actual_kind),
                  nameof(khaoz_gpu_refusal.existing_map_mode), nameof(khaoz_gpu_refusal.requested_map_mode),
-                 nameof(khaoz_gpu_refusal.invalid_value)]);
+                 nameof(khaoz_gpu_refusal.invalid_value), nameof(khaoz_gpu_refusal.shader_stage)]);
             CheckGpuLayout<khaoz_gpu_device_info>(native, ref member,
                 [nameof(khaoz_gpu_device_info.adapter_name), nameof(khaoz_gpu_device_info.validation_armed),
                  nameof(khaoz_gpu_device_info.validation_errors), nameof(khaoz_gpu_device_info.software_adapter),
                  nameof(khaoz_gpu_device_info.device_lost), nameof(khaoz_gpu_device_info.sampler_anisotropy),
-                 nameof(khaoz_gpu_device_info.sampler_lod_bias)]);
+                 nameof(khaoz_gpu_device_info.sampler_lod_bias), nameof(khaoz_gpu_device_info.shader_float_controls)]);
             CheckGpuLayout<khaoz_gpu_texture_desc>(native, ref member,
                 [nameof(khaoz_gpu_texture_desc.size), nameof(khaoz_gpu_texture_desc.version),
                  nameof(khaoz_gpu_texture_desc.width), nameof(khaoz_gpu_texture_desc.height),
@@ -144,6 +144,19 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_sampler_desc.filter), nameof(khaoz_gpu_sampler_desc.address_u),
                  nameof(khaoz_gpu_sampler_desc.address_v), nameof(khaoz_gpu_sampler_desc.address_w),
                  nameof(khaoz_gpu_sampler_desc.max_anisotropy), nameof(khaoz_gpu_sampler_desc.mip_lod_bias)]);
+            CheckGpuLayout<khaoz_gpu_shader_stage_desc>(native, ref member,
+                [nameof(khaoz_gpu_shader_stage_desc.size), nameof(khaoz_gpu_shader_stage_desc.version),
+                 nameof(khaoz_gpu_shader_stage_desc.spirv), nameof(khaoz_gpu_shader_stage_desc.entry_point),
+                 nameof(khaoz_gpu_shader_stage_desc.spirv_bytes), nameof(khaoz_gpu_shader_stage_desc.entry_point_bytes),
+                 nameof(khaoz_gpu_shader_stage_desc.precise)]);
+            CheckGpuLayout<khaoz_gpu_shader_binding>(native, ref member,
+                [nameof(khaoz_gpu_shader_binding.size), nameof(khaoz_gpu_shader_binding.version),
+                 nameof(khaoz_gpu_shader_binding.set), nameof(khaoz_gpu_shader_binding.binding),
+                 nameof(khaoz_gpu_shader_binding.kind)]);
+            CheckGpuLayout<khaoz_gpu_shader_program_desc>(native, ref member,
+                [nameof(khaoz_gpu_shader_program_desc.size), nameof(khaoz_gpu_shader_program_desc.version),
+                 nameof(khaoz_gpu_shader_program_desc.vertex), nameof(khaoz_gpu_shader_program_desc.fragment),
+                 nameof(khaoz_gpu_shader_program_desc.bindings), nameof(khaoz_gpu_shader_program_desc.binding_count)]);
             Assert.Equal(0u, native(member));
         }
         finally

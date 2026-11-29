@@ -3,6 +3,7 @@ gpu.Abi.DescriptorVersion
 gpu.Abi.InvalidDevice
 gpu.Abi.LoaderUnavailable
 gpu.Abi.LayoutTrackerKeepsDepthStencilCoupled
+gpu.Abi.ShaderModuleCacheUsesBytesEntryAndPrecision
 gpu.Abi.RefusesCaseOnlyFilter
 gpu.Device.HeadlessDevice
 gpu.Device.BufferTransfer
@@ -13,6 +14,7 @@ gpu.Device.SelectorCanCreateAnotherDevice
 gpu.Device.TextureSubresourceTransfer
 gpu.Device.TextureCopyAllowsSizeCompatibleFormats
 gpu.Device.SamplerCreation
+gpu.Device.ShaderProgramCreatesModulesAndRetainsDeviceOwnership
 gpu.Wait.InconclusiveWait
 gpu.Wait.LossRetainsAcceptedUploadUntilIdleIsEstablished
 gpu.Wait.DestroyDrainsWorkHeldInFlight
@@ -21,3 +23,4 @@ gpu.Wait.PollAndReadDoNotWaitBehindSubmission
 gpu.Wait.ValidationSinkRunsOutsideSubmissionLock
 gpu.Wait.ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice
 gpu.Wait.OrdinaryTextureMapDeliversValidation
+gpu.Wait.PreciseShaderProgramRequiresFloatControls

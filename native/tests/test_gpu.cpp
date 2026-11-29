@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "gpu/abi_u32.hpp"
+#include "gpu_shader_fixture.hpp"
 #include "khaoz/khaoz_gpu.h"
 
 #include <array>
@@ -264,6 +265,42 @@ TEST_SUITE("GpuDevice") {
         REQUIRE(mapped.data != nullptr);
         CHECK(std::memcmp(mapped.data, bytes.data(), bytes.size()) == 0);
         ok(khaoz_gpu_texture_unmap(device.id, output, nullptr));
+        device.verify_and_close();
+    }
+
+    TEST_CASE("ShaderProgramCreatesModulesAndRetainsDeviceOwnership") {
+        using khaoz::gpu::abi_u32;
+        headless device;
+        headless foreign;
+        const khaoz_gpu_shader_stage_desc vertex{sizeof(vertex),
+                                                 KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                 shader_fixture_words.data(),
+                                                 "vert",
+                                                 shader_fixture_bytes,
+                                                 4,
+                                                 0};
+        khaoz_gpu_shader_stage_desc fragment = vertex;
+        fragment.entry_point = "frag";
+        const khaoz_gpu_shader_program_desc desc{
+            sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &vertex, &fragment, nullptr, 0};
+        khaoz_gpu_handle program{};
+        khaoz_gpu_refusal refusal{};
+        fragment.spirv_bytes = 3;
+        CHECK(khaoz_gpu_shader_program_create(device.id, &desc, &program, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_SPIRV_LENGTH));
+        CHECK(refusal.invalid_value == 3);
+        CHECK(refusal.shader_stage == abi_u32(KHAOZ_GPU_SHADER_FRAGMENT));
+
+        fragment.spirv_bytes = shader_fixture_bytes;
+        ok(khaoz_gpu_shader_program_create(device.id, &desc, &program, nullptr));
+        REQUIRE(program != 0);
+        CHECK(khaoz_gpu_resource_destroy(foreign.id, program, &refusal) == KHAOZ_ERROR_WRONG_OWNER);
+        CHECK(refusal.subject == program);
+        CHECK(refusal.expected_owner == foreign.id);
+        CHECK(refusal.actual_owner == device.id);
+        CHECK(refusal.actual_kind == abi_u32(KHAOZ_GPU_KIND_SHADER_PROGRAM));
+        ok(khaoz_gpu_resource_destroy(device.id, program, nullptr));
+        foreign.verify_and_close();
         device.verify_and_close();
     }
 
@@ -711,6 +748,42 @@ TEST_SUITE("GpuWait") {
         CHECK(destination == contents);
         device.verify_and_close();
         foreign.verify_and_close();
+    }
+
+    TEST_CASE("PreciseShaderProgramRequiresFloatControls") {
+        using khaoz::gpu::abi_u32;
+        const wait_control control;
+        control.invoke(gpu_fixture_command::disable_float_controls);
+        headless device;
+        khaoz_gpu_device_info info{};
+        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        CHECK(info.shader_float_controls == 0);
+        khaoz_gpu_shader_stage_desc vertex{sizeof(vertex),
+                                           KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                           shader_fixture_words.data(),
+                                           "vert",
+                                           shader_fixture_bytes,
+                                           4,
+                                           1};
+        const khaoz_gpu_shader_stage_desc fragment{sizeof(fragment),
+                                                   KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                   shader_fixture_words.data(),
+                                                   "frag",
+                                                   shader_fixture_bytes,
+                                                   4,
+                                                   0};
+        const khaoz_gpu_shader_program_desc desc{
+            sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &vertex, &fragment, nullptr, 0};
+        khaoz_gpu_handle program{};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_shader_program_create(device.id, &desc, &program, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_FLOAT_CONTROLS));
+        CHECK(refusal.shader_stage == abi_u32(KHAOZ_GPU_SHADER_VERTEX));
+        CHECK(program == 0);
+
+        vertex.precise = 0;
+        ok(khaoz_gpu_shader_program_create(device.id, &desc, &program, nullptr));
+        device.verify_and_close();
     }
 
     TEST_CASE("OrdinaryTextureMapDeliversValidation") {

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <map>
 
@@ -64,9 +65,10 @@ struct MeshAudit {
         return JPH::CountAndSortTrues(valid_axes, properties);
     }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Jolt fixes this callback signature.
     void VisitTriangles(const TriangleCodec::DecodingContext& codec, const void* block, int size, uint32_t block_id) {
         constexpr uint32_t triangle_bits = 3;
-        if (size < 1 || size > (1 << triangle_bits)) {
+        if (size < 1 || uint32_t(size) > (1u << triangle_bits)) {
             valid = false;
             return;
         }
@@ -140,14 +142,16 @@ class MeshTreeStream final : public JPH::StreamOut {
     }
 
     void decode(const JPH::uint8* data) {
-        const auto* nodes = reinterpret_cast<const NodeCodec::Header*>(data);
-        const auto* triangles = reinterpret_cast<const TriangleCodec::TriangleHeader*>(data + NodeCodec::HeaderSize);
-        audit_.block_bits = NodeCodec::DecodingContext::sTriangleBlockIDBits(nodes);
+        NodeCodec::Header nodes;
+        TriangleCodec::TriangleHeader triangles;
+        std::memcpy(&nodes, data, sizeof(nodes));
+        std::memcpy(&triangles, data + NodeCodec::HeaderSize, sizeof(triangles));
+        audit_.block_bits = NodeCodec::DecodingContext::sTriangleBlockIDBits(&nodes);
         valid_ = audit_.mesh.GetSubShapeIDBitsRecursive() == audit_.block_bits + 3;
         if (!valid_)
             return;
-        NodeCodec::DecodingContext context(nodes);
-        context.WalkTree(data, TriangleCodec::DecodingContext(triangles), audit_);
+        NodeCodec::DecodingContext context(&nodes);
+        context.WalkTree(data, TriangleCodec::DecodingContext(&triangles), audit_);
     }
 
     MeshAudit& audit_;
@@ -328,7 +332,7 @@ bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const JPH::Bod
     return true;
 }
 
-khaoz_status World::shape_geometry(khaoz_token shape, uint32_t kind, void* dst, uint32_t cap,
+khaoz_status World::shape_geometry(khaoz_token shape, GeometryRecordKind kind, void* dst, uint32_t cap,
                                    khaoz_counts& counts) const {
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
@@ -340,13 +344,13 @@ khaoz_status World::shape_geometry(khaoz_token shape, uint32_t kind, void* dst, 
         return status;
     const auto& geometry = *entry->shape.geometry;
     switch (kind) {
-    case KHAOZ_GEOMETRY_LEAF:
+    case GeometryRecordKind::leaf:
         return copy_records(std::span(geometry.records), dst, cap, counts);
-    case KHAOZ_GEOMETRY_FACE:
+    case GeometryRecordKind::face:
         return copy_records(std::span(geometry.faces), dst, cap, counts);
-    case KHAOZ_GEOMETRY_VERTEX:
+    case GeometryRecordKind::vertex:
         return copy_records(std::span(geometry.vertices), dst, cap, counts);
-    case KHAOZ_GEOMETRY_TRIANGLE:
+    case GeometryRecordKind::triangle:
         return copy_records(std::span(geometry.triangles), dst, cap, counts);
     default:
         return KHAOZ_ERROR_UNSUPPORTED;

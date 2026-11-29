@@ -6,6 +6,7 @@
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 
 #include <cstring>
+#include <exception>
 #include <memory>
 #include <span>
 #include <vector>
@@ -32,6 +33,14 @@ struct RepresentedGeometry {
     std::vector<khaoz_geometry_triangle> triangles;
 };
 
+enum class GeometryRecordKind : uint8_t {
+    unsupported = 0,
+    leaf = KHAOZ_GEOMETRY_LEAF,
+    face = KHAOZ_GEOMETRY_FACE,
+    vertex = KHAOZ_GEOMETRY_VERTEX,
+    triangle = KHAOZ_GEOMETRY_TRIANGLE
+};
+
 struct PreparedShape {
     JPH::RefConst<JPH::Shape> solver;
     std::shared_ptr<const RepresentedGeometry> geometry;
@@ -39,9 +48,13 @@ struct PreparedShape {
 
 using BodyInstall = khaoz_body_install;
 
-struct BodyInstallRefusal {
+struct BodyInstallRefusal final : std::exception {
+    explicit BodyInstallRefusal(khaoz_status status,
+                                khaoz_shape_refusal_reason reason = KHAOZ_SHAPE_REFUSAL_NONE) noexcept
+        : status(status), reason(reason) {}
+
     khaoz_status status;
-    khaoz_shape_refusal_reason reason = KHAOZ_SHAPE_REFUSAL_NONE;
+    khaoz_shape_refusal_reason reason;
 };
 
 struct UnassignedBodyDeleter {

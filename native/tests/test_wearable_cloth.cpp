@@ -4,6 +4,7 @@
 #include "khaoz/khaoz_shapes.h"
 
 #include <array>
+#include <cstddef>
 
 namespace {
 
@@ -128,7 +129,7 @@ TEST_SUITE("wearable_cloth") {
         std::array<khaoz_cloth_vertex, 3> reading{};
         khaoz_counts counts{};
         REQUIRE(khaoz_cloth_read(world.token, cloth, 1, reading.data(), 3, &counts) == KHAOZ_OK);
-        for (size_t i = 0; i < proposed.size(); i++)
+        for (std::size_t i = 0; i < proposed.size(); i++)
             proposed[i] = reading[i].current;
         proposed[0].y += .002f;
         CHECK(khaoz_cloth_correct(world.token, cloth, 1, proposed.data(), uint32_t(proposed.size())) ==

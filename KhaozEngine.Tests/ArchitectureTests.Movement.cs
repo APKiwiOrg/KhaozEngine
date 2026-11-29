@@ -30,7 +30,7 @@ public partial class ArchitectureTests
     {
         Project tests = LoadGraph()["KhaozEngine.Movement.Tests"];
         Assert.False(tests.IsPackableLibrary);
-        Assert.Equal(new[] { "Movement", "Physics.Bepu" },
+        Assert.Equal(new[] { "Movement", "Physics.Bepu", "Physics.Jolt" },
             tests.ProjectRefs.Select(Short).OrderBy(name => name, StringComparer.Ordinal).ToArray());
     }
 }

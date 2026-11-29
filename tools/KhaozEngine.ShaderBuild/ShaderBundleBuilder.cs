@@ -86,6 +86,7 @@ public static class ShaderBundleBuilder
             FragmentTargetReflection.RequireSameResources(graphics.Fragment, SlangTarget.Spirv, vertex.SpirvReflection, fragment.SpirvReflection);
             FragmentTargetReflection.RequireSameResources(graphics.Fragment, SlangTarget.Metal, vertex.MetalReflection, fragment.MetalReflection);
             FragmentTargetReflection.RequireSameResources(graphics.Fragment, SlangTarget.Hlsl, vertex.HlslReflection, fragment.HlslReflection);
+            FragmentCarrierSignature.RequireAgreement(fragment.Code);
             FragmentTargetReflection.RequireSameVaryings(graphics.Fragment, fragment.SpirvReflection, fragment.MetalReflection, fragment.HlslReflection);
         }
         D3D11LinkageRules.RequireRegisters(vertex.Bindings);

@@ -1,7 +1,9 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using KhaozEngine.Gpu;
 using KhaozEngine.ShaderBuild;
 using Xunit;
@@ -55,8 +57,14 @@ public sealed partial class BundleBuildTests
 
     [Theory]
     [InlineData("metal", "WIDEN_INPUT", "uv", null)]
-    [InlineData("hlsl", "MOVE_OUTPUT", "return value", null)]
-    [InlineData("spirv", "MOVE_OUTPUT", "return value", null)]
+    [InlineData("metal", "MOVE_OUTPUT", "SV_Target0", null)]
+    [InlineData("hlsl", "MOVE_OUTPUT", "SV_Target0", null)]
+    [InlineData("all", "MOVE_OUTPUT", "SV_Target0", null)]
+    [InlineData("spirv", "MOVE_VULKAN_OUTPUT", "SV_Target0", null)]
+    [InlineData("spirv", "FLAT_INPUT", "TEXCOORD0", null)]
+    [InlineData("spirv", "NOPERSPECTIVE_INPUT", "TEXCOORD0", null)]
+    [InlineData("metal", "CENTROID_INPUT", "TEXCOORD0", null)]
+    [InlineData("hlsl", "SAMPLE_INPUT", "TEXCOORD0", null)]
     [InlineData("metal", "EXPAND_CONSTANTS", null, "parameters")]
     public void A_target_define_cannot_change_the_fragment_abi(string target, string macro, string? varying, string? parameter)
     {
@@ -71,8 +79,10 @@ public sealed partial class BundleBuildTests
         File.WriteAllText(path, Manifest($$""" "defines":{ {{sharedGain}} } """));
         Assert.NotEmpty(CompileTargetFixture(path));
 
+        var targets = target == "all" ? ["spirv", "metal", "hlsl"] : new[] { target };
+        var targetDefines = targets.ToDictionary(name => name, _ => new Dictionary<string, string> { [macro] = "1" });
         File.WriteAllText(path, Manifest($$"""
-            "defines":{ {{sharedGain}} }, "fragmentTargetDefines":{"{{target}}":{"{{macro}}":"1"} }
+            "defines":{ {{sharedGain}} }, "fragmentTargetDefines":{{JsonSerializer.Serialize(targetDefines)}}
             """));
         var refusal = Assert.Throws<ShaderBuildException>(() => CompileTargetFixture(path));
         Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
@@ -80,6 +90,24 @@ public sealed partial class BundleBuildTests
         Assert.Equal("fragmentMain", refusal.EntryPoint);
         Assert.Equal(varying, refusal.Varying);
         Assert.Equal(parameter, refusal.Parameter);
+    }
+
+    [Theory]
+    [InlineData("FLAT_INPUT")]
+    [InlineData("CENTROID_INPUT")]
+    [InlineData("SAMPLE_INPUT")]
+    [InlineData("INTEGER_INPUT")]
+    public void Equivalent_emitted_input_interpolation_allows_target_defines(string macro)
+    {
+        var folder = CopyFragmentTargetFixture(Path.Combine(_folder, "interpolation"));
+        var path = Path.Combine(folder, "programs.json");
+        File.WriteAllText(path, $$"""
+            {"programs":[{"id":"interpolation","source":"precision.slang","vertex":"vertexMain","fragment":"fragmentMain",
+              "variants":[{"name":"","defines":{"SHARED_GAIN":"3.0","{{macro}}":"1"},
+                "fragmentTargetDefines":{"metal":{"USE_HALF":"1"} } }]}]}
+            """);
+
+        Assert.NotEmpty(CompileTargetFixture(path));
     }
 
     private static byte[] CompileTargetFixture(string manifest) =>

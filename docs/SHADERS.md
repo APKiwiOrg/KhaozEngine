@@ -162,6 +162,7 @@ targets, but a target macro cannot also appear in the variant's shared defines. 
 ordinal macro order for that fragment target only. Omitted and empty maps preserve the default compile arguments.
 Use target defines for local shader math or sampling while keeping resource layouts and fragment inputs and
 outputs identical. Use a separate variant for a different layout or signature.
+The build checks the emitted color attachment indices and input interpolation as well as reflection.
 
 An invalid `fragmentTargetDefines` map, including any such map on a compute variant, sets `Parameter` to the
 offending property, target or macro name. A fragment signature mismatch across targets names the

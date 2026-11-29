@@ -115,7 +115,8 @@ class World {
     khaoz_token install_body(const PreparedShape& shape, const BodyInstall& install,
                              const khaoz_rigid_motion* motion = nullptr);
     khaoz_status move_kinematic(khaoz_token token, const khaoz_pose& pose, float dt);
-    khaoz_status shape_geometry(khaoz_token shape, void* dst, uint32_t cap, khaoz_counts& counts, uint32_t kind) const;
+    khaoz_status shape_geometry(khaoz_token shape, GeometryRecordKind kind, void* dst, uint32_t cap,
+                                khaoz_counts& counts) const;
     khaoz_status query(const khaoz_selection& selection, std::span<const khaoz_query> requests, khaoz_query_result* dst,
                        uint32_t cap, khaoz_counts& counts) const;
 

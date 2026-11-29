@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <map>
 
@@ -64,7 +65,7 @@ struct MeshAudit {
         return JPH::CountAndSortTrues(valid_axes, properties);
     }
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The vendor traversal fixes this callback signature.
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Jolt fixes this callback signature.
     void VisitTriangles(const TriangleCodec::DecodingContext& codec, const void* block, int size, uint32_t block_id) {
         constexpr uint32_t triangle_bits = 3;
         if (size < 1 || uint32_t(size) > (1u << triangle_bits)) {
@@ -336,8 +337,8 @@ bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGe
     return true;
 }
 
-khaoz_status World::shape_geometry(khaoz_token shape, void* dst, uint32_t cap, khaoz_counts& counts,
-                                   uint32_t kind) const {
+khaoz_status World::shape_geometry(khaoz_token shape, GeometryRecordKind kind, void* dst, uint32_t cap,
+                                   khaoz_counts& counts) const {
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
     if (const auto status = Token::check(shape, HandleKind::shape, identity_); status != KHAOZ_OK)
@@ -348,13 +349,13 @@ khaoz_status World::shape_geometry(khaoz_token shape, void* dst, uint32_t cap, k
         return status;
     const auto& geometry = *entry->shape.geometry;
     switch (kind) {
-    case KHAOZ_GEOMETRY_LEAF:
+    case GeometryRecordKind::leaf:
         return copy_records(std::span(geometry.records), dst, cap, counts);
-    case KHAOZ_GEOMETRY_FACE:
+    case GeometryRecordKind::face:
         return copy_records(std::span(geometry.faces), dst, cap, counts);
-    case KHAOZ_GEOMETRY_VERTEX:
+    case GeometryRecordKind::vertex:
         return copy_records(std::span(geometry.vertices), dst, cap, counts);
-    case KHAOZ_GEOMETRY_TRIANGLE:
+    case GeometryRecordKind::triangle:
         return copy_records(std::span(geometry.triangles), dst, cap, counts);
     default:
         return KHAOZ_ERROR_UNSUPPORTED;

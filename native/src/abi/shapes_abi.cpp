@@ -20,8 +20,10 @@ khaoz_status KHAOZ_CALL khaoz_physics_shape_geometry(khaoz_token world, khaoz_to
     if (!counts)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     *counts = {};
+    using khaoz::physics::GeometryRecordKind;
+    const auto kind = record_kind <= UINT8_MAX ? GeometryRecordKind(record_kind) : GeometryRecordKind::unsupported;
     return with_world<std::shared_lock<std::shared_mutex>>(
-        world, [&](auto& owner) { return owner.shape_geometry(shape, dst, cap, *counts, record_kind); });
+        world, [&](auto& owner) { return owner.shape_geometry(shape, kind, dst, cap, *counts); });
 }
 
 khaoz_status KHAOZ_CALL khaoz_physics_query(khaoz_token world, const khaoz_selection* selection,

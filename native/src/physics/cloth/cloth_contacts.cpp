@@ -5,6 +5,8 @@
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/SoftBody/SoftBodyManifold.h>
 
+#include <algorithm>
+
 namespace khaoz::physics {
 namespace {
 
@@ -100,12 +102,21 @@ bool CosmeticContacts::apply_friction(WearableCloth& cloth, JPH::Body& body) con
         const auto relative = tangent(prior_motion - motion, normal);
         const auto actual = tangent(stock_delta, normal);
         const bool sticks = relative.LengthSq() <= JPH::Square(cloth.static_friction * load);
-        const auto correction =
+        const auto requested =
             limited(sticks ? motion - actual : -limited(relative, cloth.kinetic_friction * load), max_correction);
-        const auto velocity_delta =
-            sticks ? limited(motion - tangent(particle.mVelocity * cloth_tick_seconds, normal), max_correction) /
-                         cloth_tick_seconds
-                   : correction / cloth_tick_seconds;
+        const auto proposed = particle.mPosition + requested;
+        const auto bounded = cloth.bound_to_skin(i, proposed);
+        auto correction = requested;
+        float kept = 1;
+        if (bounded != proposed) {
+            const bool valid = cloth.within_skin(i, particle.mPosition) && cloth.within_skin(i, bounded);
+            correction = valid ? bounded - particle.mPosition : JPH::Vec3::sZero();
+            const float asked = requested.LengthSq();
+            kept = asked > 0 ? std::clamp(correction.Dot(requested) / asked, 0.0f, 1.0f) : 0.0f;
+        }
+        const auto sticking =
+            limited(motion - tangent(particle.mVelocity * cloth_tick_seconds, normal), max_correction);
+        const auto velocity_delta = kept * (sticks ? sticking : requested) / cloth_tick_seconds;
         moved |= correction != JPH::Vec3::sZero() || velocity_delta != JPH::Vec3::sZero();
         particle.mPosition += correction;
         particle.mVelocity += velocity_delta;

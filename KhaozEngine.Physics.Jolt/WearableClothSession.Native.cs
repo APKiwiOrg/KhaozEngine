@@ -215,19 +215,34 @@ internal sealed partial class WearableClothSession
         int count = 0;
         if (requireOpening && supports.Length != _lastSupportCount)
             return -1;
-        for (int i = 0; i < supports.Length; i++)
+        foreach (ref readonly var close in supports)
         {
-            var close = supports[i];
-            var open = requireOpening ? _lastSupports[i] : close;
-            if (open.Body != close.Body)
+            var open = close;
+            if (requireOpening && !TryLastSupport(close.Body, out open))
                 return -1;
-            if (close.Body != 0)
-                _nativeSupports[count++] = new khaoz_cloth_support
-                {
-                    body = close.Body, opening = PhysicsBatch.Pose(open.Pose), closing = PhysicsBatch.Pose(close.Pose),
-                };
+            if (close.Body == 0)
+                continue;
+            int at = count++;
+            for (; at > 0 && _nativeSupports[at - 1].body > close.Body; at--)
+                _nativeSupports[at] = _nativeSupports[at - 1];
+            _nativeSupports[at] = new khaoz_cloth_support
+            {
+                body = close.Body, opening = PhysicsBatch.Pose(open.Pose), closing = PhysicsBatch.Pose(close.Pose),
+            };
         }
         return count;
+    }
+
+    private bool TryLastSupport(ulong body, out WearableClothSupport support)
+    {
+        foreach (ref readonly var prior in _lastSupports.AsSpan(0, _lastSupportCount))
+            if (prior.Body == body)
+            {
+                support = prior;
+                return true;
+            }
+        support = default;
+        return false;
     }
 
     private void ReleaseNative(ulong token) =>

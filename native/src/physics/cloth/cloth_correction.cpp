@@ -4,28 +4,52 @@
 
 #include <Jolt/Physics/Body/Body.h>
 
+#include <cmath>
+
 namespace khaoz::physics {
 namespace {
 
 constexpr float correction_cap = .004f;
 constexpr float rounding = .000001f;
 
-bool within_skin(const WearableCloth& cloth, size_t index, JPH::Vec3Arg corrected) {
-    const auto& node = cloth.nodes[index];
+} // namespace
+
+bool WearableCloth::within_skin(size_t index, JPH::Vec3Arg local) const {
+    const auto& node = nodes[index];
     if (node.max_distance == 0)
-        return (corrected - cloth.motion->GetVertices()[index].mPosition).LengthSq() <= JPH::Square(rounding);
+        return (local - motion->GetVertices()[index].mPosition).LengthSq() <= JPH::Square(rounding);
     const auto skin_index = static_cast<int>(index);
-    const auto skin = cloth.motion->GetSkinnedVertexPositions()[skin_index];
-    if ((corrected - skin).LengthSq() > JPH::Square(node.max_distance + rounding))
+    const auto skin = motion->GetSkinnedVertexPositions()[skin_index];
+    if ((local - skin).LengthSq() > JPH::Square(node.max_distance + rounding))
         return false;
     if (node.backstop_radius <= 0 || node.backstop_distance >= node.max_distance)
         return true;
-    const auto normal = cloth.motion->GetSkinnedVertexNormals()[skin_index];
+    const auto normal = motion->GetSkinnedVertexNormals()[skin_index];
     const auto center = skin - (node.backstop_distance + node.backstop_radius) * normal;
-    return (corrected - center).Length() + rounding >= node.backstop_radius;
+    return (local - center).Length() + rounding >= node.backstop_radius;
 }
 
-} // namespace
+JPH::Vec3 WearableCloth::bound_to_skin(size_t index, JPH::Vec3Arg local) const {
+    const auto& node = nodes[index];
+    if (node.max_distance == 0)
+        return motion->GetVertices()[index].mPosition;
+    const auto skin_index = static_cast<int>(index);
+    const auto skin = motion->GetSkinnedVertexPositions()[skin_index];
+    auto bounded = local;
+    if (node.backstop_radius > 0 && node.backstop_distance < node.max_distance) {
+        const auto normal = motion->GetSkinnedVertexNormals()[skin_index];
+        const auto center = skin - (node.backstop_distance + node.backstop_radius) * normal;
+        const auto delta = bounded - center;
+        const float length = delta.Length();
+        if (length < node.backstop_radius)
+            bounded = center + node.backstop_radius * (length > 0 ? delta / length : normal);
+    }
+    const auto delta = bounded - skin;
+    const float square = delta.LengthSq();
+    if (square > JPH::Square(node.max_distance))
+        bounded = skin + std::sqrt(JPH::Square(node.max_distance) / square) * delta;
+    return bounded;
+}
 
 khaoz_status World::correct_cloth(khaoz_token token, std::span<const khaoz_vec3> positions, uint64_t generation,
                                   std::span<const khaoz_cloth_face_response> response) {
@@ -70,7 +94,7 @@ khaoz_status World::correct_cloth(khaoz_token token, std::span<const khaoz_vec3>
                 continue;
             const auto proposed = inverse * to_vec(positions[i]);
             const auto delta = proposed - vertices[i].mPosition;
-            if (delta.LengthSq() > JPH::Square(correction_cap + rounding) || !within_skin(cloth, i, proposed))
+            if (delta.LengthSq() > JPH::Square(correction_cap + rounding) || !cloth.within_skin(i, proposed))
                 return KHAOZ_ERROR_INVALID_ARGUMENT;
         }
         for (size_t i = 0; i < positions.size(); ++i) {

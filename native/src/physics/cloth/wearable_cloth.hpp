@@ -63,6 +63,8 @@ struct WearableCloth {
     bool capture(JPH::Body& rigid);
     void refresh_next_bounds(const JPH::Body& body, JPH::Vec3Arg gravity) const;
     void predict_velocity(const JPH::Body& rigid, JPH::Vec3Arg gravity);
+    bool within_skin(size_t index, JPH::Vec3Arg local) const;
+    JPH::Vec3 bound_to_skin(size_t index, JPH::Vec3Arg local) const;
     void setup_material();
 };
 

@@ -68,7 +68,12 @@ rigid queries and replay evidence. Outfit swaps can retire them through the clot
 removal command. A shared gameplay support keeps its ordinary rigid behavior.
 
 The visible proof tests actual adjacent fixed intervals and the requested presentation. It
-checks moving supports and non-neighbor folds. The bounded face solver projects the active
+checks moving supports and non-neighbor folds. Supports are proven in ascending engine token and leaf
+order, so the order of the caller's support list never changes a tick. The native support list is sorted the
+same way. One traversal of each interval gathers every crossing face and support pair and every closing
+contact before any correction, so a correction for one support cannot hide another support's hit. Each
+gathered crossing becomes a contact row in the position and velocity solves, and a crossing that cannot
+become one refuses the fit. The bounded face solver projects the active
 capsule contact inequalities together through the detailed mapping to free material nodes.
 It limits total node displacement to 4 mm, checks skin and strains and proves the resulting
 sweep under shared candidate and subdivision budgets. The fit can visit at most 32,768 strain edges across all projection passes. The projection uses the closest face or edge witness and validates
@@ -77,6 +82,11 @@ validated positions and a bounded normal velocity correction to Jolt's pending c
 before publishing the tick. The next tick starts from those positions. During a refused
 interval the last published surface stays readable. Publication resumes after an endpoint refit
 and a clear continuous tick. The posed fallback uses the same checks during handoff.
+
+Every fixed tick, bind and teleport passes one final check before it is accepted, whether or not a
+correction ran: pins, max distance, backstop, edge and material strain, the support sweep and folds.
+A clear tick outside its skin bound reports `SkinConstraint` and one outside its strain bound reports
+`ExcessStrain`. Both keep the last accepted generation.
 
 Native publish copies accepted material in source order. Refused endpoints advance the private
 solver recovery history while rigid publication completes. A failed material prediction holds that cloth at
@@ -89,11 +99,14 @@ both local bounds before discovering destination contacts. The soft-body contact
 After rigid stepping, particle friction uses the motion of that world-space point. Posed supports
 supply their authored transform pair and ordinary colliders supply their actual rigid transforms.
 Stock cloth friction is zero. Face contact uses individual normals, support motion and physical closing
-loads. An interior sweep witness survives position reproof and transfers its impulse even when the
+loads. Every interior sweep witness survives position reproof and transfers its impulse even when the
 closing surfaces have separated. Box, hull and mesh face contacts use the closest represented facet.
 Clearance missing at the opening supplies no friction. The ABI writes velocity changes to the pending
 particles. The 1 mm
-tangential cap applies to particle displacement and velocity changes. The ABI exposes
+tangential cap applies to particle displacement and velocity changes. Particle friction projects its
+displacement onto the max distance and backstop bound and scales its velocity change by the share of the
+displacement that survived. A displacement that cannot be brought inside the bound is dropped, and the
+final check refuses a tick whose material is still outside. The ABI exposes
 the pre-friction position, normal response and applied deltas for qualification receipts.
 
 A material triangle constrains its two tangent lengths and their cosine independently. The membrane compliance uses rest area and the three authored stiffnesses. Hinges and membranes share a skyline Cholesky solve with per-tick multipliers and strain damping. Skin and long-range constraints run in Jolt on the predicted material. Authored normal

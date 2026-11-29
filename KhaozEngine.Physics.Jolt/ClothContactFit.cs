@@ -8,7 +8,7 @@ namespace KhaozEngine.Physics.Jolt;
 internal sealed class ClothContactFit
 {
     internal const float MaxCorrection = .004f;
-    private const float Clearance = .000008f;
+    internal const float Clearance = .000008f;
     private readonly WearableClothBind _bind;
     private readonly WearableClothTriangle[] _faces;
     private readonly WearableClothDetail?[] _embedding;
@@ -22,13 +22,12 @@ internal sealed class ClothContactFit
     private readonly Vector3[] _friction;
     private readonly float[] _loads;
     private readonly khaoz_cloth_face_response[] _response;
-    private readonly SweptRow[] _swept = new SweptRow[MaxFitPasses];
+    private readonly SweptRow[] _swept = new SweptRow[ClothVisibleSurfaceOracle.MaxNarrowCandidates];
     internal const int MaxFitPasses = 4;
     private int _rowCount, _sweptCount;
     private readonly record struct SweptRow(WearableClothTriangle Face, Vector3 Weights, Vector3 Normal,
         Vector3 Motion, float Load, ulong Support, uint Leaf);
     private readonly record struct ContactRow(int Count, Vector3 Normal, Vector3 SupportMotion, float Depth, float Mass, float Load, ulong Support, float Separation);
-    private ClothFaceTree? _tree;
 
     internal ClothContactFit(in WearableClothBind bind, int visibleVertices)
     {
@@ -72,14 +71,16 @@ internal sealed class ClothContactFit
         Array.Clear(_response);
     }
 
-    internal bool TryProject(ReadOnlySpan<Vector3> surface, ClothVisibleSurfaceOracle proof,
-        in WearableClothPose pose, ReadOnlySpan<Vector3> raw, Span<Vector3> candidate,
-        ref int broad, ref int narrow, ref int work, ref int edgeBudget, out WearableClothFitFailure failure)
+    internal bool TryProject(ReadOnlySpan<Vector3> surface, ReadOnlySpan<Vector3> opening,
+        ClothSupportContacts contacts, in WearableClothPose pose, ReadOnlySpan<Vector3> raw, Span<Vector3> candidate,
+        ref int work, ref int edgeBudget, out WearableClothFitFailure failure)
     {
         Array.Clear(_push);
-        if (!Collect(surface, proof, pose, Clearance, false, ref broad, ref narrow, ref work, out failure))
+        _rowCount = 0;
+        AddEndpointRows(surface, opening, contacts, Clearance, capsulesOnly: true);
+        failure = AddSweptRows(surface, opening, contacts);
+        if (failure != WearableClothFitFailure.None)
             return false;
-        AddSweptWitness(surface, proof);
         var targets = pose.Skin.Span;
         ComputeSkinNormals(targets);
         bool changed = false;
@@ -160,133 +161,108 @@ internal sealed class ClothContactFit
         return failure == WearableClothFitFailure.None;
     }
 
-    private void AddSweptWitness(ReadOnlySpan<Vector3> surface, ClothVisibleSurfaceOracle proof)
+    private WearableClothFitFailure AddSweptRows(ReadOnlySpan<Vector3> surface, ReadOnlySpan<Vector3> opening,
+        ClothSupportContacts contacts)
     {
-        var witness = proof.Witness;
-        float fraction = witness.Fraction;
-        var support = proof.WitnessSupport;
-        if (proof.OpeningVisible.IsEmpty || fraction is <= 0 or >= 1 || support.Radius <= 0 ||
-            support.Body != witness.Support || witness.SignedDistance >= 0)
-            return;
+        foreach (ref readonly var hit in contacts.Hits)
+        {
+            ref readonly var support = ref contacts.Closing(hit.Support);
+            if (hit.Facet >= 0 || support.Radius <= 0)
+                return WearableClothFitFailure.UnresolvedSurface;
+            var face = _faces[hit.Face];
+            if (opening.IsEmpty || hit.Fraction is <= 0 or >= 1)
+            {
+                if (!HasEndpointRow(contacts, hit))
+                    return WearableClothFitFailure.UnresolvedSurface;
+                continue;
+            }
 
-        var opening = proof.OpeningSupport(support);
-        Pose impact = new(Vector3.Lerp(opening.Pose.Position, support.Pose.Position, fraction),
-            Quaternion.Slerp(opening.Pose.Orientation, support.Pose.Orientation, fraction));
-        var face = _faces[witness.Face];
-        var triangle = Read(proof.OpeningVisible, face).At(Read(surface, face), fraction);
-        float signed = CapsuleSeparation(triangle, support with { Pose = impact }, out Vector3 normal,
-            out Vector3 weights, out Vector3 point);
-        if (signed >= Clearance || normal == Vector3.Zero)
-            return;
+            float fraction = hit.Fraction;
+            ref readonly var start = ref contacts.Opening(hit.Support);
+            Pose impact = new(Vector3.Lerp(start.Pose.Position, support.Pose.Position, fraction),
+                Quaternion.Slerp(start.Pose.Orientation, support.Pose.Orientation, fraction));
+            var triangle = Read(opening, face).At(Read(surface, face), fraction);
+            float signed = CapsuleSeparation(triangle, support with { Pose = impact }, out Vector3 normal,
+                out Vector3 weights, out Vector3 point);
+            if (signed >= Clearance || normal == Vector3.Zero)
+                return WearableClothFitFailure.UnresolvedSurface;
+            if (_rowCount == _rows.Length)
+                return WearableClothFitFailure.WorkLimit;
 
-        float openingGap = CapsuleSeparation(Read(proof.OpeningVisible, face), opening, out _, out _, out _);
-        float load = MathF.Max(0, MathF.Min(0, openingGap) - signed);
-        Vector3 local = Vector3.Transform(point - impact.Position, Quaternion.Conjugate(impact.Orientation));
-        Vector3 motion = Transform(local, support.Pose) - Transform(local, opening.Pose);
-        AddWitness(face, weights, (Clearance - signed) / fraction, normal, motion, load, support.Body);
-        var row = new SweptRow(face, weights, normal, motion, load, support.Body, support.Leaf);
+            float openingGap = CapsuleSeparation(Read(opening, face), start, out _, out _, out _);
+            float load = MathF.Max(0, MathF.Min(0, openingGap) - signed);
+            Vector3 local = Vector3.Transform(point - impact.Position, Quaternion.Conjugate(impact.Orientation));
+            Vector3 motion = Transform(local, support.Pose) - Transform(local, start.Pose);
+            if (!AddWitness(face, weights, (Clearance - signed) / fraction, normal, motion, load, support.Body))
+                return WearableClothFitFailure.UnresolvedSurface;
+            if (!Retain(new SweptRow(face, weights, normal, motion, load, support.Body, support.Leaf)))
+                return WearableClothFitFailure.WorkLimit;
+        }
+        return WearableClothFitFailure.None;
+    }
+
+    private static bool HasEndpointRow(ClothSupportContacts contacts, in ClothSupportContacts.Hit hit)
+    {
+        foreach (ref readonly var sample in contacts.Samples)
+            if (sample.Support == hit.Support && sample.Face == hit.Face)
+                return sample.Signed < Clearance && sample.Normal != Vector3.Zero;
+        return false;
+    }
+
+    private bool Retain(in SweptRow row)
+    {
         for (int i = 0; i < _sweptCount; i++)
         {
             var prior = _swept[i];
-            if (prior.Face == face && prior.Support == support.Body && prior.Leaf == support.Leaf &&
-                Vector3.Dot(prior.Normal, normal) > .999f && Vector3.DistanceSquared(prior.Weights, weights) < .0001f)
+            if (prior.Face == row.Face && prior.Support == row.Support && prior.Leaf == row.Leaf &&
+                Vector3.Dot(prior.Normal, row.Normal) > .999f &&
+                Vector3.DistanceSquared(prior.Weights, row.Weights) < .0001f)
             {
-                if (load > prior.Load)
+                if (row.Load > prior.Load)
                     _swept[i] = row;
-                return;
+                return true;
             }
         }
+        if (_sweptCount == _swept.Length)
+            return false;
         _swept[_sweptCount++] = row;
-    }
-
-    private bool Collect(ReadOnlySpan<Vector3> surface, ClothVisibleSurfaceOracle proof, in WearableClothPose pose,
-        float reach, bool includeFacets, ref int broad, ref int narrow, ref int work, out WearableClothFitFailure failure)
-    {
-        _rowCount = 0;
-        failure = WearableClothFitFailure.None;
-        var tree = _tree ??= new(_faces, surface);
-        tree.Refit(surface, surface);
-        Span<int> stack = stackalloc int[32];
-        foreach (var support in pose.Supports.Span)
-        {
-            if (support.Radius <= 0 && !includeFacets)
-                continue;
-            Bounds sweep = Sweep(support, support);
-            Vector3 margin = new(reach);
-            Bounds bounds = new(sweep.Min - margin, sweep.Max + margin);
-            int count = 1;
-            stack[0] = 0;
-            while (count > 0)
-            {
-                int index = stack[--count];
-                if (broad == ClothVisibleSurfaceOracle.MaxBroadVisits)
-                {
-                    failure = WearableClothFitFailure.WorkLimit;
-                    return false;
-                }
-                broad++;
-                if (!bounds.Overlaps(tree.BranchBounds(index)))
-                    continue;
-                ref readonly var branch = ref tree.At(index);
-                if (branch.Count == 0)
-                {
-                    stack[count++] = branch.Right;
-                    stack[count++] = branch.Left;
-                    continue;
-                }
-                for (int j = branch.First; j < branch.First + branch.Count; j++)
-                {
-                    int faceId = tree.FaceAt(j);
-                    ref readonly Bounds faceBounds = ref tree.FaceBounds(faceId);
-                    if (!bounds.Overlaps(faceBounds) || !MayReach(faceBounds, support, support, reach))
-                        continue;
-                    if (narrow == ClothVisibleSurfaceOracle.MaxNarrowCandidates)
-                    {
-                        failure = WearableClothFitFailure.WorkLimit;
-                        return false;
-                    }
-
-                    narrow++;
-                    var face = _faces[faceId];
-                    var triangle = Read(surface, face);
-                    float signed;
-                    Vector3 outward, weights, point;
-                    if (support.Radius > 0)
-                        signed = CapsuleSeparation(triangle, support, out outward, out weights, out point);
-                    else if (!ClothFacetContact.TryClosest(triangle, support, reach, ref work, out signed,
-                        out outward, out weights, out point))
-                    {
-                        failure = WearableClothFitFailure.WorkLimit;
-                        return false;
-                    }
-                    if (signed >= reach)
-                        continue;
-                    Pose previous = proof.OpeningSupport(support).Pose;
-                    Vector3 localPoint = Vector3.Transform(point - support.Pose.Position,
-                        Quaternion.Conjugate(support.Pose.Orientation));
-                    Vector3 supportMotion = point - Transform(localPoint, previous);
-                    float load = 0;
-                    if (!proof.OpeningVisible.IsEmpty)
-                    {
-                        var oldFace = Read(proof.OpeningVisible, face);
-                        var newFace = Read(surface, face);
-                        Vector3 travel = weights.X * (newFace.A - oldFace.A) + weights.Y * (newFace.B - oldFace.B) +
-                            weights.Z * (newFace.C - oldFace.C) - supportMotion;
-                        load = Math.Clamp(-Vector3.Dot(travel, outward), 0, reach - signed);
-                    }
-                    AddWitness(face, weights, reach - signed, outward, supportMotion, load, support.Body);
-                }
-            }
-        }
-
         return true;
     }
 
-    internal bool SolveVelocity(ReadOnlySpan<Vector3> surface, ClothVisibleSurfaceOracle proof,
-        in WearableClothPose pose, ReadOnlySpan<khaoz_cloth_vertex> particles, ref int broad, ref int narrow, ref int work)
+    private void AddEndpointRows(ReadOnlySpan<Vector3> surface, ReadOnlySpan<Vector3> opening,
+        ClothSupportContacts contacts, float reach, bool capsulesOnly)
     {
-        if (!Collect(surface, proof, pose, _bind.HalfThickness + Clearance, true, ref broad, ref narrow, ref work, out _))
+        foreach (ref readonly var sample in contacts.Samples)
+        {
+            ref readonly var support = ref contacts.Closing(sample.Support);
+            if (capsulesOnly && support.Radius <= 0 || !(sample.Signed < reach))
+                continue;
+            var face = _faces[sample.Face];
+            Vector3 localPoint = Vector3.Transform(sample.Point - support.Pose.Position,
+                Quaternion.Conjugate(support.Pose.Orientation));
+            Vector3 supportMotion = sample.Point - Transform(localPoint, contacts.Opening(sample.Support).Pose);
+            float load = 0;
+            if (!opening.IsEmpty)
+            {
+                var oldFace = Read(opening, face);
+                var newFace = Read(surface, face);
+                Vector3 weights = sample.Weights;
+                Vector3 travel = weights.X * (newFace.A - oldFace.A) + weights.Y * (newFace.B - oldFace.B) +
+                    weights.Z * (newFace.C - oldFace.C) - supportMotion;
+                load = Math.Clamp(-Vector3.Dot(travel, sample.Normal), 0, reach - sample.Signed);
+            }
+            AddWitness(face, sample.Weights, reach - sample.Signed, sample.Normal, supportMotion, load, support.Body);
+        }
+    }
+
+    internal bool SolveVelocity(ReadOnlySpan<Vector3> surface, ReadOnlySpan<Vector3> opening,
+        ClothSupportContacts contacts, ReadOnlySpan<khaoz_cloth_vertex> particles, ref int work)
+    {
+        float reach = _bind.HalfThickness + Clearance;
+        _rowCount = 0;
+        if (!contacts.TryResolveFacets(surface, reach, ref work))
             return false;
+        AddEndpointRows(surface, opening, contacts, reach, capsulesOnly: false);
         if (_sweptCount > _rows.Length - _rowCount)
             return false;
         foreach (var hit in _swept.AsSpan(0, _sweptCount))
@@ -436,10 +412,11 @@ internal sealed class ClothContactFit
         }
     }
 
-    private void AddWitness(WearableClothTriangle face, Vector3 weights, float depth, Vector3 normal, Vector3 supportMotion, float load, ulong support, float separation = 0)
+    private bool AddWitness(WearableClothTriangle face, Vector3 weights, float depth, Vector3 normal,
+        Vector3 supportMotion, float load, ulong support, float separation = 0)
     {
         if (normal == Vector3.Zero)
-            return;
+            return false;
         int offset = _rowCount * TermsPerFace;
         Span<int> indices = _indices.AsSpan(offset, TermsPerFace);
         Span<float> coefficients = _weights.AsSpan(offset, TermsPerFace);
@@ -450,8 +427,10 @@ internal sealed class ClothContactFit
         float effectiveMass = 0;
         for (int i = 0; i < count; i++)
             effectiveMass += InverseMass(indices[i]) * coefficients[i] * coefficients[i];
-        if (effectiveMass > 0)
-            _rows[_rowCount++] = new(count, normal, supportMotion, depth, effectiveMass, load, support, separation);
+        if (!(effectiveMass > 0))
+            return false;
+        _rows[_rowCount++] = new(count, normal, supportMotion, depth, effectiveMass, load, support, separation);
+        return true;
     }
 
     private void Map(int vertex, float weight, Span<int> indices, Span<float> coefficients, ref int count)
@@ -485,7 +464,7 @@ internal sealed class ClothContactFit
 
     private float InverseMass(int node) => _bind.Nodes[node].MaxDistance > 0 ? _bind.Nodes[node].InverseMass : 0;
 
-    private bool KeepsStrain(ReadOnlySpan<Vector3> nodes)
+    internal bool KeepsStrain(ReadOnlySpan<Vector3> nodes)
     {
         if (_bind.Edges.Length > 0)
         {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Numerics;
@@ -58,6 +59,116 @@ public sealed class WearableClothContactWindowTests
             particle.contact.normal_response > 0 && particle.velocity.y < 0 && particle.velocity.x > 0);
         Assert.Contains(session.CaptureWitnesses(), row =>
             row.Support == sphere && row.SupportMotion.X > .19f && row.Load > 0 && row.Normal.Y < -.99f);
+    }
+
+    [Fact]
+    public void IndependentSweepsRespondIdenticallyInEitherSupportOrder()
+    {
+        var listed = SweepTwoSpheres(reversed: false);
+        var permuted = SweepTwoSpheres(reversed: true);
+        Assert.Equal(WearableClothRefusal.None, listed.Reason);
+        Assert.Contains(listed.Rows, row => row.Support == 1 && row.Load > 0 && row.Motion.X > .4f);
+        Assert.Contains(listed.Rows, row => row.Support == 2 && row.Load > 0 && row.Motion.Z > .4f);
+        Assert.All(listed.Velocities, velocity => Assert.True(velocity is { X: > .005f, Y: < 0, Z: > .005f }));
+        Assert.Equal(listed.Reason, permuted.Reason);
+        Assert.Equal(listed.Bits, permuted.Bits);
+    }
+
+    private static (WearableClothRefusal Reason, Vector3[] Velocities,
+        (int Support, float Load, Vector3 Motion)[] Rows, int[] Bits) SweepTwoSpheres(bool reversed)
+    {
+        Vector3[] nodes = [new(-.015f, 0, -.015f), new(.015f, 0, -.015f), new(0, 0, .015f)];
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
+        using var session = new WearableClothSession(world);
+        var bind = WearableClothReviewTests.Panel(nodes) with { StaticFriction = .5f, KineticFriction = .3f };
+        Pose alongX = Pose.At(new(-.12f, .0497f, 0)), alongZ = Pose.At(new(0, .0497f, -.36f));
+        ulong x = world.InstallClothSupport(new SphereShape(.05f), alongX, 311, 0);
+        ulong z = world.InstallClothSupport(new SphereShape(.05f), alongZ, 312, 0);
+        var opening = new WearableClothPose(1, nodes, nodes, Listed(alongX, alongZ));
+        Assert.True(session.TryRebind(bind, opening, out var status), status.ToString());
+        var closing = opening with { Supports = Listed(Pose.At(new(.36f, .0497f, 0)), Pose.At(new(0, .0497f, .12f))) };
+        status = session.Advance(new(1d / 120, new[] { closing }, closing));
+
+        var bits = new List<int> { status.BroadVisits, status.NarrowCandidates };
+        var particles = session.NativeContactEvidence.ToArray();
+        foreach (var particle in particles)
+        {
+            Add(JoltPhysicsWorld.Vector(particle.current));
+            Add(JoltPhysicsWorld.Vector(particle.velocity));
+            Add(JoltPhysicsWorld.Vector(particle.contact.normal));
+            Add(JoltPhysicsWorld.Vector(particle.contact.friction_velocity_delta));
+            bits.Add(BitConverter.SingleToInt32Bits(particle.contact.normal_response));
+        }
+        foreach (Vector3 point in session.CurrentMaterial)
+            Add(point);
+        foreach (Vector3 point in session.Surface.Current.Span)
+            Add(point);
+        var rows = session.CaptureWitnesses();
+        foreach (var row in rows)
+        {
+            bits.Add(Role(row.Support));
+            Add(row.Normal);
+            Add(row.SupportMotion);
+            bits.Add(BitConverter.SingleToInt32Bits(row.Load));
+            bits.AddRange(row.Nodes);
+            bits.AddRange(row.Weights.Select(BitConverter.SingleToInt32Bits));
+        }
+        return (status.Reason, Array.ConvertAll(particles, particle => JoltPhysicsWorld.Vector(particle.velocity)),
+            Array.ConvertAll(rows, row => (Role(row.Support), row.Load, row.SupportMotion)), bits.ToArray());
+
+        WearableClothSupport[] Listed(Pose first, Pose second) => reversed
+            ? [world.ClothSupportAt(z, second), world.ClothSupportAt(x, first)]
+            : [world.ClothSupportAt(x, first), world.ClothSupportAt(z, second)];
+        int Role(ulong support) => support == x ? 1 : support == z ? 2 : 0;
+        void Add(Vector3 value)
+        {
+            bits.Add(BitConverter.SingleToInt32Bits(value.X));
+            bits.Add(BitConverter.SingleToInt32Bits(value.Y));
+            bits.Add(BitConverter.SingleToInt32Bits(value.Z));
+        }
+    }
+
+    [Fact]
+    public void PlateFrictionStaysInsideTheSkinBound()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        using var session = new WearableClothSession(world);
+        Vector3[] nodes = [new(0, .00074f, 0), new(.1f, .00074f, 0), new(0, .00074f, .1f)];
+        var bind = Bounded(nodes) with { StaticFriction = .8f, KineticFriction = .5f };
+        world.AddStatic(new BoxShape(new(1, .1f, 1)), Pose.At(new(0, -.1f, 0)));
+        var opening = new WearableClothPose(1, nodes, nodes, default);
+        Assert.True(session.TryRebind(bind, opening, out var status), status.ToString());
+        Vector3[] shifted = Array.ConvertAll(nodes, point => point + new Vector3(.0005f, 0, 0));
+        var closing = opening with { Skin = shifted };
+        ulong accepted = session.Surface.Generation;
+        Assert.Equal(WearableClothRefusal.None, session.Advance(new(1d / 120, new[] { closing }, closing)).Reason);
+        Assert.True(session.Surface.Generation > accepted);
+        Assert.All(session.NativeContactEvidence.ToArray(), particle => Assert.True(particle.contact.normal_response > 0));
+        for (int i = 0; i < nodes.Length; i++)
+            Assert.InRange(Vector3.Distance(session.CurrentMaterial[i], shifted[i]), 0, .000101f);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClearMaterialOutsideItsBoundsIsRefused(bool stretched)
+    {
+        Vector3[] skin = [new(0, 1, 0), new(.1f, 1, 0), new(0, 1, .1f)];
+        var proof = new ClothVisibleSurfaceOracle(stretched ? WearableClothReviewTests.Panel(skin) : Bounded(skin));
+        Vector3[] material = stretched
+            ? [skin[0], new(.105f, 1, 0), skin[2]]
+            : Array.ConvertAll(skin, point => point + new Vector3(.0005f, 0, 0));
+        Assert.False(proof.TryFit(new(0, default, new(1, skin, skin, default)), material, out var candidate, out _));
+        Assert.Equal(stretched ? WearableClothRefusal.ExcessStrain : WearableClothRefusal.SkinConstraint,
+            candidate.Refusal);
+    }
+
+    private static WearableClothBind Bounded(Vector3[] nodes)
+    {
+        var bind = WearableClothReviewTests.Panel(nodes);
+        for (int i = 0; i < bind.Nodes.Length; i++)
+            bind.Nodes[i] = bind.Nodes[i] with { MaxDistance = .0001f };
+        return bind;
     }
 
     [Fact]

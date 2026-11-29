@@ -200,11 +200,9 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
             return status with { Reason = WearableClothRefusal.StaleEpoch };
         if (pose.Supports.Length != _lastSupportCount)
             return status with { Reason = WearableClothRefusal.SupportValidation };
-        for (int i = 0; i < pose.Supports.Length; i++)
+        foreach (ref readonly var moved in pose.Supports.Span)
         {
-            var prior = _lastSupports[i];
-            var moved = pose.Supports.Span[i];
-            if (prior.Body != moved.Body ||
+            if (!TryLastSupport(moved.Body, out var prior) ||
                 Vector3.DistanceSquared(prior.Pose.Position + translation, moved.Pose.Position) > 1e-10f ||
                 MathF.Abs(Quaternion.Dot(prior.Pose.Orientation, moved.Pose.Orientation)) < .999999f)
                 return status with { Reason = WearableClothRefusal.SupportValidation };

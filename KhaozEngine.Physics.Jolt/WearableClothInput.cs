@@ -67,6 +67,7 @@ internal enum WearableClothRefusal
     SupportValidation,
     NativeWriteback,
     InvalidMaterial,
+    ExcessStrain,
 }
 
 internal readonly record struct WearableClothWitness(int Face, int OtherFace, ulong Support, float SignedDistance,

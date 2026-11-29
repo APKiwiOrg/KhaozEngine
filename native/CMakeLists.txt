@@ -15,9 +15,15 @@ set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
     set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
+    add_compile_options(/arch:SSE2)
     add_link_options(/DEBUG /OPT:REF /OPT:ICF)
 else()
     add_compile_options(-g)
+    if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+        add_compile_options(-march=armv8-a)
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+        add_compile_options(-march=x86-64)
+    endif()
 endif()
 
 if(APPLE)
@@ -117,3 +123,15 @@ else()
     message(FATAL_ERROR "No export map for ${CMAKE_SYSTEM_NAME}")
 endif()
 set_property(TARGET khaoz_native APPEND PROPERTY LINK_DEPENDS "${export_map}")
+
+if(CMAKE_GENERATOR STREQUAL "Ninja")
+    execute_process(COMMAND "${CMAKE_MAKE_PROGRAM}" --version
+        OUTPUT_VARIABLE generator_version OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/stage-toolchain.txt" CONTENT [=[
+compiler_id=@CMAKE_CXX_COMPILER_ID@
+compiler_version=@CMAKE_CXX_COMPILER_VERSION@
+cmake_version=@CMAKE_VERSION@
+generator=@CMAKE_GENERATOR@
+generator_version=@generator_version@
+]=] @ONLY)
+endif()

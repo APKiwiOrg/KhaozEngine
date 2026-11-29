@@ -1,37 +1,42 @@
-# KhaozEngine native core
+# KhaozEngine.Native
 
 `khaoz_native` exposes an engine-owned C11 ABI from one C++20 library per supported RID.
 `native/KhaozEngine.Native.csproj` owns the generated C# imports, the ABI handshake and native
-module resolution. The project can compile independently of the native build. The native tests
-are outside the default solution because they require binaries and test fixtures.
+module resolution. The package carries the managed interop assembly and the four native RID assets.
+Consumers restore prebuilt binaries through NuGet and need no shader or C++ tooling. The managed
+project builds without a stage. The loader and ABI fixture project runs outside the default solution.
 
 ## Build and test
 
-Use CMake 3.28 or newer and Ninja. Configure and build on the host that matches the RID.
+Use CMake 3.28 or newer, Ninja and Python 3.12 or newer. Configure and build on the host that
+matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified builds read
+native inputs from the current commit. In the example, `native_build` and `native_part` are
+absolute paths to new directories.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
-| osx-arm64 | `macos-arm64` | macOS 15.0 and system libc++ with extensive hardening |
-| win-x64 | `windows-x64` | x64 MSVC developer shell and static CRT |
-| linux-x64 | `linux-x64` | manylinux_2_28 floor with static libstdc++ and libgcc |
-| linux-arm64 | `linux-arm64` | manylinux_2_28 floor with static libstdc++ and libgcc |
+| osx-arm64 | `macos-arm64` | macOS 15.0, baseline NEON and system libc++ with extensive hardening |
+| win-x64 | `windows-x64` | SSE2 and static MSVC CRT |
+| linux-x64 | `linux-x64` | SSE2, glibc 2.28 ceiling and static libstdc++ and libgcc |
+| linux-arm64 | `linux-arm64` | Baseline NEON, glibc 2.28 ceiling and static libstdc++ and libgcc |
 
 ```sh
-cd native
-cmake --preset macos-arm64
-cmake --build --preset macos-arm64
-ctest --preset macos-arm64 --no-tests=error
-cd ..
+python3 -B native/scripts/build-qualified.py osx-arm64 macos-arm64 "$native_build"
+(cd "$native_build/source/native" && ctest --preset macos-arm64 --test-dir "$native_build" --no-tests=error --output-junit "$native_build/ctest.xml")
+python3 -B native/scripts/check-required-tests.py "$native_build/ctest.xml" --suite ctest
 mkdir -p local-feed
-dotnet test KhaozEngine.Native.Tests -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/macos-arm64"
-python3 native/scripts/check-native-abi.py --binary osx-arm64 native/out/build/macos-arm64/libkhaoz_native.dylib
+sh native/scripts/stage-library.sh "$native_build" osx-arm64 "$native_part" "$(sw_vers -productVersion)"
+KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Category=Native \
+  -p:KhaozNativeLibPath="$native_part/lib/osx-arm64" -p:KhaozNativeFixturePath="$native_build"
 ```
 
 The `linux-x64-asan` preset enables AddressSanitizer and UndefinedBehaviorSanitizer. Builds use
 vendored sources from the checkout. See [Native third-party dependencies](third_party/README.md)
 for the offline hash check and explicit refresh command. A selected domain can list its manylinux
 build packages in `native/ci/linux-packages/<domain>.txt`, one package per line. The hosted Linux
-build installs the union for core and the selected domains before CMake runs.
+build installs the union for core and the selected domains before CMake runs. Ubuntu sanitizer
+and lint jobs use the same domains and install their prerequisites from
+`native/ci/linux-lint-packages/<domain>.txt`.
 
 ### Platform domain
 
@@ -98,7 +103,7 @@ sh native/scripts/generate-bindings.sh --check
 python3 native/scripts/check-native-abi.py --source
 ```
 
-## Managed loader and CI
+## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses
 a safe assembly-directory search for a flattened asset. It checks the core exports and compares
@@ -107,13 +112,74 @@ RID and expected and actual ABI integers when available. `Require()` carries tho
 refusal that adapters can translate to their own exception type. NativeAOT import fixup takes a
 separate reference to the checked module so the runtime can release a losing concurrent fixup.
 
-Product CI selects the hosted native jobs through the native compile scope rows. Each of the four
-RID jobs runs CTest, checks the runtime floor and exact linked exports, and runs the isolated
-managed loader tests against its own build. `Test: native-lint` checks declaration and export guard
-fixtures, vendoring, compile-command includes, formatting, clang-tidy, generated bindings and the
-sanitizer build. These jobs contribute to `CI passed`.
+## Native-backed managed tests
 
-The Linux RID jobs and sanitizer leg provision their build images before running CMake, Ninja and
-CTest in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
-snapshot, including the Wayland scanner in `libwayland-bin`. Its isolated configure fixture
-verifies that an unrelated pkg-config lookup works before and after SDL is configured.
+Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
+`[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. An unset
+`KE_NATIVE_TESTS` skips them. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
+the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
+values fail the case as invalid configuration. A deferred theory with no data rows fails the case.
+
+Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets)
+in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
+`lib/<rid>` directory. The import copies the library beside the test assemblies and under
+`runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
+Builds without the property need no native files. The loader suite also takes
+`KhaozNativeFixturePath` for its test-only libraries.
+
+List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
+project path per line. Each native RID job runs the listed projects with `KE_NATIVE_TESTS=1` and
+`Category=Native`, using its staged shipping library. An empty registration runs no managed
+tests. Each listed project must produce a passing, nonempty result with no skips. The loader
+suite additionally requires its named cases.
+
+## Verified staging and packaging
+
+Each build stages its shipping library at `lib/<rid>/<library>` and the debug info at
+`symbols/<rid>/`. Linux uses a separate `.debug` file with a GNU debuglink in the shared library,
+macOS uses a `.dSYM` bundle and Windows uses a `.pdb`. Loader fixtures stay in the build tree.
+Staging audits the stripped binary for exact exports, architecture and platform import closure.
+The checker uses the core and selected domain allowlists in `ci/runtime-floor/<rid>/`, one allowed
+system import per line. macOS uses system paths only. Linux uses the allowlisted glibc system
+libraries and the architecture's dynamic loader. Windows accepts allowlisted system DLLs and
+refuses dynamic MSVC and UCRT imports.
+
+The stage's `inventory.json` maps each RID to the relative library and symbol paths, SHA-256
+digests and byte sizes, ABI, configured optional domains, compiler and generator versions, image
+identity, target flags and measured runtime floor facts. Each entry carries the commit, repository
+tree and `native/` tree from a committed checkout. Product CI builds all four RID parts at the
+same commit. A qualified build exports the committed `native/` tree into a fresh directory. It
+audits every compile operation in Ninja's shipping dependency closure and records the audited
+commands and linked library digests. Staging checks those digests and records them beside the
+stripped library digest. Pack verifies all tracked native inputs against the committed blobs and
+refuses untracked files outside known build output directories. It uses the `native/` tree as its
+reuse key so managed-only changes outside `native/` can reuse the complete stage.
+
+`dotnet pack` on `native/KhaozEngine.Native.csproj` requires `KhaozNativeStage` to point to a
+validated full stage and uses the shared engine version. If the build selected optional domains,
+pass the same set as `KhaozNativeDomains`. Missing or extra paths, incorrect binary RIDs, invalid
+asset digests, ABI or domain mismatches and stale native inputs fail the pack. NuGet receives the managed assembly,
+package README and one `runtimes/<rid>/native/<library>` asset per supported RID. Keep symbols in
+the stage artifact. Pack verification uses an isolated feed outside the checkout.
+
+Product CI selects the native jobs through the native compile scope rows. Each of the four RID
+jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+CTest JUnit results must include each required case, with no skipped or failed results.
+The jobs build every optional domain in `areas.txt` in sorted order and validate the package
+against that same domain set.
+`Package: native` assembles and validates the four parts, checks the nupkg against its inventory
+and reports the package and installed runtime sizes. Separate smoke jobs consume the exact
+nupkg version with an empty NuGet cache. The four supported RID jobs require the expected RID,
+ABI and loaded package asset in both JIT and NativeAOT. The macOS smoke uses a macOS 15 arm64
+runner. The Linux musl smoke requires the typed unsupported RID refusal.
+`Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
+includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
+These jobs contribute to `CI passed`.
+
+The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest
+in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
+snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. Its isolated
+configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
+
+The SDL report reads dependency and source evidence from the qualified build. It applies the
+native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

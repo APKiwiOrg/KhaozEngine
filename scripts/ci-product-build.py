@@ -146,6 +146,11 @@ def main():
         canonical = {item.attrib['Path'].replace('\\', '/') for item in ET.parse(SOLUTION).iter('Project')}
         outside = set(runpy.run_path(str(ROOT / 'scripts/outside-solution-projects.py'))['outside'](ROOT))
         graph = audit_inventory(manifest, canonical, outside)
+        managed_projects = runpy.run_path(str(ROOT / 'native/scripts/run-managed-tests.py'))['managed_projects']
+        native_projects = set(managed_projects(ROOT))
+        if unknown := native_projects - graph.keys():
+            raise ValueError(f'Registered native test projects missing from the inventory: {sorted(unknown)}')
+        native_projects.add('native/KhaozEngine.Native.csproj')
         valid_rules = audit_rules(manifest, graph, full)
         selected = manifest if full else set(segments)
         tests = sorted({root for name in selected if manifest[name]['role'] == 'test'
@@ -159,7 +164,7 @@ def main():
             write_solution(args.solutions / 'water.slnx', manifest['water-kernel']['roots'])
         print(json.dumps({'build_roots': build, 'test_roots': tests,
                           'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
-                          'valid_rules': valid_rules}))
+                          'valid_rules': valid_rules, 'native': bool(native_projects.intersection(build))}))
     except (KeyError, OSError, TypeError, ValueError, ET.ParseError) as error:
         parser.error(str(error))
 

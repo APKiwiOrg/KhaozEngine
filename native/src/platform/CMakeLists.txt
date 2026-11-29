@@ -25,6 +25,7 @@ endif()
 
 add_subdirectory("${sdl_config_source}" "${sdl_build}")
 set_target_properties(SDL3-static PROPERTIES
+    DISABLE_PRECOMPILE_HEADERS ON
     POSITION_INDEPENDENT_CODE ON
     C_VISIBILITY_PRESET hidden
     CXX_VISIBILITY_PRESET hidden

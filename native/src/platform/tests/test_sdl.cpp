@@ -1,7 +1,8 @@
+#include <ostream>
+#include <string_view>
+
 #include <SDL3/SDL.h>
 #include <doctest/doctest.h>
-
-#include <string_view>
 
 namespace {
 struct SdlSession {

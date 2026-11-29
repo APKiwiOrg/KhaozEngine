@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Refuse missing, skipped or failing managed native and CTest cases."""
+
+import argparse
+from collections import Counter
+import xml.etree.ElementTree as ET
+
+LOADER_CLASS = "KhaozEngine.Tests.Native.NativeLoaderTests."
+REQUIRED = {
+    "loader": {
+        LOADER_CLASS + case for case in (
+            "LoaderRefusesUninstalledLibrary",
+            "LoaderRefusesWhenHostResolutionFails",
+            "LoaderRefusesStaleAbi",
+            "LoaderRefusesMissingDiagnosticExport",
+            "LastErrorIsThreadLocal",
+            "LastErrorIsValidUtf8",
+            "ChildResolvesStagedLibraryFromTestOutput",
+            'NativeGateHonorsOptIn(value: "0")',
+            'NativeGateHonorsOptIn(value: "1")',
+            "NativeGateHonorsOptIn(value: null)",
+            'DeferredNativeTheoryReportsFailure(source: "empty", installed: True)',
+            'DeferredNativeTheoryReportsFailure(source: "empty", installed: False)',
+            'DeferredNativeTheoryReportsFailure(source: "null", installed: True)',
+            'DeferredNativeTheoryReportsFailure(source: "throw", installed: False)',
+            "LoaderAcceptsCurrentAbi(flattened: True)",
+            "LoaderAcceptsCurrentAbi(flattened: False)",
+            "LayoutComparisonUsesNativeSizeAndOffsets(fixture: 0, matches: True)",
+            "LayoutComparisonUsesNativeSizeAndOffsets(fixture: 1, matches: False)",
+        )
+    },
+    "managed": set(),
+    "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
+}
+
+
+def check_results(root, suite):
+    if suite != "ctest":
+        counters = root.find(".//{*}Counters")
+        results = [(result.attrib["testName"], result.get("outcome") == "Passed")
+                   for result in root.findall(".//{*}UnitTestResult")]
+        if counters is None or len(results) != int(counters.attrib["total"]):
+            raise ValueError("TRX total does not match the recorded results")
+    else:
+        results = [(case.attrib["name"], case.get("status") == "run"
+                    and not any(case.find(outcome) is not None for outcome in ("failure", "skipped", "error")))
+                   for case in root.findall(".//testcase")]
+
+    if not results:
+        raise ValueError("No native test cases executed")
+
+    required = REQUIRED[suite]
+    counts = Counter(name for name, _ in results)
+    missing = sorted(name for name in required if counts[name] != 1)
+    failed = sorted(name for name, passed in results if not passed)
+    if missing or failed or len(results) < len(required):
+        raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
+    return len(results)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("results")
+    parser.add_argument("--suite", choices=REQUIRED, required=True)
+    args = parser.parse_args()
+    try:
+        count = check_results(ET.parse(args.results).getroot(), args.suite)
+    except (OSError, ET.ParseError, KeyError, ValueError) as error:
+        parser.exit(1, f"Native test gate refused: {error}\n")
+    print(f"Verified {count} passing {args.suite} cases, including all required cases")
+
+
+if __name__ == "__main__":
+    main()

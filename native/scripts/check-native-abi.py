@@ -434,13 +434,18 @@ def main():
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2], help=argparse.SUPPRESS)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--source", action="store_true")
+    mode.add_argument("--list-domains", action="store_true", help="Print the optional build domains from areas.txt")
     mode.add_argument("--binary", nargs=2, metavar=("RID", "LIBRARY"))
     parser.add_argument("--domains", default="", help="CMake's semicolon-separated KHAOZ_NATIVE_DOMAINS for --binary")
     args = parser.parse_args()
-    if args.source and args.domains:
+    if not args.binary and args.domains:
         parser.error("--domains requires --binary")
     try:
         manifest = read_areas(args.root)
+        optional_domains = set(manifest.values()) - {"core"}
+        if args.list_domains:
+            print(";".join(sorted(optional_domains)))
+            return 0
         exports = export_lists(args.root, manifest)
         if args.source:
             source_check(args.root, exports)
@@ -450,7 +455,7 @@ def main():
             if rid not in C_TARGETS:
                 raise ValueError(f"unsupported RID: {rid}")
             domains = set(args.domains.split(";")) if args.domains else set()
-            if unknown := domains - (set(manifest.values()) - {"core"}):
+            if unknown := domains - optional_domains:
                 raise ValueError(f"unknown optional native domains: {', '.join(sorted(unknown))}")
             expected = set().union(*(exports[area] for area, domain in manifest.items()
                                      if domain == "core" or domain in domains))

@@ -11,7 +11,8 @@ compile-coverage-verify-tests: KhaozEngine.Attachments.Render3D/** KhaozEngine.A
 compile-coverage-verify: KhaozEngine.Attachments/** KhaozEngine.Collision/** KhaozEngine.Diagnostics/** KhaozEngine.Gpu.D3D11/** KhaozEngine.Gpu.Metal/** KhaozEngine.Gpu.Vulkan/** KhaozEngine.Gpu/** KhaozEngine.Imaging/** KhaozEngine.Physics/** KhaozEngine.Platform/** KhaozEngine.Primitives/** KhaozEngine.Render2D/** KhaozEngine.Render3D/** KhaozEngine.Windowing/** tools/Coverage.Verify/**
 compile-items-benchmark: KhaozEngine.Benchmarks/** KhaozEngine.Catalog.Authoring/** KhaozEngine.Catalog.Sqlite/** KhaozEngine.Catalog/** KhaozEngine.Content/** KhaozEngine.Determinism/** KhaozEngine.Diagnostics/** KhaozEngine.Ecs/** KhaozEngine.Imaging/** KhaozEngine.ItemInstances/** KhaozEngine.Items/** KhaozEngine.Locomotion/** KhaozEngine.NetWorld/** KhaozEngine.Netcode.Abstractions/** KhaozEngine.Netcode/** KhaozEngine.Physics.Bepu/** KhaozEngine.Physics/** KhaozEngine.Primitives/** KhaozEngine.Replication/** KhaozEngine.Serialization/** KhaozEngine.Sharding/** KhaozEngine.Simulation/** KhaozEngine.Sqlite/** KhaozEngine.TileWorld.Physics/** KhaozEngine.TileWorld/** KhaozEngine.WorldStore.SqlServer/** KhaozEngine.WorldStore.Sqlite/** KhaozEngine.WorldStore/** tools/Items.Benchmark.Tests/**
 compile-native: native/**
-compile-native-tests: KhaozEngine.Native.Tests/** native/**
+compile-native-smoke: native/** native/smoke/**
+compile-native-tests: KhaozEngine.Native.Tests/** KhaozEngine.TestSupport.Native/** native/**
 compile-nav-capture-research: KhaozEngine.Collision/** KhaozEngine.Diagnostics/** KhaozEngine.Locomotion/** KhaozEngine.Movement/** KhaozEngine.Navigation/** KhaozEngine.Physics.Bepu/** KhaozEngine.Physics/** KhaozEngine.Primitives/** KhaozEngine.Terrain/** tools/NavCapture.Research.Tests/**
 compile-physics-rebase-perf: KhaozEngine.Physics.Bepu/** KhaozEngine.Physics/** KhaozEngine.Primitives/** tools/Physics.Rebase.Perf.Tests/**
 compile-renderer-perf: KhaozEngine.Collision/** KhaozEngine.Diagnostics/** KhaozEngine.Gpu.D3D11/** KhaozEngine.Gpu.Metal/** KhaozEngine.Gpu.TestKit/** KhaozEngine.Gpu.Vulkan/** KhaozEngine.Gpu/** KhaozEngine.Imaging/** KhaozEngine.Physics/** KhaozEngine.Platform/** KhaozEngine.Primitives/** KhaozEngine.Render2D/** KhaozEngine.Render3D/** KhaozEngine.TestSupport.Gpu/** KhaozEngine.Windowing/** tools/Renderer.Perf.Tests/** tools/Renderer.Perf.Tooling.Tests/**
@@ -32,6 +33,7 @@ compile-updates-tool: KhaozEngine.Diagnostics/** KhaozEngine.Platform/** KhaozEn
 compile-dungeon-kit-gen: tools/DungeonKitGen/**
 compile-gesture-input-probe: KhaozEngine.App/** KhaozEngine.Diagnostics/** KhaozEngine.Gpu.D3D11/** KhaozEngine.Gpu.Metal/** KhaozEngine.Gpu.Vulkan/** KhaozEngine.Gpu/** KhaozEngine.Gui/** KhaozEngine.Imaging/** KhaozEngine.Netcode.Abstractions/** KhaozEngine.Netcode/** KhaozEngine.Platform/** KhaozEngine.Primitives/** KhaozEngine.Render2D/** KhaozEngine.Updates/** KhaozEngine.Windowing/** tools/GestureInputProbe/**
 compile-test-model-gen: KhaozEngine.Imaging/** KhaozEngine.Primitives/** tools/TestModelGen/**
+compile-test-support-native: KhaozEngine.TestSupport.Native/** native/**
 # Solution test segments use all transitive explicit ProjectReference inputs.
 accounts: KhaozEngine.Accounts.SqlServer/** KhaozEngine.Accounts.Sqlite/** KhaozEngine.Accounts.Tests/** KhaozEngine.Accounts/** KhaozEngine.Netcode.Abstractions/** KhaozEngine.Netcode/** KhaozEngine.Sqlite/** KhaozEngine.WorldStore/**
 attachments: KhaozEngine.Attachments.Tests/** KhaozEngine.Attachments/** KhaozEngine.Primitives/**

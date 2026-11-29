@@ -23,6 +23,7 @@ ROSTER = [
     'KhaozEngine.MapDoc.OracleHarness.Tests/KhaozEngine.MapDoc.OracleHarness.Tests.csproj',
     'KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj',
     'native/KhaozEngine.Native.csproj',
+    'native/smoke/NativeSmoke.csproj',
     'tools/Coverage.Verify.Tests/Coverage.Verify.Tests.csproj',
     'tools/Coverage.Verify/Coverage.Verify.csproj',
     'tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj',

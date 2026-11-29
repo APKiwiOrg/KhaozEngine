@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Exercise dotnet pack with isolated, synthetic stage files."""
+
+import hashlib
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import unittest
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+PROJECT = ROOT / "native/KhaozEngine.Native.csproj"
+ASSETS = {
+    "linux-arm64": ("libkhaoz_native.so", "libkhaoz_native.so.debug", "NEON", ["-march=armv8-a"]),
+    "linux-x64": ("libkhaoz_native.so", "libkhaoz_native.so.debug", "SSE2", ["-march=x86-64"]),
+    "osx-arm64": ("libkhaoz_native.dylib", "libkhaoz_native.dylib.dSYM/Contents/Resources/DWARF/libkhaoz_native.dylib",
+                  "NEON", ["-arch=arm64", "-march=armv8-a", "-mmacosx-version-min=15.0"]),
+    "win-x64": ("khaoz_native.dll", "khaoz_native.pdb", "SSE2", ["/arch:sse2"]),
+}
+
+
+def git(revision):
+    return subprocess.check_output(["git", "rev-parse", revision], cwd=ROOT, text=True).strip()
+
+
+def write_asset(stage, relative, data):
+    path = stage / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return {"path": relative, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+
+
+def fixture_library(rid):
+    if rid.startswith("linux-"):
+        machine = 183 if rid == "linux-arm64" else 62
+        return b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack("<HHI", 3, machine, 1) + bytes(40)
+    if rid == "osx-arm64":
+        return struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6, 0, 0, 0, 0)
+    dos = b"MZ" + bytes(58) + struct.pack("<I", 64)
+    return dos + b"PE\x00\x00" + struct.pack("<HHIIIHHH", 0x8664, 0, 0, 0, 0, 2, 0x2002, 0x020b)
+
+
+def fixture(stage):
+    source = {"commit": git("HEAD"), "tree": git("HEAD^{tree}"), "native_inputs": git("HEAD:native")}
+    entries = {}
+    for rid, (name, symbol, isa, flags) in ASSETS.items():
+        facts = {
+            "dependencies": {"osx-arm64": ["/usr/lib/libc++.1.dylib"], "win-x64": ["kernel32.dll"]}.get(rid, ["libc.so.6"]),
+            "isa": isa,
+        }
+        if rid == "osx-arm64":
+            facts["minimum_os"] = "15.0"
+        if rid.startswith("linux-"):
+            facts["highest_glibc"] = "2.28"
+        symbols = [write_asset(stage, f"symbols/{rid}/{symbol}", b"fixture debug data")]
+        if rid == "osx-arm64":
+            bundle = f"symbols/{rid}/{name}.dSYM/Contents"
+            symbols.extend([
+                write_asset(stage, f"{bundle}/Info.plist", b"fixture plist"),
+                write_asset(stage, f"{bundle}/Resources/Relocations/aarch64/{name}.yml", b"fixture symbol map"),
+            ])
+        entries[rid] = {
+            "library": write_asset(stage, f"lib/{rid}/{name}", fixture_library(rid)),
+            "symbols": symbols,
+            "abi": 5, "domains": [], "source": source.copy(), "runtime": facts,
+            "toolchain": {"compiler_id": "fixture", "compiler_version": "1", "cmake_version": "3.28",
+                          "generator": "Ninja", "generator_version": "1.13", "image": "fixture", "target_flags": flags,
+                          "compile_database_sha256": "a" * 64, "build_library_sha256": "b" * 64},
+        }
+    return entries
+
+
+class NativePackTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        result = subprocess.run(["dotnet", "build", str(PROJECT), "-c", "Release"],
+                                cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if result.returncode:
+            raise RuntimeError(result.stdout)
+
+    def pack(self, output, stage=None):
+        args = ["dotnet", "pack", str(PROJECT), "-c", "Release", "--no-build",
+                "-o", str(output)]
+        if stage is not None:
+            args.append(f"-p:KhaozNativeStage={stage}")
+        return subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    def test_complete_stage_publishes_only_the_expected_runtime_assets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            stage = root / "stage with spaces"
+            entries = fixture(stage)
+            (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
+            result = self.pack(root / "feed", stage)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            packages = list((root / "feed").iterdir())
+            self.assertEqual(len(packages), 1, result.stdout)
+            self.assertEqual(packages[0].suffix, ".nupkg")
+            with zipfile.ZipFile(packages[0]) as package:
+                expected = {f"runtimes/{rid}/native/{value[0]}": fixture_library(rid) for rid, value in ASSETS.items()}
+                self.assertEqual(sorted(name for name in package.namelist() if name.startswith("runtimes/")),
+                                 sorted(expected))
+                for name, data in expected.items():
+                    self.assertEqual(package.read(name), data, name)
+                self.assertIn("lib/net10.0/KhaozEngine.Native.dll", package.namelist())
+                self.assertIn("README.md", package.namelist())
+                self.assertFalse(any(name.endswith((".pdb", ".debug")) or ".dSYM/" in name
+                                     for name in package.namelist()))
+
+    def test_invalid_stages_are_refused_before_any_package_is_published(self):
+        for error in ("absent", "missing-rid", "extra-file", "wrong-rid", "wrong-machine", "wrong-digest",
+                      "wrong-size", "stale-inputs", "wrong-abi", "wrong-domains"):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                stage = root / "stage"
+                entries = fixture(stage)
+                rid = "linux-arm64"
+                entry = entries[rid]
+                library = stage / entry["library"]["path"]
+                if error == "missing-rid":
+                    del entries[rid]
+                    library.unlink()
+                    library.parent.rmdir()
+                    symbol = stage / entry["symbols"][0]["path"]
+                    symbol.unlink()
+                    symbol.parent.rmdir()
+                if error == "extra-file":
+                    library.with_name("extra.so").write_bytes(b"extra")
+                if error == "wrong-rid":
+                    old_path = entry["library"]["path"]
+                    entry["library"]["path"] = old_path.replace(rid, "linux-x64")
+                if error == "wrong-machine":
+                    entry["library"] = write_asset(stage, entry["library"]["path"], fixture_library("linux-x64"))
+                if error == "wrong-digest":
+                    entry["library"]["sha256"] = "0" * 64
+                if error == "wrong-size":
+                    entry["library"]["size"] += 1
+                if error == "stale-inputs":
+                    for candidate in entries.values():
+                        candidate["source"]["native_inputs"] = "0" * 40
+                if error == "wrong-abi":
+                    entry["abi"] -= 1
+                if error == "wrong-domains":
+                    entry["domains"] = ["extra"]
+                (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
+                result = self.pack(root / "feed", None if error == "absent" else stage)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(list((root / "feed").glob("*")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

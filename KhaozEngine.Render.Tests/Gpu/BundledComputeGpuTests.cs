@@ -1,16 +1,18 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Gpu.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
 public sealed class BundledComputeGpuTests
 {
-    const int GroupWidth = 8;
-    const int GroupHeight = 4;
+    const int GroupWidth = 16;
+    const int GroupHeight = 8;
     const int GroupDepth = 2;
     const int Groups = 2;
     const int Width = GroupWidth * Groups;
@@ -18,14 +20,26 @@ public sealed class BundledComputeGpuTests
     const int Layers = GroupDepth * Groups;
     const GpuPixelFormat Format = GpuPixelFormat.R16G16B16A16Float;
 
+    static GpuComputeProgram Program()
+        => GpuShaderBundle.FromAssembly(typeof(BundledComputeGpuTests).Assembly).GetCompute("shared-scratch");
+
+    [Fact]
+    public void Embedded_spirv_synchronizes_workgroup_execution_and_shared_memory()
+        => Assert.True(HasSpirvWorkgroupBarrier(Program().Compute.Spirv.Span),
+            "Expected OpControlBarrier with Workgroup execution and memory scopes and AcquireRelease WorkgroupMemory semantics.");
+
+    [Fact]
+    public void Embedded_msl_synchronizes_workgroup_execution_and_shared_memory()
+        => Assert.Matches(@"\bthreadgroup_barrier\s*\(\s*(?:metal::)?mem_flags::mem_threadgroup\s*\)\s*;",
+            Program().Compute.Msl);
+
     [GpuFact]
     public void Shared_scratch_writes_four_channels_to_every_layer_of_a_store_only_rgba16f_array()
     {
         using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
         IGpuDevice device = gpu.GpuDevice;
         IGpuResourceFactory factory = device.Factory;
-        var program = GpuShaderBundle.FromAssembly(typeof(BundledComputeGpuTests).Assembly).GetCompute("shared-scratch");
-        using IGpuComputeShader shader = factory.CreateComputeShader(program);
+        using IGpuComputeShader shader = factory.CreateComputeShader(Program());
         Assert.Equal(((uint)GroupWidth, (uint)GroupHeight, (uint)GroupDepth),
             (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
         if (OperatingSystem.IsWindows() && device.Backend == GpuBackendKind.Direct3D11Native)
@@ -34,6 +48,7 @@ public sealed class BundledComputeGpuTests
             string listing = D3D11FxcValidationTests.Disassemble(d3d11.Bytecode.Span);
             Assert.Contains("store_uav_typed", listing);
             Assert.DoesNotContain("ld_uav_typed", listing);
+            Assert.Matches(@"(?m)^[ \t]*(?:\d+:[ \t]*)?sync(?:_u(?:group|global))?_g_t\b", listing);
         }
 
         using IGpuTexture output = factory.CreateTexture(GpuTextureDescription.Texture2DArray(
@@ -94,4 +109,28 @@ public sealed class BundledComputeGpuTests
     }
 
     static int MirrorWithinGroup(int coordinate, int size) => coordinate / size * size + (size - 1 - coordinate % size);
+
+    static bool HasSpirvWorkgroupBarrier(ReadOnlySpan<byte> code)
+    {
+        const uint OpConstant = 43;
+        const uint OpControlBarrier = 224;
+        const uint WorkgroupScope = 2;
+        const uint AcquireRelease = 0x8;
+        const uint WorkgroupMemory = 0x100;
+        const uint RequiredSemantics = AcquireRelease | WorkgroupMemory;
+        var constants = new Dictionary<uint, uint>();
+        var instructions = new SpirvLocalSize.Instructions(code, "shared-scratch");
+        while (instructions.MoveNext())
+        {
+            var words = instructions.Current;
+            if (words.Length != 4) continue;
+            if (instructions.Opcode == OpConstant) constants.Add(words[2], words[3]);
+            if (instructions.Opcode == OpControlBarrier
+                && constants.GetValueOrDefault(words[1]) == WorkgroupScope
+                && constants.GetValueOrDefault(words[2]) == WorkgroupScope
+                && (constants.GetValueOrDefault(words[3]) & RequiredSemantics) == RequiredSemantics)
+                return true;
+        }
+        return false;
+    }
 }

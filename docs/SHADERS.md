@@ -273,7 +273,8 @@ throw `NotSupportedException` until an implementation supports the compiled comp
   one entry. The vertex input signature gets the same contiguous `TEXCOORD` check as a GLSL pair.
   `CreateComputeShader(GpuComputeProgram)` uses the default compute math flags and exposes the three baked
   workgroup dimensions. Shader creation queues the compile, and pipeline creation validates the layouts and
-  registers without joining it.
+  registers without joining it. Sharing a queued compute result also requires the same workgroup dimensions,
+  program id and variant, because the result carries the dimensions and FXC failures name the program.
 
 ### The binding rule
 
@@ -304,9 +305,9 @@ use. After the binding check passes, any binding whose bundled HLSL register dif
 position gives throws `ShaderValidationException` with reason `D3D11RegisterMismatch`, the program id as
 `Label`, and the first such `Set` and `Binding` in set then binding order. Compute refusals also carry
 `Stage`. Without the check the pipeline would bind the wrong resource with no error. Because the bindings
-match the layouts one to one, the rule gives each binding its rank in set then binding order among the bindings
-of its register file. Read-only
-textures and structured buffers share `t`, and writable textures and structured buffers share `u`.
+match the layouts one to one, the rule gives each binding its rank in set then binding order among the
+bindings of its register file. Read-only textures and structured buffers share `t`, and writable textures and
+structured buffers share `u`.
 slangc numbers each register file in declaration order, so a program declares each file's parameters in set
 then binding order. Parameters from different files may interleave freely. The test fixture
 [`tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang`](../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang)

@@ -102,7 +102,7 @@ namespace KhaozEngine.Gpu.Internal
             return size;
         }
 
-        ref struct Instructions
+        internal ref struct Instructions
         {
             readonly uint[] _words;
             readonly string _label;

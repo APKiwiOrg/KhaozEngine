@@ -194,10 +194,10 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal("step", wrongVariant.Label);
         }
 
-        static JsonObject ComputeRecord(string id, string variant, uint x, string? defect = null)
+        internal static JsonObject ComputeRecord(string id, string variant, uint x, string? defect = null, uint y = 4, uint z = 2)
         {
             uint[] main = [(5u << 16) | 15u, 5u, 1u, 0x6e69616du, 0u];
-            uint[] literal = [(6u << 16) | 16u, 1u, 17u, x, 4u, 2u];
+            uint[] literal = [(6u << 16) | 16u, 1u, 17u, x, y, z];
             uint[] specialized = [(6u << 16) | 331u, 1u, 38u, 2u, 3u, 4u];
             uint[] instructions = defect switch
             {
@@ -226,7 +226,7 @@ namespace KhaozEngine.Tests.Gpu
                 ["variant"] = variant,
                 ["kind"] = "compute",
                 ["bindings"] = new JsonArray(),
-                ["workgroupSize"] = new JsonArray(x, 4, 2),
+                ["workgroupSize"] = new JsonArray(x, y, z),
                 ["compute"] = new JsonObject
                 {
                     ["entryPoint"] = "computeMain",

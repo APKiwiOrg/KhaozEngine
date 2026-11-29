@@ -13,30 +13,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     internal readonly record struct D3D11CompiledCompute(
         byte[] Dxbc, uint ThreadGroupSizeX, uint ThreadGroupSizeY, uint ThreadGroupSizeZ);
 
-    /// <summary>
-    /// THE SHADER PATH WITHOUT A DEVICE: GLSL 450 in, DXBC out, decision S1 end to end. The single source stays
-    /// GLSL, the internal Veldrid-free helpers in <c>KhaozEngine.Gpu</c> do GLSL to SPIR-V
-    /// (<see cref="SpirvFrontEnd"/>, under <see cref="SpirvFrontEndPin"/>) and then SPIR-V to HLSL
-    /// (<see cref="SpirvCrossCompile"/>, under <see cref="HlslCrossCompilePin"/>, decision S3), and
-    /// <see cref="D3D11Fxc"/> makes the FXC call, through the disk cache when there is one (decision S4). The
-    /// reflected vertex input signature is checked for the holed-<c>TEXCOORD</c> hazard on the way out (decision
-    /// S5). This backend is the one consumer that needs BOTH halves of that toolchain.
-    ///
-    /// <para>
-    /// NO DEVICE IS INVOLVED, which is what makes this type reusable rather than an implementation detail of the
-    /// factory. Two callers want exactly this and only this: the resource factory, which turns the bytes into
-    /// Direct3D objects, and the validation leg <see cref="D3D11ShaderValidation"/>, which turns them into
-    /// nothing and exists purely to make FXC reject bad HLSL in CI. Sharing the path is the point: a validation
-    /// leg compiling under different flags, different options or a different profile would be validating a shader
-    /// nobody ships.
-    /// </para>
-    /// <para>
-    /// THE CACHE IS CHECKED BEFORE THE CROSS-COMPILE, not after. A program whose two stages are both cached skips
-    /// SPIRV-Cross entirely, which is the larger half of the cold-start cost, not just the FXC call. That is also
-    /// why the contiguity check reflects the DXBC rather than reading the cross-compile's own reflection: on a
-    /// cache hit there IS no cross-compile reflection, and the check has to hold either way.
-    /// </para>
-    /// </summary>
+    /// <summary>Compiles GLSL or bundled HLSL to DXBC without creating a device or a native shader.</summary>
     [SupportedOSPlatform("windows")]
     internal static class D3D11ShaderBuild
     {

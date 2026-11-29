@@ -104,7 +104,8 @@ class World {
     khaoz_status publish(uint64_t pending, bool accept, uint64_t& completed);
     khaoz_status read(uint64_t tick, RecordKind record_kind, void* dst, uint32_t cap, khaoz_counts& counts) const;
 
-    khaoz_status install_shape(const khaoz_shape_desc& desc, const BodyInstall& install, khaoz_installed_shape& result);
+    khaoz_status install_shape(const khaoz_shape_desc& desc, const BodyInstall& install, khaoz_installed_shape& result,
+                               khaoz_operation_error& error);
     khaoz_token install_body(const PreparedShape& shape, const BodyInstall& install);
     khaoz_status move_kinematic(khaoz_token token, const khaoz_pose& pose, float dt);
     khaoz_status shape_geometry(khaoz_token shape, uint32_t kind, void* dst, uint32_t cap, khaoz_counts& counts) const;

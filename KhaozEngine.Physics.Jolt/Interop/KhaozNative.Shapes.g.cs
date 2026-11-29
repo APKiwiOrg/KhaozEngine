@@ -12,6 +12,15 @@ internal enum khaoz_shape_kind
     KHAOZ_SHAPE_MESH = 6,
 }
 
+internal enum khaoz_shape_refusal_reason
+{
+    KHAOZ_SHAPE_REFUSAL_NONE = 0,
+    KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE = 1,
+    KHAOZ_SHAPE_REFUSAL_INVALID_MESH_INPUT = 2,
+    KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS = 3,
+    KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED = 4,
+}
+
 internal enum khaoz_mobility
 {
     KHAOZ_MOBILITY_STATIC = 1,
@@ -281,7 +290,7 @@ internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_physics_install_shape([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("const khaoz_shape_desc *")] khaoz_shape_desc* shape, [NativeTypeName("const khaoz_body_install *")] khaoz_body_install* body, khaoz_installed_shape* output);
+    public static extern int khaoz_physics_install_shape([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("const khaoz_shape_desc *")] khaoz_shape_desc* shape, [NativeTypeName("const khaoz_body_install *")] khaoz_body_install* body, khaoz_installed_shape* output, khaoz_operation_error* error);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

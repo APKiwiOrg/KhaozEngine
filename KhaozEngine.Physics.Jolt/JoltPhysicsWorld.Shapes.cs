@@ -63,11 +63,12 @@ internal sealed partial class JoltPhysicsWorld
     {
         var inputs = new JoltShapeInput(shape);
         khaoz_installed_shape result = default;
-        int status = inputs.Install(_native, &install, &result);
+        khaoz_operation_error error = default;
+        int status = inputs.Install(_native, &install, &result, &error);
         if (status != 0)
         {
             RefreshFaultState();
-            PhysicsBatch.Check(status, 0, install.logical_id);
+            PhysicsBatch.Check(status, error);
         }
         return result;
     }

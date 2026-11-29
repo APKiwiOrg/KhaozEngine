@@ -106,7 +106,8 @@ internal sealed class JoltShapeInput
         return khaoz_shape_kind.KHAOZ_SHAPE_MESH;
     }
 
-    internal unsafe int Install(NativeWorldHandle world, khaoz_body_install* body, khaoz_installed_shape* result)
+    internal unsafe int Install(NativeWorldHandle world, khaoz_body_install* body, khaoz_installed_shape* result,
+        khaoz_operation_error* error)
     {
         fixed (khaoz_shape_leaf_desc* leaves = CollectionsMarshal.AsSpan(_leaves))
         fixed (khaoz_vec3* vertices = CollectionsMarshal.AsSpan(_vertices))
@@ -121,7 +122,7 @@ internal sealed class JoltShapeInput
                 vertex_count = (uint)_vertices.Count,
                 index_count = (uint)_indices.Count,
             };
-            int status = KhaozNative.khaoz_physics_install_shape(world.Token, &desc, body, result);
+            int status = KhaozNative.khaoz_physics_install_shape(world.Token, &desc, body, result, error);
             GC.KeepAlive(world);
             return status;
         }

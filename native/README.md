@@ -131,7 +131,11 @@ walks the stock node and triangle codecs and fetches each authored ID through
 `MeshShape::GetTriangleUserData` with per-triangle data enabled. This associates each ID with the
 vertices used in collision without modifying the vendor. The ABI converts mesh winding to the
 engine's clockwise front convention. Missing triangles, invalid topology, incomplete ID
-correspondence and geometry or local COM drift above 1 mm refuse installation. The exported
+correspondence and geometry or local COM drift above 1 mm refuse installation.
+`khaoz_physics_install_shape` writes a `khaoz_operation_error` with a shape-specific reason for
+unsupported shapes, invalid mesh input, cooking triangle loss or represented geometry audit failure.
+Geometry holds carry `KHAOZ_ERROR_UNSUPPORTED` and leave the caller's install result and live geometry
+generation untouched. The managed exception exposes the specific reason. The exported
 `max_vertex_error` records the measured per-leaf discrepancy against the authored geometry, including
 local COM drift. Production certification still requires the staged geometry and proof checks.
 
@@ -146,7 +150,8 @@ have since been removed.
 independent requests, with one result row per request. Selection uses the exact live geometry
 generation, mobility and layer masks, and logical body exclusions. Managed statics default to
 layer bit 0. Kinematics count as nonstatic. An inside-solid ray reports zero distance at its origin.
-Initial capsule overlaps report zero sweep distance. Penetration selects the deepest static contact.
+Initial convex capsule overlaps report zero sweep distance in either cast direction. Mesh sweeps
+retain one-sided triangle tests. Penetration selects the deepest static contact.
 Equal distances resolve by logical body, leaf, feature and witness after selection. Field bits state
 which hit data is present. Short or refused reads preserve the caller's result span.
 

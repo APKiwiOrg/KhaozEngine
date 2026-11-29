@@ -257,6 +257,8 @@ bool run_query(const JPH::NarrowPhaseQuery& solver, const khaoz_query& request, 
                                 collector, {}, {}, selection);
         } else {
             JPH::ShapeCastSettings settings;
+            // Outbound casts still hit convex targets they already overlap.
+            settings.mBackFaceModeConvex = JPH::EBackFaceMode::CollideWithBackFaces;
             settings.mReturnDeepestPoint = true;
             settings.mActiveEdgeMovementDirection = direction;
             const auto cast = JPH::RShapeCast::sFromWorldTransform(shape, JPH::Vec3::sOne(), transform,

@@ -28,9 +28,45 @@ bool valid_bounds(const JPH::AABox& bounds) {
     return bounds.IsValid() && finite(from_vec(bounds.mMin)) && finite(from_vec(bounds.mMax));
 }
 
+JPH::RefConst<JPH::Shape> cook_mesh(std::span<const khaoz_vec3> points, std::span<const uint32_t> indices,
+                                    RepresentedGeometry& geometry, float& max_error,
+                                    khaoz_shape_refusal_reason& refusal) {
+    if (indices.empty() || indices.size() % 3 != 0 ||
+        !std::all_of(indices.begin(), indices.end(), [points](uint32_t index) { return index < points.size(); })) {
+        refusal = KHAOZ_SHAPE_REFUSAL_INVALID_MESH_INPUT;
+        return {};
+    }
+
+    JPH::MeshShapeSettings settings;
+    settings.mPerTriangleUserData = true;
+    settings.mTriangleVertices.reserve(points.size());
+    for (const auto point : points)
+        settings.mTriangleVertices.emplace_back(point.x, point.y, point.z);
+    settings.mIndexedTriangles.reserve(indices.size() / 3);
+    for (size_t i = 0; i < indices.size(); i += 3)
+        settings.mIndexedTriangles.emplace_back(indices[i], indices[i + 2], indices[i + 1], 0, uint32_t(i / 3));
+
+    settings.Sanitize();
+    if (settings.mIndexedTriangles.size() != indices.size() / 3) {
+        refusal = KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS;
+        return {};
+    }
+    const auto result = settings.Create();
+    if (!result.IsValid()) {
+        refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
+        return {};
+    }
+    const auto* mesh = static_cast<const JPH::MeshShape*>(result.Get().GetPtr());
+    if (mesh->GetCenterOfMass() != JPH::Vec3::sZero() || !audit_mesh(*mesh, points, indices, geometry, max_error)) {
+        refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
+        return {};
+    }
+    return mesh;
+}
+
 JPH::RefConst<JPH::Shape> cook_leaf(const khaoz_shape_leaf_desc& desc, std::span<const khaoz_vec3> points,
                                     std::span<const uint32_t> indices, RepresentedGeometry& geometry,
-                                    khaoz_geometry_leaf& row) {
+                                    khaoz_geometry_leaf& row, khaoz_shape_refusal_reason& refusal) {
     const auto p = desc.parameters;
     if (!finite(p) || (!points.empty() && desc.kind != KHAOZ_SHAPE_HULL && desc.kind != KHAOZ_SHAPE_MESH) ||
         (!indices.empty() && desc.kind != KHAOZ_SHAPE_MESH))
@@ -68,48 +104,32 @@ JPH::RefConst<JPH::Shape> cook_leaf(const khaoz_shape_leaf_desc& desc, std::span
         return shape.GetPtr();
     }
     case KHAOZ_SHAPE_HULL: {
-        if (points.size() < 4)
+        if (points.size() < 4) {
+            refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
             return {};
+        }
         JPH::ConvexHullShapeSettings settings;
         settings.mMaxConvexRadius = 0;
         settings.mPoints.reserve(points.size());
         for (const auto point : points)
             settings.mPoints.push_back(to_vec(point));
         const auto result = settings.Create();
-        if (!result.IsValid())
+        if (!result.IsValid()) {
+            refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
             return {};
+        }
         const auto* hull = static_cast<const JPH::ConvexHullShape*>(result.Get().GetPtr());
         row.convex_radius = hull->GetConvexRadius();
-        if (row.convex_radius != 0 || !audit_hull(*hull, points, geometry, row.max_vertex_error))
+        if (row.convex_radius != 0 || !audit_hull(*hull, points, geometry, row.max_vertex_error)) {
+            refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
             return {};
+        }
         return hull;
     }
-    case KHAOZ_SHAPE_MESH: {
-        if (indices.empty() || indices.size() % 3 != 0)
-            return {};
-        JPH::MeshShapeSettings settings;
-        settings.mPerTriangleUserData = true;
-        settings.mTriangleVertices.reserve(points.size());
-        for (const auto point : points)
-            settings.mTriangleVertices.emplace_back(point.x, point.y, point.z);
-        settings.mIndexedTriangles.reserve(indices.size() / 3);
-        for (size_t i = 0; i < indices.size(); i += 3) {
-            if (indices[i] >= points.size() || indices[i + 1] >= points.size() || indices[i + 2] >= points.size())
-                return {};
-            settings.mIndexedTriangles.emplace_back(indices[i], indices[i + 2], indices[i + 1], 0, uint32_t(i / 3));
-        }
-        settings.Sanitize();
-        if (settings.mIndexedTriangles.size() != indices.size() / 3)
-            return {};
-        const auto result = settings.Create();
-        if (!result.IsValid())
-            return {};
-        const auto* mesh = static_cast<const JPH::MeshShape*>(result.Get().GetPtr());
-        if (mesh->GetCenterOfMass() != JPH::Vec3::sZero() || !audit_mesh(*mesh, points, indices, geometry, row.max_vertex_error))
-            return {};
-        return mesh;
-    }
+    case KHAOZ_SHAPE_MESH:
+        return cook_mesh(points, indices, geometry, row.max_vertex_error, refusal);
     default:
+        refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
         return {};
     }
 
@@ -214,12 +234,16 @@ PreparedShape prepare_box(khaoz_vec3 half_extents) {
     const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity_pose, half_extents};
     const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
     PreparedShape shape;
-    if (const auto status = prepare_shape(desc, shape); status != KHAOZ_OK)
-        throw BodyInstallRefusal{status};
+    khaoz_shape_refusal_reason refusal;
+    if (const auto status = prepare_shape(desc, shape, &refusal); status != KHAOZ_OK)
+        throw BodyInstallRefusal{status, refusal};
     return shape;
 }
 
-khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output) {
+khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, khaoz_shape_refusal_reason* detail) {
+    khaoz_shape_refusal_reason discarded;
+    auto& refusal = detail ? *detail : discarded;
+    refusal = KHAOZ_SHAPE_REFUSAL_NONE;
     const FpScope fp;
     if (!desc.leaves || desc.leaf_count == 0 || desc.leaf_count > Token::slot_count ||
         (!desc.vertices && desc.vertex_count != 0) || (!desc.indices && desc.index_count != 0))
@@ -232,19 +256,30 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output) 
     JPH::StaticCompoundShapeSettings compound;
     for (uint32_t id = 0; id < desc.leaf_count; ++id) {
         const auto& leaf = desc.leaves[id];
-        if (!valid_pose(leaf.pose) || !valid_range(desc.vertex_count, leaf.first_vertex, leaf.vertex_count) ||
-            !valid_range(desc.index_count, leaf.first_index, leaf.index_count) || !finite(leaf.parameters))
+        const bool mesh = leaf.kind == KHAOZ_SHAPE_MESH;
+        if (!valid_pose(leaf.pose) || !finite(leaf.parameters))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        if (leaf.kind == KHAOZ_SHAPE_MESH && desc.leaf_count != 1)
+        if (!valid_range(desc.vertex_count, leaf.first_vertex, leaf.vertex_count) ||
+            !valid_range(desc.index_count, leaf.first_index, leaf.index_count)) {
+            if (mesh)
+                refusal = KHAOZ_SHAPE_REFUSAL_INVALID_MESH_INPUT;
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        }
+        if (mesh && desc.leaf_count != 1) {
+            refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
             return KHAOZ_ERROR_UNSUPPORTED;
+        }
         const auto points = all_points.subspan(leaf.first_vertex, leaf.vertex_count);
         const auto indices = all_indices.subspan(leaf.first_index, leaf.index_count);
-        if (!std::all_of(points.begin(), points.end(), finite))
+        if (!std::all_of(points.begin(), points.end(), finite)) {
+            if (mesh)
+                refusal = KHAOZ_SHAPE_REFUSAL_INVALID_MESH_INPUT;
             return KHAOZ_ERROR_INVALID_ARGUMENT;
+        }
         khaoz_geometry_leaf row{};
         row.leaf_id = id;
         row.kind = leaf.kind;
-        const auto solver = cook_leaf(leaf, points, indices, *geometry, row);
+        const auto solver = cook_leaf(leaf, points, indices, *geometry, row, refusal);
         if (!solver)
             return leaf.kind == KHAOZ_SHAPE_HULL || leaf.kind == KHAOZ_SHAPE_MESH ?
                 KHAOZ_ERROR_UNSUPPORTED : KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -263,13 +298,17 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output) 
     }
 
     const auto root = cook_root(compound, *geometry);
-    if (!root || !valid_bounds(root->GetLocalBounds()))
+    if (!root || !valid_bounds(root->GetLocalBounds())) {
+        refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
         return KHAOZ_ERROR_UNSUPPORTED;
+    }
     for (auto& row : geometry->records) {
         const auto& leaf = geometry->leaves[row.leaf_id];
         const khaoz_pose represented{from_vec(root->GetCenterOfMass() + leaf.position_com), from_quat(leaf.rotation)};
-        if (!valid_pose(represented) || !audit_leaf_pose(*leaf.solver, row.pose, represented, row.max_vertex_error))
+        if (!valid_pose(represented) || !audit_leaf_pose(*leaf.solver, row.pose, represented, row.max_vertex_error)) {
+            refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
             return KHAOZ_ERROR_UNSUPPORTED;
+        }
         row.pose = represented;
     }
     output = {root, std::move(geometry)};
@@ -284,7 +323,7 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
     if (!valid_body_install(install))
         throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
     if (!shape.solver || !shape.geometry || (motion != JPH::EMotionType::Static && shape.solver->MustBeStatic()))
-        throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED};
+        throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE};
 
     JPH::BodyCreationSettings settings(shape.solver.GetPtr(), to_vec(install.pose.position),
         to_quat(install.pose.orientation).Normalized(), motion,
@@ -300,7 +339,7 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
         if (!finite(from_vec(inertia.GetColumn3(0))) || !finite(from_vec(inertia.GetColumn3(1))) ||
             !finite(from_vec(inertia.GetColumn3(2))) || inertia.GetColumn3(0).GetX() <= 0 || inertia.GetColumn3(1).GetY() <= 0 ||
             inertia.GetColumn3(2).GetZ() <= 0)
-            throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED};
+            throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE};
     }
     UnassignedBody body(bodies.CreateBodyWithoutID(settings), {&bodies});
     if (!body)
@@ -359,19 +398,25 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
 }
 
 khaoz_status World::install_shape(const khaoz_shape_desc& desc, const BodyInstall& install,
-                                  khaoz_installed_shape& result) {
+                                  khaoz_installed_shape& result, khaoz_operation_error& error) {
+    error = {install.logical_id, 0, 0, KHAOZ_SHAPE_REFUSAL_NONE};
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
     if (pending_.id != 0)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     PreparedShape shape;
-    if (const auto status = prepare_shape(desc, shape); status != KHAOZ_OK)
+    khaoz_shape_refusal_reason detail;
+    if (const auto status = prepare_shape(desc, shape, &detail); status != KHAOZ_OK) {
+        error.reason = detail;
         return status;
+    }
     try {
         const auto body = install_body(shape, install);
         result = {body, shape_token(body), generation_};
+        error = {0, 0, UINT32_MAX, KHAOZ_SHAPE_REFUSAL_NONE};
         return KHAOZ_OK;
     } catch (const BodyInstallRefusal& refusal) {
+        error.reason = refusal.reason;
         return refusal.status;
     }
 }

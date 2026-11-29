@@ -69,6 +69,7 @@ struct BatchPreflight {
             auto node = detached_keys.extract(detached_keys.emplace(payload.logical_id, token).first);
             staged.emplace_back(AddBox{std::move(body), std::move(shape), std::move(node)});
         } catch (const BodyInstallRefusal& refusal) {
+            error.reason = refusal.reason;
             return refusal.status;
         }
         key->second = true;

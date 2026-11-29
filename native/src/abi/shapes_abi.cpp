@@ -3,11 +3,15 @@
 using khaoz::abi::with_world;
 
 khaoz_status KHAOZ_CALL khaoz_physics_install_shape(khaoz_token world, const khaoz_shape_desc* shape,
-                                                   const khaoz_body_install* body, khaoz_installed_shape* output) {
+                                                   const khaoz_body_install* body, khaoz_installed_shape* output,
+                                                   khaoz_operation_error* error) {
+    if (!error)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    *error = {0, 0, UINT32_MAX, KHAOZ_SHAPE_REFUSAL_NONE};
     if (!shape || !body || !output)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return with_world<std::unique_lock<std::shared_mutex>>(world, [&](auto& owner) {
-        return owner.install_shape(*shape, *body, *output);
+        return owner.install_shape(*shape, *body, *output, *error);
     });
 }
 

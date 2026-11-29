@@ -44,7 +44,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_world_layout(uint32_t record, uint32_t 
         {6, SIZE(batch_view), OFFSET(batch_view, operations), OFFSET(batch_view, payload), OFFSET(batch_view, results),
          OFFSET(batch_view, operation_count), OFFSET(batch_view, payload_size), OFFSET(batch_view, result_capacity)},
         {4, SIZE(operation_error), OFFSET(operation_error, logical_id), OFFSET(operation_error, token),
-         OFFSET(operation_error, operation_index), OFFSET(operation_error, reserved)},
+         OFFSET(operation_error, operation_index), OFFSET(operation_error, reason)},
         {2, SIZE(counts), OFFSET(counts, written), OFFSET(counts, required)},
         {5, SIZE(body_record), OFFSET(body_record, logical_id), OFFSET(body_record, pose),
          OFFSET(body_record, linear_velocity), OFFSET(body_record, angular_velocity), OFFSET(body_record, sleeping)},

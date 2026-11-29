@@ -31,7 +31,8 @@ khaoz_installed_shape add_box(const ShapeWorld& world, const khaoz_body_install&
     const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, {1, 1, 1}};
     const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
     khaoz_installed_shape result{};
-    REQUIRE(khaoz_physics_install_shape(world.token, &desc, &install, &result) == KHAOZ_OK);
+    khaoz_operation_error error{};
+    REQUIRE(khaoz_physics_install_shape(world.token, &desc, &install, &result, &error) == KHAOZ_OK);
     return result;
 }
 
@@ -62,7 +63,8 @@ TEST_CASE("InstalledLeavesUseSolverGeometryOrRefuse") {
     khaoz_shape_desc desc{&leaf, points.data(), indices.data(), 1, 29, 30};
     const auto mesh = body(3);
     khaoz_installed_shape installed{};
-    REQUIRE(khaoz_physics_install_shape(world.token, &desc, &mesh, &installed) == KHAOZ_OK);
+    khaoz_operation_error error{};
+    REQUIRE(khaoz_physics_install_shape(world.token, &desc, &mesh, &installed, &error) == KHAOZ_OK);
     khaoz_counts counts{};
     std::array<khaoz_geometry_triangle, 9> triangles{};
     REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_TRIANGLE,
@@ -89,10 +91,24 @@ TEST_CASE("InstalledLeavesUseSolverGeometryOrRefuse") {
     REQUIRE(khaoz_physics_query(world.token, &selection, &ray, 1, &hit, 1, &counts) == KHAOZ_OK);
     CHECK(hit.fields == 0);
 
+    khaoz_query sweep{KHAOZ_QUERY_CAPSULE_SWEEP, 0,
+                      {{28.25f, 1, 0.25f}, identity.orientation}, {0, -1, 0}, 2, 0.125f, 0.25f};
+    REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+    REQUIRE(hit.fields != 0);
+    CHECK(hit.feature_id == 7);
+    sweep.pose.position.y = -1;
+    sweep.direction.y = 1;
+    REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+    CHECK(hit.fields == 0);
+
     leaf.index_count = 30;
     const auto incomplete = body(4);
-    REQUIRE(khaoz_physics_install_shape(world.token, &desc, &incomplete, &installed) == KHAOZ_ERROR_UNSUPPORTED);
-    CHECK(installed.generation == selection.expected_generation);
+    const auto before = installed;
+    REQUIRE(khaoz_physics_install_shape(world.token, &desc, &incomplete, &installed, &error) == KHAOZ_ERROR_UNSUPPORTED);
+    CHECK(error.reason == KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS);
+    CHECK(installed.body == before.body);
+    CHECK(installed.shape == before.shape);
+    CHECK(installed.generation == before.generation);
     CHECK(khaoz_physics_query(world.token, &selection, &ray, 1, &hit, 1, &counts) == KHAOZ_OK);
 
     const std::array hull_points{khaoz_vec3{0, 0, 0}, khaoz_vec3{2, 0, 0}, khaoz_vec3{0, 0, 2},
@@ -100,7 +116,7 @@ TEST_CASE("InstalledLeavesUseSolverGeometryOrRefuse") {
     leaf = {KHAOZ_SHAPE_HULL, 0, 4, 0, 0, identity, {}};
     desc = {&leaf, hull_points.data(), nullptr, 1, 4, 0};
     const auto hull = body(4);
-    REQUIRE(khaoz_physics_install_shape(world.token, &desc, &hull, &installed) == KHAOZ_OK);
+    REQUIRE(khaoz_physics_install_shape(world.token, &desc, &hull, &installed, &error) == KHAOZ_OK);
     std::array<khaoz_geometry_face, 4> faces{};
     std::array<khaoz_geometry_vertex, 12> vertices{};
     REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_FACE,
@@ -122,6 +138,35 @@ TEST_CASE("InstalledLeavesUseSolverGeometryOrRefuse") {
         REQUIRE(face.feature_id < expected.size());
         CHECK(expected[face.feature_id] == features);
     }
+}
+
+TEST_CASE("DecodedMeshAuditRefusesDriftWithoutPublishing") {
+    ShapeWorld world;
+    const auto existing = add_box(world, body(3));
+    const std::array points{khaoz_vec3{0, 0, 0}, khaoz_vec3{16384, 0, 0}, khaoz_vec3{0.00390625f, 0, 4}};
+    const std::array<uint32_t, 3> indices{0, 1, 2};
+    const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_MESH, 0, 3, 0, 3, identity, {}};
+    const khaoz_shape_desc desc{&leaf, points.data(), indices.data(), 1, 3, 3};
+    const auto mesh = body(4);
+
+    const khaoz_installed_shape sentinel{19, 23, 29};
+    auto result = sentinel;
+    khaoz_operation_error error{};
+    REQUIRE(khaoz_physics_install_shape(world.token, &desc, &mesh, &result, &error) == KHAOZ_ERROR_UNSUPPORTED);
+    CHECK(error.reason == KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED);
+    CHECK(error.operation_index == 0);
+    CHECK(error.logical_id == mesh.logical_id);
+    CHECK(result.body == sentinel.body);
+    CHECK(result.shape == sentinel.shape);
+    CHECK(result.generation == sentinel.generation);
+
+    khaoz_counts counts{};
+    khaoz_leaf_bounds row{};
+    REQUIRE(khaoz_physics_read(world.token, existing.generation, KHAOZ_RECORD_LIVE_LEAF_BOUNDS,
+                               &row, 1, &counts) == KHAOZ_OK);
+    REQUIRE(counts.written == 1);
+    CHECK(row.shape == existing.shape);
+    CHECK(row.generation == existing.generation);
 }
 
 TEST_CASE("BulkQueryRefusesInsufficientCapacityAndStaleSelection") {

@@ -16,6 +16,14 @@ enum khaoz_shape_kind {
     KHAOZ_SHAPE_MESH = 6
 };
 
+enum khaoz_shape_refusal_reason {
+    KHAOZ_SHAPE_REFUSAL_NONE = 0,
+    KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE = 1,
+    KHAOZ_SHAPE_REFUSAL_INVALID_MESH_INPUT = 2,
+    KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS = 3,
+    KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED = 4
+};
+
 enum khaoz_mobility {
     KHAOZ_MOBILITY_STATIC = 1,
     KHAOZ_MOBILITY_KINEMATIC = 2,
@@ -155,8 +163,10 @@ typedef struct khaoz_query_result {
     khaoz_vec3 witness;
 } khaoz_query_result;
 
+/* Output is written only on success. Operation error reason uses khaoz_shape_refusal_reason. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_install_shape(khaoz_token world, const khaoz_shape_desc* shape,
-                                                            const khaoz_body_install* body, khaoz_installed_shape* output);
+                                                            const khaoz_body_install* body, khaoz_installed_shape* output,
+                                                            khaoz_operation_error* error);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_shape_geometry(khaoz_token world, khaoz_token shape, uint32_t record_kind,
                                                               void* dst, uint32_t cap, khaoz_counts* counts);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_query(khaoz_token world, const khaoz_selection* selection,

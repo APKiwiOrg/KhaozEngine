@@ -45,10 +45,14 @@ public sealed class InstalledShapeQueryTests
         Assert.True(lower.Raycast(above, -Vector3.UnitY, 4, out RayHit lowerHit));
         Assert.Equal(ground, lowerHit.Body);
         Assert.InRange(lowerHit.Distance - nearest.Distance, 0.999f, 1.001f);
-        Assert.True(view.SweepCapsule(new CapsuleShape(0.25f, 0.5f),
-            new Pose(center + 0.4f * Vector3.UnitY, Quaternion.Identity), -Vector3.UnitY, 1, out SweepHit overlap));
-        Assert.Equal(second, overlap.Body);
-        Assert.Equal(0, overlap.Distance);
+        var overlapCapsule = new CapsuleShape(0.25f, 0.5f);
+        Pose overlapPose = Pose.At(center + 0.4f * Vector3.UnitY);
+        foreach (Vector3 direction in new[] { -Vector3.UnitY, Vector3.UnitY })
+        {
+            Assert.True(view.SweepCapsule(overlapCapsule, overlapPose, direction, 1, out SweepHit overlap));
+            Assert.Equal(second, overlap.Body);
+            Assert.Equal(0, overlap.Distance);
+        }
 
         var baseShape = new BoxShape(new Vector3(1, 0.5f, 1));
         StaticHandle deeper = world.AddStatic(baseShape, At(-0.3f));
@@ -59,6 +63,24 @@ public sealed class InstalledShapeQueryTests
         using IPhysicsWorldQueryView shallowOnly = ((IPhysicsWorld)world).CreateQueryViewExcludingStatics([deeper]);
         Assert.True(shallowOnly.ComputePenetration(capsule, At(0.5f), out Vector3 shallow));
         Assert.InRange(shallow.Y, 0.099f, 0.101f);
+    }
+
+    [Fact]
+    public void DecodedMeshDriftHasADistinctRefusalAndKeepsTheSceneGeneration()
+    {
+        using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        StaticHandle existing = world.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
+        ulong generation = Assert.Single(world.CopyLiveLeafBounds()).generation;
+        var mesh = new TriangleMeshShape(
+            [Vector3.Zero, new Vector3(16384, 0, 0), new Vector3(0.00390625f, 0, 4)], [0, 1, 2]);
+
+        var failure = Assert.Throws<PhysicsWorldException>(() => world.AddStatic(mesh, Pose.Identity));
+        Assert.Equal(PhysicsWorldFailureReason.ShapeGeometryAuditFailed, failure.Reason);
+        Assert.Equal(0u, failure.OperationIndex);
+        Assert.Equal((ulong)existing.Value + 1, failure.LogicalId);
+        khaoz_leaf_bounds unchanged = Assert.Single(world.CopyLiveLeafBounds());
+        Assert.Equal((ulong)existing.Value, unchanged.logical_id);
+        Assert.Equal(generation, unchanged.generation);
     }
 
     [Fact]

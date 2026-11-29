@@ -46,6 +46,22 @@ def results(suite, names, skipped=None):
 
 
 class NativeCiTests(unittest.TestCase):
+    def test_headless_linux_refuses_each_optional_library_family(self):
+        check = ["sh", str(SCRIPTS.parent / "smoke/check-headless-linux.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            libraries = root / "system libraries"
+            libraries.mkdir()
+            self.assertEqual(subprocess.run([*check, str(libraries)]).returncode, 0)
+            for name in ("libX11.so.6", "libxcb.so.1", "libwayland-client.so.0", "libxkbcommon.so.0",
+                         "libasound.so.2", "libpulse.so.0", "libpipewire-0.3.so.0", "libvulkan.so.1"):
+                with self.subTest(name=name):
+                    library = libraries / name
+                    library.touch()
+                    result = subprocess.run([*check, str(libraries)], capture_output=True)
+                    self.assertEqual(result.returncode, 1)
+                    library.unlink()
+
     def test_same_count_cannot_replace_a_required_case(self):
         for suite, names in (("loader", LOADER_NAMES), ("ctest", CTEST_NAMES)):
             self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))

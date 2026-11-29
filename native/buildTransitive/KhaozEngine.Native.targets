@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../THIRD-PARTY-NOTICES.txt"
+          Link="THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+</Project>

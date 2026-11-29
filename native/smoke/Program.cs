@@ -10,6 +10,7 @@ namespace KhaozEngine.NativeSmoke;
 internal static class Program
 {
     private const uint ExpectedAbi = 5;
+    private const string NoticeFile = "THIRD-PARTY-NOTICES.txt";
 
     private static int Main(string[] args)
     {
@@ -25,7 +26,7 @@ internal static class Program
             "unsupported" => RefusesUnsupportedRid(probe),
             "jit" or "aot" => (mode == "jit") == RuntimeFeature.IsDynamicCodeSupported
                 && probe.Status == NativeProbeStatus.Ready && probe.ActualAbi == ExpectedAbi
-                && KhaozNative.khaoz_native_abi_version() == ExpectedAbi
+                && CoreQueriesSucceed()
                 && TryConfirmPackagedModule(rid, NativeLibraryGate.Require(), out checkedAsset),
             _ => false,
         };
@@ -34,6 +35,10 @@ internal static class Program
             Console.WriteLine($"PASS {rid} {mode}");
         return passed ? 0 : 1;
     }
+
+    private static unsafe bool CoreQueriesSucceed() =>
+        KhaozNative.khaoz_native_abi_version() == ExpectedAbi
+        && KhaozNative.khaoz_last_error_message(null, 0) == 0;
 
     private static bool RefusesUnsupportedRid(NativeProbeResult probe)
     {
@@ -66,7 +71,10 @@ internal static class Program
         string packageAsset = Path.Combine(cache, "khaozengine.native", version, "runtimes", rid, "native", name);
         string flat = Path.Combine(AppContext.BaseDirectory, name);
         asset = File.Exists(flat) ? flat : Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", name);
-        if (!File.Exists(asset) || !HaveSameDigest(asset, packageAsset) || !NativeLibrary.TryLoad(asset, out nint actual))
+        string notice = Path.Combine(Path.GetDirectoryName(asset)!, NoticeFile);
+        string packageNotice = Path.Combine(cache, "khaozengine.native", version, NoticeFile);
+        if (!File.Exists(notice) || !HaveSameDigest(notice, packageNotice) || !File.Exists(asset)
+            || !HaveSameDigest(asset, packageAsset) || !NativeLibrary.TryLoad(asset, out nint actual))
             return false;
 
         try

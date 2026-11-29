@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from native_source import pack_source_identity
+from native_notices import MissingVendorNotice
 from native_stage import LIBRARIES
 from ninja_qualification import COMPILE_EVIDENCE
 from qualified_build import verify_build
@@ -44,20 +45,32 @@ project(qualification_fixture LANGUAGES C)
 set(KHAOZ_NATIVE_DOMAINS "" CACHE STRING "fixture domains")
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_compile_options({baseline})
-add_library(vendor STATIC vendor.c)
+add_library(vendor STATIC third_party/fixture/vendor.c)
 set_property(TARGET vendor PROPERTY EXPORT_COMPILE_COMMANDS OFF)
 add_library(khaoz_native SHARED core.c)
 target_link_libraries(khaoz_native PRIVATE vendor)
+target_include_directories(khaoz_native SYSTEM PRIVATE third_party/fixture_header)
 """
     if above_floor:
         cmake += f"target_compile_options(vendor PRIVATE {higher})\n"
     (native / "CMakeLists.txt").write_text(cmake)
-    (native / "vendor.c").write_text("int vendor(void) { return 5; }\n")
-    (native / "core.c").write_text("int vendor(void);\nint core(void) { return vendor(); }\n")
+    for component in ("fixture", "fixture_header"):
+        (native / "third_party" / component).mkdir(parents=True)
+    (native / "third_party/fixture/vendor.c").write_text("int vendor(void) { return 5; }\n")
+    (native / "third_party/fixture_header/vendor.h").write_text("int vendor(void);\n")
+    (native / "core.c").write_text("#include <vendor.h>\nint core(void) { return vendor(); }\n")
     git(root, "init", "-q")
     git(root, "add", "native")
     git(root, "commit", "-qm", "qualified fixture")
     return native, rid
+
+
+def split_fixture_parts(stage, entries, parts):
+    for rid, entry in entries.items():
+        part = parts / f"khaoz-native-stage-{rid}"
+        for folder in ("lib", "symbols"):
+            shutil.copytree(stage / folder / rid, part / folder / rid)
+        (part / "inventory.json").write_text(json.dumps({rid: entry}))
 
 
 class StageQualificationTests(unittest.TestCase):
@@ -159,18 +172,66 @@ class StageQualificationTests(unittest.TestCase):
             entries = fixture(stage)
             source = entries["linux-x64"]["source"]
             parts = root / "parts"
-            for rid, entry in entries.items():
-                part = parts / f"khaoz-native-stage-{rid}"
-                for folder in ("lib", "symbols"):
-                    shutil.copytree(stage / folder / rid, part / folder / rid)
-                (part / "inventory.json").write_text(json.dumps({rid: entry}))
+            split_fixture_parts(stage, entries, parts)
             assembled = root / "assembled"
             MERGE(parts, assembled, [], source)
             self.assertEqual(json.loads((assembled / "inventory.json").read_text()), entries)
+            self.assertTrue((assembled / "THIRD-PARTY-NOTICES.txt").is_file())
             (parts / "khaoz-native-stage-linux-extra").mkdir()
             refused = root / "refused"
             with self.assertRaises(ValueError):
                 MERGE(parts, refused, [], source)
+            self.assertFalse(refused.exists())
+
+    def test_selected_domain_notices_follow_qualified_components_per_rid(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native, rid = native_project(root)
+            header = native / "include/khaoz/khaoz_core.h"
+            header.parent.mkdir(parents=True)
+            header.write_text("#define KHAOZ_NATIVE_ABI_VERSION 5u\n")
+            (native / "areas.txt").write_text("core core\nfixture fixture\n")
+            notices = native / "notices"
+            notices.mkdir()
+            (notices / "fixture.json").write_text(json.dumps({
+                "fixture": {"all": ["notices/fixture.txt"]},
+                "fixture_header": {rid: ["notices/header.txt"]},
+                "unused_vendor": {"all": ["notices/unused.txt"]},
+            }))
+            (notices / "fixture.txt").write_text("Fixture source notice\n")
+            (notices / "header.txt").write_text("Fixture header notice\n")
+            (notices / "unused.txt").write_text("Unused vendor notice\n")
+            git(root, "add", "native")
+            git(root, "commit", "-qm", "fixture notice inputs")
+            source = pack_source_identity(native)
+            build = root / "build"
+            BUILD(rid, "fixture", build, ["fixture"], native)
+            receipt = verify_build(build, rid, ["fixture"], source)
+
+            stage = root / "fixture"
+            entries = fixture(stage)
+            parts = root / "parts"
+            for entry in entries.values():
+                entry["source"] = source
+                entry["domains"] = ["fixture"]
+            entries[rid]["vendor_components"] = receipt["vendor_components"]
+            split_fixture_parts(stage, entries, parts)
+
+            assembled = root / "assembled"
+            MERGE(parts, assembled, ["fixture"], source, native=native)
+            document = (assembled / "THIRD-PARTY-NOTICES.txt").read_text()
+            self.assertIn(f"[{rid}] notices/fixture.txt\nFixture source notice\n", document)
+            self.assertIn(f"[{rid}] notices/header.txt\nFixture header notice\n", document)
+            self.assertNotIn("Unused vendor notice", document)
+
+            wrong_rid = "linux-arm64"
+            entries[wrong_rid]["vendor_components"] = ["fixture_header"]
+            inventory = parts / f"khaoz-native-stage-{wrong_rid}" / "inventory.json"
+            inventory.write_text(json.dumps({wrong_rid: entries[wrong_rid]}))
+            refused = root / "refused"
+            with self.assertRaises(MissingVendorNotice) as failure:
+                MERGE(parts, refused, ["fixture"], source, native=native)
+            self.assertEqual((failure.exception.rid, failure.exception.component), (wrong_rid, "fixture_header"))
             self.assertFalse(refused.exists())
 
 

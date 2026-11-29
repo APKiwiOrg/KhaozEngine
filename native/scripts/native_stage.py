@@ -7,6 +7,7 @@ import re
 
 from native_binary_identity import check_binary_identity
 from native_isa import BASELINE_OPTIONS, ISA, allowed_machine_options
+from native_notices import NOTICE_FILE, render_notices
 from native_source import NATIVE
 
 LIBRARIES = {
@@ -76,6 +77,11 @@ def check_entry(rid, entry, domains, abi):
         raise ValueError(f"{rid} has invalid source provenance")
     if type(entry["abi"]) is not int or entry["abi"] != abi or entry["domains"] != domains:
         raise ValueError(f"{rid} does not match requested ABI {abi} and domains {domains}")
+    components = entry["vendor_components"]
+    if (not isinstance(components, list)
+            or any(not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_.+-]+", name) for name in components)
+            or components != sorted(set(components))):
+        raise ValueError(f"{rid} has an invalid vendor component inventory")
 
     facts = entry["runtime"]
     toolchain = entry["toolchain"]
@@ -138,7 +144,10 @@ def validate(stage, domains, expected_rids, source, require_current_commit=False
     if any(entry["source"] != built_from for entry in entries.values()):
         raise ValueError("The stage parts do not share the same source provenance")
 
+    notices = render_notices(native, domains, entries)
     expected_files = {"inventory.json", *files}
+    if expected_rids == set(LIBRARIES):
+        expected_files.add(NOTICE_FILE)
     expected_dirs = {parent.as_posix() for name in files for parent in PurePosixPath(name).parents} - {"."}
     actual_files = set()
     for path in stage.rglob("*"):
@@ -150,6 +159,8 @@ def validate(stage, domains, expected_rids, source, require_current_commit=False
     if expected_files != actual_files:
         raise ValueError(f"Stage files differ: missing {sorted(expected_files - actual_files)}, "
                          f"extra {sorted(actual_files - expected_files)}")
+    if NOTICE_FILE in expected_files and (stage / NOTICE_FILE).read_bytes() != notices:
+        raise ValueError("Staged third-party notices differ from the selected domain notices")
     for relative, asset in files.items():
         if type(asset["size"]) is not int or asset["size"] <= 0 or asset != describe_asset(stage, relative):
             raise ValueError(f"Size or SHA-256 mismatch: {relative}")

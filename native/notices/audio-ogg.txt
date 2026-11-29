@@ -1,0 +1,1 @@
+libogg's framing CRC is derived from Ross Williams' public-domain code.

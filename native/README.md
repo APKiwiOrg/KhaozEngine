@@ -117,17 +117,26 @@ identity, target flags and measured runtime floor facts. Each entry carries the 
 tree and `native/` tree from a committed checkout. Product CI builds all four RID parts at the
 same commit. A qualified build exports the committed `native/` tree into a fresh directory. It
 audits every compile operation in Ninja's shipping dependency closure and records the audited
-commands and linked library digests. Staging checks those digests and records them beside the
-stripped library digest. Pack verifies all tracked native inputs against the committed blobs and
+commands and linked library digests. The build records the vendor components from those
+translation units and their compiler-recorded headers. Staging checks the build digests and
+records them beside the stripped library digest and the vendor component inventory.
+Pack verifies all tracked native inputs against the committed blobs and
 refuses untracked files outside known build output directories. It uses the `native/` tree as its
 reuse key so managed-only changes outside `native/` can reuse the complete stage.
+
+The complete stage assembles `THIRD-PARTY-NOTICES.txt` from the selected domains and each RID's
+component inventory. A compiled component must have a notice for that RID. The pack checks the
+assembled bytes against the original notice sources. See [Native third-party dependencies](third_party/README.md)
+for the manifest format and source review.
 
 `dotnet pack` on `native/KhaozEngine.Native.csproj` requires `KhaozNativeStage` to point to a
 validated full stage and uses the shared engine version. If the build selected optional domains,
 pass the same set as `KhaozNativeDomains`. Missing or extra paths, incorrect binary RIDs, invalid
-asset digests, ABI or domain mismatches and stale native inputs fail the pack. NuGet receives the managed assembly,
-package README and one `runtimes/<rid>/native/<library>` asset per supported RID. Keep symbols in
-the stage artifact. Pack verification uses an isolated feed outside the checkout.
+asset digests, ABI or domain mismatches and stale native inputs fail the pack. NuGet receives the
+managed assembly, package README, one `runtimes/<rid>/native/<library>` asset per supported RID
+and one notices file. The package's transitive build target copies the notices file beside the
+native library in `dotnet publish` output. Keep symbols in the stage artifact. Pack verification
+uses an isolated feed outside the checkout.
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
@@ -137,8 +146,12 @@ against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory
 and reports the package and installed runtime sizes. Separate smoke jobs consume the exact
 nupkg version with an empty NuGet cache. The four supported RID jobs require the expected RID,
-ABI and loaded package asset in both JIT and NativeAOT. The macOS smoke uses a macOS 15 arm64
-runner. The Linux musl smoke requires the typed unsupported RID refusal.
+ABI, loaded package asset and the packaged notices beside it in both JIT and NativeAOT. The
+Linux JIT smokes verify inside the pinned containers that X11, Wayland, xkbcommon, ALSA,
+PulseAudio, PipeWire and Vulkan libraries are absent before loading the package. Both smokes
+exercise the entire selected domain set through core queries without initializing domain state.
+The macOS smoke uses a macOS 15 arm64 runner. The Linux musl smoke requires the typed
+unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
 includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
 These jobs contribute to `CI passed`.

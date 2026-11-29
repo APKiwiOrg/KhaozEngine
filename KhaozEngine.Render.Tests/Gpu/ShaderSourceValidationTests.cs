@@ -155,15 +155,6 @@ namespace KhaozEngine.Tests.Gpu
             => ShaderValidation.ValidatePair(ShaderSources.WaterVert, ShaderSources.WaterFrag, "Water");
 
         [Fact]
-        public void PostEdge()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.EdgeFrag, "PostEdge");
-
-        [Fact]
-        public void PostTemporalEdge()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.TemporalEdgeFrag,
-                "PostTemporalEdge");
-
-        [Fact]
         public void PostTemporalSharpen()
             => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag,
                 "PostTemporalSharpen");

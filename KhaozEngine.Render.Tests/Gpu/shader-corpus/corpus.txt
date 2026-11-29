@@ -9,7 +9,7 @@
 # corpus.veldrid-spirv.txt sibling are that comparison, taken in two processes.
 #
 # Rebuild: KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
-# Rows: 1256
+# Rows: 1240
 AtmosphereMultiScattering.fragment.hlsl b72754d2491a5b0fec83528f3364bc74dbf67a1e0d8a3c10fe110d3927c6aadf 18160
 AtmosphereMultiScattering.fragment.msl 256fe5197c94ef9bdc47fed56e6d9761944fef0d96f5010791af6b20f0184aea 17571
 AtmosphereMultiScattering.fragment.spirv 9cac68ce62130beb76138beb5c6a8ed98ab81d5b096fd9a183c6029275f1806b 13760
@@ -410,22 +410,6 @@ PointShadowSkinnedDissolveInverted.layout.msl e0d7a4238a034aa5b9e70aaad4e7fedafa
 PointShadowSkinnedDissolveInverted.vertex.hlsl a4bbfecf059e68eff97e513ee3f03e6da0a41c5182dda0f8a7a4aa4d51346124 2763
 PointShadowSkinnedDissolveInverted.vertex.msl ce572485651a71f88da957f0f3bedccf3dc89651e4679651527c1a753cb0e5fc 2101
 PointShadowSkinnedDissolveInverted.vertex.spirv be4521268fb43ae8443495d8d828cf8f75c1174226371461cb5571509a1d79d3 4200
-PostEdge.fragment.hlsl 70623bf4971a7d1e565e3058ea7c638cdebc20456f5ecdcdaf6e568c4b1f0d2b 3717
-PostEdge.fragment.msl 7adba8b5d5d5999d7b280cc50f956dd6222c7142e0f573d1097cfdea93128e25 3596
-PostEdge.fragment.spirv 32ccfca340022f6dbf39d147dec937683e654bbcd6ee85d4897325ffc6e725fb 5364
-PostEdge.layout.hlsl ce64a6305a10ea4d1d854e036bd37847f3e7ae73df9b384ff6a44a7870e83ace 5 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F]
-PostEdge.layout.msl ce64a6305a10ea4d1d854e036bd37847f3e7ae73df9b384ff6a44a7870e83ace 5 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F]
-PostEdge.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
-PostEdge.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
-PostEdge.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
-PostTemporalEdge.fragment.hlsl 64b1b8fd768a9de71da01e9c1b7fb53ecc10e0aec71daf92ca5a5b4d9ba6d7aa 4063
-PostTemporalEdge.fragment.msl ceadbc8a05b2079772756f1b930adda1d734b81c1f98073b75775b9c0c5eed7a 3765
-PostTemporalEdge.fragment.spirv 132a314cf1ccf67e4ee5a8d4e2f56f49e1a6869c8fb3e011524a7beb1fe419e4 5616
-PostTemporalEdge.layout.hlsl 0b62ed1a6b9a0035c9eb3bf08eeb57f74e738ab0d93147a0232d6a24682a6f81 6 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F]
-PostTemporalEdge.layout.msl 0b62ed1a6b9a0035c9eb3bf08eeb57f74e738ab0d93147a0232d6a24682a6f81 6 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F]
-PostTemporalEdge.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
-PostTemporalEdge.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
-PostTemporalEdge.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
 PostTemporalSharpen.fragment.hlsl e52411f076558088a8866c7e1cd79a05f4cb6d0bdc154d3001988a1897dca750 2518
 PostTemporalSharpen.fragment.msl c1378071bc2ca915ddd93f8d213a5ebccbd9fc6597534c012c21d3612bd7c8ab 2257
 PostTemporalSharpen.fragment.spirv 66ec708376ae337974aad470f097ba0170fb266b258ada0b0812fee2eb1e4bc2 3920

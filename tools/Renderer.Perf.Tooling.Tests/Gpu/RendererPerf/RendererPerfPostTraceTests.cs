@@ -46,9 +46,10 @@ public sealed class RendererPerfPostTraceTests
         bool retroOrMsaa = mode is "legacy" or "msaa-blob";
         AssertBundledDraws(draws, PostProgramIds.Palette, retroOrMsaa, "post.quantize");
         AssertBundledDraws(draws, PostProgramIds.Fxaa, retroOrMsaa, "post.fxaa");
+        AssertBundledDraws(draws, PostProgramIds.Edge, retroOrMsaa, "post.edge");
+        AssertBundledDraws(draws, PostProgramIds.EdgeTemporal, mode != "outdoors" && !retroOrMsaa, "temporal.outline-inputs");
         foreach (var (shader, owner) in new[]
         {
-            (ShaderSources.TemporalEdgeFrag, "temporal.outline-inputs"),
             (ShaderSources.TemporalDepthStoreFrag, "temporal.depth-store"),
             (ShaderSources.TargetOutlineFullMaskFrag, "outline.mask"),
             (ShaderSources.TargetOutlineVisibleMaskFrag, "outline.visible-mask"),

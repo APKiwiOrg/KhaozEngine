@@ -24,6 +24,8 @@ public sealed class PostProgramWiringTests
         ["post.bloom.horizontal"] = PostProgramIds.BloomBlur,
         ["post.bloom.vertical"] = PostProgramIds.BloomBlur,
         ["post.bloom.composite"] = PostProgramIds.BloomComposite,
+        ["post.edge"] = PostProgramIds.Edge,
+        ["temporal.outline-inputs"] = PostProgramIds.EdgeTemporal,
         ["post.fxaa"] = PostProgramIds.Fxaa,
         ["post.quantize"] = PostProgramIds.Palette,
         ["post.distortion-apply"] = PostProgramIds.DistortionApply,
@@ -36,6 +38,8 @@ public sealed class PostProgramWiringTests
         { "color-grade", [PostProgramIds.Blit, GradeProgramId] },
         { "bloom", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.BloomBright,
             PostProgramIds.BloomBlur, PostProgramIds.BloomComposite] },
+        { "outline", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.Edge] },
+        { "temporal-outline", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.EdgeTemporal] },
         { "fxaa", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.Fxaa] },
         { "quantize", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.Palette] },
         { "distortion", [PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.DistortionApply] },
@@ -52,6 +56,11 @@ public sealed class PostProgramWiringTests
             rig.Scene.Post.ColorGrade.Look = new ColorGradeLut(new Vector3[ColorGradeLut.SampleCount]);
         if (settingsName == "bloom")
             rig.Scene.Post.Bloom.Enabled = true;
+        if (settingsName is "outline" or "temporal-outline")
+        {
+            rig.Scene.Post.Outline = true;
+            rig.Scene.Post.Quality.AntiAliasing = settingsName == "temporal-outline" ? AntiAliasing.Temporal : AntiAliasing.Off;
+        }
         if (settingsName == "fxaa")
             rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Fxaa;
         if (settingsName == "quantize")

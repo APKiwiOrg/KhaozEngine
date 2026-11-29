@@ -1,6 +1,8 @@
 {
   "programs": [
     { "id": "post.blit", "source": "blit.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "post.edge", "source": "edge.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "post.edgeTemporal", "source": "edgeTemporal.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "post.fxaa", "source": "fxaa.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "post.bloomBright", "source": "bloomBright.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "post.bloomBlur", "source": "bloomBlur.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },

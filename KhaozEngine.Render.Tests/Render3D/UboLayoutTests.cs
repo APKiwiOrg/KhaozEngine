@@ -308,7 +308,6 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void EdgeUbo_MarshalSize_EqualsEdgeBufferAllocation()
         {
-            // GLSL: Edge { vec4 OutlineColor; vec4 Texel; vec4 Thresh; vec4 Fade; } = 4 vec4 = 64 bytes (EdgeFrag).
             Assert.Equal(
                 (int)PixelPostProcess.EdgeBufferBytes,
                 Marshal.SizeOf<PixelPostProcess.EdgeUbo>());

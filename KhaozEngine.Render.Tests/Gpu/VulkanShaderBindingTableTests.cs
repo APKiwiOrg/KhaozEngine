@@ -176,8 +176,6 @@ namespace KhaozEngine.Tests.Gpu
                 ["WaterCausticSubtract"] = "WaterCausticRenderer subtract",
                 ["WaterCausticSheet"] = "WaterCausticRenderer sheet",
 
-                ["PostEdge"] = "PixelPostProcess edge",
-                ["PostTemporalEdge"] = "PixelPostProcess temporal edge",
                 ["PostTemporalSharpen"] = "TemporalSharpenPass",
 
                 ["TransitionSolid"] = "TransitionRenderer solid",
@@ -360,6 +358,8 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render2D", "sprite.masked", "", "SpriteBatch masked"),
             ("KhaozEngine.Gpu", "scaledCopy", "", "GpuScaledCopy"),
             ("KhaozEngine.Render3D", PostProgramIds.Blit, "", "PixelPostProcess blit"),
+            ("KhaozEngine.Render3D", PostProgramIds.Edge, "", "PixelPostProcess edge"),
+            ("KhaozEngine.Render3D", PostProgramIds.EdgeTemporal, "", "PixelPostProcess temporal edge"),
             ("KhaozEngine.Render3D", PostProgramIds.Tonemap, "", "PixelPostProcess tone"),
             ("KhaozEngine.Render3D", PostProgramIds.Tonemap, PostProgramIds.TonemapGradeVariant, "ColorGradeTonemap"),
             ("KhaozEngine.Render3D", PostProgramIds.Fxaa, "", "PixelPostProcess fxaa"),

@@ -58,7 +58,7 @@ namespace KhaozEngine.Render3D.Rendering
         internal const uint BlurBufferBytes = (uint)BlurScratchFloats * sizeof(float); // 176 bytes
 
         readonly IGpuDevice _gd;
-        readonly Dictionary<(bool bundled, string idOrFragment, string variant), IGpuShaderSet> _shaderCache = new();
+        readonly Dictionary<(string id, string variant), IGpuShaderSet> _shaderCache = new();
         readonly IGpuShaderSet _palFrag, _edgeFrag, _fxaaFrag, _toneFrag;
         readonly IGpuShaderSet _brightFrag, _blurFrag, _compositeFrag, _applyFrag;
         readonly IGpuResourceLayout _palLayout, _edgeLayout, _blitLayout, _fxaaLayout, _toneLayout;
@@ -112,7 +112,7 @@ namespace KhaozEngine.Render3D.Rendering
             _applyBuf = f.CreateBuffer(new GpuBufferDescription(ApplyBufferBytes, GpuBufferUsage.UniformBuffer)); // 1 vec4
 
             _palFrag = Program(f, PostProgramIds.Palette);
-            _edgeFrag = Pair(f, ShaderSources.EdgeFrag);
+            _edgeFrag = Program(f, PostProgramIds.Edge);
             IGpuShaderSet blit = Program(f, PostProgramIds.Blit);
             _fxaaFrag = Program(f, PostProgramIds.Fxaa);
             _brightFrag = Program(f, PostProgramIds.BloomBright);
@@ -156,18 +156,9 @@ namespace KhaozEngine.Render3D.Rendering
             _pingOutput = pingOutput;
         }
 
-        IGpuShaderSet Pair(IGpuResourceFactory f, string frag)
-        {
-            var key = (false, frag, "");
-            if (_shaderCache.TryGetValue(key, out var cached)) return cached;
-            var set = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, frag);
-            _shaderCache[key] = set;
-            return set;
-        }
-
         IGpuShaderSet Program(IGpuResourceFactory f, string id, string variant = "")
         {
-            var key = (true, id, variant);
+            var key = (id, variant);
             if (_shaderCache.TryGetValue(key, out var cached)) return cached;
             var set = f.CreateShaders(Render3DShaderBundle.Get(id, variant));
             _shaderCache[key] = set;
@@ -233,14 +224,7 @@ namespace KhaozEngine.Render3D.Rendering
             // chain, so it joins neither parity. Every other chain keeps s.Outline exactly.
             bool outlineInChain = OutlineRunsInChain(s, res);
 
-            // MRT-flip parity for the edge pass: every fullscreen chain pass flips the image vertically, but the
-            // NormalTex/DepthColorTex the edge pass ALSO reads are raw MRT attachments that never pass through the
-            // chain. When an ODD number of chain passes precede the outline pass (mirrors Run's per-mode order:
-            // bloom + tonemap + sharpen + quantize in HDR, sharpen + quantize in legacy), the chain content arrives
-            // vertically flipped relative to those raw textures, so the edge pass must flip its normal/depth sampling
-            // to match (Fade.z, consumed by EdgeFrag). The historical golden-covered configs (legacy, quantize off)
-            // compute 0 here and stay byte-identical. This also fixes the latent legacy quantize+outline mirror, where
-            // the edge field rendered upside down relative to the palette-quantized image.
+            // Each prior pass flips chain colour relative to the raw MRTs. post.edge uses Fade.z to align its taps.
             int passesBeforeOutline = (distortionRuns ? 1 : 0) + (sharpenRuns ? 1 : 0) + (s.Hdr.Enabled
                 ? (bloomRuns ? 1 : 0) + 1 + (s.Quantize ? 1 : 0)
                 : (s.Quantize ? 1 : 0));

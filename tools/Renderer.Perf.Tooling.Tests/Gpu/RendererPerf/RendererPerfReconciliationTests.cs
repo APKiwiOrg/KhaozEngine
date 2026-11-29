@@ -47,6 +47,7 @@ public sealed class RendererPerfReconciliationTests
     [InlineData("effects-ui")]
     [InlineData("outdoors")]
     [InlineData("split")]
+    [InlineData("legacy")]
     public void Actual_recorded_shader_sources_are_present_in_executable_identity(string mode)
     {
         using var rig = Warm(mode);

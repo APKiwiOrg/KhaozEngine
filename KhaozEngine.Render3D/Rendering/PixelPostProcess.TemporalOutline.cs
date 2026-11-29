@@ -5,18 +5,7 @@ using static KhaozEngine.Render3D.Internal.FragmentPassResources;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>
-    /// THE EDGE OUTLINE AHEAD OF THE TEMPORAL RESOLVE. Under <see cref="AntiAliasing.Temporal"/> the post chain runs at
-    /// display resolution after the resolve, where the edge pass would read the jittered internal normal and depth and
-    /// its one-pixel lines would move with the jitter. So under temporal anti-aliasing the outline runs here instead,
-    /// in one draw over the internal lit colour and the opaque-only copy, before the resolve reads them, and the display
-    /// chain skips it. <see cref="ShaderSources.TemporalEdgeFrag"/> runs the edge test once per pixel and writes both
-    /// outlined images, addressing pixels by <c>gl_FragCoord</c>, so they keep the orientation the resolve reads and no
-    /// chain parity counts the pass. A later render inside a resolving frame, which runs the internal chain without a
-    /// resolve, and every other mode run the outline in the chain exactly as before, and nothing here is built. The
-    /// scene releases the pass on the first resolving frame without the outline and on the first frame without the
-    /// resolve (<see cref="ReleaseTemporalOutline"/>).
-    /// </summary>
+    /// <summary>Outlines both internal inputs before the temporal resolve accumulates them.</summary>
     internal sealed partial class PixelPostProcess
     {
         /// <summary>The draws <see cref="RunTemporalOutline"/> records: one, writing both outlined images.</summary>
@@ -81,7 +70,7 @@ namespace KhaozEngine.Render3D.Rendering
             if (_temporalEdgePipe is null || !SamePingFormat(output, _temporalEdgeOutput))
             {
                 retired.Retire(_temporalEdgePipe);
-                _temporalEdgePipe = TemporalResolveRenderer.Fullscreen(f, Pair(f, ShaderSources.TemporalEdgeFrag),
+                _temporalEdgePipe = TemporalResolveRenderer.Fullscreen(f, Program(f, PostProgramIds.EdgeTemporal),
                     _temporalEdgeLayout, output);
                 _temporalEdgeOutput = output;
             }

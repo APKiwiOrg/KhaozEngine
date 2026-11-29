@@ -15,7 +15,6 @@ public sealed class RendererPerfShaderIdentityTests
     [InlineData(nameof(ShaderSources.ModelCpuSkinnedMotionVert))]
     [InlineData(nameof(ShaderSources.ModelMotionFrag))]
     [InlineData(nameof(ShaderSources.SkinnedModelMotionFrag))]
-    [InlineData(nameof(ShaderSources.TemporalEdgeFrag))]
     [InlineData(nameof(ShaderSources.WaterVert))]
     [InlineData(nameof(ShaderSources.WaterClipmapVert))]
     public void Generated_source_only_change_changes_shader_digest(string field)

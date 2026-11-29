@@ -14,7 +14,7 @@ holds the cross-backend rules for GLSL shaders.
 |---|---|---|---|
 | `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
-| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette` | `PixelPostProcess`, `ColorGradeTonemap` |
+| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
 set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
@@ -27,6 +27,11 @@ FXAA samples mip zero because the final blit generates the mip chain after FXAA.
 one program with per-axis uniform buffers. The composite flips the blurred texture vertically to compensate
 for the three draws in the bloom branch. Distortion takes alpha from the unwarped source to preserve the
 background marker. Palette dithering uses pixel position for its 4-by-4 Bayer threshold and keeps source alpha.
+Both outline programs use `khaoz.edge` for normal creases, depth discontinuities and perspective distance fade.
+`post.edge` uses the chain's flip parity to align its normal and depth samples with the colour image.
+`post.edgeTemporal` uses internal pixel centres to keep both images upright for the resolve. One edge weight
+outlines the lit colour and the opaque copy before the resolve, keeping the reactive estimate from classifying
+the outlines as transparent content. Both programs preserve the alpha of each source image.
 The Effects shaders still splice `TonemapCommonGlsl` for display-space overlays. The remaining GLSL
 programs go through `CreateShadersFromSpirv`.
 
@@ -335,9 +340,10 @@ varying is a vertex input, vertex output or fragment input that is not a system 
   parameters and the return value is unverified, so the build step refuses that shape, and a position `out`
   parameter beside any user varying output, instead of guessing.
 
-The GLSL temporal resolve and depth store read `vUv.x` with a negligible weight of `1e-30`. That read keeps
-`TEXCOORD0` live before `SV_Position` in the fragment signature, matching the fullscreen vertex stage's register
-order under FXC.
+The GLSL temporal resolve and depth store read `vUv.x` with a negligible weight of `1e-30`.
+`post.edgeTemporal` gives its interpolated UV the same weight while deriving its sampling coordinate from pixel
+position. These reads keep `TEXCOORD0` live before `SV_Position` in the fragment signature, matching the
+fullscreen vertex stage's register order under FXC.
 
 FXC runs only on Windows, so the build step checks all four rules on every program and refuses one that breaks
 any of them with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that

@@ -1,6 +1,6 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -10,61 +10,20 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// The edge outline ahead of the temporal resolve, device free: the program is EdgeFrag addressed by pixel with the
-    /// edge test unchanged, run once for both images, it runs only under the temporal anti-aliasing mode with the
-    /// outline on, only then is its pass built and its internal targets held, it is released when it stops running, and
-    /// only the display chain after the resolve drops its own outline.
-    /// </summary>
+    /// <summary>Headless contracts for the edge outline ahead of the temporal resolve.</summary>
     public sealed class TemporalOutlineTests
     {
         [Fact]
-        public void TheProgramIsTheEdgeOutlineAddressedByPixelWritingBothImages()
+        public void Both_outline_programs_take_their_edge_test_from_the_shared_module()
         {
-            string edge = ShaderSources.EdgeFrag, frag = ShaderSources.TemporalEdgeFrag;
-            // EdgeFrag's declarations up to its header comment, and everything from the lit colour's first use to
-            // the line before its output (the normal and depth taps and the edge test), are spliced in verbatim.
-            Assert.StartsWith(edge.Substring(0, edge.IndexOf("// Texel.xy=1/size", StringComparison.Ordinal)), frag,
-                StringComparison.Ordinal);
-            int body = edge.IndexOf("    vec3 base = baseSrc.rgb;", StringComparison.Ordinal);
-            int output = edge.IndexOf("    oColor = ", StringComparison.Ordinal);
-            Assert.True(body > 0 && output > body, "EdgeFrag no longer holds its body between these lines");
-            Assert.Contains(edge.Substring(body, output - body), frag, StringComparison.Ordinal);
-
-            Assert.Contains("layout(set=0, binding=5) uniform texture2D OpaqueTex;", frag, StringComparison.Ordinal);
-            Assert.Contains("layout(location=0) in vec2 vUvIn;", frag, StringComparison.Ordinal);
-            Assert.Contains("layout(location=0) out vec4 oScene;", frag, StringComparison.Ordinal);
-            Assert.Contains("layout(location=1) out vec4 oOpaque;", frag, StringComparison.Ordinal);
-            Assert.Contains("vec2 vUv = gl_FragCoord.xy * Texel.xy + vUvIn * 1.0e-30;", frag, StringComparison.Ordinal);
-            Assert.Contains("vec2 nuv = vUv;", frag, StringComparison.Ordinal);
-            Assert.Contains("oOpaque = vec4(mix(opaqueSrc.rgb, OutlineColor.rgb, edge), opaqueSrc.a);", frag,
-                StringComparison.Ordinal);
-            // No parity flip, and no word of it: the header comment that described it is spliced out too.
-            Assert.DoesNotContain("Fade.z", frag, StringComparison.Ordinal);
-            Assert.DoesNotContain("oColor", frag, StringComparison.Ordinal);
-            // One edge test for both images.
-            Assert.Equal(1, Count(frag, "    float edge = 0.0;"));
-        }
-
-        /// <summary>EdgeFrag is a verbatim string, so a Windows checkout gives it CRLF line breaks. The splice follows
-        /// them, and a CRLF EdgeFrag gives the same program with CRLF breaks.</summary>
-        [Fact]
-        public void TheSpliceFollowsEdgeFragsLineBreaks()
-        {
-            string lf = ShaderSources.EdgeFrag.Replace("\r\n", "\n", StringComparison.Ordinal);
-            string crlf = lf.Replace("\n", "\r\n", StringComparison.Ordinal);
-            string fromLf = ShaderSources.TemporalEdgeProgram(lf);
-            Assert.Equal(fromLf.Replace("\n", "\r\n", StringComparison.Ordinal), ShaderSources.TemporalEdgeProgram(crlf));
-            Assert.DoesNotContain("\r", fromLf, StringComparison.Ordinal);
-        }
-
-        static int Count(string text, string part)
-        {
-            int n = 0;
-            for (int at = text.IndexOf(part, StringComparison.Ordinal); at >= 0;
-                 at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal))
-                n++;
-            return n;
+            foreach (string path in new[] { "Shaders/post/edge.slang", "Shaders/post/edgeTemporal.slang" })
+            {
+                string source = SourceSweep.Render3DSource(path);
+                Assert.Matches(@"(?m)^\s*import\s+khaoz\.edge\s*;", source);
+                Assert.Single(Regex.Matches(source, @"\bedgeWeight\s*\("));
+                Assert.Matches(@"=\s*edgeWeight\s*\(", source);
+                Assert.DoesNotMatch(@"\bfloat\s+linearizeDepth\s*\(", source);
+            }
         }
 
         [Theory]
@@ -117,7 +76,7 @@ namespace KhaozEngine.Tests.Render3D
             Assert.True(scene.TemporalOutlineBuiltForTests);
             int withOutline = scene.LastFrameStats.DrawCalls;
             FakeGraphicsPipelineRequest pipeline = Assert.Single(rig.Factory.GraphicsPipelines,
-                p => p.FragmentGlsl == ShaderSources.TemporalEdgeFrag);
+                p => p.ProgramId == PostProgramIds.EdgeTemporal);
             Assert.Equal(2, pipeline.Description.Outputs.Colour.Length);
 
             scene.Post.Outline = false;   // a resolving frame without the outline lets the pass go

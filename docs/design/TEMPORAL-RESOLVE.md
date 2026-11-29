@@ -1712,7 +1712,7 @@ Implementation review established the contract amendments below.
     which runs after the tonemap, reads the outline's lines with the rest of the image. The sharpen still precedes
     palette quantize in both orders, so it never sharpens a palette step, and in every other mode it still precedes the
     outline.
-29. The outline ahead of the resolve is one draw at the internal size. It reads the lit colour and the resolve's copy
+29. `post.edgeTemporal` draws once at the internal size ahead of the resolve. It reads the lit colour and the resolve's copy
     of the opaque image at the same texel, runs the edge test once and writes both, so the history and the reactive
     estimate see the same lines. It reads every image at its own pixel centre, so nothing flips. It writes into the
     internal ping pair, which the scene keeps on a resolving frame while the outline runs and releases when it stops:

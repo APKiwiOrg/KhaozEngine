@@ -148,6 +148,15 @@ enum khaoz_cost_metric {
     KHAOZ_COST_ARENA_BYTES,
     KHAOZ_COST_COOK_CALLS,
     KHAOZ_COST_COOK_NS,
+    KHAOZ_COST_CLOTH_MATERIAL,
+    KHAOZ_COST_CLOTH_CONTACT,
+    KHAOZ_COST_VENDOR_COLLISION,
+    KHAOZ_COST_VENDOR_SOLVE,
+    KHAOZ_COST_WORKER_COLLISION,
+    KHAOZ_COST_WORKER_SOLVE,
+    KHAOZ_COST_WORKER_COLLISION_CPU_NS,
+    KHAOZ_COST_WORKER_SOLVE_CPU_NS,
+    KHAOZ_COST_WORKER_CPU_MISSES,
     KHAOZ_COST_COUNT
 };
 
@@ -159,8 +168,9 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_physics_cost_database(uint8_t* dst, uint32_t
 /* One scope per calling thread. Count-only scopes never read clocks. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_cost_begin(uint32_t timed);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_cost_end(uint64_t* values, uint32_t cap);
+/* Return the previous phase. Set -1 idle, 0 material, 1 contact, 2 surface, 3 draw, 4 transport or 5 unattributed. */
 typedef int32_t(KHAOZ_CALL* khaoz_cloth_cost_observer)(int32_t phase);
-/* Borrows a caller-thread phase observer until replaced or cleared with null. */
+/* Borrows a caller-thread observer until replaced or cleared. Each invocation preserves the solver FP environment. */
 KHAOZ_API void KHAOZ_CALL khaoz_physics_cost_cloth_observer(khaoz_cloth_cost_observer observer);
 
 /* Right-handed Y-up SI coordinates with XYZW quaternions. Zero tokens are invalid. */

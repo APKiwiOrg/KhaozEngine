@@ -48,17 +48,24 @@ internal sealed class PinnedFallbackHost : IDisposable
         private readonly IDisposable _resource;
         private readonly Action<double, Vector3> _pose;
         private readonly PrepareFrame _prepare;
+        private delegate int DrawFrame(ReadOnlyMemory<Vector3> vertices, ReadOnlySpan<Vector3> nodes, Func<int, int> phases);
+        private readonly DrawFrame _draw;
+        internal Action<Vector4[]> CopySupports { get; }
+        internal int Supports { get; }
         private readonly Vector3[] _proxy;
         private readonly Vector3[] _vertices;
 
-        private delegate bool PrepareFrame(float dt, bool held, bool handoff, Vector3[] proxy, Vector3[] vertices,
-            Func<int, int> phases);
+        private delegate bool PrepareFrame(float dt, bool held, bool owner, bool handoff, Vector3[] proxy, Vector3[] vertices,
+            Func<int, int> phases, out int packed);
 
         internal Wearer(Type type, object instance, int proxyCount, int vertexCount)
         {
             _resource = (IDisposable)instance;
             _pose = type.GetMethod("Pose")!.CreateDelegate<Action<double, Vector3>>(instance);
             _prepare = type.GetMethod("Prepare")!.CreateDelegate<PrepareFrame>(instance);
+            CopySupports = type.GetMethod("CopySupports")!.CreateDelegate<Action<Vector4[]>>(instance);
+            _draw = type.GetMethod("Draw")!.CreateDelegate<DrawFrame>(instance);
+            Supports = (int)type.GetProperty("Supports")!.GetValue(instance)!;
             LowerTailJoints = (int)type.GetProperty("LowerTailJoints")!.GetValue(instance)!;
             BodyVertices = (int)type.GetProperty("BodyVertices")!.GetValue(instance)!;
             _proxy = new Vector3[proxyCount];
@@ -67,14 +74,18 @@ internal sealed class PinnedFallbackHost : IDisposable
 
         internal int LowerTailJoints { get; }
         internal int BodyVertices { get; }
-        internal int CapeVertices => _vertices.Length;
+        internal int CapeVertices { get; private set; }
 
         internal void Pose(double seconds, Vector3 position) => _pose(seconds, position);
 
-        internal FallbackEndpoint Prepare(float dt, bool held, bool handoff)
+        internal int Draw(ReadOnlyMemory<Vector3> vertices, ReadOnlySpan<Vector3> nodes = default) =>
+            _draw(vertices, nodes, PhaseSwitch);
+
+        internal FallbackEndpoint Prepare(float dt, bool held, bool owner, bool handoff)
         {
-            bool referenceCertified = _prepare(dt, held, handoff, _proxy, _vertices, PhaseSwitch);
-            return new(_proxy, _vertices, referenceCertified);
+            bool referenceCertified = _prepare(dt, held, owner, handoff, _proxy, _vertices, PhaseSwitch, out int packed);
+            CapeVertices = packed;
+            return handoff ? new(_proxy, _vertices, referenceCertified) : default;
         }
 
         public void Dispose() => _resource.Dispose();

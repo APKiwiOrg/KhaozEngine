@@ -66,12 +66,11 @@ sh tools/JoltSpike/cloth/export-reference.sh "$PWD" /tmp/khaozengine-m3-jolt-spi
 `export-reference.sh <repo> <output-dir> --fallback-host` builds the pinned renderer fixture in
 an archive with fake GPU resources. The cost tool loads that host from
 `KE_JOLT_FALLBACK_HOST` in an isolated assembly context. It uses the host's bound outfit,
-contact-fitted rest, material reconstruction and actual CPU draw descriptor writes. The
-generated probe adds only observation scopes to the copied renderer and attachment sources.
-The cost tool and all product projects keep their existing compile dependencies.
+contact-fitted rest, material reconstruction and actual CPU draw descriptor writes. The copied motion fixture exposes its displayed lower-chain segments for the cost host.
 
-The mixed owner and matching fallback wearer use the frozen two-support hanging outfit.
-Other equipped wearers use the archived layered tails and plates in the same bound outfit.
-The stationary handoff carries the paired proxy nodes and detailed vertices returned by the
-pinned reference. The candidate applies its own unchanged final gates. A reference refusal
-keeps the previous candidate publication without submitting an uncertified endpoint.
+The mixed owner and full fallback control use the same layered outfit. Each owner bind imports
+the posed body, hardware and lower-tail capsules. An initial bind refusal records its first
+frame and keeps fallback on display. The independent two-support handoff control retrieves the
+certified detailed surface and proxy on the stationary switch. Accepted Jolt geometry uses
+the archived garment descriptor, detail retrieval and upload staging. The caller closes the
+preparation interval before consuming geometry for the receipt.

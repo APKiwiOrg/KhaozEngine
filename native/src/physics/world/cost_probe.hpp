@@ -15,6 +15,17 @@ enum class CostPhase : std::uint8_t { update, capture, copy, publish, cook };
 enum class ClothCostPhase : std::uint8_t { material = 0, contact = 1, unattributed = 5 };
 
 #if KHAOZ_COST_PROBES
+enum class VendorClothPhase : uint8_t { none, collision, solve };
+struct VendorClothRecord {
+    VendorClothPhase phase{};
+    int32_t previous = -1;
+    uint64_t start = 0;
+    bool cpu = false;
+};
+bool vendor_cloth_active() noexcept;
+VendorClothRecord begin_vendor_cloth(VendorClothPhase phase) noexcept;
+void end_vendor_cloth(VendorClothRecord record) noexcept;
+
 class CostPhaseScope {
   public:
     explicit CostPhaseScope(CostPhase phase) noexcept;

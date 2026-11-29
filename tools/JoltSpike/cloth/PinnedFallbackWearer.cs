@@ -26,6 +26,21 @@ public sealed class PinnedFallbackWearer : IDisposable
     }
 
     public int LowerTailJoints => _cape?.CostLowerTailJoints ?? 0;
+    public int Supports => _cape?.CostSupportCount ?? 0;
+    public void CopySupports(Vector4[] ends) => _cape!.CopySupports(_pose.Wearer, ends);
+    public int Draw(ReadOnlyMemory<Vector3> detail, ReadOnlySpan<Vector3> nodes, Func<int, int> phases)
+    {
+        PinnedClothCostProbe.Switch = phases;
+        try
+        {
+            return _cape!.DrawCostCape(_pose.Wearer, detail.Span, nodes);
+        }
+        finally
+        {
+            PinnedClothCostProbe.Switch = null;
+        }
+    }
+
     public int BodyVertices => _posedBody.Length;
 
     public void Pose(double seconds, Vector3 position)
@@ -34,9 +49,11 @@ public sealed class PinnedFallbackWearer : IDisposable
         _cape?.SetCostPose(_pose);
     }
 
-    public bool Prepare(float dt, bool held, bool handoff, Vector3[] proxy, Vector3[] vertices, Func<int, int> phases)
+    public bool Prepare(float dt, bool held, bool owner, bool handoff, Vector3[] proxy, Vector3[] vertices,
+        Func<int, int> phases, out int packed)
     {
         var pose = _pose;
+        packed = 0;
         PinnedClothCostProbe.Switch = phases;
         try
         {
@@ -49,7 +66,7 @@ public sealed class PinnedFallbackWearer : IDisposable
                     _cape.PackCostBody(bodyModel, _posedBody);
             }
             return _cape is not null && _cape.PrepareCostEndpoint(pose, dt,
-                held ? MotionLevel.Held : MotionLevel.Simulated, handoff, proxy, vertices);
+                held ? MotionLevel.Held : MotionLevel.Simulated, owner, handoff, proxy, vertices, out packed);
         }
         finally
         {
@@ -94,9 +111,10 @@ internal sealed partial class HangingPanelDrawRig
         return rig.Cache.BindOutfit(bodyRegions, [support, cape, rig.Bind(pieces[1].Set), rig.Bind(pieces[2].Set)]);
     }
 
-    internal bool PrepareCostEndpoint(in HangingPanelPose pose, float dt, MotionLevel level, bool handoff,
-        Span<Vector3> proxy, Span<Vector3> vertices)
+    internal bool PrepareCostEndpoint(in HangingPanelPose pose, float dt, MotionLevel level, bool owner, bool handoff,
+        Span<Vector3> proxy, Span<Vector3> vertices, out int packed)
     {
+        packed = 0;
         WornMotion wearer = motion!;
         using (PinnedClothCostProbe.Enter(0))
             wearer.Step(rig.Skeleton, palette, pose.Wearer, dt, level, handoff ? clothRequest : null);
@@ -104,7 +122,7 @@ internal sealed partial class HangingPanelDrawRig
         using (PinnedClothCostProbe.Enter(3))
         {
             _ = Write(0, pose.Wearer);
-            var garmentDraw = Write(garmentIndex, pose.Wearer);
+
             if (CostLowerTailJoints != 0)
             {
                 _ = Write(2, pose.Wearer);
@@ -124,17 +142,86 @@ internal sealed partial class HangingPanelDrawRig
                     proxy[i] = shown.Nodes[i] + shown.WorldOrigin;
                 return true;
             }
-            garment.Read(garmentDraw);
+            if (!owner)
+                packed = DrawCostCape(pose.Wearer, default);
         }
 
-        using (PinnedClothCostProbe.Enter(2))
-        {
-            for (int i = 0; i < vertices.Length; i++)
-                vertices[i] = Vector3.Transform(garment.Positions[i], pose.Wearer);
-            var binding = wearer.FindClothBinding(garmentIndex, 1)!;
-            binding.CopyFallback(wearer, rig.Skeleton, palette, pose.Wearer, proxy, fitted: false);
-            binding.Surface.CopyPins(palette, pose.Wearer, proxy);
-        }
         return false;
+    }
+
+    private WornClothBinding CostBinding => motion!.FindClothBinding(garmentIndex, 1)!;
+    internal int CostSupportCount => CostBinding.Capsules.Length + CostBinding.Segments.Length;
+
+    internal void CopySupports(in Matrix4x4 model, Vector4[] ends)
+    {
+        var binding = CostBinding;
+        int offset = 0;
+        foreach (var capsule in binding.Capsules)
+            Copy(capsule.Pose(palette, model).WorldCapsule);
+        foreach (var lower in binding.Segments)
+            Copy(motion!.CostSegment(lower.Segment));
+
+        void Copy(ColliderCapsule capsule)
+        {
+            ends[offset++] = new(capsule.Start, capsule.Radius);
+            ends[offset++] = new(capsule.End, capsule.Radius);
+        }
+    }
+
+    private ModelVertex[][]? costDetail;
+    private ModelVertex[]? upload;
+    private Matrix4x4[]? composed;
+    private Vector3[]? normals;
+
+    internal int DrawCostCape(in Matrix4x4 model, ReadOnlySpan<Vector3> world, ReadOnlySpan<Vector3> nodes = default)
+    {
+        using var draw = PinnedClothCostProbe.Enter(3);
+        var descriptor = Write(garmentIndex, model);
+        var mesh = garment.SourceMesh;
+        upload ??= new ModelVertex[mesh.Vertices.Length];
+        costDetail ??= [new ModelVertex[mesh.Vertices.Length]];
+        ReadOnlyMemory<ModelVertex> detail;
+        if (world.IsEmpty)
+        {
+            using var surface = PinnedClothCostProbe.Enter(2);
+            composed ??= new Matrix4x4[mesh.InverseBind.Length];
+            for (int i = 0; i < composed.Length; i++)
+                composed[i] = SkinningMath.Compose(descriptor.BoneMatrices.Span[i], mesh.InverseBind[i]);
+            for (int i = 0; i < upload.Length; i++)
+                costDetail[0][i] = SkinningMath.SkinVertex(mesh.Vertices[i], composed);
+            detail = costDetail[0];
+        }
+        else
+        {
+            using (PinnedClothCostProbe.Enter(2))
+            {
+                normals ??= new Vector3[world.Length];
+                Array.Clear(normals);
+                var indices = CostBinding.Surface.Materials[0].VisibleIndices;
+                for (int i = 0; i < indices.Length; i += 3)
+                {
+                    int a = (int)indices[i], b = (int)indices[i + 1], c = (int)indices[i + 2];
+                    var n = Vector3.Cross(world[b] - world[a], world[c] - world[a]);
+                    normals[a] += n;
+                    normals[b] += n;
+                    normals[c] += n;
+                }
+                if (!Matrix4x4.Invert(descriptor.Skinned.Model, out var inverse))
+                    throw new InvalidOperationException("The cape model must be invertible.");
+                for (int i = 0; i < world.Length; i++)
+                {
+                    var source = mesh.Vertices[i];
+                    var normal = normals[i].LengthSquared() > 0 ? Vector3.Normalize(normals[i]) : Vector3.UnitZ;
+                    costDetail[0][i] = new(Vector3.Transform(world[i], inverse), Vector3.TransformNormal(normal, inverse),
+                        source.Color, source.Uv, source.Tangent);
+                }
+            }
+            var wearer = motion!;
+            var shown = new WornClothPresentation(wearer, wearer.PoseRevision, wearer.HistoryRevision, garmentIndex,
+                CostBinding.Surface, nodes, Vector3.Zero, model, descriptor.BoneMatrices.Span, costDetail);
+            detail = shown.DetailedVertices(0);
+        }
+        detail.Span.CopyTo(upload);
+        return upload.Length;
     }
 }

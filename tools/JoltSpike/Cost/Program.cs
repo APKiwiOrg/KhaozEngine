@@ -67,7 +67,7 @@ internal static class Program
                 var summary = WearableCost.Run(recipe, approval?.Samples ?? 0);
                 result = new { summary.WholeWindowAvailable, summary.Observations, summary.Samples,
                     summary.ReferenceMesh, summary.ReferenceDetailedVertices, summary.UnavailablePhases,
-                    summary.ArchivedSchedules, summary.WearerSearch };
+                    summary.ArchivedSchedules, summary.WearerSearch, summary.HandoffControls };
             }
 
             using var receipt = File.Create(output);

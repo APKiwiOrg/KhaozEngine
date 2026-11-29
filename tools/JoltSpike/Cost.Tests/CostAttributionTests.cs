@@ -132,7 +132,7 @@ public sealed class CostAttributionTests
                 window.Select(row => row.GetProperty("control").GetString()).Order().ToArray());
             Assert.Single(window.Select(row => row.GetProperty("digest").GetString()).Distinct());
         }
-        var crowd = rows.Where(row => row.GetProperty("control").GetString() == "mixed" &&
+        var crowd = payload.GetProperty("handoffControls").EnumerateArray().Where(row => row.GetProperty("control").GetString() == "mixed" &&
             row.GetProperty("posedWearers").GetInt32() == 32).ToArray();
         Assert.NotEmpty(crowd);
         Assert.All(crowd, row =>

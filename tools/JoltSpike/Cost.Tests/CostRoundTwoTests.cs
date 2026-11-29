@@ -43,7 +43,9 @@ public sealed class CostRoundTwoTests
     public void ClothSmokeExecutesEveryRungAndCohortAtBothRates()
     {
         using var receipt = JsonDocument.Parse(CostSmokeReceipts.Read("cloth"));
-        var rows = receipt.RootElement.GetProperty("result").GetProperty("observations").EnumerateArray().ToArray();
+        var result = receipt.RootElement.GetProperty("result");
+        int vertices = result.GetProperty("referenceDetailedVertices").GetInt32();
+        var rows = result.GetProperty("observations").EnumerateArray().ToArray();
         var crowd = rows.Where(row => row.GetProperty("control").GetString() != "single-cape").ToArray();
         int[] sizes = [1, 2, 4, 8, 16, 32];
         string[] controls = ["body-only", "full-fallback", "mixed"];
@@ -65,11 +67,20 @@ public sealed class CostRoundTwoTests
                     {
                         Assert.All(run, row =>
                         {
-                            Assert.True(row.GetProperty("detailedVertices").GetInt32() > 0);
+                            Assert.Equal(34, row.GetProperty("nativeSupportCount").GetInt32());
+                            Assert.Equal(12 * size, row.GetProperty("lowerTailJoints").GetInt32());
+                            Assert.Equal(size * vertices, row.GetProperty("packedCapeVertices").GetInt32());
                             Assert.Equal(size, row.GetProperty("fallbackWearers").GetInt32());
+                            if (row.GetProperty("firstRefusedFrame").ValueKind == JsonValueKind.Number)
+                                Assert.NotEqual("None", row.GetProperty("firstRefusal").GetProperty("status").GetString());
+                            if (row.GetProperty("generation").GetUInt64() == 0)
+                            {
+                                Assert.Equal(JsonValueKind.Number, row.GetProperty("firstRefusedFrame").ValueKind);
+                                Assert.Equal(0, row.GetProperty("archiveDetailVertices").GetInt32());
+                            }
+                            else
+                                Assert.Equal(vertices, row.GetProperty("archiveDetailVertices").GetInt32());
                         });
-                        var replacement = Assert.Single(run, row => row.GetProperty("phase").GetString() == "replacement");
-                        Assert.Equal("None", replacement.GetProperty("replacementProof").GetProperty("status").GetString());
                     }
                 }
         }
@@ -79,16 +90,21 @@ public sealed class CostRoundTwoTests
     public void HandoffCertifiesTheRealFallbackOrShowsTheDeclaredRefusal()
     {
         using var receipt = JsonDocument.Parse(CostSmokeReceipts.Read("cloth"));
-        var rows = receipt.RootElement.GetProperty("result").GetProperty("observations").EnumerateArray().ToArray();
+        var rows = receipt.RootElement.GetProperty("result").GetProperty("handoffControls").EnumerateArray().ToArray();
         foreach (int rate in new[] { 60, 144 })
             foreach (int size in new[] { 1, 2, 4, 8, 16, 32 })
             {
                 var cohort = rows.Where(row => row.GetProperty("rateHz").GetInt32() == rate &&
                     row.GetProperty("posedWearers").GetInt32() == size &&
                     row.GetProperty("control").GetString() == "mixed").ToArray();
+                var replacement = Assert.Single(cohort, row => row.GetProperty("phase").GetString() == "replacement");
+                Assert.Equal("None", replacement.GetProperty("replacementProof").GetProperty("status").GetString());
                 var previous = Assert.Single(cohort, row => row.GetProperty("phase").GetString() == "steady");
                 var handoff = Assert.Single(cohort, row => row.GetProperty("phase").GetString() == "handoff");
                 Assert.Equal(0, handoff.GetProperty("fixedSteps").GetInt32());
+                Assert.Equal(previous.GetProperty("detailedVertices").GetInt32(), previous.GetProperty("archiveDetailVertices").GetInt32());
+                Assert.Equal(size * previous.GetProperty("detailedVertices").GetInt32(),
+                    previous.GetProperty("packedCapeVertices").GetInt32());
                 var proof = handoff.GetProperty("displayProof");
                 string? status = proof.GetProperty("status").GetString();
                 Assert.True(handoff.GetProperty("handoffReferenceCertified").GetBoolean());
@@ -140,12 +156,22 @@ public sealed class CostRoundTwoTests
     public void ClothSmokeReportsUntimedPhaseCoverageAcrossTheCallerWindow()
     {
         using var receipt = JsonDocument.Parse(CostSmokeReceipts.Read("cloth"));
-        var frame = Assert.Single(receipt.RootElement.GetProperty("result").GetProperty("observations").EnumerateArray(),
+        var frame = Assert.Single(receipt.RootElement.GetProperty("result").GetProperty("handoffControls").EnumerateArray(),
             row => row.GetProperty("control").GetString() == "mixed" && row.GetProperty("posedWearers").GetInt32() == 32 &&
                 row.GetProperty("rateHz").GetInt32() == 60 && row.GetProperty("phase").GetString() == "steady");
+        var native = frame.GetProperty("nativeWork");
+        Assert.True(native.GetProperty("nativeClothMaterialScopes").GetUInt64() > 0);
+        Assert.True(native.GetProperty("nativeClothContactScopes").GetUInt64() > 0);
+        var vendor = native.GetProperty("vendorClothPhases");
+        Assert.True(vendor.GetProperty("collisionScopes").GetUInt64() > 0);
+        Assert.True(vendor.GetProperty("solveScopes").GetUInt64() > 0);
+        Assert.Equal(JsonValueKind.Null, vendor.GetProperty("workerSolveCpuNanoseconds").ValueKind);
         var window = frame.GetProperty("window");
         Assert.Equal(JsonValueKind.Null, window.GetProperty("start").ValueKind);
         Assert.Equal(JsonValueKind.Null, window.GetProperty("end").ValueKind);
+        Assert.Equal(JsonValueKind.Null, window.GetProperty("callerCpuNanoseconds").ValueKind);
+        Assert.Equal(JsonValueKind.Null, window.GetProperty("callerManagedBytes").ValueKind);
+        Assert.Equal(JsonValueKind.Null, window.GetProperty("processManagedBytes").ValueKind);
         var spans = window.GetProperty("spans").EnumerateArray().ToArray();
         Assert.Equal(new[] { "contact", "draw", "material", "surface", "transport", "unattributed" },
             spans.Select(span => span.GetProperty("phase").GetString()).Distinct().Order());

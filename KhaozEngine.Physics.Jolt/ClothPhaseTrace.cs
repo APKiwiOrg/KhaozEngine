@@ -9,7 +9,8 @@ namespace KhaozEngine.Physics.Jolt;
 internal enum ClothPhase { Material, Contact, Surface, Draw, Transport, Unattributed }
 
 internal readonly record struct ClothPhaseSpan(string Phase, long? Start, long? End);
-internal sealed record ClothPhaseWindow(long? Start, long? End, ClothPhaseSpan[] Spans);
+internal sealed record ClothPhaseWindow(long? Start, long? End, ClothPhaseSpan[] Spans,
+    long? CallerCpuNanoseconds, long? CallerManagedBytes, long? ProcessManagedBytes);
 
 internal sealed class ClothPhaseTrace
 {
@@ -17,18 +18,21 @@ internal sealed class ClothPhaseTrace
     private static readonly Func<long> Timestamp = Stopwatch.GetTimestamp;
     private readonly ClothPhaseSpan[] _spans = new ClothPhaseSpan[32768];
     private Func<long>? _clock;
+    private Func<long?>? _callerCpu;
+    private long? _cpuStart;
+    private long _callerBytes, _processBytes;
     private int _count;
     private long? _start, _phaseStart;
     private ClothPhase? _phase;
     private uint _seen;
     private bool _native, _overflow;
 
-    internal Frame Begin(bool timed, bool native = false, Func<long>? clock = null)
+    internal Frame Begin(bool timed, bool native = false, Func<long>? clock = null, Func<long?>? callerCpu = null)
     {
         if (_current is not null)
             throw new InvalidOperationException("A cloth phase trace is already active on this thread.");
         _clock = timed ? clock ?? Timestamp : null;
-        _start = _clock?.Invoke();
+
         _phase = null;
         _count = 0;
         _seen = 0;
@@ -37,16 +41,28 @@ internal sealed class ClothPhaseTrace
         _current = this;
         if (_native)
             ObserveNative(true);
+        _callerCpu = timed ? callerCpu : null;
+        _cpuStart = _callerCpu?.Invoke();
+        if (timed)
+        {
+            _processBytes = GC.GetTotalAllocatedBytes(precise: true);
+            _callerBytes = GC.GetAllocatedBytesForCurrentThread();
+        }
+        _start = _clock?.Invoke();
         return new(this);
     }
 
     internal ClothPhaseWindow Finish()
     {
+        long? end = _clock?.Invoke();
+        long? cpu = _callerCpu?.Invoke() - _cpuStart;
+        long? callerBytes = end.HasValue ? GC.GetAllocatedBytesForCurrentThread() - _callerBytes : null;
+        long? processBytes = end.HasValue ? GC.GetTotalAllocatedBytes(precise: true) - _processBytes : null;
         if (_current != this || _phase is not null)
             throw new InvalidOperationException("The cloth phase trace has unfinished work.");
         if (_overflow)
             throw new InvalidOperationException("The cloth phase trace exceeded its frame capacity.");
-        var window = new ClothPhaseWindow(_start, _clock?.Invoke(), _spans.AsSpan(0, _count).ToArray());
+        var window = new ClothPhaseWindow(_start, end, _spans.AsSpan(0, _count).ToArray(), cpu, callerBytes, processBytes);
         Close();
         return window;
     }

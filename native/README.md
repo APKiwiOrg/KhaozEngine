@@ -145,28 +145,25 @@ KE_JOLT_FALLBACK_HOST="$fallback_host" KhaozNativeLibPath="$PWD/native/out/build
 
 The cloth smoke runs the 1, 2, 4, 8, 16 and 32-wearer rungs at 144 and 60 Hz. Each rung
 executes body-only, full fallback and mixed cohorts with the same frozen body poses. The 32-wearer
-mixed cohort retains one cloth, 15 swing and 16 held wearers. The host runs the pinned outfit
-binding, contact-fitted rest, shared layer collision, guide simulation and draw preparation.
-The owner wears the original two-piece outfit, matching the Jolt fixture's two posed supports.
-Other equipped wearers use the archived armour and plate sets in the same outfit binding, with
-their host capsules and four lower-tail chains.
+mixed cohort requests one cloth, 15 swing and 16 held wearers. Every equipped wearer uses
+the archived armour and plates, body capsules and four lower-tail chains. The host advances the
+owner's guide history and supplies its posed rigid and lower-chain capsules to the native world.
+The fallback and Jolt detail paths prepare one displayed cape per wearer through the archived
+draw descriptor and model-vertex upload buffer.
 
-The zero-weight handoff uses the preceding pose and material tick. That is the pinned
-reference's stationary switch, and it supplies the reference-certified proxy and detailed
-surface together. The candidate's skin, strain, support and fold gates still qualify the whole
-display transition. A held handoff reports the rejected gate and retains its generation and
-vertices. An accepted handoff compares the published vertex sequence with the actual fallback.
-The receipt includes both digests, the fixed and display outcomes and the compatible replacement.
+The layered owner currently refuses its first bind on the bounded contact work gate. The receipt
+reports the first refused frame, gate status and work counts at each rung. Fallback remains on
+display and those rows contribute no mixed timing sample. A separate smoke control keeps the
+frozen two-support owner at every rung. Its stationary handoff retrieves the archive's paired
+proxy and detailed surface on that frame alone. At 144 Hz the candidate publishes the certified
+endpoint. At 60 Hz the endpoint exceeds the visible material strain limit and the candidate retains
+its previous publication. Geometry comparisons and digests follow the caller interval.
 
-The caller clock starts after the host poses are set. The detached host separates its chain
-contact fitting and projection from material work and draw preparation. Native material
-prediction and bridge-owned support motion and particle friction have separate spans.
-Jolt's parallel vendor update remains unattributed on the caller clock because its internal
-worker jobs interleave collision and solver work. Count-only smoke records phase coverage with
-null bounds. The complete cost window remains held while moving lower-layer outputs for the
-Jolt owner, production Jolt detailed-surface draw and upload preparation, and inside-solver
-contact attribution remain unavailable. The 60 Hz reference-certified handoff still fails the
-candidate visible-material strain gate.
+The caller clock runs from posed input through upload preparation. In probe builds Jolt's external
+profiler attributes identified soft-body collision and constraint scopes on the executing thread.
+Worker records sum phase counts and thread CPU independently of the caller wall partition.
+The remainder of the vendor update stays unattributed. Count-only smoke reads no clocks.
+GPU submission and T4 cost require a renderer.
 
 Physics measurement requires an exact approved hosted workflow dispatch. Configure cost
 artifacts with `-DKHAOZ_COST_SOURCE_SHA=<detached-head>`. The build embeds the full digest of

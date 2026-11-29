@@ -142,6 +142,12 @@ if sys.argv[2] == "--fallback-host":
             sys.exit(f"Missing pinned outfit seam in {rig}")
         source = source.replace(before, after)
     rig.write_text(source)
+    motion = root.parent / "KhaozEngine.Attachments.Render3D" / "WornMotion.cs"
+    source = motion.read_text()
+    seam = "    internal IReadOnlyList<ChainLink> RigLinksForTests"
+    if source.count(seam) != 1:
+        sys.exit("Missing pinned lower chain output")
+    motion.write_text(source.replace(seam, "    internal ColliderCapsule CostSegment(ChainSegment segment) => _simulation.ShownSegment(segment);\n" + seam))
     for area, file, signature, phase in (
         ("Attachments", "ChainRestPlacement.cs", r"private void Place\(", 1),
         ("Attachments", "ChainSegmentContact.cs", r"internal static Vector3 Clear\(", 1),

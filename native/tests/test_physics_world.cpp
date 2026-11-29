@@ -3,6 +3,8 @@
 #include "khaoz/khaoz_native.h"
 #include "physics/world/world.hpp"
 
+#include "physics/world/cost_probe.hpp"
+#include "physics/world/fp_scope.hpp"
 #include "physics/world/worker_pool.hpp"
 
 #include <Jolt/Core/FPFlushDenormals.h>
@@ -394,6 +396,23 @@ TEST_SUITE("physics_world") {
             }
         }
     }
+
+#if KHAOZ_COST_PROBES
+    TEST_CASE("ClothObserverPreservesSolverFpAtEntryAndExit") {
+        using namespace khaoz::physics;
+        const FpScope solver;
+        khaoz_physics_cost_cloth_observer(+[](int32_t) -> int32_t {
+            std::fesetround(FE_UPWARD);
+            return -1;
+        });
+        {
+            const ClothCostPhaseScope material(ClothCostPhase::material);
+            check_solver_fp(observe_fp());
+        }
+        check_solver_fp(observe_fp());
+        khaoz_physics_cost_cloth_observer(nullptr);
+    }
+#endif
 
     TEST_CASE("SolverEntryRestoresTheCallersFpEnvironment") {
 #if defined(_MSC_VER) && (!defined(KHAOZ_NATIVE_FENV_ACCESS) || defined(_M_FP_CONTRACT))

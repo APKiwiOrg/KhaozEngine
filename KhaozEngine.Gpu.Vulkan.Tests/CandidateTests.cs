@@ -123,9 +123,9 @@ public sealed partial class CandidateTests
     public void UnsupportedFeatureRefusesWithTheFeatureName()
     {
         using var device = Open();
-        var error = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateSampler(GpuSamplerDescription.Point));
+        var error = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateComputeShaderFromSpirv(string.Empty));
         Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, error.Reason);
-        Assert.Equal(nameof(IGpuResourceFactory.CreateSampler), error.FeatureName);
+        Assert.Equal(nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv), error.FeatureName);
         using var supported = device.Factory.CreateFence();
         Assert.False(supported.Signaled);
         AssertValidated(device);

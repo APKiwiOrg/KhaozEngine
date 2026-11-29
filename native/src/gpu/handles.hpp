@@ -14,8 +14,9 @@ class handles {
     }
 
     template <class T>
-    khaoz_gpu_handle add_buffer(khaoz_gpu_handle owner, std::shared_ptr<T> value, uint32_t length, bool staging) {
-        uint64_t properties = (uint64_t{length} << 32u) | abi_u32(KHAOZ_GPU_KIND_BUFFER);
+    khaoz_gpu_handle add_memory(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value, uint32_t length,
+                                bool staging) {
+        uint64_t properties = (uint64_t{length} << 32u) | abi_u32(kind);
         if (staging)
             properties |= static_cast<uint16_t>(handle_flag::staging);
         std::lock_guard lock(mutex_);

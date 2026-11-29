@@ -12,7 +12,8 @@ internal static unsafe class CppGpuCall
         => new(VulkanFeatureRefusal.CandidateFeatureUnavailable, $"The native Vulkan candidate does not provide {feature}.")
         { FeatureName = feature };
 
-    internal static void Check(int status, in khaoz_gpu_refusal refusal, string operation, string? paramName = null)
+    internal static void Check(int status, in khaoz_gpu_refusal refusal, string operation, string? paramName = null,
+        string kind = "buffer")
     {
         if (status == (int)KHAOZ_OK) return;
         string message = Message(operation);
@@ -39,8 +40,14 @@ internal static unsafe class CppGpuCall
             { Site = operation, Diagnostic = message },
             KHAOZ_GPU_REASON_STAGING => new GpuStagingMapArgumentException(
                 GpuStagingMapRefusal.StagingUsageRequired, message, paramName)
-            { Backend = GpuBackendKind.VulkanNative, ResourceKind = "buffer", RequiredBufferUsage = GpuBufferUsage.Staging },
+            {
+                Backend = GpuBackendKind.VulkanNative,
+                ResourceKind = kind,
+                RequiredBufferUsage = kind == "buffer" ? GpuBufferUsage.Staging : null,
+                RequiredTextureUsage = kind == "texture" ? GpuTextureUsage.Staging : null,
+            },
             KHAOZ_GPU_REASON_MAPPED => MapState(GpuStagingMapRefusal.AlreadyMapped, operation, message),
+            KHAOZ_GPU_REASON_TEXTURE_BUSY => MapState(GpuStagingMapRefusal.CompletionNotSignaled, operation, message),
             KHAOZ_GPU_REASON_NOT_MAPPED => MapState(GpuStagingMapRefusal.NotMapped, operation, message),
             KHAOZ_GPU_REASON_UNSUPPORTED => Unsupported(operation),
             KHAOZ_GPU_REASON_FENCE_BUSY => new VulkanResultException(VulkanResultRefusal.CompletionFenceArmed, message)
@@ -81,6 +88,8 @@ internal static unsafe class CppGpuCall
         khaoz_gpu_kind.KHAOZ_GPU_KIND_BUFFER => "buffer",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_COMMANDS => "command list",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_FENCE => "fence",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_TEXTURE => "texture",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_SAMPLER => "sampler",
         _ => "resource",
     };
 }

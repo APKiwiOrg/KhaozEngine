@@ -5,7 +5,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppGpuFactory(CppGpuDevice device) : IGpuResourceFactory
+internal sealed unsafe partial class CppGpuFactory(CppGpuDevice device) : IGpuResourceFactory
 {
     public IGpuBuffer CreateBuffer(in GpuBufferDescription d)
     {
@@ -41,11 +41,9 @@ internal sealed unsafe class CppGpuFactory(CppGpuDevice device) : IGpuResourceFa
         return new CppGpuFence(device, handle);
     }
 
-    public IGpuTexture CreateTexture(in GpuTextureDescription d) => throw Unsupported(nameof(CreateTexture));
     public IGpuFramebuffer CreateFramebuffer(IGpuTexture? depth, params IGpuTexture[] colour)
         => throw Unsupported(nameof(CreateFramebuffer));
 
-    public IGpuSampler CreateSampler(in GpuSamplerDescription d) => throw Unsupported(nameof(CreateSampler));
     public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d)
         => throw Unsupported(nameof(CreateResourceLayout));
 

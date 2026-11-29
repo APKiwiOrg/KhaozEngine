@@ -30,7 +30,37 @@ void device::queue_check(VkResult result, const char* message) {
     check(result, message);
 }
 
+recording& device::texture_setup() {
+    if (texture_setup_sealed_)
+        flush_texture_setup();
+    if (texture_setup_ == nullptr)
+        texture_setup_ = std::make_shared<recording>(*this);
+    return *texture_setup_;
+}
+
+void device::flush_texture_setup() {
+    if (texture_setup_ == nullptr)
+        return;
+    if (!texture_setup_sealed_) {
+        try {
+            texture_setup_->end();
+        } catch (const gpu::refusal_error& error) {
+            publish_fault(static_cast<VkResult>(error.details.driver_result));
+            throw;
+        }
+        texture_setup_sealed_ = true;
+    }
+    submit_recording(texture_setup_);
+    texture_setup_.reset();
+    texture_setup_sealed_ = false;
+}
+
 uint64_t device::submit(const std::shared_ptr<recording>& work) {
+    flush_texture_setup();
+    return submit_recording(work);
+}
+
+uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
     if (submitted_ == std::numeric_limits<uint64_t>::max()) {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "The GPU completion timeline is exhausted");
     }
@@ -80,6 +110,7 @@ bool device::wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
     if (is_lost())
         return true;
     require_live();
+    flush_texture_setup();
     if (completed_ == submitted_) {
         retire_completed();
         return true;
@@ -105,6 +136,7 @@ bool device::wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
 
 void device::retire_completed() {
     while (retired_ < completed_) {
+        pending_.front()->recycle_uploads();
         pending_.pop_front();
         ++retired_;
     }

@@ -9,7 +9,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppGpuDevice : IGpuDevice
+internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback
 {
     ulong _handle;
     Queue<ulong>? _deferredChildReleases;
@@ -23,11 +23,15 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
         var info = Describe();
         string name = Marshal.PtrToStringUTF8((nint)(&info.adapter_name.e0)) ?? string.Empty;
         Capabilities = new GpuCapabilities(clipSpaceYInverted: true, depthRangeZeroToOne: true, deviceName: name,
+            samplerAnisotropy: info.sampler_anisotropy != 0, samplerLodBias: info.sampler_lod_bias != 0,
             supportsShadowMaps: false, supportsCompletionFences: true)
         {
             MaxFragmentStorageBuffers = 0,
         };
-        Factory = new CppGpuFactory(this);
+        var factory = new CppGpuFactory(this);
+        Factory = factory;
+        PointSampler = factory.CreateSampler(VulkanSharedSamplers.Point, ownsSampler: false);
+        LinearSampler = factory.CreateSampler(VulkanSharedSamplers.Linear, ownsSampler: false);
         _softwareAdapter = info.software_adapter != 0;
     }
 
@@ -57,8 +61,8 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
     }
     public IGpuResourceFactory Factory { get; }
     public IGpuFramebuffer? SwapchainFramebuffer => null;
-    public IGpuSampler PointSampler => throw Unsupported(nameof(PointSampler));
-    public IGpuSampler LinearSampler => throw Unsupported(nameof(LinearSampler));
+    public IGpuSampler PointSampler { get; }
+    public IGpuSampler LinearSampler { get; }
     public bool SyncToVerticalBlank { get; set; }
 
     internal (bool Armed, uint Errors) ValidationState
@@ -256,14 +260,6 @@ internal sealed unsafe class CppGpuDevice : IGpuDevice
         return completed != 0;
     }
 
-    public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height)
-        => throw Unsupported(nameof(UpdateTexture));
-
-    public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height,
-        uint mipLevel, uint arrayLayer) => throw Unsupported(nameof(UpdateTexture));
-
-    public MappedData Map(IGpuTexture staging, GpuMapMode mode) => throw Unsupported(nameof(Map));
-    public void Unmap(IGpuTexture staging) => throw Unsupported(nameof(Unmap));
     public void ResizeSwapchain(uint w, uint h) => throw Unsupported(nameof(ResizeSwapchain));
     public void Present() => throw Unsupported(nameof(Present));
 }

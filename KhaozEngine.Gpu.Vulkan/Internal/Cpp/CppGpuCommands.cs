@@ -8,7 +8,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppGpuCommands(CppGpuDevice owner, ulong handle)
+internal sealed unsafe partial class CppGpuCommands(CppGpuDevice owner, ulong handle)
     : CppGpuResource(owner, handle, "command list"), IGpuCommandList
 {
     public void Begin()
@@ -74,14 +74,6 @@ internal sealed unsafe class CppGpuCommands(CppGpuDevice owner, ulong handle)
     public void Draw(uint vertexCount) => throw Unsupported(nameof(Draw));
     public void DrawIndexed(uint indexCount, uint instanceCount, uint indexStart, int vertexOffset, uint instanceStart)
         => throw Unsupported(nameof(DrawIndexed));
-
-    public void CopyTexture(IGpuTexture src, IGpuTexture dst) => throw Unsupported(nameof(CopyTexture));
-    public void CopyTextureSubresource(IGpuTexture src, uint srcMipLevel, uint srcArrayLayer, IGpuTexture dst,
-        uint width, uint height) => throw Unsupported(nameof(CopyTextureSubresource));
-
-    public void CopyTextureSubresource(IGpuTexture src, uint srcMipLevel, uint srcArrayLayer,
-        IGpuTexture dst, uint dstMipLevel, uint dstArrayLayer, uint width, uint height)
-        => throw Unsupported(nameof(CopyTextureSubresource));
 
     public void GenerateMipmaps(IGpuTexture texture) => throw Unsupported(nameof(GenerateMipmaps));
     public void ResolveTexture(IGpuTexture src, IGpuTexture dst) => throw Unsupported(nameof(ResolveTexture));

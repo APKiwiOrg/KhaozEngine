@@ -39,6 +39,8 @@ REQUIRED = {
         GPU_CLASS + case for case in (
             "HeadlessCreationUsesTheCandidate",
             "BufferUploadAndReadbackUseTheCompletionFence",
+            "SampledTextureUploadReachesRgbaReadback",
+            "SamplerFactoryAcceptsAFilteredSamplerWithIndependentAddressModes",
             "CopyRejectsAResourceOwnedByAnotherCandidateDevice",
             "RecordedResourcesSurviveWrapperDisposal",
             "UnsupportedFeatureRefusesWithTheFeatureName",
@@ -61,6 +63,7 @@ REQUIRED = {
         GPU_CLASS + case for case in (
             "InconclusiveWaitPreservesWorkForTheNextDrain",
             "ChildDisposalSurvivesFailedDeviceTeardown",
+            "FencedTextureMapValidatesUsageWhileSubmissionOwnsDevice",
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "foreign")',
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "stale")',
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "unaligned")',

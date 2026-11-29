@@ -116,7 +116,32 @@ public sealed class NativeLoaderTests
             CheckGpuLayout<khaoz_gpu_device_info>(native, ref member,
                 [nameof(khaoz_gpu_device_info.adapter_name), nameof(khaoz_gpu_device_info.validation_armed),
                  nameof(khaoz_gpu_device_info.validation_errors), nameof(khaoz_gpu_device_info.software_adapter),
-                 nameof(khaoz_gpu_device_info.device_lost)]);
+                 nameof(khaoz_gpu_device_info.device_lost), nameof(khaoz_gpu_device_info.sampler_anisotropy),
+                 nameof(khaoz_gpu_device_info.sampler_lod_bias)]);
+            CheckGpuLayout<khaoz_gpu_texture_desc>(native, ref member,
+                [nameof(khaoz_gpu_texture_desc.size), nameof(khaoz_gpu_texture_desc.version),
+                 nameof(khaoz_gpu_texture_desc.width), nameof(khaoz_gpu_texture_desc.height),
+                 nameof(khaoz_gpu_texture_desc.mip_levels), nameof(khaoz_gpu_texture_desc.array_layers),
+                 nameof(khaoz_gpu_texture_desc.format), nameof(khaoz_gpu_texture_desc.usage),
+                 nameof(khaoz_gpu_texture_desc.sample_count), nameof(khaoz_gpu_texture_desc.is_array)]);
+            CheckGpuLayout<khaoz_gpu_texture_region>(native, ref member,
+                [nameof(khaoz_gpu_texture_region.size), nameof(khaoz_gpu_texture_region.version),
+                 nameof(khaoz_gpu_texture_region.mip_level), nameof(khaoz_gpu_texture_region.array_layer),
+                 nameof(khaoz_gpu_texture_region.x), nameof(khaoz_gpu_texture_region.y),
+                 nameof(khaoz_gpu_texture_region.width), nameof(khaoz_gpu_texture_region.height)]);
+            CheckGpuLayout<khaoz_gpu_texture_copy_desc>(native, ref member,
+                [nameof(khaoz_gpu_texture_copy_desc.size), nameof(khaoz_gpu_texture_copy_desc.version),
+                 nameof(khaoz_gpu_texture_copy_desc.source_mip), nameof(khaoz_gpu_texture_copy_desc.source_layer),
+                 nameof(khaoz_gpu_texture_copy_desc.target_mip), nameof(khaoz_gpu_texture_copy_desc.target_layer),
+                 nameof(khaoz_gpu_texture_copy_desc.width), nameof(khaoz_gpu_texture_copy_desc.height)]);
+            CheckGpuLayout<khaoz_gpu_texture_mapping>(native, ref member,
+                [nameof(khaoz_gpu_texture_mapping.data), nameof(khaoz_gpu_texture_mapping.row_pitch),
+                 nameof(khaoz_gpu_texture_mapping.size_bytes)]);
+            CheckGpuLayout<khaoz_gpu_sampler_desc>(native, ref member,
+                [nameof(khaoz_gpu_sampler_desc.size), nameof(khaoz_gpu_sampler_desc.version),
+                 nameof(khaoz_gpu_sampler_desc.filter), nameof(khaoz_gpu_sampler_desc.address_u),
+                 nameof(khaoz_gpu_sampler_desc.address_v), nameof(khaoz_gpu_sampler_desc.address_w),
+                 nameof(khaoz_gpu_sampler_desc.max_anisotropy), nameof(khaoz_gpu_sampler_desc.mip_lod_bias)]);
             Assert.Equal(0u, native(member));
         }
         finally

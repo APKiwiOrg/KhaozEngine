@@ -1,25 +1,9 @@
 #include "dispatch.hpp"
 
-#include <bit>
 #include <limits>
-
-namespace {
 
 using namespace khaoz::gpu;
 using namespace khaoz::vulkan;
-
-void require_map_mode(uint32_t mode) {
-    if (mode > abi_u32(KHAOZ_GPU_MAP_READ_WRITE)) {
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "The map mode is invalid");
-    }
-}
-
-void require_readable_device(khaoz_gpu_handle owner) {
-    const auto record = registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
-    require_unfaulted(static_cast<VkResult>(std::bit_cast<int32_t>(record.payload())));
-}
-
-} // namespace
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const khaoz_gpu_buffer_desc* desc,
                                                 khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
@@ -36,7 +20,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const kh
         auto value = std::make_shared<khaoz::vulkan::buffer>(
             device.allocator, khaoz::vulkan::buffer_allocation{request.size_bytes, request.usage, false});
         const bool staging = value->staging;
-        *id = registry().add_buffer(owner, std::move(value), request.size_bytes, staging);
+        *id = registry().add_memory(owner, KHAOZ_GPU_KIND_BUFFER, std::move(value), request.size_bytes, staging);
     });
 }
 

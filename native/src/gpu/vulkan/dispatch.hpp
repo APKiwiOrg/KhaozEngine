@@ -4,6 +4,8 @@
 #include "gpu/dispatch.hpp"
 #include "gpu/handles.hpp"
 
+#include <bit>
+
 namespace khaoz::vulkan {
 
 inline auto device_for(khaoz_gpu_handle id) { return gpu::registry().get<device>(0, id, KHAOZ_GPU_KIND_DEVICE); }
@@ -47,6 +49,26 @@ inline auto fence_for(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
 
 inline auto commands_for(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
     return gpu::registry().get<command_list>(owner, id, KHAOZ_GPU_KIND_COMMANDS);
+}
+
+inline auto require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
+    const auto list = commands_for(owner, id);
+    if (list->active == nullptr || list->sealed) {
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "The command list is not recording",
+                    id);
+    }
+    return list->active;
+}
+
+inline void require_map_mode(uint32_t mode) {
+    if (mode > gpu::abi_u32(KHAOZ_GPU_MAP_READ_WRITE)) {
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "The map mode is invalid");
+    }
+}
+
+inline void require_readable_device(khaoz_gpu_handle owner) {
+    const auto record = gpu::registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
+    require_unfaulted(static_cast<VkResult>(std::bit_cast<int32_t>(record.payload())));
 }
 
 inline void require_unmapped(const buffer& target, khaoz_gpu_handle id) {

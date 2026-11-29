@@ -157,8 +157,15 @@ void device::create_device() {
     auto features13 = info<VkPhysicalDeviceVulkan13Features>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES);
     features13.synchronization2 = VK_TRUE;
     features12.pNext = &features13;
+    VkPhysicalDeviceFeatures available{};
+    instance_api_.vkGetPhysicalDeviceFeatures(physical.handle, &available);
+    sampler_anisotropy = available.samplerAnisotropy != 0;
+    sampler_lod_bias = !physical.portability_subset;
+    VkPhysicalDeviceFeatures enabled{};
+    enabled.samplerAnisotropy = sampler_anisotropy;
     auto desc = info<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
     desc.pNext = &features12;
+    desc.pEnabledFeatures = &enabled;
     desc.queueCreateInfoCount = 1;
     desc.pQueueCreateInfos = &queue;
     if (physical.portability_subset) {
@@ -184,6 +191,21 @@ void device::create_device() {
         "Could not create the completion timeline");
 }
 
+void device::require_image_support(const VkImageCreateInfo& image) const {
+    VkImageFormatProperties properties{};
+    auto result = instance_api_.vkGetPhysicalDeviceImageFormatProperties(
+        physical.handle, image.format, image.imageType, image.tiling, image.usage, image.flags, &properties);
+    if (result == VK_ERROR_FORMAT_NOT_SUPPORTED ||
+        (result == VK_SUCCESS &&
+         (image.extent.width > properties.maxExtent.width || image.extent.height > properties.maxExtent.height ||
+          image.mipLevels > properties.maxMipLevels || image.arrayLayers > properties.maxArrayLayers ||
+          (properties.sampleCounts & image.samples) == 0))) {
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
+               "The adapter does not support the requested texture");
+    }
+    check(result, "Could not query texture format support");
+}
+
 khaoz_gpu_device_info device::describe() const {
     static_assert(sizeof(physical.properties.deviceName) == sizeof(khaoz_gpu_device_info::adapter_name));
     khaoz_gpu_device_info description{};
@@ -193,6 +215,8 @@ khaoz_gpu_device_info device::describe() const {
     description.validation_errors = validation_.errors.load(std::memory_order_relaxed);
     description.software_adapter = physical.llvmpipe;
     description.device_lost = is_lost();
+    description.sampler_anisotropy = sampler_anisotropy;
+    description.sampler_lod_bias = sampler_lod_bias;
     return description;
 }
 
@@ -216,7 +240,10 @@ device::~device() { release(); }
 
 void device::release() noexcept {
     if (handle != VK_NULL_HANDLE) {
+        texture_setup_.reset();
         pending_.clear();
+        for (auto& chunk : free_uploads_)
+            chunk.reset();
         if (allocator != nullptr)
             vmaDestroyAllocator(allocator);
         if (timeline_ != VK_NULL_HANDLE)

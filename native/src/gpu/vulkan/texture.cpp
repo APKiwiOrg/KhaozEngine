@@ -1,0 +1,183 @@
+#include "texture.hpp"
+#include "device.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <limits>
+
+namespace khaoz::vulkan {
+namespace {
+
+using namespace khaoz::gpu;
+
+struct pixel_format {
+    VkFormat format;
+    uint32_t bytes;
+};
+
+pixel_format color_format(uint32_t format) {
+    switch (format) {
+    case abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM):
+        return {VK_FORMAT_R8G8B8A8_UNORM, 4};
+    case abi_u32(KHAOZ_GPU_FORMAT_R32_FLOAT):
+        return {VK_FORMAT_R32_SFLOAT, 4};
+    case abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM):
+        return {VK_FORMAT_R8_UNORM, 1};
+    case abi_u32(KHAOZ_GPU_FORMAT_BGRA8_UNORM):
+        return {VK_FORMAT_B8G8R8A8_UNORM, 4};
+    case abi_u32(KHAOZ_GPU_FORMAT_RGBA16_FLOAT):
+        return {VK_FORMAT_R16G16B16A16_SFLOAT, 8};
+    case abi_u32(KHAOZ_GPU_FORMAT_RG16_FLOAT):
+        return {VK_FORMAT_R16G16_SFLOAT, 4};
+    case abi_u32(KHAOZ_GPU_FORMAT_RGBA32_FLOAT):
+        return {VK_FORMAT_R32G32B32A32_SFLOAT, 16};
+    default:
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
+               "The candidate does not support this texture format");
+    }
+}
+
+uint32_t layer_count(const khaoz_gpu_texture_desc& request) {
+    if ((request.usage & abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP)) == 0)
+        return request.array_layers;
+    if (request.array_layers != 1 || request.width != request.height) {
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
+               "The candidate supports one square cubemap per texture");
+    }
+    return 6;
+}
+
+uint32_t checked_size(uint64_t bytes) {
+    if (bytes > std::numeric_limits<uint32_t>::max())
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE,
+               "The staging texture exceeds its 32-bit byte range");
+    return static_cast<uint32_t>(bytes);
+}
+
+} // namespace
+
+texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
+    : desc(request), layers(layer_count(request)), owner_(owner) {
+    const auto& limits = owner.physical.properties.limits;
+    if (desc.width == 0 || desc.height == 0 || layers == 0 || desc.mip_levels == 0 || desc.is_array > 1 ||
+        desc.width > limits.maxImageDimension2D || desc.height > limits.maxImageDimension2D ||
+        desc.mip_levels > static_cast<uint32_t>(std::bit_width(std::max(desc.width, desc.height))) ||
+        layers > limits.maxImageArrayLayers) {
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The texture shape exceeds the supported limits");
+    }
+
+    constexpr auto staging_usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
+    constexpr auto sampled_usage = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
+    constexpr auto cube_usage = abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP);
+    if (desc.sample_count != 1 || (desc.usage != staging_usage && (desc.usage & ~(sampled_usage | cube_usage)) != 0)) {
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
+               "The candidate does not support this texture usage or sample count");
+    }
+    const auto format = color_format(desc.format);
+    texel_bytes_ = format.bytes;
+
+    if (desc.usage == staging_usage) {
+        uint64_t layer_pitch = 0;
+        planes_.reserve(desc.mip_levels);
+        for (uint32_t mip = 0; mip < desc.mip_levels; ++mip) {
+            const auto mip_extent = extent(mip);
+            const auto row = checked_size(uint64_t{mip_extent.width} * texel_bytes_);
+            const auto size = checked_size(uint64_t{row} * mip_extent.height);
+            planes_.push_back({checked_size(layer_pitch), row, size});
+            layer_pitch += (uint64_t{size} + 3u) & ~uint64_t{3};
+        }
+        layer_pitch_ = checked_size(layer_pitch);
+        staging =
+            std::make_shared<buffer>(owner.allocator, buffer_allocation{checked_size(layer_pitch * layers),
+                                                                        abi_u32(KHAOZ_GPU_BUFFER_STAGING), false});
+        return;
+    }
+
+    const bool cube = (desc.usage & cube_usage) != 0;
+    const bool sampled = (desc.usage & sampled_usage) != 0;
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (sampled) {
+        usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        resting = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+    const VkImageCreateInfo image{
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .pNext = nullptr,
+        .flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0u,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = format.format,
+        .extent = {desc.width, desc.height, 1},
+        .mipLevels = desc.mip_levels,
+        .arrayLayers = layers,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = usage,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .queueFamilyIndexCount = 0,
+        .pQueueFamilyIndices = nullptr,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    owner.require_image_support(image);
+    VmaAllocationCreateInfo request_memory{};
+    request_memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    check(vmaCreateImage(owner.allocator, &image, &request_memory, &handle, &allocation_, nullptr),
+          "Could not allocate a texture");
+
+    if (sampled) {
+        try {
+            auto view = info<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
+            view.image = handle;
+            view.viewType =
+                cube ? VK_IMAGE_VIEW_TYPE_CUBE
+                     : (desc.is_array != 0 || layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
+            view.format = format.format;
+            view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, desc.mip_levels, 0, layers};
+            create_handle(
+                sampled_view, [&](auto* out) { return owner.api.vkCreateImageView(owner.handle, &view, nullptr, out); },
+                "Could not create the sampled texture view");
+        } catch (...) {
+            vmaDestroyImage(owner.allocator, handle, allocation_);
+            throw;
+        }
+    }
+}
+
+texture::~texture() {
+    if (sampled_view != VK_NULL_HANDLE)
+        owner_.api.vkDestroyImageView(owner_.handle, sampled_view, nullptr);
+    if (handle != VK_NULL_HANDLE)
+        vmaDestroyImage(owner_.allocator, handle, allocation_);
+}
+
+VkExtent2D texture::extent(uint32_t mip) const {
+    return {std::max(1u, desc.width >> mip), std::max(1u, desc.height >> mip)};
+}
+
+texture_layout texture::layout(texture_plane plane) const {
+    auto result = planes_.at(plane.mip);
+    result.offset += layer_pitch_ * plane.layer;
+    return result;
+}
+
+VkImageSubresourceLayers texture::subresource(texture_plane plane) const {
+    return {VK_IMAGE_ASPECT_COLOR_BIT, plane.mip, plane.layer, 1};
+}
+
+void texture::require_plane(texture_plane plane, khaoz_gpu_handle id) const {
+    if (plane.mip >= desc.mip_levels || plane.layer >= layers)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The selected texture subresource does not exist",
+               id);
+}
+
+void texture::require_region(texture_plane plane, VkOffset2D offset, VkExtent2D size, khaoz_gpu_handle id) const {
+    require_plane(plane, id);
+    const auto mip_extent = extent(plane.mip);
+    const auto x = static_cast<uint32_t>(offset.x);
+    const auto y = static_cast<uint32_t>(offset.y);
+    if (size.width == 0 || size.height == 0 || x > mip_extent.width || y > mip_extent.height ||
+        size.width > mip_extent.width - x || size.height > mip_extent.height - y) {
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The region exceeds the texture subresource", id);
+    }
+}
+
+} // namespace khaoz::vulkan

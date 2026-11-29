@@ -151,6 +151,84 @@ TEST_SUITE("GpuAbi") {
 }
 
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("TextureSubresourceTransfer") {
+        using khaoz::gpu::abi_u32;
+        auto request = headless_request();
+        request.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC);
+        headless device(request);
+        khaoz_gpu_texture_desc desc{sizeof(desc),
+                                    KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                    6,
+                                    4,
+                                    2,
+                                    2,
+                                    abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM),
+                                    abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED),
+                                    1,
+                                    1};
+        khaoz_gpu_handle source{};
+        ok(khaoz_gpu_texture_create(device.id, &desc, &source, nullptr));
+        desc = {sizeof(desc),
+                KHAOZ_GPU_DESCRIPTOR_VERSION,
+                3,
+                2,
+                1,
+                1,
+                abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM),
+                abi_u32(KHAOZ_GPU_TEXTURE_STAGING),
+                1,
+                0};
+        khaoz_gpu_handle target{};
+        ok(khaoz_gpu_texture_create(device.id, &desc, &target, nullptr));
+
+        const khaoz_gpu_texture_region upload{sizeof(upload), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 1, 0, 0, 3, 2};
+        const std::array<uint8_t, 6> bytes{21, 34, 55, 89, 144, 233};
+        ok(khaoz_gpu_texture_update(device.id, source, &upload, bytes.data(), bytes.size(), nullptr));
+
+        const auto commands = device.recording();
+        const khaoz_gpu_texture_copy_desc copy{sizeof(copy), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 1, 0, 0, 3, 2};
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, source, target, &copy, nullptr));
+        ok(khaoz_gpu_resource_destroy(device.id, source, nullptr));
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        const auto fence = device.fence();
+        ok(khaoz_gpu_submit(device.id, commands, &fence, 1, nullptr));
+        uint32_t completed{};
+        ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
+        REQUIRE(completed == 1);
+
+        khaoz_gpu_texture_mapping mapped{};
+        ok(khaoz_gpu_texture_try_map(device.id, target, fence, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
+        REQUIRE(mapped.data != nullptr);
+        REQUIRE(mapped.row_pitch >= 3);
+        const auto* observed = static_cast<const uint8_t*>(mapped.data);
+        for (size_t row = 0; row < 2; ++row)
+            for (size_t column = 0; column < 3; ++column)
+                CHECK(observed[row * mapped.row_pitch + column] == bytes[row * 3 + column]);
+        ok(khaoz_gpu_texture_unmap(device.id, target, nullptr));
+        device.verify_and_close();
+    }
+
+    TEST_CASE("SamplerCreation") {
+        using khaoz::gpu::abi_u32;
+        headless device;
+        khaoz_gpu_sampler_desc desc{sizeof(desc),
+                                    KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                    abi_u32(KHAOZ_GPU_FILTER_LINEAR),
+                                    abi_u32(KHAOZ_GPU_ADDRESS_MIRROR),
+                                    abi_u32(KHAOZ_GPU_ADDRESS_CLAMP),
+                                    abi_u32(KHAOZ_GPU_ADDRESS_BORDER),
+                                    0,
+                                    0};
+        khaoz_gpu_handle sampler{};
+        ok(khaoz_gpu_sampler_create(device.id, &desc, &sampler, nullptr));
+        ok(khaoz_gpu_resource_destroy(device.id, sampler, nullptr));
+        desc.address_w = 4;
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_sampler_create(device.id, &desc, &sampler, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT));
+        device.verify_and_close();
+    }
+
     TEST_CASE("SelectorCanCreateAnotherDevice") {
         struct attempt {
             std::promise<khaoz_status> created;

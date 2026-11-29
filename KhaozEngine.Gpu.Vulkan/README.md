@@ -1960,9 +1960,9 @@ KhaozEngine.Gpu.Vulkan -> Silk.NET.Vulkan(+.Extensions.KHR/.EXT)   (its subject 
 KhaozEngine.Gpu.Vulkan -> Veldrid*                            (never, asserted two ways)
 ```
 
-The internal headless candidate uses the native GPU domain for buffer transfer, submission and
-readback. See [the native package](../native/README.md#gpu-domain) for its validation and runtime
-requirements.
+The internal headless candidate uses the native GPU domain for buffer and texture transfers,
+samplers, submission and readback. See [the native package](../native/README.md#gpu-domain) for
+supported texture formats, validation and runtime requirements.
 
 
 See [docs/DEPENDENCY-SEAMS.md](../docs/DEPENDENCY-SEAMS.md), "Out-of-package graphics backends", for the

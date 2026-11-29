@@ -32,6 +32,7 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_NO_DEVICES = 24,
     KHAOZ_GPU_REASON_LOADER_ENTRY_POINT = 25,
     KHAOZ_GPU_REASON_LOADER_VERSION = 26,
+    KHAOZ_GPU_REASON_TEXTURE_BUSY = 27,
 }
 
 internal enum khaoz_gpu_kind
@@ -40,6 +41,8 @@ internal enum khaoz_gpu_kind
     KHAOZ_GPU_KIND_BUFFER = 2,
     KHAOZ_GPU_KIND_COMMANDS = 3,
     KHAOZ_GPU_KIND_FENCE = 4,
+    KHAOZ_GPU_KIND_TEXTURE = 5,
+    KHAOZ_GPU_KIND_SAMPLER = 6,
 }
 
 internal enum khaoz_gpu_buffer_usage
@@ -168,6 +171,12 @@ internal partial struct khaoz_gpu_device_info
     [NativeTypeName("uint32_t")]
     public uint device_lost;
 
+    [NativeTypeName("uint32_t")]
+    public uint sampler_anisotropy;
+
+    [NativeTypeName("uint32_t")]
+    public uint sampler_lod_bias;
+
     [InlineArray(256)]
     public partial struct _adapter_name_e__FixedBuffer
     {
@@ -188,6 +197,170 @@ internal partial struct khaoz_gpu_buffer_desc
 
     [NativeTypeName("uint32_t")]
     public uint usage;
+}
+
+internal enum khaoz_gpu_pixel_format
+{
+    KHAOZ_GPU_FORMAT_RGBA8_UNORM = 0,
+    KHAOZ_GPU_FORMAT_R32_FLOAT = 1,
+    KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT = 2,
+    KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT = 3,
+    KHAOZ_GPU_FORMAT_R8_UNORM = 4,
+    KHAOZ_GPU_FORMAT_BGRA8_UNORM = 5,
+    KHAOZ_GPU_FORMAT_RGBA16_FLOAT = 6,
+    KHAOZ_GPU_FORMAT_RG16_FLOAT = 7,
+    KHAOZ_GPU_FORMAT_RGBA32_FLOAT = 8,
+}
+
+internal enum khaoz_gpu_texture_usage
+{
+    KHAOZ_GPU_TEXTURE_SAMPLED = 1,
+    KHAOZ_GPU_TEXTURE_RENDER_TARGET = 2,
+    KHAOZ_GPU_TEXTURE_DEPTH_STENCIL = 4,
+    KHAOZ_GPU_TEXTURE_STAGING = 8,
+    KHAOZ_GPU_TEXTURE_CUBEMAP = 16,
+    KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS = 32,
+    KHAOZ_GPU_TEXTURE_STORAGE = 64,
+}
+
+internal enum khaoz_gpu_sampler_filter
+{
+    KHAOZ_GPU_FILTER_POINT = 0,
+    KHAOZ_GPU_FILTER_LINEAR = 1,
+    KHAOZ_GPU_FILTER_ANISOTROPIC = 2,
+}
+
+internal enum khaoz_gpu_sampler_address
+{
+    KHAOZ_GPU_ADDRESS_WRAP = 0,
+    KHAOZ_GPU_ADDRESS_MIRROR = 1,
+    KHAOZ_GPU_ADDRESS_CLAMP = 2,
+    KHAOZ_GPU_ADDRESS_BORDER = 3,
+}
+
+internal partial struct khaoz_gpu_texture_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint width;
+
+    [NativeTypeName("uint32_t")]
+    public uint height;
+
+    [NativeTypeName("uint32_t")]
+    public uint mip_levels;
+
+    [NativeTypeName("uint32_t")]
+    public uint array_layers;
+
+    [NativeTypeName("uint32_t")]
+    public uint format;
+
+    [NativeTypeName("uint32_t")]
+    public uint usage;
+
+    [NativeTypeName("uint32_t")]
+    public uint sample_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint is_array;
+}
+
+internal partial struct khaoz_gpu_texture_region
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint mip_level;
+
+    [NativeTypeName("uint32_t")]
+    public uint array_layer;
+
+    [NativeTypeName("uint32_t")]
+    public uint x;
+
+    [NativeTypeName("uint32_t")]
+    public uint y;
+
+    [NativeTypeName("uint32_t")]
+    public uint width;
+
+    [NativeTypeName("uint32_t")]
+    public uint height;
+}
+
+internal partial struct khaoz_gpu_texture_copy_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint source_mip;
+
+    [NativeTypeName("uint32_t")]
+    public uint source_layer;
+
+    [NativeTypeName("uint32_t")]
+    public uint target_mip;
+
+    [NativeTypeName("uint32_t")]
+    public uint target_layer;
+
+    [NativeTypeName("uint32_t")]
+    public uint width;
+
+    [NativeTypeName("uint32_t")]
+    public uint height;
+}
+
+internal unsafe partial struct khaoz_gpu_texture_mapping
+{
+    public void* data;
+
+    [NativeTypeName("uint32_t")]
+    public uint row_pitch;
+
+    [NativeTypeName("uint32_t")]
+    public uint size_bytes;
+}
+
+internal partial struct khaoz_gpu_sampler_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint filter;
+
+    [NativeTypeName("uint32_t")]
+    public uint address_u;
+
+    [NativeTypeName("uint32_t")]
+    public uint address_v;
+
+    [NativeTypeName("uint32_t")]
+    public uint address_w;
+
+    [NativeTypeName("uint32_t")]
+    public uint max_anisotropy;
+
+    [NativeTypeName("int32_t")]
+    public int mip_lod_bias;
 }
 
 internal static unsafe partial class KhaozNative
@@ -267,6 +440,30 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_buffer_try_read([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong buffer, [NativeTypeName("khaoz_gpu_handle")] ulong fence, [NativeTypeName("uint32_t")] uint offset, void* data, [NativeTypeName("uint32_t")] uint length, [NativeTypeName("uint32_t *")] uint* completed, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_texture_create([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_texture_desc *")] khaoz_gpu_texture_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* texture, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_texture_update([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong texture, [NativeTypeName("const khaoz_gpu_texture_region *")] khaoz_gpu_texture_region* region, [NativeTypeName("const void *")] void* data, [NativeTypeName("uint32_t")] uint length, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_copy_texture([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("khaoz_gpu_handle")] ulong source, [NativeTypeName("khaoz_gpu_handle")] ulong target, [NativeTypeName("const khaoz_gpu_texture_copy_desc *")] khaoz_gpu_texture_copy_desc* region, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_texture_try_map([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong texture, [NativeTypeName("khaoz_gpu_handle")] ulong fence, [NativeTypeName("uint32_t")] uint mode, khaoz_gpu_texture_mapping* mapping, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_texture_unmap([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong texture, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_sampler_create([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_sampler_desc *")] khaoz_gpu_sampler_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* sampler, khaoz_gpu_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_GPU_DESCRIPTOR_VERSION 2u")]
     public const uint KHAOZ_GPU_DESCRIPTOR_VERSION = 2U;

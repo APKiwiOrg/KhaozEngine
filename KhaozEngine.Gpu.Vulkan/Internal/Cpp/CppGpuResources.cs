@@ -6,7 +6,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, string kind) : IDisposable
+internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, string kind, bool ownsResource = true) : IDisposable
 {
     ulong _handle = handle;
 
@@ -35,6 +35,7 @@ internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, 
 
     public void Dispose()
     {
+        if (!ownsResource) return;
         lock (Owner.Lifetime)
         {
             if (_handle == 0) return;

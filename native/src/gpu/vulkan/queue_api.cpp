@@ -3,20 +3,8 @@
 #include <algorithm>
 #include <span>
 
-namespace {
-
 using namespace khaoz::gpu;
 using namespace khaoz::vulkan;
-
-auto require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
-    const auto list = commands_for(owner, id);
-    if (list->active == nullptr || list->sealed) {
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "The command list is not recording", id);
-    }
-    return list->active;
-}
-
-} // namespace
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
                                                   khaoz_gpu_refusal* refusal) {

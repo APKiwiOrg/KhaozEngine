@@ -38,14 +38,17 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_INVALID_ARGUMENT = 23,
     KHAOZ_GPU_REASON_NO_DEVICES = 24,
     KHAOZ_GPU_REASON_LOADER_ENTRY_POINT = 25,
-    KHAOZ_GPU_REASON_LOADER_VERSION = 26
+    KHAOZ_GPU_REASON_LOADER_VERSION = 26,
+    KHAOZ_GPU_REASON_TEXTURE_BUSY = 27
 };
 
 enum khaoz_gpu_kind {
     KHAOZ_GPU_KIND_DEVICE = 1,
     KHAOZ_GPU_KIND_BUFFER = 2,
     KHAOZ_GPU_KIND_COMMANDS = 3,
-    KHAOZ_GPU_KIND_FENCE = 4
+    KHAOZ_GPU_KIND_FENCE = 4,
+    KHAOZ_GPU_KIND_TEXTURE = 5,
+    KHAOZ_GPU_KIND_SAMPLER = 6
 };
 
 enum khaoz_gpu_buffer_usage {
@@ -121,6 +124,8 @@ typedef struct khaoz_gpu_device_info {
     uint32_t validation_errors;
     uint32_t software_adapter;
     uint32_t device_lost;
+    uint32_t sampler_anisotropy;
+    uint32_t sampler_lod_bias;
 } khaoz_gpu_device_info;
 
 typedef struct khaoz_gpu_buffer_desc {
@@ -129,6 +134,93 @@ typedef struct khaoz_gpu_buffer_desc {
     uint32_t size_bytes;
     uint32_t usage;
 } khaoz_gpu_buffer_desc;
+
+enum khaoz_gpu_pixel_format {
+    KHAOZ_GPU_FORMAT_RGBA8_UNORM = 0,
+    KHAOZ_GPU_FORMAT_R32_FLOAT = 1,
+    KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT = 2,
+    KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT = 3,
+    KHAOZ_GPU_FORMAT_R8_UNORM = 4,
+    KHAOZ_GPU_FORMAT_BGRA8_UNORM = 5,
+    KHAOZ_GPU_FORMAT_RGBA16_FLOAT = 6,
+    KHAOZ_GPU_FORMAT_RG16_FLOAT = 7,
+    KHAOZ_GPU_FORMAT_RGBA32_FLOAT = 8
+};
+
+enum khaoz_gpu_texture_usage {
+    KHAOZ_GPU_TEXTURE_SAMPLED = 1,
+    KHAOZ_GPU_TEXTURE_RENDER_TARGET = 2,
+    KHAOZ_GPU_TEXTURE_DEPTH_STENCIL = 4,
+    KHAOZ_GPU_TEXTURE_STAGING = 8,
+    KHAOZ_GPU_TEXTURE_CUBEMAP = 16,
+    KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS = 32,
+    KHAOZ_GPU_TEXTURE_STORAGE = 64
+};
+
+enum khaoz_gpu_sampler_filter {
+    KHAOZ_GPU_FILTER_POINT = 0,
+    KHAOZ_GPU_FILTER_LINEAR = 1,
+    KHAOZ_GPU_FILTER_ANISOTROPIC = 2
+};
+
+enum khaoz_gpu_sampler_address {
+    KHAOZ_GPU_ADDRESS_WRAP = 0,
+    KHAOZ_GPU_ADDRESS_MIRROR = 1,
+    KHAOZ_GPU_ADDRESS_CLAMP = 2,
+    KHAOZ_GPU_ADDRESS_BORDER = 3
+};
+
+typedef struct khaoz_gpu_texture_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t width;
+    uint32_t height;
+    uint32_t mip_levels;
+    uint32_t array_layers;
+    uint32_t format;
+    uint32_t usage;
+    uint32_t sample_count;
+    uint32_t is_array;
+} khaoz_gpu_texture_desc;
+
+typedef struct khaoz_gpu_texture_region {
+    uint32_t size;
+    uint32_t version;
+    uint32_t mip_level;
+    uint32_t array_layer;
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t height;
+} khaoz_gpu_texture_region;
+
+typedef struct khaoz_gpu_texture_copy_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t source_mip;
+    uint32_t source_layer;
+    uint32_t target_mip;
+    uint32_t target_layer;
+    uint32_t width;
+    uint32_t height;
+} khaoz_gpu_texture_copy_desc;
+
+typedef struct khaoz_gpu_texture_mapping {
+    void* data;
+    uint32_t row_pitch;
+    uint32_t size_bytes;
+} khaoz_gpu_texture_mapping;
+
+typedef struct khaoz_gpu_sampler_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t filter;
+    uint32_t address_u;
+    uint32_t address_v;
+    uint32_t address_w;
+    uint32_t max_anisotropy;
+    int32_t mip_lod_bias;
+} khaoz_gpu_sampler_desc;
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* desc, khaoz_gpu_handle* device,
                                                           khaoz_gpu_refusal* refusal);
@@ -175,6 +267,26 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle dev
                                                             khaoz_gpu_handle fence, uint32_t offset, void* data,
                                                             uint32_t length, uint32_t* completed,
                                                             khaoz_gpu_refusal* refusal);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_create(khaoz_gpu_handle device, const khaoz_gpu_texture_desc* desc,
+                                                           khaoz_gpu_handle* texture, khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle device, khaoz_gpu_handle texture,
+                                                           const khaoz_gpu_texture_region* region, const void* data,
+                                                           uint32_t length, khaoz_gpu_refusal* refusal);
+/* A null copy region copies the entire texture. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle device, khaoz_gpu_handle commands,
+                                                                  khaoz_gpu_handle source, khaoz_gpu_handle target,
+                                                                  const khaoz_gpu_texture_copy_desc* region,
+                                                                  khaoz_gpu_refusal* refusal);
+/* A zero fence uses the texture's last submitted use. A busy map returns a null data pointer. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle device, khaoz_gpu_handle texture,
+                                                            khaoz_gpu_handle fence, uint32_t mode,
+                                                            khaoz_gpu_texture_mapping* mapping,
+                                                            khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_unmap(khaoz_gpu_handle device, khaoz_gpu_handle texture,
+                                                          khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_sampler_create(khaoz_gpu_handle device, const khaoz_gpu_sampler_desc* desc,
+                                                           khaoz_gpu_handle* sampler, khaoz_gpu_refusal* refusal);
 
 #ifdef __cplusplus
 }

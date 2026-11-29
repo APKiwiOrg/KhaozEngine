@@ -6,6 +6,7 @@
 
 #include <array>
 #include <condition_variable>
+#include <cstddef>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -24,10 +25,12 @@ struct adapter {
 };
 
 class device;
+class texture;
+struct texture_plane;
 
 class recording {
   public:
-    explicit recording(const device& owner);
+    explicit recording(device& owner);
     ~recording();
     recording(const recording&) = delete;
     recording& operator=(const recording&) = delete;
@@ -37,12 +40,24 @@ class recording {
               uint32_t target_offset, uint32_t length);
     void upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length);
 
+    void initialize(const std::shared_ptr<texture>& target);
+    void upload_texture(const std::shared_ptr<texture>& target, texture_plane plane, VkOffset2D offset,
+                        VkExtent2D extent, const void* data, uint32_t length);
+    void retain_textures(const std::shared_ptr<texture>& source, const std::shared_ptr<texture>& target);
+    void copy_texture(const texture& source, texture_plane source_plane, const texture& target,
+                      texture_plane target_plane, VkExtent2D extent);
+    void recycle_uploads() noexcept;
+
     VkCommandBuffer commands{};
     std::vector<std::shared_ptr<buffer>> buffers;
 
   private:
-    const device& owner_;
-    std::shared_ptr<buffer> upload_chunk_;
+    uint32_t stage(std::span<const std::byte> data, uint32_t alignment);
+    void transfer_barrier();
+
+    device& owner_;
+    std::vector<std::shared_ptr<buffer>> upload_chunks_;
+    std::vector<std::shared_ptr<texture>> textures_;
     uint32_t upload_offset_{};
     VkCommandPool pool_{};
 };
@@ -73,6 +88,10 @@ class device {
     bool is_lost() const { return fault_ == VK_ERROR_DEVICE_LOST; }
     void queue_check(VkResult result, const char* message);
     uint64_t submit(const std::shared_ptr<recording>& work);
+    recording& texture_setup();
+    void require_image_support(const VkImageCreateInfo& image) const;
+    std::shared_ptr<buffer> acquire_upload(uint32_t length);
+    void recycle_upload(std::shared_ptr<buffer> chunk) noexcept;
     uint64_t poll();
     bool wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns);
     void close(std::unique_lock<std::mutex>& lock);
@@ -85,11 +104,15 @@ class device {
     VkDevice handle{};
     VmaAllocator allocator{};
     adapter physical{};
+    bool sampler_anisotropy{};
+    bool sampler_lod_bias{};
 
   private:
     void create_instance(uint32_t validation_mode);
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
+    uint64_t submit_recording(const std::shared_ptr<recording>& work);
+    void flush_texture_setup();
     void retire_completed();
     void publish_fault(VkResult result);
 
@@ -104,6 +127,10 @@ class device {
     uint64_t completed_{};
     uint64_t retired_{};
     std::deque<std::shared_ptr<recording>> pending_;
+    std::shared_ptr<recording> texture_setup_;
+    bool texture_setup_sealed_{};
+    std::array<std::shared_ptr<buffer>, 4> free_uploads_{};
+    size_t free_upload_count_{};
     std::condition_variable waits_drained_;
     size_t active_waits_{};
     bool closing_{};

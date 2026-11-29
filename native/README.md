@@ -72,7 +72,7 @@ python3 native/scripts/check-native-abi.py --source
 
 ## GPU domain
 
-The `gpu` domain implements the headless C++ Vulkan transfer profile. Product CI builds it into
+The `gpu` domain implements headless C++ Vulkan buffer and texture transfers. Product CI builds it into
 all four RIDs. The library loads without a Vulkan driver. Device creation resolves the system
 loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
 host-visible memory. A caller can pass a name or a synchronous selection callback. The managed
@@ -80,15 +80,27 @@ candidate applies the same environment selector and frozen adapter pin as the ma
 Selection uses an enumerated snapshot and may create another device before returning.
 The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
 
-GPU ABI 6 uses size and shape version fields on creation descriptors. Device, buffer, command
-list and fence handles are opaque 64-bit tokens. They are valid only in the creating process.
+GPU ABI 6 uses size and shape version fields on input descriptors. Device, buffer, texture,
+sampler, command list and fence handles are opaque 64-bit tokens. They are valid only in the
+creating process.
 The refusal record supplies a reason and, for ownership and kind refusals, the offending
 handle and the expected and actual identifiers. Vulkan call failures carry the driver result.
 The core thread-local error buffer also carries a human-readable diagnostic.
 
-The candidate supports buffer upload, copy, staging map and fenced readback. Submission and
-recording operations serialize per device. A drain snapshots the submitted timeline and releases
-the device lock before waiting. Fence polls and fenced readback return not-ready if the registry
+The candidate supports buffer and texture upload, copy, staging map and fenced readback.
+Textures can be single-sample 2D images, arrays, single cubemaps or CPU-mappable staging
+resources. Supported formats are RGBA8, BGRA8 and R8 UNorm, R32, RG16, RGBA16 and RGBA32
+float, subject to the adapter's format and shape limits. Texture transfers select mip levels
+and array layers. Staging maps expose mip 0 and layer 0. Pending texture maps return busy,
+including when a fenced map cannot prove completion. Texture setup batches initial layout
+transitions and uploads before the next submit or drain. Upload storage is reused after the
+completion timeline releases it. Samplers support point and linear filters and use
+anisotropy when it is available. LOD bias is disabled on portability-subset adapters.
+Render targets, depth textures, multisampling, generated mipmaps, pipelines, compute
+and timestamps are unavailable.
+
+Submission and recording operations serialize per device. A drain snapshots the submitted
+timeline and releases the device lock before waiting. Fence polls and fenced readback return not-ready if the registry
 or device is busy. Readback validates token generations, ownership, the staging window and
 device fault status before trying either lock. A busy readback leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Probes observe completion

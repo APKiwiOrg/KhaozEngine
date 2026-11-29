@@ -470,10 +470,8 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -w /src \
             -v "$RUNNER_TEMP/native-package/feed:/feed:ro" -v "$RUNNER_TEMP/native-jit:/out" \
             -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
-            -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" sh -ec '
-              sh native/smoke/check-headless-linux.sh --loader-cache /lib /usr/lib /usr/local/lib
-              exec sh native/smoke/run.sh "$1" jit /out
-            ' sh "$RID"
+            -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" \
+            sh native/smoke/run.sh "$RID" jit /out --headless-linux /lib /usr/lib /usr/local/lib
       - name: 'Test: native package JIT and NativeAOT on hosted runtime'
         shell: bash
         run: |

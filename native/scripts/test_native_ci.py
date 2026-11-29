@@ -124,6 +124,54 @@ class NativeCiTests(unittest.TestCase):
             finally:
                 private.chmod(0o700)
 
+    def test_headless_smoke_resolves_loader_paths_from_probe_directory(self):
+        run = ["sh", str(SCRIPTS.parent / "smoke/run.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            source = root / "source"
+            libraries = root / "system libraries"
+            bin_dir = root / "bin"
+            for directory in (source, libraries, bin_dir):
+                directory.mkdir()
+            for name, script in {
+                "dotnet": (
+                    '[ "$1" != publish ] || exit 0\n'
+                    'pwd > "$HEADLESS_PROBE_CWD"\n'
+                    'printf "PASS %s %s\\n" "$2" "$3"\n'
+                ),
+                "ldconfig": "exit 0\n",
+                "mkdir": (
+                    '"$HEADLESS_REAL_MKDIR" "$@" || exit\n'
+                    'if [ "${HEADLESS_POISON_CWD:-}" = 1 ]; then touch "$1/libvulkan.so.1"; fi\n'
+                ),
+            }.items():
+                tool = bin_dir / name
+                tool.write_text("#!/bin/sh\n" + script)
+                tool.chmod(0o700)
+            for loader_path in ("../runtime", ":"):
+                for forbidden in (False, True):
+                    with self.subTest(loader_path=loader_path, forbidden=forbidden):
+                        out = Path(tempfile.mkdtemp(dir=root))
+                        runtime = out / "runtime"
+                        runtime.mkdir()
+                        marker = out / "probe-cwd"
+                        environment = {
+                            **os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                            "LD_LIBRARY_PATH": loader_path, "KHAOZ_NATIVE_FEED": str(root),
+                            "KHAOZ_NATIVE_VERSION": "1.0.0", "NUGET_PACKAGES": str(out / "cache"),
+                            "HEADLESS_PROBE_CWD": str(marker), "HEADLESS_REAL_MKDIR": shutil.which("mkdir"),
+                            "HEADLESS_POISON_CWD": str(int(forbidden and loader_path == ":")),
+                        }
+                        if forbidden and loader_path == "../runtime":
+                            (runtime / "libvulkan.so.1").touch()
+                        result = subprocess.run([*run, "linux-x64", "jit", str(out), "--headless-linux", str(libraries)],
+                                                cwd=source, env=environment, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, int(forbidden), result.stderr or result.stdout)
+                        if forbidden:
+                            self.assertFalse(marker.exists())
+                        else:
+                            self.assertEqual(Path(marker.read_text().strip()), out / "working")
+
     def test_same_count_cannot_replace_a_required_case(self):
         for suite, names in (("loader", LOADER_NAMES), ("ctest", CTEST_NAMES)):
             self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))

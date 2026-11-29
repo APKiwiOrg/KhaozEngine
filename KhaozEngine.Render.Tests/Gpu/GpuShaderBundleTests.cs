@@ -111,6 +111,8 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData("overflow", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("LocalSizeId", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("mixed LocalSize modes", ShaderValidationRefusal.BundleCorrupt)]
+        [InlineData("specialized WorkgroupSize", ShaderValidationRefusal.BundleCorrupt)]
+        [InlineData("constant WorkgroupSize", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("no LocalSize", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("duplicate LocalSize", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("extra LocalSize operand", ShaderValidationRefusal.BundleCorrupt)]
@@ -212,7 +214,9 @@ namespace KhaozEngine.Tests.Gpu
                 "trailing malformed instruction" => [.. main, .. literal, 0u],
                 _ => [.. main, .. literal],
             };
-            uint[] words = [0x07230203u, 0x00010300u, 0u, 8u, 0u, .. instructions];
+            uint[] words = defect is null or "specialized WorkgroupSize" or "constant WorkgroupSize"
+                ? WorkgroupModule(main, literal, defect != "constant WorkgroupSize", defect is not null)
+                : [0x07230203u, 0x00010300u, 0u, 8u, 0u, .. instructions];
             var bytes = new byte[words.Length * 4];
             for (int i = 0; i < words.Length; i++)
                 BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(i * 4), words[i]);
@@ -231,6 +235,32 @@ namespace KhaozEngine.Tests.Gpu
                     ["hlsl"] = "compute hlsl",
                 },
             };
+        }
+
+        static uint[] WorkgroupModule(uint[] main, uint[] localSize, bool specialized, bool decorateWorkgroup)
+        {
+            uint[] specId = specialized ? [(4u << 16) | 71u, 6u, 1u, 0u] : [];
+            uint[] builtin = decorateWorkgroup ? [(4u << 16) | 71u, 9u, 11u, 25u] : [];
+            uint xConstantOpcode = specialized ? 50u : 43u;
+            uint vectorConstantOpcode = specialized ? 51u : 44u;
+            return
+            [
+                0x07230203u, 0x00010300u, 0u, 11u, 0u,
+                (2u << 16) | 17u, 1u,
+                (3u << 16) | 14u, 0u, 1u,
+                .. main, .. localSize, .. specId, .. builtin,
+                (2u << 16) | 19u, 2u,
+                (3u << 16) | 33u, 3u, 2u,
+                (4u << 16) | 21u, 4u, 32u, 0u,
+                (4u << 16) | 23u, 5u, 4u, 3u,
+                (4u << 16) | xConstantOpcode, 4u, 6u, 2u,
+                (4u << 16) | 43u, 4u, 7u, 1u,
+                (6u << 16) | vectorConstantOpcode, 5u, 9u, 6u, 7u, 7u,
+                (5u << 16) | 54u, 2u, 1u, 0u, 3u,
+                (2u << 16) | 248u, 10u,
+                (1u << 16) | 253u,
+                (1u << 16) | 56u,
+            ];
         }
 
         [Theory]

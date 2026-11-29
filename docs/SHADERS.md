@@ -89,7 +89,8 @@ chooses the remaining fields.
 
 A stage carries its Slang `entryPoint`, SPIR-V as base64, MSL and HLSL. For compute, the loader verifies
 that SPIR-V declares exactly one compute entry named `main` and that its single literal `LocalSize` matches
-`workgroupSize`. Metal and Direct3D 11 use the stored Slang entry point name.
+`workgroupSize`. It refuses a `BuiltIn WorkgroupSize` decoration because Vulkan gives it precedence over the
+literal mode. Metal and Direct3D 11 use the stored Slang entry point name.
 
 The bindings are the program's binding table, sorted by set then binding, which every backend reads in place of
 reflecting the emitted code. Each binding names its Slang parameter and carries:
@@ -181,8 +182,8 @@ entry point, variant and target, with each argument passed separately:
 - SPIR-V: `-target spirv -profile spirv_1_3`. Metal: `-target metal`. HLSL: `-target hlsl -profile sm_5_0`.
 - a precise vertex stage adds `-fp-mode precise -O0`.
 - For a compute entry, the build reads its `threadGroupSize` from each target's reflection. The three targets
-  must report the same positive literal dimensions. A refusal carries `ManifestInvalid`, `ProgramId` and
-  `EntryPoint`.
+  must report the same positive literal dimensions. The entry list, entry selection fields and matching
+  entry's size must each occur once. A refusal carries `ManifestInvalid`, `ProgramId` and `EntryPoint`.
 
 The bundle is the same bytes on macOS, Linux and Windows for the same commit and pin, which the bundle hash test
 proves on every CI host.

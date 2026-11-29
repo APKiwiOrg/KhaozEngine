@@ -544,6 +544,7 @@ What it owns today:
   assembly embeds, `Get(id, variant)` returns a `GpuShaderProgram` (its stages and binding table), and
   `IGpuResourceFactory.CreateShaders(program)` turns it into a shader set any graphics pipeline can name. The
   interface default throws `NotSupportedException`, so an external factory keeps compiling until it opts in.
+  `GetCompute(id, variant)` returns a `GpuComputeProgram` with its bindings and validated workgroup dimensions.
   Pipeline creation requires the program's bindings and the pipeline's layouts to match one to one, refused with
   `BundleLayoutMismatch`. [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
 - **A shader source is compiled to SPIR-V once per process** (since 17.37.0,
@@ -713,6 +714,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleFormatUnsupported` | Refuses a shader bundle whose `format` is not `khaoz-shader-bundle` or whose `version` is not `GpuShaderBundle.FormatVersion`. | `Label` (the bundle origin), `FormatVersion` (the version found, null when absent) |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleLayoutMismatch` | Refuses a pipeline whose resource layouts do not match its compiled program one to one: a binding with no layout element of its kind at its set and binding, a declared element no binding reads, or two bindings on one set and binding. Empty layouts, trailing or for a set the program does not read, are allowed. | `Label` (the program id), `Set`, `Binding` (the first unmatched position in set then binding order) |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleMissing` | Refuses `GpuShaderBundle.FromAssembly` on an assembly that embeds no `<AssemblyName>.khaoz.shaders.json` resource, a build misconfiguration rather than corrupt data. | `Label` (the resource name) |
+| `ShaderValidationException`, `ShaderValidationRefusal.BundleProgramKindMismatch` | Refuses an existing program and variant when the getter expects the other program kind. | `Label` (the program id), `Stages` (the program's actual stage mask) |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleProgramUnknown` | Refuses a bundle lookup of a program id the bundle does not contain. | `Label` (the program id) |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleVariantUnknown` | Refuses a bundle lookup of a variant the program does not have. | `Label` (the program id) |
 | `ShaderValidationException`, `ShaderValidationRefusal.ComputeLocalSizeMissing` | Refuses a compute module without a literal local-size execution mode. | `Label` |

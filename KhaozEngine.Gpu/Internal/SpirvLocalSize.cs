@@ -25,10 +25,13 @@ namespace KhaozEngine.Gpu.Internal
         const int HeaderWords = 5;
         const uint OpEntryPoint = 15;
         const uint OpExecutionMode = 16;
+        const uint OpDecorate = 71;
         const uint OpExecutionModeId = 331;
         const uint ExecutionModelGLCompute = 5;
         const uint ExecutionModeLocalSize = 17;
         const uint ExecutionModeLocalSizeId = 38;
+        const uint DecorationBuiltIn = 11;
+        const uint BuiltInWorkgroupSize = 25;
         const uint MainNameWord = 0x6e69616d;
 
         /// <summary>Reads the first literal <c>LocalSize</c> in a GLSL-derived SPIR-V module.</summary>
@@ -77,6 +80,8 @@ namespace KhaozEngine.Gpu.Internal
                             throw new FormatException("Bundled compute SPIR-V must have a single compute entry named main.");
                         entry = words[2];
                         break;
+                    case OpDecorate when words.Length >= 4 && words[2] == DecorationBuiltIn && words[3] == BuiltInWorkgroupSize:
+                        throw new FormatException("Bundled compute SPIR-V cannot override LocalSize with the WorkgroupSize built-in.");
                     case OpExecutionMode:
                     case OpExecutionModeId:
                         if (words.Length < 3)

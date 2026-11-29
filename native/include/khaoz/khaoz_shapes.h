@@ -25,7 +25,12 @@ enum khaoz_shape_refusal_reason {
     KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE = 5
 };
 
-enum khaoz_mobility { KHAOZ_MOBILITY_STATIC = 1, KHAOZ_MOBILITY_KINEMATIC = 2, KHAOZ_MOBILITY_DYNAMIC = 4 };
+enum khaoz_mobility {
+    KHAOZ_MOBILITY_STATIC = 1,
+    KHAOZ_MOBILITY_KINEMATIC = 2,
+    KHAOZ_MOBILITY_DYNAMIC = 4,
+    KHAOZ_MOBILITY_COSMETIC_SUPPORT = 8
+};
 
 enum khaoz_geometry_kind {
     KHAOZ_GEOMETRY_LEAF = 1,

@@ -133,11 +133,11 @@ class NearestHit {
             accept(entry, body, feature, distance, witness, normal, has_normal);
     }
 
-    void add_partitions(const BodyEntry& entry, const JPH::Body& body) {
+    void add_partitions(const BodyEntry& entry, const JPH::Body& body, const PartitionedBody& installed) {
         const auto& geometry = *entry.shape.geometry;
         for (const auto& partition : geometry.partitions) {
             const uint32_t leaf = partition.first;
-            if (const auto hit = query_partitioned_hull(body, geometry, leaf, request_))
+            if (const auto hit = query_partitioned_hull(body, installed, geometry, leaf, request_))
                 accept(entry, body, {leaf, hit->feature, false, JPH::Vec3::sZero()}, hit->distance, hit->point,
                        hit->normal, hit->normal != JPH::Vec3::sZero());
         }
@@ -277,15 +277,15 @@ bool valid_query(const khaoz_query& query) {
 
 template <class FindBody>
 bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, const FindBody& lookup,
-               SelectionFilter<FindBody>& selection, std::span<const uint64_t> partitioned_bodies, uint64_t generation,
-               khaoz_query_result& output) {
+               SelectionFilter<FindBody>& selection, std::span<const PartitionedBody> partitioned_bodies,
+               uint64_t generation, khaoz_query_result& output) {
     NearestHit nearest(request, generation);
     const auto origin = to_vec(request.pose.position);
     const auto direction = to_vec(request.direction);
     const bool penetration = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION;
     selection.only_statics(penetration);
-    for (const auto logical_id : partitioned_bodies) {
-        const auto* entry = lookup(logical_id);
+    for (const auto& installed : partitioned_bodies) {
+        const auto* entry = lookup(installed.logical_id);
         if (!entry)
             return false;
         const JPH::BodyLockRead lock(physics.GetBodyLockInterface(), entry->id);
@@ -293,7 +293,7 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
             return false;
         const auto& body = lock.GetBody();
         if (selection.allows(body, *entry))
-            nearest.add_partitions(*entry, body);
+            nearest.add_partitions(*entry, body, installed);
     }
     const auto& solver = physics.GetNarrowPhaseQuery();
     if (request.kind == KHAOZ_QUERY_RAY) {
@@ -362,7 +362,7 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
         bulk.resize(requests.size());
     const auto output = bulk.empty() ? std::span(&immediate, 1) : std::span(bulk);
     for (size_t index = 0; index < requests.size(); ++index) {
-        if (!run_query(physics_, requests[index], lookup, filter, partitioned_body_ids_, generation_, output[index]))
+        if (!run_query(physics_, requests[index], lookup, filter, partitioned_bodies_, generation_, output[index]))
             return KHAOZ_ERROR_INTERNAL;
     }
     return copy_records(std::span<const khaoz_query_result>(output), dst, cap, counts);

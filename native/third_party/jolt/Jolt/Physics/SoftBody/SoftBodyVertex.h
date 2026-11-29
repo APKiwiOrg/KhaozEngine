@@ -19,6 +19,7 @@ public:
 	inline void		ResetCollision()
 	{
 		mLargestPenetration = -FLT_MAX;
+		mKhaozContactProjection = 0.0f;
 		mCollidingShapeIndex = -1;
 		mHasContact = false;
 	}
@@ -38,6 +39,7 @@ public:
 	int				mCollidingShapeIndex;				///< Internal use only. Index in the colliding shapes list of the body we may collide with
 	bool			mHasContact;						///< True if the vertex has collided with anything in the last update
 	float			mLargestPenetration;				///< Internal use only. Used while finding the collision plane, stores the largest penetration found so far
+	float			mKhaozContactProjection;
 	float			mInvMass;							///< Inverse mass (1 / mass)
 };
 

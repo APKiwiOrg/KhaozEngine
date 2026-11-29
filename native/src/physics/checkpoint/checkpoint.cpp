@@ -9,7 +9,7 @@ namespace khaoz::physics {
 namespace {
 
 constexpr uint32_t magic = 0x50434a4b;
-constexpr uint32_t schema = 2;
+constexpr uint32_t schema = 3;
 constexpr std::string_view build = KHAOZ_CHECKPOINT_BUILD " " __DATE__ " " __TIME__;
 constexpr size_t header_size = 3 * sizeof(uint32_t) + build.size() + sizeof(uint64_t);
 
@@ -33,8 +33,11 @@ khaoz_status World::read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& co
         return KHAOZ_ERROR_FAULTED;
     if (pending_.id != 0)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (!body_order_.matches(physics_.GetNumBodies()))
+    if (!wearable_cloth_.empty() || !body_order_.matches(physics_.GetNumBodies()))
         return KHAOZ_ERROR_UNSUPPORTED;
+    for (const auto& item : logical_ids_)
+        if (find_body(item.first)->cosmetic)
+            return KHAOZ_ERROR_UNSUPPORTED;
 
     const FpScope fp;
     CheckpointWriter payload;

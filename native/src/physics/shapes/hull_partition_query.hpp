@@ -17,7 +17,8 @@ struct PartitionHit {
     uint32_t feature;
 };
 
-std::optional<PartitionHit> query_partitioned_hull(const JPH::Body& body, const RepresentedGeometry& geometry,
-                                                   uint32_t leaf, const khaoz_query& request);
+std::optional<PartitionHit> query_partitioned_hull(const JPH::Body& body, const PartitionedBody& installed,
+                                                   const RepresentedGeometry& geometry, uint32_t leaf,
+                                                   const khaoz_query& request);
 
 } // namespace khaoz::physics

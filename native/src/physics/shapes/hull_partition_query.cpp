@@ -1,5 +1,6 @@
 #include "physics/shapes/hull_partition_query.hpp"
 
+#include "physics/shapes/hull_feature_touch.hpp"
 #include "physics/world/world.hpp"
 
 #include <Jolt/Geometry/EPAPenetrationDepth.h>
@@ -18,7 +19,6 @@ struct HullBoundary {
     const RepresentedGeometry& geometry;
     const PartitionedHull& hull;
     JPH::Vec3 center;
-    JPH::Vec3 authored_origin;
     JPH::Quat rotation;
 
     std::span<const khaoz_geometry_face> faces() const {
@@ -94,80 +94,21 @@ uint32_t nearest_feature(const HullBoundary& boundary, JPH::Vec3Arg normal) {
     return face->feature_id;
 }
 
-struct CapsuleAxis {
-    JPH::Vec3 center;
-    JPH::Vec3 direction;
-    float radius;
-    float half_length;
-};
-
-struct InitialCapsuleContact {
-    bool separates = false;
-    bool excludes_penetration = false;
-    std::optional<PartitionHit> touch;
-};
-
-std::optional<JPH::Vec3> tangent_witness(const HullBoundary& boundary, const CapsuleAxis& capsule,
-                                         const khaoz_geometry_face& support_face) {
-    const auto normal = to_vec(support_face.normal);
-    const auto radial_point = capsule.center - normal.Normalized() * capsule.radius;
-    const double axial = dot(normal, capsule.direction);
-    double lower = axial < 0 ? capsule.half_length : -capsule.half_length;
-    double upper = axial > 0 ? -capsule.half_length : capsule.half_length;
-    for (const auto& face : boundary.faces()) {
-        if (face.feature_id == support_face.feature_id)
-            continue;
-        const auto other = to_vec(face.normal);
-        const double offset = signed_offset(other, radial_point, boundary.hull.face_anchors[face.feature_id]);
-        const double rate = dot(other, capsule.direction);
-        if (rate > 0)
-            upper = std::min(upper, -offset / rate);
-        else if (rate < 0)
-            lower = std::max(lower, -offset / rate);
-        else if (offset > 0)
-            return std::nullopt;
-        if (lower > upper)
-            return std::nullopt;
-    }
-    return radial_point + capsule.direction * float(std::clamp(0.0, lower, upper));
-}
-
-InitialCapsuleContact initial_contact(const HullBoundary& boundary, const CapsuleAxis& capsule) {
-    InitialCapsuleContact result;
-    for (const auto& face : boundary.faces()) {
-        const auto normal = to_vec(face.normal);
-        const auto anchor = boundary.hull.face_anchors[face.feature_id];
-        const double reach = capsule.radius * std::sqrt(dot(normal, normal)) +
-                             capsule.half_length * std::abs(dot(normal, capsule.direction));
-        const double gap = signed_offset(normal, capsule.center, anchor) - reach;
-        if (gap > 0)
-            return {true, true, std::nullopt};
-        if (gap == 0) {
-            result.excludes_penetration = true;
-            if (!result.touch)
-                if (const auto point = tangent_witness(boundary, capsule, face))
-                    result.touch = PartitionHit{boundary.authored_origin + boundary.rotation * *point,
-                                                boundary.rotation * normal.Normalized(), 0, face.feature_id};
-        }
-    }
-    return result;
-}
-
-std::optional<PartitionHit> cast_capsule(const HullBoundary& boundary, const khaoz_query& request) {
+std::optional<PartitionHit> cast_capsule(const HullBoundary& boundary, const khaoz_query& request,
+                                         const HullContactFrame& frame) {
     const auto inverse = boundary.rotation.Conjugated();
     const auto rotation = inverse * to_quat(request.pose.orientation).Normalized();
     const auto origin = to_vec(request.pose.position);
     const auto start = JPH::Mat44::sRotationTranslation(rotation, inverse * (origin - boundary.center));
-    const auto initial = initial_contact(boundary, {inverse * (origin - boundary.authored_origin), start.GetColumn3(1),
-                                                    request.radius, 0.5f * request.length});
     const bool penetration = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION;
-    if (penetration && initial.excludes_penetration)
-        return std::nullopt;
-    if (!penetration) {
-        if (initial.touch)
-            return initial.touch;
-        if (request.max_distance == 0 && initial.separates)
-            return std::nullopt;
+    if (const auto initial = hull_feature_contact(boundary.hull, frame)) {
+        if (!initial->separated) {
+            if (penetration && initial->depth <= 0)
+                return {};
+            return PartitionHit{initial->point, initial->normal, penetration ? initial->depth : 0, initial->face};
+        }
+        if (penetration || request.max_distance == 0 || !initial->closing)
+            return {};
     }
 
     JPH::SphereShape sphere(request.radius);
@@ -198,16 +139,18 @@ std::optional<PartitionHit> cast_capsule(const HullBoundary& boundary, const kha
 
 } // namespace
 
-std::optional<PartitionHit> query_partitioned_hull(const JPH::Body& body, const RepresentedGeometry& geometry,
-                                                   uint32_t leaf_id, const khaoz_query& request) {
+std::optional<PartitionHit> query_partitioned_hull(const JPH::Body& body, const PartitionedBody& installed,
+                                                   const RepresentedGeometry& geometry, uint32_t leaf_id,
+                                                   const khaoz_query& request) {
     const auto& leaf = geometry.leaves[leaf_id];
     const auto rotation = body.GetRotation();
     const auto center = body.GetCenterOfMassPosition() + rotation * leaf.position_com;
     const auto orientation = rotation * leaf.rotation;
-    const HullBoundary boundary{geometry, geometry.partitions.at(leaf_id), center,
-                                center - orientation * leaf.solver->GetCenterOfMass(), orientation};
+    const HullBoundary boundary{geometry, geometry.partitions.at(leaf_id), center, orientation};
     // Query the outer convex support instead of selecting from the private partition surfaces.
-    return request.kind == KHAOZ_QUERY_RAY ? raycast(boundary, request) : cast_capsule(boundary, request);
+    return request.kind == KHAOZ_QUERY_RAY
+               ? raycast(boundary, request)
+               : cast_capsule(boundary, request, hull_contact_frame(body, installed, boundary.hull, request));
 }
 
 } // namespace khaoz::physics

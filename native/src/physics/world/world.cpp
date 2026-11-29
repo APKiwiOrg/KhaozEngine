@@ -44,7 +44,9 @@ World::World(uint32_t identity, const khaoz_world_desc& desc)
     settings.mNumVelocitySteps = 8;
     physics_.SetPhysicsSettings(settings);
     physics_.SetCombineFriction(
-        [](const JPH::Body&, const JPH::SubShapeID&, const JPH::Body&, const JPH::SubShapeID&) { return 1.0f; });
+        [](const JPH::Body& a, const JPH::SubShapeID&, const JPH::Body& b, const JPH::SubShapeID&) {
+            return a.GetObjectLayer() == cloth_layer || b.GetObjectLayer() == cloth_layer ? 0.0f : 1.0f;
+        });
     physics_.SetCombineRestitution(
         [](const JPH::Body&, const JPH::SubShapeID&, const JPH::Body&, const JPH::SubShapeID&) { return 0.0f; });
     physics_.SetGravity(to_vec(desc.gravity));

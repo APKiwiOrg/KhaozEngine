@@ -11,19 +11,28 @@ public sealed class InstalledShapeQueryTests
 {
     private static Pose At(float y) => new(new Vector3(0, y, 0), Quaternion.Identity);
 
-    [Fact]
-    public void OverCapHullWithoutAnOuterSolidRefusesBeforeInstallation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DegenerateHullRefusesBeforeInstallation(bool paddedFace)
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
-        var collinear = new Vector3[257];
-        for (int i = 0; i < collinear.Length; i++)
-            collinear[i] = new Vector3(i, 0, 0);
+        var vertices = new Vector3[paddedFace ? 261 : 257];
+        if (paddedFace)
+        {
+            Array.Fill(vertices, new Vector3(-1, -1, -1));
+            for (int corner = 0; corner < 4; corner++)
+                vertices[257 + corner] = new((corner & 1) == 0 ? -1 : 1, -1, (corner & 2) == 0 ? -1 : 1);
+        }
+        else
+            for (int i = 0; i < vertices.Length; i++)
+                vertices[i] = new Vector3(i, 0, 0);
         long generation = world.StaticGeometryGeneration;
 
         var refused = Assert.Throws<PhysicsWorldException>(
-            () => world.AddStatic(new ConvexHullShape(collinear), Pose.Identity));
+            () => world.AddStatic(new ConvexHullShape(vertices), Pose.Identity));
 
-        Assert.Equal(PhysicsWorldFailureReason.HullPartitionUnavailable, refused.Reason);
+        Assert.Equal(PhysicsWorldFailureReason.ShapeGeometryAuditFailed, refused.Reason);
         Assert.Equal(1ul, refused.LogicalId);
         Assert.Equal(generation, world.StaticGeometryGeneration);
         Assert.Empty(world.CopyLiveLeafBounds());

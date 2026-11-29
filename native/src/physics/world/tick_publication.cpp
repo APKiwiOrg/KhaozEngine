@@ -114,6 +114,8 @@ bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t gen
         const auto* entry = find_body(logical_id);
         if (!entry)
             return false;
+        if (entry->cosmetic)
+            continue;
         const JPH::BodyLockRead lock(physics_.GetBodyLockInterface(), entry->id);
         if (!lock.SucceededAndIsInBroadPhase())
             return false;
@@ -155,6 +157,8 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
     pending_.bodies.reserve(physics_.GetNumBodies());
     contacts_.begin(size_t(contact_rows));
     try {
+        if (const auto status = start_cloth_tick(dt, collision_steps); status != KHAOZ_OK)
+            return status;
         update_drives(dt);
         prepare_rigid_response();
         if (const auto status = update(dt, collision_steps); status != KHAOZ_OK) {
@@ -167,7 +171,8 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
             abi::set_last_error("The step exceeded its contact evidence budget.");
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         }
-        if (!capture_bodies() || !capture_leaves(pending_.leaves, generation_ + 1, &pending_.leaf_placements) ||
+        if (!capture_cloth_tick() || !capture_bodies() ||
+            !capture_leaves(pending_.leaves, generation_ + 1, &pending_.leaf_placements) ||
             !std::all_of(pending_.contacts.begin(), pending_.contacts.end(), [](const auto& row) {
                 return finite(row.normal) && finite(row.witness_a) && finite(row.witness_b) &&
                        std::isfinite(row.penetration);
@@ -188,6 +193,8 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
     return KHAOZ_OK;
 }
 
+bool World::owns_pending_tick() const noexcept { return pending_.id != 0 && writer_ == calling_thread(); }
+
 khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) {
     completed = completed_.id;
     if (faulted_)
@@ -196,6 +203,7 @@ khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) 
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
     writer_ = 0;
+    finish_cloth_tick(accept);
     if (accept) {
         std::swap(completed_, pending_);
         completed = completed_.id;

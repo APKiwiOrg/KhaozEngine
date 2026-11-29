@@ -176,7 +176,7 @@ jobs:
           python native/scripts/check-physics-build-flags.py "$RID" "$BUILD_DIR/compile_commands.json" \
             | tee stage/receipt/toolchain.txt
           python native/scripts/check-required-tests.py stage/receipt/ctest.xml \
-            --require abi.AbiHeaderIsC11 --require khaoz_native_abi --require physics_world --require physics_shapes --require physics_dynamics --require physics_checkpoint | tee stage/receipt/ctest-counts.txt
+            --require abi.AbiHeaderIsC11 --require khaoz_native_abi --require physics_world --require physics_shapes --require physics_dynamics --require physics_checkpoint --require wearable_cloth | tee stage/receipt/ctest-counts.txt
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" stage
           lib=$(find "stage/lib/$RID" -type f)
           python native/scripts/check-physics-abi.py --binary "$RID" "$lib"
@@ -192,6 +192,13 @@ jobs:
             --results-directory stage/receipt 2>&1 | tee stage/receipt/loader.log
           python native/scripts/check-required-tests.py stage/receipt/loader.trx --minimum 6 \
             --require 'KhaozEngine.Tests.Physics.Jolt.NativeLoaderTests.*' | tee stage/receipt/loader-counts.txt
+
+      - name: Stage cloth qualification fixtures
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          mkdir -p stage/cloth-assets
+          cp "$BUILD_DIR"/libkhaoz_native_abi_layout_fixture.so "$BUILD_DIR"/libkhaoz_native_stale_abi_fixture.so stage/cloth-assets/
 
       - name: Record library and symbol identities
         shell: bash
@@ -226,6 +233,7 @@ jobs:
           path: |
             stage/lib/${{ matrix.rid }}/
             stage/receipt/
+            stage/cloth-assets/
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -257,6 +265,56 @@ jobs:
           name: m3-jolt-receipt-${{ matrix.rid }}-${{ env.SPIKE_HEAD }}
           path: stage/receipt/
           if-no-files-found: ignore
+          retention-days: 7
+
+  cloth-qualification:
+    name: 'Test: cloth-qualification'
+    needs: native-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      KE_JOLT_CLOTH_QUALIFY: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SPIKE_HEAD }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: m3-jolt-linux-x64-${{ env.SPIKE_HEAD }}
+          path: stage/native
+      - name: Grade all cape rows with the strict gates
+        shell: bash
+        run: |
+          set -o pipefail
+          test "$(git rev-parse HEAD)" = "$SPIKE_HEAD"
+          export KE_JOLT_CLOTH_RECEIPT="$PWD/stage/cloth-qualification"
+          mkdir -p local-feed "$KE_JOLT_CLOTH_RECEIPT"
+          asset_dir="$PWD/stage/native/lib/linux-x64"
+          cp stage/native/cloth-assets/*.so "$asset_dir/"
+          status=0
+          dotnet test KhaozEngine.Physics.Jolt.Tests -c Release -p:KhaozNativeLibPath="$asset_dir" \
+            --filter FullyQualifiedName~DetailedCapeMeetsFrozenGates \
+            --logger 'trx;LogFileName=cloth-qualification.trx' --results-directory "$KE_JOLT_CLOTH_RECEIPT" \
+            2>&1 | tee "$KE_JOLT_CLOTH_RECEIPT/cloth-qualification.log" || status=$?
+          for underlayer in flat raised; do
+            for submission in direct batch; do
+              test -s "$KE_JOLT_CLOTH_RECEIPT/cloth-$underlayer-$submission.json"
+            done
+          done
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          python native/scripts/check-required-tests.py "$KE_JOLT_CLOTH_RECEIPT/cloth-qualification.trx" --minimum 4 \
+            --require 'KhaozEngine.Tests.Physics.Jolt.WearableClothTests.DetailedCapeMeetsFrozenGates*'
+      - name: Upload the cloth qualification receipt
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: m3-jolt-cloth-qualification-${{ env.SPIKE_HEAD }}
+          path: stage/cloth-qualification/
+          if-no-files-found: error
           retention-days: 7
 
   native-lint:
@@ -377,7 +435,7 @@ jobs:
               print(f"{directory}: {len(sources)} ASan/UBSan commands with contraction off and JPH_CROSS_PLATFORM_DETERMINISTIC")
           PY
           python3 scripts/check-required-tests.py ../stage/asan/ctest.xml \
-            --require abi.AbiHeaderIsC11 --require khaoz_native_abi --require physics_world --require physics_shapes --require physics_dynamics --require physics_checkpoint | tee ../stage/asan/ctest-counts.txt
+            --require abi.AbiHeaderIsC11 --require khaoz_native_abi --require physics_world --require physics_shapes --require physics_dynamics --require physics_checkpoint --require wearable_cloth | tee ../stage/asan/ctest-counts.txt
       - name: Run the managed candidate tests with the sanitized libraries
         shell: bash
         run: |

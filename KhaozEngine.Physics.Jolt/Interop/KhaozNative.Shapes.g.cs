@@ -27,6 +27,7 @@ internal enum khaoz_mobility
     KHAOZ_MOBILITY_STATIC = 1,
     KHAOZ_MOBILITY_KINEMATIC = 2,
     KHAOZ_MOBILITY_DYNAMIC = 4,
+    KHAOZ_MOBILITY_COSMETIC_SUPPORT = 8,
 }
 
 internal enum khaoz_geometry_kind

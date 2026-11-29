@@ -1,3 +1,4 @@
+#include "physics/shapes/authored_hull.hpp"
 #include "physics/world/world.hpp"
 
 #include "physics/world/fp_scope.hpp"
@@ -102,10 +103,6 @@ JPH::RefConst<JPH::Shape> cook_leaf(const khaoz_shape_leaf_desc& desc, std::span
         return shape.GetPtr();
     }
     case KHAOZ_SHAPE_HULL: {
-        if (points.size() < 4) {
-            refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
-            return {};
-        }
         JPH::ConvexHullShapeSettings settings;
         settings.mMaxConvexRadius = 0;
         if (points.size() > JPH::ConvexHullShape::cMaxPointsInHull) {
@@ -115,13 +112,17 @@ JPH::RefConst<JPH::Shape> cook_leaf(const khaoz_shape_leaf_desc& desc, std::span
                 return partition.shape;
             }
             if (partition.stock_points.empty()) {
-                refusal = KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE;
+                refusal = partition.refusal;
                 return {};
             }
             settings.mPoints.reserve(partition.stock_points.size());
             for (const auto point : partition.stock_points)
                 settings.mPoints.push_back(to_vec(point));
         } else {
+            if (!has_authored_volume(points)) {
+                refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
+                return {};
+            }
             settings.mPoints.reserve(points.size());
             for (const auto point : points)
                 settings.mPoints.push_back(to_vec(point));
@@ -195,6 +196,7 @@ JPH::EMotionType motion_type(uint32_t mobility) {
     switch (mobility) {
     case KHAOZ_MOBILITY_STATIC:
         return JPH::EMotionType::Static;
+    case KHAOZ_MOBILITY_COSMETIC_SUPPORT:
     case KHAOZ_MOBILITY_KINEMATIC:
         return JPH::EMotionType::Kinematic;
     case KHAOZ_MOBILITY_DYNAMIC:
@@ -307,6 +309,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
         geometry->records.push_back(row);
         khaoz_geometry_manifest manifest{id, row.kind, 1, 0};
         if (const auto partition = geometry->partitions.find(id); partition != geometry->partitions.end()) {
+            partition->second.leaf_pose = leaf.pose;
             manifest.feature_count = partition->second.face_count;
             manifest.vertex_entries = partition->second.vertex_entries;
         } else if (row.kind == KHAOZ_SHAPE_HULL) {
@@ -358,12 +361,14 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
     if (!shape.solver || !shape.geometry || (motion == JPH::EMotionType::Dynamic && shape.solver->MustBeStatic()))
         throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE};
 
+    const bool cosmetic = install.mobility == KHAOZ_MOBILITY_COSMETIC_SUPPORT;
+    const auto layer =
+        cosmetic ? cloth_support_layer : (motion == JPH::EMotionType::Static ? static_layer : moving_layer);
     JPH::BodyCreationSettings settings(shape.solver.GetPtr(), to_vec(install.pose.position),
-                                       to_quat(install.pose.orientation).Normalized(), motion,
-                                       motion == JPH::EMotionType::Static ? static_layer : moving_layer);
+                                       to_quat(install.pose.orientation).Normalized(), motion, layer);
     settings.mFriction = install.friction;
     settings.mRestitution = install.restitution;
-    settings.mUserData = install.logical_id;
+    settings.mUserData = cosmetic ? 0 : install.logical_id;
     settings.mLinearDamping = 0;
     settings.mAngularDamping = 0;
     settings.mAllowSleeping = motion == JPH::EMotionType::Dynamic && (!initial || initial->sleep_threshold != 0);
@@ -421,7 +426,7 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
     logical_ids_.reserve(logical_ids_.size() + 1);
     const bool partitioned = !shape.geometry->partitions.empty();
     if (partitioned)
-        partitioned_body_ids_.reserve(partitioned_body_ids_.size() + 1);
+        partitioned_bodies_.reserve(partitioned_bodies_.size() + 1);
     logical_ids_.emplace(install.logical_id, reserved);
     if (!solver.AssignBodyID(staged.get())) {
         logical_ids_.erase(install.logical_id);
@@ -430,17 +435,19 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
     }
 
     try {
-        const auto id = staged.release()->GetID();
+        const auto* body = staged.release();
+        const auto id = body->GetID();
         body_order_.added(id);
-        const auto token =
-            bodies_.insert({id, install.logical_id, shape, install.layer_mask,
-                            initial ? initial->sleep_threshold : -1.0f, install.mass, next_body_order_++});
+        const auto token = bodies_.insert({id, install.logical_id, shape, install.layer_mask,
+                                           initial ? initial->sleep_threshold : -1.0f, install.mass, next_body_order_++,
+                                           install.mobility == KHAOZ_MOBILITY_COSMETIC_SUPPORT});
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
         solver.AddBody(id, install.mobility != KHAOZ_MOBILITY_STATIC ? JPH::EActivation::Activate
                                                                      : JPH::EActivation::DontActivate);
         if (partitioned)
-            partitioned_body_ids_.push_back(install.logical_id);
+            partitioned_bodies_.push_back(
+                {install.logical_id, install.pose, body->GetCenterOfMassPosition(), body->GetRotation()});
         ++generation_;
         return token;
     } catch (...) {

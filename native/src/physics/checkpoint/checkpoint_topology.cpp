@@ -145,6 +145,13 @@ void World::save_bodies(CheckpointWriter& out) const {
         out(token, entry->id.GetIndex(), entry->insertion_order, entry->sleep_threshold);
         body_install(out, install);
         save_shape(out, entry->shape.geometry->source);
+        if (!entry->shape.geometry->partitions.empty()) {
+            const auto partition =
+                std::ranges::find(partitioned_bodies_, entry->logical_id, &PartitionedBody::logical_id);
+            if (partition == partitioned_bodies_.end())
+                throw std::logic_error("Missing partitioned body placement.");
+            out(partition->install_pose, from_vec(partition->install_center), from_quat(partition->install_rotation));
+        }
     }
 
     JPH::BodyIDVector active;
@@ -204,8 +211,15 @@ void World::restore_bodies(CheckpointReader& in) {
         *slot = entry;
         checkpoint_bindings_.emplace(source, token);
         checkpoint_bindings_.emplace(shape_token(source), shape_token(token));
-        if (!entry.shape.geometry->partitions.empty())
-            partitioned_body_ids_.push_back(entry.logical_id);
+        if (!entry.shape.geometry->partitions.empty()) {
+            khaoz_pose install_pose;
+            khaoz_pose solver_pose;
+            in(install_pose, solver_pose);
+            if (!valid_pose(install_pose) || !valid_pose(solver_pose))
+                throw InvalidCheckpoint{};
+            partitioned_bodies_.push_back(
+                {entry.logical_id, install_pose, to_vec(solver_pose.position), to_quat(solver_pose.orientation)});
+        }
     }
 
     // Recreate the vacant Jolt slots so the next ordinary allocation gets the same ID and sequence.

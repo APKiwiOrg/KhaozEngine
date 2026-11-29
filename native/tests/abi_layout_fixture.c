@@ -1,4 +1,5 @@
 #include "khaoz/khaoz_checkpoint.h"
+#include "khaoz/khaoz_cloth.h"
 #include "khaoz/khaoz_dynamics.h"
 
 #include <stddef.h>
@@ -128,4 +129,55 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_checkpoint_layout(uint32_t record, uint
     if (record != 0 || member >= sizeof(layout) / sizeof(layout[0]))
         return UINT32_MAX;
     return layout[member];
+}
+
+KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_cloth_layout(uint32_t record, uint32_t member) {
+    static const uint32_t layouts[][20] = {
+        {7, SIZE(cloth_node), OFFSET(cloth_node, rest), OFFSET(cloth_node, fitted), OFFSET(cloth_node, inverse_mass),
+         OFFSET(cloth_node, max_distance), OFFSET(cloth_node, backstop_distance), OFFSET(cloth_node, backstop_radius),
+         OFFSET(cloth_node, source_id)},
+        {3, SIZE(cloth_triangle), OFFSET(cloth_triangle, a), OFFSET(cloth_triangle, b), OFFSET(cloth_triangle, c)},
+        {4, SIZE(cloth_edge), OFFSET(cloth_edge, a), OFFSET(cloth_edge, b), OFFSET(cloth_edge, rest_length),
+         OFFSET(cloth_edge, compliance)},
+        {6, SIZE(cloth_bend), OFFSET(cloth_bend, a), OFFSET(cloth_bend, b), OFFSET(cloth_bend, opposite_a),
+         OFFSET(cloth_bend, opposite_b), OFFSET(cloth_bend, rest_angle), OFFSET(cloth_bend, compliance)},
+        {18,
+         SIZE(cloth_bind_desc),
+         OFFSET(cloth_bind_desc, nodes),
+         OFFSET(cloth_bind_desc, triangles),
+         OFFSET(cloth_bind_desc, edges),
+         OFFSET(cloth_bind_desc, bends),
+         OFFSET(cloth_bind_desc, node_count),
+         OFFSET(cloth_bind_desc, triangle_count),
+         OFFSET(cloth_bind_desc, edge_count),
+         OFFSET(cloth_bind_desc, bend_count),
+         OFFSET(cloth_bind_desc, half_thickness),
+         OFFSET(cloth_bind_desc, static_friction),
+         OFFSET(cloth_bind_desc, kinetic_friction),
+         OFFSET(cloth_bind_desc, damping),
+         OFFSET(cloth_bind_desc, solver_iterations),
+         OFFSET(cloth_bind_desc, epoch),
+         OFFSET(cloth_bind_desc, normal_air_drag),
+         OFFSET(cloth_bind_desc, density),
+         OFFSET(cloth_bind_desc, material_coordinates),
+         OFFSET(cloth_bind_desc, stiffness)},
+        {3, SIZE(cloth_support), OFFSET(cloth_support, body), OFFSET(cloth_support, opening),
+         OFFSET(cloth_support, closing)},
+        {7, SIZE(cloth_pose_batch), OFFSET(cloth_pose_batch, opening), OFFSET(cloth_pose_batch, closing),
+         OFFSET(cloth_pose_batch, supports), OFFSET(cloth_pose_batch, epoch), OFFSET(cloth_pose_batch, generation),
+         OFFSET(cloth_pose_batch, node_count), OFFSET(cloth_pose_batch, support_count)},
+        {7, SIZE(cloth_reset_desc), OFFSET(cloth_reset_desc, skin), OFFSET(cloth_reset_desc, supports),
+         OFFSET(cloth_reset_desc, epoch), OFFSET(cloth_reset_desc, translation), OFFSET(cloth_reset_desc, kind),
+         OFFSET(cloth_reset_desc, node_count), OFFSET(cloth_reset_desc, support_count)},
+        {5, SIZE(cloth_vertex), OFFSET(cloth_vertex, previous), OFFSET(cloth_vertex, current),
+         OFFSET(cloth_vertex, source_id), OFFSET(cloth_vertex, contact), OFFSET(cloth_vertex, velocity)},
+        {6, SIZE(cloth_contact), OFFSET(cloth_contact, support), OFFSET(cloth_contact, normal),
+         OFFSET(cloth_contact, before_friction), OFFSET(cloth_contact, friction_delta),
+         OFFSET(cloth_contact, friction_velocity_delta), OFFSET(cloth_contact, normal_response)},
+        {4, SIZE(cloth_face_response), OFFSET(cloth_face_response, normal), OFFSET(cloth_face_response, velocity_delta),
+         OFFSET(cloth_face_response, friction_velocity_delta), OFFSET(cloth_face_response, load)},
+    };
+    if (record >= sizeof(layouts) / sizeof(layouts[0]) || member >= sizeof(layouts[0]) / sizeof(layouts[0][0]))
+        return UINT32_MAX;
+    return layouts[record][member];
 }

@@ -270,6 +270,8 @@ khaoz_status World::read_trace_settings(uint8_t* dst, uint32_t cap, khaoz_counts
     std::ranges::sort(ids);
     for (uint64_t id : ids) {
         const auto* entry = find_body(id);
+        if (entry->cosmetic)
+            continue;
         const JPH::BodyLockRead lock(physics_.GetBodyLockInterface(), entry->id);
         if (!lock.SucceededAndIsInBroadPhase())
             return KHAOZ_ERROR_INTERNAL;

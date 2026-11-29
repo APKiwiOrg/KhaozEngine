@@ -26,9 +26,18 @@ struct RepresentedLeaf {
     JPH::Quat rotation;
 };
 
+struct PartitionedBody {
+    uint64_t logical_id;
+    khaoz_pose install_pose;
+    JPH::Vec3 install_center;
+    JPH::Quat install_rotation;
+};
+
 struct PartitionedHull {
+    khaoz_pose leaf_pose{};
+    std::vector<JPH::Vec3> authored_points;
+    std::vector<std::vector<uint32_t>> polygons;
     std::vector<JPH::Vec3> points;
-    std::vector<JPH::Vec3> face_anchors;
     uint32_t first_face = 0;
     uint32_t face_count = 0;
     uint32_t vertex_entries = 0;
@@ -116,6 +125,7 @@ struct PartitionedHullCook {
     JPH::RefConst<JPH::Shape> shape;
     float error = 0;
     std::vector<khaoz_vec3> stock_points;
+    khaoz_shape_refusal_reason refusal = KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE;
 };
 
 PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, RepresentedGeometry& geometry);

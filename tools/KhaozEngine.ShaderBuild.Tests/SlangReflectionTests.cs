@@ -134,7 +134,7 @@ public sealed class SlangReflectionTests
     [InlineData("metal", "Image", "binding", """{ "kind": "shaderResource", "index": -1 }""")]
     [InlineData("metal", "Image", "binding", """{ "kind": "shaderResource", "index": 1, "space": 1 }""")]
     [InlineData("metal", "Image", "binding", """{ "kind": "shaderResource", "index": 2147483648 }""")]
-    [InlineData("hlsl", "Image", "binding", """{ "kind": "shaderResource", "index": 1 }""")]
+    [InlineData("hlsl", "Image", "binding", """{ "kind": "samplerState", "index": 1 }""")]
     [InlineData("hlsl", "Image", "binding", """{ "kind": "unorderedAccess", "index": 0 }""")]
     [InlineData("hlsl", "Image", "binding", """{ "kind": "unorderedAccess", "index": 1, "space": 1 }""")]
     [InlineData("hlsl", "Image", "bindings", """[{ "kind": "unorderedAccess", "index": 1 }, { "kind": "shaderResource", "index": 2 }]""")]
@@ -148,6 +148,24 @@ public sealed class SlangReflectionTests
 
         Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
         Assert.Equal(parameter, refusal.Parameter);
+    }
+
+    [Theory]
+    [InlineData("""{ "kind": "constantBuffer", "index": 16, "index": 0 }""")]
+    [InlineData("""{ "kind": "shaderResource", "kind": "constantBuffer", "index": 0 }""")]
+    [InlineData("""{ "kind": "constantBuffer", "index": 0, "space": 1, "space": 0 }""")]
+    [InlineData("""{ "kind": "constantBuffer", "index": 0, "count": 2, "count": 1 }""")]
+    public void Duplicate_slot_members_are_refused_by_parameter(string metalBinding)
+    {
+        const string spirvBinding = """{ "kind": "descriptorTableSlot", "index": 0 }""";
+        const string hlslBinding = """{ "kind": "constantBuffer", "index": 0 }""";
+        var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(
+            Reflection("Config", spirvBinding, BufferType),
+            Reflection("Config", metalBinding, BufferType),
+            Reflection("Config", hlslBinding, BufferType)));
+
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal("Config", refusal.Parameter);
     }
 
     [Fact]

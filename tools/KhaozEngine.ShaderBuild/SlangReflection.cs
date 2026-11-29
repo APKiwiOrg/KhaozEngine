@@ -91,6 +91,12 @@ public static class SlangReflection
     {
         if (parameter.TryGetProperty("bindings", out _) || !parameter.TryGetProperty("binding", out var binding))
             throw new FormatException($"its {target} reflection must describe one binding");
+
+        var members = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var member in binding.EnumerateObject())
+            if (!members.Add(member.Name))
+                throw new FormatException($"its {target} binding repeats member '{member.Name}'");
+
         var category = binding.GetProperty("kind").GetString();
         if (category != expectedCategory)
             throw new FormatException($"its {target} binding category is '{category}', expected '{expectedCategory}'");

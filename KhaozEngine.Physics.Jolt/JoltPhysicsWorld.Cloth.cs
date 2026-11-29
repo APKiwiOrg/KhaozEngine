@@ -11,6 +11,9 @@ internal sealed partial class JoltPhysicsWorld
     private readonly Dictionary<ulong, WearableClothSupport> _clothSupportShapes = [];
     private readonly Dictionary<ulong, ulong> _registeredClothShapes = [];
     private readonly Dictionary<(ulong Shape, uint Leaf), WearableClothSupport> _worldClothShapes = [];
+    private readonly Dictionary<int, khaoz_installed_shape> _sharedClothSupports = [];
+
+    internal IReadOnlyDictionary<int, khaoz_installed_shape> InstalledSharedClothSupports => _sharedClothSupports;
 
     internal JoltWorldGate.Interval EnterClothMutation()
     {
@@ -39,6 +42,11 @@ internal sealed partial class JoltPhysicsWorld
         if (shape is not (BoxShape or CapsuleShape or SphereShape or ConvexHullShape or TriangleMeshShape) ||
             shape is ConvexHullShape { Points.Length: > 64 } || _clothSupportShapes.Count >= 64)
             throw new ArgumentException("Cloth supports require a bounded convex shape.", nameof(shape));
+        if (!cosmeticOnly)
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(id, (ulong)int.MaxValue);
+            _sharedClothSupports.EnsureCapacity(_sharedClothSupports.Count + 1);
+        }
 
         var options = new khaoz_body_install
         {
@@ -51,6 +59,8 @@ internal sealed partial class JoltPhysicsWorld
         };
         khaoz_installed_shape installed = InstallShape(shape, options);
         _geometryGeneration = checked((long)installed.generation);
+        if (!cosmeticOnly)
+            _sharedClothSupports.Add((int)id, installed);
         var leaf = CopyShapeLeaves(installed.shape)[0];
         Vector3 size = Vector(leaf.parameters);
         var geometry = (khaoz_shape_kind)leaf.kind switch

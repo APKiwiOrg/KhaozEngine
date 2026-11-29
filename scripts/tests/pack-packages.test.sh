@@ -17,7 +17,9 @@ failures=0
 pack() {
   : > "$PACK_COMMANDS"
   code=0
-  KHAOZ_NATIVE_STAGE=$1 sh "$root/scripts/pack-packages.sh" -c Release -o artifact-output --no-build || code=$?
+  stage_arg=$1
+  shift
+  KHAOZ_NATIVE_STAGE=$stage_arg sh "$root/scripts/pack-packages.sh" -c Release -o artifact-output --no-build "$@" || code=$?
 }
 
 stage="$fixture/verified stage"
@@ -27,10 +29,19 @@ pack "$stage"
 cat > "$fixture/expected" <<EOF
 pack KhaozEngine.slnx -c Release -o artifact-output --no-build
 pack tools/Coverage.Verify/Coverage.Verify.csproj -c Release -o artifact-output --no-build
-pack native/KhaozEngine.Native.csproj -c Release -o artifact-output --no-build -p:KhaozNativeStage=$stage
+pack native/KhaozEngine.Native.csproj -c Release -o artifact-output --no-build -p:KhaozNativeStage=$stage -p:KhaozNativeDomains=
 EOF
 if [ "$code" != 0 ] || ! cmp "$fixture/expected" "$PACK_COMMANDS"; then
   echo "FAIL: complete stage, expected the full pack inventory (exit $code)"
+  failures=$((failures + 1))
+fi
+
+override=-p:KhaozNativeDomains=invalid
+pack "$stage" "$override"
+sed "s/--no-build/--no-build $override/" "$fixture/expected" > "$fixture/expected-override"
+if [ "$code" != 0 ] || ! cmp "$fixture/expected-override" "$PACK_COMMANDS"; then
+  echo "FAIL: conflicting domain argument, expected the shipping domains to take precedence (exit $code)"
+  cat "$PACK_COMMANDS"
   failures=$((failures + 1))
 fi
 

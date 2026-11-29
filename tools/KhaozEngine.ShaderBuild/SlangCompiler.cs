@@ -50,7 +50,7 @@ public sealed class SlangCompiler
         var number = _next++;
         var output = Path.Combine(_outputs, number + target switch { SlangTarget.Spirv => ".spv", SlangTarget.Metal => ".metal", _ => ".hlsl" });
         var reflection = Path.Combine(_outputs, number + ".json");
-        var arguments = new List<string> { source.Replace('\\', '/') };
+        var arguments = new List<string> { source.Replace('\\', '/'), "-I", _sources };
         arguments.AddRange(target switch
         {
             SlangTarget.Spirv => ["-target", "spirv", "-profile", "spirv_1_3"],
@@ -98,7 +98,8 @@ public sealed class SlangCompiler
             foreach (var (relative, original) in _originals)
             {
                 var staged = Path.Combine(_sources, relative);
-                if (lines[i].StartsWith(staged + "(", StringComparison.Ordinal))
+                if (lines[i].StartsWith(staged + "(", StringComparison.Ordinal)
+                    || lines[i].StartsWith(staged.Replace('\\', '/') + "(", StringComparison.Ordinal))
                     lines[i] = original + lines[i][staged.Length..];
                 else if (lines[i].StartsWith(relative + "(", StringComparison.Ordinal)
                     || lines[i].StartsWith(relative.Replace('\\', '/') + "(", StringComparison.Ordinal))

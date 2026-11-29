@@ -1062,7 +1062,7 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
   legible against the filmic roll-off while the hottest cores still read as hot. At `1`, a luminance-mapped vector
   past the display ceiling is uniformly scaled down until its largest channel is 1. This preserves exposed linear
   RGB ratios while allowing some luminance reduction near the gamut boundary. At `0` the tonemap short-circuits to the exact per-channel expression, byte-identical to the pre-chroma
-  output. The mapping is mirrored headlessly by `Internal.TonemapMath` (kept in sync with the GLSL `TonemapFrag`).
+  output. `Internal.TonemapMath` mirrors the mapping in [khaoz.tonemap](Shaders/khaoz/tonemap.slang) for headless use.
 - Water: `Scene3D.DrawWater(in WaterPlane)` (a per-frame request: centre XZ + surface height + XZ half-extents) plus
   `PixelPostProcessSettings.Water` (a `WaterSettings`, **default no request queued = no pass, no cost**) draws an
   opt-in stylized ocean surface. `WaterSettings.WaveSource` picks where the DISPLACEMENT, NORMAL and WHITECAPS come

@@ -1,6 +1,6 @@
 # Shaders
 
-The engine's 2D programs are written in Slang and compiled at build time into one bundle per owning assembly.
+The programs listed below are written in Slang and compiled at build time into one bundle per owning assembly.
 The bundle carries SPIR-V, MSL and HLSL for every program plus its binding table, and the runtime reads it with
 `GpuShaderBundle.FromAssembly`. Game repos and players need no shader tool: the bundle ships inside the engine
 assembly. Every other engine program is still GLSL 450, compiled at load through the runtime toolchain that
@@ -14,11 +14,26 @@ holds the cross-backend rules for GLSL shaders.
 |---|---|---|---|
 | `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
+| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
-set with `CreateShaders(bundle.Get(id))`. `sprite` and `sprite.masked` share the sprite vertex stage through the
-`khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Every other engine program is
-still GLSL and goes through `CreateShadersFromSpirv`.
+set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
+through the `khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Render3D includes
+`Shaders/post/programs.json` from its root manifest. These post programs import `khaoz.fullscreen` for their
+fullscreen triangle. The blit samples the chain output with the orientation and transparency settings.
+Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
+defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
+FXAA samples mip zero because the final blit generates the mip chain after FXAA. Both bloom blur axes share
+one program with per-axis uniform buffers. The composite flips the blurred texture vertically to compensate
+for the three draws in the bloom branch. Distortion takes alpha from the unwarped source to preserve the
+background marker. Palette dithering uses pixel position for its 4-by-4 Bayer threshold and keeps source alpha.
+Both outline programs use `khaoz.edge` for normal creases, depth discontinuities and perspective distance fade.
+`post.edge` uses the chain's flip parity to align its normal and depth samples with the colour image.
+`post.edgeTemporal` uses internal pixel centres to keep both images upright for the resolve. One edge weight
+outlines the lit colour and the opaque copy before the resolve, keeping the reactive estimate from classifying
+the outlines as transparent content. Both programs preserve the alpha of each source image.
+The Effects shaders still splice `TonemapCommonGlsl` for display-space overlays. The remaining GLSL
+programs go through `CreateShadersFromSpirv`.
 
 ## The manifest
 
@@ -38,7 +53,7 @@ A project lists its programs in a `programs.json` beside its sources:
 }
 ```
 
-- `id` names the program in the bundle and is unique in the manifest.
+- `id` names the program in the bundle and is unique across the root manifest and all its family manifests.
 - `source` is the program's entry file, a `.slang` file at a relative path inside the manifest folder.
 - A graphics program names both Slang entry points with `vertex` and `fragment`. A compute program names
   its single entry point with `compute`. Each entry point is an identifier.
@@ -50,19 +65,33 @@ A project lists its programs in a `programs.json` beside its sources:
   picks one with `bundle.Get(id, variant)` for graphics or `bundle.GetCompute(id, variant)` for compute. The
   empty name is the default.
 
-The build step refuses an incomplete or mixed stage shape, `vertexPreciseMath` on a compute entry, or any
-`computePreciseMath` field with `ManifestInvalid` and `ProgramId` when it has read the id.
+A root manifest can list `include`, `programs`, or both:
+
+```json
+{ "include": ["post/programs.json"] }
+```
+
+Each include uses `/` and points to a `programs.json` one folder below the root manifest. A family manifest
+lists its own `programs`. Each id starts with the family folder and a dot, such as `post.blit`. A `source`
+path such as `blit.slang` is relative to the family manifest's folder. The build reads the root programs
+followed by each listed family's programs. The bundle sorts by id then variant, so reordering the include
+list preserves the bundle bytes.
+
+The build step refuses an invalid manifest with `ManifestInvalid`, naming the manifest and setting
+`ProgramId` when it has read the id. A repeated or invalid include path, or an include in a family manifest,
+sets `Parameter` to the offending path when available. A duplicate id or an id outside its family prefix
+sets both `ProgramId` and `Parameter` to the id. An incomplete or mixed stage shape, `vertexPreciseMath`
+on a compute entry, or any `computePreciseMath` field is invalid.
 
 ## Writing a program
 
 - Every resource carries `[[vk::binding(binding, set)]]` and every user varying `[[vk::location(n)]]`, so a
   renderer's declared layouts mean the same set and binding on every backend.
 - slangc reflects every global of the compiled file into the program's bindings, used or not, and the build
-  step requires a graphics program's vertex and fragment reflection to agree. An entry file declares exactly
-  the resources its program binds, and two programs with different resources get two entry files. Code they share lives in
-  a module (`import khaoz.sprite;` reads `khaoz/sprite.slang` under the manifest folder) that declares types
-  and functions but no resources, because slangc numbers an imported module's globals after the entry file's
-  own, which would break the Direct3D 11 register rule.
+  step requires a graphics program's vertex and fragment reflection to agree. Each entry file declares
+  exactly the resources its program binds. A variant that adds resources guards their declarations with its
+  manifest define. Shared modules declare types and functions without bound resources, since slangc numbers
+  imported resources after the entry file's own and would break the Direct3D 11 register rule.
 - Declare resources in set then binding order, which keeps every register file in the order that rule needs.
 - A vertex output is one flat struct of varyings. slangc 2026.23 crashes emitting Metal for a vertex output
   that nests a struct of two or more varyings
@@ -75,6 +104,14 @@ The build step refuses an incomplete or mixed stage shape, `vertexPreciseMath` o
   built-in through a `__target_switch` (see `KhaozEngine.Gpu/Shaders/scaledCopy.slang`). On SPIR-V slangc lowers
   `SV_VertexID` to `VertexIndex` minus `BaseVertex`, which declares the `DrawParameters` capability the engine's
   Vulkan device does not enable, so Vulkan validation refuses the module.
+  `khaoz.fullscreen` force-inlines the triangle function so the imported call does not retain that capability.
+
+### Shared modules
+
+Put shared types and functions in a named module under the root manifest folder. For example,
+`khaoz/shared.slang` declares `module "khaoz.shared";` and a program in any family imports it with
+`import khaoz.shared;`. Shared modules declare no resources because slangc numbers an imported module's
+globals after the entry file's own, which would break the Direct3D 11 register rule.
 
 ## The bundle
 
@@ -133,10 +170,13 @@ v1 bundles to load them with the v2 reader.
 
 ### Bundle hashes
 
-`ShaderBundleHashTests` records, per engine assembly, the SHA-256 of the whole embedded bundle and of every
-program, variant, stage and payload, in `KhaozEngine.Render.Tests/Gpu/shader-bundle-hashes/<assembly>.sha256.txt`.
-It runs on every CI host, so a pass on macOS, Linux and Windows proves the bundles are byte-identical across
-hosts. After a deliberate shader change, run the goldens on all three backends first, then
+`ShaderBundleHashTests` records the SHA-256 of the exact embedded bundle in
+`KhaozEngine.Render.Tests/Gpu/shader-bundle-hashes/<assembly>.sha256.txt`. In the same directory,
+`<assembly>/<family>.sha256.txt` pins every program, variant, stage and payload in a family. The family
+name is the part of a program ID before its first dot, or the whole ID when it has no dot. The test checks
+every embedding assembly and requires the family files to cover its payloads exactly.
+A pass on macOS, Linux and Windows proves the bundles are byte-identical across hosts.
+After a deliberate shader change, run the goldens on all three backends first, then
 `scripts/update-shader-bundle-hashes.sh`, and read the diff: a moved line names the program, stage and
 payload that changed.
 
@@ -165,11 +205,16 @@ which does nothing for a project without the property. With it, the project gain
 ### Incrementality
 
 `KhaozBuildShaders` declares its inputs and its one output, so a build with nothing changed skips the tool
-and embeds the existing bundle. The inputs are the manifest, every `*.slang` file under the manifest's folder
-(the `KhaozShaderSource` item, which a project can extend), `build/slangc.pins.json` and the tool assembly.
-A tool rebuild therefore rebuilds every bundle, and a tool change runs full Product CI. The tool writes the
-bundle through a rename, so MSBuild never sees a half-written output. Design-time builds skip the target, and
-`dotnet clean` removes the bundle.
+and embeds the existing bundle. The inputs are the root manifest, every `programs.json` under its folder
+(`KhaozShaderManifestPart`), every `*.slang` file under the same folder (`KhaozShaderSource`, which a project
+can extend), `build/slangc.pins.json` and the tool assembly. The target also depends on a list of those input
+paths in the intermediate directory. MSBuild rewrites the list only when it changes, so adding or removing an
+input reruns the tool even if the remaining input timestamps stay the same. The explicit include and program
+lists determine bundle membership.
+
+A tool rebuild rebuilds every bundle, and a tool change runs full Product CI. The tool writes the bundle
+through a rename, so MSBuild never sees a half-written output. Design-time builds skip the target, and
+`dotnet clean` removes the bundle and the input list.
 
 ### Compiling
 
@@ -177,7 +222,8 @@ The tool copies every `.slang` file under the manifest folder into a work folder
 Windows checkout with `core.autocrlf` builds the same bundle bytes as an LF checkout. It then runs slangc once per
 entry point, variant and target, with each argument passed separately:
 
-- every call: `-matrix-layout-column-major -line-directive-mode none -diagnostic-format vs -diagnostic-color never`.
+- every call: `-I <staged root>` for imports, plus
+  `-matrix-layout-column-major -line-directive-mode none -diagnostic-format vs -diagnostic-color never`.
   The last two change diagnostics only, never output.
 - SPIR-V: `-target spirv -profile spirv_1_3`. Metal: `-target metal`. HLSL: `-target hlsl -profile sm_5_0`.
 - a precise vertex stage adds `-fp-mode precise -O0`.
@@ -192,7 +238,7 @@ proves on every CI host.
 
 The tool exits 1 when slangc or spirv-val rejects a shader and 2 on any other refusal, and either fails the
 build. slangc diagnostics use the `file(line,col): error` form, so MSBuild reports them as errors at the
-shader source line.
+original source line in an entry file or an imported module.
 
 ### slangc: the pin, the override and the cache
 
@@ -229,8 +275,8 @@ turns a missing validator into a refusal. A `SPIRV_VAL` that names a missing fil
 ### CI
 
 The Product CI Linux job and the `ci` workflow's build job run the tool tests, so both install the distro
-`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Since `KhaozEngine.Gpu` and `KhaozEngine.Render2D`
-compile shaders, every job that builds a project referencing them calls the
+`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Since `KhaozEngine.Gpu`, `KhaozEngine.Render2D`
+and `KhaozEngine.Render3D` compile shaders, jobs that build a project referencing them call the
 [`slangc-cache`](../.github/actions/slangc-cache/action.yml) action: those two jobs, every building leg of
 `cross-platform-gpu.yml`, and the shader-compiling jobs of `foliage-conformance.yml`, `gpu-hosted-bench.yml`
 and `tooling-validation.yml`. It points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and
@@ -335,6 +381,11 @@ varying is a vertex input, vertex output or fragment input that is not a system 
   (a struct with the position as its last field). FXC's register order for outputs split between `out`
   parameters and the return value is unverified, so the build step refuses that shape, and a position `out`
   parameter beside any user varying output, instead of guessing.
+
+The GLSL temporal resolve and depth store read `vUv.x` with a negligible weight of `1e-30`.
+`post.edgeTemporal` gives its interpolated UV the same weight while deriving its sampling coordinate from pixel
+position. These reads keep `TEXCOORD0` live before `SV_Position` in the fragment signature, matching the
+fullscreen vertex stage's register order under FXC.
 
 FXC runs only on Windows, so the build step checks all four rules on every program and refuses one that breaks
 any of them with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that

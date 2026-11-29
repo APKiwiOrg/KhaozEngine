@@ -188,20 +188,7 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("AtmosphereTransmittance", ShaderSources.FullscreenVert, ShaderSources.AtmosphereTransmittanceFrag);
             yield return new("AtmosphereMultiScattering", ShaderSources.FullscreenVert, ShaderSources.AtmosphereMultiScatteringFrag);
             yield return new("AtmosphereSkyView", ShaderSources.FullscreenVert, ShaderSources.AtmosphereSkyViewFrag);
-            yield return new("PostPalette", ShaderSources.FullscreenVert, ShaderSources.PaletteFrag);
-            yield return new("PostEdge", ShaderSources.FullscreenVert, ShaderSources.EdgeFrag);
-            // The edge outline ahead of the temporal resolve, built only while it runs.
-            yield return new("PostTemporalEdge", ShaderSources.FullscreenVert, ShaderSources.TemporalEdgeFrag);
-            yield return new("PostBlit", ShaderSources.FullscreenVert, ShaderSources.BlitFrag);
-            yield return new("PostFxaa", ShaderSources.FullscreenVert, ShaderSources.FxaaFrag);
-            yield return new("PostTonemap", ShaderSources.FullscreenVert, ShaderSources.TonemapFrag);
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);
-            yield return new("PostDistortionApply",
-                ShaderSources.FullscreenVert, ShaderSources.DistortionApplyFrag);
-            yield return new("PostBloomBright", ShaderSources.FullscreenVert, ShaderSources.BloomBrightFrag);
-            yield return new("PostBloomBlur", ShaderSources.FullscreenVert, ShaderSources.BloomBlurFrag);
-            yield return new("PostBloomComposite",
-                ShaderSources.FullscreenVert, ShaderSources.BloomCompositeFrag);
             yield return new("TransitionSolid", ShaderSources.FullscreenVert, ShaderSources.TransitionSolidFrag);
             yield return new("TransitionCrossfade",
                 ShaderSources.FullscreenVert, ShaderSources.TransitionCrossfadeFrag);

@@ -69,13 +69,8 @@ void main() {
     gl_Position = vec4(p * 2.0 - 1.0, 1.0, 1.0);   // far plane (z=1): passes the Equal depth test only on background
 }";
 
-        // The disabled atmosphere branch mirrors SkyMath.Shade (keep in sync, like EdgeFrag mirrors OutlineMath). Screen-space: the
-        // gradient is a vertical ramp over NDC.y and the sun disc/halo is a screen-space distance to the sun's
-        // projected NDC position (SunNdc, computed on the CPU by SkyMath.ProjectSunToNdc so a DIRECTIONAL light with
-        // no position still lands on-screen). NDC is rebuilt from gl_FragCoord (upper-left on EVERY backend) + the
-        // render size (Res.xy = 1/width,1/height) - the same backend-independent convention DecalFrag uses, NOT an
-        // interpolated vertex NDC (which would flip on Vulkan against the geometry). Physical atmosphere appends
-        // the shared atmosphere UBO, sky-view texture and sampler after the legacy Sky uniform prefix.
+        // The disabled atmosphere branch mirrors SkyMath.Shade and derives NDC from gl_FragCoord to stay aligned
+        // with geometry on Vulkan. The physical branch appends its resources after the legacy Sky uniform prefix.
         public const string SkyFrag = "#version 450\n" + AtmosphereBindingsAt1Glsl
             + AtmosphereTransportGlsl + AtmosphereSkyConsumersGlsl + @"
 layout(set=0, binding=0) uniform Sky {

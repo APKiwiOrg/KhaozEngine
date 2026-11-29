@@ -1,0 +1,5 @@
+{
+  "programs": [
+    { "id": "a.one", "source": "one.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -175,17 +176,7 @@ namespace KhaozEngine.Tests.Gpu
                 ["WaterCausticSubtract"] = "WaterCausticRenderer subtract",
                 ["WaterCausticSheet"] = "WaterCausticRenderer sheet",
 
-                ["PostPalette"] = "PixelPostProcess pal",
-                ["PostEdge"] = "PixelPostProcess edge",
-                ["PostTemporalEdge"] = "PixelPostProcess temporal edge",
-                ["PostBlit"] = "PixelPostProcess blit",
-                ["PostFxaa"] = "PixelPostProcess fxaa",
-                ["PostTonemap"] = "PixelPostProcess tone",
-                ["PostDistortionApply"] = "PixelPostProcess apply",
                 ["PostTemporalSharpen"] = "TemporalSharpenPass",
-                ["PostBloomBright"] = "PixelPostProcess bright",
-                ["PostBloomBlur"] = "PixelPostProcess blur",
-                ["PostBloomComposite"] = "PixelPostProcess composite",
 
                 ["TransitionSolid"] = "TransitionRenderer solid",
                 ["TransitionCrossfade"] = "TransitionRenderer cross",
@@ -361,22 +352,58 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(problems.Count == 0, Report(problems));
         }
 
-        public static TheoryData<string, string, string> BundledPrograms => new()
+        static readonly (string Assembly, string Program, string Variant, string Pipeline)[] BundledProgramPipelines =
+        [
+            ("KhaozEngine.Render2D", "sprite", "", "SpriteBatch"),
+            ("KhaozEngine.Render2D", "sprite.masked", "", "SpriteBatch masked"),
+            ("KhaozEngine.Gpu", "scaledCopy", "", "GpuScaledCopy"),
+            ("KhaozEngine.Render3D", PostProgramIds.Blit, "", "PixelPostProcess blit"),
+            ("KhaozEngine.Render3D", PostProgramIds.Edge, "", "PixelPostProcess edge"),
+            ("KhaozEngine.Render3D", PostProgramIds.EdgeTemporal, "", "PixelPostProcess temporal edge"),
+            ("KhaozEngine.Render3D", PostProgramIds.Tonemap, "", "PixelPostProcess tone"),
+            ("KhaozEngine.Render3D", PostProgramIds.Tonemap, PostProgramIds.TonemapGradeVariant, "ColorGradeTonemap"),
+            ("KhaozEngine.Render3D", PostProgramIds.Fxaa, "", "PixelPostProcess fxaa"),
+            ("KhaozEngine.Render3D", PostProgramIds.BloomBright, "", "PixelPostProcess bright"),
+            ("KhaozEngine.Render3D", PostProgramIds.BloomBlur, "", "PixelPostProcess blur"),
+            ("KhaozEngine.Render3D", PostProgramIds.BloomComposite, "", "PixelPostProcess composite"),
+            ("KhaozEngine.Render3D", PostProgramIds.DistortionApply, "", "PixelPostProcess apply"),
+            ("KhaozEngine.Render3D", PostProgramIds.Palette, "", "PixelPostProcess pal"),
+        ];
+
+        public static TheoryData<string, string, string, string> BundledPrograms
         {
-            { "KhaozEngine.Render2D", "sprite", "SpriteBatch" },
-            { "KhaozEngine.Render2D", "sprite.masked", "SpriteBatch masked" },
-            { "KhaozEngine.Gpu", "scaledCopy", "GpuScaledCopy" },
-        };
+            get
+            {
+                var cases = new TheoryData<string, string, string, string>();
+                foreach (var (assembly, program, variant, pipeline) in BundledProgramPipelines)
+                    cases.Add(assembly, program, variant, pipeline);
+                return cases;
+            }
+        }
 
         /// <summary>A bundled program's binding table matches the layouts its pipeline is built with one to one.</summary>
         [Theory, MemberData(nameof(BundledPrograms))]
-        public void EveryBundledProgram_MatchesItsPipelineLayoutsExactly(string assembly, string program, string pipeline)
+        public void EveryBundledProgram_MatchesItsPipelineLayoutsExactly(string assembly, string program, string variant, string pipeline)
         {
             GpuShaderBundle bundle = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly));
             string[] slots = Assert.Single(VulkanDescriptorLimitTests.ShippedPipelines, p => p.Pipeline == pipeline).Slots;
 
-            GpuShaderBindingCheck.RequireMatches(bundle.Get(program),
+            GpuShaderBindingCheck.RequireMatches(bundle.Get(program, variant),
                 slots.Select(slot => VulkanDescriptorLimitTests.ShippedLayouts[slot]).ToArray());
+        }
+
+        public static TheoryData<string> BundleAssemblies => new(ShippedShaderBundles.Names);
+
+        [Theory, MemberData(nameof(BundleAssemblies))]
+        public void EveryBundledVariant_HasAPipeline(string assembly)
+        {
+            var bundle = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly));
+            var actual = bundle.Programs.Select(p => (p.Id, p.Variant)).OrderBy(p => p.Id, StringComparer.Ordinal)
+                .ThenBy(p => p.Variant, StringComparer.Ordinal);
+            var recorded = BundledProgramPipelines.Where(p => p.Assembly == assembly)
+                .Select(p => (p.Program, p.Variant)).OrderBy(p => p.Program, StringComparer.Ordinal)
+                .ThenBy(p => p.Variant, StringComparer.Ordinal);
+            Assert.Equal(actual, recorded);
         }
 
         /// <summary>

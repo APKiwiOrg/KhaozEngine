@@ -1,10 +1,4 @@
-# SHA-256 of the shader bundle KhaozEngine.Gpu embeds, then of each program, variant, stage and payload.
-# Every CI host compares against this file, so a pass on each leg proves the bundles are byte-identical.
+# SHA-256 of the exact shader bundle KhaozEngine.Gpu embeds.
+# Every CI host compares against this file.
 # Regenerate only with scripts/update-shader-bundle-hashes.sh, after the goldens pass.
 bundle 288ba5a2174253e607816066badfdc69820e98241c754cd6c644ea0026cdc751
-scaledCopy|vertex|spirv 50ceeb30c7480a46243f34af51ceda42ecdc6a683c1362efee3e9e0b32748eaa
-scaledCopy|vertex|msl c8acc6ebcf5326dfbe591bb1805b60b41bdebb84e11eb2a342c628ba627414b3
-scaledCopy|vertex|hlsl 6cefc5423f38dc0ad0a9a2c8212af3834d27b5f94959b024aee2ce0f60c9c48f
-scaledCopy|fragment|spirv 6fd4c08987eb4578b28f9563d73a9d66c98d0da245a2aa6a3bed7259ca487fd4
-scaledCopy|fragment|msl 9f1d1a8abf3e779a9c2e8464b1bb7603e39ea63a2695460a25c831e71de9958e
-scaledCopy|fragment|hlsl 1a2045e39dee6121ad84270001441b19c72cc7c251ae5b4fecebe9c3249437f1

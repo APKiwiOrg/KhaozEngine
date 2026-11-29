@@ -6,9 +6,9 @@ incumbent that used to sit behind all three was deleted in `18.0.0`
 ([#687](https://github.com/APKiwiOrg/KhaozEngine/issues/687)), and the shader toolchain it left behind was
 swapped out in the same release ([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)). `Veldrid.SPIRV`
 is gone. The runtime toolchain for GLSL shaders is `Silk.NET.Shaderc` (glslang, the GLSL to SPIR-V front end)
-plus `Silk.NET.SPIRV.Cross` (the MSL and HLSL back end), confined to `KhaozEngine.Gpu`. The 2D programs are Slang
-instead, compiled at build time into a bundle the engine assembly embeds ([SHADERS.md](SHADERS.md)), and the
-other families follow.
+plus `Silk.NET.SPIRV.Cross` (the MSL and HLSL back end), confined to `KhaozEngine.Gpu`. Slang programs
+compile at build time into bundles the owning assemblies embed. [SHADERS.md](SHADERS.md) lists the bundled
+programs.
 
 ## Equipment coverage verification boundary
 

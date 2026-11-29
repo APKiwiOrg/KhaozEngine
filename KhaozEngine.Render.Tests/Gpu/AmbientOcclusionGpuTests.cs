@@ -1,0 +1,91 @@
+using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace KhaozEngine.Tests.Gpu;
+
+[Collection("NativeDeviceLifecycle")]
+public sealed class AmbientOcclusionGpuTests(ITestOutputHelper output)
+{
+    const int Width = 17, Height = 13;
+
+    [GpuFact]
+    public void CompositeSubtractsOnlyFogTransmittedDiffuseAndPreservesDestinationAlpha()
+    {
+        using var gpu = GpuDeviceContext.CreateHeadless();
+        var device = gpu.GpuDevice;
+        using var targets = new RenderResources(device, Width, Height, hdrColor: false);
+        using var ao = new OpaqueAmbientOcclusion(device, targets);
+        var projection = Matrix4x4.CreateOrthographicOffCenter(-1.2f, .8f, -.8f, .6f, 0f, 1f);
+        var view = Matrix4x4.CreateRotationY(-MathF.PI / 2);
+        var viewProjection = view * projection;
+        var frame = new FrameView(view, projection, viewProjection, viewProjection, Vector3.Zero, Width, Height, 0, Vector2.Zero);
+        var settings = new AmbientOcclusionSettings { RadiusMeters = .95f, Strength = .8f };
+        var depths = new float[Width * Height];
+        var normals = new byte[depths.Length * 4];
+        for (int i = 0; i < depths.Length; i++)
+        {
+            depths[i] = i % Width < 8 ? .65f : .25f;
+            normals[4 * i] = 255;
+            normals[4 * i + 1] = normals[4 * i + 2] = 128;
+        }
+        device.UpdateTexture(targets.DepthColorTex, MemoryMarshal.AsBytes(depths.AsSpan()).ToArray(), 0, 0, Width, Height);
+        device.UpdateTexture(targets.NormalTex, normals, 0, 0, Width, Height);
+
+        Vector3 ambient = new(.75f, .5f, .25f), transmission = new(.4f, .25f, .6f);
+        Vector3 transmitted = ambient * transmission;
+        Color destination = new(200f / 255, 180f / 255, 160f / 255, 93f / 255);
+        byte[] baseline = Capture(Vector3.Zero, .75f, composite: false);
+        byte[] unattenuated = Capture(ambient, .75f);
+        byte[] fogged = Capture(transmitted, .75f);
+        Assert.Equal(baseline, Capture(transmitted, .25f));
+        Assert.Equal(baseline, Capture(Vector3.Zero, .75f));
+
+        int sample = (6 * Width + 7) * 4;
+        output.WriteLine($"Receiver RGB before AO: {Rgb(baseline, sample)}, unattenuated: {Rgb(unattenuated, sample)}, fogged: {Rgb(fogged, sample)}");
+        Vector3 fullLoss = Rgb(baseline, sample) - Rgb(unattenuated, sample);
+        Vector3 foggedLoss = Rgb(baseline, sample) - Rgb(fogged, sample);
+        Assert.True(fullLoss.X > 0 && fullLoss.Y > 0 && fullLoss.Z > 0, $"Unattenuated RGB loss: {fullLoss}");
+        Assert.True(foggedLoss.X > 0 && foggedLoss.Y > 0 && foggedLoss.Z > 0, $"Fogged RGB loss: {foggedLoss}");
+        Vector3 legacyDelta = Vector3.Abs(Rgb(unattenuated, sample) - new Vector3(195, 176, 158));
+        Assert.True(legacyDelta.X <= 1 && legacyDelta.Y <= 1 && legacyDelta.Z <= 1,
+            $"Difference from the GLSL receiver readback in byte values: {legacyDelta}");
+        Vector3 error = Vector3.Abs(foggedLoss - fullLoss * transmission);
+        Assert.True(error.X <= 1 && error.Y <= 1 && error.Z <= 1, $"RGB transmission error in byte values: {error}");
+        for (int i = 3; i < baseline.Length; i += 4)
+        {
+            Assert.Equal((byte)93, baseline[i]);
+            Assert.Equal(baseline[i], fogged[i]);
+            Assert.Equal(baseline[i], unattenuated[i]);
+        }
+
+        byte[] Capture(Vector3 diffuse, float coverage, bool composite = true)
+        {
+            using var commands = device.Factory.CreateCommandList();
+            using (GpuRecording.Open(device, commands, nameof(AmbientOcclusionGpuTests)))
+            {
+                Assert.True(ao.Prepare(commands, frame, settings, backgroundDepth: 1f));
+                commands.SetFramebuffer(ao.BlobFramebuffer);
+                commands.ClearColorTarget(0, destination);
+                commands.ClearColorTarget(1, new Color(diffuse.X, diffuse.Y, diffuse.Z, coverage));
+                if (composite)
+                {
+                    ao.DrawHorizon(commands);
+                    ao.DrawComposite(commands, targets.ColorDepthFB);
+                }
+            }
+            device.Submit(commands);
+            device.WaitForIdle();
+            return GpuReadback.ToRgba(device, targets.ColorTex, Width, Height);
+        }
+    }
+
+    static Vector3 Rgb(byte[] pixels, int offset) => new(pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+}

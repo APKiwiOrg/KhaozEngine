@@ -19,11 +19,13 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.transmittance`, `sky.multi-scattering`, `sky.sky-view` | `AtmosphereRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.background` | `SkyRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.starfield` | `StarfieldRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/ao/programs.json` | `ao.horizon`, `ao.composite` | `OpaqueAmbientOcclusion` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
 set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
 through the `khaoz.sprite` module, so both programs carry byte-identical vertex payloads. `Render3DShaderBundle`
-loads Render3D's bundle for the post chain, transitions, motion-vectors view, atmosphere LUTs and backgrounds.
+loads Render3D's bundle for the post chain, transitions, motion-vectors view, atmosphere LUTs, backgrounds
+and opaque ambient occlusion.
 The blit samples the chain output with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
 defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
@@ -48,8 +50,13 @@ solar disc in `khaoz.atmosphere`. Its physical branch selects discs from uniform
 feather derivatives run before the planet-limb test discards radiance. The starfield hashes a fixed cell
 grid in screen space. Both renderers load their programs at construction and reuse the shader sets when
 the output pipeline is rebuilt.
+The AO passes share geometry reconstruction through `khaoz.aoGeometry` and use integer mip-zero texels.
+Both layouts keep the point sampler at set 0, binding 3. The 160-byte frame block at binding 4 stores
+the inverse jittered projection, view matrix, projection scale and AO parameters in that order.
+The composite also binds the half-resolution loss texture at binding 5. See the
+[render pipeline](RENDER-PIPELINE.md#opaque-ambient-occlusion) for formats, blend and scheduling.
 The Effects shaders use `TonemapCommonGlsl` for display-space overlays. Render3D's remaining GLSL fullscreen
-stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, target outlines and the
+stage, `ShaderSources.FullscreenVert`, serves target outlines and the
 temporal resolve and its supporting passes. The GLSL programs go through `CreateShadersFromSpirv`.
 
 ## The manifest

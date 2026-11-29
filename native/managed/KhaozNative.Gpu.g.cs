@@ -23,7 +23,7 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_ALIGNMENT = 15,
     KHAOZ_GPU_REASON_OVERLAP = 16,
     KHAOZ_GPU_REASON_STAGING = 17,
-    KHAOZ_GPU_REASON_MAPPED = 18,
+    KHAOZ_GPU_REASON_USED_WHILE_MAPPED = 18,
     KHAOZ_GPU_REASON_NOT_MAPPED = 19,
     KHAOZ_GPU_REASON_DEVICE_LOST = 20,
     KHAOZ_GPU_REASON_DRIVER = 21,
@@ -35,6 +35,8 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_TEXTURE_BUSY = 27,
     KHAOZ_GPU_REASON_ALREADY_MAPPED = 28,
     KHAOZ_GPU_REASON_UPLOAD_DATA = 29,
+    KHAOZ_GPU_REASON_SAMPLER_ADDRESS = 30,
+    KHAOZ_GPU_REASON_SAMPLER_FILTER = 31,
 }
 
 internal enum khaoz_gpu_kind
@@ -94,6 +96,9 @@ internal partial struct khaoz_gpu_refusal
 
     [NativeTypeName("uint32_t")]
     public uint requested_map_mode;
+
+    [NativeTypeName("uint32_t")]
+    public uint invalid_value;
 }
 
 internal enum khaoz_gpu_validation_mode

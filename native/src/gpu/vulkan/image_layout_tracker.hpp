@@ -8,7 +8,7 @@ namespace khaoz::vulkan {
 
 struct tracked_image_range {
     VkImage handle;
-    VkImageSubresourceRange range;
+    VkImageSubresourceRange range; // Depth and stencil share a range on coupled images.
     VkImageLayout resting;
 };
 

@@ -92,8 +92,9 @@ Textures can be single-sample 2D images, arrays, single cubemaps or CPU-mappable
 resources. Supported formats are RGBA8, BGRA8 and R8 UNorm, R32, RG16, RGBA16 and RGBA32
 float, subject to the adapter's format and shape limits. Texture transfers select mip levels
 and array layers. Regional copies accept color formats with the same texel size. Staging maps
-expose mip 0 and layer 0. An ordinary texture map flushes setup and drains for read modes.
-A fenced map checks the fence and the texture's last submitted use without draining.
+expose mip 0 and layer 0. An ordinary map flushes setup and drains for read modes.
+A write map waits only through the staging resource's last submitted use before exposing
+host memory. A fenced texture map checks the fence and last submitted use without draining.
 Texture setup batches initial layout transitions and uploads before the next submit or drain.
 Each recording tracks layouts by image, aspect, mip and layer and restores resting layouts
 when it ends. Upload storage is reused after the

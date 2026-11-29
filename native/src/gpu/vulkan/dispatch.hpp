@@ -88,8 +88,13 @@ inline void require_readable_device(khaoz_gpu_handle owner) {
 }
 
 inline void require_unmapped(const buffer& target, khaoz_gpu_handle id) {
-    if (target.mapped)
-        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MAPPED, "The buffer is mapped", id);
+    if (const auto existing = target.mapping_mode()) {
+        khaoz_gpu_refusal details{};
+        details.reason = gpu::abi_u32(KHAOZ_GPU_REASON_USED_WHILE_MAPPED);
+        details.subject = id;
+        details.existing_map_mode = *existing;
+        throw gpu::refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The operation refers to an open staging map"};
+    }
 }
 
 inline void require_staging(const buffer& target, khaoz_gpu_handle id) {

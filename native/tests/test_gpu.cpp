@@ -284,7 +284,13 @@ TEST_SUITE("GpuDevice") {
         desc.address_w = 4;
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_sampler_create(device.id, &desc, &sampler, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT));
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_SAMPLER_ADDRESS));
+        CHECK(refusal.invalid_value == desc.address_w);
+        desc.address_w = abi_u32(KHAOZ_GPU_ADDRESS_BORDER);
+        desc.filter = 5;
+        CHECK(khaoz_gpu_sampler_create(device.id, &desc, &sampler, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_SAMPLER_FILTER));
+        CHECK(refusal.invalid_value == desc.filter);
         device.verify_and_close();
     }
 
@@ -643,12 +649,42 @@ TEST_SUITE("GpuWait") {
                                                       sizeof(result.destination), &result.completed, &result.refusal);
             return result;
         };
+        struct poll_result {
+            khaoz_status status{};
+            uint32_t signaled{1};
+            khaoz_gpu_refusal refusal{};
+        };
+        const auto poll = [&](khaoz_gpu_handle fence) {
+            poll_result result;
+            result.status = khaoz_gpu_fence_signaled(device.id, fence, &result.signaled, &result.refusal);
+            return result;
+        };
+        const auto foreign_poll = poll(foreign_fence);
+        const auto stale_poll = poll(stale);
+        const auto wrong_kind_poll = poll(target);
+        const auto valid_poll = poll(completion);
         const auto other = read(foreign_fence, 0);
         const auto revoked = read(stale, 0);
         const auto unaligned = read(completion, 1);
         const auto valid = read(completion, 0);
         control.invoke(gpu_fixture_command::release_submit);
         ok(submission.get());
+
+        CHECK(foreign_poll.status == KHAOZ_ERROR_WRONG_OWNER);
+        CHECK(foreign_poll.refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_OWNER));
+        CHECK(foreign_poll.refusal.subject == foreign_fence);
+        CHECK(foreign_poll.refusal.expected_owner == device.id);
+        CHECK(foreign_poll.refusal.actual_owner == foreign.id);
+        CHECK(stale_poll.status == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(stale_poll.refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_STALE));
+        CHECK(stale_poll.refusal.subject == stale);
+        CHECK(wrong_kind_poll.status == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(wrong_kind_poll.refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_KIND));
+        CHECK(wrong_kind_poll.refusal.subject == target);
+        CHECK(wrong_kind_poll.refusal.expected_kind == khaoz::gpu::abi_u32(KHAOZ_GPU_KIND_FENCE));
+        CHECK(wrong_kind_poll.refusal.actual_kind == khaoz::gpu::abi_u32(KHAOZ_GPU_KIND_BUFFER));
+        ok(valid_poll.status);
+        CHECK(valid_poll.signaled == 0);
 
         CHECK(other.status == KHAOZ_ERROR_WRONG_OWNER);
         CHECK(other.refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_OWNER));
@@ -675,6 +711,31 @@ TEST_SUITE("GpuWait") {
         CHECK(destination == contents);
         device.verify_and_close();
         foreign.verify_and_close();
+    }
+
+    TEST_CASE("OrdinaryTextureMapDeliversValidation") {
+        using khaoz::gpu::abi_u32;
+        const wait_control control;
+        headless device;
+        const khaoz_gpu_texture_desc desc{sizeof(desc),
+                                          KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                          1,
+                                          1,
+                                          1,
+                                          1,
+                                          abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM),
+                                          abi_u32(KHAOZ_GPU_TEXTURE_STAGING),
+                                          1,
+                                          0};
+        const auto texture = device.texture(desc);
+        control.invoke(gpu_fixture_command::report_validation_error);
+        CHECK(device.validation_errors.load() == 0);
+
+        khaoz_gpu_texture_mapping mapped{};
+        ok(khaoz_gpu_texture_try_map(device.id, texture, 0, abi_u32(KHAOZ_GPU_MAP_WRITE), &mapped, nullptr));
+        REQUIRE(mapped.data != nullptr);
+        CHECK(device.validation_errors.load() == 1);
+        ok(khaoz_gpu_texture_unmap(device.id, texture, nullptr));
     }
 
     TEST_CASE("ValidationSinkRunsOutsideSubmissionLock") {

@@ -844,11 +844,15 @@ is required. Messages are developer prose. `ParamName` and `ActualValue` keep th
 |---|---|---|
 | `GpuCopyAlignmentException`, `GpuCopyAlignmentRefusal.UnalignedOffset` | A copy or readback offset not divisible by four | `ParamName`, `ActualValue`, `Context`, `Side`, `AlignmentBytes`, optional `PayloadBytes`, `RecoveryOperation` |
 | `GpuRgbaReadbackException`, `GpuRgbaReadbackRefusal.SourceShapeMismatch` | A whole-source RGBA8 readback with incompatible format, mip count, sample count or dimensions | `ParamName`, `RequestedWidth`, `RequestedHeight`, `SourceWidth`, `SourceHeight`, `SourceFormat`, `SourceMipLevels`, `SourceSampleCount`, `MipReadbackOperation`, `ResolveOperation` |
-| `GpuStagingMapStateException`, `GpuStagingMapRefusal.AlreadyMapped` | A second map while the resource is mapped | `Backend`, `ExistingMode`, `RequestedMode` |
+| `GpuStagingMapStateException`, `GpuStagingMapRefusal.AlreadyMapped` | A map or mapped read while the resource is mapped | `Backend`, `ExistingMode`, `RequestedMode` |
+| `GpuStagingMapStateException`, `GpuStagingMapRefusal.UsedWhileMapped` | A copy, update or submit that uses a staging resource with an open map | `Backend`, `ExistingMode`, `Command` |
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.NotMapped` | An unmap without an open map | `Backend` |
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.CompletionNotSignaled` | A fenced read map before completion | `Command` |
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.MappingMissing` | A Vulkan staging write without mapped backing memory | `Backend` |
 | `GpuStagingMapArgumentException`, `GpuStagingMapRefusal.StagingUsageRequired` | A map or read of a resource without the required staging usage | `ParamName` where previously supplied, `Backend`, `ResourceKind`, `RequiredBufferUsage` or `RequiredTextureUsage` |
+
+The native Vulkan candidate enforces the `UsedWhileMapped` guard. Managed backends leave
+copy, update and submit ordering against an open map to the caller.
 
 The state exception derives from `InvalidOperationException`, the staging and shape argument exceptions
 from `ArgumentException`, and the alignment exception from `ArgumentOutOfRangeException`. A shape's

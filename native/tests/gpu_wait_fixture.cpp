@@ -33,6 +33,7 @@ bool require_validation_off{};
 bool hold_submit{};
 bool submit_entered{};
 bool report_during_submit{};
+bool release_only_waited_submissions{};
 
 void report_validation_error();
 
@@ -52,16 +53,16 @@ template <class Target, class Source> Target entry_point(Source address) {
 
 template <class F> F find(VkDevice device, const char* name) { return entry_point<F>(device_proc(device, name)); }
 
-VkResult release(VkDevice device) {
-    if (released == submitted)
+VkResult release(VkDevice device, uint64_t cutoff) {
+    if (released >= cutoff)
         return VK_SUCCESS;
     VkSemaphoreSignalInfo signal{};
     signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO;
     signal.semaphore = gate;
-    signal.value = submitted;
+    signal.value = cutoff;
     const auto result = find<PFN_vkSignalSemaphore>(device, "vkSignalSemaphore")(device, &signal);
     if (result == VK_SUCCESS)
-        released = submitted;
+        released = cutoff;
     return result;
 }
 
@@ -110,7 +111,8 @@ VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* 
     if (timeout != 0) {
         std::unique_lock lock(control);
         await_permission(lock);
-        const auto result = release(device);
+        const uint64_t cutoff = release_only_waited_submissions ? info->pValues[0] : submitted;
+        const auto result = release(device, cutoff);
         if (result != VK_SUCCESS)
             return result;
     }
@@ -123,7 +125,7 @@ VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
         if (std::exchange(fail_idle, false))
             return VK_ERROR_OUT_OF_HOST_MEMORY;
         await_permission(lock);
-        const auto result = release(device);
+        const auto result = release(device, submitted);
         if (result != VK_SUCCESS)
             return result;
     }
@@ -138,6 +140,7 @@ VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks*
     find<PFN_vkDestroyDevice>(device, "vkDestroyDevice")(device, allocator);
     held_device = VK_NULL_HANDLE;
     submitted = released = 0;
+    release_only_waited_submissions = false;
 }
 
 void report_validation_error() {
@@ -233,7 +236,7 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         wait_entered = false;
         break;
     case gpu_fixture_command::await_blocking_wait:
-        changed.wait(lock, [] { return wait_entered; });
+        changed.wait(lock, [] { return wait_entered || !hold_wait; });
         break;
     case gpu_fixture_command::release_blocking_wait:
         hold_wait = false;
@@ -267,6 +270,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::report_during_submit:
         report_during_submit = true;
+        break;
+    case gpu_fixture_command::release_only_waited_submissions:
+        release_only_waited_submissions = true;
         break;
     }
 }

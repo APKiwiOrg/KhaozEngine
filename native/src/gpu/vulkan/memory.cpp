@@ -40,7 +40,7 @@ buffer::buffer(VmaAllocator allocator, buffer_allocation request)
 }
 
 buffer::~buffer() {
-    if (mapped)
+    if (map_mode_)
         vmaUnmapMemory(allocator_, allocation_);
     vmaDestroyBuffer(allocator_, handle, allocation_);
 }
@@ -63,7 +63,6 @@ void* buffer::map(uint32_t mode) {
             check(result, "Could not invalidate the mapped buffer");
         }
     }
-    mapped = true;
     map_mode_ = mode;
     return data;
 }
@@ -73,7 +72,7 @@ void buffer::unmap() {
                                 ? VK_SUCCESS
                                 : vmaFlushAllocation(allocator_, allocation_, 0, size);
     vmaUnmapMemory(allocator_, allocation_);
-    mapped = false;
+    map_mode_.reset();
     check(result, "Could not flush the mapped buffer");
 }
 

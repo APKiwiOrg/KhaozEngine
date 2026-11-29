@@ -107,9 +107,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handl
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_SEALED, "Submit requires a sealed command list",
                    id);
         }
-        if (std::ranges::any_of(list->active->buffers, [](const auto& buffer) { return buffer->mapped; })) {
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MAPPED, "Submit refers to a mapped buffer", id);
-        }
+        for (const auto& resource : list->active->buffers)
+            require_unmapped(*resource, id);
         if (fences == nullptr && fence_count != 0) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "A nonempty fence span needs data");
         }
@@ -137,6 +136,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_fence_signaled(khaoz_gpu_handle owner, khaoz_g
                                                  khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
         output(signaled) = 0;
+        registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
+        registry().inspect(owner, id, KHAOZ_GPU_KIND_FENCE);
         const auto device = try_device_for(owner);
         if (device == nullptr)
             return;

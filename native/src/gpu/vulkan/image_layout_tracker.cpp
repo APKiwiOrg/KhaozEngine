@@ -53,8 +53,9 @@ void image_layout_tracker::initialize(VkCommandBuffer commands, const tracked_im
 void image_layout_tracker::transition(VkCommandBuffer commands, const tracked_image_range& image, image_use use) {
     barriers_.clear();
     const auto& range = image.range;
+    constexpr VkImageAspectFlags depth_stencil = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
     for (auto remaining = range.aspectMask; remaining != 0;) {
-        const auto aspect = std::bit_floor(remaining);
+        const auto aspect = (remaining & depth_stencil) == depth_stencil ? depth_stencil : std::bit_floor(remaining);
         remaining &= ~aspect;
         for (uint32_t mip = range.baseMipLevel; mip - range.baseMipLevel < range.levelCount; ++mip) {
             for (uint32_t layer = range.baseArrayLayer; layer - range.baseArrayLayer < range.layerCount; ++layer) {

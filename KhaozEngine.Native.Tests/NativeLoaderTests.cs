@@ -113,7 +113,8 @@ public sealed class NativeLoaderTests
                 [nameof(khaoz_gpu_refusal.reason), nameof(khaoz_gpu_refusal.driver_result), nameof(khaoz_gpu_refusal.subject),
                  nameof(khaoz_gpu_refusal.expected_owner), nameof(khaoz_gpu_refusal.actual_owner),
                  nameof(khaoz_gpu_refusal.expected_kind), nameof(khaoz_gpu_refusal.actual_kind),
-                 nameof(khaoz_gpu_refusal.existing_map_mode), nameof(khaoz_gpu_refusal.requested_map_mode)]);
+                 nameof(khaoz_gpu_refusal.existing_map_mode), nameof(khaoz_gpu_refusal.requested_map_mode),
+                 nameof(khaoz_gpu_refusal.invalid_value)]);
             CheckGpuLayout<khaoz_gpu_device_info>(native, ref member,
                 [nameof(khaoz_gpu_device_info.adapter_name), nameof(khaoz_gpu_device_info.validation_armed),
                  nameof(khaoz_gpu_device_info.validation_errors), nameof(khaoz_gpu_device_info.software_adapter),

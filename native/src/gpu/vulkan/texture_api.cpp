@@ -19,8 +19,8 @@ const std::shared_ptr<buffer>& staging_for(const texture& value, khaoz_gpu_handl
 }
 
 void require_texture_unmapped(const texture& value, khaoz_gpu_handle id) {
-    if (value.staging != nullptr && value.staging->mapped)
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MAPPED, "The texture is mapped", id);
+    if (value.staging != nullptr)
+        require_unmapped(*value.staging, id);
 }
 
 void require_distinct_plane(const texture& source, texture_plane a, const texture& target, texture_plane b,
@@ -142,6 +142,10 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
     // NOLINTEND(bugprone-easily-swappable-parameters)
     return call(refusal, [&] {
         output(mapping) = {};
+        auto device = fence_id == 0 ? device_for(owner) : nullptr;
+        std::optional<deliver_validation_on_exit> delivery;
+        if (device != nullptr)
+            delivery.emplace(*device);
         require_map_mode(mode);
         require_readable_device(owner);
         const auto resource = registry().inspect(owner, id, KHAOZ_GPU_KIND_TEXTURE);
@@ -155,7 +159,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_STAGING, "The texture requires staging usage", id);
         require_map_closed(resource.map_mode(), {id, mode});
 
-        const auto device = device_for(owner);
+        if (device == nullptr)
+            device = device_for(owner);
         std::unique_lock lock(device->mutex);
         device->require_live();
         auto target = texture_for(owner, id);
@@ -168,11 +173,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
                 target->staging->last_use > through) {
                 return;
             }
-        } else if (mode == abi_u32(KHAOZ_GPU_MAP_WRITE)) {
-            device->flush_texture_setup();
         } else {
             do {
-                if (!device->wait(lock, std::numeric_limits<uint64_t>::max())) {
+                if (!device->wait_for_map(lock, *target->staging, mode)) {
                     refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "Could not drain GPU work before mapping", id);
                 }
                 device->require_live();
@@ -193,7 +196,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_unmap(khaoz_gpu_handle owner, khaoz_gp
     return with_device(owner, refusal, [&](auto&, auto&) {
         const auto target = texture_for(owner, id);
         const auto& staging = staging_for(*target, id);
-        if (!staging->mapped)
+        if (!staging->mapping_mode())
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The texture is not mapped", id);
         registry().set_map(id, std::nullopt);
         staging->unmap();

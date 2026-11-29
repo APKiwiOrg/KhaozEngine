@@ -15,12 +15,12 @@ public sealed class GpuStagingMapStateException : InvalidOperationException
     /// <summary>The backend refusing the map state, when the rule is backend-specific.</summary>
     public GpuBackendKind? Backend { get; init; }
 
-    /// <summary>The mode of the open mapping for an already-mapped refusal.</summary>
+    /// <summary>The mode of the open mapping when the resource is already mapped or used while mapped.</summary>
     public GpuMapMode? ExistingMode { get; init; }
 
     /// <summary>The requested mode for an already-mapped refusal.</summary>
     public GpuMapMode? RequestedMode { get; init; }
 
-    /// <summary>The fenced-map command whose completion is not signaled.</summary>
+    /// <summary>The command refused while a completion fence is pending or the resource is mapped.</summary>
     public string? Command { get; init; }
 }

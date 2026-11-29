@@ -1,7 +1,5 @@
 #include "dispatch.hpp"
 
-#include <limits>
-
 using namespace khaoz::gpu;
 using namespace khaoz::vulkan;
 
@@ -53,7 +51,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_h
         require_map_closed(registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER).map_mode(), {id, mode});
 
         do {
-            if (!device.wait(lock, std::numeric_limits<uint64_t>::max()))
+            if (!device.wait_for_map(lock, *target, mode))
                 refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "Could not drain GPU work before mapping", id);
             device.require_live();
             target = buffer_for(owner, id);
@@ -69,7 +67,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu
     return with_device(owner, refusal, [&](auto&, auto&) {
         auto target = buffer_for(owner, id);
         require_staging(*target, id);
-        if (!target->mapped) {
+        if (!target->mapping_mode()) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The buffer is not mapped", id);
         }
         registry().set_map(id, std::nullopt);
@@ -92,8 +90,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle owner, khaoz_
         require_range(buffer_record.payload(), {offset, length}, id);
         if (!buffer_record.has(handle_flag::staging))
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_STAGING, "The buffer requires staging usage", id);
-        if (buffer_record.has(handle_flag::mapped))
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MAPPED, "The buffer is mapped", id);
+        constexpr auto read = abi_u32(KHAOZ_GPU_MAP_READ);
+        require_map_closed(buffer_record.map_mode(), {id, read});
         if (offset % 4 != 0)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALIGNMENT, "The read offset must be aligned", id);
 
@@ -109,7 +107,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle owner, khaoz_
         const auto completion = registry().try_get<khaoz::vulkan::fence>(owner, fence_id, KHAOZ_GPU_KIND_FENCE);
         if (completion == nullptr)
             return;
-        require_unmapped(*target, id);
+        require_map_closed(target->mapping_mode(), {id, read});
 
         require_readable_device(owner);
         if (device->is_closing())

@@ -2,6 +2,7 @@ gpu.Abi.DescriptorSize
 gpu.Abi.DescriptorVersion
 gpu.Abi.InvalidDevice
 gpu.Abi.LoaderUnavailable
+gpu.Abi.LayoutTrackerKeepsDepthStencilCoupled
 gpu.Abi.RefusesCaseOnlyFilter
 gpu.Device.HeadlessDevice
 gpu.Device.BufferTransfer
@@ -19,3 +20,4 @@ gpu.Wait.PollAndReadDoNotWaitBehindAnActiveDrain
 gpu.Wait.PollAndReadDoNotWaitBehindSubmission
 gpu.Wait.ValidationSinkRunsOutsideSubmissionLock
 gpu.Wait.ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice
+gpu.Wait.OrdinaryTextureMapDeliversValidation

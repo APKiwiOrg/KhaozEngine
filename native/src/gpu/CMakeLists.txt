@@ -14,9 +14,10 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp)
 
 if(BUILD_TESTING)
-    add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp)
+    add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
+        ../../tests/test_gpu_image_layout.cpp vulkan/image_layout_tracker.cpp)
     target_include_directories(khaoz_native_gpu_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(khaoz_native_gpu_tests PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+    target_link_libraries(khaoz_native_gpu_tests PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings Threads::Threads khaoz_native_gpu_deps)
     set_target_properties(khaoz_native_gpu_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     set(portable_ctest "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake")
@@ -54,7 +55,7 @@ if(BUILD_TESTING)
         endforeach()
     endfunction()
 
-    add_gpu_suite(Abi DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable)
+    add_gpu_suite(Abi DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled)
     add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
@@ -72,7 +73,7 @@ if(BUILD_TESTING)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait InconclusiveWait LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
             PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
-            ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice)
+            ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation)
 
     endif()
 endif()

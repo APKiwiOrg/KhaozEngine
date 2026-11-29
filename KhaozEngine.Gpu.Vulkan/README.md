@@ -1963,6 +1963,11 @@ The internal headless candidate uses the native GPU domain for buffer and textur
 samplers, submission and readback. See [the native package](../native/README.md#gpu-domain) for
 supported texture formats, validation and runtime requirements.
 
+A candidate write map waits for the staging resource's last submitted use before exposing
+host memory. The wait targets that submission and runs outside the device lock.
+The managed Vulkan write map has no GPU wait, so callers using it must avoid overlapping
+GPU access themselves.
+
 
 See [docs/DEPENDENCY-SEAMS.md](../docs/DEPENDENCY-SEAMS.md), "Out-of-package graphics backends", for the
 inverted-edge pattern this package is the second instance of.

@@ -19,6 +19,7 @@ internal sealed class CandidateFixture : IDisposable
         HoldSubmit = 10,
         AwaitSubmit = 11,
         ReleaseSubmit = 12,
+        ReleaseOnlyWaitedSubmissions = 14,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

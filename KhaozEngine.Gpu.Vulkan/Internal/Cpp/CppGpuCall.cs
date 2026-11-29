@@ -52,6 +52,17 @@ internal static unsafe class CppGpuCall
                 ExistingMode = (GpuMapMode)refusal.existing_map_mode,
                 RequestedMode = (GpuMapMode)refusal.requested_map_mode,
             },
+            KHAOZ_GPU_REASON_USED_WHILE_MAPPED => new GpuStagingMapStateException(
+                GpuStagingMapRefusal.UsedWhileMapped, message)
+            {
+                Backend = GpuBackendKind.VulkanNative,
+                ExistingMode = (GpuMapMode)refusal.existing_map_mode,
+                Command = operation,
+            },
+            KHAOZ_GPU_REASON_SAMPLER_ADDRESS =>
+                new ArgumentOutOfRangeException("value", (GpuSamplerAddress)refusal.invalid_value, message),
+            KHAOZ_GPU_REASON_SAMPLER_FILTER =>
+                new ArgumentOutOfRangeException("value", (GpuSamplerFilter)refusal.invalid_value, message),
             KHAOZ_GPU_REASON_NOT_MAPPED => MapState(GpuStagingMapRefusal.NotMapped, operation, message),
             KHAOZ_GPU_REASON_UNSUPPORTED => Unsupported(operation),
             KHAOZ_GPU_REASON_FENCE_BUSY => new VulkanResultException(VulkanResultRefusal.CompletionFenceArmed, message)

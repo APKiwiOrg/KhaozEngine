@@ -98,6 +98,7 @@ class device {
     void recycle_upload(std::shared_ptr<buffer> chunk) noexcept;
     uint64_t poll();
     bool wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns);
+    bool wait_for_map(std::unique_lock<std::mutex>& lock, const buffer& target, uint32_t mode);
     void close(std::unique_lock<std::mutex>& lock);
     void cancel_close() { closing_ = false; }
     void release() noexcept;
@@ -116,6 +117,12 @@ class device {
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
     uint64_t submit_recording(const std::shared_ptr<recording>& work);
+    struct timeline_wait {
+        uint64_t cutoff;
+        uint64_t timeout_ns;
+    };
+
+    bool wait_until(std::unique_lock<std::mutex>& lock, timeline_wait request);
     void retire_completed();
     void publish_fault(VkResult result);
 

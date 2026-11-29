@@ -30,7 +30,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_ALIGNMENT = 15,
     KHAOZ_GPU_REASON_OVERLAP = 16,
     KHAOZ_GPU_REASON_STAGING = 17,
-    KHAOZ_GPU_REASON_MAPPED = 18,
+    KHAOZ_GPU_REASON_USED_WHILE_MAPPED = 18,
     KHAOZ_GPU_REASON_NOT_MAPPED = 19,
     KHAOZ_GPU_REASON_DEVICE_LOST = 20,
     KHAOZ_GPU_REASON_DRIVER = 21,
@@ -41,7 +41,9 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_LOADER_VERSION = 26,
     KHAOZ_GPU_REASON_TEXTURE_BUSY = 27,
     KHAOZ_GPU_REASON_ALREADY_MAPPED = 28,
-    KHAOZ_GPU_REASON_UPLOAD_DATA = 29
+    KHAOZ_GPU_REASON_UPLOAD_DATA = 29,
+    KHAOZ_GPU_REASON_SAMPLER_ADDRESS = 30,
+    KHAOZ_GPU_REASON_SAMPLER_FILTER = 31
 };
 
 enum khaoz_gpu_kind {
@@ -76,6 +78,7 @@ typedef struct khaoz_gpu_refusal {
     uint32_t actual_kind;
     uint32_t existing_map_mode;
     uint32_t requested_map_mode;
+    uint32_t invalid_value;
 } khaoz_gpu_refusal;
 
 enum khaoz_gpu_validation_mode {
@@ -282,7 +285,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_hand
                                                                   khaoz_gpu_handle source, khaoz_gpu_handle target,
                                                                   const khaoz_gpu_texture_copy_desc* region,
                                                                   khaoz_gpu_refusal* refusal);
-/* A zero fence flushes setup and drains for read modes. A fenced read returns null while completion is pending. */
+/* A zero fence flushes setup, then drains for read modes or waits for the texture's last use for write mode. */
+/* A fenced read returns null while completion is pending. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle device, khaoz_gpu_handle texture,
                                                             khaoz_gpu_handle fence, uint32_t mode,
                                                             khaoz_gpu_texture_mapping* mapping,

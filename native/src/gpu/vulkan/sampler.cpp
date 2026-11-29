@@ -9,6 +9,13 @@ namespace {
 
 using namespace khaoz::gpu;
 
+[[noreturn]] void refuse_sampler_value(khaoz_gpu_reason reason, uint32_t value, const char* message) {
+    khaoz_gpu_refusal details{};
+    details.reason = abi_u32(reason);
+    details.invalid_value = value;
+    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, message};
+}
+
 VkSamplerAddressMode address(uint32_t mode) {
     switch (mode) {
     case abi_u32(KHAOZ_GPU_ADDRESS_WRAP):
@@ -20,7 +27,7 @@ VkSamplerAddressMode address(uint32_t mode) {
     case abi_u32(KHAOZ_GPU_ADDRESS_BORDER):
         return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
     default:
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "The sampler address mode is invalid");
+        refuse_sampler_value(KHAOZ_GPU_REASON_SAMPLER_ADDRESS, mode, "The sampler address mode is invalid");
     }
 }
 
@@ -28,7 +35,7 @@ VkSamplerAddressMode address(uint32_t mode) {
 
 sampler::sampler(const device& owner, const khaoz_gpu_sampler_desc& request) : owner_(owner) {
     if (request.filter > gpu::abi_u32(KHAOZ_GPU_FILTER_ANISOTROPIC)) {
-        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "The sampler filter is invalid");
+        refuse_sampler_value(KHAOZ_GPU_REASON_SAMPLER_FILTER, request.filter, "The sampler filter is invalid");
     }
     const auto& limits = owner.physical.properties.limits;
     const auto bias = owner.sampler_lod_bias ? static_cast<float>(request.mip_lod_bias) : 0.0f;

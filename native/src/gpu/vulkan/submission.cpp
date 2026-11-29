@@ -111,25 +111,39 @@ bool device::wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
         return true;
     require_live();
     flush_texture_setup();
-    if (completed_ == submitted_) {
+    return wait_until(lock, {submitted_, timeout_ns});
+}
+
+bool device::wait_for_map(std::unique_lock<std::mutex>& lock, const buffer& target, uint32_t mode) {
+    constexpr auto forever = std::numeric_limits<uint64_t>::max();
+    if (mode != gpu::abi_u32(KHAOZ_GPU_MAP_WRITE))
+        return wait(lock, forever);
+    flush_texture_setup();
+    const auto cutoff = target.last_use;
+    if (cutoff > completed_)
+        poll();
+    return wait_until(lock, {cutoff, forever});
+}
+
+bool device::wait_until(std::unique_lock<std::mutex>& lock, timeline_wait request) {
+    if (request.cutoff <= completed_) {
         retire_completed();
         return true;
     }
     auto wait_info = info<VkSemaphoreWaitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO);
     wait_info.semaphoreCount = 1;
     wait_info.pSemaphores = &timeline_;
-    const uint64_t cutoff = submitted_;
-    wait_info.pValues = &cutoff;
+    wait_info.pValues = &request.cutoff;
     ++active_waits_;
     lock.unlock();
-    const VkResult result = api.vkWaitSemaphores(handle, &wait_info, timeout_ns);
+    const VkResult result = api.vkWaitSemaphores(handle, &wait_info, request.timeout_ns);
     lock.lock();
     if (--active_waits_ == 0)
         waits_drained_.notify_all();
     if (result == VK_TIMEOUT)
         return false;
     queue_check(result, "Could not wait for GPU completion");
-    completed_ = std::max(completed_, cutoff);
+    completed_ = std::max(completed_, request.cutoff);
     retire_completed();
     return true;
 }

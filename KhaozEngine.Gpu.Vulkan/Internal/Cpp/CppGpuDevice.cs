@@ -6,7 +6,6 @@ using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
-using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
@@ -198,7 +197,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
             {
                 (khaoz_gpu_kind.KHAOZ_GPU_KIND_COMMANDS, var subject) when subject == commandHandle => "cl",
                 (khaoz_gpu_kind.KHAOZ_GPU_KIND_FENCE, var subject) when fences.Contains(subject) => completionParameter,
-                _ => refusal.reason == (uint)KHAOZ_GPU_REASON_MAPPED ? "cl" : null,
+                _ => null,
             };
             Check(status, in refusal, nameof(Submit), parameter);
         }

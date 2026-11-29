@@ -17,4 +17,5 @@ enum class gpu_fixture_command : uint8_t {
     await_submit,
     release_submit,
     report_during_submit,
+    release_only_waited_submissions,
 };

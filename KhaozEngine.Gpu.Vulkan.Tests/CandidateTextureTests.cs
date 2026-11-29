@@ -136,6 +136,68 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void IdleTextureWriteMapDoesNotDrainUnrelatedWork()
+    {
+        using var device = Open();
+        using var staging = CreateTexture(device, GpuTextureUsage.Staging);
+        using var unrelated = CreateTexture(device, GpuTextureUsage.Staging);
+        using var completion = device.Factory.CreateFence();
+        using var commands = device.Factory.CreateCommandList();
+        RecordTextureUpload(device, commands, unrelated);
+        device.Submit(commands, completion);
+        Assert.False(completion.Signaled);
+
+        MappedData mapped = device.Map(staging, GpuMapMode.Write);
+        device.Unmap(staging);
+        Assert.NotEqual(IntPtr.Zero, mapped.Data);
+        Assert.False(completion.Signaled);
+        device.WaitForIdle();
+        Assert.True(completion.Signaled);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public async Task InUseTextureWriteMapWaitsOnlyForItsLastSubmission()
+    {
+        using var fixture = new CandidateFixture();
+        using var device = Open();
+        using var staging = CreateTexture(device, GpuTextureUsage.Staging);
+        using var unrelated = CreateTexture(device, GpuTextureUsage.Staging);
+        using var completion = device.Factory.CreateFence();
+        using var later = device.Factory.CreateFence();
+        using var commands = device.Factory.CreateCommandList();
+        RecordTextureUpload(device, commands, staging);
+        device.Submit(commands, completion);
+        RecordTextureUpload(device, commands, unrelated);
+        device.Submit(commands, later);
+
+        fixture.Invoke(CandidateFixture.Command.ReleaseOnlyWaitedSubmissions);
+        fixture.Invoke(CandidateFixture.Command.HoldBlockingWait);
+        Task entered = Task.Run(() => fixture.Invoke(CandidateFixture.Command.AwaitBlockingWait));
+        Task<MappedData> mapping = Task.Run(() => device.Map(staging, GpuMapMode.Write));
+        try
+        {
+            Assert.Same(entered, await Task.WhenAny(entered, mapping));
+            Assert.False(mapping.IsCompleted);
+            Assert.False(completion.Signaled);
+        }
+        finally
+        {
+            fixture.Invoke(CandidateFixture.Command.ReleaseBlockingWait);
+            await entered;
+            await mapping;
+            device.Unmap(staging);
+        }
+        Assert.True(completion.Signaled);
+        Assert.False(later.Signaled);
+        device.WaitForIdle();
+        Assert.True(later.Signaled);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
     public void MappedTextureRefusalsBelongToTheCopyAndSubmitOperations()
     {
         using var device = Open();
@@ -146,8 +208,10 @@ public sealed partial class CandidateTests
         _ = device.Map(staging, GpuMapMode.Write);
         try
         {
-            var error = Assert.Throws<ArgumentException>(() => commands.CopyTexture(texture, staging));
-            Assert.Equal("dst", error.ParamName);
+            AssertUsedWhileMapped(device, GpuMapMode.Write, nameof(IGpuCommandList.CopyTexture),
+                () => commands.CopyTexture(texture, staging));
+            AssertUsedWhileMapped(device, GpuMapMode.Write, nameof(IGpuDevice.UpdateTexture),
+                () => device.UpdateTexture(staging, [21, 34, 55, 255], 0, 0, 1, 1));
         }
         finally
         {
@@ -159,8 +223,8 @@ public sealed partial class CandidateTests
         _ = device.Map(staging, GpuMapMode.Write);
         try
         {
-            var error = Assert.Throws<ArgumentException>(() => device.Submit(commands));
-            Assert.Equal("cl", error.ParamName);
+            AssertUsedWhileMapped(device, GpuMapMode.Write, nameof(IGpuDevice.Submit),
+                () => device.Submit(commands));
         }
         finally
         {
@@ -172,13 +236,16 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void SamplerFactoryForwardsInvalidAddressMode()
+    public void SamplerFactoryReportsInvalidEnumValues()
     {
         using var device = Open();
-        var error = Assert.Throws<ArgumentException>(() => device.Factory.CreateSampler(new(
+        var address = Assert.Throws<ArgumentOutOfRangeException>(() => device.Factory.CreateSampler(new(
             GpuSamplerFilter.MinLinearMagLinearMipLinear, GpuSamplerAddress.Mirror,
             GpuSamplerAddress.Clamp, (GpuSamplerAddress)4)));
-        Assert.Equal("d", error.ParamName);
+        Assert.Equal((GpuSamplerAddress)4, address.ActualValue);
+        var filter = Assert.Throws<ArgumentOutOfRangeException>(() => device.Factory.CreateSampler(new(
+            (GpuSamplerFilter)5, GpuSamplerAddress.Mirror, GpuSamplerAddress.Clamp, GpuSamplerAddress.Border)));
+        Assert.Equal((GpuSamplerFilter)5, filter.ActualValue);
         using var sampler = device.Factory.CreateSampler(new(GpuSamplerFilter.MinLinearMagLinearMipLinear,
             GpuSamplerAddress.Mirror, GpuSamplerAddress.Clamp, GpuSamplerAddress.Border));
         AssertValidated(device);

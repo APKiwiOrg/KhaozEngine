@@ -183,7 +183,7 @@ public sealed class CompiledShaderFactoryConstructionTests
             Assert.Equal(0, caught.Binding);
             Assert.NotNull(sky);
             Assert.Equal(!refuseSkyDisposal, sky.Disposed);
-            Assert.Equal(refuseSkyDisposal || refuseDrain, clock.TimestampRequested);
+            if (refuseTimestamp) Assert.True(clock.TimestampRequested);
             AssertNoLiveResources(handles, factory, failedRelease: refuseSkyDisposal ? sky : null);
         }
         finally

@@ -109,6 +109,7 @@ jobs:
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           Push-Location native
           cmake --preset $env:PRESET
+          python scripts/check-physics-fp-scope.py "out/build/$env:PRESET/compile_commands.json"
           cmake --build --preset $env:PRESET
           ctest --preset $env:PRESET --no-tests=error
           Pop-Location
@@ -241,6 +242,7 @@ jobs:
           set -o pipefail
           cmake --preset linux-x64
           python3 scripts/check-vendored-includes.py -p out/build/linux-x64
+          python3 scripts/check-physics-fp-scope.py out/build/linux-x64/compile_commands.json
           git ls-files -z -- 'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' | xargs -0 clang-format --dry-run --Werror --
           python3 -c '
           import json

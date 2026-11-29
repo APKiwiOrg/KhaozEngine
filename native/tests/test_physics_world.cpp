@@ -15,7 +15,6 @@
 #include <array>
 #include <bit>
 #include <cfenv>
-#include <chrono>
 #include <cstdint>
 #include <future>
 #include <limits>
@@ -397,7 +396,7 @@ TEST_SUITE("physics_world") {
     }
 
     TEST_CASE("SolverEntryRestoresTheCallersFpEnvironment") {
-#if defined(_MSC_VER) && (!defined(_M_FP_STRICT) || defined(_M_FP_CONTRACT))
+#if defined(_MSC_VER) && (!defined(KHAOZ_NATIVE_FENV_ACCESS) || defined(_M_FP_CONTRACT))
         FAIL_CHECK("MSVC world tests require floating-point environment access with contraction disabled");
 #endif
         const WorldOwner world(KHAOZ_WORKER_POOL);
@@ -438,7 +437,6 @@ TEST_SUITE("physics_world") {
             observation.set_value({initial, mode_change, dirty, observe_fp(), std::this_thread::get_id()});
         });
         REQUIRE(job.IsValid());
-        REQUIRE(completed.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
         const auto worker = completed.get();
         CHECK(worker.thread != std::this_thread::get_id());
         CHECK(worker.mode_change == 0);

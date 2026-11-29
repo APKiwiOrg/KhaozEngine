@@ -47,18 +47,34 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
     }
 
     [Fact]
-    public void Touching_a_module_or_an_included_manifest_rebuilds_the_bundle()
+    public void The_bundle_rebuilds_when_shader_inputs_change()
     {
         Assert.True(_project.FirstBuild.Exit == 0, _project.FirstBuild.Output);
         Assert.True(File.Exists(_project.Bundle), _project.Bundle);
         var baseline = File.GetLastWriteTimeUtc(_project.Bundle);
 
+        var familyManifest = Path.Combine(_project.Shaders, "a", "programs.json");
         var afterModule = RebuildAfterTouch(Path.Combine(_project.Shaders, "khaoz", "shared.slang"), baseline);
-        var afterManifest = RebuildAfterTouch(Path.Combine(_project.Shaders, "a", "programs.json"), afterModule);
+        var afterManifest = RebuildAfterTouch(familyManifest, afterModule);
 
         var unchanged = _project.Build();
         Assert.True(unchanged.Exit == 0, unchanged.Output);
         Assert.Equal(afterManifest, File.GetLastWriteTimeUtc(_project.Bundle));
+
+        var manifestBytes = File.ReadAllBytes(familyManifest);
+        var manifestTime = File.GetLastWriteTimeUtc(familyManifest);
+        File.Delete(familyManifest);
+        try
+        {
+            var missing = _project.Build();
+            Assert.True(missing.Exit != 0, missing.Output);
+            Assert.Contains(nameof(ShaderBuildFailure.ManifestInvalid), missing.Output);
+        }
+        finally
+        {
+            File.WriteAllBytes(familyManifest, manifestBytes);
+            File.SetLastWriteTimeUtc(familyManifest, manifestTime);
+        }
     }
 
     private DateTime RebuildAfterTouch(string input, DateTime previousBuild)

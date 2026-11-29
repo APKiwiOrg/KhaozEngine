@@ -165,11 +165,14 @@ which does nothing for a project without the property. With it, the project gain
 `KhaozBuildShaders` declares its inputs and its one output, so a build with nothing changed skips the tool
 and embeds the existing bundle. The inputs are the root manifest, every `programs.json` under its folder
 (`KhaozShaderManifestPart`), every `*.slang` file under the same folder (`KhaozShaderSource`, which a project
-can extend), `build/slangc.pins.json` and the tool assembly. The explicit include and program lists determine
-bundle membership.
-A tool rebuild therefore rebuilds every bundle, and a tool change runs full Product CI. The tool writes the
-bundle through a rename, so MSBuild never sees a half-written output. Design-time builds skip the target, and
-`dotnet clean` removes the bundle.
+can extend), `build/slangc.pins.json` and the tool assembly. The target also depends on a list of those input
+paths in the intermediate directory. MSBuild rewrites the list only when it changes, so adding or removing an
+input reruns the tool even if the remaining input timestamps stay the same. The explicit include and program
+lists determine bundle membership.
+
+A tool rebuild rebuilds every bundle, and a tool change runs full Product CI. The tool writes the bundle
+through a rename, so MSBuild never sees a half-written output. Design-time builds skip the target, and
+`dotnet clean` removes the bundle and the input list.
 
 ### Compiling
 

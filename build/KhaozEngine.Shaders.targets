@@ -5,6 +5,7 @@
     <KhaozShaderBuildProject>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'tools', 'KhaozEngine.ShaderBuild', 'KhaozEngine.ShaderBuild.csproj'))</KhaozShaderBuildProject>
     <KhaozShaderPins Condition="'$(KhaozShaderPins)' == ''">$(MSBuildThisFileDirectory)slangc.pins.json</KhaozShaderPins>
     <KhaozShaderBundle>$(IntermediateOutputPath)khaoz.shaders.json</KhaozShaderBundle>
+    <_KhaozShaderInputList>$(IntermediateOutputPath)khaoz.shaders.inputs</_KhaozShaderInputList>
     <KhaozShaderDotnet>$(DOTNET_HOST_PATH)</KhaozShaderDotnet>
     <KhaozShaderDotnet Condition="'$(KhaozShaderDotnet)' == ''">dotnet</KhaozShaderDotnet>
     <_KhaozShaderManifestDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$([System.IO.Path]::GetDirectoryName('$(KhaozShaderManifest)'))'))</_KhaozShaderManifestDirectory>
@@ -22,10 +23,22 @@
     <KhaozShaderManifestPart Include="$(_KhaozShaderManifestDirectory)**/programs.json" />
   </ItemGroup>
 
+  <!-- MSBuild compares only current input paths, so a deletion must update an input that remains. -->
+  <Target Name="_KhaozRecordShaderInputs"
+          Condition="'$(KhaozShaderManifest)' != '' and '$(DesignTimeBuild)' != 'true'"
+          DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <_KhaozShaderInput Include="$(KhaozShaderManifest);@(KhaozShaderManifestPart);@(KhaozShaderSource);$(KhaozShaderPins);@(KhaozShaderBuildTool)" />
+      <FileWrites Include="$(_KhaozShaderInputList)" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_KhaozShaderInputList)" Lines="@(_KhaozShaderInput->'%(FullPath)')"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
   <Target Name="KhaozBuildShaders"
           Condition="'$(KhaozShaderManifest)' != '' and '$(DesignTimeBuild)' != 'true'"
-          DependsOnTargets="ResolveProjectReferences"
-          Inputs="$(KhaozShaderManifest);@(KhaozShaderManifestPart);@(KhaozShaderSource);$(KhaozShaderPins);@(KhaozShaderBuildTool)"
+          DependsOnTargets="_KhaozRecordShaderInputs"
+          Inputs="@(_KhaozShaderInput);$(_KhaozShaderInputList)"
           Outputs="$(KhaozShaderBundle)">
     <Error Condition="'@(KhaozShaderBuildTool)' == ''" Text="KhaozEngine.ShaderBuild did not report its assembly path, so $(KhaozShaderManifest) cannot be compiled." />
     <PropertyGroup>

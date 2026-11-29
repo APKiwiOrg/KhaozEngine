@@ -99,6 +99,28 @@ public sealed class ShaderManifestTests : IDisposable
     }
 
     [Fact]
+    public void The_cli_diagnostic_names_the_invalid_family_manifest()
+    {
+        WriteFamily("""{ "programs": false }""");
+        var root = Write("""{ "include": ["a/programs.json"] }""");
+        var child = Path.Combine(_folder, "a", "programs.json");
+        using var error = new StringWriter();
+
+        var exit = Program.Run(
+            [
+                "--manifest", root,
+                "--out", Path.Combine(_folder, "bundle.json"),
+                "--pins", Path.Combine(AppContext.BaseDirectory, "slangc.pins.json"),
+                "--slangc", BundleBuildTests.PinnedSlangc.Value,
+            ],
+            TextWriter.Null,
+            error);
+
+        Assert.Equal(2, exit);
+        Assert.Contains(child.Replace('\\', '/'), error.ToString().Replace('\\', '/'), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void An_included_manifest_that_includes_again_is_refused()
     {
         WriteFamily("""{ "include": ["b/programs.json"], "programs": [] }""");

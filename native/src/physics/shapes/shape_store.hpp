@@ -27,6 +27,7 @@ struct RepresentedLeaf {
 struct RepresentedGeometry {
     std::vector<RepresentedLeaf> leaves;
     std::vector<khaoz_geometry_leaf> records;
+    std::vector<khaoz_geometry_manifest> manifest;
     std::vector<khaoz_geometry_face> faces;
     std::vector<khaoz_geometry_vertex> vertices;
     std::vector<khaoz_geometry_triangle> triangles;

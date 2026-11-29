@@ -9,23 +9,27 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class CertifiedSweepBoundsTests
 {
-    [Fact]
-    public void RotatedBoxFarBoundsAndExcludedUnsupportedSelectionAreIndependent()
+    [Theory]
+    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    public void RotatedBoxFarBoundsAndExcludedUnsupportedSelectionAreIndependent(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
         world.AddStatic(new BoxShape(new(0.5f)), new Pose(new(100, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f)));
-        Clear(Read(world, new(-2, 0, 0), new(4, 0, 0)), 4);
+        BepuCertifiedCapsuleSweepTests.Clear(BepuCertifiedCapsuleSweepTests.Read(world), 4);
         // A 257-face hull stays unsupported under GS-3 as more leaf families are admitted.
-        StaticHandle hull = AddOverFaceCapHull(world, Pose.At(new(100, 0, 0)));
-        Refused(Read(world, new(-2, 0, 0), new(4, 0, 0)));
-        Clear(Read(world, new(-2, 0, 0), new(4, 0, 0), exclusions: [hull]), 4);
-        Mutate(world, simulation =>
+        StaticHandle hull = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.At(new(100, 0, 0)));
+        Refused(BepuCertifiedCapsuleSweepTests.Read(world));
+        using (var view = world.CreateQueryViewExcludingStatics([hull]))
+            BepuCertifiedCapsuleSweepTests.Clear(BepuCertifiedCapsuleSweepTests.Read(view), 4);
+        if (world is not BepuPhysicsWorld bepu) return;
+
+        Mutate(bepu, simulation =>
         {
-            var native = Static(world, hull);
+            var native = Static(bepu, hull);
             int index = simulation.Statics[simulation.Statics.HandleToIndex[native.Handle.Value]].BroadPhaseIndex;
             simulation.BroadPhase.UpdateStaticBounds(index, new(float.NaN), new(101));
         }, hull.Value);
-        Refused(Read(world, new(-2, 0, 0), new(4, 0, 0), exclusions: [hull]));
+        Refused(Read(bepu, new(-2, 0, 0), new(4, 0, 0), exclusions: [hull]));
     }
 
     [Fact]

@@ -8,10 +8,11 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class BepuCertifiedCapsuleSweepTests
 {
-    [Fact]
-    public void StoredCoordinateDomainIncludesTheBoundaryAndRefusesTheNextFloat()
+    [Theory]
+    [MemberData(nameof(SweepBackends))]
+    public void StoredCoordinateDomainIncludesTheBoundaryAndRefusesTheNextFloat(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         const float limit = 1_000_000f;
         float centre = limit - 0.5f;
         Assert.Equal(limit, centre + 0.5f);
@@ -24,10 +25,11 @@ public partial class BepuCertifiedCapsuleSweepTests
         Refused(Read(world));
     }
 
-    [Fact]
-    public void SelectionCannotHideAnOutOfDomainTreeBound()
+    [Theory]
+    [MemberData(nameof(SweepBackends))]
+    public void SelectionCannotHideAnOutOfDomainTreeBound(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         StaticHandle far = world.AddStatic(new SphereShape(0.5f), Pose.At(new(2_000_000, 0, 0)));
         using var view = world.CreateQueryViewExcludingStatics([far]);
         Refused(Read(view));

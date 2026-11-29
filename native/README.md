@@ -177,14 +177,26 @@ unsupported shapes, invalid mesh input, cooking triangle loss or represented geo
 Geometry holds carry `KHAOZ_ERROR_UNSUPPORTED` and leave the caller's install result and live geometry
 generation untouched. The managed exception exposes the specific reason. The exported
 `max_vertex_error` records the measured per-leaf discrepancy against the authored geometry, including
-local COM drift. Production certification still requires the staged geometry and proof checks.
+local COM drift. The proof adapter uses the decoded solver geometry and retains the native drift audit
+as an install admission check. The independent `KHAOZ_GEOMETRY_MANIFEST` record counts installed children,
+solver hull faces and authored mesh triangles. It also counts the expected entries in each hull's face loops.
 
 `khaoz_physics_read` copies leaf poses and outward bounds by logical body, leaf ID and geometry
 generation. `KHAOZ_RECORD_LEAF_BOUNDS` addresses a pending or completed tick.
 `KHAOZ_RECORD_LIVE_LEAF_BOUNDS` takes a geometry generation in the tick argument and reads the live
-scene between steps, including installation and removal. Live rows and immutable shape records can
-be read together under a world query lease. Completed tick rows remain diagnostic when their shapes
-have since been removed.
+scene between steps, including installation and removal. The proof publisher checks the complete install manifest, shape tokens, generation and outward bounds
+before admitting this geometry to the engine's immutable candidate index. A step stages the proof
+snapshot from pending rows and swaps it inside the same writer interval as native tick publication.
+Static edits invalidate the prior generation immediately. The first proof query in the new interval
+captures the live rows under its read gate. A static mutation lease keeps streamed edits together for
+readers. Completed tick rows remain diagnostic after their shapes have been removed.
+
+The owner and its selected views expose the shared certified sweep, capsule feature, support neighborhood
+and support footprint proofs. Contact queries reconstruct signed samples from the installed leaves and
+their finite features. Ambiguous configurations and exhausted work limits refuse without publishing a
+prefix. Footprint proposals use selected ordinary sweeps. Static geometry capture uses stable installed
+leaf and feature addresses. Static evidence rays retain the selected ordinary hit's installed leaf
+under the same read lease.
 
 `khaoz_physics_query` takes one ray, capsule sweep or capsule penetration request, or a batch of
 independent requests, with one result row per request. Selection uses the exact live geometry

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Physics.Jolt;
@@ -22,6 +24,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
 {
     private readonly NativeWorldHandle _native;
     private readonly JoltWorldGate _gate = new();
+    private readonly JoltEvidencePublisher _proofEvidence;
     private bool _disposed;
     private bool _faulted;
     private long _geometryGeneration;
@@ -34,7 +37,28 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         internal static readonly TickEvidence Empty = new(0, [], [], []);
     }
 
-    private JoltPhysicsWorld(NativeWorldHandle native) => _native = native;
+    private JoltPhysicsWorld(NativeWorldHandle native)
+    {
+        _native = native;
+        _proofEvidence = new(this);
+    }
+
+    internal IReadOnlyDictionary<int, khaoz_installed_shape> InstalledStatics => _statics;
+
+    internal khaoz_geometry_manifest[] CopyShapeManifest(ulong shape)
+    {
+        try
+        {
+            return CopyShapeGeometry<khaoz_geometry_manifest>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_MANIFEST);
+        }
+        catch (PhysicsWorldException ex) when (ex.Reason == PhysicsWorldFailureReason.Unsupported)
+        {
+            return [];
+        }
+    }
+
+    internal khaoz_leaf_bounds[] CopyPendingLeafBounds(ulong tick) =>
+        CopyTick<khaoz_leaf_bounds>(tick, (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS);
 
     internal static unsafe JoltPhysicsWorld Create(in JoltWorldOptions options)
     {
@@ -124,7 +148,9 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
                 CopyTick<khaoz_body_record>(pending, khaoz_record_kind.KHAOZ_RECORD_BODY),
                 CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT),
                 CopyTick<khaoz_leaf_bounds>(pending, (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS));
+            _proofEvidence.TryStage(pending, generation, out PhysicsEvidenceSnapshot? staged);
             PhysicsBatch.Check(_native.Publish(pending, true, &completed));
+            _proofEvidence.Published(generation, staged);
             _evidence = evidence;
             _geometryGeneration = generation;
         }
@@ -173,5 +199,6 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         _native.Dispose();
         _statics.Clear();
         _evidence = TickEvidence.Empty;
+        _proofEvidence.Clear();
     }
 }

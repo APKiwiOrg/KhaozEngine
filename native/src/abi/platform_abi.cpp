@@ -164,8 +164,8 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_set_fullscreen(khaoz_platform_wind
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_capture(khaoz_platform_window* window, uint32_t captured,
                                                           khaoz_platform_result* result) {
-    return with_window(window, result, [&](Runtime&, Window& live, khaoz_platform_result& detail) -> khaoz_status {
-        return live.set_capture(captured != 0) ? KHAOZ_OK : sdl_failure(detail);
+    return with_window(window, result, [&](Runtime& runtime, Window& live, khaoz_platform_result& detail) {
+        return runtime.set_capture(live, captured != 0, detail);
     });
 }
 

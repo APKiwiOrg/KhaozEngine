@@ -18,6 +18,17 @@ khaoz_status refuse(khaoz_platform_result& result, khaoz_status_code status, kha
 khaoz_status sdl_failure(khaoz_platform_result& result);
 uint32_t modifiers(SDL_Keymod value);
 
+class PostedInput {
+  public:
+    bool install();
+    uint32_t restore(SDL_Event& event) const;
+
+  private:
+    SDL_EventType motion_type_{SDL_EVENT_FIRST};
+
+    static bool SDLCALL stamp(void* userdata, SDL_Event* event) noexcept;
+};
+
 struct EventBuffer {
     static constexpr size_t event_limit = 1024;
     static constexpr size_t text_limit = size_t{64} * 1024;
@@ -99,17 +110,18 @@ class Runtime {
                         khaoz_platform_result& result);
     void destroy(Window& window);
     khaoz_status pump(khaoz_platform_result& result);
+    khaoz_status set_capture(Window& window, bool enabled, khaoz_platform_result& result);
     khaoz_status poll(Window& window, const khaoz_platform_poll_request& request, khaoz_platform_poll_result& result);
 
   private:
     std::map<SDL_WindowID, Window> windows_;
     Gamepads gamepads_;
+    PostedInput posted_input_;
     uint64_t owner_{};
     uintptr_t next_handle_{1};
     uint64_t next_batch_{1};
-    uint32_t modifiers_{};
-
-    void route(const SDL_Event& event);
+    bool drain_events();
+    void route(SDL_Event& event);
     void lose_input();
 };
 

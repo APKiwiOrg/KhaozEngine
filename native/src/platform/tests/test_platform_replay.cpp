@@ -11,6 +11,10 @@
 #include <string_view>
 #include <thread>
 
+// The dummy driver supports relative mode but does not assign keyboard focus.
+extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
+extern "C" bool SDL_GetRelativeMouseMode();
+
 namespace {
 static_assert(sizeof(khaoz_platform_event) == 60);
 static_assert(sizeof(khaoz_platform_gamepad) == 32);
@@ -118,6 +122,16 @@ void motion(SDL_WindowID window, PointerMotion sample) {
     event.motion.y = sample.y;
     event.motion.xrel = sample.dx;
     event.motion.yrel = sample.dy;
+    REQUIRE(SDL_PushEvent(&event));
+}
+
+void left_button_down(SDL_WindowID window, std::array<float, 2> position) {
+    SDL_Event event{};
+    event.button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    event.button.windowID = window;
+    event.button.button = SDL_BUTTON_LEFT;
+    event.button.x = position[0];
+    event.button.y = position[1];
     REQUIRE(SDL_PushEvent(&event));
 }
 
@@ -299,33 +313,40 @@ TEST_CASE("WindowAbiOrderedRetainedBatch") {
 }
 
 TEST_CASE("WindowAbiFocusRepeatCapture") {
-    select_driver();
+    select_driver("dummy");
     Window window;
     window.create("focus");
     const auto id = window.route("focus");
+    auto* native = SDL_GetWindowFromID(id);
+    REQUIRE(SDL_SetKeyboardFocus(native));
     pump();
 
-    focus(id, true);
     key(id, SDL_SCANCODE_A, SDL_EVENT_KEY_DOWN, false, SDL_KMOD_LCTRL);
     key(id, SDL_SCANCODE_A, SDL_EVENT_KEY_DOWN, true, SDL_KMOD_LCTRL);
     text_input(id, "a");
+    SDL_SetModState(SDL_KMOD_LCTRL);
+    wheel(id);
+    SDL_SetModState(SDL_KMOD_NONE);
     wheel(id);
     motion(id, {32, 33, 2, 3});
-    pump();
+    left_button_down(id, {40, 45});
     khaoz_platform_result result{};
     REQUIRE(khaoz_platform_window_set_capture(window.handle, 1, &result) == KHAOZ_OK);
+    REQUIRE(SDL_GetRelativeMouseMode());
 
     motion(id, {99, 88, 4, -5});
-    focus(id, false);
+    REQUIRE(SDL_SetKeyboardFocus(nullptr));
+    REQUIRE_FALSE(SDL_GetRelativeMouseMode());
     key(id, SDL_SCANCODE_A, SDL_EVENT_KEY_DOWN, true);
     text_input(id, "ignored");
-    focus(id, true);
+    pump();
+    REQUIRE(SDL_SetKeyboardFocus(native));
     text_input(id, "\xc3\xa9");
     pump();
 
     Batch batch;
     REQUIRE(batch.poll(window) == KHAOZ_OK);
-    REQUIRE(batch.result.event_count == 13);
+    REQUIRE(batch.result.event_count == 15);
     CHECK(batch.events[1].kind == KHAOZ_PLATFORM_EVENT_KEY_DOWN);
     CHECK(batch.events[2].kind == KHAOZ_PLATFORM_EVENT_KEY_REPEAT);
     CHECK(batch.events[3].kind == KHAOZ_PLATFORM_EVENT_TEXT);
@@ -335,44 +356,49 @@ TEST_CASE("WindowAbiFocusRepeatCapture") {
     CHECK(batch.events[4].dy == -0.75f);
     CHECK(batch.events[4].x == 14);
     CHECK(batch.events[4].y == 19);
-    CHECK(batch.events[5].kind == KHAOZ_PLATFORM_EVENT_MOUSE_MOVE);
-    CHECK(batch.events[5].x == 32);
-    CHECK(batch.events[5].y == 33);
-    CHECK(batch.events[6].kind == KHAOZ_PLATFORM_EVENT_CAPTURE);
-    CHECK(batch.events[6].code == 1);
-    CHECK(batch.events[6].dx == 0);
-    CHECK(batch.events[6].dy == 0);
-    CHECK(batch.events[7].kind == KHAOZ_PLATFORM_EVENT_MOUSE_MOVE);
-    CHECK(batch.events[7].x == 32);
-    CHECK(batch.events[7].y == 33);
-    CHECK(batch.events[7].dx == 4);
-    CHECK(batch.events[7].dy == -5);
-    CHECK(batch.events[8].kind == KHAOZ_PLATFORM_EVENT_FOCUS);
-    CHECK(batch.events[8].code == 0);
-    CHECK(batch.events[9].kind == KHAOZ_PLATFORM_EVENT_CAPTURE);
-    CHECK(batch.events[9].code == 0);
-    CHECK(batch.events[10].kind == KHAOZ_PLATFORM_EVENT_KEY_REPEAT);
-    CHECK(batch.events[11].kind == KHAOZ_PLATFORM_EVENT_FOCUS);
-    CHECK(batch.events[11].code == 1);
-    CHECK(batch.events[12].kind == KHAOZ_PLATFORM_EVENT_TEXT);
-    CHECK(batch.events[12].text_offset == 1);
+    CHECK(batch.events[5].kind == KHAOZ_PLATFORM_EVENT_WHEEL);
+    CHECK(batch.events[5].modifiers == 0);
+    CHECK(batch.events[6].kind == KHAOZ_PLATFORM_EVENT_MOUSE_MOVE);
+    CHECK(batch.events[6].x == 32);
+    CHECK(batch.events[6].y == 33);
+    CHECK(batch.events[7].kind == KHAOZ_PLATFORM_EVENT_MOUSE_DOWN);
+    CHECK(batch.events[7].x == 40);
+    CHECK(batch.events[7].y == 45);
+    CHECK(batch.events[8].kind == KHAOZ_PLATFORM_EVENT_CAPTURE);
+    CHECK(batch.events[8].code == 1);
+    CHECK(batch.events[8].dx == 0);
+    CHECK(batch.events[8].dy == 0);
+    CHECK(batch.events[9].kind == KHAOZ_PLATFORM_EVENT_MOUSE_MOVE);
+    CHECK(batch.events[9].x == 40);
+    CHECK(batch.events[9].y == 45);
+    CHECK(batch.events[9].dx == 4);
+    CHECK(batch.events[9].dy == -5);
+    CHECK(batch.events[10].kind == KHAOZ_PLATFORM_EVENT_FOCUS);
+    CHECK(batch.events[10].code == 0);
+    CHECK(batch.events[11].kind == KHAOZ_PLATFORM_EVENT_CAPTURE);
+    CHECK(batch.events[11].code == 0);
+    CHECK(batch.events[12].kind == KHAOZ_PLATFORM_EVENT_KEY_REPEAT);
+    CHECK(batch.events[13].kind == KHAOZ_PLATFORM_EVENT_FOCUS);
+    CHECK(batch.events[13].code == 1);
+    CHECK(batch.events[14].kind == KHAOZ_PLATFORM_EVENT_TEXT);
+    CHECK(batch.events[14].text_offset == 1);
     CHECK(std::string_view(batch.text.data(), batch.result.text_bytes) == "a\xc3\xa9");
     CHECK((batch.result.metrics.flags & KHAOZ_PLATFORM_WINDOW_CAPTURED) == 0);
+    CHECK_FALSE(SDL_GetRelativeMouseMode());
 }
 
 TEST_CASE("WindowAbiOverflowResynchronizes") {
     select_driver();
     Window window;
+    Window other;
     window.create("overflow");
+    other.create("other");
     const auto id = window.route("overflow");
+    const auto other_id = other.route("other");
     pump();
     focus(id, true);
     key(id, SDL_SCANCODE_A, SDL_EVENT_KEY_DOWN);
-    SDL_Event button{};
-    button.button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-    button.button.windowID = id;
-    button.button.button = SDL_BUTTON_LEFT;
-    REQUIRE(SDL_PushEvent(&button));
+    left_button_down(id, {0, 0});
     pump();
 
     Batch batch;
@@ -383,19 +409,33 @@ TEST_CASE("WindowAbiOverflowResynchronizes") {
 
     for (int i = 0; i < 4096; ++i)
         wheel(id);
+    focus(id, false);
+    focus(other_id, true);
+    key(other_id, SDL_SCANCODE_C, SDL_EVENT_KEY_DOWN);
     pump();
     REQUIRE(batch.poll(window) == KHAOZ_ERROR_FAULTED);
     CHECK(batch.result.result.reason == KHAOZ_PLATFORM_REASON_OVERFLOW);
     CHECK(batch.result.event_count == 0);
     CHECK(batch.result.batch_id == 0);
+    CHECK((batch.result.metrics.flags & KHAOZ_PLATFORM_WINDOW_FOCUSED) == 0);
 
+    Batch other_batch;
+    REQUIRE(other_batch.poll(other) == KHAOZ_OK);
+    REQUIRE(other_batch.result.event_count == 2);
+    CHECK(other_batch.events[1].kind == KHAOZ_PLATFORM_EVENT_KEY_DOWN);
+    CHECK(other_batch.events[1].code == KHAOZ_PLATFORM_KEY_C);
+
+    focus(id, true);
     key(id, SDL_SCANCODE_B, SDL_EVENT_KEY_DOWN);
     pump();
     REQUIRE(batch.poll(window) == KHAOZ_OK);
-    REQUIRE(batch.result.event_count == 2);
+    REQUIRE(batch.result.event_count == 3);
     CHECK(batch.events[0].kind == KHAOZ_PLATFORM_EVENT_INPUT_RESET);
-    CHECK(batch.events[1].kind == KHAOZ_PLATFORM_EVENT_KEY_DOWN);
-    CHECK(batch.events[1].code == KHAOZ_PLATFORM_KEY_B);
+    CHECK(batch.events[0].code == 0);
+    CHECK(batch.events[1].kind == KHAOZ_PLATFORM_EVENT_FOCUS);
+    CHECK(batch.events[1].code == 1);
+    CHECK(batch.events[2].kind == KHAOZ_PLATFORM_EVENT_KEY_DOWN);
+    CHECK(batch.events[2].code == KHAOZ_PLATFORM_KEY_B);
 }
 
 TEST_CASE("WindowAbiControllerReconnect") {

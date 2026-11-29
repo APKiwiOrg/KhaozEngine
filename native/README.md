@@ -63,8 +63,11 @@ An overflow discards that window's pending input and returns a typed refusal. It
 batch starts with an input-reset event. Release held keys and buttons before applying subsequent
 edges, and restore the focus value in the reset event's code. Focus changes and capture transitions
 remain ordered with key and pointer events. Key repeats and committed UTF-8 have independent
-records. Mouse coordinates use window points, with event-time scales for conversion to framebuffer
-pixels. Captured movement carries relative deltas while the pointer position stays anchored.
+records. Capture controls drain posted input before changing relative mode, without an OS pump or
+controller sample. Posted motion survives SDL's relative-mode flushes, and pointer modifiers are
+sampled when SDL posts each event. Mouse coordinates use window points, with event-time scales for
+conversion to framebuffer pixels. Captured movement carries relative deltas while the pointer
+position stays anchored.
 Two-axis wheel records are independent of native gesture samples. The gamepad sample carries
 engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
 

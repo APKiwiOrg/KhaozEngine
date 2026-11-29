@@ -120,7 +120,8 @@ khaoz_status Runtime::create(const khaoz_platform_window_settings& settings, kha
         if (SDL_GetPrimaryDisplay() == 0)
             return refuse(result, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_PLATFORM_REASON_NO_DISPLAY, SDL_GetError());
         if (!SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1", SDL_HINT_OVERRIDE) ||
-            !SDL_InitSubSystem(SDL_INIT_GAMEPAD) || !SDL_AddEventWatch(enable_text_on_focus, nullptr))
+            !SDL_InitSubSystem(SDL_INIT_GAMEPAD) || !posted_input_.install() ||
+            !SDL_AddEventWatch(enable_text_on_focus, nullptr))
             return sdl_failure(result);
     }
 
@@ -156,11 +157,10 @@ void Runtime::destroy(Window& window) {
     if (empty()) {
         gamepads_.clear();
         SDL_Quit();
-        modifiers_ = 0;
     }
 }
 
-void Runtime::route(const SDL_Event& event) {
+void Runtime::route(SDL_Event& event) {
     switch (event.type) {
     case SDL_EVENT_GAMEPAD_ADDED:
         gamepads_.connect(event.gdevice.which);
@@ -172,19 +172,14 @@ void Runtime::route(const SDL_Event& event) {
         for (auto& [id, window] : windows_)
             window.close_requested();
         return;
-    case SDL_EVENT_KEY_DOWN:
-    case SDL_EVENT_KEY_UP:
-        modifiers_ = modifiers(event.key.mod);
-        break;
     default:
         break;
     }
 
+    const auto event_modifiers = posted_input_.restore(event);
     const auto found = windows_.find(target_window(event));
     if (found != windows_.end())
-        found->second.route(event, modifiers_);
-    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
-        modifiers_ = 0;
+        found->second.route(event, event_modifiers);
 }
 
 void Runtime::lose_input() {
@@ -192,37 +187,48 @@ void Runtime::lose_input() {
         window.lose_input();
 }
 
-khaoz_status Runtime::pump(khaoz_platform_result& result) {
+bool Runtime::drain_events() try {
+    int remaining = SDL_PeepEvents(nullptr, 0, SDL_PEEKEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST);
+    if (remaining < 0) {
+        lose_input();
+        return false;
+    }
+    std::array<SDL_Event, 32> events{};
+    while (remaining > 0) {
+        const auto limit = std::min(remaining, static_cast<int>(events.size()));
+        const auto count = SDL_PeepEvents(events.data(), limit, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST);
+        if (count < 0) {
+            lose_input();
+            return false;
+        }
+        if (count == 0)
+            break;
+        for (int i = 0; i < count; ++i)
+            route(events.at(static_cast<size_t>(i)));
+        remaining -= count;
+    }
+    return true;
+} catch (...) {
+    lose_input();
+    throw;
+}
+
+khaoz_status Runtime::set_capture(Window& window, bool enabled, khaoz_platform_result& result) {
+    return drain_events() && window.set_capture(enabled) ? KHAOZ_OK : sdl_failure(result);
+}
+
+khaoz_status Runtime::pump(khaoz_platform_result& result) try {
     if (empty())
         return KHAOZ_OK;
 
-    try {
-        SDL_PumpEvents();
-        int remaining = SDL_PeepEvents(nullptr, 0, SDL_PEEKEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST);
-        if (remaining < 0) {
-            lose_input();
-            return sdl_failure(result);
-        }
-        std::array<SDL_Event, 32> events{};
-        while (remaining > 0) {
-            const auto limit = std::min(remaining, static_cast<int>(events.size()));
-            const auto count = SDL_PeepEvents(events.data(), limit, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST);
-            if (count < 0) {
-                lose_input();
-                return sdl_failure(result);
-            }
-            if (count == 0)
-                break;
-            for (int i = 0; i < count; ++i)
-                route(events.at(static_cast<size_t>(i)));
-            remaining -= count;
-        }
-        gamepads_.sample();
-        return KHAOZ_OK;
-    } catch (...) {
-        lose_input();
-        throw;
-    }
+    SDL_PumpEvents();
+    if (!drain_events())
+        return sdl_failure(result);
+    gamepads_.sample();
+    return KHAOZ_OK;
+} catch (...) {
+    lose_input();
+    throw;
 }
 
 khaoz_status Runtime::poll(Window& window, const khaoz_platform_poll_request& request,

@@ -1,0 +1,67 @@
+#include "platform_state.hpp"
+
+namespace khaoz::platform {
+
+bool PostedInput::install() {
+    if (motion_type_ == SDL_EVENT_FIRST) {
+        const auto type = SDL_RegisterEvents(1);
+        if (type == 0)
+            return SDL_SetError("Cannot reserve the platform motion event");
+        motion_type_ = static_cast<SDL_EventType>(type);
+    }
+    SDL_SetEventFilter(stamp, this);
+    return true;
+}
+
+bool SDLCALL PostedInput::stamp(void* userdata, SDL_Event* event) noexcept {
+    switch (event->type) {
+    case SDL_EVENT_MOUSE_MOTION:
+        // SDL flushes native motion on relative-mode changes, so keep posted motion under a private type.
+        event->motion.type = static_cast<const PostedInput*>(userdata)->motion_type_;
+        event->motion.reserved = modifiers(SDL_GetModState());
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        event->button.reserved = modifiers(SDL_GetModState());
+        break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        event->wheel.reserved = modifiers(SDL_GetModState());
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        event->window.reserved = modifiers(SDL_GetModState());
+        break;
+    case SDL_EVENT_TEXT_INPUT:
+        event->text.reserved = modifiers(SDL_GetModState());
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+uint32_t PostedInput::restore(SDL_Event& event) const {
+    if (event.type == static_cast<uint32_t>(motion_type_)) {
+        event.motion.type = SDL_EVENT_MOUSE_MOTION;
+        return event.motion.reserved;
+    }
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
+        return modifiers(event.key.mod);
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        return event.button.reserved;
+    case SDL_EVENT_MOUSE_WHEEL:
+        return event.wheel.reserved;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        return event.window.reserved;
+    case SDL_EVENT_TEXT_INPUT:
+        return event.text.reserved;
+    default:
+        return 0;
+    }
+}
+
+} // namespace khaoz::platform

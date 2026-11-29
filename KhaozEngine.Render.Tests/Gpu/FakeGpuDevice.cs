@@ -126,8 +126,11 @@ namespace KhaozEngine.Tests.Gpu
         internal GpuPixelFormat? ThrowOnTextureFormat { get; set; }
         // A description-based fault returns null to let that creation proceed.
         internal Func<GpuTextureDescription, Exception?>? TextureCreationFailure { get; set; }
+        internal Func<GpuResourceLayoutDescription, Exception?>? ResourceLayoutCreationFailure { get; set; }
+        internal Func<string, Exception?>? FragmentShaderCreationFailure { get; set; }
         internal Func<GpuPipelineDescription, Exception?>? PipelineCreationFailure { get; set; }
         internal Func<GpuResourceSetDescription, Exception?>? ResourceSetCreationFailure { get; set; }
+        internal Func<IGpuTexture[], Exception?>? FramebufferCreationFailure { get; set; }
         internal int ThrowOnFramebufferCreate { get; set; }
         internal int ThrowOnResourceSetCreate { get; set; }
         /// <summary>Absolute 1-based buffer creation to fail, or zero for no injected failure.</summary>
@@ -228,6 +231,7 @@ namespace KhaozEngine.Tests.Gpu
             if (colour.Length > _maxColorAttachments) throw new InvalidOperationException("Framebuffer exceeds attachment capability.");
             if (ThrowOnFramebufferCreate == Framebuffers.Count + 1)
                 throw new InvalidOperationException("the fake refused framebuffer creation");
+            if (FramebufferCreationFailure?.Invoke(colour) is { } failure) throw failure;
             var formats = new GpuPixelFormat[colour.Length];
             for (int i = 0; i < colour.Length; i++) formats[i] = colour[i].Format;
             var outputs = new GpuOutputDescription(depth?.Format, formats);
@@ -248,6 +252,7 @@ namespace KhaozEngine.Tests.Gpu
         }
         public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d)
         {
+            if (ResourceLayoutCreationFailure?.Invoke(d) is { } failure) throw failure;
             ResourceLayoutCreateCount++;
             return new FakeResourceLayout(d);
         }
@@ -262,6 +267,7 @@ namespace KhaozEngine.Tests.Gpu
         }
         public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
         {
+            if (FragmentShaderCreationFailure?.Invoke(fragGlsl) is { } failure) throw failure;
             ShaderRequests.Add(new FakeShaderRequest(vertGlsl, fragGlsl));
             if (ThrowOnShaderCreate == ShaderRequests.Count)
                 throw new InvalidOperationException("planned shader creation failure");

@@ -468,11 +468,12 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
   untouched. If creation of the Fine pair or pass fails, the frame resolves with Display.
   `Scene3D.TemporalHistoryDetailFallback` reports why Fine was refused, including `CreationFailed`.
   Fine retries when the display size changes, Display is requested for a frame or the resolve stops for a frame.
-  Fine costs about 7.6 to 8.3 ms more GPU time a frame than the Display split resolve at 1440p, Native and
-  Quality, fully lit and shadowed, on an Apple M2 Max (2026-11-16 UTC), about 2.9 to 3.5 times the Display
-  split resolve's cost. A game frame with sun shadows takes the path of the shadowed measurement. The
-  measured gap exceeds the report-only 3 ms target at Native. The suite asserts its moving-detail protocols
-  in both modes. Fine takes Display's bounds except on the few cells it measures outside them, which carry
+  The 2026-11-16 UTC capture on an Apple M2 Max at 1440p measured Fine's validity, resolve and fine-grid store,
+  and Display split's prepare and accumulate, at Native and Quality, fully lit and shadowed. It omitted Fine's
+  then-separate depth and visibility stores and Display split's visibility copy. Fine's median sums of those
+  intervals were about 7.6 to 8.3 ms higher, or 2.9 to 3.5 times Display split's. Sun shadows use the shadowed
+  case's checked path. The suite asserts its moving-detail protocols in both modes. Fine takes Display's bounds
+  except on the few cells it measures outside them, which carry
   [limits of Fine's own](../docs/design/TEMPORAL-RESOLVE.md#fine-limits-on-the-moving-protocols). Those
   limits are proven on Apple Metal hardware and the hosted software rasterizers only.
   The passes, their measured times and the precision reasons for their structure are in the

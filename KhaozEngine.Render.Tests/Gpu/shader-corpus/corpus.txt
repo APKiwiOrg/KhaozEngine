@@ -9,7 +9,7 @@
 # corpus.veldrid-spirv.txt sibling are that comparison, taken in two processes.
 #
 # Rebuild: KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
-# Rows: 1296
+# Rows: 1320
 AtmosphereMultiScattering.fragment.hlsl b72754d2491a5b0fec83528f3364bc74dbf67a1e0d8a3c10fe110d3927c6aadf 18160
 AtmosphereMultiScattering.fragment.msl 256fe5197c94ef9bdc47fed56e6d9761944fef0d96f5010791af6b20f0184aea 17571
 AtmosphereMultiScattering.fragment.spirv 9cac68ce62130beb76138beb5c6a8ed98ab81d5b096fd9a183c6029275f1806b 13760
@@ -962,65 +962,89 @@ TemporalDepthStore.layout.msl 6d190fd8b34cf673336e823491e37f44b118654288878a4748
 TemporalDepthStore.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
 TemporalDepthStore.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
 TemporalDepthStore.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
-TemporalDetailClassify.fragment.hlsl 902ac31ba7f1756492453216c9c316b5dbd788d6a50fedf2bc7731f7c5a02770 34397
-TemporalDetailClassify.fragment.msl 396e6da184e7ca72f4b23e63a6a680ac4fc461fcdea3009f8b968e91888fce96 34181
-TemporalDetailClassify.fragment.spirv fbb7120a056e54f92e0f31e63237ef27f5bd37acc84ef0fe7bfcdc52566f3782 33068
+TemporalDepthVisibilityStore.fragment.hlsl 36560a5761e512bbb2d44749c0444a13565b9d033616966a0dbe4a55d6a17a6a 1591
+TemporalDepthVisibilityStore.fragment.msl 0924829c00a4e41ce3561e6633f306853eb950a23725f3a1524fdcc7ab8981f2 1315
+TemporalDepthVisibilityStore.fragment.spirv ec7d11496c72a24c273f7b6914c6f18f2d74c4b8411250069aca0959737ffca2 2200
+TemporalDepthVisibilityStore.layout.hlsl c849afcf905058f80869863a6be247840083d3e8e5f5d6e136c4b1044fd4a044 5 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F]
+TemporalDepthVisibilityStore.layout.msl c849afcf905058f80869863a6be247840083d3e8e5f5d6e136c4b1044fd4a044 5 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F]
+TemporalDepthVisibilityStore.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
+TemporalDepthVisibilityStore.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
+TemporalDepthVisibilityStore.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
+TemporalDetailClassify.fragment.hlsl 9de9e5cc46096eb8bf6598a0cd913ef41b829a802fa1c8f2df1a0056c17f4806 37872
+TemporalDetailClassify.fragment.msl b14ee3e01ab0b44b1f85bfd0bb960d209e4cfa15408dd34d0ee61f7942c9cd0d 37622
+TemporalDetailClassify.fragment.spirv d5450c8e574d485ecb7b677cbb3ce4a97653177eb09f02ba8837dbcaf9329d6e 33316
 TemporalDetailClassify.layout.hlsl 9050411b9d8b806fcbaf273780717d2712037ebe99cb8e7503b7b04f4e5e024c 13 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F]
 TemporalDetailClassify.layout.msl 9050411b9d8b806fcbaf273780717d2712037ebe99cb8e7503b7b04f4e5e024c 13 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F]
 TemporalDetailClassify.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
 TemporalDetailClassify.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
 TemporalDetailClassify.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
-TemporalDetailClassifyHalf.fragment.hlsl b1ad4e618c3a76e4de586fc436917502b2b890ec52258eb23272afc6dbf9d008 34397
-TemporalDetailClassifyHalf.fragment.msl 4df880ab34c9d1248fed8030e0233ec94e03a2c7f220be9c79afc8753a5436b7 34181
-TemporalDetailClassifyHalf.fragment.spirv 3894db5052b9c34adda6ca896c1aa50b4c92d545506f280ac577177fa7f00533 33076
+TemporalDetailClassifyHalf.fragment.hlsl 074adfda806ce1d039750095fb4818456471999931bfbc10cff957d6d885a1c8 37872
+TemporalDetailClassifyHalf.fragment.msl 4612cb0e7713f0caca53443241412b7eef7c8ad9069f57ec76ad7c830a77a64b 37622
+TemporalDetailClassifyHalf.fragment.spirv c3e69ee4b3021f7aa27c0708ed4fc8e9bee35c78fecdd957ba29eb09cdee3adc 33324
 TemporalDetailClassifyHalf.layout.hlsl 9050411b9d8b806fcbaf273780717d2712037ebe99cb8e7503b7b04f4e5e024c 13 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F]
 TemporalDetailClassifyHalf.layout.msl 9050411b9d8b806fcbaf273780717d2712037ebe99cb8e7503b7b04f4e5e024c 13 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F]
 TemporalDetailClassifyHalf.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
 TemporalDetailClassifyHalf.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
 TemporalDetailClassifyHalf.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
-TemporalDetailDebug.fragment.hlsl aa4f2fe5b400a31e9ac6c2241e8fcffa9ff8e48e76889fe2b2257fe733fc2dc4 183168
-TemporalDetailDebug.fragment.msl 14c4b2149f6654e0e7da57ea50232a532c0308e38da9267f7a7c782d547cc700 183844
-TemporalDetailDebug.fragment.spirv 20aeba8d0ab326f67776f253dff2a36f4328bacd6b05680b548647bf62153ed2 125020
+TemporalDetailClassifyStore.fragment.hlsl 0fc3e0d02a75c478457d79b5ad3d6060bdb4aa4c1665ef0c1c46f18404000032 38815
+TemporalDetailClassifyStore.fragment.msl 2e4a0521f33c2d80bc7feee14041c707df3ee8a58024a4dd7379002d8334c4a3 38474
+TemporalDetailClassifyStore.fragment.spirv b972b96e95b78e1fe3e4f7da61dd97b0bc2ca74227bafbacd5687eeeabeb4434 34308
+TemporalDetailClassifyStore.layout.hlsl 9050411b9d8b806fcbaf273780717d2712037ebe99cb8e7503b7b04f4e5e024c 13 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F]
+TemporalDetailClassifyStore.layout.msl 9050411b9d8b806fcbaf273780717d2712037ebe99cb8e7503b7b04f4e5e024c 13 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F]
+TemporalDetailClassifyStore.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
+TemporalDetailClassifyStore.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
+TemporalDetailClassifyStore.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
+TemporalDetailClassifyStoreHalf.fragment.hlsl 07f370ba46a791296a4e7b003b294d0be53a305fa5c74547b314024295590d73 38815
+TemporalDetailClassifyStoreHalf.fragment.msl c3629ac82499fbee59564e0d2c3841300233b79d9d664d4ee7930247efaa6239 38474
+TemporalDetailClassifyStoreHalf.fragment.spirv e1b8907db6703d93f3eba4b1adca7c8acd788ebd8a425f0f4909eff9b8b33827 34316
+TemporalDetailClassifyStoreHalf.layout.hlsl 9050411b9d8b806fcbaf273780717d2712037ebe99cb8e7503b7b04f4e5e024c 13 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F]
+TemporalDetailClassifyStoreHalf.layout.msl 9050411b9d8b806fcbaf273780717d2712037ebe99cb8e7503b7b04f4e5e024c 13 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F]
+TemporalDetailClassifyStoreHalf.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
+TemporalDetailClassifyStoreHalf.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
+TemporalDetailClassifyStoreHalf.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
+TemporalDetailDebug.fragment.hlsl 47fb02b101103c99109fcec58f2b9e15ae1de35c037d573db9fdbc7279936d42 183605
+TemporalDetailDebug.fragment.msl 947c55fc20f8e9c94ea0746b9bc7906dc897ca036dc77efa6ea9e925bf6ec860 184255
+TemporalDetailDebug.fragment.spirv 4185fc6d4db5403df1ed7f31be42d35c04c2faeac0b28189e8d2db0a0e8a5019 125164
 TemporalDetailDebug.layout.hlsl 8d24e4cb834cb8ac8f7c4b3a76a4a9755240470ed388681588a845efa58fd3f3 15 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:UniformBuffer:F]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailDebug.layout.msl 8d24e4cb834cb8ac8f7c4b3a76a4a9755240470ed388681588a845efa58fd3f3 15 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:UniformBuffer:F]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailDebug.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
 TemporalDetailDebug.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
 TemporalDetailDebug.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
-TemporalDetailDebugHalf.fragment.hlsl 388925502391fe29302c8d1bfd03490e83aabb4ebdf4783bd90a917a039f9228 183959
-TemporalDetailDebugHalf.fragment.msl 3f0e62ac63a0751fd7d2ad1f6d19d58e981253f91a2a020576eb9412def89c85 184360
-TemporalDetailDebugHalf.fragment.spirv ca4212aa33b2bb3d993f513b446581794446d8ebe7884bd70e5171cab5da7cd1 125688
+TemporalDetailDebugHalf.fragment.hlsl da68f93fe1f4019f386bd663679ea5902a3fabdb07c75bcc6847fbf3a6d6e5ac 184394
+TemporalDetailDebugHalf.fragment.msl 7bd778277d0b4a04fe2dc6c36bd979ee43b6de5f55f2fec1928dbb0cf15b4803 184774
+TemporalDetailDebugHalf.fragment.spirv 23836b002c2c08f97a91d2e467960e73026e6c97de6683f731c0aab68337e046 125832
 TemporalDetailDebugHalf.layout.hlsl 8d24e4cb834cb8ac8f7c4b3a76a4a9755240470ed388681588a845efa58fd3f3 15 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:UniformBuffer:F]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailDebugHalf.layout.msl 8d24e4cb834cb8ac8f7c4b3a76a4a9755240470ed388681588a845efa58fd3f3 15 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:UniformBuffer:F]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailDebugHalf.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
 TemporalDetailDebugHalf.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
 TemporalDetailDebugHalf.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
-TemporalDetailProbe.fragment.hlsl 0a1f681b8ef530e004c0265e5509787513f68f31c4ce59f5045b463689ddae91 216188
-TemporalDetailProbe.fragment.msl 513ec84118a29b6e0836728c96ed5d0f4252d8b47b658f2701af79aa7ce84731 216894
-TemporalDetailProbe.fragment.spirv 056cf42a3764306a3617fee7f8cd241d20ef44280349ca72e55ee89242b2d9ec 120824
+TemporalDetailProbe.fragment.hlsl dc27f6a1581ebcf1c4e8901c0acc0fcc6b1fd643f116e42100b374e257e5ad0e 216737
+TemporalDetailProbe.fragment.msl 6b135cc51242852a7aadae07895b4fe8fdf1b34c82966c8f905ea7b7555c85ab 217426
+TemporalDetailProbe.fragment.spirv d2798419949f2378771bb9c9b2f851b69453e15fd6020adb1fa6046a2e8b62eb 120968
 TemporalDetailProbe.layout.hlsl 682f4f0495a278d732c724338749bfeb826b4b7f0f2ea70bd451d2e041744c25 14 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailProbe.layout.msl 682f4f0495a278d732c724338749bfeb826b4b7f0f2ea70bd451d2e041744c25 14 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailProbe.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
 TemporalDetailProbe.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
 TemporalDetailProbe.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
-TemporalDetailProbeHalf.fragment.hlsl c5244a5ff030d477c805cd9ba989e4d08bf3a2c64b85d9ba9f07e362ecfe4b40 216911
-TemporalDetailProbeHalf.fragment.msl dc69016aa4f6eb570e5d748ef46984ed1cdc2ac8f438e9415eb9e6414987d34c 217458
-TemporalDetailProbeHalf.fragment.spirv 1480ee0395bc3c50fb72d632c65e9cb1dc8dd960fe9e93e011578a4f910dbd21 121340
+TemporalDetailProbeHalf.fragment.hlsl 887783f4ae41c44542d31a756ec4eb7e3d37b77acc4f8b9a36ef872166d04753 217463
+TemporalDetailProbeHalf.fragment.msl 5d6b578533da92b28f0ef3245ab014dbe37bd8156da9253d3b591d382384ca3d 217993
+TemporalDetailProbeHalf.fragment.spirv a01feaff09f02bf05a30aaccab732f0b508056b82589df1f3f2ff2b7b770d0e7 121484
 TemporalDetailProbeHalf.layout.hlsl 682f4f0495a278d732c724338749bfeb826b4b7f0f2ea70bd451d2e041744c25 14 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailProbeHalf.layout.msl 682f4f0495a278d732c724338749bfeb826b4b7f0f2ea70bd451d2e041744c25 14 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailProbeHalf.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
 TemporalDetailProbeHalf.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
 TemporalDetailProbeHalf.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
-TemporalDetailResolve.fragment.hlsl e45ac8b309f0c0bbac574dd31f6593b9fa591a6d9a4c1339dca9b342a37ffcb5 226182
-TemporalDetailResolve.fragment.msl 297c6dd3e9ff1802afb4bd1b3677d687d5c3cde931ed05a90f39946dd923bbf5 226095
-TemporalDetailResolve.fragment.spirv fa8a2214d7a5d5688ad4e3cf14349f6373932c3126884ecdf21dd99e6987e182 156260
+TemporalDetailResolve.fragment.hlsl c6a5a3dd6aa08710de52d6a77e251aa14e2a3b740c018a9422e8c014e4acd9aa 226672
+TemporalDetailResolve.fragment.msl c6d238cee37860eb3a64fb2a32e86f1effd0e1c11c1392e45a68ab9535a39933 226566
+TemporalDetailResolve.fragment.spirv ba859b5db852219eb7d09b2bd9f62013dcd31d1b5901aa76176998aecf41a1b1 156440
 TemporalDetailResolve.layout.hlsl 682f4f0495a278d732c724338749bfeb826b4b7f0f2ea70bd451d2e041744c25 14 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailResolve.layout.msl 682f4f0495a278d732c724338749bfeb826b4b7f0f2ea70bd451d2e041744c25 14 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailResolve.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
 TemporalDetailResolve.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
 TemporalDetailResolve.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
-TemporalDetailResolveHalf.fragment.hlsl 4ee031141ce3c36ab0b096e3aea935956398300e605abaa76714ef4bc26615d2 227057
-TemporalDetailResolveHalf.fragment.msl 0645a5d5197766a4b3b2f19406d0bba44e5b5be9ab4e1b505d120cdb58142858 226636
-TemporalDetailResolveHalf.fragment.spirv 2f68cfe746377d86548a72432cd877f9313b9cb8eec9c6e1009d53f8fb732721 156960
+TemporalDetailResolveHalf.fragment.hlsl 5aa01568a45e62476fddc8f3e3ea5f8e7156ec1331aed36ee7864c86fc8a740b 227551
+TemporalDetailResolveHalf.fragment.msl 9488a162b855de4bc7c90ef40574c4eea35311d6a6ef4c6b390d072f4c09fe27 227106
+TemporalDetailResolveHalf.fragment.spirv 260daa1adcba52f0039177d23718a75444afcadb6477345cdfb0ac0536fb699d 157140
 TemporalDetailResolveHalf.layout.hlsl 682f4f0495a278d732c724338749bfeb826b4b7f0f2ea70bd451d2e041744c25 14 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailResolveHalf.layout.msl 682f4f0495a278d732c724338749bfeb826b4b7f0f2ea70bd451d2e041744c25 14 in[]|set0[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F,<unnamed>:UniformBuffer:F]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:TextureReadOnly:F]
 TemporalDetailResolveHalf.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691

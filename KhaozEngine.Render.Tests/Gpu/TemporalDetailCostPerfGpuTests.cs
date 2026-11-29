@@ -94,11 +94,15 @@ public sealed class TemporalDetailCostPerfGpuTests(ITestOutputHelper output)
             scene.TemporalResolveEntryForTests = splitDisplay ? null : TemporalResolveEntry.Fused;
         });
         if (TemporalResolveCostPerfGpuTests.IsSoftwareDevice(fixture.Device.Capabilities.DeviceName)) return;
-        string[] passes = mode == TemporalHistoryDetail.Fine
-            ? ["temporal.detail-classify", "temporal.resolve", "temporal.detail-store"]
-            : splitDisplay ? ["temporal.prepare", "temporal.accumulate"] : ["temporal.resolve"];
         var draw = TemporalResolveCostPerfGpuTests.FieldScene(stage);
         fixture.Frames(Warm, draw);
+        // Every store the structure records is counted, in recording order. A folded Fine store records no pass.
+        string[] passes = mode == TemporalHistoryDetail.Fine
+            ? fixture.Scene.TemporalResolveRendererForTests!.LastRunFoldedDepthStore
+                ? ["temporal.detail-classify", "temporal.resolve", "temporal.detail-store"]
+                : ["temporal.detail-classify", "temporal.resolve", "temporal.depth-store", "temporal.detail-store"]
+            : splitDisplay ? ["temporal.prepare", "temporal.accumulate", "temporal.visibility-store"]
+                : ["temporal.resolve", "temporal.depth-store", "temporal.visibility-store"];
         Assert.Equal(mode, fixture.Scene.TemporalHistoryDetailInEffect);
         Assert.Equal(splitDisplay ? TemporalResolveEntry.Split : TemporalResolveEntry.Fused,
             fixture.Scene.TemporalResolveRendererForTests!.LastEntry);
@@ -138,6 +142,7 @@ public sealed class TemporalDetailCostPerfGpuTests(ITestOutputHelper output)
             + $"|certifiedCurrent={fixture.Scene.TemporalResolveRendererForTests!.LastCurrentVisibilityFullyLit}"
             + $"|visibilitySkipped={fixture.Scene.TemporalResolveRendererForTests!.LastVisibilityDecisionSkipped}"
             + $"|shadowPixels={shadowPixels}");
+        var totals = new double[Count];
         for (int pass = 0; pass < passes.Length; pass++)
         {
             double[] times = results.Select(result =>
@@ -146,10 +151,17 @@ public sealed class TemporalDetailCostPerfGpuTests(ITestOutputHelper output)
                     throw new InvalidOperationException("Native timestamps were invalid or absent.");
                 return (result.Ticks[2 * pass + 2] - result.Ticks[2 * pass + 1]) * period / 1e6;
             }).ToArray();
-            double[] ordered = times.Order().ToArray();
-            output.WriteLine($"PASS|{preset}|{modeLabel}|{passes[pass]}|medianMs={F((ordered[3] + ordered[4]) / 2)}"
-                + $"|minMs={F(ordered[0])}|maxMs={F(ordered[^1])}|samplesMs={string.Join(',', times.Select(F))}|scene={sceneLabel}");
+            for (int frame = 0; frame < Count; frame++) totals[frame] += times[frame];
+            Report(preset, modeLabel, passes[pass], times, sceneLabel);
         }
+        Report(preset, modeLabel, "total", totals, sceneLabel);
+    }
+
+    void Report(TemporalUpscale preset, string modeLabel, string pass, double[] times, string sceneLabel)
+    {
+        double[] ordered = times.Order().ToArray();
+        output.WriteLine($"PASS|{preset}|{modeLabel}|{pass}|medianMs={F((ordered[3] + ordered[4]) / 2)}"
+            + $"|minMs={F(ordered[0])}|maxMs={F(ordered[^1])}|samplesMs={string.Join(',', times.Select(F))}|scene={sceneLabel}");
     }
 
     static string F(double value) => value.ToString("0.000000", CultureInfo.InvariantCulture);

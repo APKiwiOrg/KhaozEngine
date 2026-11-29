@@ -75,7 +75,11 @@ public sealed class TemporalDetailTransportTests
         Assert.NotNull(renderer);
         Assert.False(renderer.SplitTargetsAllocated);
         Assert.Equal(TemporalResolveEntry.Fused, renderer.LastEntry);
-        Assert.Equal(3, renderer.LastEntryFragmentsForTests().Length);
+        // The rig's grids match, so its validity pass stores depth and no depth draw follows the resolve.
+        string[] fragments = renderer.LastEntryFragmentsForTests();
+        Assert.Equal(2, fragments.Length);
+        Assert.Equal(TemporalVisibilityGatherPolicy.ForBackend(ShaderSources.TemporalDetailClassifyStoreFragment(
+            TemporalResolvePrecisionPolicy.For(rig.Device)), rig.Device.Backend), fragments[0]);
     }
 
     [Fact]

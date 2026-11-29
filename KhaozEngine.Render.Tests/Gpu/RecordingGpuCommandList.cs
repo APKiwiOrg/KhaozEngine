@@ -193,6 +193,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Draw(uint vertexCount, uint instanceCount, uint vertexStart, uint instanceStart)
         {
             TraceCommand("draw", _currentPipeline, instanceStart, instanceCount);
+            NoteDrawStep();
             NoteGraphicsReads();
             if (CaptureInstancedBindings) NoteDrawBindings(vertexCount);
             _draws++;
@@ -201,6 +202,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Draw(uint vertexCount)
         {
             TraceCommand("draw", _currentPipeline, 0, 1);
+            NoteDrawStep();
             NoteGraphicsReads();
             _draws++;
             Inner.Draw(vertexCount);
@@ -208,6 +210,7 @@ namespace KhaozEngine.Tests.Gpu
         public void DrawIndexed(uint indexCount, uint instanceCount, uint indexStart, int vertexOffset, uint instanceStart)
         {
             TraceCommand("draw", _currentPipeline, instanceStart, instanceCount);
+            NoteDrawStep();
             NoteGraphicsReads();
             NoteIndexedDraw(indexCount, indexStart, vertexOffset);
             _draws++;
@@ -218,6 +221,7 @@ namespace KhaozEngine.Tests.Gpu
         public void CopyTexture(IGpuTexture src, IGpuTexture dst)
         {
             _textureCopies.Add(new TextureCopy(src, dst, true, 0, 0, 0, 0, src.Width, src.Height));
+            NoteCopyStep(dst);
             Inner.CopyTexture(src, dst);
         }
         public void CopyTextureSubresource(IGpuTexture src, uint srcMipLevel, uint srcArrayLayer, IGpuTexture dst, uint width, uint height)

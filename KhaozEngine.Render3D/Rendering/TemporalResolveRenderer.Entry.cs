@@ -66,10 +66,8 @@ namespace KhaozEngine.Render3D.Rendering
                 LastEntry ?? throw new System.InvalidOperationException("the resolve recorded no entry point"),
                 TemporalResolvePrecisionPolicy.For(_gd), TemporalSplitResolve.Upscales(LastUniforms), _gd.Backend, LastVisibilityDecisionSkipped);
             TemporalResolvePrecision precision = TemporalResolvePrecisionPolicy.For(_gd);
-            string detailResolve = ShaderSources.TemporalDetailResolveFragment(precision,
-                _boundHistory.CaptureDetailPathForTests);
-            return [TemporalVisibilityGatherPolicy.ForBackend(ShaderSources.TemporalDetailClassifyFragment(precision), _gd.Backend),
-                TemporalVisibilityGatherPolicy.ForBackend(detailResolve, _gd.Backend), ShaderSources.TemporalDepthStoreFrag];
+            return DetailEntryFragments(_boundHistory, precision, ShaderSources.TemporalDetailResolveFragment(precision,
+                _boundHistory.CaptureDetailPathForTests));
         }
 
         // BindInputs builds the chosen entry point's own objects after aligning visibility. A renderer used outside a scene, which

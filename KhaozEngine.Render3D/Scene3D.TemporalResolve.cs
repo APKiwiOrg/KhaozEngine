@@ -73,8 +73,9 @@ namespace KhaozEngine.Render3D
         internal TemporalPostTargets? TemporalPostTargetsForTests => _temporalPost;
 
         /// <summary>TemporalTestResolve installs rewritten shader sources before the first resolve for paired controls.</summary>
-        internal void InstallTemporalResolveForTests(Func<string, string> rewrite) =>
-            _temporalResolve = new TemporalResolveRenderer(_gd, rewrite);
+        internal void InstallTemporalResolveForTests(Func<string, string> rewrite,
+            TemporalDetailStores detailStores = TemporalDetailStores.Folded) =>
+            _temporalResolve = new TemporalResolveRenderer(_gd, rewrite, detailStores);
 
         /// <summary>RendererPerfColdLifecycleTests prepares owned post targets before injecting fake disposal failures.</summary>
         internal void PrepareTemporalPostForTests(int width, int height)
@@ -175,8 +176,10 @@ namespace KhaozEngine.Render3D
             // sets on the input textures, so turning the outline on or off rebinds them.
             bool outline = PixelPostProcess.TemporalOutlineRuns(Post);
             if (!outline) _post.ReleaseTemporalOutline(_retired);   // the outline turned off: let the pass go
-            _temporalResolve.BindInputs(new TemporalResolveInputs(outline ? _res.PingA : _res.ColorTex,
-                outline ? _res.PingB : _temporalPost.OpaqueColor, _res.DepthColorTex, motion, _res.LitVisibilityTex), TemporalHistory, _retired);
+            var inputs = new TemporalResolveInputs(outline ? _res.PingA : _res.ColorTex,
+                outline ? _res.PingB : _temporalPost.OpaqueColor, _res.DepthColorTex, motion, _res.LitVisibilityTex);
+            _temporalResolve.BindInputs(inputs, TemporalHistory, _retired);
+            ConfirmTemporalDetailStores(_temporalResolve, inputs);
 
             // The previous view is the one the motion target reprojects with (Scene3D.MotionTarget.cs): the last frame's
             // first render rebased to this frame's origin, or null without history. The starfield places its stars by
@@ -258,7 +261,7 @@ namespace KhaozEngine.Render3D
                     _frameStats.DrawCalls += PixelPostProcess.TemporalOutlineDrawCalls;
                 }
             _temporalResolve!.Run(cl, TemporalHistory, ResolvedVisibilityFullyLit);
-            _frameStats.DrawCalls += TemporalResolveRenderer.DrawCallsPerFrame;
+            _frameStats.DrawCalls += TemporalResolveRenderer.DrawCallsPerFrame - (_temporalResolve.LastRunFoldedDepthStore ? 1 : 0);
             UpdateTemporalDetail(cl);
         }
 

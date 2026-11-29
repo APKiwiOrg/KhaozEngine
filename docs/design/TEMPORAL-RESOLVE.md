@@ -69,7 +69,8 @@ frame so it can be added later.
 
 The fused entry records a display-resolution resolve and an internal-resolution depth store. The split entry
 records internal accumulation and display reconstruction. Each records two fragment draws. Both finish with the
-same visibility copy, which adds no fullscreen draw (amendment 35).
+same visibility copy, which adds no fullscreen draw (amendment 35). A Fine frame writes its depth and visibility
+stores from draws it already records, as the [fine colour store](#fine-colour-store) describes.
 
 Inputs: the internal colour after transparents, the opaque-only colour copy, depth, motion vectors, the previous
 frame's depth and the history, plus current and previous R8 key-shadow visibility and previous internal-pixel
@@ -178,13 +179,17 @@ Display is requested for a frame or the resolve stops for a frame. Device and bu
 Fine computes validity on the display grid, resolves on that grid, and stores the fine grid immediately
 afterward, before distortion, bloom or tonemapping. It presents the resolve's R directly. There is no new
 presentation filter. Validity shares the resolve's reprojection, state, depth and strict finite-history
-checks. The finite check still fetches the candidate history, including its format-maximum refusal, but
-performs no colour accumulation, lock calculation or scene-colour neighbourhood work. The shared
+checks. Only its distrust bit crosses the pass boundary, so unreadable history leaves the pass before any
+read, and a non-finite state or record refuses before the colour fetch. The finite colour check still
+fetches the candidate history, including its format-maximum refusal, because neither the point bounds nor
+the clamp neighbourhood decide the filtered mean at the format maximum. It performs no colour accumulation,
+lock calculation or scene-colour neighbourhood work. The shared
 resolve resource layout remains live through bounded texture-dimension queries and its readiness bit,
 without extra colour samples. Their contribution is below float32 spacing at the biased R8 code.
 
 The resolve gathers the one-pixel Chebyshev validity halo. No neighbour's decision is inferred from the
-centre. A still or distrusted pixel takes the coarse path once. Otherwise the resolve fetches its fine
+centre. A still or distrusted pixel takes the coarse path once. The gate denies a still pixel whatever its
+halo holds, so a still pixel skips the halo reads, while a moving neighbour still reads its validity. Otherwise the resolve fetches its fine
 candidate. Only motion above the still epsilon and no farther than the still interval needs a separate
 candidate-lock evaluation before choosing fine or coarse. The shared lock prefix evaluates that
 candidate without repeating neighbourhood preparation or the complete colour accumulation. The full
@@ -196,6 +201,17 @@ Display retains its emitted rule text. Fine wraps the literal lock rules in one 
 candidate and final lock checks. The visibility decision remains one source block because program
 specialization and diagnostic rewrites require one complete decision. A scoped shader alias preserves
 the selected visibility result's diagnostic name.
+
+Fine stores previous depth and visibility without passes of their own. Where the internal and display grids
+match, as at Native, the validity pass writes previous depth and the visibility history as its second and
+third attachments, so the frame records no depth draw and no visibility copy, and one draw fewer than separate
+stores. Where they differ, as at Quality, the targets cannot share the display-sized validity pass, so the
+depth draw also writes the visibility history as its second attachment. Previous depth comes from the same
+`temporalViewDepth` expression over the same integer-site depth and motion, and the scene builds the resolve's
+and the depth store's depth parameters from one projection. Visibility recovers the source R8 code q and writes
+(q + 0.25) / 255, which a truncating and a nearest UNORM write both store as q, so the attachment holds the
+byte the copy would. The previous jitter and certificate publication follow the store exactly as they
+followed the copy. Display keeps the separate depth draw and the copy.
 
 Fine retains its fused entry, with no unused ordinary split targets. Its resolve, debug views and count
 probes run one compiled program, the checked one, in every certificate state, with the full input set.
@@ -457,15 +473,17 @@ indices, mode and generation alone. Turning the temporal resolve off retires the
 
 #### Cost capture
 
-On 2026-11-16 UTC, MetalNative on an Apple M2 Max measured two moving thin-field scenes over the same
-textured wall and followed wide box at a 2560 by 1440 display. Native rendered internally at 2560 by 1440,
-Quality at 1707 by 960. The fully lit scene is certified (`certifiedCurrent=True`). Display skips the
-visibility decision there, and Fine runs its one checked program, with `visibilitySkipped=False`. The
-shadowed scene adds a key shadow in view, with `certifiedCurrent=False` and `visibilitySkipped=False` in
-every mode. A game frame with sun shadows takes this checked path. Each case used four
-warm frames and eight measured frames on a shared machine. The on-demand `TemporalDetailCostPerfGpuTests`
-reports native GPU timestamps, never timing gates. Children are computed once in resolve, classification
-checks validity, and the fine-grid store point-copies the completed children.
+The 2026-11-16 UTC MetalNative capture on an Apple M2 Max compared selected pass intervals. Fine counted
+validity, resolve and the fine-grid store, omitting its separate depth and visibility stores. Display split
+counted prepare and accumulate, omitting its visibility copy. Display fused counted the resolve alone.
+The capture used two moving thin-field scenes over the same textured wall and followed wide box at a 2560 by
+1440 display. Native rendered internally at 2560 by 1440 and Quality at 1707 by 960. The fully lit scene is
+certified (`certifiedCurrent=True`). Display skips the visibility decision there and Fine runs its checked
+program (`visibilitySkipped=False`). The shadowed scene adds a key shadow in view, with `certifiedCurrent=False`
+and `visibilitySkipped=False` in every mode. Sun shadows use this checked path. Each case used four warm frames
+and eight measured frames on a shared machine. The table predates the early validity exit, the state-first
+refusal, the still halo skip and the folded stores. The on-demand `TemporalDetailCostPerfGpuTests` reports
+native GPU timestamps and per-frame sums for its selected passes, including every store each mode records.
 
 | Preset | Mode | Pass | Fully lit median ms (min to max) | Shadowed median ms (min to max) |
 | --- | --- | --- | --- | --- |
@@ -486,7 +504,12 @@ Fully-lit Native's median of each frame's summed Fine intervals is 11.477 ms (10
 Fully-lit Quality's median of each frame's summed Fine intervals is 11.609 ms (11.353 to 11.743), against Display split's 3.339 ms. The difference is 8.270 ms.
 Shadowed Native's median of each frame's summed Fine intervals is 11.994 ms (11.853 to 12.338), against Display split's 4.155 ms. The difference is 7.840 ms.
 Shadowed Quality's median of each frame's summed Fine intervals is 11.894 ms (11.739 to 12.292), against Display split's 4.179 ms. The difference is 7.715 ms.
-The report-only aim is Fine within 3 ms of Display split at Native. It is not met. No timing assertion is added.
+Fine runs validity, the fine resolve with its candidate fetches and transport, and the fine-grid store.
+Quality adds a draw that writes previous depth and visibility at the internal size, since those targets cannot
+share the display-sized validity pass. Sharing the resolve's clamp texels changed stored and presented bytes.
+Branching the store on texel parity, or copying the children into an array first, kept the bytes and did not reliably save time.
+Cheaper kernels, fewer candidates, narrower formats and dropping the colour check would change the accepted
+signal, so none was built. No timing assertion is added.
 
 Payload remains 64 retained and 33 scratch bytes a display pixel: a fine RGBA16F pair, one R8
 classification target and four display-grid RGBA16F child targets. At 1440p these are 225.00 MiB and
@@ -495,14 +518,31 @@ scene/post targets, optional diagnostics, retired generations and driver overhea
 Display split's existing preparation workspace is 24 bytes an internal texel.
 
 The resolve now pays transport once per display pixel using its four held fetches. The fine-grid store
-only copies a selected child. Classification retains shared validity and strict finite-history sampling without colour accumulation.
+only copies a selected child. Classification leaves early on unreadable history, refuses a non-finite state or record
+before its colour fetch, and keeps the strict finite-colour sampling without colour accumulation.
 Only slow motion needs a separate candidate-lock prefix. The full accumulation runs once. Split
-prepare also writes ordinary depth, while Fine's separate depth and visibility stores are outside its
-three named intervals. Markers end the active Metal encoder, and each interval includes its pass
+prepare also writes ordinary depth. Fine's validity pass writes both stores at Native and its depth draw writes
+visibility at Quality, so no separate visibility copy remains. Markers end the active Metal encoder, and each interval includes its pass
 switches. These small shared-machine blocks are not paired causal measurements, whole-frame times or
 a steady-state residency proof. Native Vulkan, Direct3D 11 and consumer acceptance remain separate proof.
 
 Fine resolve, debug and counts run the checked program in every certificate state. The validity pass retains its shared input ABI.
+
+`TemporalDetailExactCostGpuTests` holds every byte the fine history stores and presents to the programs and
+pass structure that came before its cost changes. Frozen copies of the validity, resolve, fine-store and
+depth-store programs (`KhaozEngine.Render.Tests/Fixtures/taa-fine-frozen/`) run through the resolve's test
+rewrite on a second view of the same device, with the separate depth draw and visibility copy
+(`TemporalDetailStores.SeparateForTests`), over the same inputs as the shipped view. Native and Quality, fully
+lit and shadowed, a moving field, a still camera, a pan of 0.08 pixel a frame and one of a third of a pixel
+each run 12 frames with a camera cut, and every frame compares R, state, the presented frame, the fine atlas,
+the four children, the classification, previous depth and the visibility history under the device comparison
+rules, and records each view's pass structure. The six distinct frozen pins equal six rows of
+`KhaozEngine.Render.Tests/Gpu/glsl-hashes/non-water-glsl.sha256.txt` at commit `6ecff564d`:
+`TemporalDetailClassify.fragment` (`5240b7e3...`), `TemporalDetailClassifyHalf.fragment` (`30fd4288...`),
+`TemporalDetailResolve.fragment` (`b49c1472...`), `TemporalDetailResolveHalf.fragment` (`0724a417...`),
+`TemporalDetailUpdate.fragment` (`f00ddf16...`, both precisions) and `TemporalDepthStore.fragment`
+(`9a6ae3c9...`, both precisions). `NonWaterShaderSourceEqualityTests` held that table to the same composers,
+so the frozen programs are the programs shipped then, at both precisions.
 
 ## Shimmer record
 
@@ -916,8 +956,8 @@ Implementation review established the contract amendments below.
    R11G11B10, which is not a seam format, is not a guaranteed Vulkan render target, and whose mantissa stalls a 1/16
    blend. At a 3456x2234 display on `Quality` the history holds about 275 MB, plus about 155 MB of display-size post
    targets, against risk 2's estimate.
-3. Previous depth is two linear view depth targets written by `TemporalDepthStoreFrag`, not a copy of the depth
-   target.
+3. Previous depth is two linear view depth targets written by `TemporalDepthStoreFrag`, or by the Fine validity
+   pass with the same expression at matching grids, not a copy of the depth target.
 4. `PixelPostProcess` takes an `IPostChainTargets` interface so the chain runs at display size.
 5. In temporal mode the background draws before the transparents that render into the model target. With temporal off
    the order is unchanged, and its existing sky-over-transparents bug is
@@ -1959,7 +1999,8 @@ Implementation review established the contract amendments below.
     **History and lifetime.** `TemporalResolveInputs.KeyShadowVisibility` participates in `SameInputs` and both
     entry binding caches. `TemporalVisibilityHistory` owns two internal-resolution R8 textures following the colour
     owner's `ReadIndex`, `WriteIndex`, device, identity and target generation. A shared finish path uses
-    `CopyTexture` once per resolving frame to store current visibility into the write index. The read texture
+    `CopyTexture` once per resolving frame to store current visibility into the write index, except on a Fine
+    frame, whose validity pass or depth draw writes the same bytes as an attachment. The read texture
     remains unchanged for debug/count re-evaluation. Both entries use the same helper, inputs and reduction order.
     Stored visibility bytes, jitter and state decisions are exact across entries. Hardware and WARP colour remain
     exact. Software Vulkan retains the colour exception and the separately calibrated drift and swing

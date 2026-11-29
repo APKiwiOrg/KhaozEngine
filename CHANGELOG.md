@@ -53,6 +53,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   program, pipeline, sampler and parameter buffer are gone. The reset stores the same colour bits on Apple Metal
   hardware and on the hosted Direct3D 11 and Vulkan software rasterizers. Fine has not run on Direct3D 11 or
   Vulkan hardware. [#1838](https://github.com/APKiwiOrg/KhaozEngine/issues/1838)
+- The fine temporal history skips work whose result is already decided. Its validity pass leaves early on
+  unreadable history and checks state before fetching colour, and the resolve skips the validity halo on still
+  pixels. At Native the validity pass also writes previous depth and the visibility history, so the separate
+  depth draw and the visibility copy are gone. At Quality the depth draw writes the visibility history. Every
+  stored and presented byte matches the earlier programs on Apple Metal hardware and on the hosted Direct3D 11
+  and Vulkan software rasterizers. Fine has not run on Direct3D 11 or Vulkan hardware.
+  [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
 - The default temporal history mode now has asserted limits of its own on the moving protocols on all three
   backends, where it was only reported. They hold on Apple Metal hardware and on the hosted Direct3D 11 and
   Vulkan software rasterizers. [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)

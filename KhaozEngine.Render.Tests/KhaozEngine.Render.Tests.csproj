@@ -36,6 +36,9 @@
     <None Update="Fixtures/foliage-opaque-dxbc/*.glsl.sha256" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/taa-visibility-dxbc/*.dxbc.gz" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/taa-visibility-dxbc/*.glsl.sha256" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Gpu/TemporalDetailExactCostGpuTests.cs compiles the fine history's programs as frozen at ee9b7037c, the
+         exactness oracle for its cost changes, pinned by Render3D/TemporalDetailFrozenProgramsTests.cs. -->
+    <None Update="Fixtures/taa-fine-frozen/*.glsl" CopyToOutputDirectory="PreserveNewest" />
     <!-- Bundled libre font (Roboto, Apache-2.0) so the 2D golden has identical glyph input on every OS/runner,
          instead of a hard-coded macOS system-font path that doesn't exist on Windows/Linux CI. Loaded from the
          test output dir ("Assets/Roboto-Regular.ttf") by the Gpu/Render2D font tests. -->

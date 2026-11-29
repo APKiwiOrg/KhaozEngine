@@ -4972,11 +4972,12 @@ TemporalDiagnostics diagnostics = scene.LastTemporalDiagnostics;
   Resizes recreate the pair with history, and cuts and other resets re-seed its write side. A later render
   inside the frame, including an offscreen capture, neither reads nor advances it.
   Temporal debug views and on-request counts replay the selected mode's own history fetch and trust gate.
-  Fine costs about 7.6 to 8.3 ms more GPU time a frame than the Display split resolve at 1440p, Native and
-  Quality, fully lit and shadowed, on an Apple M2 Max (2026-11-16 UTC), about 2.9 to 3.5 times the Display
-  split resolve's cost. A game frame with sun shadows takes the path of the shadowed measurement. The
-  measured gap exceeds the report-only 3 ms target at Native. The suite asserts its moving-detail protocols
-  in both modes. Fine takes Display's bounds except on the few cells it measures outside them, which carry
+  The 2026-11-16 UTC capture on an Apple M2 Max at 1440p measured Fine's validity, resolve and fine-grid store,
+  and Display split's prepare and accumulate, at Native and Quality, fully lit and shadowed. It omitted Fine's
+  then-separate depth and visibility stores and Display split's visibility copy. Fine's median sums of those
+  intervals were about 7.6 to 8.3 ms higher, or 2.9 to 3.5 times Display split's. Sun shadows use the shadowed
+  case's checked path. The suite asserts its moving-detail protocols in both modes. Fine takes Display's bounds
+  except on the few cells it measures outside them, which carry
   [limits of Fine's own](design/TEMPORAL-RESOLVE.md#fine-limits-on-the-moving-protocols). Those
   limits are proven on Apple Metal hardware and the hosted software rasterizers only. The passes, their
   measured times and the precision reasons for their structure are in the
@@ -27820,8 +27821,8 @@ The effect, copy and display owners add these keys. Every occurrence is zero unl
 | `copy.opaque-temporal`, `copy.transition-snapshot` | Opaque temporal copy and its existing target restores, previous resolved frame snapshot on transition activation |
 | `effects.textured-billboards`, `.beams`, `.trails`, `.overlay-meshes`, `.silhouettes` | Transparent model-target routes and their uploads |
 | `effects.blob-decals`, `.decals`, `.particles`, `.depth-lines`, `.distortion` | Blob and ground decals, particles, depth-tested lines and offset field |
-| `temporal.uniforms`, `.outline-inputs`, `.resolve`, `.depth-store` | Resolve UBOs, the one MRT outline-input draw, fused-entry resolve and separate depth store |
-| `temporal.visibility-store` | Existing once-per-resolved-frame R8 visibility history copy after either entry point, separate from depth storage |
+| `temporal.uniforms`, `.outline-inputs`, `.resolve`, `.depth-store` | Resolve UBOs, the one MRT outline-input draw, fused-entry resolve and separate depth store. A Fine frame at matching internal and display grids skips the depth store, because its validity pass writes previous depth |
+| `temporal.visibility-store` | Existing once-per-resolved-frame R8 visibility history copy after either entry point, separate from depth storage. A Fine frame skips it, because its validity pass or depth draw writes the same bytes |
 | `temporal.prepare`, `.accumulate` | Split-entry draws instead of fused resolve and depth store. The prepare draw also stores depth, so there is no independent depth-store duration |
 | `post.uniforms`, `.distortion-apply`, `.tonemap`, `.tonemap-grade`, `.sharpen`, `.quantize`, `.edge`, `.fxaa` | Shared post UBOs and individual fullscreen draws, inactive draws are skipped |
 | `post.bloom.bright`, `.horizontal`, `.vertical`, `.composite` | Each of the four existing bloom draws, including both blur directions |

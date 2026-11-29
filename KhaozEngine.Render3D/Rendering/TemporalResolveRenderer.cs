@@ -37,8 +37,7 @@ namespace KhaozEngine.Render3D.Rendering
     {
         internal RenderPassProfiling? Profiling { get; set; }
 
-        /// <summary>The draws <see cref="Run"/> records: the fused resolve and the depth store, or the split's two
-        /// passes.</summary>
+        /// <summary>The draws <see cref="Run"/> records, one fewer on a Fine frame whose validity pass stores depth.</summary>
         internal const int DrawCallsPerFrame = 2;
 
         readonly IGpuDevice _gd;
@@ -57,13 +56,13 @@ namespace KhaozEngine.Render3D.Rendering
         TemporalHistory? _boundHistory;
         readonly Func<string, string>? _fragmentSourceForTests;
 
-        /// <summary>A renderer on <paramref name="gd"/>. <paramref name="fragmentSourceForTests"/> is for tests alone:
-        /// it rewrites the text of every fragment program this renderer and its split compile, so an oracle can run a
-        /// frozen copy of the rules through the same objects. Null everywhere else.</summary>
-        public TemporalResolveRenderer(IGpuDevice gd, Func<string, string>? fragmentSourceForTests = null)
+        /// <summary>A renderer on <paramref name="gd"/>. The source rewrite and the separate Fine stores are for tests alone.</summary>
+        public TemporalResolveRenderer(IGpuDevice gd, Func<string, string>? fragmentSourceForTests = null,
+            TemporalDetailStores detailStores = TemporalDetailStores.Folded)
         {
             _gd = gd;
             _fragmentSourceForTests = fragmentSourceForTests;
+            _detailStores = detailStores;
             IGpuResourceFactory f = gd.Factory;
             _resolveLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 T("SceneColor"), T("OpaqueColor"), T("SceneDepth"), T("MotionTex"), T("PrevDepth"),
@@ -166,7 +165,11 @@ namespace KhaozEngine.Render3D.Rendering
             }
             _storeSet = f.CreateResourceSet(new GpuResourceSetDescription(_storeLayout,
                 inputs.SceneDepth, inputs.Motion, _clampSampler, _storeBuffer));
-            try { BindDetail(history); }
+            try
+            {
+                BindDetail(history);
+                _detailStoreFailure = TryBindDetailStores(inputs, history, effective.KeyShadowVisibility!, retired);
+            }
             catch { FreeSets(retired); throw; }
             _boundInputs = inputs;
             _boundTargets = history.TargetGeneration;
@@ -189,8 +192,7 @@ namespace KhaozEngine.Render3D.Rendering
             ReleaseVisibility(retired);
         }
 
-        /// <summary>Upload this frame's uniforms. Call before any framebuffer is bound this frame, as the post chain's
-        /// <c>PrepareUniforms</c> is.</summary>
+        /// <summary>Upload before any framebuffer binds. Fine at matching grids stores depth from the resolve's CurrentDepth, not <paramref name="store"/>.</summary>
         public void PrepareUniforms(IGpuCommandList cl, in TemporalResolveUniforms resolve, in TemporalDepthStoreUniforms store)
         {
             using var profile = Profiling?.Pass(cl, "temporal.uniforms") ?? default;
@@ -221,7 +223,9 @@ namespace KhaozEngine.Render3D.Rendering
                 ?? throw new InvalidOperationException("TemporalResolveRenderer.Run was called before BindInputs.");
             CurrentSet = set;
             LastEntry = history.DetailStore is null ? Entry : TemporalResolveEntry.Fused;
-            if (history.DetailStore is { } detail)
+            LastRunFoldedDepthStore = false;
+            if (FoldsDetailStores(history)) RunFoldedDetail(cl, set, history, history.DetailStore!);
+            else if (history.DetailStore is { } detail)
             {
                 detail.Resolve(cl, set, history.WriteIndex, Profiling);
                 using (Profiling?.Pass(cl, "temporal.depth-store", 0) ?? default)
@@ -263,6 +267,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Free(ref _fullyLitResolveSets[i], retired);
             }
             Free(ref _storeSet, retired);
+            FreeDetailStores(retired);
             ForgetBinding();
         }
 
@@ -287,6 +292,7 @@ namespace KhaozEngine.Render3D.Rendering
             _fullyLitResolveLayout.Dispose();
             _storeLayout.Dispose();
             _storeShaders?.Dispose();
+            FreeVisibilityStoreProgram(null);
             _resolveBuffer.Dispose();
             _storeBuffer.Dispose();
             _clampSampler.Dispose();

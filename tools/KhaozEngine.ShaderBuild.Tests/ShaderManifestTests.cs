@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using KhaozEngine.ShaderBuild;
 using Xunit;
@@ -68,8 +69,16 @@ public sealed class ShaderManifestTests : IDisposable
     {
         var manifest = ShaderManifest.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "families", "programs.json"));
 
-        var program = Assert.Single(manifest.Programs);
-        Assert.Equal(("a.one", "a/one.slang"), (program.Id, program.Source));
+        var programs = manifest.Programs.OrderBy(program => program.Id, StringComparer.Ordinal)
+            .Select(program => (program.Id, program.Source));
+        Assert.Equal(
+            new[]
+            {
+                ("a.one", "a/one.slang"),
+                ("a.resource-base1", "a/resourceBase1.slang"),
+                ("a.resource-base7", "a/resourceBase7.slang"),
+            },
+            programs);
     }
 
     [Theory]

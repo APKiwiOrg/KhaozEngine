@@ -112,10 +112,11 @@ Put shared types and functions in a named module under the root manifest folder.
 `import khaoz.shared;`. Shared modules declare no global resources because slangc numbers an imported module's
 globals after the entry file's own, which would break the Direct3D 11 register rule.
 
-Render3D keeps the shared post modules in `Shaders/khaoz/`.
+Render3D keeps its shared modules in `Shaders/khaoz/`.
 
 | Module | Contract |
 |---|---|
+| `khaoz.atmosphere` | `AtmosphereParameters` mirrors the host's 384-byte uniform block. Geometry and transmittance integration need only that value. Single scattering takes the transmittance texture, and sky scattering takes both LUTs. Sky lookup and fog accept the caller's sky-view texture and sampler. `shadeAtmosphereFog` returns RGB and the transmission for the caller's other outputs. |
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
 | `khaoz.fullscreen` | `fullscreenTriangle` generates the shared `FullscreenVaryings` from the vertex index. UV is at `TEXCOORD0` before `SV_Position`, and the triangle uses the backend-specific vertex-index path described above. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |

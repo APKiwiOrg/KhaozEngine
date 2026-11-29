@@ -1,6 +1,8 @@
 {
+  "include": ["resourceProbe/programs.json"],
   "programs": [
     { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
-    { "id": "sprite-precise", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true }
+    { "id": "sprite-precise", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true },
+    { "id": "atmosphere-fog-horizon", "source": "atmosphereFogHorizon.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
   ]
 }

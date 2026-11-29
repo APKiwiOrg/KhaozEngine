@@ -103,23 +103,32 @@ public sealed class MotionVectorsViewTests
     [Fact]
     public void TheShaderUsesTheViewThresholdsAndTestsOnlyUForBackground()
     {
-        string[] lines = SourceSweep.Render3DSource("Shaders/post/motionVectorsView.slang").Split('\n');
-        AssertThreshold("BackgroundThreshold", MotionMath.BackgroundThreshold);
-        AssertThreshold("FullBrightnessPixels", MotionVectorsView.FullBrightnessPixels);
-        AssertThreshold("StillPixels", MotionVectorsView.StillPixels);
-        string test = Assert.Single(lines, line => line.Contains("> BackgroundThreshold", StringComparison.Ordinal));
-        Assert.Equal("if (abs(motion.x) > BackgroundThreshold || magnitude < StillPixels)", test.Trim());
+        AssertBackgroundRule(SourceSweep.Render3DSource("Shaders/post/motionVectorsView.slang"));
 
         Assert.True(MotionMath.IsBackground(new Vector2(MotionMath.BackgroundThreshold + 1f, 0f)));
         Assert.True(MotionMath.IsBackground(new Vector2(-MotionMath.BackgroundThreshold - 1f, 0f)));
         Assert.False(MotionMath.IsBackground(new Vector2(0f, MotionMath.Sentinel)));
         Assert.False(MotionMath.IsBackground(new Vector2(MotionMath.BackgroundThreshold, 0f)));
+    }
 
-        void AssertThreshold(string name, float expected)
+    static void AssertBackgroundRule(string source)
+    {
+        string[] lines = source.Split('\n');
+        string background = AssertThreshold("BackgroundThreshold", MotionMath.BackgroundThreshold);
+        AssertThreshold("FullBrightnessPixels", MotionVectorsView.FullBrightnessPixels);
+        AssertThreshold("StillPixels", MotionVectorsView.StillPixels);
+        // One use of the threshold and of its literal keeps a second channel cutoff out of the fragment.
+        string test = Assert.Single(lines, line => Regex.IsMatch(line, @"\bBackgroundThreshold\b")
+            && !line.Contains("static const", StringComparison.Ordinal));
+        Assert.Equal("if (abs(motion.x) > BackgroundThreshold || magnitude < StillPixels)", test.Trim());
+        Assert.Single(lines, line => line.Contains(background, StringComparison.Ordinal));
+
+        string AssertThreshold(string name, float expected)
         {
             var pattern = new Regex($@"^\s*static\s+const\s+float\s+{name}\s*=\s*(\S+)\s*;\s*$");
             Match match = Assert.Single(lines.Select(line => pattern.Match(line)), m => m.Success);
             Assert.Equal(expected, float.Parse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture));
+            return match.Groups[1].Value;
         }
     }
 }

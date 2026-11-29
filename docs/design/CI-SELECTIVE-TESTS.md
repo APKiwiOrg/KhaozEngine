@@ -234,6 +234,25 @@ this decision. The cost is one short serial job before `build-test-pack` on tags
 with a stubbed `gh` (match, no match, failed, cancelled and in-progress runs, other event, commit,
 workflow or repository, API error, pagination gap, malformed responses, report-only and usage errors).
 
+## Held pull requests
+
+Held task and integration PRs carry `ci/product-only` until their landing gate. Their PR runs
+skip all jobs in `cross-platform-gpu`, `tooling-validation`, `foliage-conformance`, Terrain format
+portability and Windows console regression. Product CI runs normally.
+
+M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cross-platform-gpu`
+separately. This label skips only the GPU workflow's PR jobs. A dispatch or scheduled run keeps
+its usual coverage. Landing and milestone gates carry neither label and run every leg.
+
+GitHub attaches labels given at PR creation after the `opened` event, so that first run still starts
+every workflow. Label a new held PR before pushing the commit that should skip, or reopen it once
+labelled.
+
+Removing a skip label lets the workflows it guards run against the current PR diff, subject to
+normal scope and any remaining skip label. Adding a label starts no run. Removing an unrelated
+label starts no jobs. Label removals use a separate concurrency group for each run so they cannot
+cancel a normal PR run or each other.
+
 ## As implemented
 
 `KhaozEngine.TestSupport` ended dependency-free: zero `ProjectReference`s, not even the `Primitives`
@@ -282,10 +301,10 @@ selector's inputs, including sources linked by `RendererPerfShared.props`, and t
 fails when a filter misses an input or lists a path no suite reads. A base commit that is missing
 from the checkout selects all four suites. General scripts and hooks select Product CI's tooling
 stage. Changes to the tooling workflow itself select all four suites. Manual dispatch and the
-reusable prerequisite validate the requested suite. A new commit on a pull request supersedes that
-pull request's older run. Main pushes, manual dispatches, reusable calls and reruns use run-specific
-groups to preserve each result and protect the renderer prerequisite for paid runs. A rerun stays
-out of the pull request group because it keeps its old commit and would cancel the current one.
+reusable prerequisite validate the requested suite. A new commit on a pull request supersedes older
+runs in its PR group. Main pushes, manual dispatches, reusable calls, label removals and reruns use
+run-specific groups to protect the renderer prerequisite for paid runs and isolate label changes.
+A rerun keeps its old commit and would cancel the current run if it joined the PR group.
 
 The same selector routes Items benchmark inputs to the explicit outside-solution
 `tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj` suite on hosted Ubuntu. Dispatch selects

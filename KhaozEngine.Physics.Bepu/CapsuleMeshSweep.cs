@@ -44,8 +44,8 @@ internal static class CapsuleMeshSweep
                 if ((uint)triangle >= installed.Count || leaves == maximumLeaves || !installed.TriangleMatches(mesh, triangle)) return Refuse(ref work);
                 leaves++;
                 if (!installed.TryTriangle(triangle, scratch.MeshTriangle)) return Refuse(ref work);
-                InstalledSweepLeaf leaf = new(scratch.MeshTriangle.Scaled, pose, map);
-                CapsuleSweepResult result = CapsuleTriangleSweep.Sweep(leaf, centre, capsule.Radius, capsule.Length * 0.5f,
+                InstalledSweepLeaf leaf = scratch.MeshTriangle.Scaled.ProofLeaf(pose, map);
+                CapsuleSweepResult result = CapsuleTriangleSweep.Sweep(scratch.MeshTriangle.Scaled, leaf, centre, capsule.Radius, capsule.Length * 0.5f,
                     displacement, filter, CapsuleGeneralSweepPolicy.MaximumErrorMetres, ref work, scratch);
                 if (!result.IsComplete) return Refuse(ref work);
                 error = MathF.Max(error, result.CertifiedErrorMetres);

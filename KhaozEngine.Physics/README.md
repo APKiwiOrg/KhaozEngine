@@ -25,6 +25,24 @@ throw `NotSupportedException`.
 pose and raise distance. It preserves tall shapes and apertures unchanged. Low meshes become hulls,
 and tilted cylinders use circumscribed 32-sided caps. These helpers have no world or movement dependency.
 
+## Installed geometry proofs
+
+Internal geometry code shares the bounded capsule sweep, feature and support predicates across
+physics adapters. A proof snapshot binds represented leaves and outward bounds to an independently
+enumerated installation manifest and generation. The snapshot owns its geometry, topology and
+feature ID buffers and exposes read-only access. Each static uses one support ID layout, so admission
+refuses a static that mixes mesh and convex leaves. Candidate collection admits the whole selected
+domain before pruning and writes nothing on incomplete traversal or insufficient capacity.
+Snapshot admission checks the represented support axis of certified curved leaves. A certified cylinder
+with no operational sweep callback requires exact agreement between its forward and represented bases.
+Uncertified leaves with valid bounds can enter the snapshot. The index refuses selections that include them.
+
+Adapters authenticate their source and query view. Bepu continues to validate its own installed
+shapes and trees. Contact samples come from each adapter's complete per-leaf narrow phase. The
+snapshot query counts every source sample against its work limit before applying the contact margin.
+Footprint proposals use each adapter's ordinary sweep hits. Shared selection and publication retain
+the signed contacts, incident faces, support members and joins.
+
 ## Support-query measurement
 
 `SupportQueryCapture`, `SupportQueryMeasurement`, `SupportQueryMetrics`, `SupportQueryCounter`,

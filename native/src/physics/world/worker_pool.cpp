@@ -92,6 +92,11 @@ void StepScratch::Free(void* address, JPH::uint size) {
 khaoz_status World::update(float dt, uint32_t collision_steps) {
     const std::lock_guard admission(runtime_.step_admission);
     const FpScope fp;
+    auto settings = physics_.GetPhysicsSettings();
+    // Jolt advances the sleep timer once per update using the last collision step's duration.
+    settings.mTimeBeforeSleep = 0.5f / float(collision_steps);
+    settings.mPointVelocitySleepThreshold = 0.03f * float(collision_steps);
+    physics_.SetPhysicsSettings(settings);
     auto& jobs = runtime_.jobs(worker_mode_);
     const auto error = physics_.Update(dt, int(collision_steps), &scratch_, &jobs);
     if (error == JPH::EPhysicsUpdateError::None && !scratch_.exceeded())

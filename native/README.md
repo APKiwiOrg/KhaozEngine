@@ -4,6 +4,9 @@ The spike builds `khaoz_native`, the native library used by the opt-in
 `KhaozEngine.Physics.Jolt` adapter. Bepu remains the engine default. The adapter and its tests
 are separate projects outside the solution. Neither is packable.
 
+The managed [installed geometry proofs](../KhaozEngine.Physics/README.md#installed-geometry-proofs)
+share exact predicates and output rules while each adapter authenticates its own evidence.
+
 ## Build and validate
 
 The native build needs CMake 3.28 or newer, Ninja and a C++20 compiler. The spike was developed with
@@ -34,8 +37,8 @@ set on each supported RID and publishes the stripped libraries and separate debu
 Native configure and build run with vendored sources and outbound networking denied. Build receipts
 record the compiler, target flags, no-egress check, runtime dependencies and separate library and symbol
 hashes. The floor audit checks per-file target flags against a RID-specific allowlist and records the
-SHA-256 of both the library and its compilation database. Linux builds declare the baseline
-architecture explicitly, and macOS uses the default Apple arm64 target. The audit accepts macOS
+SHA-256 of both the library and its compilation database. The Linux and Windows configure presets
+declare the baseline architecture, and macOS uses the default Apple arm64 target. The audit accepts macOS
 Clang forwarding for CMake-generated precompiled headers and requires compiler options directly
 in the database. The audit also checks
 system libc++ and macOS 15.0, system-only Windows imports and the glibc 2.28 ceiling on Linux.
@@ -106,7 +109,8 @@ NuGet runtime asset, probes for the expected RID and calls the generated ABI bin
 
 The Clang sanitizer job runs native CTest with address, undefined behavior and leak checks. The
 managed stage preloads ASan into VSTest and its child processes. It disables leak scanning for
-those processes because the .NET host keeps allocations until process exit.
+those processes because the .NET host keeps allocations until process exit. UBSan's vptr check is off
+because Jolt builds without RTTI, so its classes carry no type information to check.
 
 ## ABI and area ownership
 
@@ -178,8 +182,7 @@ are currently zero. Positions use metres in a right-handed, Y-up space and rotat
 Read leases are thread-affine. Concurrent readers share a stable generation, and a nested read on
 the same thread reuses its interval. Explicit leases cannot nest. Mutations and disposal wait for
 admitted readers, and new readers wait behind queued writers. A static mutation lease holds the
-writer across edits and revision reads. The managed dynamics and constraint APIs belong to later
-spike areas.
+writer across edits and revision reads.
 
 ## Installed geometry and queries
 
@@ -213,8 +216,9 @@ local COM drift. Production certification still requires the staged geometry and
 generation. `KHAOZ_RECORD_LEAF_BOUNDS` addresses a pending or completed tick.
 `KHAOZ_RECORD_LIVE_LEAF_BOUNDS` takes a geometry generation in the tick argument and reads the live
 scene between steps, including installation and removal. Live rows and immutable shape records can
-be read together under a world query lease. Completed tick rows remain diagnostic when their shapes
-have since been removed.
+be read together under a world query lease. Completed tick rows retain their captured collider
+geometry and poses even if a body moves or is removed. Managed completed bounds come from the
+same native publication.
 
 `khaoz_physics_query` takes one ray, capsule sweep or capsule penetration request, or a batch of
 independent requests, with one result row per request. Selection uses the exact live geometry
@@ -229,3 +233,33 @@ A selected query view retains the exact source world and snapshots the logical I
 exclusions. IDs are distinct across managed remove and add, even when the solver reuses a slot.
 The view supports concurrent reads and refuses mutation. Disposing the source waits for its readers
 and invalidates the view. A view can be disposed independently of the source.
+
+## Rigid response and rebasing
+
+The spike installs convex dynamic shapes with solver-derived inertia and keeps the authored pose
+separate from the solver's centre of mass. Nonpositive mass creates kinematics that ignore gravity,
+keep their assigned velocity and participate in nonstatic queries. Velocity writes wake the body.
+The managed reference uses four collision steps and eight velocity iterations. Rigid contacts use
+constant pair friction. Dynamic restitution reflects a fraction of the approach velocity removed by
+the solve, matching the bounded bounce used by the Bepu seam. The spike-internal material command
+sets the stored friction and restitution for an installed body.
+
+Ball-socket, hinge, slider, distance and weld constraints use body-local offsets and solver-local
+caches. World attachments use private empty bodies outside the broadphase. Hinge and slider drives
+use radian and metre targets respectively, with velocity and force or torque caps. The distance
+drive applies a capped impulse along the anchor line and starts along a fixed world axis if its
+anchors coincide. Per-frame retargeting uses a single command without heap allocation. Removing a
+body also removes its joints.
+
+Jolt uses fixed compliance for passive ball-socket, unbounded hinge and weld joints. Authored spring
+settings still tune supported limits and drives.
+
+The writer validates the target and recomputes outward bounds from the rebased live and completed-tick
+collider poses before applying a rebase. The [pinned translation hook](third_party/README.md) moves
+registered bodies, refits their broadphase leaves and translates the sleep samples without
+restarting the timer. World attachments
+translate by the same delta. Contact witnesses in the retained tick translate too. The solver's
+cached contact points, relative pair positions, joint frames and impulses remain in their existing
+coordinates. The completed tick ID stays the same. The new origin and geometry generation become
+visible together when the writer leaves. A failure during execution faults the world and preserves
+the preceding diagnostic publication.

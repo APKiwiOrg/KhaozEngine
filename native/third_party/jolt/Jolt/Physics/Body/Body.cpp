@@ -114,6 +114,24 @@ void Body::SetPositionAndRotationInternal(RVec3Arg inPosition, QuatArg inRotatio
 		ResetSleepTimer();
 }
 
+void Body::TranslatePositionInternal(RVec3Arg inDelta)
+{
+	JPH_ASSERT(IsRigidBody());
+	JPH_ASSERT(BodyAccess::sCheckRights(BodyAccess::sPositionAccess(), BodyAccess::EAccess::ReadWrite));
+
+	mPosition += inDelta;
+	if (mMotionProperties != nullptr && mMotionProperties->mAllowSleeping)
+	{
+#ifdef JPH_DOUBLE_PRECISION
+		(mMotionProperties->GetSleepTestOffset() + inDelta).StoreDouble3(&mMotionProperties->mSleepTestOffset);
+#else
+		for (Sphere &sphere : mMotionProperties->mSleepTestSpheres)
+			sphere = Sphere(sphere.GetCenter() + inDelta, sphere.GetRadius());
+#endif
+	}
+	CalculateWorldSpaceBoundsInternal();
+}
+
 void Body::UpdateCenterOfMassInternal(Vec3Arg inPreviousCenterOfMass, bool inUpdateMassProperties)
 {
 	// Update center of mass position so the world position for this body stays the same

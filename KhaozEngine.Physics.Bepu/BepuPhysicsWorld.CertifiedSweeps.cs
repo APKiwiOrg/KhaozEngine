@@ -9,7 +9,7 @@ namespace KhaozEngine.Physics.Bepu;
 public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleSweep
 {
     const int MaximumSweepCandidates = 4096;
-    const float MaximumSweepErrorMetres = 0.001f;
+    const float MaximumSweepErrorMetres = CapsuleGeneralSweepPolicy.MaximumErrorMetres;
 
     /// <inheritdoc/>
     public CapsuleSweepResult SweepCapsuleCertified(CapsuleShape capsule, Pose pose, Vector3 displacement,
@@ -45,10 +45,8 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleSweep
         if (hasGeneral && !CapsuleGeneralSweepPolicy.ContainsQuery(pose.Position, capsule.Radius, halfCylinder, displacement)) return default;
         if (!CapsuleSweepAperture.TryCreate(pose.Position, capsule.Radius, halfCylinder, displacement,
             out Vector3 min, out Vector3 max)) return default;
-        double length = System.Math.Sqrt((double)displacement.X * displacement.X +
-            (double)displacement.Y * displacement.Y + (double)displacement.Z * displacement.Z);
-        float representedLength = (float)length;
-        if (!float.IsFinite(representedLength)) return default;
+        double length = CapsuleSweepProofResult.Length(displacement);
+        if (!float.IsFinite((float)length)) return default;
 
         // Both passes retain the identical aperture/tree interval. The checked A-first preflight
         // bounds stack/work before the pinned raw enumerator accesses its private leaf references.
@@ -81,18 +79,17 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleSweep
                 if (!VisitGeneralSweepTrees(generalMin, generalMax, ref selected)) return default;
             }
             return CertifyCandidates(candidates, capsule, pose, halfCylinder, displacement, length,
-                representedLength, min, max, filter, general);
+                min, max, filter, general);
         }
         finally { scratch.GeneralSweeps.Restore(general); scratch.SweepCandidates.Restore(candidates); }
     }
 
     CapsuleSweepResult CertifyCandidates(List<CollidableReference> candidates, in CapsuleQueryDimensions capsule,
-        Pose pose, float halfCylinder, Vector3 displacement, double length, float representedLength,
+        Pose pose, float halfCylinder, Vector3 displacement, double length,
         Vector3 queryMin, Vector3 queryMax, QueryFilter filter, CapsuleSweepScratch scratch)
     {
         var work = new CapsuleSweepWork();
-        bool hit = false;
-        float lower = float.PositiveInfinity, upper = float.PositiveInfinity, error = 0;
+        var result = new CapsuleSweepProofResult(length);
         foreach (CollidableReference candidate in candidates)
         {
             if (!TryGetSweepLeaf(candidate, out TypedIndex shape, out RigidPose bodyPose)) return default;
@@ -117,23 +114,9 @@ public sealed partial class BepuPhysicsWorld : IPhysicsCapsuleSweep
                 leaf = CapsuleGeneralSweep.Sweep(_sim.Shapes, shape, bodyPose, geometry, capsule, pose.Position,
                     displacement, filter, ref work, scratch);
             }
-            if (!leaf.IsComplete || leaf.CertifiedErrorMetres > MaximumSweepErrorMetres) return default;
-            error = System.MathF.Max(error, leaf.CertifiedErrorMetres);
-            if (leaf.Status == CapsuleSweepStatus.Clear)
-            {
-                if (leaf.ClearThroughDistance != representedLength) return default;
-                continue;
-            }
-            if (leaf.ImpactDistance is not float impact || impact > length || leaf.ClearThroughDistance > length)
-                return default;
-            hit = true;
-            lower = System.MathF.Min(lower, leaf.ClearThroughDistance);
-            upper = System.MathF.Min(upper, impact);
+            if (!result.Add(leaf)) return default;
         }
-        // Minima of complete individual brackets enclose the earliest event. Even Hit(0) cannot
-        // bypass an unresolved later candidate, since the complete active constraints are required.
-        return hit ? new(CapsuleSweepStatus.Hit, lower, upper, error)
-            : new(CapsuleSweepStatus.Clear, representedLength, null, error);
+        return result.Publish();
     }
 
     bool TryGetSweepLeaf(CollidableReference candidate, out TypedIndex shape, out RigidPose pose)

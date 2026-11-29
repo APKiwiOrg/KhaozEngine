@@ -56,7 +56,7 @@ public sealed partial class CapturedStairExplicitSweepTests
             foreach (CapsuleFeaturePolyhedron leaf in leaves)
             {
                 polygons.Clear();
-                SupportNeighborhoodPolyhedra.Polygons(handle, leaf, pool, polygons, footprint: true);
+                SupportPolygons.Polygons(handle, leaf, pool, polygons, footprint: true);
                 foreach (SupportPolygon polygon in polygons)
                     for (int edge = 0; edge < polygon.SourceVertices.Length; edge++)
                     {

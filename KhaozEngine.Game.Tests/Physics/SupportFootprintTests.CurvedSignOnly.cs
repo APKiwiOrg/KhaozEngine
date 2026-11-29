@@ -140,16 +140,16 @@ public partial class SupportFootprintTests
         var start = FeaturePoint.Exact(new(0.25f, 0.55f, 0));
         var end = FeaturePoint.Exact(new(0.25f, 0.56f, 0));
         kernel.Reset(start, end, default, SupportCertification.ContactBand);
-        Assert.Equal(GeometrySign.Unresolved, kernel.Measure(default, leaves[0], SupportNeighborhoodCurved.Side, out _));
-        Assert.Equal(GeometrySign.Unresolved, kernel.MeasureSign(default, leaves[0], SupportNeighborhoodCurved.Side));
+        Assert.Equal(GeometrySign.Unresolved, kernel.Measure(default, leaves[0], SupportCurvedGeometry.Side, out _));
+        Assert.Equal(GeometrySign.Unresolved, kernel.MeasureSign(default, leaves[0], SupportCurvedGeometry.Side));
         // A probe this wide reaches the side from inside its rim, so only the front check decides Negative.
         kernel.Reset(start, end, GeometryInterval.Exact(0.3), SupportCertification.ContactBand);
-        Assert.Equal(GeometrySign.Negative, kernel.Measure(default, leaves[0], SupportNeighborhoodCurved.Side, out _));
+        Assert.Equal(GeometrySign.Negative, kernel.Measure(default, leaves[0], SupportCurvedGeometry.Side, out _));
         SupportQueryDiagnostics.Reset();
-        Assert.Equal(GeometrySign.Negative, kernel.MeasureSign(default, leaves[0], SupportNeighborhoodCurved.Side));
+        Assert.Equal(GeometrySign.Negative, kernel.MeasureSign(default, leaves[0], SupportCurvedGeometry.Side));
         long early = SupportQueryDiagnostics.Snapshot().TangentSamples;
         SupportQueryDiagnostics.Reset();
-        kernel.Measure(default, leaves[0], SupportNeighborhoodCurved.Side, out _);
+        kernel.Measure(default, leaves[0], SupportCurvedGeometry.Side, out _);
         Assert.True(early < SupportQueryDiagnostics.Snapshot().TangentSamples);
     }
 

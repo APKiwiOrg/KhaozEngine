@@ -96,7 +96,9 @@ typedef struct khaoz_geometry_leaf {
     float max_vertex_error;
 } khaoz_geometry_leaf;
 
-/* Hull face IDs rank sorted authored vertex sets. Loops wind outward. Vertex IDs index authored points. */
+// clang-format off
+/* Hull face IDs rank sorted authored vertex sets. Face loops have outward winding. Vertex IDs are authored point indices. */
+// clang-format on
 typedef struct khaoz_geometry_face {
     uint32_t leaf_id;
     uint32_t feature_id;
@@ -151,7 +153,9 @@ typedef struct khaoz_query {
     float length;
 } khaoz_query;
 
-/* Zero fields means no hit. Normals point outward. Inside-solid rays report the origin without a normal or feature. */
+// clang-format off
+/* Zero fields means no hit. Normal points out of the target. An inside-solid ray reports its origin and has no normal or feature. */
+// clang-format on
 typedef struct khaoz_query_result {
     uint64_t logical_id;
     uint64_t generation;

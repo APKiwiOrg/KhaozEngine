@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <map>
 
@@ -56,16 +57,18 @@ struct MeshAudit {
     bool ShouldAbort() const { return !valid; }
     bool ShouldVisitNode(int) const { return true; }
 
-    int VisitNodes(JPH::Vec4Arg min_x, JPH::Vec4Arg min_y, JPH::Vec4Arg min_z, JPH::Vec4Arg max_x,
-                   JPH::Vec4Arg max_y, JPH::Vec4Arg max_z, JPH::UVec4& properties, int) const {
-        const auto valid_axes = JPH::UVec4::sOr(JPH::UVec4::sOr(JPH::Vec4::sLess(min_x, max_x),
-            JPH::Vec4::sLess(min_y, max_y)), JPH::Vec4::sLess(min_z, max_z));
+    int VisitNodes(JPH::Vec4Arg min_x, JPH::Vec4Arg min_y, JPH::Vec4Arg min_z, JPH::Vec4Arg max_x, JPH::Vec4Arg max_y,
+                   JPH::Vec4Arg max_z, JPH::UVec4& properties, int) const {
+        const auto valid_axes =
+            JPH::UVec4::sOr(JPH::UVec4::sOr(JPH::Vec4::sLess(min_x, max_x), JPH::Vec4::sLess(min_y, max_y)),
+                            JPH::Vec4::sLess(min_z, max_z));
         return JPH::CountAndSortTrues(valid_axes, properties);
     }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Jolt fixes this callback signature.
     void VisitTriangles(const TriangleCodec::DecodingContext& codec, const void* block, int size, uint32_t block_id) {
         constexpr uint32_t triangle_bits = 3;
-        if (size < 1 || size > (1 << triangle_bits)) {
+        if (size < 1 || uint32_t(size) > (1u << triangle_bits)) {
             valid = false;
             return;
         }
@@ -83,11 +86,10 @@ struct MeshAudit {
             const auto authored_a = points[indices[first]];
             const auto authored_b = points[indices[first + 1]];
             const auto authored_c = points[indices[first + 2]];
-            const auto authored_direction = (to_vec(authored_c) - to_vec(authored_a)).Cross(
-                                            to_vec(authored_b) - to_vec(authored_a));
+            const auto authored_direction =
+                (to_vec(authored_c) - to_vec(authored_a)).Cross(to_vec(authored_b) - to_vec(authored_a));
             const float winding = (c - a).Cross(b - a).Dot(authored_direction);
-            if (!std::isfinite(winding) || winding <= 0 ||
-                !keep_error(distance(from_vec(a), authored_a), max_error) ||
+            if (!std::isfinite(winding) || winding <= 0 || !keep_error(distance(from_vec(a), authored_a), max_error) ||
                 !keep_error(distance(from_vec(b), authored_b), max_error) ||
                 !keep_error(distance(from_vec(c), authored_c), max_error)) {
                 valid = false;
@@ -140,14 +142,16 @@ class MeshTreeStream final : public JPH::StreamOut {
     }
 
     void decode(const JPH::uint8* data) {
-        const auto* nodes = reinterpret_cast<const NodeCodec::Header*>(data);
-        const auto* triangles = reinterpret_cast<const TriangleCodec::TriangleHeader*>(data + NodeCodec::HeaderSize);
-        audit_.block_bits = NodeCodec::DecodingContext::sTriangleBlockIDBits(nodes);
+        NodeCodec::Header nodes;
+        TriangleCodec::TriangleHeader triangles;
+        std::memcpy(&nodes, data, sizeof(nodes));
+        std::memcpy(&triangles, data + NodeCodec::HeaderSize, sizeof(triangles));
+        audit_.block_bits = NodeCodec::DecodingContext::sTriangleBlockIDBits(&nodes);
         valid_ = audit_.mesh.GetSubShapeIDBitsRecursive() == audit_.block_bits + 3;
         if (!valid_)
             return;
-        NodeCodec::DecodingContext context(nodes);
-        context.WalkTree(data, TriangleCodec::DecodingContext(triangles), audit_);
+        NodeCodec::DecodingContext context(&nodes);
+        context.WalkTree(data, TriangleCodec::DecodingContext(&triangles), audit_);
     }
 
     MeshAudit& audit_;
@@ -174,8 +178,8 @@ bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const
             offset[axis] = double(translation[axis]) - stored_translation[axis];
             for (uint32_t column = 0; column < 3; ++column) {
                 const auto extreme = (corner & (1u << column)) ? bounds.mMax[column] : bounds.mMin[column];
-                offset[axis] += (double(authored.GetColumn3(column)[axis]) - installed.GetColumn3(column)[axis]) *
-                    extreme;
+                offset[axis] +=
+                    (double(authored.GetColumn3(column)[axis]) - installed.GetColumn3(column)[axis]) * extreme;
             }
         }
         max_drift = std::max(max_drift, std::hypot(offset[0], offset[1], offset[2]));
@@ -195,8 +199,8 @@ bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, 
     return stream.complete() && audit.valid && audit.count == count;
 }
 
-bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points,
-                RepresentedGeometry& geometry, float& error) {
+bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,
+                float& error) {
     const auto point_count = hull.GetNumPoints();
     const auto face_count = hull.GetNumFaces();
     if (point_count < 4 || face_count < 4 || !std::isfinite(hull.GetVolume()) || hull.GetVolume() <= 0 ||
@@ -272,9 +276,8 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
             return false;
     }
     std::sort(faces.begin(), faces.end(), [](const auto& a, const auto& b) { return a.sorted < b.sorted; });
-    if (std::adjacent_find(faces.begin(), faces.end(), [](const auto& a, const auto& b) {
-            return a.sorted == b.sorted;
-        }) != faces.end())
+    if (std::adjacent_find(faces.begin(), faces.end(),
+                           [](const auto& a, const auto& b) { return a.sorted == b.sorted; }) != faces.end())
         return false;
 
     const auto leaf = uint32_t(geometry.leaves.size());
@@ -282,29 +285,35 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
         const auto& face = faces[feature];
         if (geometry.vertices.size() > UINT32_MAX - face.winding.size())
             return false;
-        geometry.faces.push_back({leaf, feature, uint32_t(geometry.vertices.size()), uint32_t(face.winding.size()),
-                                  face.normal});
+        geometry.faces.push_back(
+            {leaf, feature, uint32_t(geometry.vertices.size()), uint32_t(face.winding.size()), face.normal});
         for (const auto index : face.winding)
             geometry.vertices.push_back(vertices[index]);
     }
     return true;
 }
 
-bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const JPH::Body& body, khaoz_token token,
-                         uint64_t generation, uint32_t layer_mask, const RepresentedGeometry& geometry) {
-    if (records.size() > UINT32_MAX - geometry.leaves.size())
+PlacedGeometry BodyEntry::place(const JPH::Body& body, khaoz_token token) const {
+    return {shape.geometry,     body.GetCenterOfMassPosition(),
+            body.GetRotation(), logical_id,
+            shape_token(token), mobility(body),
+            layer_mask};
+}
+
+bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGeometry& placed, uint64_t generation) {
+    const auto& leaves = placed.geometry->leaves;
+    if (records.size() > UINT32_MAX - leaves.size())
         return false;
-    const auto body_rotation = body.GetRotation();
-    const auto translation = body.GetCenterOfMassPosition();
     auto id = uint32_t{0};
-    for (const auto& leaf : geometry.leaves) {
-        const auto rotation = body_rotation * leaf.rotation;
-        const auto center = translation + body_rotation * leaf.position_com;
+    for (const auto& leaf : leaves) {
+        const auto rotation = placed.rotation * leaf.rotation;
+        const auto center = placed.center + placed.rotation * leaf.position_com;
         const auto local = leaf.solver->GetLocalBounds();
         const auto bounds = local.Transformed(JPH::Mat44::sRotationTranslation(rotation, center));
         // Round outward across the float matrix and composed COM transforms, including cancellation.
-        const auto magnitude = translation.Abs() + JPH::Vec3::sReplicate(leaf.position_com.Abs().ReduceMax() +
-            JPH::Vec3::sMax(local.mMin.Abs(), local.mMax.Abs()).ReduceMax());
+        const auto magnitude = placed.center.Abs() +
+                               JPH::Vec3::sReplicate(leaf.position_com.Abs().ReduceMax() +
+                                                     JPH::Vec3::sMax(local.mMin.Abs(), local.mMax.Abs()).ReduceMax());
         const auto padding = magnitude * (16 * std::numeric_limits<float>::epsilon());
         const auto lower = from_vec(bounds.mMin - padding);
         const auto upper = from_vec(bounds.mMax + padding);
@@ -315,13 +324,21 @@ bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const JPH::Bod
                                  std::nextafter(upper.z, infinity)};
         if (!finite(minimum) || !finite(maximum) || !finite(from_vec(center)) || !rotation.IsNormalized())
             return false;
-        records.push_back({body.GetUserData(), shape_token(token), generation, id++, mobility(body),
-                           {from_vec(center), from_quat(rotation)}, minimum, maximum, layer_mask});
+        records.push_back({placed.logical_id,
+                           placed.shape,
+                           generation,
+                           id++,
+                           placed.mobility,
+                           {from_vec(center), from_quat(rotation)},
+                           minimum,
+                           maximum,
+                           placed.layer_mask});
     }
     return true;
 }
 
-khaoz_status World::shape_geometry(khaoz_token shape, uint32_t kind, void* dst, uint32_t cap, khaoz_counts& counts) const {
+khaoz_status World::shape_geometry(khaoz_token shape, GeometryRecordKind kind, void* dst, uint32_t cap,
+                                   khaoz_counts& counts) const {
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
     if (const auto status = Token::check(shape, HandleKind::shape, identity_); status != KHAOZ_OK)
@@ -332,13 +349,13 @@ khaoz_status World::shape_geometry(khaoz_token shape, uint32_t kind, void* dst, 
         return status;
     const auto& geometry = *entry->shape.geometry;
     switch (kind) {
-    case KHAOZ_GEOMETRY_LEAF:
+    case GeometryRecordKind::leaf:
         return copy_records(std::span(geometry.records), dst, cap, counts);
-    case KHAOZ_GEOMETRY_FACE:
+    case GeometryRecordKind::face:
         return copy_records(std::span(geometry.faces), dst, cap, counts);
-    case KHAOZ_GEOMETRY_VERTEX:
+    case GeometryRecordKind::vertex:
         return copy_records(std::span(geometry.vertices), dst, cap, counts);
-    case KHAOZ_GEOMETRY_TRIANGLE:
+    case GeometryRecordKind::triangle:
         return copy_records(std::span(geometry.triangles), dst, cap, counts);
     default:
         return KHAOZ_ERROR_UNSUPPORTED;

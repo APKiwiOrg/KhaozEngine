@@ -7,6 +7,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 #if WATER_PRISM_CENSUS
 using KhaozEngine.TileWorld.Physics;
 #endif

@@ -20,7 +20,10 @@
 namespace khaoz::physics {
 namespace {
 
-constexpr uint32_t all_mobilities = KHAOZ_MOBILITY_STATIC | KHAOZ_MOBILITY_KINEMATIC | KHAOZ_MOBILITY_DYNAMIC;
+constexpr uint32_t all_mobilities =
+    uint32_t{KHAOZ_MOBILITY_STATIC} | uint32_t{KHAOZ_MOBILITY_KINEMATIC} | uint32_t{KHAOZ_MOBILITY_DYNAMIC};
+constexpr uint32_t base_hit_fields =
+    uint32_t{KHAOZ_HIT_IDENTITY} | uint32_t{KHAOZ_HIT_DISTANCE} | uint32_t{KHAOZ_HIT_WITNESS};
 
 template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
   public:
@@ -56,8 +59,7 @@ struct QueryIdentity {
     JPH::Vec3 front;
 };
 
-QueryIdentity identity(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape,
-                       JPH::Vec3Arg normal) {
+QueryIdentity identity(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, JPH::Vec3Arg normal) {
     uint32_t leaf_id = 0;
     const auto& geometry = *entry.shape.geometry;
     if (geometry.leaves.size() > 1) {
@@ -79,7 +81,7 @@ QueryIdentity identity(const BodyEntry& entry, const JPH::Body& body, JPH::SubSh
     const auto local_normal = rotation.InverseRotate(normal);
     if (leaf.solver->GetSubType() == JPH::EShapeSubType::ConvexHull) {
         const auto face = std::lower_bound(geometry.faces.begin(), geometry.faces.end(), leaf_id,
-            [](const auto& row, uint32_t id) { return row.leaf_id < id; });
+                                           [](const auto& row, uint32_t id) { return row.leaf_id < id; });
         float best = -2;
         for (auto it = face; it != geometry.faces.end() && it->leaf_id == leaf_id; ++it) {
             const float alignment = local_normal.Dot(to_vec(it->normal));
@@ -102,9 +104,7 @@ auto result_key(const khaoz_query_result& hit) {
 
 class NearestHit {
   public:
-    NearestHit(const khaoz_query& request, uint64_t generation) : request_(request) {
-        result.generation = generation;
-    }
+    NearestHit(const khaoz_query& request, uint64_t generation) : request_(request) { result.generation = generation; }
 
     void add(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, float distance,
              JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
@@ -120,11 +120,17 @@ class NearestHit {
             return;
 
         const bool has_feature = has_normal || feature.mesh;
-        const khaoz_query_result candidate{entry.logical_id, result.generation,
-            KHAOZ_HIT_IDENTITY | KHAOZ_HIT_DISTANCE | KHAOZ_HIT_WITNESS |
-                (has_normal ? KHAOZ_HIT_NORMAL : 0u) | (has_feature ? KHAOZ_HIT_FEATURE : 0u),
-            mobility(body), feature.leaf, has_feature ? feature.feature : 0, distance == 0 ? 0 : distance,
-            from_vec(normal), from_vec(witness)};
+        const khaoz_query_result candidate{entry.logical_id,
+                                           result.generation,
+                                           base_hit_fields |
+                                               (has_normal ? static_cast<uint32_t>(KHAOZ_HIT_NORMAL) : 0u) |
+                                               (has_feature ? static_cast<uint32_t>(KHAOZ_HIT_FEATURE) : 0u),
+                                           mobility(body),
+                                           feature.leaf,
+                                           has_feature ? feature.feature : 0,
+                                           distance == 0 ? 0 : distance,
+                                           from_vec(normal),
+                                           from_vec(witness)};
         const float key = request_.kind == KHAOZ_QUERY_CAPSULE_PENETRATION ? -distance : distance;
         if (result.fields == 0 || key < best_ || (key == best_ && result_key(candidate) < result_key(result))) {
             result = candidate;
@@ -147,8 +153,8 @@ template <class Collector, class FindBody> class QueryCollector : public Collect
     void OnBody(const JPH::Body& body) override { body_ = &body; }
 
   protected:
-    void record(const JPH::SubShapeID& subshape, float distance, JPH::Vec3Arg witness,
-                JPH::Vec3Arg normal, bool has_normal = true) {
+    void record(const JPH::SubShapeID& subshape, float distance, JPH::Vec3Arg witness, JPH::Vec3Arg normal,
+                bool has_normal = true) {
         const auto* entry = find_body_(body_->GetUserData());
         if (entry)
             nearest_.add(*entry, *body_, subshape, distance, witness, normal, has_normal);
@@ -169,10 +175,11 @@ template <class FindBody> class RayCollector final : public QueryCollector<JPH::
     void AddHit(const JPH::RayCastResult& hit) override {
         const auto point = ray_.GetPointOnRay(hit.mFraction);
         JPH::SubShapeID remainder;
-        const bool has_normal = hit.mFraction > 0 || this->body_->GetShape()->GetLeafShape(
-            hit.mSubShapeID2, remainder)->GetSubType() == JPH::EShapeSubType::Mesh;
-        const auto normal = has_normal ? this->body_->GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point) :
-                                        JPH::Vec3::sZero();
+        const bool has_normal =
+            hit.mFraction > 0 || this->body_->GetShape()->GetLeafShape(hit.mSubShapeID2, remainder)->GetSubType() ==
+                                     JPH::EShapeSubType::Mesh;
+        const auto normal =
+            has_normal ? this->body_->GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point) : JPH::Vec3::sZero();
         this->record(hit.mSubShapeID2, hit.mFraction * range_, point, normal, has_normal);
     }
 
@@ -201,14 +208,15 @@ template <class FindBody> class SweepCollector final : public QueryCollector<JPH
 template <class FindBody> class OverlapCollector final : public QueryCollector<JPH::CollideShapeCollector, FindBody> {
   public:
     OverlapCollector(NearestHit& nearest, const FindBody& find_body, JPH::Vec3Arg base, bool penetration)
-        : QueryCollector<JPH::CollideShapeCollector, FindBody>(nearest, find_body), base_(base), penetration_(penetration) {}
+        : QueryCollector<JPH::CollideShapeCollector, FindBody>(nearest, find_body), base_(base),
+          penetration_(penetration) {}
 
     void AddHit(const JPH::CollideShapeResult& hit) override {
         if (penetration_ && hit.mPenetrationDepth <= 0)
             return;
         const auto normal = -hit.mPenetrationAxis.NormalizedOr(JPH::Vec3::sZero());
-        this->record(hit.mSubShapeID2, penetration_ ? hit.mPenetrationDepth : 0, base_ + hit.mContactPointOn2,
-                     normal, penetration_ || normal != JPH::Vec3::sZero());
+        this->record(hit.mSubShapeID2, penetration_ ? hit.mPenetrationDepth : 0, base_ + hit.mContactPointOn2, normal,
+                     penetration_ || normal != JPH::Vec3::sZero());
     }
 
   private:
@@ -250,11 +258,12 @@ bool run_query(const JPH::NarrowPhaseQuery& solver, const khaoz_query& request, 
         if (request.length > 0)
             capsule.emplace(0.5f * request.length, request.radius);
         const JPH::Shape* shape = capsule ? static_cast<const JPH::Shape*>(&*capsule) : &sphere;
-        const auto transform = JPH::RMat44::sRotationTranslation(to_quat(request.pose.orientation).Normalized(), origin);
+        const auto transform =
+            JPH::RMat44::sRotationTranslation(to_quat(request.pose.orientation).Normalized(), origin);
         if (penetration || request.max_distance == 0) {
             OverlapCollector collector(nearest, lookup, origin, penetration);
-            solver.CollideShape(shape, JPH::Vec3::sOne(), transform, JPH::CollideShapeSettings(), origin,
-                                collector, {}, {}, selection);
+            solver.CollideShape(shape, JPH::Vec3::sOne(), transform, JPH::CollideShapeSettings(), origin, collector, {},
+                                {}, selection);
         } else {
             JPH::ShapeCastSettings settings;
             // Outbound casts still hit convex targets they already overlap.

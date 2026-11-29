@@ -94,7 +94,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
             SweepHit hit = default;
             bool found = filter.Mobility != QueryMobility.Dynamics && SweepCapsuleCore(proposal.Probe, proposal.Start,
                 -Vector3.UnitY, proposal.Distance, out hit, proposals, exclusions);
-            collector.Proposal(index, found, hit);
+            collector.Proposal(index, found ? hit : null);
         }
         // Selection and live pose proofs run under the original lease. Only admitted local topology is retained.
         System.Collections.Generic.List<(StaticHandle Seam, BepuPhysics.StaticHandle Installed)> candidates;

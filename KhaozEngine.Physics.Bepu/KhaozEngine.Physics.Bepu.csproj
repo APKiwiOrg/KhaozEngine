@@ -23,4 +23,7 @@
     <InternalsVisibleTo Include="KhaozEngine.Benchmarks" />
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
+  <ItemGroup>
+    <Using Include="KhaozEngine.Physics.Geometry" />
+  </ItemGroup>
 </Project>

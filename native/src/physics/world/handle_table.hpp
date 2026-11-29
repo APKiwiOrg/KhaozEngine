@@ -110,6 +110,12 @@ template <class T, HandleKind Kind> class HandleTable {
         return Token::make(world_, Kind, slot.generation, index);
     }
 
+    template <class Action> void for_each(Action action) const {
+        for (const auto& slot : slots_)
+            if (slot.live)
+                action(slot.value);
+    }
+
     void erase(khaoz_token token) noexcept {
         const auto index = Token::slot(token);
         auto& slot = slots_[index];

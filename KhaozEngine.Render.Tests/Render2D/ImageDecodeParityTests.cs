@@ -1,26 +1,17 @@
+using System;
+using System.Threading.Tasks;
 using KhaozEngine.Render2D;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render2D;
 
-/// <summary>
-/// Verifies that <see cref="ImageRgba"/> is the single decode path: decode returns the expected
-/// pixel-count and the two overloads (<see cref="ImageRgba.Decode"/> /
-/// <see cref="ImageRgba.Load"/>) are consistent. These tests are headless (no GPU).
-/// </summary>
 public class ImageDecodeParityTests
 {
-    // 3x2 RGBA so Width != Height, catching any stride / dimension swap.
-    static byte[] Sample() => new byte[]
-    {
-        255, 0,   0,   255,   0, 255, 0, 255,   0,   0, 255, 255,  // row 0: red, green, blue
-          0, 0,   0,   128, 100, 50, 25, 200, 200, 100,  50, 255,  // row 1: dark-alpha, mid, tan
-    };
-
     [Fact]
     public void Decode_YieldsRgbaByteCount()
     {
-        byte[] png = Png.Encode(Sample(), 3, 2);
+        byte[] png = VisualImageFixtures.Encode("png");
 
         ImageRgba img = ImageRgba.Decode(png);
 
@@ -32,10 +23,146 @@ public class ImageDecodeParityTests
     [Fact]
     public void Decode_RecoversOriginalPixels()
     {
-        byte[] png = Png.Encode(Sample(), 3, 2);
+        byte[] png = VisualImageFixtures.Encode("png");
 
         ImageRgba img = ImageRgba.Decode(png);
 
-        Assert.Equal(Sample(), img.Pixels);
+        Assert.Equal(VisualImageFixtures.Sample(), img.Pixels);
+    }
+
+    [NativeTheory]
+    [InlineData("bmp")]
+    [InlineData("bmp-top-down")]
+    [InlineData("bmp-top-down-bitfields")]
+    [InlineData("bmp-mixed-alpha")]
+    [InlineData("bmp-top-down-mixed-alpha")]
+    [InlineData("bmp-zero-alpha")]
+    [InlineData("bmp-uniform-alpha")]
+    [InlineData("gif")]
+    [InlineData("hdr")]
+    [InlineData("jpeg")]
+    [InlineData("png")]
+    [InlineData("psd")]
+    [InlineData("tga")]
+    public async Task NativeMatchesManagedRgbaAcrossAdmittedFormats(string format)
+    {
+        string managed = await ImageDecodeProcess.Run("managed", "decode", format);
+        string native = await ImageDecodeProcess.Run("native", "decode", format);
+        Assert.Equal(managed, native);
+    }
+
+    [NativeFact]
+    public async Task NativeFlatHdrConvertsEveryScanlineWithOpaqueAlpha()
+    {
+        string managed = await ImageDecodeProcess.Run("managed", "decode", "hdr-flat");
+        string native = await ImageDecodeProcess.Run("native", "decode", "hdr-flat");
+        Assert.StartsWith("3x2:/wAA/wD/AP8AAP//", managed);
+        Assert.Equal("3x2:/xUV/xX/Ff8VFf//KxsH/yxQdP88PDz/", native);
+    }
+
+    [NativeTheory]
+    [InlineData("jpeg")]
+    [InlineData("png")]
+    public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format)
+    {
+        string managed = await ImageDecodeProcess.Run("managed", "bounded", format);
+        string native = await ImageDecodeProcess.Run("native", "bounded", format);
+        Assert.Equal(managed, native);
+    }
+
+    [NativeFact]
+    public async Task ComposedStartupIconAndWorkerDecodeShareTheFrozenProvider()
+    {
+        string result = await ImageDecodeProcess.Run("native", "startup-icon");
+        Assert.Equal(Convert.ToBase64String(VisualImageFixtures.Sample()), result);
+    }
+
+    [NativeTheory]
+    [InlineData("managed")]
+    [InlineData("native")]
+    public async Task StaleAbiRefusesExplicitNativeAndLeavesManagedUsable(string provider)
+    {
+        await ImageDecodeProcess.Run(provider, "stale-abi");
+    }
+
+    [NativeTheory]
+    [InlineData("missing-pixels", ImageDecodeStatus.Invalid)]
+    [InlineData("pnm", ImageDecodeStatus.Unsupported)]
+    public void ProbeAndDecodeDistinguishMalformedPixelsFromUnsupportedFormat(string input, ImageDecodeStatus status)
+    {
+        if (input == "pnm")
+        {
+            byte[] pnm = "P6\n1 1\n255\nabc"u8.ToArray();
+            Assert.Equal(status, Assert.Throws<ImageDecodeException>(() => NativeVisualImageCodec.Probe(pnm)).Status);
+            return;
+        }
+
+        byte[] png = VisualImageFixtures.Encode("png");
+        byte[] header = png[..41];
+        var info = NativeVisualImageCodec.Probe(header);
+        Assert.Equal((VisualImageFixtures.Width, VisualImageFixtures.Height), (info.Width, info.Height));
+        var pixels = new byte[info.RgbaBytes];
+        byte[] untouched = Filled(pixels);
+        Assert.Equal(status, Assert.Throws<ImageDecodeException>(() =>
+            NativeVisualImageCodec.DecodeInto(header, pixels, info.Width, info.Height)).Status);
+        Assert.Equal(untouched, pixels);
+        NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height);
+        Assert.Equal(VisualImageFixtures.Sample(), pixels);
+    }
+
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DecodeDoesNotPublishAnUnadmittedRaster(bool resize)
+    {
+        byte[] png = VisualImageFixtures.Encode("png");
+        var info = NativeVisualImageCodec.Probe(png);
+        var pixels = new byte[info.RgbaBytes];
+        byte[] untouched = Filled(pixels);
+        var failure = Assert.Throws<ImageDecodeException>(() =>
+        {
+            if (resize)
+                NativeVisualImageCodec.DecodeInto(png, pixels, info.Height, info.Width);
+            else
+                NativeVisualImageCodec.DecodeInto(png, pixels.AsSpan(0, pixels.Length - 1), info.Width, info.Height);
+        });
+        Assert.Equal(resize ? ImageDecodeStatus.Invalid : ImageDecodeStatus.CapacityExceeded, failure.Status);
+        Assert.Equal(untouched, pixels);
+        NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height);
+        Assert.Equal(VisualImageFixtures.Sample(), pixels);
+    }
+
+    [NativeFact]
+    public async Task DeclaredPngBudgetRefusesReallocOverlapAndHigherBudgetSucceeds()
+    {
+        byte[] png = VisualImageFixtures.Encode("png-realloc");
+        ImageDecodeInfo info = ImageDecodeAdmission.Probe(png);
+        long allowance = ImageDecodeAdmission.Demand(info);
+        int count = info.Width * info.Height;
+        var pixels = new byte[count * 4];
+        byte[] untouched = Filled(pixels);
+        var failure = Assert.Throws<ImageDecodeException>(() =>
+            NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height, allowance, count));
+        Assert.Equal(ImageDecodeStatus.CapacityExceeded, failure.Status);
+        Assert.True(failure.RequiredPeakBytes > (ulong)allowance);
+        Assert.Equal(untouched, pixels);
+        long required = checked((long)failure.RequiredPeakBytes.GetValueOrDefault());
+        var peak = NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height, required, count);
+        Assert.Equal((ulong)required, peak.CombinedBytes);
+        Assert.Equal(VisualImageFixtures.Sample(), pixels);
+
+        string managed = await ImageDecodeProcess.Run("managed", "bounded", "png-realloc");
+        Assert.Equal($"{info.Width}x{info.Height}:{Convert.ToBase64String(pixels)}", managed);
+        await ImageDecodeProcess.Run("native", "bounded-refusal", "png-realloc");
+    }
+
+    [NativeFact]
+    public Task BoundedHeaderRejectionDoesNotEnterTheNativePixelPath() =>
+        ImageDecodeProcess.Run("native", "header-refusal");
+
+    private static byte[] Filled(byte[] pixels)
+    {
+        Array.Fill(pixels, (byte)71);
+        return (byte[])pixels.Clone();
     }
 }

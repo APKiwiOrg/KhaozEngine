@@ -18,6 +18,7 @@
     <!-- The dependency-free PNG encoder lives in the BCL-only KhaozEngine.Imaging now; the Png class below is a
          thin back-compat shim that forwards to KhaozEngine.Imaging.PngWriter. -->
     <ProjectReference Include="../KhaozEngine.Imaging/KhaozEngine.Imaging.csproj" />
+    <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
     <None Include="README.md" Pack="true" PackagePath="\" />
     <!-- Engine default font (Roboto, Apache-2.0), embedded so a game gets it transitively and never depends on a
          system-font path. Read via DefaultFont.Bytes; LogicalName fixes the manifest resource name. -->

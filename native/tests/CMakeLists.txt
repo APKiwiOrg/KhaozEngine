@@ -1,5 +1,9 @@
 add_executable(khaoz_native_abi_header abi_header.c)
 target_link_libraries(khaoz_native_abi_header PRIVATE khaoz_native khaoz_native_warnings)
+if(CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=([^ ]*,)?undefined(,| |$)")
+    # The C++ linker driver supplies UBSan's vptr runtime.
+    set_property(TARGET khaoz_native_abi_header PROPERTY LINKER_LANGUAGE CXX)
+endif()
 # Windows resolves an imported DLL beside the executable, and a miss blocks on a loader error dialog.
 set_target_properties(khaoz_native_abi_header PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
 add_test(NAME abi.AbiHeaderIsC11 COMMAND khaoz_native_abi_header)

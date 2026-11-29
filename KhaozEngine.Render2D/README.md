@@ -43,7 +43,7 @@ flushes are safe. Calling it before `Begin` or after `End` throws `InvalidOperat
   with a bool for a caller that wants to detect that case
   ([#88](https://github.com/APKiwiOrg/KhaozEngine/issues/88)). A negative zoom is a mirror rather than a
   degeneracy and still converts exactly.
-- `Texture2D` - GPU texture. PNG load via StbImageSharp. Dispose drains the device (`WaitForIdle`) before
+- `Texture2D` - GPU texture. Image loading uses `ImageRgba`. Dispose drains the device (`WaitForIdle`) before
   freeing the handle when the texture carries a device reference (every engine loader: `LoadTexture`,
   `RenderToTexture`, `SpriteFont`'s atlas), since a queued upload may still reference it. A texture obtained
   via the public `Wrap(...)` factory has no device to hand it, so it disposes immediately.
@@ -111,9 +111,23 @@ flushes are safe. Calling it before `Begin` or after `End` throws `InvalidOperat
   The callback still must not dispose them itself, because the recorded command list names them until that
   submit.
 
-The GPU backend stays behind `KhaozEngine.Gpu`; this package has no direct graphics-backend reference (deps:
-`KhaozEngine.Gpu` + `KhaozEngine.Windowing` + StbTrueTypeSharp/StbImageSharp). Windowing/input come from
-`KhaozEngine.Windowing` (`AppWindow`, Silk.NET windowing, GLFW natives bundled per-RID - no SDL2/brew).
+The graphics backend stays behind `KhaozEngine.Gpu`. Windowing and input come from
+`KhaozEngine.Windowing` (`AppWindow`, Silk.NET windowing and GLFW natives bundled per RID).
+
+## Visual image decoding
+
+`ImageRgba.Load` and `Decode` read JPEG, PNG, BMP, TGA, PSD, GIF and HDR into tightly packed, top-left,
+straight RGBA8. StbImageSharp is the default on all managed hosts. To qualify the native stb_image provider
+on a supported desktop RID, set `KE_RUNTIME_IMAGE_CODEC=native` before the first decode. Selection is shared
+by texture, material and startup icon paths, including decodes before window or graphics initialization.
+The native and managed codecs can produce different RGBA bytes for flat RGBE HDR images.
+
+`DecodeBounded` admits PNG and JPEG by header dimensions, pixel count and peak allowance before pixel
+decode. The native codec also checks live workspace allocations against that allowance, including any
+overlapping allocations during growth and the caller's RGBA destination. Some inputs need a higher allowance
+with the native codec. A selected native codec with an unavailable or incompatible library reports
+`ImageDecodeStatus.BackendUnavailable` and structured `BackendFailure` details through `ImageDecodeException`
+for `Load` and `Decode`, or `ImageDecodeRefusal` for `DecodeBounded`.
 
 ## `TextHelper` - pixel-snapped UI text
 

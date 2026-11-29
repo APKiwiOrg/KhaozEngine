@@ -3818,7 +3818,7 @@ crash windows, unfenced leases and operator recovery. The
 `GameApp.Surface2D`/`Batch` give you one already wired.
 
 ```csharp
-Texture2D logo = Surface2D.LoadTexture("logo.png");                 // PNG via StbImageSharp
+Texture2D logo = Surface2D.LoadTexture("logo.png");
 SpriteFont font = Surface2D.LoadDefaultFont(32f);                    // engine's embedded font (no system font, no path)
 
 batch.Begin(Viewport, SamplerMode.Point);        // design-viewport space, crisp pixels; or Begin(camera) / Begin()

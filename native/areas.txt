@@ -1,2 +1,3 @@
 core core
+image image
 platform platform

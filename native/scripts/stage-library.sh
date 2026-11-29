@@ -38,6 +38,7 @@ case "$rid" in
         ;;
 esac
 
-facts=$("$python" -B "$scripts/check-runtime-floor.py" "$rid" "$lib" --domains="$domains")
-"$python" -B "$scripts/check-native-abi.py" --binary "$rid" "$lib" --domains="$domains"
+snapshot_scripts="$build/source/native/scripts"
+facts=$("$python" -B "$snapshot_scripts/check-runtime-floor.py" "$rid" "$lib" --domains="$domains")
+"$python" -B "$snapshot_scripts/check-native-abi.py" --binary "$rid" "$lib" --domains="$domains"
 "$python" -B "$scripts/write-stage-inventory.py" "$build" "$rid" "$out" "$image" "$facts"

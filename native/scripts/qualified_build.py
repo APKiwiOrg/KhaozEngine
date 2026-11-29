@@ -6,14 +6,16 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from native_stage import LIBRARIES, domain_set, sha256, source_identity
+from native_source import source_identity
+from native_stage import LIBRARIES, domain_set, sha256
+from ninja_qualification import COMPILE_EVIDENCE
 
 
 def verify_build(build, rid, domains, source):
     receipt = json.loads((build / "qualified-build.json").read_text(encoding="utf-8"))
     if receipt["rid"] != rid or receipt["domains"] != domains or receipt["source"] != source:
         raise ValueError("Qualified build identity does not match the requested stage")
-    if (sha256(build / "compile_commands.json") != receipt["compile_database_sha256"]
+    if (sha256(build / COMPILE_EVIDENCE) != receipt["compile_database_sha256"]
             or sha256(build / LIBRARIES[rid]) != receipt["build_library_sha256"]):
         raise ValueError("Qualified compile database or library changed after the build")
     return receipt

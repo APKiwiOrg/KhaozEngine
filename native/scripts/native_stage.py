@@ -4,12 +4,11 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
-import subprocess
 
 from native_binary_identity import check_binary_identity
 from native_isa import BASELINE_OPTIONS, ISA, allowed_machine_options
+from native_source import NATIVE
 
-NATIVE = Path(__file__).resolve().parents[1]
 LIBRARIES = {
     "linux-arm64": "libkhaoz_native.so",
     "linux-x64": "libkhaoz_native.so",
@@ -18,20 +17,8 @@ LIBRARIES = {
 }
 
 
-def source_identity(native=NATIVE):
-    root = native.parent.resolve()
-    git = ["git", "--no-optional-locks", "-c", f"safe.directory={root}", "-C", str(root)]
-    dirty = subprocess.check_output([*git, "status", "--porcelain=v1", "--untracked-files=all", "--", "native"],
-                                    text=True)
-    if dirty:
-        raise ValueError(f"Native inputs must match the committed tree:\n{dirty.rstrip()}")
-    commit, tree, native_inputs = subprocess.check_output(
-        [*git, "rev-parse", "HEAD", "HEAD^{tree}", "HEAD:native"], text=True).splitlines()
-    return {"commit": commit, "tree": tree, "native_inputs": native_inputs}
-
-
-def abi_version():
-    header = (NATIVE / "include/khaoz/khaoz_core.h").read_text(encoding="utf-8")
+def abi_version(native=NATIVE):
+    header = (native / "include/khaoz/khaoz_core.h").read_text(encoding="utf-8")
     return int(re.search(r"^#define KHAOZ_NATIVE_ABI_VERSION ([0-9]+)u$", header, re.MULTILINE)[1])
 
 
@@ -132,11 +119,11 @@ def inventory_files(rid, entry):
     return {asset["path"]: asset for asset in [library, *symbols]}
 
 
-def validate(stage, domains, expected_rids, source, require_current_commit=False):
+def validate(stage, domains, expected_rids, source, require_current_commit=False, native=NATIVE):
     entries = read_inventory(stage)
     if set(entries) != expected_rids:
         raise ValueError(f"Expected RIDs {sorted(expected_rids)}, found {sorted(entries)}")
-    abi = abi_version()
+    abi = abi_version(native)
     files = {}
     for rid, entry in entries.items():
         check_entry(rid, entry, domains, abi)

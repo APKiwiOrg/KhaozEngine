@@ -7,7 +7,8 @@ import shutil
 import subprocess
 import sys
 
-from native_stage import LIBRARIES, domain_set, source_identity, validate, write_inventory
+from native_source import pack_source_identity
+from native_stage import LIBRARIES, domain_set, validate, write_inventory
 
 
 def merge(parts, stage, domains, source):
@@ -37,7 +38,7 @@ def main():
     parser.add_argument("--merge-parts", type=Path)
     args = parser.parse_args()
     try:
-        source = source_identity()
+        source = pack_source_identity()
         domains = domain_set(args.domains)
         if args.merge_parts:
             merge(args.merge_parts, args.stage, domains, source)

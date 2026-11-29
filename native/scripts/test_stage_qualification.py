@@ -3,23 +3,61 @@
 import hashlib
 import json
 from pathlib import Path
+import platform
 import runpy
 import shutil
 import subprocess
 import tempfile
 import unittest
 
-from native_stage import LIBRARIES, source_identity
+from native_source import pack_source_identity
+from native_stage import LIBRARIES
+from ninja_qualification import COMPILE_EVIDENCE
 from qualified_build import verify_build
 from test_native_pack import fixture
 
 MERGE = runpy.run_path(str(Path(__file__).with_name("check-stage.py")))["merge"]
+BUILD = runpy.run_path(str(Path(__file__).with_name("build-qualified.py")))["build_qualified"]
 
 
 def git(root, *args):
-    subprocess.run(["git", "-C", str(root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+    return subprocess.run(["git", "-C", str(root), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
                     "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", *args],
-                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+
+
+def native_project(root, above_floor=False):
+    native = root / "native"
+    native.mkdir()
+    macos = platform.system() == "Darwin"
+    rid = "osx-arm64" if macos else "linux-x64"
+    baseline = "-march=armv8-a" if macos else "-march=x86-64"
+    higher = "-march=armv8.2-a" if macos else "-march=native"
+    cache = {"CMAKE_EXPORT_COMPILE_COMMANDS": True}
+    if macos:
+        cache.update(CMAKE_OSX_ARCHITECTURES="arm64", CMAKE_OSX_DEPLOYMENT_TARGET="15.0")
+    (native / "CMakePresets.json").write_text(json.dumps({
+        "version": 8, "configurePresets": [{"name": "fixture", "generator": "Ninja", "cacheVariables": cache}],
+    }))
+    cmake = f"""cmake_minimum_required(VERSION 3.28)
+project(qualification_fixture LANGUAGES C)
+set(KHAOZ_NATIVE_DOMAINS "" CACHE STRING "fixture domains")
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+add_compile_options({baseline})
+add_library(vendor STATIC vendor.c)
+set_property(TARGET vendor PROPERTY EXPORT_COMPILE_COMMANDS OFF)
+add_library(khaoz_native SHARED core.c)
+target_link_libraries(khaoz_native PRIVATE vendor)
+"""
+    if above_floor:
+        cmake += f"target_compile_options(vendor PRIVATE {higher})\n"
+    (native / "CMakeLists.txt").write_text(cmake)
+    (native / "vendor.c").write_text("int vendor(void) { return 5; }\n")
+    (native / "core.c").write_text("int vendor(void);\nint core(void) { return vendor(); }\n")
+    git(root, "init", "-q")
+    git(root, "add", "native")
+    git(root, "commit", "-qm", "qualified fixture")
+    return native, rid
 
 
 class StageQualificationTests(unittest.TestCase):
@@ -33,32 +71,71 @@ class StageQualificationTests(unittest.TestCase):
             git(root, "init", "-q")
             git(root, "add", "native/source.c")
             git(root, "commit", "-qm", "native inputs")
-            original = source_identity(native)
+            original = pack_source_identity(native)
             (root / "Adapter.cs").write_text("class Adapter {}\n")
-            self.assertEqual(source_identity(native), original)
+            self.assertEqual(pack_source_identity(native), original)
             git(root, "add", "Adapter.cs")
             git(root, "commit", "-qm", "managed-only change")
-            same_inputs = source_identity(native)
+            same_inputs = pack_source_identity(native)
             self.assertEqual(same_inputs["native_inputs"], original["native_inputs"])
             self.assertNotEqual(same_inputs["commit"], original["commit"])
             implementation.write_text("int value = 2;\n")
             with self.assertRaises(ValueError):
-                source_identity(native)
+                pack_source_identity(native)
             git(root, "add", "native/source.c")
             with self.assertRaises(ValueError):
-                source_identity(native)
+                pack_source_identity(native)
             git(root, "restore", "--source=HEAD", "--staged", "--worktree", "native/source.c")
-            self.assertEqual(source_identity(native), same_inputs)
+            self.assertEqual(pack_source_identity(native), same_inputs)
             (native / "untracked.h").touch()
             with self.assertRaises(ValueError):
-                source_identity(native)
+                pack_source_identity(native)
+
+    def test_pack_refuses_an_assume_unchanged_native_edit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            native, _ = native_project(Path(temp))
+            root = native.parent
+            original = pack_source_identity(native)
+            git(root, "update-index", "--assume-unchanged", "native/core.c")
+            self.assertEqual(pack_source_identity(native), original)
+            (native / "core.c").write_text("#error edited working tree\n")
+            self.assertEqual(git(root, "status", "--porcelain", "--", "native"), b"")
+            with self.assertRaises(ValueError):
+                pack_source_identity(native)
+
+    def test_snapshot_qualifies_committed_sources_even_with_a_working_tree_edit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native, rid = native_project(root)
+            source = pack_source_identity(native)
+            (native / "core.c").write_text("#error edited working tree\n")
+            build = root / "build"
+            BUILD(rid, "fixture", build, [], native)
+            self.assertTrue((build / LIBRARIES[rid]).is_file())
+            receipt = verify_build(build, rid, [], source)
+            self.assertEqual(receipt["source"]["native_inputs"], source["native_inputs"])
+            commands = json.loads((build / COMPILE_EVIDENCE).read_text())
+            self.assertEqual({Path(command["file"]).name for command in commands}, {"core.c", "vendor.c"})
+            self.assertTrue(all((build.resolve() / "source/native") in Path(command["file"]).parents
+                                for command in commands))
+
+    def test_refuses_a_linked_vendor_hidden_from_the_cmake_database(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native, rid = native_project(root, above_floor=True)
+            build = root / "build"
+            with self.assertRaises(ValueError):
+                BUILD(rid, "fixture", build, [], native)
+            cmake_entries = json.loads((build / "compile_commands.json").read_text())
+            self.assertEqual({Path(entry["file"]).name for entry in cmake_entries}, {"core.c"})
+            self.assertFalse((build / LIBRARIES[rid]).exists())
 
     def test_receipt_binds_the_database_and_the_built_library(self):
         with tempfile.TemporaryDirectory() as temp:
             build = Path(temp)
             rid = "linux-x64"
             source = {"commit": "a" * 40, "tree": "b" * 40, "native_inputs": "c" * 40}
-            database = build / "compile_commands.json"
+            database = build / COMPILE_EVIDENCE
             library = build / LIBRARIES[rid]
             database.write_bytes(b"audited database")
             library.write_bytes(b"qualified library")

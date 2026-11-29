@@ -8,8 +8,42 @@ from pathlib import Path
 import subprocess
 
 from native_isa import audit_target_flags
-from compile_commands import read_compile_commands
-from native_stage import LIBRARIES, NATIVE, domain_set, sha256, source_identity
+from native_source import NATIVE, committed_files, export_snapshot, source_identity, verify_contents
+from native_stage import LIBRARIES, domain_set, sha256
+from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands
+
+
+def build_qualified(rid, preset, build, domains, native=NATIVE):
+    source = source_identity(native)
+    if rid == "win-x64" and (os.environ.get("CL") or os.environ.get("_CL_")):
+        raise ValueError("MSVC environment options are absent from the Ninja compile commands")
+    build = build.resolve()
+    build.mkdir(parents=True)
+    snapshot = export_snapshot(native, source["commit"], build / "source")
+    tracked = committed_files(native, source["commit"])
+    verify_contents(snapshot.parent, tracked)
+    subprocess.run(["cmake", "--preset", preset, "-B", str(build),
+                    f"-DKHAOZ_NATIVE_DOMAINS={';'.join(domains)}",
+                    "-DCMAKE_SUPPRESS_REGENERATION=ON"], cwd=snapshot, check=True)
+    commands = shipping_compile_commands(build)
+    for command in commands:
+        translation_unit = (Path(command["directory"]) / command["file"]).resolve()
+        if not translation_unit.is_relative_to(build):
+            raise ValueError(f"Native compile source is outside the qualified build: {translation_unit}")
+    flags = audit_target_flags(rid, commands)
+    subprocess.run(["cmake", "--build", str(build)], cwd=snapshot, check=True)
+    verify_contents(snapshot.parent, tracked)
+    if shipping_compile_commands(build) != commands:
+        raise ValueError("Ninja's native compile commands changed during the build")
+    database = build / COMPILE_EVIDENCE
+    database.write_text(json.dumps(commands, indent=2) + "\n", encoding="utf-8")
+    receipt = {
+        "rid": rid, "source": source, "domains": domains, "target_flags": flags,
+        "compile_database_sha256": sha256(database),
+        "build_library_sha256": sha256(build / LIBRARIES[rid]),
+    }
+    (build / "qualified-build.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    print(f"Qualified {rid} across {len(commands)} shipping compile commands with {receipt['compile_database_sha256']}")
 
 
 def main():
@@ -20,29 +54,7 @@ def main():
     parser.add_argument("--domains", default="")
     args = parser.parse_args()
     try:
-        source = source_identity()
-        domains = domain_set(args.domains)
-        if args.rid == "win-x64" and (os.environ.get("CL") or os.environ.get("_CL_")):
-            raise ValueError("MSVC environment options are absent from the compilation database")
-        build = args.build.resolve()
-        build.mkdir(parents=True)
-        subprocess.run(["cmake", "--preset", args.preset, "-B", str(build),
-                        f"-DKHAOZ_NATIVE_DOMAINS={';'.join(domains)}"], cwd=NATIVE, check=True)
-        database = build / "compile_commands.json"
-        before = sha256(database)
-        flags = audit_target_flags(args.rid, read_compile_commands(database.read_bytes()))
-        if source_identity() != source:
-            raise ValueError("Native provenance changed during configure")
-        subprocess.run(["cmake", "--build", str(build)], cwd=NATIVE, check=True)
-        if source_identity() != source or sha256(database) != before:
-            raise ValueError("Native inputs or compile database changed during the build")
-        receipt = {
-            "rid": args.rid, "source": source, "domains": domains, "target_flags": flags,
-            "compile_database_sha256": before,
-            "build_library_sha256": sha256(build / LIBRARIES[args.rid]),
-        }
-        (build / "qualified-build.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-        print(f"Qualified {args.rid} with {receipt['compile_database_sha256']}")
+        build_qualified(args.rid, args.preset, args.build, domain_set(args.domains))
     except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Native build refused: {error}\n")
 

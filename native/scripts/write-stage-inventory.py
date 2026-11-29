@@ -9,8 +9,9 @@ import subprocess
 import sys
 
 from native_isa import ISA
+from native_source import source_identity
 from native_stage import (LIBRARIES, abi_version, describe_asset, domain_set, library_path,
-                          source_identity, validate, write_inventory)
+                          validate, write_inventory)
 from qualified_build import verify_build
 
 
@@ -28,16 +29,17 @@ def main():
         toolchain = dict(line.split("=", 1) for line in
                          (args.build / "stage-toolchain.txt").read_text(encoding="utf-8").splitlines())
         source = source_identity()
+        snapshot = args.build / "source/native"
         receipt = verify_build(args.build, args.rid, domains, source)
         audited = {key: receipt[key] for key in ("target_flags", "compile_database_sha256", "build_library_sha256")}
         library = describe_asset(args.stage, library_path(args.rid))
         symbols = [describe_asset(args.stage, path.relative_to(args.stage).as_posix())
                    for path in sorted((args.stage / "symbols" / args.rid).rglob("*")) if path.is_file()]
-        entry = {"library": library, "symbols": symbols, "abi": abi_version(), "source": source, "domains": domains,
+        entry = {"library": library, "symbols": symbols, "abi": abi_version(snapshot), "source": source, "domains": domains,
                  "runtime": {**json.loads(args.floor), "isa": ISA[args.rid]},
                  "toolchain": {**toolchain, **audited, "image": args.image}}
         write_inventory(args.stage, {args.rid: entry})
-        validate(args.stage, domains, {args.rid}, source)
+        validate(args.stage, domains, {args.rid}, source, native=snapshot)
     except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         sys.exit(f"Could not inventory {args.rid} stage: {error}")
 

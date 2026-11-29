@@ -9,9 +9,9 @@ exercise the library and native fixtures.
 
 ## Build and test
 
-Use CMake 3.28 or newer, Ninja and Python 3.11 or newer. Configure and build on the host that
-matches the RID. The Windows build uses an x64 MSVC developer shell. For a qualified stage,
-start with clean committed native inputs. In the example, `native_build` and `native_part` are
+Use CMake 3.28 or newer, Ninja and Python 3.12 or newer. Configure and build on the host that
+matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified builds read
+native inputs from the current commit. In the example, `native_build` and `native_part` are
 absolute paths to new directories.
 
 | RID | CMake preset | Runtime requirements |
@@ -23,7 +23,7 @@ absolute paths to new directories.
 
 ```sh
 python3 -B native/scripts/build-qualified.py osx-arm64 macos-arm64 "$native_build"
-(cd native && ctest --preset macos-arm64 --test-dir "$native_build" --no-tests=error --output-junit "$native_build/ctest.xml")
+(cd "$native_build/source/native" && ctest --preset macos-arm64 --test-dir "$native_build" --no-tests=error --output-junit "$native_build/ctest.xml")
 python3 -B native/scripts/check-required-tests.py "$native_build/ctest.xml" --suite ctest
 mkdir -p local-feed
 sh native/scripts/stage-library.sh "$native_build" osx-arm64 "$native_part" "$(sw_vers -productVersion)"
@@ -94,11 +94,12 @@ The stage's `inventory.json` maps each RID to the relative library and symbol pa
 digests and byte sizes, ABI, configured optional domains, compiler and generator versions, image
 identity, target flags and measured runtime floor facts. Each entry carries the commit, repository
 tree and `native/` tree from a committed checkout. Product CI builds all four RID parts at the
-same commit. A qualified build starts in a fresh directory, audits every compile command and
-records the audited database and linked library digests. Staging checks those digests and records
-them beside the stripped library digest. Qualified build, staging and packing require committed
-native inputs. The pack validator uses the `native/` tree as its reuse key so a managed-only
-change outside `native/` can reuse that complete stage.
+same commit. A qualified build exports the committed `native/` tree into a fresh directory. It
+audits every compile operation in Ninja's shipping dependency closure and records the audited
+commands and linked library digests. Staging checks those digests and records them beside the
+stripped library digest. Pack verifies all tracked native inputs against the committed blobs and
+refuses untracked files outside known build output directories. It uses the `native/` tree as its
+reuse key so managed-only changes outside `native/` can reuse the complete stage.
 
 `dotnet pack` on `native/KhaozEngine.Native.csproj` requires `KhaozNativeStage` to point to a
 validated full stage and uses the shared engine version. If the build selected optional domains,

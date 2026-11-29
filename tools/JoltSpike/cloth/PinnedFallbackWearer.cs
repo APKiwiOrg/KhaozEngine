@@ -41,6 +41,11 @@ public sealed class PinnedFallbackWearer : IDisposable
         }
     }
 
+    public (string, string, int, int, int, string?, int, int, int, bool) RequestLiveCloth() =>
+        _cape!.RequestLiveCloth(_pose);
+
+    public bool MatchesMaterialShading(ReadOnlySpan<Vector3> nodes) => _cape!.MatchesMaterialShading(_pose.Wearer, nodes);
+
     public int BodyVertices => _posedBody.Length;
 
     public void Pose(double seconds, Vector3 position)
@@ -171,7 +176,38 @@ internal sealed partial class HangingPanelDrawRig
     private ModelVertex[][]? costDetail;
     private ModelVertex[]? upload;
     private Matrix4x4[]? composed;
-    private Vector3[]? normals;
+    private Vector3[]? localNodes;
+    private ClothFittedFrame[]? materialFrames;
+    private Matrix4x4[]? skinPalette;
+
+    internal (string, string, int, int, int, string?, int, int, int, bool) RequestLiveCloth(in HangingPanelPose pose)
+    {
+        var wearer = motion!;
+        wearer.Step(rig.Skeleton, palette, pose.Wearer, 0, MotionLevel.Simulated, clothRequest);
+        var status = wearer.ClothStatus;
+        var projection = status.Projection;
+        var detail = status.DetailedProjection;
+        bool published = outfit.TryGetClothPresentation(garmentIndex, wearer, 1, out var shown) && shown.IsCurrentPose;
+        return (status.Fallback.ToString(), projection.Status.ToString(), projection.ContactChecks,
+            projection.ContactCandidates, projection.SweepRefinements,
+            published || detail.ContactChecks > 0 ? detail.Status.ToString() : null,
+            detail.ContactChecks, detail.ContactCandidates, detail.SweepRefinements, published);
+    }
+
+    internal bool MatchesMaterialShading(in Matrix4x4 model, ReadOnlySpan<Vector3> nodes)
+    {
+        var surface = CostBinding.Surface;
+        var reference = new ClothDetailedReconstruction(surface);
+        var bones = new Matrix4x4[surface.JointCount];
+        CostBinding.CopySkinPalette(rig.Skeleton, palette, bones);
+        if (!reference.Material(surface, nodes, model, bones))
+            return false;
+        var expected = reference.Vertices(0);
+        for (int i = 0; i < expected.Length; i++)
+            if (expected[i].Normal != upload![i].Normal || expected[i].Tangent != upload[i].Tangent)
+                return false;
+        return true;
+    }
 
     internal int DrawCostCape(in Matrix4x4 model, ReadOnlySpan<Vector3> world, ReadOnlySpan<Vector3> nodes = default)
     {
@@ -195,25 +231,35 @@ internal sealed partial class HangingPanelDrawRig
         {
             using (PinnedClothCostProbe.Enter(2))
             {
-                normals ??= new Vector3[world.Length];
-                Array.Clear(normals);
-                var indices = CostBinding.Surface.Materials[0].VisibleIndices;
-                for (int i = 0; i < indices.Length; i += 3)
-                {
-                    int a = (int)indices[i], b = (int)indices[i + 1], c = (int)indices[i + 2];
-                    var n = Vector3.Cross(world[b] - world[a], world[c] - world[a]);
-                    normals[a] += n;
-                    normals[b] += n;
-                    normals[c] += n;
-                }
+                var surface = CostBinding.Surface;
+                var view = surface.Materials[0];
                 if (!Matrix4x4.Invert(descriptor.Skinned.Model, out var inverse))
                     throw new InvalidOperationException("The cape model must be invertible.");
+                localNodes ??= new Vector3[surface.Rig.RestPositions.Length];
+                materialFrames ??= new ClothFittedFrame[surface.Rig.Triangles.Length];
+                skinPalette ??= new Matrix4x4[surface.JointCount];
+                composed ??= new Matrix4x4[surface.JointCount];
+                CostBinding.CopySkinPalette(rig.Skeleton, palette, skinPalette);
+                surface.ComposeGarment(skinPalette, composed);
+                for (int i = 0; i < localNodes.Length; i++)
+                    localNodes[i] = Vector3.Transform(nodes[i], inverse);
+                for (int i = 0; i < materialFrames.Length; i++)
+                    if (!ClothFittedFrame.TryCreate(surface.Rig.Triangles[i], localNodes, out materialFrames[i]))
+                        throw new InvalidOperationException("The accepted cape has a collapsed material frame.");
+
                 for (int i = 0; i < world.Length; i++)
                 {
-                    var source = mesh.Vertices[i];
-                    var normal = normals[i].LengthSquared() > 0 ? Vector3.Normalize(normals[i]) : Vector3.UnitZ;
-                    costDetail[0][i] = new(Vector3.Transform(world[i], inverse), Vector3.TransformNormal(normal, inverse),
-                        source.Color, source.Uv, source.Tangent);
+                    if (view.Moves(i)) continue;
+                    var vertex = SkinningMath.SkinVertex(view.Vertices[i], composed);
+                    vertex.Position = Vector3.Transform(world[i], inverse);
+                    costDetail[0][i] = vertex;
+                }
+                for (int i = 0; i < view.MaterialEmbeddings.Length; i++)
+                {
+                    var embedding = view.MaterialEmbeddings[i];
+                    int index = embedding.VertexIndex;
+                    costDetail[0][index] = view.Shading[i].Pose(Vector3.Transform(world[index], inverse),
+                        view.Vertices[index], materialFrames[embedding.Triangle]);
                 }
             }
             var wearer = motion!;

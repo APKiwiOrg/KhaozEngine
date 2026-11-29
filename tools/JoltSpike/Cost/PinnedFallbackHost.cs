@@ -50,6 +50,9 @@ internal sealed class PinnedFallbackHost : IDisposable
         private readonly PrepareFrame _prepare;
         private delegate int DrawFrame(ReadOnlyMemory<Vector3> vertices, ReadOnlySpan<Vector3> nodes, Func<int, int> phases);
         private readonly DrawFrame _draw;
+        internal delegate bool MatchShading(ReadOnlySpan<Vector3> nodes);
+        internal MatchShading MatchesMaterialShading { get; }
+        internal Func<(string, string, int, int, int, string?, int, int, int, bool)> RequestLiveCloth { get; }
         internal Action<Vector4[]> CopySupports { get; }
         internal int Supports { get; }
         private readonly Vector3[] _proxy;
@@ -64,6 +67,9 @@ internal sealed class PinnedFallbackHost : IDisposable
             _pose = type.GetMethod("Pose")!.CreateDelegate<Action<double, Vector3>>(instance);
             _prepare = type.GetMethod("Prepare")!.CreateDelegate<PrepareFrame>(instance);
             CopySupports = type.GetMethod("CopySupports")!.CreateDelegate<Action<Vector4[]>>(instance);
+            RequestLiveCloth = type.GetMethod("RequestLiveCloth")!
+                .CreateDelegate<Func<(string, string, int, int, int, string?, int, int, int, bool)>>(instance);
+            MatchesMaterialShading = type.GetMethod("MatchesMaterialShading")!.CreateDelegate<MatchShading>(instance);
             _draw = type.GetMethod("Draw")!.CreateDelegate<DrawFrame>(instance);
             Supports = (int)type.GetProperty("Supports")!.GetValue(instance)!;
             LowerTailJoints = (int)type.GetProperty("LowerTailJoints")!.GetValue(instance)!;

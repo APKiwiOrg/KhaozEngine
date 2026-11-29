@@ -210,6 +210,7 @@ jobs:
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.PhysicsReceiptDistinguishesScoreAndAttributionWithoutTakingSamplesInSmoke' \
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.ColdLedgerCountsRealNativeCooksAndExplainsBepuUnmanagedAttribution' \
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.ClothSmokeExecutesEveryRungAndCohortAtBothRates' \
+            --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.LayeredFrameZeroReportsBothActualBindOutcomes' \
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.CertifiedZeroSubstepRetryRetainsTheExtrapolationWitness' \
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.ClothSmokeReportsUntimedPhaseCoverageAcrossTheCallerWindow' \
             --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostRoundTwoTests.HandoffCertifiesTheRealFallbackOrShowsTheDeclaredRefusal' \

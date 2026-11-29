@@ -65,9 +65,9 @@ internal static class Program
                 if (approval?.Request.Pass == "scoring")
                     throw new InvalidOperationException("Cloth scoring requires a matched renderer preparation window.");
                 var summary = WearableCost.Run(recipe, approval?.Samples ?? 0);
-                result = new { summary.WholeWindowAvailable, summary.Observations, summary.Samples,
+                result = new { recipe.OwnerOutfit, recipe.OtherWearersOutfit, summary.WholeWindowAvailable, summary.Observations, summary.Samples,
                     summary.ReferenceMesh, summary.ReferenceDetailedVertices, summary.UnavailablePhases,
-                    summary.ArchivedSchedules, summary.WearerSearch, summary.HandoffControls };
+                    summary.ArchivedSchedules, summary.WearerSearch, summary.LayeredBindControls };
             }
 
             using var receipt = File.Create(output);

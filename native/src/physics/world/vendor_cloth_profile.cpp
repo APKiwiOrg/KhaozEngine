@@ -19,8 +19,9 @@ VendorClothPhase phase_for(std::string_view name) noexcept {
     name.remove_prefix(start + prefix.size());
     if (const auto arguments = name.find('('); arguments != name.npos)
         name.remove_suffix(name.size() - arguments);
-    if (name == "DetermineCollidingShapes" || name == "DetermineCollisionPlanes" ||
-        name == "DetermineSensorCollisions" || name == "ApplyCollisionConstraintsAndUpdateVelocities")
+    if (name == "ApplyCollisionConstraintsAndUpdateVelocities")
+        return VendorClothPhase::none;
+    if (name == "DetermineCollidingShapes" || name == "DetermineCollisionPlanes" || name == "DetermineSensorCollisions")
         return VendorClothPhase::collision;
     if (name.starts_with("Apply") || name == "IntegratePositions")
         return VendorClothPhase::solve;

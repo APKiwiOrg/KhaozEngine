@@ -10,6 +10,7 @@
 #include <Jolt/Core/FPFlushDenormals.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/Memory.h>
+#include <Jolt/Core/Profiler.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
@@ -396,6 +397,31 @@ TEST_SUITE("physics_world") {
             }
         }
     }
+
+#if KHAOZ_COST_PROBES && defined(JPH_EXTERNAL_PROFILE)
+    TEST_CASE("CombinedVelocityAndCollisionWorkStaysUnattributed") {
+        REQUIRE(khaoz_physics_cost_begin(0) == KHAOZ_OK);
+        khaoz_physics_cost_cloth_observer(+[](int32_t) -> int32_t { return -1; });
+        {
+            const khaoz::physics::CostWorkerScope workers;
+            {
+                const JPH::ExternalProfileMeasurement collide("SoftBodyMotionProperties::DetermineCollisionPlanes");
+            }
+            {
+                const JPH::ExternalProfileMeasurement solve("SoftBodyMotionProperties::ApplyEdgeConstraints");
+            }
+            {
+                const JPH::ExternalProfileMeasurement mixed(
+                    "SoftBodyMotionProperties::ApplyCollisionConstraintsAndUpdateVelocities");
+            }
+        }
+        khaoz_physics_cost_cloth_observer(nullptr);
+        std::array<uint64_t, KHAOZ_COST_COUNT> metrics{};
+        REQUIRE(khaoz_physics_cost_end(metrics.data(), KHAOZ_COST_COUNT) == KHAOZ_OK);
+        CHECK(metrics[KHAOZ_COST_VENDOR_COLLISION] == 1);
+        CHECK(metrics[KHAOZ_COST_VENDOR_SOLVE] == 1);
+    }
+#endif
 
 #if KHAOZ_COST_PROBES
     TEST_CASE("ClothObserverPreservesSolverFpAtEntryAndExit") {

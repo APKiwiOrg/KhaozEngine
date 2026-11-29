@@ -68,9 +68,12 @@ an archive with fake GPU resources. The cost tool loads that host from
 `KE_JOLT_FALLBACK_HOST` in an isolated assembly context. It uses the host's bound outfit,
 contact-fitted rest, material reconstruction and actual CPU draw descriptor writes. The copied motion fixture exposes its displayed lower-chain segments for the cost host.
 
-The mixed owner and full fallback control use the same layered outfit. Each owner bind imports
-the posed body, hardware and lower-tail capsules. An initial bind refusal records its first
-frame and keeps fallback on display. The independent two-support handoff control retrieves the
-certified detailed surface and proxy on the stationary switch. Accepted Jolt geometry uses
-the archived garment descriptor, detail retrieval and upload staging. The caller closes the
-preparation interval before consuming geometry for the receipt.
+The mixed and full fallback cost cohorts use a two-support owner and layered peers at every
+wearer count. The mixed owner retains the paired proxy and detail on the stationary handoff.
+Its accepted proxy poses the bound material normal and tangent for the archived upload.
+The caller closes the preparation interval before consuming geometry for the receipt.
+
+Separate smoke controls compare the candidate bind and a live reference cloth request at
+frame zero on the layered wardrobe. The support bridge installs that one pose. The receipt
+records the candidate's merged proof support count and both structured dispositions with
+their respective work counters. Neither fit currently admits a moving layered cape.

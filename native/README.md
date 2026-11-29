@@ -145,24 +145,28 @@ KE_JOLT_FALLBACK_HOST="$fallback_host" KhaozNativeLibPath="$PWD/native/out/build
 
 The cloth smoke runs the 1, 2, 4, 8, 16 and 32-wearer rungs at 144 and 60 Hz. Each rung
 executes body-only, full fallback and mixed cohorts with the same frozen body poses. The 32-wearer
-mixed cohort requests one cloth, 15 swing and 16 held wearers. Every equipped wearer uses
-the archived armour and plates, body capsules and four lower-tail chains. The host advances the
-owner's guide history and supplies its posed rigid and lower-chain capsules to the native world.
-The fallback and Jolt detail paths prepare one displayed cape per wearer through the archived
-draw descriptor and model-vertex upload buffer.
+mixed cohort requests one cloth, 15 swing and 16 held wearers. The cloth owner uses the fitted
+two-support hanging panel. The other 31 wearers use the archived layered wardrobe with body
+capsules, armour, plates and four lower-tail chains. The full fallback cohort uses the same
+outfits. Both paths prepare one displayed cape per wearer. Accepted Jolt geometry uses the
+published proxy to pose the bound normal and tangent, then stages the accepted positions in
+the archived garment's model-vertex upload buffer.
 
-The layered owner currently refuses its first bind on the bounded contact work gate. The receipt
-reports the first refused frame, gate status and work counts at each rung. Fallback remains on
-display and those rows contribute no mixed timing sample. A separate smoke control keeps the
-frozen two-support owner at every rung. Its stationary handoff retrieves the archive's paired
-proxy and detailed surface on that frame alone. At 144 Hz the candidate publishes the certified
-endpoint. At 60 Hz the endpoint exceeds the visible material strain limit and the candidate retains
-its previous publication. Geometry comparisons and digests follow the caller interval.
+A separate count-only control submits the layered owner at frame zero. The reference requests
+live cloth and records its transfer disposition, proxy and detailed work. The candidate records
+the merged proof support count, bind result and generation. The reference currently refuses
+transfer at the SweepWork gate and Jolt exhausts its narrow candidate budget. Moving layered
+cloth requires an admitted layered fit and its fixed-tick and display support histories.
+
+The primary cohort's stationary handoff retrieves the archive's paired proxy and detailed
+surface on that frame alone. At 144 Hz the candidate publishes the certified endpoint. At
+60 Hz the endpoint exceeds the visible material strain limit and the candidate retains its
+previous publication. Geometry comparisons and digests follow the caller interval.
 
 The caller clock runs from posed input through upload preparation. In probe builds Jolt's external
 profiler attributes identified soft-body collision and constraint scopes on the executing thread.
 Worker records sum phase counts and thread CPU independently of the caller wall partition.
-The remainder of the vendor update stays unattributed. Count-only smoke reads no clocks.
+The combined contact and velocity function and the remainder of the vendor update stay unattributed. Count-only smoke reads no clocks.
 GPU submission and T4 cost require a renderer.
 
 Physics measurement requires an exact approved hosted workflow dispatch. Configure cost

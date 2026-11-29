@@ -40,11 +40,17 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
     internal WearableClothStatus? LastRefusedPrediction { get; private set; }
     internal int RefusedSinceTick => _refusedSince;
     internal ClothContactFit.Witness[] CaptureWitnesses() => _fixedProof!.CaptureWitnesses();
+    internal ReadOnlySpan<Vector3> DisplayedProxy => _presentation is null ? default : _presentation.PublishedProxy;
     internal ReadOnlySpan<Vector3> CurrentMaterial => _nodes;
     internal ReadOnlySpan<khaoz_cloth_vertex> NativeContactEvidence => _nativeNodes.AsSpan(0, _nodes.Length);
 
-    internal bool TryRebind(in WearableClothBind bind, in WearableClothPose pose, out WearableClothStatus status)
+    internal bool TryRebind(in WearableClothBind bind, in WearableClothPose pose, out WearableClothStatus status) =>
+        TryRebind(bind, pose, out status, out _);
+
+    internal bool TryRebind(in WearableClothBind bind, in WearableClothPose pose, out WearableClothStatus status,
+        out int proofSupportCount)
     {
+        proofSupportCount = 0;
         using var write = _world.EnterClothMutation();
         RequireLive();
         status = new(WearableClothRefusal.InvalidInput, bind.Source, pose.Epoch);
@@ -75,6 +81,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
         var opening = retain ? _presentation : null;
         var scene = _world.WithInstalledClothScene(pose, ClothSweptGeometry.SceneBounds(owned, fitted, fitted,
             pose.Fallback.Span, opening is null ? default : opening.OpeningVisible));
+        proofSupportCount = scene.Supports.Length;
         bool clear = StageReplacement(owned, scene, fitted, allowFit: !retain, out var presentation, out var fixedProof,
             out status, out var raw, Evidence is not null, opening);
         RawContact = raw;

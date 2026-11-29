@@ -67,19 +67,13 @@ public sealed class CostRoundTwoTests
                     {
                         Assert.All(run, row =>
                         {
-                            Assert.Equal(34, row.GetProperty("nativeSupportCount").GetInt32());
-                            Assert.Equal(12 * size, row.GetProperty("lowerTailJoints").GetInt32());
+                            Assert.Equal(2, row.GetProperty("nativeSupportCount").GetInt32());
+                            Assert.Equal(12 * (size - 1), row.GetProperty("lowerTailJoints").GetInt32());
                             Assert.Equal(size * vertices, row.GetProperty("packedCapeVertices").GetInt32());
                             Assert.Equal(size, row.GetProperty("fallbackWearers").GetInt32());
-                            if (row.GetProperty("firstRefusedFrame").ValueKind == JsonValueKind.Number)
-                                Assert.NotEqual("None", row.GetProperty("firstRefusal").GetProperty("status").GetString());
-                            if (row.GetProperty("generation").GetUInt64() == 0)
-                            {
-                                Assert.Equal(JsonValueKind.Number, row.GetProperty("firstRefusedFrame").ValueKind);
-                                Assert.Equal(0, row.GetProperty("archiveDetailVertices").GetInt32());
-                            }
-                            else
-                                Assert.Equal(vertices, row.GetProperty("archiveDetailVertices").GetInt32());
+                            Assert.True(row.GetProperty("generation").GetUInt64() > 0);
+                            Assert.Equal(vertices, row.GetProperty("archiveDetailVertices").GetInt32());
+                            Assert.True(row.GetProperty("uploadMatchesMaterialShading").GetBoolean());
                         });
                     }
                 }
@@ -87,10 +81,48 @@ public sealed class CostRoundTwoTests
     }
 
     [Fact]
+    public void LayeredFrameZeroReportsBothActualBindOutcomes()
+    {
+        using var receipt = JsonDocument.Parse(CostSmokeReceipts.Read("cloth"));
+        var controls = receipt.RootElement.GetProperty("result").GetProperty("layeredBindControls").EnumerateArray().ToArray();
+        Assert.Equal(12, controls.Length);
+        foreach (int rate in new[] { 60, 144 })
+            foreach (int size in new[] { 1, 2, 4, 8, 16, 32 })
+            {
+                var row = Assert.Single(controls, row => row.GetProperty("rateHz").GetInt32() == rate &&
+                    row.GetProperty("cohortWearers").GetInt32() == size);
+                Assert.Equal(0, row.GetProperty("frame").GetInt32());
+                Assert.Equal(34, row.GetProperty("nativeProofSupportCount").GetInt32());
+                bool accepted = row.GetProperty("accepted").GetBoolean();
+                var proof = row.GetProperty("jolt");
+                Assert.Equal(accepted, row.GetProperty("generation").GetUInt64() > 0);
+                Assert.Equal(accepted ? "None" : "WorkLimit", proof.GetProperty("status").GetString());
+                if (!accepted)
+                {
+                    Assert.True(proof.GetProperty("broadVisits").GetInt32() > 0);
+                    Assert.Equal(512, proof.GetProperty("narrowCandidates").GetInt32());
+                }
+                var reference = row.GetProperty("reference");
+                bool published = reference.GetProperty("published").GetBoolean();
+                Assert.Equal(published ? "None" : "TransferRefused", reference.GetProperty("disposition").GetString());
+                Assert.Equal(published ? "Accepted" : "SweepWork", reference.GetProperty("projection").GetString());
+                Assert.True(reference.GetProperty("broadVisits").GetInt32() > 0);
+                Assert.True(reference.GetProperty("narrowCandidates").GetInt32() > 0);
+                if (!published)
+                {
+                    Assert.True(reference.GetProperty("sweepRefinements").GetInt32() > 0);
+                    Assert.Equal(JsonValueKind.Null, reference.GetProperty("detailedProjection").ValueKind);
+                    Assert.Equal(0, reference.GetProperty("detailedBroadVisits").GetInt32());
+                }
+                else Assert.Equal("Accepted", reference.GetProperty("detailedProjection").GetString());
+            }
+    }
+
+    [Fact]
     public void HandoffCertifiesTheRealFallbackOrShowsTheDeclaredRefusal()
     {
         using var receipt = JsonDocument.Parse(CostSmokeReceipts.Read("cloth"));
-        var rows = receipt.RootElement.GetProperty("result").GetProperty("handoffControls").EnumerateArray().ToArray();
+        var rows = receipt.RootElement.GetProperty("result").GetProperty("observations").EnumerateArray().ToArray();
         foreach (int rate in new[] { 60, 144 })
             foreach (int size in new[] { 1, 2, 4, 8, 16, 32 })
             {
@@ -156,7 +188,7 @@ public sealed class CostRoundTwoTests
     public void ClothSmokeReportsUntimedPhaseCoverageAcrossTheCallerWindow()
     {
         using var receipt = JsonDocument.Parse(CostSmokeReceipts.Read("cloth"));
-        var frame = Assert.Single(receipt.RootElement.GetProperty("result").GetProperty("handoffControls").EnumerateArray(),
+        var frame = Assert.Single(receipt.RootElement.GetProperty("result").GetProperty("observations").EnumerateArray(),
             row => row.GetProperty("control").GetString() == "mixed" && row.GetProperty("posedWearers").GetInt32() == 32 &&
                 row.GetProperty("rateHz").GetInt32() == 60 && row.GetProperty("phase").GetString() == "steady");
         var native = frame.GetProperty("nativeWork");

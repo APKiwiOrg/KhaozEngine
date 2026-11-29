@@ -1,5 +1,7 @@
 {
-  "schema": "khaozengine.jolt.wearable-cost.v1",
+  "schema": "khaozengine.jolt.wearable-cost.v2",
+  "ownerOutfit": "two-support",
+  "otherWearersOutfit": "layered",
   "rates": [144, 60],
   "simulationRate": 120,
   "cloth": 1,

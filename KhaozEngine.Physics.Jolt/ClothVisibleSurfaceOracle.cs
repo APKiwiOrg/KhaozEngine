@@ -52,6 +52,7 @@ internal sealed class ClothVisibleSurfaceOracle
     }
 
     internal WearableClothSurface Surface { get; private set; }
+    internal ReadOnlySpan<Vector3> PublishedProxy => _hasSurface ? _proxies : default;
     internal ReadOnlySpan<Vector3> StagedVertices => _hasSurface ? _current : _stage;
     internal ReadOnlySpan<Vector3> OpeningVisible => _hasSurface ? _current : default;
     internal ReadOnlySpan<Vector3> RawVisible => _rawVisible;

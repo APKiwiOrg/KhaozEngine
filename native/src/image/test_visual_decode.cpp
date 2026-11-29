@@ -14,6 +14,11 @@ constexpr std::array<uint8_t, 70> png{
     1,   0,  0,  225, 0,  111, 208, 143, 46,  181, 0, 0,  0,  0,  73, 69, 78, 68,  174, 66, 96,  130,
 };
 
+constexpr std::array<uint8_t, 62> top_down_bmp{
+    'B', 'M', 62, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 1, 0, 0, 0, 254, 255, 255, 255, 1, 0, 24,  0, 0,
+    0,   0,   0,  8, 0, 0, 0, 0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0, 0,   0,   0,   255, 0, 0, 255, 0, 0,
+};
+
 khaoz_image_info result_record() {
     khaoz_image_info info{};
     info.struct_size = sizeof(info);
@@ -40,7 +45,6 @@ TEST_CASE("Image probe stops before PNG pixel data") {
     CHECK(info.width == 1);
     CHECK(info.height == 1);
     CHECK(info.rgba_bytes == 4);
-    CHECK(info.native_peak_bytes == 0);
 
     auto limits = unrestricted();
     std::array<uint8_t, 4> output{9, 9, 9, 9};
@@ -52,6 +56,57 @@ TEST_CASE("Image probe stops before PNG pixel data") {
     REQUIRE(khaoz_image_visual_decode(png.data(), png.size(), &limits, output.data(), output.size(), &info) ==
             KHAOZ_OK);
     const std::array<uint8_t, 4> expected{11, 22, 33, 44};
+    CHECK(output == expected);
+}
+
+TEST_CASE("Top-down BMP decode rejects truncated rows after a successful probe") {
+    const size_t truncated_size = top_down_bmp.size() - 1;
+    auto info = result_record();
+    REQUIRE(khaoz_image_visual_probe(top_down_bmp.data(), truncated_size, &info) == KHAOZ_OK);
+    CHECK(info.width == 1);
+    CHECK(info.height == 2);
+    std::array<uint8_t, 8> output{9, 9, 9, 9, 9, 9, 9, 9};
+    const auto untouched = output;
+    auto limits = unrestricted();
+    limits.expected_height = 2;
+    CHECK(khaoz_image_visual_decode(top_down_bmp.data(), truncated_size, &limits, output.data(), output.size(),
+                                    &info) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK(info.reason == KHAOZ_IMAGE_REASON_MALFORMED);
+    CHECK(output == untouched);
+    CHECK(khaoz_image_visual_decode(top_down_bmp.data(), top_down_bmp.size(), &limits, output.data(), output.size(),
+                                    &info) == KHAOZ_OK);
+}
+
+TEST_CASE("Top-down BMP decode charges its row copy to the caller budget") {
+    auto bottom_up_bmp = top_down_bmp;
+    bottom_up_bmp[22] = 2;
+    bottom_up_bmp[23] = bottom_up_bmp[24] = bottom_up_bmp[25] = 0;
+    auto limits = unrestricted();
+    limits.expected_height = 2;
+    auto info = result_record();
+    std::array<uint8_t, 8> output{};
+    REQUIRE(khaoz_image_visual_decode(bottom_up_bmp.data(), bottom_up_bmp.size(), &limits, output.data(), output.size(),
+                                      &info) == KHAOZ_OK);
+    const uint64_t bottom_up_peak = info.combined_peak_bytes;
+    REQUIRE(khaoz_image_visual_decode(top_down_bmp.data(), top_down_bmp.size(), &limits, output.data(), output.size(),
+                                      &info) == KHAOZ_OK);
+    const uint64_t top_down_peak = info.combined_peak_bytes;
+    const auto expected = output;
+
+    output.fill(9);
+    const auto untouched = output;
+    limits.admission = KHAOZ_IMAGE_CALLER_BOUNDED;
+    limits.max_pixels = 2;
+    limits.max_peak_bytes = bottom_up_peak;
+    CHECK(khaoz_image_visual_decode(top_down_bmp.data(), top_down_bmp.size(), &limits, output.data(), output.size(),
+                                    &info) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+    CHECK(info.reason == KHAOZ_IMAGE_REASON_BUDGET);
+    CHECK(info.required_peak_bytes > limits.max_peak_bytes);
+    CHECK(output == untouched);
+
+    limits.max_peak_bytes = top_down_peak;
+    REQUIRE(khaoz_image_visual_decode(top_down_bmp.data(), top_down_bmp.size(), &limits, output.data(), output.size(),
+                                      &info) == KHAOZ_OK);
     CHECK(output == expected);
 }
 

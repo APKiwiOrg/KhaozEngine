@@ -1,4 +1,4 @@
-target_sources(khaoz_native_objects PRIVATE image_abi.cpp visual_decode.cpp)
+target_sources(khaoz_native_objects PRIVATE bmp_compatibility.cpp image_abi.cpp visual_decode.cpp)
 target_include_directories(khaoz_native_objects SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/stb")
 
 if(BUILD_TESTING)

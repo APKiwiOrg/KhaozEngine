@@ -32,6 +32,12 @@ public class ImageDecodeParityTests
 
     [NativeTheory]
     [InlineData("bmp")]
+    [InlineData("bmp-top-down")]
+    [InlineData("bmp-top-down-bitfields")]
+    [InlineData("bmp-mixed-alpha")]
+    [InlineData("bmp-top-down-mixed-alpha")]
+    [InlineData("bmp-zero-alpha")]
+    [InlineData("bmp-uniform-alpha")]
     [InlineData("gif")]
     [InlineData("hdr")]
     [InlineData("jpeg")]

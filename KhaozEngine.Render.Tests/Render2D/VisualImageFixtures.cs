@@ -24,6 +24,12 @@ internal static class VisualImageFixtures
         "png-realloc" => PngWithSplitImageData(),
         "jpeg" => JpegWriter.Encode(Raster(96, 80), 96, 80, 90),
         "bmp" => Bmp(),
+        "bmp-top-down" => Bmp(topDown: true),
+        "bmp-top-down-bitfields" => Bmp(topDown: true, depth: 32, bitfields: true),
+        "bmp-mixed-alpha" => Bmp(depth: 32),
+        "bmp-top-down-mixed-alpha" => Bmp(topDown: true, depth: 32),
+        "bmp-zero-alpha" => Bmp(depth: 32, alpha: 0),
+        "bmp-uniform-alpha" => Bmp(depth: 32, alpha: 128),
         "gif" => Gif(),
         "hdr" => RleHdr(),
         "hdr-flat" => FlatHdr(),
@@ -86,28 +92,38 @@ internal static class VisualImageFixtures
         return rgba;
     }
 
-    private static byte[] Bmp()
+    private static byte[] Bmp(bool topDown = false, byte depth = 24, bool bitfields = false, byte? alpha = null)
     {
-        const int offset = 54;
-        const int stride = 12;
+        int offset = bitfields ? 66 : 54;
+        int bytesPerPixel = depth / 8;
+        int stride = (Width * bytesPerPixel + 3) & ~3;
         byte[] bytes = new byte[offset + stride * Height];
         "BM"u8.CopyTo(bytes);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(2), bytes.Length);
-        bytes[10] = offset;
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(10), offset);
         bytes[14] = 40;
         bytes[18] = Width;
-        bytes[22] = Height;
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(22), topDown ? -Height : Height);
         bytes[26] = 1;
-        bytes[28] = 24;
+        bytes[28] = depth;
+        if (bitfields)
+        {
+            bytes[30] = 3;
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(54), 0x00ff0000);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(58), 0x0000ff00);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(62), 0x000000ff);
+        }
         byte[] sample = Sample();
         for (int y = 0; y < Height; y++)
             for (int x = 0; x < Width; x++)
             {
                 int source = (y * Width + x) * 4;
-                int dest = offset + (Height - 1 - y) * stride + x * 3;
+                int dest = offset + (topDown ? y : Height - 1 - y) * stride + x * bytesPerPixel;
                 bytes[dest] = sample[source + 2];
                 bytes[dest + 1] = sample[source + 1];
                 bytes[dest + 2] = sample[source];
+                if (depth == 32)
+                    bytes[dest + 3] = alpha ?? sample[source + 3];
             }
         return bytes;
     }

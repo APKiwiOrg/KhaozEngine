@@ -1,6 +1,7 @@
 #include "visual_decode.hpp"
 
 #include "abi/last_error.hpp"
+#include "bmp_compatibility.hpp"
 #include "visual_decode_memory.hpp"
 
 #include <limits>
@@ -71,11 +72,11 @@ ReadHeader identify(stbi__context& stream, std::span<const uint8_t> bytes) noexc
     return stbi__tga_test(&stream) ? stbi__tga_info : nullptr;
 }
 
-khaoz_status read_header(const uint8_t* encoded, int length, khaoz_image_info& info,
-                         const DecodeMemory& memory) noexcept {
+khaoz_status read_header(std::span<const uint8_t> encoded, khaoz_image_info& info, const DecodeMemory& memory,
+                         BmpCompatibility& bmp) noexcept {
     stbi__context stream{};
-    stbi__start_mem(&stream, encoded, length);
-    const ReadHeader read = identify(stream, std::span{encoded, static_cast<size_t>(length)});
+    stbi__start_mem(&stream, encoded.data(), static_cast<int>(encoded.size()));
+    const ReadHeader read = identify(stream, encoded);
     if (read == nullptr) {
         return refuse(info, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_IMAGE_REASON_UNSUPPORTED,
                       "Unrecognized visual image format.");
@@ -85,6 +86,12 @@ khaoz_status read_header(const uint8_t* encoded, int length, khaoz_image_info& i
     const bool found = read(&stream, &header) != 0;
     if (const khaoz_status status = memory_result(memory, info); status != KHAOZ_OK) {
         return status;
+    }
+    if (found && header.type == STBI_type_bmp) {
+        bmp = BmpCompatibility::read(encoded, header.y);
+        if (bmp.top_down && header.y != std::numeric_limits<int>::min()) {
+            header.y = -header.y;
+        }
     }
     if (!found || header.x <= 0 || header.y <= 0) {
         return refuse(info, KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_IMAGE_REASON_MALFORMED, "Invalid visual image header.");
@@ -106,7 +113,8 @@ khaoz_status read_header(const uint8_t* encoded, int length, khaoz_image_info& i
 
 khaoz_status probe(const uint8_t* encoded, int length, khaoz_image_info& info) noexcept {
     DecodeMemory memory(unbounded);
-    return read_header(encoded, length, info, memory);
+    BmpCompatibility bmp;
+    return read_header(std::span{encoded, static_cast<size_t>(length)}, info, memory, bmp);
 }
 
 khaoz_status decode(const uint8_t* encoded, int length, const khaoz_image_limits& limits, uint8_t* rgba,
@@ -122,7 +130,9 @@ khaoz_status decode(const uint8_t* encoded, int length, const khaoz_image_limits
     if (!memory.reserve_output(expected_pixels * rgba_channels)) {
         return memory_result(memory, info);
     }
-    if (const khaoz_status status = read_header(encoded, length, info, memory); status != KHAOZ_OK) {
+    const std::span bytes{encoded, static_cast<size_t>(length)};
+    BmpCompatibility bmp;
+    if (const khaoz_status status = read_header(bytes, info, memory, bmp); status != KHAOZ_OK) {
         return status;
     }
     if (info.width != limits.expected_width || info.height != limits.expected_height) {
@@ -130,9 +140,28 @@ khaoz_status decode(const uint8_t* encoded, int length, const khaoz_image_limits
                       "Visual image dimensions differ from the admitted dimensions.");
     }
 
+    const uint8_t* decode_bytes = encoded;
+    size_t stride = 0;
+    if (bmp.top_down || bmp.legacy_alpha) {
+        stride = bmp.row_stride(info.width);
+        if (!bmp.has_rows(bytes.size(), stride, info.height)) {
+            return refuse(info, KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_IMAGE_REASON_MALFORMED,
+                          "Visual BMP has incomplete pixel rows.");
+        }
+    }
+    if (bmp.top_down) {
+        auto* scratch = static_cast<uint8_t*>(memory.allocate(bytes.size()));
+        if (scratch == nullptr) {
+            return memory_result(memory, info);
+        }
+        // The pinned stb checks BMP height as unsigned before accounting for row order.
+        bmp.copy_bottom_up(bytes, scratch, stride, info.height);
+        decode_bytes = scratch;
+    }
+
     int width = 0;
     int height = 0;
-    uint8_t* pixels = stbi_load_from_memory(encoded, length, &width, &height, nullptr, STBI_rgb_alpha);
+    uint8_t* pixels = stbi_load_from_memory(decode_bytes, length, &width, &height, nullptr, STBI_rgb_alpha);
     if (const khaoz_status status = memory_result(memory, info); status != KHAOZ_OK) {
         return status;
     }
@@ -140,6 +169,9 @@ khaoz_status decode(const uint8_t* encoded, int length, const khaoz_image_limits
         static_cast<uint32_t>(height) != info.height || DecodeMemory::size(pixels) < info.rgba_bytes) {
         return refuse(info, KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_IMAGE_REASON_MALFORMED,
                       "Visual image cannot produce its admitted RGBA raster.");
+    }
+    if (bmp.legacy_alpha) {
+        bmp.restore_alpha(encoded, pixels, stride, info.height);
     }
     std::memcpy(rgba, pixels, static_cast<size_t>(info.rgba_bytes));
     return KHAOZ_OK;

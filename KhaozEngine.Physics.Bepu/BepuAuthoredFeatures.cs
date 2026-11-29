@@ -10,8 +10,9 @@ namespace KhaozEngine.Physics.Bepu;
 internal sealed class BepuAuthoredFeatures
 {
     readonly Dictionary<TypedIndex, AuthoredHullAddresses?> _hulls = [];
-    internal AuthoredMeshInventory? Mesh { get; init; }
-    internal bool IsEmpty => _hulls.Count == 0 && Mesh is null;
+    internal static BepuAuthoredFeatures SourceOrderedMesh { get; } = new() { MeshUsesSourceTriangles = true };
+    internal bool MeshUsesSourceTriangles { get; private init; }
+    internal bool IsEmpty => _hulls.Count == 0 && !MeshUsesSourceTriangles;
 
     internal void Register(TypedIndex index, in ConvexHull hull, Vector3[] source, Vector3 centre)
     {

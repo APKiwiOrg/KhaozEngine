@@ -17,7 +17,7 @@ public readonly record struct SupportElement(StaticHandle Static, SupportElement
 {
     internal int? AuthoredElement { get; init; }
     /// <summary>The authored element address, or -1 when correspondence is unproved.</summary>
-    public int AuthoredElementId => AuthoredElement ?? ElementId;
+    internal int AuthoredElementId => AuthoredElement ?? ElementId;
 }
 
 /// <summary>Immutable support neighborhood query data. A refusal has no lease and no written prefix. A complete

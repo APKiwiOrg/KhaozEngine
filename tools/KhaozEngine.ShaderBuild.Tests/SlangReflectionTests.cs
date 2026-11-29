@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
 using KhaozEngine.ShaderBuild;
 using Xunit;
 
@@ -24,14 +26,49 @@ public sealed class SlangReflectionTests
     }
 
     [Fact]
-    public void Refuses_a_metal_buffer_index_in_the_stream_range()
+    public void Storage_reflection_joins_by_name_across_target_categories()
     {
-        Assert.Equal(15, Assert.Single(SlangReflection.Join(SpirvBuffer, MetalBuffer(15), HlslBuffer)).MetalIndex);
+        var bindings = SlangReflection.Join(
+            Recorded("spirv", "storage.compute"), Recorded("metal", "storage.compute"), Recorded("hlsl", "storage.compute"));
 
-        var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(SpirvBuffer, MetalBuffer(16), HlslBuffer));
+        Assert.Equal(
+            new[]
+            {
+                new BundleBinding("Config", 0, 0, BundleResourceKind.UniformBuffer, 0, 0),
+                new BundleBinding("Source", 0, 1, BundleResourceKind.TextureReadOnly, 0, 0),
+                new BundleBinding("LinearSampler", 0, 2, BundleResourceKind.Sampler, 0, 0),
+                new BundleBinding("Output", 0, 3, BundleResourceKind.StructuredBufferReadWrite, 1, 0),
+                new BundleBinding("Input", 1, 0, BundleResourceKind.StructuredBufferReadOnly, 2, 1),
+                new BundleBinding("Image", 1, 1, BundleResourceKind.TextureReadWrite, 1, 1),
+            },
+            bindings);
+    }
 
-        Assert.Equal(ShaderBuildFailure.MetalIndexInStreamRange, refusal.Failure);
-        Assert.Equal("Vp", refusal.Parameter);
+    [Theory]
+    [InlineData(BufferType, "constantBuffer", "constantBuffer", true)]
+    [InlineData(StructuredType, "constantBuffer", "shaderResource", true)]
+    [InlineData(MutableStructuredType, "constantBuffer", "unorderedAccess", true)]
+    [InlineData(StorageImageType, "shaderResource", "unorderedAccess", false)]
+    public void Only_metal_buffer_arguments_reserve_indices_above_fifteen(
+        string type, string metalTable, string hlslFile, bool isBuffer)
+    {
+        IReadOnlyList<BundleBinding> JoinAt(int index) => SlangReflection.Join(
+            Reflection("Resource", """{ "kind": "descriptorTableSlot", "index": 0 }""", type),
+            Reflection("Resource", $$"""{ "kind": "{{metalTable}}", "index": {{index}} }""", type),
+            Reflection("Resource", $$"""{ "kind": "{{hlslFile}}", "index": 0 }""", type));
+
+        Assert.Equal(15, Assert.Single(JoinAt(15)).MetalIndex);
+        if (isBuffer)
+        {
+            var refusal = Assert.Throws<ShaderBuildException>(() => JoinAt(16));
+
+            Assert.Equal(ShaderBuildFailure.MetalIndexInStreamRange, refusal.Failure);
+            Assert.Equal("Resource", refusal.Parameter);
+        }
+        else
+        {
+            Assert.Equal(16, Assert.Single(JoinAt(16)).MetalIndex);
+        }
     }
 
     [Theory]
@@ -48,14 +85,81 @@ public sealed class SlangReflectionTests
     }
 
     [Theory]
-    [InlineData("""{ "kind": "resource", "baseShape": "structuredBuffer" }""")]
-    [InlineData("""{ "kind": "resource", "baseShape": "textureBuffer" }""")]
-    public void Refuses_a_parameter_kind_outside_the_map(string type)
+    [InlineData("texture1D", false)]
+    [InlineData("texture1D", true)]
+    [InlineData("texture2D", false)]
+    [InlineData("texture2D", true)]
+    [InlineData("texture3D", false)]
+    public void Joins_supported_storage_texture_shapes_with_either_write_access(string shape, bool array)
     {
-        var refusal = Assert.Throws<ShaderBuildException>(() => JoinShaderResource("Items", type));
+        string ImageType(string access) => $$"""
+            { "kind": "resource", "baseShape": "{{shape}}", "array": {{(array ? "true" : "false")}}, "access": "{{access}}" }
+            """;
+
+        var binding = Assert.Single(SlangReflection.Join(
+            Reflection("Image", """{ "kind": "descriptorTableSlot", "index": 0 }""", ImageType("write")),
+            Reflection("Image", """{ "kind": "shaderResource", "index": 0 }""", ImageType("write")),
+            Reflection("Image", """{ "kind": "unorderedAccess", "index": 0 }""", ImageType("readWrite"))));
+
+        Assert.Equal(BundleResourceKind.TextureReadWrite, binding.Kind);
+    }
+
+    [Theory]
+    [InlineData("Source", """{ "kind": "resource", "baseShape": "textureBuffer" }""")]
+    [InlineData("Input", """{ "kind": "resource", "baseShape": "byteAddressBuffer" }""")]
+    [InlineData("Output", """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "append" }""")]
+    [InlineData("Output", """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "consume" }""")]
+    [InlineData("Image", """{ "kind": "resource", "baseShape": "texture2D", "array": true, "multisample": true, "access": "write" }""")]
+    [InlineData("Image", """{ "kind": "resource", "baseShape": "texture3D", "array": true, "access": "write" }""")]
+    [InlineData("Image", """{ "kind": "resource", "baseShape": "textureCube", "array": true, "access": "write" }""")]
+    [InlineData("Image", """{ "kind": "array", "elementCount": 1, "elementType": { "kind": "resource", "baseShape": "texture2D", "array": true, "access": "write" } }""")]
+    public void Unsupported_storage_shapes_are_refused_by_parameter(string parameter, string type)
+    {
+        string Changed(string target) => WithParameterField(target, parameter, "type", type);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(Changed("spirv"), Changed("metal"), Changed("hlsl")));
 
         Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
-        Assert.Equal("Items", refusal.Parameter);
+        Assert.Equal(parameter, refusal.Parameter);
+    }
+
+    [Theory]
+    [InlineData("spirv", "Image", "type", """{ "kind": "resource", "baseShape": "texture2D", "array": true }""")]
+    [InlineData("metal", "Image", "type", """{ "kind": "resource", "baseShape": "texture2D", "access": "write" }""")]
+    [InlineData("hlsl", "Source", "type", """{ "kind": "resource", "baseShape": "structuredBuffer" }""")]
+    [InlineData("spirv", "Input", "binding", """{ "kind": "descriptorTableSlot", "space": -1, "index": 0 }""")]
+    [InlineData("spirv", "Input", "binding", """{ "kind": "descriptorTableSlot", "space": 1, "index": 0, "count": 2 }""")]
+    [InlineData("metal", "Input", "binding", """{ "kind": "shaderResource", "index": 2 }""")]
+    [InlineData("metal", "Output", "binding", """{ "kind": "constantBuffer", "index": 0 }""")]
+    [InlineData("metal", "Image", "binding", """{ "kind": "shaderResource", "index": -1 }""")]
+    [InlineData("metal", "Image", "binding", """{ "kind": "shaderResource", "index": 1, "space": 1 }""")]
+    [InlineData("metal", "Image", "binding", """{ "kind": "shaderResource", "index": 2147483648 }""")]
+    [InlineData("hlsl", "Image", "binding", """{ "kind": "shaderResource", "index": 1 }""")]
+    [InlineData("hlsl", "Image", "binding", """{ "kind": "unorderedAccess", "index": 0 }""")]
+    [InlineData("hlsl", "Image", "binding", """{ "kind": "unorderedAccess", "index": 1, "space": 1 }""")]
+    [InlineData("hlsl", "Image", "bindings", """[{ "kind": "unorderedAccess", "index": 1 }, { "kind": "shaderResource", "index": 2 }]""")]
+    public void A_disagreeing_target_type_or_slot_is_refused_by_parameter(string target, string parameter, string field, string value)
+    {
+        string Reflected(string backend) => backend == target
+            ? WithParameterField(backend, parameter, field, value)
+            : Recorded(backend, "storage.compute");
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(Reflected("spirv"), Reflected("metal"), Reflected("hlsl")));
+
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal(parameter, refusal.Parameter);
+    }
+
+    [Fact]
+    public void A_duplicate_reflected_name_is_refused_by_parameter()
+    {
+        var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(
+            Recorded("spirv", "storage.compute"),
+            WithParameterField("metal", "Output", "name", "\"Config\""),
+            Recorded("hlsl", "storage.compute")));
+
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal("Config", refusal.Parameter);
     }
 
     [Theory]
@@ -94,14 +198,21 @@ public sealed class SlangReflectionTests
             Reflection(name, """{ "kind": "shaderResource", "index": 0 }""", type));
 
     private const string BufferType = """{ "kind": "constantBuffer" }""";
-    private static readonly string SpirvBuffer = Reflection("Vp", """{ "kind": "descriptorTableSlot", "space": 1, "index": 0 }""", BufferType);
-    private static readonly string HlslBuffer = Reflection("Vp", """{ "kind": "constantBuffer", "index": 0 }""", BufferType);
-
-    private static string MetalBuffer(int index) => Reflection("Vp", $$"""{ "kind": "constantBuffer", "index": {{index}} }""", BufferType);
+    private const string StructuredType = """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "read" }""";
+    private const string MutableStructuredType = """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "readWrite" }""";
+    private const string StorageImageType = """{ "kind": "resource", "baseShape": "texture2D", "array": true, "access": "write" }""";
 
     private static string Reflection(string name, string binding, string type)
         => $$"""{ "parameters": [ { "name": "{{name}}", "binding": {{binding}}, "type": {{type}} } ] }""";
 
-    private static string Recorded(string target)
-        => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "reflection", $"sprite.vertex.{target}.json"));
+    private static string WithParameterField(string target, string name, string field, string value)
+    {
+        var reflection = JsonNode.Parse(Recorded(target, "storage.compute"))!;
+        var parameter = reflection["parameters"]!.AsArray().Single(p => (string?)p!["name"] == name)!;
+        parameter[field] = JsonNode.Parse(value);
+        return reflection.ToJsonString();
+    }
+
+    private static string Recorded(string target, string stage = "sprite.vertex")
+        => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "reflection", $"{stage}.{target}.json"));
 }

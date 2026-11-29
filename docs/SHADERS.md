@@ -83,18 +83,25 @@ The bindings are the program's binding table, sorted by set then binding, which 
 reflecting the emitted code. Each binding names its Slang parameter and carries:
 
 - `set` and `binding`, its Vulkan descriptor slot, which is also its pipeline layout position.
-- `kind`, a `GpuResourceKind` member name. A `ConstantBuffer` is `UniformBuffer` and a `SamplerState` is
-  `Sampler`. A 1D, 2D, 3D or cube texture, with or without array and multisample, is `TextureReadOnly`, because a
-  sampled-image binding is right for each of them on every backend. Any other resource shape, `textureBuffer`
-  included, is refused with `ManifestInvalid` naming the parameter.
-- `metal`, its index in the Metal buffer, texture or sampler table its kind selects. A uniform buffer above
-  Metal buffer index 15 is refused with `MetalIndexInStreamRange`, because the engine's vertex streams count down
-  from buffer 30.
-- `hlsl`, its Direct3D 11 register in the `b`, `t` or `s` file its kind selects.
+- `kind`, the `GpuResourceKind` member name for the reflected resource.
+- `metal`, its index in the Metal argument table its kind selects. A buffer index above 15 is refused with
+  `MetalIndexInStreamRange` naming the parameter, because the engine's vertex streams count down from buffer 30.
+- `hlsl`, its Direct3D 11 register index in register space zero, in the file its kind selects.
 
-The build step joins slangc's SPIR-V, Metal and HLSL reflection by parameter name and refuses a parameter that
-is missing from one of them, or whose Metal and HLSL kinds differ. The vertex and fragment stages of a program
-must reflect the same table.
+| Slang resource | Kind | Metal table | HLSL file |
+|---|---|---|---|
+| `ConstantBuffer<T>` | `UniformBuffer` | Buffer | `b` |
+| `StructuredBuffer<T>` | `StructuredBufferReadOnly` | Buffer | `t` |
+| `RWStructuredBuffer<T>` | `StructuredBufferReadWrite` | Buffer | `u` |
+| Read-only 1D, 2D, 3D or cube texture, including array and multisample forms | `TextureReadOnly` | Texture | `t` |
+| `WTexture*` or `RWTexture*`, non-multisampled 1D, 2D or 3D, including 1D and 2D array forms | `TextureReadWrite` | Texture | `u` |
+| `SamplerState` | `Sampler` | Sampler | `s` |
+
+The build step joins slangc's SPIR-V, Metal and HLSL reflection by parameter name. Each target must
+describe the same kind and shape and assign one slot in the table or file for that kind. Array textures
+occupy one slot. Descriptor arrays, texel buffers, byte-address buffers, append or consume buffers, other
+resource shapes and missing or conflicting slots are refused with `ManifestInvalid` naming the parameter.
+The vertex and fragment stages of a program must reflect the same table.
 
 `GpuShaderBundle.FromAssembly(assembly)` reads the `<AssemblyName>.khaoz.shaders.json` resource, and
 `GpuShaderBundle.Load(stream, origin)` reads any stream. Every refusal is a `ShaderValidationException`:
@@ -266,10 +273,10 @@ use. After the binding check passes, any binding whose bundled HLSL register dif
 position gives throws `ShaderValidationException` with reason `D3D11RegisterMismatch`, the program id as
 `Label`, and the first such `Set` and `Binding` in set then binding order. Without the check the pipeline
 would bind the wrong resource with no error. Because the bindings match the layouts one to one, the rule gives
-each binding its rank in set then binding order among the bindings of its register file (`b` for uniform
-buffers, `t` for read-only textures, `s` for samplers). slangc numbers each register file in declaration
-order, so within each register file a program declares its parameters in set then binding order. Parameters
-of different files may interleave freely: the test fixture
+each binding its rank in set then binding order among the bindings of its register file. Read-only
+textures and structured buffers share `t`, and writable textures and structured buffers share `u`.
+slangc numbers each register file in declaration order, so a program declares each file's parameters in set
+then binding order. Parameters from different files may interleave freely. The test fixture
 [`tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang`](../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang)
 declares its set 1 buffer before its set 0 texture and sampler. The build step checks the rule and refuses a
 program that breaks it with `ManifestInvalid` naming the parameter, so only a bundle the build step did not

@@ -46,6 +46,30 @@ public sealed class D3D11LinkageRulesTests : IDisposable
         Assert.Equal(new[] { 0, 1, 0, 0 }, bundle.Get("linkage").Bindings.Select(b => b.HlslRegister));
     }
 
+    [Theory]
+    [InlineData(false, "Texture")]
+    [InlineData(true, "Output")]
+    public void Mixed_resource_kinds_share_their_register_file_across_sets(bool swapUavs, string firstParameter)
+    {
+        BundleBinding[] bindings =
+        [
+            new("Texture", 0, 0, BundleResourceKind.TextureReadOnly, 0, 0),
+            new("Output", 0, 1, BundleResourceKind.StructuredBufferReadWrite, 0, 0),
+            new("Input", 1, 0, BundleResourceKind.StructuredBufferReadOnly, 1, 1),
+            new("Image", 1, 1, BundleResourceKind.TextureReadWrite, 1, 1),
+        ];
+
+        D3D11LinkageRules.RequireRegisters(bindings);
+        var first = swapUavs ? 1 : 0;
+        bindings[first] = bindings[first] with { HlslRegister = 1 };
+        bindings[first + 2] = bindings[first + 2] with { HlslRegister = 0 };
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => D3D11LinkageRules.RequireRegisters(bindings));
+
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal(firstParameter, refusal.Parameter);
+    }
+
     public static TheoryData<string, string, string, string?, string?, string?> Refusals => new()
     {
         { StructVertex("float2 p", Outputs), FragmentInputs, InOrder, "vertexMain", "p", null },

@@ -7,6 +7,16 @@ Manifest paths are relative to this directory.
 | Component | Version | Upstream repository | Archive reference | Commit |
 | --- | --- | --- | --- | --- |
 | doctest | 2.5.0 | https://github.com/doctest/doctest | refs/tags/v2.5.0 | d44d4f6e66232d716af82f00a063759e9d0e50d6 |
+| miniaudio | 0.11.26 | https://github.com/mackron/miniaudio | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 |
+| ogg | 1.3.6+git20260302 | https://github.com/xiph/ogg | 06a5e0262cdc28aa4ae6797627a783b5010440f0 | 06a5e0262cdc28aa4ae6797627a783b5010440f0 |
+| sdl3 | 3.4.20+git20261129 | https://github.com/libsdl-org/SDL | 349e419cbce8ebd3845ed50beff8b68a3a156b48 | 349e419cbce8ebd3845ed50beff8b68a3a156b48 |
+| stb | 2.34 | https://github.com/nothings/stb | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 |
+| vorbis | 1.3.7+git20260803 | https://github.com/xiph/vorbis | 1b75110b5a2754ba1931d82dd83cb822b266a21d | 1b75110b5a2754ba1931d82dd83cb822b266a21d |
+
+A component pins its newest stable release, unless that release's stable line carries later memory-safety or
+security fixes to retained files. It then pins the stable-line commit with those fixes, the version reads
+`<release>+git<yyyymmdd>` and the archive reference is that commit. Upstream documentation Markdown is not
+retained, because the repository's dash and prose guards read every tracked Markdown file.
 
 Run `sh native/scripts/refresh-third-party.sh --check` to verify the complete inventory and hashes
 offline. Pass a component name to restore its tracked files from the pinned archive. The refresh

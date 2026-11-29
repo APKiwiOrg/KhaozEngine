@@ -33,6 +33,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             Assert.Matches(@"(?m)^\s*import\s+khaoz\.edge\s*;", source);
             Assert.Single(Regex.Matches(source, @"\bedgeWeight\s*\("));
+            AssertOneReadPerBoundTexture(source);
 
             string fragment = FragmentBody(source);
             Match assignment = Regex.Match(fragment,
@@ -44,16 +45,26 @@ namespace KhaozEngine.Tests.Render3D
                 match => !match.Groups["member"].Success);
 
             return (WithoutWhitespace(assignment.Groups["arguments"].Value),
-                CentreTap(source, fragment, "NormalTex", "n0"),
-                CentreTap(source, fragment, "DepthTex", "d0"));
+                CentreTap(fragment, "NormalTex"),
+                CentreTap(fragment, "DepthTex"));
         }
 
-        static string CentreTap(string source, string fragment, string texture, string sample)
+        // Counting every texture read, whatever its receiver, keeps an aliased neighbour tap out of the entry.
+        static void AssertOneReadPerBoundTexture(string source)
         {
-            string textureCall = $@"\b{texture}\s*\.\s*\w+\s*\(";
-            Assert.Single(Regex.Matches(source, textureCall));
-            Match assignment = Regex.Match(fragment, $@"\b{sample}\s*=\s*(?<tap>{textureCall}[^;]+);");
-            Assert.True(assignment.Success, $"The fragment must read the {texture} centre tap into {sample}.");
+            string[] textures = Regex.Matches(source,
+                    @"\[\[\s*vk::binding\s*\([^)]*\)\s*\]\]\s*Texture2D\w*\s*<[^>]*>\s*(?<name>\w+)\s*;")
+                .Select(match => match.Groups["name"].Value).ToArray();
+            Assert.Contains("NormalTex", textures);
+            Assert.Contains("DepthTex", textures);
+            Assert.Equal(textures.Length, Regex.Matches(source, @"\.\s*(?:Sample|Load|Gather)\w*\s*\(").Count);
+            Assert.All(textures, texture => Assert.Single(Regex.Matches(source, $@"\b{texture}\s*\.\s*\w+\s*\(")));
+        }
+
+        static string CentreTap(string fragment, string texture)
+        {
+            Match assignment = Regex.Match(fragment, $@"\b\w+\s*=\s*(?<tap>\b{texture}\s*\.\s*\w+\s*\([^;]+);");
+            Assert.True(assignment.Success, $"The fragment must read the {texture} centre tap into a local.");
             return WithoutWhitespace(assignment.Groups["tap"].Value);
         }
 

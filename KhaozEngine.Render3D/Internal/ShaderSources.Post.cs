@@ -1,6 +1,6 @@
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>GLSL overlay shaders and the shared legacy fullscreen vertex stage.</summary>
+    /// <summary>GLSL unlit overlays and FullscreenVert for ambient occlusion, atmosphere LUTs, target outlines and temporal passes.</summary>
     internal static partial class ShaderSources
     {
 
@@ -59,7 +59,6 @@ void main() {
     oDepth  = vec4(0.0);   // discarded (PreserveDestination blend on attachment 2)
 }";
 
-        // ---- Shared fullscreen triangle ----
         public const string FullscreenVert = @"#version 450
 layout(location=0) out vec2 vUv;
 void main() {

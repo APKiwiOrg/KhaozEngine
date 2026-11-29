@@ -14,14 +14,14 @@ holds the cross-backend rules for GLSL shaders.
 |---|---|---|---|
 | `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
-| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
-| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.transitionSolid`, `post.transitionCrossfade`, `post.motionVectorsView` | `TransitionRenderer`, `MotionVectorsView` |
+| `KhaozEngine.Render3D` | `Shaders/post/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette`, `post.edge`, `post.edgeTemporal` | `PixelPostProcess`, `ColorGradeTonemap` |
+| `KhaozEngine.Render3D` | `Shaders/post/programs.json` | `post.transitionSolid`, `post.transitionCrossfade`, `post.motionVectorsView` | `TransitionRenderer`, `MotionVectorsView` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
 set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
-through the `khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Render3D includes
-`Shaders/post/programs.json` from its root manifest. These post programs import `khaoz.fullscreen` for their
-fullscreen triangle. The blit samples the chain output with the orientation and transparency settings.
+through the `khaoz.sprite` module, so both programs carry byte-identical vertex payloads. `Render3DShaderBundle`
+loads Render3D's bundle for the post chain, transitions and motion-vectors view. The blit samples the chain
+output with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
 defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
 FXAA samples mip zero because the final blit generates the mip chain after FXAA. Both bloom blur axes share
@@ -36,8 +36,9 @@ the outlines as transparent content. Both programs preserve the alpha of each so
 The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
 with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
-The Effects shaders still splice `TonemapCommonGlsl` for display-space overlays. The remaining GLSL
-programs go through `CreateShadersFromSpirv`.
+The Effects shaders use `TonemapCommonGlsl` for display-space overlays. Render3D's remaining GLSL fullscreen
+stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, atmosphere LUTs, target outlines and the
+temporal resolve and its supporting passes. The GLSL programs go through `CreateShadersFromSpirv`.
 
 ## The manifest
 
@@ -46,11 +47,9 @@ A project lists its programs in a `programs.json` beside its sources:
 ```json
 {
   "programs": [
-    { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     {
-      "id": "example", "source": "example.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
-      "vertexPreciseMath": true,
-      "variants": [ { "name": "" }, { "name": "fog", "defines": { "FOG": "1" } } ]
+      "id": "post.tonemap", "source": "tonemap.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [ { "name": "" }, { "name": "grade", "defines": { "KHAOZ_COLOR_GRADE": "1" } } ]
     }
   ]
 }
@@ -76,7 +75,8 @@ Each include uses `/` and points to a `programs.json` one folder below the root 
 lists its own `programs`. Each id starts with the family folder and a dot, such as `post.blit`. A `source`
 path such as `blit.slang` is relative to the family manifest's folder. The build reads the root programs
 followed by each listed family's programs. The bundle sorts by id then variant, so reordering the include
-list preserves the bundle bytes.
+list preserves the bundle bytes. Render3D's root `Shaders/programs.json` lists only includes. Add each
+family in its own folder and keep the include list alphabetical so parallel changes meet at the list.
 
 The build step refuses an invalid manifest with `ManifestInvalid`, naming the manifest and setting
 `ProgramId` when it has read the id. A repeated or invalid include path, or an include in a family manifest,
@@ -108,8 +108,26 @@ sets both `ProgramId` and `Parameter` to the id.
 
 Put shared types and functions in a named module under the root manifest folder. For example,
 `khaoz/shared.slang` declares `module "khaoz.shared";` and a program in any family imports it with
-`import khaoz.shared;`. Shared modules declare no resources because slangc numbers an imported module's
+`import khaoz.shared;`. Shared modules declare no global resources because slangc numbers an imported module's
 globals after the entry file's own, which would break the Direct3D 11 register rule.
+
+Render3D keeps the shared post modules in `Shaders/khaoz/`.
+
+| Module | Contract |
+|---|---|
+| `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
+| `khaoz.fullscreen` | `fullscreenTriangle` generates the shared `FullscreenVaryings` from the vertex index. UV is at `TEXCOORD0` before `SV_Position`, and the triangle uses the backend-specific vertex-index path described above. |
+| `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |
+
+Each post entry file defines its vertex wrapper alongside the fragment entry.
+
+```slang
+[shader("vertex")]
+FullscreenVaryings vertexMain(uint vertexId : SV_VertexID) { return fullscreenTriangle(vertexId); }
+```
+
+slangc looks for the selected entry point in the compiled file. Keeping both entry points there also
+gives the vertex and fragment stages the same reflected bindings for each variant.
 
 ## The bundle
 
@@ -212,6 +230,10 @@ entry point, variant and target, with each argument passed separately:
 The bundle is the same bytes on macOS, Linux and Windows for the same commit and pin, which the bundle hash test
 proves on every CI host.
 
+The first Render3D bundle, containing only `post.blit`, took 1.8 seconds on an Apple M2 Max in MSBuild's
+`KhaozBuildShaders` target timing. A Render3D shader build over 30 seconds on that machine warrants tracking
+parallel compilation as follow-up work.
+
 ### Failures
 
 The tool exits 1 when slangc or spirv-val rejects a shader and 2 on any other refusal, and either fails the
@@ -253,11 +275,11 @@ turns a missing validator into a refusal. A `SPIRV_VAL` that names a missing fil
 ### CI
 
 The Product CI Linux job and the `ci` workflow's build job run the tool tests, so both install the distro
-`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Since `KhaozEngine.Gpu`, `KhaozEngine.Render2D`
-and `KhaozEngine.Render3D` compile shaders, jobs that build a project referencing them call the
-[`slangc-cache`](../.github/actions/slangc-cache/action.yml) action: those two jobs, every building leg of
-`cross-platform-gpu.yml`, and the shader-compiling jobs of `foliage-conformance.yml`, `gpu-hosted-bench.yml`
-and `tooling-validation.yml`. It points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and
+`spirv-tools` package and set `KHAOZ_REQUIRE_SPIRV_VAL=1`. Both jobs use the
+[`slangc-cache`](../.github/actions/slangc-cache/action.yml) action, as do the build jobs that reach a
+shader-owning project in `cross-platform-gpu.yml`, `foliage-conformance.yml`, `gpu-hosted-bench.yml` and
+`tooling-validation.yml`. The shared manual stress workflow uses the normal pinned compiler download.
+The action points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and
 caches it keyed on the runner OS, architecture and the hash of the pin file, so a pin change starts a fresh
 cache. A job that checks the repository out below the workspace passes the pin file's path as `pins`, and a
 job that may check out a ref from before the shader build skips the action when the ref lacks it. In a sharded
@@ -339,6 +361,8 @@ varying is a vertex input, vertex output or fragment input that is not a system 
   ([#1917](https://github.com/APKiwiOrg/KhaozEngine/issues/1917)).
 - The vertex output and the fragment input declare `SV_Position` after their user varyings. With the position
   first in one stage only, FXC places the first varying in a different register in each stage.
+  A fragment that only consumes the first UV may declare that varying alone. A uniform fill such as
+  `post.transitionSolid` needs no fragment inputs.
 - A vertex stage with user varying outputs declares every output, the position included, in its return value
   (a struct with the position as its last field). FXC's register order for outputs split between `out`
   parameters and the return value is unverified, so the build step refuses that shape, and a position `out`

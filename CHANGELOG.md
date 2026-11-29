@@ -70,6 +70,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   forward `CreateShaders`. Their pixels match the committed goldens on all three backends. Games and players
   need no new tool. Building the engine fetches the pinned slangc 2026.23, checks its SHA-256 and caches it
   under `KHAOZ_SLANGC_CACHE`, and `SLANGC` names a local copy instead. [Shaders](docs/SHADERS.md)
+- Render3D builds its final blit, tonemap with colour grade, FXAA, bloom, distortion apply, palette, chain and
+  temporal outlines, transitions and motion-vectors view from Slang into an embedded shader bundle. These
+  passes load through `CreateShaders(GpuShaderProgram)`, and the renderer performance identity includes the
+  Render3D bundle.
+  [Shaders](docs/SHADERS.md)
 - A pipeline built from a compiled program refuses resource layouts that do not match its bindings one to one
   with `ShaderValidationRefusal.BundleLayoutMismatch`, and Direct3D 11 refuses bundled HLSL registers that
   differ from its layout rule with `D3D11RegisterMismatch`. A missing, stale or malformed bundle refuses at load

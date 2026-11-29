@@ -20,11 +20,10 @@ whatever was drawn there. Release 1 removes that obstacle permanently rather tha
 
 ### The problem being fixed
 
-`PixelPostProcessSettings.Starfield` defaults to `true`. The stars are generated in the **final
-blit**, after the whole post chain:
+`PixelPostProcessSettings.Starfield` defaulted to `true`. The original GLSL final blit generated
+the stars after the whole post chain:
 
 ```glsl
-// ShaderSources.BlitFrag
 if (Params.x > 0.5 && s.a < 0.5) {      // "background" = the colour target's alpha marker
     col = BgColor.rgb + vec3(star);     // discards whatever was actually drawn at this pixel
 }
@@ -56,7 +55,7 @@ structurally a copy of it:
 - Fullscreen triangle at z=1, `DepthStencil = (test: true, write: false, GpuComparison.Equal)`,
   `BlendAttachments = { OverrideBlend }`, drawn into `ColorDepthFB`.
 - Writes `vec4(BgColor.rgb + vec3(star), 1.0)`.
-- The star function moves verbatim from `BlitFrag`: the same `floor(uv * vec2(220.0, 124.0))` cell
+- The star function moves verbatim from the original final blit: the same `floor(uv * vec2(220.0, 124.0))` cell
   grid, the same `step(0.992, hash(cell)) * (0.55 + 0.45 * hash(cell + 3.7))`. It rebuilds its UV
   from `gl_FragCoord` and a `Res` uniform lane instead of an interpolated `vUv`, matching the
   backend-independent convention `SkyFrag` and `DecalFrag` already use.

@@ -36,12 +36,12 @@
 
 822 CHANGELOG.md
 264 docs/USING-KHAOZENGINE.md
-27 KhaozEngine.NetWorld/README.md
+26 KhaozEngine.NetWorld/README.md
 21 docs/SECURITY-BASELINE.md
 21 KhaozEngine.Updates/README.md
-20 KhaozEngine.Render3D/README.md
-20 KhaozEngine.Render3D/README.md
 18 KhaozEngine.Windowing/README.md
+18 KhaozEngine.Render3D/README.md
+18 KhaozEngine.Render3D/README.md
 16 KhaozEngine.Gui/README.md
 14 KhaozEngine.Game.Render3D/README.md
 13 docs/UPDATER.md
@@ -61,7 +61,6 @@
 5 docs/design/GPU-COMPUTE-DESIGN-2026-07-26.md
 5 docs/design/FFT-OCEAN-DESIGN-2026-07-26.md
 5 docs/PHYSICS-PIPELINE.md
-5 docs/CROSS-PLATFORM.md
 5 KhaozEngine.Physics/README.md
 5 KhaozEngine.Locomotion/README.md
 5 KhaozEngine.Diagnostics/README.md
@@ -74,6 +73,7 @@
 4 KhaozEngine.Game/README.md
 4 KhaozEngine.Audio/README.md
 3 docs/design/GUI-DRAG-AND-DROP-DESIGN-2026-07-28.md
+3 docs/CROSS-PLATFORM.md
 3 KhaozEngine.Primitives/README.md
 3 KhaozEngine.MapEdit.Tool/README.md
 3 KhaozEngine.MapDoc/README.md

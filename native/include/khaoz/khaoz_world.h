@@ -85,12 +85,12 @@ typedef struct khaoz_batch_view {
     uint32_t result_capacity;
 } khaoz_batch_view;
 
-/* A UINT32_MAX index means the failure is not attributable to an operation. */
+/* A UINT32_MAX index means no operation. Reason is area-specific and zero when no detail is available. */
 typedef struct khaoz_operation_error {
     uint64_t logical_id;
     khaoz_token token;
     uint32_t operation_index;
-    uint32_t reserved;
+    uint32_t reason;
 } khaoz_operation_error;
 
 typedef struct khaoz_counts {

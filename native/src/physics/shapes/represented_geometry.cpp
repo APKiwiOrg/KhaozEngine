@@ -1,0 +1,348 @@
+#include "physics/world/world.hpp"
+
+#include <Jolt/AABBTree/NodeCodec/NodeCodecQuadTreeHalfFloat.h>
+#include <Jolt/AABBTree/TriangleCodec/TriangleCodecIndexed8BitPackSOA4Flags.h>
+#include <Jolt/Core/StreamOut.h>
+#include <Jolt/Physics/Body/Body.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/SortReverseAndStore.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <map>
+
+namespace khaoz::physics {
+namespace {
+
+constexpr double max_audit_error = 0.001;
+
+double distance(khaoz_vec3 a, khaoz_vec3 b) {
+    return std::hypot(double(a.x) - b.x, double(a.y) - b.y, double(a.z) - b.z);
+}
+
+bool keep_error(double value, float& maximum) {
+    if (!std::isfinite(value) || value > max_audit_error)
+        return false;
+    auto rounded = float(value);
+    if (double(rounded) < value)
+        rounded = std::nextafter(rounded, std::numeric_limits<float>::infinity());
+    maximum = std::max(rounded, maximum);
+    return true;
+}
+
+struct HullFace {
+    khaoz_vec3 normal;
+    std::vector<uint32_t> winding;
+    std::vector<uint32_t> sorted;
+};
+
+using NodeCodec = JPH::NodeCodecQuadTreeHalfFloat;
+using TriangleCodec = JPH::TriangleCodecIndexed8BitPackSOA4Flags;
+
+struct MeshAudit {
+    const JPH::MeshShape& mesh;
+    std::span<const khaoz_vec3> points;
+    std::span<const uint32_t> indices;
+    std::span<khaoz_geometry_triangle> triangles;
+    std::vector<bool> seen;
+    float& max_error;
+    uint32_t block_bits = 0;
+    uint32_t count = 0;
+    bool valid = true;
+
+    bool ShouldAbort() const { return !valid; }
+    bool ShouldVisitNode(int) const { return true; }
+
+    int VisitNodes(JPH::Vec4Arg min_x, JPH::Vec4Arg min_y, JPH::Vec4Arg min_z, JPH::Vec4Arg max_x,
+                   JPH::Vec4Arg max_y, JPH::Vec4Arg max_z, JPH::UVec4& properties, int) const {
+        const auto valid_axes = JPH::UVec4::sOr(JPH::UVec4::sOr(JPH::Vec4::sLess(min_x, max_x),
+            JPH::Vec4::sLess(min_y, max_y)), JPH::Vec4::sLess(min_z, max_z));
+        return JPH::CountAndSortTrues(valid_axes, properties);
+    }
+
+    void VisitTriangles(const TriangleCodec::DecodingContext& codec, const void* block, int size, uint32_t block_id) {
+        constexpr uint32_t triangle_bits = 3;
+        if (size < 1 || size > (1 << triangle_bits)) {
+            valid = false;
+            return;
+        }
+        const auto prefix = JPH::SubShapeIDCreator().PushID(block_id, block_bits);
+        for (int i = 0; i < size; ++i) {
+            const auto id = prefix.PushID(uint32_t(i), triangle_bits).GetID();
+            const uint32_t feature = mesh.GetTriangleUserData(id);
+            if (feature >= triangles.size() || seen[feature]) {
+                valid = false;
+                return;
+            }
+            JPH::Vec3 a, b, c;
+            codec.GetTriangle(block, uint32_t(i), a, c, b);
+            const auto first = size_t(feature) * 3;
+            const auto authored_a = points[indices[first]];
+            const auto authored_b = points[indices[first + 1]];
+            const auto authored_c = points[indices[first + 2]];
+            const auto authored_direction = (to_vec(authored_c) - to_vec(authored_a)).Cross(
+                                            to_vec(authored_b) - to_vec(authored_a));
+            const float winding = (c - a).Cross(b - a).Dot(authored_direction);
+            if (!std::isfinite(winding) || winding <= 0 ||
+                !keep_error(distance(from_vec(a), authored_a), max_error) ||
+                !keep_error(distance(from_vec(b), authored_b), max_error) ||
+                !keep_error(distance(from_vec(c), authored_c), max_error)) {
+                valid = false;
+                return;
+            }
+            seen[feature] = true;
+            triangles[feature] = {0, feature, from_vec(a), from_vec(b), from_vec(c)};
+            ++count;
+        }
+    }
+};
+
+// Jolt 5.7 MeshShape::SaveBinaryState exposes its packed tree after subtype, user data and byte count.
+class MeshTreeStream final : public JPH::StreamOut {
+  public:
+    explicit MeshTreeStream(MeshAudit& audit) : audit_(audit) {}
+
+    void WriteBytes(const void* data, size_t size) override {
+        switch (field_++) {
+        case 0: {
+            JPH::EShapeSubType type{};
+            valid_ = read(data, size, type) && type == JPH::EShapeSubType::Mesh;
+            break;
+        }
+        case 1:
+            valid_ = valid_ && size == sizeof(JPH::uint64);
+            break;
+        case 2:
+            valid_ = valid_ && read(data, size, length_);
+            break;
+        case 3:
+            valid_ = valid_ && size == length_ && size >= NodeCodec::HeaderSize + TriangleCodec::TriangleHeaderSize;
+            if (valid_)
+                decode(static_cast<const JPH::uint8*>(data));
+            break;
+        default:
+            valid_ = false;
+        }
+    }
+
+    bool IsFailed() const override { return !valid_; }
+    bool complete() const { return valid_ && field_ == 4; }
+
+  private:
+    template <class T> static bool read(const void* data, size_t size, T& value) {
+        if (size != sizeof(value))
+            return false;
+        std::memcpy(&value, data, size);
+        return true;
+    }
+
+    void decode(const JPH::uint8* data) {
+        const auto* nodes = reinterpret_cast<const NodeCodec::Header*>(data);
+        const auto* triangles = reinterpret_cast<const TriangleCodec::TriangleHeader*>(data + NodeCodec::HeaderSize);
+        audit_.block_bits = NodeCodec::DecodingContext::sTriangleBlockIDBits(nodes);
+        valid_ = audit_.mesh.GetSubShapeIDBitsRecursive() == audit_.block_bits + 3;
+        if (!valid_)
+            return;
+        NodeCodec::DecodingContext context(nodes);
+        context.WalkTree(data, TriangleCodec::DecodingContext(triangles), audit_);
+    }
+
+    MeshAudit& audit_;
+    uint32_t field_ = 0;
+    uint32_t length_ = 0;
+    bool valid_ = true;
+};
+
+} // namespace
+
+bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented,
+                     float& error) {
+    if (!valid_pose(requested))
+        return false;
+    const auto bounds = shape.GetLocalBounds();
+    const auto authored = JPH::Mat44::sRotation(to_quat(requested.orientation));
+    const auto installed = JPH::Mat44::sRotation(to_quat(represented.orientation));
+    const auto translation = to_vec(requested.position);
+    const auto stored_translation = to_vec(represented.position);
+    double max_drift = 0;
+    for (uint32_t corner = 0; corner < 8; ++corner) {
+        std::array<double, 3> offset{};
+        for (uint32_t axis = 0; axis < 3; ++axis) {
+            offset[axis] = double(translation[axis]) - stored_translation[axis];
+            for (uint32_t column = 0; column < 3; ++column) {
+                const auto extreme = (corner & (1u << column)) ? bounds.mMax[column] : bounds.mMin[column];
+                offset[axis] += (double(authored.GetColumn3(column)[axis]) - installed.GetColumn3(column)[axis]) *
+                    extreme;
+            }
+        }
+        max_drift = std::max(max_drift, std::hypot(offset[0], offset[1], offset[2]));
+    }
+    return keep_error(double(error) + max_drift, error);
+}
+
+bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, std::span<const uint32_t> indices,
+                RepresentedGeometry& geometry, float& error) {
+    const auto count = indices.size() / 3;
+    if (mesh.GetStats().mNumTriangles != count)
+        return false;
+    geometry.triangles.resize(count);
+    MeshAudit audit{mesh, points, indices, geometry.triangles, std::vector<bool>(count), error};
+    MeshTreeStream stream(audit);
+    mesh.SaveBinaryState(stream);
+    return stream.complete() && audit.valid && audit.count == count;
+}
+
+bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points,
+                RepresentedGeometry& geometry, float& error) {
+    const auto point_count = hull.GetNumPoints();
+    const auto face_count = hull.GetNumFaces();
+    if (point_count < 4 || face_count < 4 || !std::isfinite(hull.GetVolume()) || hull.GetVolume() <= 0 ||
+        hull.GetPlanes().size() != face_count)
+        return false;
+
+    std::vector<khaoz_geometry_vertex> vertices;
+    vertices.reserve(point_count);
+    std::vector<bool> matched(points.size());
+    const auto center = hull.GetCenterOfMass();
+    for (uint32_t index = 0; index < point_count; ++index) {
+        const auto p = hull.GetPoint(index);
+        const auto authored_space = from_vec(p + center);
+        size_t feature = 0;
+        double best = std::numeric_limits<double>::infinity();
+        for (size_t i = 0; i < points.size(); ++i) {
+            const double delta = distance(authored_space, points[i]);
+            if (delta < best) {
+                feature = i;
+                best = delta;
+            }
+        }
+        if (!keep_error(best, error) || matched[feature])
+            return false;
+        matched[feature] = true;
+        vertices.push_back({uint32_t(feature), from_vec(p)});
+    }
+
+    std::map<std::pair<uint32_t, uint32_t>, int> directed_edges;
+    std::vector<bool> used(point_count);
+    std::vector<HullFace> faces;
+    faces.reserve(face_count);
+    for (uint32_t i = 0; i < face_count; ++i) {
+        const auto& plane = hull.GetPlanes()[i];
+        const auto normal = plane.GetNormal();
+        const auto count = hull.GetNumVerticesInFace(i);
+        if (count < 3 || count > point_count || !normal.IsNormalized())
+            return false;
+
+        HullFace face{from_vec(normal), std::vector<uint32_t>(count), {}};
+        if (hull.GetFaceVertices(i, count, face.winding.data()) != count)
+            return false;
+        auto polygon_normal = JPH::Vec3::sZero();
+        face.sorted.reserve(count);
+        for (uint32_t j = 0; j < count; ++j) {
+            const auto a = face.winding[j];
+            const auto b = face.winding[(j + 1) % count];
+            if (a >= point_count || b >= point_count || a == b || ++directed_edges[{a, b}] != 1)
+                return false;
+            polygon_normal += hull.GetPoint(a).Cross(hull.GetPoint(b));
+            used[a] = true;
+            face.sorted.push_back(vertices[a].feature_id);
+        }
+        const auto alignment = polygon_normal.Dot(normal);
+        if (!std::isfinite(alignment) || alignment <= 0)
+            return false;
+
+        for (const auto point : points) {
+            const auto separation = plane.SignedDistance(to_vec(point) - center);
+            if (!std::isfinite(separation) || !keep_error(std::max(separation, 0.0f), error))
+                return false;
+        }
+        std::sort(face.sorted.begin(), face.sorted.end());
+        if (std::adjacent_find(face.sorted.begin(), face.sorted.end()) != face.sorted.end())
+            return false;
+        faces.push_back(std::move(face));
+    }
+
+    if (std::find(used.begin(), used.end(), false) != used.end())
+        return false;
+    for (const auto& [edge, occurrences] : directed_edges) {
+        if (occurrences != 1 || !directed_edges.contains({edge.second, edge.first}))
+            return false;
+    }
+    std::sort(faces.begin(), faces.end(), [](const auto& a, const auto& b) { return a.sorted < b.sorted; });
+    if (std::adjacent_find(faces.begin(), faces.end(), [](const auto& a, const auto& b) {
+            return a.sorted == b.sorted;
+        }) != faces.end())
+        return false;
+
+    const auto leaf = uint32_t(geometry.leaves.size());
+    for (uint32_t feature = 0; feature < faces.size(); ++feature) {
+        const auto& face = faces[feature];
+        if (geometry.vertices.size() > UINT32_MAX - face.winding.size())
+            return false;
+        geometry.faces.push_back({leaf, feature, uint32_t(geometry.vertices.size()), uint32_t(face.winding.size()),
+                                  face.normal});
+        for (const auto index : face.winding)
+            geometry.vertices.push_back(vertices[index]);
+    }
+    return true;
+}
+
+bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const JPH::Body& body, khaoz_token token,
+                         uint64_t generation, uint32_t layer_mask, const RepresentedGeometry& geometry) {
+    if (records.size() > UINT32_MAX - geometry.leaves.size())
+        return false;
+    const auto body_rotation = body.GetRotation();
+    const auto translation = body.GetCenterOfMassPosition();
+    auto id = uint32_t{0};
+    for (const auto& leaf : geometry.leaves) {
+        const auto rotation = body_rotation * leaf.rotation;
+        const auto center = translation + body_rotation * leaf.position_com;
+        const auto local = leaf.solver->GetLocalBounds();
+        const auto bounds = local.Transformed(JPH::Mat44::sRotationTranslation(rotation, center));
+        // Round outward across the float matrix and composed COM transforms, including cancellation.
+        const auto magnitude = translation.Abs() + JPH::Vec3::sReplicate(leaf.position_com.Abs().ReduceMax() +
+            JPH::Vec3::sMax(local.mMin.Abs(), local.mMax.Abs()).ReduceMax());
+        const auto padding = magnitude * (16 * std::numeric_limits<float>::epsilon());
+        const auto lower = from_vec(bounds.mMin - padding);
+        const auto upper = from_vec(bounds.mMax + padding);
+        const auto infinity = std::numeric_limits<float>::infinity();
+        const khaoz_vec3 minimum{std::nextafter(lower.x, -infinity), std::nextafter(lower.y, -infinity),
+                                 std::nextafter(lower.z, -infinity)};
+        const khaoz_vec3 maximum{std::nextafter(upper.x, infinity), std::nextafter(upper.y, infinity),
+                                 std::nextafter(upper.z, infinity)};
+        if (!finite(minimum) || !finite(maximum) || !finite(from_vec(center)) || !rotation.IsNormalized())
+            return false;
+        records.push_back({body.GetUserData(), shape_token(token), generation, id++, mobility(body),
+                           {from_vec(center), from_quat(rotation)}, minimum, maximum, layer_mask});
+    }
+    return true;
+}
+
+khaoz_status World::shape_geometry(khaoz_token shape, uint32_t kind, void* dst, uint32_t cap, khaoz_counts& counts) const {
+    if (faulted_)
+        return KHAOZ_ERROR_FAULTED;
+    if (const auto status = Token::check(shape, HandleKind::shape, identity_); status != KHAOZ_OK)
+        return status;
+    const BodyEntry* entry;
+    const auto token = Token::make(identity_, HandleKind::body, Token::generation(shape), Token::slot(shape));
+    if (const auto status = bodies_.find(token, entry); status != KHAOZ_OK)
+        return status;
+    const auto& geometry = *entry->shape.geometry;
+    switch (kind) {
+    case KHAOZ_GEOMETRY_LEAF:
+        return copy_records(std::span(geometry.records), dst, cap, counts);
+    case KHAOZ_GEOMETRY_FACE:
+        return copy_records(std::span(geometry.faces), dst, cap, counts);
+    case KHAOZ_GEOMETRY_VERTEX:
+        return copy_records(std::span(geometry.vertices), dst, cap, counts);
+    case KHAOZ_GEOMETRY_TRIANGLE:
+        return copy_records(std::span(geometry.triangles), dst, cap, counts);
+    default:
+        return KHAOZ_ERROR_UNSUPPORTED;
+    }
+}
+
+} // namespace khaoz::physics

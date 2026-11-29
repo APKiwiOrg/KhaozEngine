@@ -9,13 +9,15 @@ from pathlib import Path, PureWindowsPath
 
 
 NATIVE = Path(__file__).resolve().parent.parent
-BOUNDARIES = {
-    NATIVE / "src/physics/world/ordered_batch.cpp",
-    NATIVE / "src/physics/world/tick_publication.cpp",
-    NATIVE / "src/physics/world/worker_pool.cpp",
-    NATIVE / "src/physics/world/world.cpp",
-    NATIVE / "tests/test_physics_world.cpp",
-}
+SCOPE_HEADER = NATIVE / "src/physics/world/fp_scope.hpp"
+WORLD_FP_TEST = NATIVE / "tests/test_physics_world.cpp"
+FIRST_PARTY_INCLUDE_ROOTS = (NATIVE / "src", NATIVE / "include", NATIVE / "tests")
+INCLUDES_OR_COMMENTS = re.compile(
+    r'^[ \t]*#[ \t]*include[ \t]*"(?P<operand>[^"\n]+)"|/\*.*?\*/|//[^\n]*'
+    r"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""",
+    re.MULTILINE | re.DOTALL,
+)
+COMPILED_SUFFIXES = {".c", ".cc", ".cpp", ".cxx"}
 ENVIRONMENT_HEADER = NATIVE / "src/physics/world/fp_environment.hpp"
 SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".inc", ".ipp", ".tpp"}
 FP_ACCESS_NAME = r"(?:STDC[ \t]+)?fenv_access\b"
@@ -115,27 +117,43 @@ def effective_fp_access(entry, header_enables_access, problems):
 
 
 def source_pragmas(source):
-    text = source.read_text(encoding="utf-8")
+    raw = source.read_text(encoding="utf-8")
     text = COMMENTS_OR_LITERALS.sub(
-        lambda match: match[0] if match["fp_operator"] else re.sub(r"[^\n]", " ", match[0]), text,
+        lambda match: match[0] if match["fp_operator"] else re.sub(r"[^\n]", " ", match[0]), raw,
     )
-    return text, list(FP_PRAGMA.finditer(text))
+    return raw, text, list(FP_PRAGMA.finditer(text))
+
+
+def includes_scope(source, contents):
+    for match in INCLUDES_OR_COMMENTS.finditer(contents):
+        if operand := match["operand"]:
+            for parent in (source.parent, *FIRST_PARTY_INCLUDE_ROOTS):
+                resolved = (parent / operand).resolve()
+                if resolved.is_file():
+                    if resolved == SCOPE_HEADER:
+                        return True
+                    break
+    return False
 
 
 def audit_sources(problems):
     header_enables_access = False
+    boundaries = set()
     for folder in ("include", "src", "tests"):
         for source in sorted((NATIVE / folder).rglob("*")):
             if source.suffix.lower() not in SOURCE_SUFFIXES or not source.is_file():
                 continue
-            text, pragmas = source_pragmas(source)
+            raw, text, pragmas = source_pragmas(source)
+            if folder != "include" and source.suffix.lower() in COMPILED_SUFFIXES:
+                if source == WORLD_FP_TEST or includes_scope(source, raw):
+                    boundaries.add(source)
             if source == ENVIRONMENT_HEADER:
                 header_enables_access = bool(pragmas and (pragmas[-1][1] or "").lower() == "on")
             else:
                 for pragma in pragmas:
                     line = text.count("\n", 0, pragma.start()) + 1
                     problems.append(f"{source}:{line}: FP environment pragma outside {ENVIRONMENT_HEADER.name}")
-    return header_enables_access
+    return header_enables_access, boundaries
 
 
 def main():
@@ -145,18 +163,18 @@ def main():
     entries = json.loads(args.compile_commands.read_text(encoding="utf-8"))
     seen = set()
     problems = []
-    header_enables_access = audit_sources(problems)
+    header_enables_access, boundaries = audit_sources(problems)
     for entry in entries:
         source = (Path(entry["directory"]) / entry["file"]).resolve()
         enabled_by = effective_fp_access(entry, header_enables_access, problems)
-        if source in BOUNDARIES:
+        if source in boundaries:
             seen.add(source)
             if not enabled_by:
                 problems.append(f"{source}: FP environment access is disabled")
         elif enabled_by:
             problems.append(f"{source}: unexpected FP environment access via {enabled_by}")
 
-    problems.extend(f"{source}: missing FP boundary from compilation database" for source in sorted(BOUNDARIES - seen))
+    problems.extend(f"{source}: missing FP boundary from compilation database" for source in sorted(boundaries - seen))
     if problems:
         parser.exit(1, "\n".join(problems) + "\n")
     print(f"Verified FP environment scope for {len(seen)} boundary files.")

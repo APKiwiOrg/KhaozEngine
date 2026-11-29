@@ -6,15 +6,15 @@ namespace KhaozEngine.Physics.Jolt;
 
 internal sealed partial class JoltPhysicsWorld
 {
-    private readonly Dictionary<int, ulong> _statics = [];
+    private const uint DefaultQueryLayer = 1;
+    private readonly Dictionary<int, khaoz_installed_shape> _statics = [];
     private int _nextBodyId = 1;
 
     public StaticHandle AddStatic(PhysicsShape shape, Pose pose, PhysicsMaterial? material = null)
     {
         using var write = _gate.EnterWrite();
         RequireLive();
-        if (shape is not BoxShape box)
-            throw new NotSupportedException("The native spike currently installs static boxes.");
+        ArgumentNullException.ThrowIfNull(shape);
 
         int id = _nextBodyId;
         int next = checked(id + 1);
@@ -22,28 +22,21 @@ internal sealed partial class JoltPhysicsWorld
         long revision = checked(_staticGeneration + 1);
         _statics.EnsureCapacity(_statics.Count + 1);
         PhysicsMaterial surface = material ?? PhysicsMaterial.Default;
-        var payload = new khaoz_static_box
+        var install = new khaoz_body_install
         {
             logical_id = (ulong)id,
-            half_extents = PhysicsBatch.Vector(box.HalfExtents),
             pose = PhysicsBatch.Pose(pose),
+            mobility = (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC,
+            layer_mask = DefaultQueryLayer,
             friction = surface.Friction,
             restitution = surface.Restitution,
         };
 
-        ulong token = Apply(khaoz_operation_tag.KHAOZ_OP_ADD_STATIC_BOX, payload).token;
-        try
-        {
-            _statics.Add(id, token);
-            _nextBodyId = next;
-            _geometryGeneration = generation;
-            _staticGeneration = revision;
-        }
-        catch
-        {
-            _faulted = true;
-            throw;
-        }
+        khaoz_installed_shape installed = InstallShape(shape, install);
+        _statics.Add(id, installed);
+        _nextBodyId = next;
+        _geometryGeneration = generation;
+        _staticGeneration = revision;
         return new StaticHandle(id);
     }
 
@@ -51,7 +44,7 @@ internal sealed partial class JoltPhysicsWorld
     {
         using var write = _gate.EnterWrite();
         RequireLive();
-        if (!_statics.TryGetValue(handle.Value, out ulong token))
+        if (!_statics.TryGetValue(handle.Value, out khaoz_installed_shape installed))
             return;
 
         long generation = checked(_geometryGeneration + 1);
@@ -59,11 +52,63 @@ internal sealed partial class JoltPhysicsWorld
         Apply(khaoz_operation_tag.KHAOZ_OP_REMOVE_STATIC, new khaoz_remove_static
         {
             logical_id = (ulong)handle.Value,
-            body = new khaoz_reference { token = token },
+            body = new khaoz_reference { token = installed.body },
         });
         _statics.Remove(handle.Value);
         _geometryGeneration = generation;
         _staticGeneration = revision;
+    }
+
+    private unsafe khaoz_installed_shape InstallShape(PhysicsShape shape, khaoz_body_install install)
+    {
+        var inputs = new JoltShapeInput(shape);
+        khaoz_installed_shape result = default;
+        khaoz_operation_error error = default;
+        int status = inputs.Install(_native, &install, &result, &error);
+        if (status != 0)
+        {
+            RefreshFaultState();
+            PhysicsBatch.Check(status, error);
+        }
+        return result;
+    }
+
+    internal khaoz_geometry_leaf[] CopyShapeLeaves(ulong shape)
+        => CopyShapeGeometry<khaoz_geometry_leaf>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_LEAF);
+
+    internal khaoz_geometry_face[] CopyShapeFaces(ulong shape)
+        => CopyShapeGeometry<khaoz_geometry_face>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_FACE);
+
+    internal khaoz_geometry_vertex[] CopyShapeVertices(ulong shape)
+        => CopyShapeGeometry<khaoz_geometry_vertex>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_VERTEX);
+
+    internal khaoz_geometry_triangle[] CopyShapeTriangles(ulong shape)
+        => CopyShapeGeometry<khaoz_geometry_triangle>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_TRIANGLE);
+
+    private unsafe T[] CopyShapeGeometry<T>(ulong shape, khaoz_geometry_kind kind) where T : unmanaged
+    {
+        using var read = EnterQuery();
+        khaoz_counts counts = default;
+        int status = KhaozNative.khaoz_physics_shape_geometry(_native.Token, shape, (uint)kind, null, 0, &counts);
+        GC.KeepAlive(_native);
+        if (status == 0)
+            return [];
+        if (status != (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
+            PhysicsBatch.Check(status);
+
+        T[] records = new T[counts.required];
+        fixed (T* destination = records)
+            PhysicsBatch.Check(KhaozNative.khaoz_physics_shape_geometry(_native.Token, shape, (uint)kind,
+                destination, (uint)records.Length, &counts));
+        GC.KeepAlive(_native);
+        return records;
+    }
+
+    internal khaoz_leaf_bounds[] CopyLiveLeafBounds()
+    {
+        using var read = EnterQuery();
+        return CopyTick<khaoz_leaf_bounds>((ulong)_geometryGeneration,
+            (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS);
     }
 
     private khaoz_operation_result Apply<T>(khaoz_operation_tag tag, T payload) where T : unmanaged

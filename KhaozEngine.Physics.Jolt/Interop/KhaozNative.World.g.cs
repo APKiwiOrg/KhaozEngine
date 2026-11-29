@@ -160,7 +160,7 @@ internal partial struct khaoz_operation_error
     public uint operation_index;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved;
+    public uint reason;
 }
 
 internal partial struct khaoz_counts

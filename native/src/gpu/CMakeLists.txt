@@ -10,7 +10,7 @@ target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/adapter.cpp vulkan/device.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
-    vulkan/submission.cpp vulkan/validation.cpp
+    vulkan/submission.cpp vulkan/recording_retirement.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp)
@@ -18,8 +18,10 @@ target_sources(khaoz_native_objects PRIVATE
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp)
     target_link_libraries(khaoz_native_tests PRIVATE khaoz_native_gpu_deps Threads::Threads)
-    khaoz_add_doctest(gpu.Abi.DescriptorSetAndResourcesRetireWithRecording 1
-        --case-sensitive=true --test-suite=GpuDescriptorRetirement --test-case=DescriptorSetAndResourcesRetireWithRecording)
+    foreach(case DescriptorSetAndResourcesRetireWithRecording RetiringASetLeavesQueueOperationsAvailable)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuDescriptorRetirement "--test-case=${case}")
+    endforeach()
 
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
         ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp

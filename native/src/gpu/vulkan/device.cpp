@@ -245,6 +245,10 @@ device::unlocked_operation::~unlocked_operation() {
         owner_.operations_drained_.notify_all();
 }
 
+void device::release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child) {
+    while_unlocked(lock, [&] { child.reset(); });
+}
+
 void device::close(std::unique_lock<std::mutex>& lock) {
     require_open();
     closing_ = true;
@@ -265,6 +269,7 @@ device::~device() { release(); }
 
 void device::release() noexcept {
     if (handle != VK_NULL_HANDLE) {
+        retirement_.finish();
         texture_setup_.reset();
         pending_.clear();
         descriptors.clear();

@@ -40,7 +40,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t time
         const auto device = device_for(id);
         const deliver_validation_on_exit delivery{*device};
         std::unique_lock lock(device->mutex);
-        *completed = device->wait(lock, timeout_ns);
+        *completed = device->drain(lock, timeout_ns);
     });
 }
 
@@ -68,8 +68,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_resource_destroy(khaoz_gpu_handle owner, khaoz
                                                    khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
         const auto device = device_for(owner);
-        std::lock_guard lock(device->mutex);
+        std::unique_lock lock(device->mutex);
         device->require_open();
-        registry().remove(owner, id);
+        device->release_child(lock, registry().remove(owner, id));
     });
 }

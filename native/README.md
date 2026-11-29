@@ -120,11 +120,12 @@ timeline and releases the device lock before waiting. Fence polls and fenced buf
 return not-ready if the registry or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer
 read leaves its destination untouched.
-The published handle slots keep that metadata readable without locks. Probes observe completion
-without destroying resources. Submit and drain retire completed recordings. Recordings retain
-their resources through observed completion, including a submission
-that reports device loss after it may have accepted the work. Teardown waits for device idle
-even after loss. An inconclusive teardown leaves native children available for retry.
+The published handle slots keep that metadata readable without locks. Submit, polls and maps
+hand off completed recordings for background destruction. A drain also waits for those releases
+outside the device lock. Recordings retain their resources through observed completion, including
+a submission that reports device loss after it may have accepted the work. Teardown waits for
+device idle even after loss and joins retirement before releasing the device. An inconclusive
+teardown leaves native children available for retry.
 A managed child disposed during teardown is revoked immediately. A successful teardown
 or the next successful drain releases its native token.
 

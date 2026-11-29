@@ -64,8 +64,8 @@ uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
     if (submitted_ == std::numeric_limits<uint64_t>::max()) {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "The GPU completion timeline is exhausted");
     }
+    retirement_.start();
     poll();
-    retire_completed();
     const uint64_t index = submitted_ + 1;
     auto signal = info<VkSemaphoreSubmitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO);
     signal.semaphore = timeline_;
@@ -102,6 +102,7 @@ uint64_t device::poll() {
         queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through), "Could not poll GPU completion");
         completed_ = std::max(completed_, through);
     }
+    retire_completed();
     return completed_;
 }
 
@@ -114,15 +115,22 @@ bool device::wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
     return wait_until(lock, {submitted_, timeout_ns});
 }
 
-bool device::wait_for_map(std::unique_lock<std::mutex>& lock, const buffer& target, uint32_t mode) {
+bool device::drain(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
+    if (!wait(lock, timeout_ns))
+        return false;
+    const auto cutoff = retired_;
+    while_unlocked(lock, [&] { retirement_.wait_through(cutoff); });
+    return true;
+}
+
+bool device::wait_for_map(std::unique_lock<std::mutex>& lock, staging_map_wait request) {
     constexpr auto forever = std::numeric_limits<uint64_t>::max();
-    if (mode != gpu::abi_u32(KHAOZ_GPU_MAP_WRITE))
+    if (request.mode != gpu::abi_u32(KHAOZ_GPU_MAP_WRITE))
         return wait(lock, forever);
     flush_texture_setup();
-    const auto cutoff = target.last_use;
-    if (cutoff > completed_)
+    if (request.last_use > completed_)
         poll();
-    return wait_until(lock, {cutoff, forever});
+    return wait_until(lock, {request.last_use, forever});
 }
 
 bool device::wait_until(std::unique_lock<std::mutex>& lock, timeline_wait request) {
@@ -144,12 +152,13 @@ bool device::wait_until(std::unique_lock<std::mutex>& lock, timeline_wait reques
     return true;
 }
 
-void device::retire_completed() {
-    while (retired_ < completed_) {
-        pending_.front()->recycle_uploads();
-        pending_.pop_front();
-        ++retired_;
-    }
+void device::retire_completed() noexcept {
+    if (retired_ == completed_)
+        return;
+    auto end = pending_.begin();
+    for (; retired_ < completed_; ++retired_, ++end)
+        (*end)->recycle_uploads();
+    retirement_.enqueue(pending_, end, retired_);
 }
 
 } // namespace khaoz::vulkan

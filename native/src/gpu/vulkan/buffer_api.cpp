@@ -5,7 +5,7 @@ using namespace khaoz::vulkan;
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const khaoz_gpu_buffer_desc* desc,
                                                 khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto&) {
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(id) = 0;
         const auto& request = descriptor(desc);
         if (request.size_bytes == 0 || (request.usage & ~uint32_t{255}) != 0) {
@@ -18,13 +18,15 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const kh
         auto value = std::make_shared<khaoz::vulkan::buffer>(
             device.allocator, khaoz::vulkan::buffer_allocation{request.size_bytes, request.usage, false});
         const bool staging = value->staging;
-        *id = registry().add_memory(owner, KHAOZ_GPU_KIND_BUFFER, std::move(value), request.size_bytes, staging);
+        *id = publish_child(device, lock, std::move(value), [&](const auto& child) {
+            return registry().add_memory(owner, KHAOZ_GPU_KIND_BUFFER, child, request.size_bytes, staging);
+        });
     });
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t offset,
                                                 const void* data, uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto&) {
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
         auto target = buffer_for(owner, id);
         require_data(data, length);
         require_range(target->size, {offset, length}, id);
@@ -33,9 +35,15 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gp
             return;
 
         auto work = std::make_shared<khaoz::vulkan::recording>(device);
-        work->upload(target, offset, data, length);
-        work->end();
-        device.submit(work);
+        try {
+            work->upload(target, offset, data, length);
+            work->end();
+            device.submit(work);
+        } catch (...) {
+            target.reset();
+            device.release_child(lock, std::move(work));
+            throw;
+        }
     });
 }
 
@@ -51,7 +59,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_h
         require_map_closed(registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER).map_mode(), {id, mode});
 
         do {
-            if (!device.wait_for_map(lock, *target, mode))
+            const auto last_use = target->last_use;
+            target.reset();
+            if (!device.wait_for_map(lock, {last_use, mode}))
                 refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "Could not drain GPU work before mapping", id);
             device.require_live();
             target = buffer_for(owner, id);

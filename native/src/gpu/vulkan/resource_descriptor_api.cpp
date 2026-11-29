@@ -147,7 +147,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_resource_layout_create(khaoz_gpu_handle owner,
                 bindings.push_back(read_element(request.elements[i], i));
             return device.descriptor_layouts.get_or_create(std::move(bindings));
         });
-        *layout = registry().add(owner, KHAOZ_GPU_KIND_RESOURCE_LAYOUT, std::move(value));
+        *layout = publish_child(device, lock, std::move(value), [&](const auto& child) {
+            return registry().add(owner, KHAOZ_GPU_KIND_RESOURCE_LAYOUT, child);
+        });
     });
 }
 
@@ -177,8 +179,12 @@ khaoz_status KHAOZ_CALL khaoz_gpu_resource_set_create(khaoz_gpu_handle owner, co
             }
         }
 
-        auto value = create_child_unlocked(
-            device, lock, [&] { return std::make_shared<resource_set>(device, layout, std::move(bindings)); });
-        *set = registry().add(owner, KHAOZ_GPU_KIND_RESOURCE_SET, std::move(value));
+        auto value = create_child_unlocked(device, lock, [&] {
+            auto resources = std::move(bindings);
+            return std::make_shared<resource_set>(device, layout, std::move(resources));
+        });
+        *set = publish_child(device, lock, std::move(value), [&](const auto& child) {
+            return registry().add(owner, KHAOZ_GPU_KIND_RESOURCE_SET, child);
+        });
     });
 }

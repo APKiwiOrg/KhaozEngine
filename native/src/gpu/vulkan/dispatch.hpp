@@ -50,12 +50,28 @@ template <class F> auto create_child_unlocked(device& owner, std::unique_lock<st
         failure = std::current_exception();
     }
 
-    if (owner.is_lost())
-        require_unfaulted(VK_ERROR_DEVICE_LOST);
-    if (failure)
-        std::rethrow_exception(failure);
-    owner.require_live();
+    try {
+        if (owner.is_lost())
+            require_unfaulted(VK_ERROR_DEVICE_LOST);
+        if (failure)
+            std::rethrow_exception(failure);
+        owner.require_live();
+    } catch (...) {
+        if (value != nullptr)
+            owner.release_child(lock, std::move(value));
+        throw;
+    }
     return value;
+}
+
+template <class T, class F>
+khaoz_gpu_handle publish_child(device& owner, std::unique_lock<std::mutex>& lock, std::shared_ptr<T> child, F publish) {
+    try {
+        return publish(child);
+    } catch (...) {
+        owner.release_child(lock, std::move(child));
+        throw;
+    }
 }
 
 inline auto buffer_for(khaoz_gpu_handle owner, khaoz_gpu_handle id) {

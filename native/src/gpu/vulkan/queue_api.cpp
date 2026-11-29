@@ -22,21 +22,26 @@ khaoz_status KHAOZ_CALL khaoz_gpu_fence_create(khaoz_gpu_handle owner, khaoz_gpu
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_begin(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                  khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto&) {
-        const auto list = commands_for(owner, id);
-        if (list->active != nullptr && !list->sealed) {
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RECORDING, "The command list is already recording",
-                   id);
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+        std::shared_ptr<recording> previous;
+        {
+            const auto list = commands_for(owner, id);
+            if (list->active != nullptr && !list->sealed) {
+                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RECORDING,
+                       "The command list is already recording", id);
+            }
+            previous = std::exchange(list->active, std::make_shared<recording>(device));
+            list->sealed = false;
         }
-        list->active = std::make_shared<khaoz::vulkan::recording>(device);
-        list->sealed = false;
+        if (previous != nullptr)
+            device.release_child(lock, std::move(previous));
     });
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_end(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) {
-        const auto list = commands_for(owner, id);
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+        auto list = commands_for(owner, id);
         if (list->sealed) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALREADY_SEALED, "The command list is already sealed",
                    id);
@@ -48,7 +53,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_end(khaoz_gpu_handle owner, khaoz_gpu
         try {
             list->active->end();
         } catch (...) {
-            list->active.reset();
+            auto rejected = std::move(list->active);
+            list.reset();
+            device.release_child(lock, std::move(rejected));
             throw;
         }
         list->sealed = true;

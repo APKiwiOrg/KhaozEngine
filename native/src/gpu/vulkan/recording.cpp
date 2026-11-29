@@ -69,15 +69,14 @@ std::shared_ptr<buffer> device::acquire_upload(uint32_t length) {
     return std::make_shared<buffer>(allocator, buffer_allocation{std::max(chunk_bytes, length), 0, true});
 }
 
-void device::recycle_upload(std::shared_ptr<buffer> chunk) noexcept {
+void device::recycle_upload(std::shared_ptr<buffer>& chunk) noexcept {
     if (chunk->size == chunk_bytes && free_upload_count_ < free_uploads_.size())
         free_uploads_[free_upload_count_++] = std::move(chunk);
 }
 
 void recording::recycle_uploads() noexcept {
     for (auto& chunk : upload_chunks_)
-        owner_.recycle_upload(std::move(chunk));
-    upload_chunks_.clear();
+        owner_.recycle_upload(chunk);
 }
 
 uint32_t recording::stage(std::span<const std::byte> data, uint32_t alignment) {
@@ -86,7 +85,13 @@ uint32_t recording::stage(std::span<const std::byte> data, uint32_t alignment) {
     const uint64_t aligned = (uint64_t{upload_offset_} + mask) & ~mask;
     uint32_t start{};
     if (upload_chunks_.empty() || aligned + length > upload_chunks_.back()->size) {
-        upload_chunks_.push_back(owner_.acquire_upload(length));
+        upload_chunks_.emplace_back();
+        try {
+            upload_chunks_.back() = owner_.acquire_upload(length);
+        } catch (...) {
+            upload_chunks_.pop_back();
+            throw;
+        }
         upload_offset_ = 0;
     } else {
         start = static_cast<uint32_t>(aligned);

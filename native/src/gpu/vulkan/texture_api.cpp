@@ -33,13 +33,15 @@ void require_distinct_plane(const texture& source, texture_plane a, const textur
 
 khaoz_status KHAOZ_CALL khaoz_gpu_texture_create(khaoz_gpu_handle owner, const khaoz_gpu_texture_desc* desc,
                                                  khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto&) {
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(id) = 0;
         auto value = std::make_shared<texture>(device, descriptor(desc));
         const bool staging = value->staging != nullptr;
-        if (!staging)
-            device.texture_setup().initialize(value);
-        *id = registry().add_memory(owner, KHAOZ_GPU_KIND_TEXTURE, std::move(value), 0, staging);
+        *id = publish_child(device, lock, std::move(value), [&](const auto& child) {
+            if (!staging)
+                device.texture_setup().initialize(child);
+            return registry().add_memory(owner, KHAOZ_GPU_KIND_TEXTURE, child, 0, staging);
+        });
     });
 }
 
@@ -177,7 +179,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
             }
         } else {
             do {
-                if (!device->wait_for_map(lock, *target->staging, mode)) {
+                const auto last_use = target->staging->last_use;
+                target.reset();
+                if (!device->wait_for_map(lock, {last_use, mode})) {
                     refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "Could not drain GPU work before mapping", id);
                 }
                 device->require_live();

@@ -4,6 +4,12 @@
 #include "gpu/vulkan/resource_set.hpp"
 #include "gpu/vulkan/sampler.hpp"
 
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
 struct VkDescriptorSetLayout_T {};
 struct VkDescriptorPool_T {};
 struct VkDescriptorSet_T {};
@@ -14,15 +20,26 @@ struct VkCommandBuffer_T {};
 struct VkDevice_T {
     VkDescriptorSetLayout_T layout;
     VkDescriptorPool_T pool;
-    VkDescriptorSet_T set;
+    std::array<VkDescriptorSet_T, 2> sets;
     VkSampler_T sampler;
     VkCommandPool_T command_pool;
     VkCommandBuffer_T commands;
-    bool complete{};
-    bool descriptor_live{};
+    uint64_t completed{};
+    size_t next_set{};
+    std::atomic<uint32_t> live_sets{};
+    std::mutex gate;
+    std::condition_variable changed;
+    bool hold_allocation{};
+    bool allocation_parked{};
+    bool allocation_finished{};
+    bool retirement_started{};
+    bool inline_retirement{};
+    bool queue_finished{};
 };
 
 namespace {
+
+thread_local VkDevice watched_queue{};
 
 VKAPI_ATTR void VKAPI_CALL layout_supported(VkDevice, const VkDescriptorSetLayoutCreateInfo*,
                                             VkDescriptorSetLayoutSupport* support) {
@@ -38,14 +55,31 @@ VKAPI_ATTR VkResult VKAPI_CALL create(VkDevice device, const Description*, const
 template <class Handle> VKAPI_ATTR void VKAPI_CALL destroy(VkDevice, Handle, const VkAllocationCallbacks*) {}
 
 VKAPI_ATTR VkResult VKAPI_CALL allocate_set(VkDevice device, const VkDescriptorSetAllocateInfo*, VkDescriptorSet* out) {
-    device->descriptor_live = true;
-    *out = &device->set;
+    {
+        std::unique_lock lock(device->gate);
+        if (device->hold_allocation) {
+            device->allocation_parked = true;
+            device->changed.notify_all();
+            device->changed.wait(lock, [&] { return !device->hold_allocation; });
+        }
+    }
+    ++device->live_sets;
+    *out = &device->sets.at(device->next_set++);
     return VK_SUCCESS;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL free_set(VkDevice device, VkDescriptorPool, uint32_t, const VkDescriptorSet*) {
-    device->descriptor_live = false;
+    --device->live_sets;
     return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_command_pool(VkDevice device, VkCommandPool, const VkAllocationCallbacks*) {
+    std::lock_guard lock(device->gate);
+    if (device->hold_allocation) {
+        device->retirement_started = true;
+        device->inline_retirement = watched_queue == device;
+        device->changed.notify_all();
+    }
 }
 
 VKAPI_ATTR void VKAPI_CALL write_set(VkDevice, uint32_t, const VkWriteDescriptorSet*, uint32_t,
@@ -62,18 +96,15 @@ VKAPI_ATTR VkResult VKAPI_CALL end_commands(VkCommandBuffer) { return VK_SUCCESS
 VKAPI_ATTR VkResult VKAPI_CALL submit_commands(VkQueue, uint32_t, const VkSubmitInfo2*, VkFence) { return VK_SUCCESS; }
 
 VKAPI_ATTR VkResult VKAPI_CALL semaphore_value(VkDevice device, VkSemaphore, uint64_t* out) {
-    *out = device->complete ? 1u : 0u;
+    *out = device->completed;
     return VK_SUCCESS;
 }
 
-VKAPI_ATTR VkResult VKAPI_CALL wait_semaphore(VkDevice device, const VkSemaphoreWaitInfo*, uint64_t) {
-    return device->complete ? VK_SUCCESS : VK_TIMEOUT;
+VKAPI_ATTR VkResult VKAPI_CALL wait_semaphore(VkDevice device, const VkSemaphoreWaitInfo* info, uint64_t) {
+    return device->completed >= *info->pValues ? VK_SUCCESS : VK_TIMEOUT;
 }
 
-VKAPI_ATTR VkResult VKAPI_CALL wait_idle(VkDevice device) {
-    device->complete = true;
-    return VK_SUCCESS;
-}
+VKAPI_ATTR VkResult VKAPI_CALL wait_idle(VkDevice) { return VK_SUCCESS; }
 
 VKAPI_ATTR void VKAPI_CALL destroy_device(VkDevice, const VkAllocationCallbacks*) {}
 
@@ -97,7 +128,7 @@ class retirement_device {
         api.vkCreateSampler = create<VkSampler, VkSamplerCreateInfo, &VkDevice_T::sampler>;
         api.vkDestroySampler = destroy<VkSampler>;
         api.vkCreateCommandPool = create<VkCommandPool, VkCommandPoolCreateInfo, &VkDevice_T::command_pool>;
-        api.vkDestroyCommandPool = destroy<VkCommandPool>;
+        api.vkDestroyCommandPool = destroy_command_pool;
         api.vkAllocateCommandBuffers = allocate_commands;
         api.vkBeginCommandBuffer = begin_commands;
         api.vkEndCommandBuffer = end_commands;
@@ -118,15 +149,9 @@ class retirement_device {
     khaoz_gpu_handle id{};
 };
 
-} // namespace
-
-TEST_SUITE("GpuDescriptorRetirement") {
-    TEST_CASE("DescriptorSetAndResourcesRetireWithRecording") {
-        using namespace khaoz::vulkan;
+struct sampler_binding {
+    explicit sampler_binding(khaoz_gpu_handle owner) {
         using khaoz::gpu::abi_u32;
-        using khaoz::gpu::registry;
-
-        retirement_device device;
         const khaoz_gpu_sampler_desc sampler_desc{sizeof(sampler_desc),
                                                   KHAOZ_GPU_DESCRIPTOR_VERSION,
                                                   abi_u32(KHAOZ_GPU_FILTER_POINT),
@@ -135,48 +160,139 @@ TEST_SUITE("GpuDescriptorRetirement") {
                                                   abi_u32(KHAOZ_GPU_ADDRESS_CLAMP),
                                                   0,
                                                   0};
-        khaoz_gpu_handle sampler_id{};
-        REQUIRE(khaoz_gpu_sampler_create(device.id, &sampler_desc, &sampler_id, nullptr) == KHAOZ_OK);
-        std::weak_ptr<sampler> lease = registry().get<sampler>(device.id, sampler_id, KHAOZ_GPU_KIND_SAMPLER);
-
+        REQUIRE(khaoz_gpu_sampler_create(owner, &sampler_desc, &sampler_id, nullptr) == KHAOZ_OK);
         const khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION,
                                                         abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER),
                                                         abi_u32(KHAOZ_GPU_SHADER_FRAGMENT), 0};
         const khaoz_gpu_resource_layout_desc layout_desc{sizeof(layout_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &element,
                                                          1};
-        khaoz_gpu_handle layout{};
-        REQUIRE(khaoz_gpu_resource_layout_create(device.id, &layout_desc, &layout, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_resource_layout_create(owner, &layout_desc, &layout, nullptr) == KHAOZ_OK);
+    }
+
+    khaoz_status allocate(khaoz_gpu_handle owner, khaoz_gpu_handle& set_id) const {
         const khaoz_gpu_resource_binding binding{sizeof(binding), KHAOZ_GPU_DESCRIPTOR_VERSION, sampler_id, 0, 0};
         const khaoz_gpu_resource_set_desc set_desc{sizeof(set_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, layout, &binding, 1};
-        khaoz_gpu_handle set_id{};
-        REQUIRE(khaoz_gpu_resource_set_create(device.id, &set_desc, &set_id, nullptr) == KHAOZ_OK);
+        return khaoz_gpu_resource_set_create(owner, &set_desc, &set_id, nullptr);
+    }
 
-        khaoz_gpu_handle commands{};
-        REQUIRE(khaoz_gpu_commands_create(device.id, &commands, nullptr) == KHAOZ_OK);
-        REQUIRE(khaoz_gpu_commands_begin(device.id, commands, nullptr) == KHAOZ_OK);
-        std::weak_ptr<resource_set> retained;
-        {
-            const auto set = registry().get<resource_set>(device.id, set_id, KHAOZ_GPU_KIND_RESOURCE_SET);
-            retained = set;
-            commands_for(device.id, commands)->active->retain(set);
-        }
-        REQUIRE(khaoz_gpu_commands_end(device.id, commands, nullptr) == KHAOZ_OK);
+    khaoz_gpu_handle layout{};
+    khaoz_gpu_handle sampler_id{};
+};
+
+khaoz_gpu_handle record_set(const retirement_device& device, khaoz_gpu_handle set_id) {
+    using khaoz::gpu::registry;
+    using namespace khaoz::vulkan;
+    const auto owner = device.id;
+    khaoz_gpu_handle commands{};
+    REQUIRE(khaoz_gpu_commands_create(owner, &commands, nullptr) == KHAOZ_OK);
+    REQUIRE(khaoz_gpu_commands_begin(owner, commands, nullptr) == KHAOZ_OK);
+    if (set_id != 0)
+        commands_for(owner, commands)
+            ->active->retain(registry().get<resource_set>(owner, set_id, KHAOZ_GPU_KIND_RESOURCE_SET));
+    REQUIRE(khaoz_gpu_commands_end(owner, commands, nullptr) == KHAOZ_OK);
+    return commands;
+}
+
+} // namespace
+
+TEST_SUITE("GpuDescriptorRetirement") {
+    TEST_CASE("DescriptorSetAndResourcesRetireWithRecording") {
+        using namespace khaoz::vulkan;
+        using khaoz::gpu::registry;
+
+        retirement_device device;
+        const sampler_binding binding(device.id);
+        std::weak_ptr<sampler> lease = registry().get<sampler>(device.id, binding.sampler_id, KHAOZ_GPU_KIND_SAMPLER);
+        khaoz_gpu_handle set_id{};
+        REQUIRE(binding.allocate(device.id, set_id) == KHAOZ_OK);
+        std::weak_ptr<resource_set> retained =
+            registry().get<resource_set>(device.id, set_id, KHAOZ_GPU_KIND_RESOURCE_SET);
+        const auto commands = record_set(device, set_id);
         REQUIRE(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr) == KHAOZ_OK);
 
-        for (const auto handle : {layout, sampler_id, set_id, commands})
+        for (const auto handle : {binding.layout, binding.sampler_id, set_id, commands})
             REQUIRE(khaoz_gpu_resource_destroy(device.id, handle, nullptr) == KHAOZ_OK);
         uint32_t completed{};
         REQUIRE(khaoz_gpu_device_wait(device.id, 1u, &completed, nullptr) == KHAOZ_OK);
         CHECK(completed == 0);
         CHECK_FALSE(retained.expired());
         CHECK_FALSE(lease.expired());
-        CHECK(device.driver.descriptor_live);
+        CHECK(device.driver.live_sets == 1u);
 
-        device.driver.complete = true;
+        device.driver.completed = 1;
         REQUIRE(khaoz_gpu_device_wait(device.id, 1u, &completed, nullptr) == KHAOZ_OK);
         CHECK(completed == 1);
         CHECK(retained.expired());
         CHECK(lease.expired());
-        CHECK_FALSE(device.driver.descriptor_live);
+        CHECK(device.driver.live_sets == 0u);
+    }
+
+    TEST_CASE("RetiringASetLeavesQueueOperationsAvailable") {
+        bool submit_retires{};
+        SUBCASE("submit discovers completion") { submit_retires = true; }
+        SUBCASE("poll discovers completion") {}
+
+        retirement_device device;
+        auto& driver = device.driver;
+        const sampler_binding binding(device.id);
+        khaoz_gpu_handle set{};
+        REQUIRE(binding.allocate(device.id, set) == KHAOZ_OK);
+        const auto first = record_set(device, set);
+        const auto next = record_set(device, 0);
+        khaoz_gpu_handle fence{};
+        REQUIRE(khaoz_gpu_fence_create(device.id, &fence, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_submit(device.id, first, &fence, 1, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_resource_destroy(device.id, set, nullptr) == KHAOZ_OK);
+
+        driver.hold_allocation = true;
+        khaoz_gpu_handle creating_set{};
+        khaoz_status creation{};
+        std::thread creating([&] {
+            creation = binding.allocate(device.id, creating_set);
+            std::lock_guard lock(driver.gate);
+            driver.allocation_finished = true;
+            driver.changed.notify_all();
+        });
+        {
+            std::unique_lock lock(driver.gate);
+            driver.changed.wait(lock, [&] { return driver.allocation_parked || driver.allocation_finished; });
+        }
+
+        driver.completed = submit_retires ? 1u : 0u;
+        khaoz_status submitted{};
+        khaoz_status polled{};
+        uint32_t signaled{};
+        std::thread queue([&] {
+            watched_queue = &driver;
+            submitted = khaoz_gpu_submit(device.id, next, nullptr, 0, nullptr);
+            driver.completed = 1;
+            polled = khaoz_gpu_fence_signaled(device.id, fence, &signaled, nullptr);
+            std::lock_guard lock(driver.gate);
+            driver.queue_finished = true;
+            driver.changed.notify_all();
+        });
+        bool finished_while_parked{};
+        {
+            std::unique_lock lock(driver.gate);
+            driver.changed.wait(lock, [&] {
+                return (driver.queue_finished && driver.retirement_started) || driver.inline_retirement ||
+                       driver.allocation_finished;
+            });
+            finished_while_parked = driver.queue_finished && driver.retirement_started && !driver.allocation_finished;
+            driver.hold_allocation = false;
+            driver.changed.notify_all();
+        }
+        queue.join();
+        creating.join();
+        CHECK(finished_while_parked);
+        CHECK(creation == KHAOZ_OK);
+        CHECK(submitted == KHAOZ_OK);
+        CHECK(polled == KHAOZ_OK);
+        CHECK(signaled == 1);
+        driver.completed = 2;
+        uint32_t completed{};
+        REQUIRE(khaoz_gpu_device_wait(device.id, 1u, &completed, nullptr) == KHAOZ_OK);
+        CHECK(completed == 1);
+        CHECK(driver.live_sets == 1u);
     }
 }

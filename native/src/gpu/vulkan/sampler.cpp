@@ -68,9 +68,11 @@ sampler::~sampler() { owner_.api.vkDestroySampler(owner_.handle, handle, nullptr
 khaoz_status KHAOZ_CALL khaoz_gpu_sampler_create(khaoz_gpu_handle owner, const khaoz_gpu_sampler_desc* desc,
                                                  khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
     using namespace khaoz;
-    return vulkan::with_device(owner, refusal, [&](auto& device, auto&) {
+    return vulkan::with_device(owner, refusal, [&](auto& device, auto& lock) {
         gpu::output(id) = 0;
         const auto& request = gpu::descriptor(desc);
-        *id = gpu::registry().add(owner, KHAOZ_GPU_KIND_SAMPLER, std::make_shared<vulkan::sampler>(device, request));
+        *id = vulkan::publish_child(
+            device, lock, std::make_shared<vulkan::sampler>(device, request),
+            [&](const auto& child) { return gpu::registry().add(owner, KHAOZ_GPU_KIND_SAMPLER, child); });
     });
 }

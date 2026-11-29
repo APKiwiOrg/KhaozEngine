@@ -4,13 +4,13 @@
 #include "image_layout_tracker.hpp"
 #include "loader.hpp"
 #include "memory.hpp"
+#include "recording_retirement.hpp"
 #include "shader_module_cache.hpp"
 #include "validation.hpp"
 
 #include <array>
 #include <condition_variable>
 #include <cstddef>
-#include <deque>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -99,13 +99,18 @@ class device {
     void flush_texture_setup();
     void require_image_support(const VkImageCreateInfo& image) const;
     std::shared_ptr<buffer> acquire_upload(uint32_t length);
-    void recycle_upload(std::shared_ptr<buffer> chunk) noexcept;
+    void recycle_upload(std::shared_ptr<buffer>& chunk) noexcept;
     uint64_t poll();
-    bool wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns);
-    bool wait_for_map(std::unique_lock<std::mutex>& lock, const buffer& target, uint32_t mode);
+    bool drain(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns);
+    struct staging_map_wait {
+        uint64_t last_use;
+        uint32_t mode;
+    };
+    bool wait_for_map(std::unique_lock<std::mutex>& lock, staging_map_wait request);
     void close(std::unique_lock<std::mutex>& lock);
     void cancel_close() { closing_ = false; }
     void release() noexcept;
+    void release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child);
     void report_driver_failure(const char* operation, VkResult result) noexcept;
     void deliver_validation() noexcept { validation_.deliver(); }
 
@@ -147,8 +152,9 @@ class device {
         uint64_t timeout_ns;
     };
 
+    bool wait(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns);
     bool wait_until(std::unique_lock<std::mutex>& lock, timeline_wait request);
-    void retire_completed();
+    void retire_completed() noexcept;
     void publish_fault(VkResult result);
 
     loader module_;
@@ -161,7 +167,8 @@ class device {
     uint64_t submitted_{};
     uint64_t completed_{};
     uint64_t retired_{};
-    std::deque<std::shared_ptr<recording>> pending_;
+    recording_retirement::recordings pending_;
+    recording_retirement retirement_;
     std::shared_ptr<recording> texture_setup_;
     bool texture_setup_sealed_{};
     std::array<std::shared_ptr<buffer>, 4> free_uploads_{};

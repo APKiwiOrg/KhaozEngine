@@ -101,8 +101,8 @@ class ContactCollector final : public JPH::ContactListener {
   public:
     void begin(size_t limit);
     void begin_solve_order(size_t limit);
-    bool copy_solve_order(std::vector<SolveContact>& records) const;
-    bool copy_to(std::vector<khaoz_contact_record>& records) const;
+    bool copy_solve_order(CostVector<SolveContact>& records) const;
+    bool copy_to(CostVector<khaoz_contact_record>& records) const;
 
   private:
     void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold,
@@ -117,7 +117,7 @@ class ContactCollector final : public JPH::ContactListener {
     size_t capacity_ = 0;
     size_t limit_ = 0;
     std::atomic<uint64_t> next_ = 0;
-    std::vector<SolveContact> solve_order_;
+    CostVector<SolveContact> solve_order_;
     std::atomic<size_t> next_solve_contact_ = 0;
 };
 
@@ -221,19 +221,18 @@ class World {
     khaoz_status update(float dt, uint32_t collision_steps);
     bool capture_bodies();
     bool capture_solve_order();
-    bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
-                        std::vector<PlacedGeometry>* placements = nullptr) const;
-    khaoz_status capture_rebased_leaves(JPH::Vec3Arg delta, std::vector<khaoz_leaf_bounds>& records,
-                                        JPH::BodyIDVector* ids) const;
+    bool capture_leaves(CostLeafBounds& records, uint64_t generation,
+                        CostVector<PlacedGeometry>* placements = nullptr) const;
+    khaoz_status capture_rebased_leaves(JPH::Vec3Arg delta, CostLeafBounds& records, JPH::BodyIDVector* ids) const;
     const BodyEntry* find_body(uint64_t logical_id) const noexcept;
 
     struct Tick {
         uint64_t id = 0;
-        std::vector<khaoz_body_record> bodies;
-        std::vector<khaoz_contact_record> contacts;
-        std::vector<std::string> solve_order;
-        std::vector<khaoz_leaf_bounds> leaves;
-        std::vector<PlacedGeometry> leaf_placements;
+        CostVector<khaoz_body_record> bodies;
+        CostVector<khaoz_contact_record> contacts;
+        CostVector<CostString> solve_order;
+        CostLeafBounds leaves;
+        CostVector<PlacedGeometry> leaf_placements;
     };
 
     WorldRuntime& runtime_;
@@ -246,7 +245,7 @@ class World {
     std::vector<PartitionedBody> partitioned_bodies_;
     HandleTable<std::shared_ptr<ConstraintEntry>, HandleKind::constraint> constraints_;
     khaoz_vec3 origin_{};
-    std::vector<std::pair<JPH::BodyID, JPH::Vec3>> incoming_bounces_;
+    CostVector<std::pair<JPH::BodyID, JPH::Vec3>> incoming_bounces_;
     uint32_t identity_;
     HandleTable<std::shared_ptr<WearableCloth>, HandleKind::cloth> cloth_{identity_};
     std::vector<std::shared_ptr<WearableCloth>> wearable_cloth_;

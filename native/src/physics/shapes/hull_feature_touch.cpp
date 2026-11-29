@@ -7,7 +7,7 @@ namespace {
 
 struct FeatureSearch {
     const HullContactFrame& capsule;
-    std::vector<ExactVector> points;
+    CostVector<ExactVector> points;
 
     HullFeatureContact contact(const ExactVector& delta, const ExactVector& point, const Dyadic& denominator,
                                uint32_t face) const {
@@ -91,7 +91,7 @@ std::optional<HullFeatureContact> hull_feature_contact(const PartitionedHull& hu
         points.push_back(exact(point) * capsule.scale);
 
     const auto end = capsule.from + capsule.axis;
-    std::vector<uint32_t> visible;
+    CostVector<uint32_t> visible;
     for (uint32_t face = 0; face < hull.polygons.size(); ++face) {
         const auto& polygon = hull.polygons[face];
         const auto& anchor = points[polygon[0]];

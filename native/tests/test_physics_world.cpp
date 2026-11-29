@@ -3,11 +3,14 @@
 #include "khaoz/khaoz_native.h"
 #include "physics/world/world.hpp"
 
+#include "physics/world/cost_probe.hpp"
+#include "physics/world/fp_scope.hpp"
 #include "physics/world/worker_pool.hpp"
 
 #include <Jolt/Core/FPFlushDenormals.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/Memory.h>
+#include <Jolt/Core/Profiler.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 
@@ -394,6 +397,48 @@ TEST_SUITE("physics_world") {
             }
         }
     }
+
+#if KHAOZ_COST_PROBES && defined(JPH_EXTERNAL_PROFILE)
+    TEST_CASE("CombinedVelocityAndCollisionWorkStaysUnattributed") {
+        REQUIRE(khaoz_physics_cost_begin(0) == KHAOZ_OK);
+        khaoz_physics_cost_cloth_observer(+[](int32_t) -> int32_t { return -1; });
+        {
+            const khaoz::physics::CostWorkerScope workers;
+            {
+                const JPH::ExternalProfileMeasurement collide("SoftBodyMotionProperties::DetermineCollisionPlanes");
+            }
+            {
+                const JPH::ExternalProfileMeasurement solve("SoftBodyMotionProperties::ApplyEdgeConstraints");
+            }
+            {
+                const JPH::ExternalProfileMeasurement mixed(
+                    "SoftBodyMotionProperties::ApplyCollisionConstraintsAndUpdateVelocities");
+            }
+        }
+        khaoz_physics_cost_cloth_observer(nullptr);
+        std::array<uint64_t, KHAOZ_COST_COUNT> metrics{};
+        REQUIRE(khaoz_physics_cost_end(metrics.data(), KHAOZ_COST_COUNT) == KHAOZ_OK);
+        CHECK(metrics[KHAOZ_COST_VENDOR_COLLISION] == 1);
+        CHECK(metrics[KHAOZ_COST_VENDOR_SOLVE] == 1);
+    }
+#endif
+
+#if KHAOZ_COST_PROBES
+    TEST_CASE("ClothObserverPreservesSolverFpAtEntryAndExit") {
+        using namespace khaoz::physics;
+        const FpScope solver;
+        khaoz_physics_cost_cloth_observer(+[](int32_t) -> int32_t {
+            std::fesetround(FE_UPWARD);
+            return -1;
+        });
+        {
+            const ClothCostPhaseScope material(ClothCostPhase::material);
+            check_solver_fp(observe_fp());
+        }
+        check_solver_fp(observe_fp());
+        khaoz_physics_cost_cloth_observer(nullptr);
+    }
+#endif
 
     TEST_CASE("SolverEntryRestoresTheCallersFpEnvironment") {
 #if defined(_MSC_VER) && (!defined(KHAOZ_NATIVE_FENV_ACCESS) || defined(_M_FP_CONTRACT))

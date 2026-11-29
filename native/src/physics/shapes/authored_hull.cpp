@@ -75,7 +75,7 @@ bool collinear(const AuthoredPlane& plane) {
 
 struct Hull {
     std::span<const khaoz_vec3> points;
-    std::vector<Triangle> triangles;
+    CostVector<Triangle> triangles;
 
     AuthoredPlane plane(const Triangle& face) const { return {points[face[0]], points[face[1]], points[face[2]]}; }
 
@@ -96,12 +96,12 @@ struct Hull {
             triangles.push_back({a, b, point});
     }
 
-    std::vector<uint32_t> corners() const {
+    CostVector<uint32_t> corners() const {
         struct Incidence {
             std::array<AuthoredPlane, 2> planes{};
             size_t count = 0;
         };
-        std::vector<Incidence> incident(points.size());
+        CostVector<Incidence> incident(points.size());
         for (const auto& face : triangles) {
             const auto surface = plane(face);
             for (const auto vertex : face) {
@@ -120,7 +120,7 @@ struct Hull {
             }
         }
         // Face interiors have one incident support plane and open edges have exactly two.
-        std::vector<uint32_t> result;
+        CostVector<uint32_t> result;
         for (size_t i = 0; i < incident.size(); ++i)
             if (incident[i].count == 3)
                 result.push_back(uint32_t(i));
@@ -173,7 +173,7 @@ std::optional<std::array<uint32_t, 3>> tetrahedron(std::span<const khaoz_vec3> p
 
 bool has_authored_volume(std::span<const khaoz_vec3> points) { return tetrahedron(points).has_value(); }
 
-std::vector<uint32_t> authored_hull_corners(std::span<const khaoz_vec3> points) {
+CostVector<uint32_t> authored_hull_corners(std::span<const khaoz_vec3> points) {
     const auto seed = tetrahedron(points);
     if (!seed)
         return {};

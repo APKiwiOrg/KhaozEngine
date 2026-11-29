@@ -1,0 +1,10 @@
+{
+  "schema": "khaozengine.jolt.physics-cost.v1",
+  "rateHz": 60,
+  "warmTicks": 120,
+  "managedAgents": 8,
+  "tileEdgeMetres": 4,
+  "tileCountPerAxis": 8,
+  "activeDynamics": 64,
+  "cases": ["tile", "active-dynamics"]
+}

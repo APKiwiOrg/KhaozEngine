@@ -1,0 +1,24 @@
+{
+  "schema": "khaozengine.jolt.wearable-cost.v2",
+  "ownerOutfit": "two-support",
+  "otherWearersOutfit": "layered",
+  "rates": [144, 60],
+  "simulationRate": 120,
+  "cloth": 1,
+  "swing": 15,
+  "held": 16,
+  "controls": ["body-only", "full-fallback", "mixed"],
+  "frames": [
+    { "phase": "steady", "frame": 1, "owner": 0, "weight": 1 },
+    { "phase": "handoff", "frame": 2, "owner": 0, "weight": 0 },
+    { "phase": "replacement", "frame": 3, "owner": 0, "weight": 1 }
+  ],
+  "settleFrames": 1200,
+  "warmFrames": 120,
+  "referenceFrames": 600,
+  "cpuBudgetMilliseconds": 2,
+  "gpuBudgetMilliseconds": 1.3,
+  "wearerCeiling": 32,
+  "referenceCommit": "63200c391587f4ccf3fac5d69ad0a5bbffd0dab9",
+  "referencePacketSha256": "6a6662bd42bcea6bee1f48c8dec5858d6489f98b537c782915b7a93b3e5a6c5d"
+}

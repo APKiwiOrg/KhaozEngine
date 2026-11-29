@@ -65,6 +65,7 @@ void CosmeticContacts::capture_opening(const JPH::Body& body, khaoz_token token)
 }
 
 void CosmeticContacts::finish_motion(const JPH::BodyInterface& bodies) {
+    const ClothCostPhaseScope contact(ClothCostPhase::contact);
     const FpScope fp;
     for (const auto id : moving_colliders_) {
         auto& frame = rigid_motion_[id.GetIndex()];
@@ -74,6 +75,7 @@ void CosmeticContacts::finish_motion(const JPH::BodyInterface& bodies) {
 }
 
 bool CosmeticContacts::apply_friction(WearableCloth& cloth, JPH::Body& body) const {
+    const ClothCostPhaseScope contact(ClothCostPhase::contact);
     const FpScope fp;
     bool moved = false;
     const auto transform = body.GetCenterOfMassTransform();

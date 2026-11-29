@@ -48,3 +48,32 @@ physical bounds govern the result.
 This packet covers the two original drape windows. Its source receipt identifies the separate
 handoff, lower-segment, hull and fold regressions. Their detailed phases, outfit changes, rebases
 and cost windows require separate observations.
+
+## Single-cape cost smoke
+
+The cost mode runs the pinned `ClothPreparationCostDiagnostics` in the detached archive at
+`measuredReferenceCommit`. The original headless host poses the raised cape, calls
+`HangingPanelDrawRig.PrepareForCost` and validates the two real draw descriptors and borrowed
+detail for both cadences. In the fallback control it validates the same two descriptors with no
+detailed surface. The output `reference-cost-smoke.json` contains no timing samples.
+
+```sh
+sh tools/JoltSpike/cloth/export-reference.sh "$PWD" /tmp/khaozengine-m3-jolt-spike/reference-cost --cost-smoke
+```
+
+## Detached fallback host
+
+`export-reference.sh <repo> <output-dir> --fallback-host` builds the pinned renderer fixture in
+an archive with fake GPU resources. The cost tool loads that host from
+`KE_JOLT_FALLBACK_HOST` in an isolated assembly context. It uses the host's bound outfit,
+contact-fitted rest, material reconstruction and actual CPU draw descriptor writes. The copied motion fixture exposes its displayed lower-chain segments for the cost host.
+
+The mixed and full fallback cost cohorts use a two-support owner and layered peers at every
+wearer count. The mixed owner retains the paired proxy and detail on the stationary handoff.
+Its accepted proxy poses the bound material normal and tangent for the archived upload.
+The caller closes the preparation interval before consuming geometry for the receipt.
+
+Separate smoke controls compare the candidate bind and a live reference cloth request at
+frame zero on the layered wardrobe. The support bridge installs that one pose. The receipt
+records the candidate's merged proof support count and both structured dispositions with
+their respective work counters. Neither fit currently admits a moving layered cape.

@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 2 ]; then
-    printf '%s\n' "Usage: $0 <repo> <output-dir>" >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || { [ "$#" -eq 3 ] && [ "$3" != "--cost-smoke" ] && [ "$3" != "--fallback-host" ]; }; then
+    printf '%s\n' "Usage: $0 <repo> <output-dir> [--cost-smoke|--fallback-host]" >&2
     exit 2
 fi
 repo="$(cd "$1" && pwd -P)"
@@ -72,7 +72,13 @@ PY
     read -r oracle
 } < "$work/revisions"
 
-for role in direct sparse; do
+cost_mode="${3:-}"
+if [ "$cost_mode" = "--cost-smoke" ] || [ "$cost_mode" = "--fallback-host" ]; then
+    set -- direct
+else
+    set -- direct sparse
+fi
+for role do
     revision="$measured"
     define=CLOTH_MEASURED_REVISION
     sparse=0
@@ -91,8 +97,13 @@ for role in direct sparse; do
         printf '#define %s\n' "$define"
         cat "$tool/ClothReferenceExport.cs"
     } > "$archive/KhaozEngine.Render.Tests/Render3D/ClothReferenceExport.cs"
-    python3 - "$archive/KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj" <<'PYTHON'
+    if [ "$cost_mode" = "--fallback-host" ]; then
+        cp "$tool/PinnedFallbackWearer.cs" "$archive/KhaozEngine.Render.Tests/Render3D/"
+        cp "$tool/PinnedClothCostProbe.cs" "$archive/KhaozEngine.Attachments/"
+    fi
+    python3 - "$archive/KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj" "$cost_mode" <<'PYTHON'
 from pathlib import Path
+import re
 import sys
 
 project = Path(sys.argv[1])
@@ -113,6 +124,46 @@ render = [
     "ClothReferenceExport", "HangingPanelDrawRig", "HangingPanelDrawRig.Cloth",
     "HangingClothWearerTests", "RigidAttachmentTestRig",
 ]
+if sys.argv[2] == "--cost-smoke":
+    render += ["HangingPanelDrawRig.PreparationCost", "ClothPreparationAdmission",
+               "ClothPreparationCostDiagnostics", "ClothPreparationStatistics"]
+if sys.argv[2] == "--fallback-host":
+    render += ["PinnedFallbackWearer", "SwingCostFixture", "LayeredSwingCostOutfit"]
+    rig = root / "Render3D" / "HangingPanelDrawRig.cs"
+    source = rig.read_text()
+    for before, after in (
+        ("float clothBlendSeconds = 0)", "float clothBlendSeconds = 0, bool layeredCost = false)"),
+        ("outfit = rig.Cache.BindOutfit(bodyRegions, [support, garmentSet]);",
+         "outfit = layeredCost ? BuildCostOutfit(support, garmentSet) : rig.Cache.BindOutfit(bodyRegions, [support, garmentSet]);"),
+        ("motion = outfit.CreateMotion(null, new ChainSimulationOptions",
+         "motion = outfit.CreateMotion(layeredCost ? SwingCostFixture.LoadColliders(rig) : null, new ChainSimulationOptions"),
+    ):
+        if source.count(before) != 1:
+            sys.exit(f"Missing pinned outfit seam in {rig}")
+        source = source.replace(before, after)
+    rig.write_text(source)
+    motion = root.parent / "KhaozEngine.Attachments.Render3D" / "WornMotion.cs"
+    source = motion.read_text()
+    seam = "    internal IReadOnlyList<ChainLink> RigLinksForTests"
+    if source.count(seam) != 1:
+        sys.exit("Missing pinned lower chain output")
+    motion.write_text(source.replace(seam, "    internal ColliderCapsule CostSegment(ChainSegment segment) => _simulation.ShownSegment(segment);\n" + seam))
+    for area, file, signature, phase in (
+        ("Attachments", "ChainRestPlacement.cs", r"private void Place\(", 1),
+        ("Attachments", "ChainSegmentContact.cs", r"internal static Vector3 Clear\(", 1),
+        ("Attachments", "ChainFirstPassContacts.cs", r"internal ChainCapsuleCandidates Select\(", 1),
+        ("Attachments", "ChainSheetContact.cs", r"internal bool ProjectPass\(", 1),
+        ("Attachments", "ClothSimulation.cs", r"private ClothStepResult ProjectDisplayCore\(", 1),
+        ("Attachments.Render3D", "ClothDetailedSweep.cs", r"internal ClothStepResult Verify\(", 1),
+        ("Attachments.Render3D", "WornClothDetail.cs", r"internal ClothStepResult Stage\(", 2),
+    ):
+        path = root.parent / f"KhaozEngine.{area}" / file
+        source, count = re.subn("(" + signature + r"[^{}]*?\n    \{)",
+                                lambda match: match[1] + f"\n        using var costPhase = PinnedClothCostProbe.Enter({phase});",
+                                path.read_text(), count=1)
+        if count != 1:
+            sys.exit(f"Missing pinned phase seam in {path}")
+        path.write_text(source)
 shared = ["SkinnedAttachmentGlbFixture", "HangingPanelFixture", "HangingPanelCut", "PanelDrape", "PanelGeometry"]
 attachments = ["ClothDrapeFixture", "FlatLipReentry"]
 sources = [
@@ -135,6 +186,47 @@ project.write_text("""<Project Sdk="Microsoft.NET.Sdk">
     + "".join(f'    <PackageReference Include="{name}" />\n' for name in packages)
     + "  </ItemGroup>\n</Project>\n")
 PYTHON
+    if [ "$cost_mode" = "--fallback-host" ]; then
+        if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+            set -- dotnet
+        else
+            set -- build-slot --heavy --label m3-cloth-fallback-host -- dotnet
+        fi
+        "$@" build "$archive/KhaozEngine.Render.Tests" -c Release -o "$output" \
+            -p:CopyLocalLockFileAssemblies=true -p:ContinuousIntegrationBuild=false \
+            -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false
+        exit 0
+    fi
+    if [ "$cost_mode" = "--cost-smoke" ]; then
+        KE_CLOTH_PREPARATION_SMOKE=1 build-slot --heavy --label m3-cloth-reference-cost-smoke -- \
+            dotnet test "$archive/KhaozEngine.Render.Tests" -c Release -p:ContinuousIntegrationBuild=false \
+            -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \
+            --filter FullyQualifiedName~ClothPreparationCostDiagnostics.Report_close_cloth_preparation_cost \
+            --logger 'trx;LogFileName=cost.trx' --results-directory "$work"
+        python3 - "$work/cost.trx" "$output/reference-cost-smoke.json" "$measured" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+report = ET.parse(sys.argv[1])
+rows = [json.loads(line.strip()) for node in report.iterfind(".//{*}StdOut")
+        for line in (node.text or "").splitlines()
+        if line.lstrip().startswith('{"diagnostic":"ClothPreparationCostDiagnostics"')]
+if len(rows) != 1 or rows[0]["mode"] != "untimed-smoke" or rows[0]["wearerCount"] != 1:
+    raise SystemExit("The reference cost smoke receipt is missing or invalid.")
+result = rows[0]
+expected = {(144, "cloth"), (144, "simulated-chain-fallback"),
+            (60, "cloth"), (60, "simulated-chain-fallback")}
+if len(result["rows"]) != len(expected) or {(row["rateHz"], row["tier"]) for row in result["rows"]} != expected:
+    raise SystemExit("The reference cost smoke omitted a prescribed case.")
+if any(metric is not None for row in result["rows"] for metric in row["timing"].values()):
+    raise SystemExit("The reference cost smoke recorded a duration.")
+result["sourceCommit"] = sys.argv[3]
+Path(sys.argv[2]).write_text(json.dumps(result, indent=2) + "\n")
+PYTHON
+        exit 0
+    fi
     KE_JOLT_CLOTH_EXPORT="$work/$role" KE_JOLT_CLOTH_SPARSE="$sparse" \
         build-slot --heavy --label "m3-cloth-export-$role" -- dotnet test "$archive/KhaozEngine.Render.Tests" \
         -c Release -p:ContinuousIntegrationBuild=false -p:EnableSourceLink=false -p:EnableSourceControlManagerQueries=false \

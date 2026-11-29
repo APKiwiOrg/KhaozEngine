@@ -106,6 +106,7 @@ khaoz_status World::start_cloth_tick(float dt, uint32_t collision_steps) {
         if (!lock.SucceededAndIsInBroadPhase())
             return KHAOZ_ERROR_INTERNAL;
         const auto& body = lock.GetBody();
+        const ClothCostPhaseScope material(ClothCostPhase::material);
         cloth->predict_velocity(body, physics_.GetGravity());
         cloth->metric_refused =
             cloth->metric &&
@@ -113,20 +114,24 @@ khaoz_status World::start_cloth_tick(float dt, uint32_t collision_steps) {
                                     body.GetCenterOfMassTransform().InversedRotationTranslation(), dt, cloth->damping);
     }
 
-    cloth_contacts_->begin_tick();
-    for (const auto& [logical, token] : logical_ids_) {
-        const auto* entry = find_body(logical);
-        if (!entry)
-            return KHAOZ_ERROR_INTERNAL;
-        const auto* body = physics_.GetBodyLockInterfaceNoLock().TryGetBody(entry->id);
-        if (!body)
-            return KHAOZ_ERROR_INTERNAL;
-        cloth_contacts_->capture_opening(*body, shape_token(token));
+    {
+        const ClothCostPhaseScope contact(ClothCostPhase::contact);
+        cloth_contacts_->begin_tick();
+        for (const auto& [logical, token] : logical_ids_) {
+            const auto* entry = find_body(logical);
+            if (!entry)
+                return KHAOZ_ERROR_INTERNAL;
+            const auto* body = physics_.GetBodyLockInterfaceNoLock().TryGetBody(entry->id);
+            if (!body)
+                return KHAOZ_ERROR_INTERNAL;
+            cloth_contacts_->capture_opening(*body, shape_token(token));
+        }
     }
 
     for (const auto& cloth : wearable_cloth_) {
         cloth->support_motion.clear();
         for (const auto& support : cloth->supports) {
+            const ClothCostPhaseScope contact(ClothCostPhase::contact);
             if (const auto status = move_kinematic(support.body, support.closing, cloth_tick_seconds);
                 status != KHAOZ_OK)
                 return status;

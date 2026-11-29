@@ -72,6 +72,7 @@ internal sealed partial class WearableClothSession
 
     private unsafe int StageTick(in WearableClothPose pose)
     {
+        using var phase = ClothPhaseTrace.Enter(ClothPhase.Transport);
         int count = WriteSupports(pose.Supports.Span, requireOpening: true);
         if (count < 0)
             return (int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -100,6 +101,7 @@ internal sealed partial class WearableClothSession
         _nativeGeneration++;
         khaoz_counts counts = default;
         int read;
+        using (ClothPhaseTrace.Enter(ClothPhase.Transport))
         fixed (khaoz_cloth_vertex* output = _nativeNodes)
             read = KhaozNative.khaoz_cloth_read(_world.ClothWorldToken, _token, _nativeGeneration,
                 output, (uint)_nativeNodes.Length, &counts);

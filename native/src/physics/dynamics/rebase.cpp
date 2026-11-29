@@ -22,8 +22,7 @@ bool can_translate(const JPH::Body& body, JPH::Vec3Arg delta) {
 
 } // namespace
 
-khaoz_status World::capture_rebased_leaves(JPH::Vec3Arg delta, std::vector<khaoz_leaf_bounds>& records,
-                                           JPH::BodyIDVector* ids) const {
+khaoz_status World::capture_rebased_leaves(JPH::Vec3Arg delta, CostLeafBounds& records, JPH::BodyIDVector* ids) const {
     for (const auto& [logical_id, token] : logical_ids_) {
         const auto* entry = find_body(logical_id);
         if (!entry)
@@ -55,7 +54,7 @@ khaoz_status World::preview_rebase(khaoz_vec3 new_origin, khaoz_leaf_bounds* dst
     if (generation_ == UINT64_MAX)
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
 
-    std::vector<khaoz_leaf_bounds> leaves;
+    CostLeafBounds leaves;
     const auto status = capture_rebased_leaves(delta, leaves, nullptr);
     if (status != KHAOZ_OK)
         return status;
@@ -78,7 +77,7 @@ khaoz_status World::rebase(khaoz_vec3 new_origin) {
 
     JPH::BodyIDVector ids;
     ids.reserve(logical_ids_.size());
-    std::vector<khaoz_leaf_bounds> staged_bounds;
+    CostLeafBounds staged_bounds;
     if (const auto status = capture_rebased_leaves(delta, staged_bounds, &ids); status != KHAOZ_OK)
         return status;
 

@@ -25,6 +25,16 @@ def windows_entries(extra=()):
 
 
 class ReleaseFloatingPointFlags(unittest.TestCase):
+    def test_cost_binary_requires_release_even_with_a_matching_database(self):
+        digest = "a" * 64
+        with self.assertRaises(ValueError):
+            AUDIT["verify_cost_binary"](11, 27, digest, digest)
+
+    def test_cost_binary_rejects_a_different_database_with_the_same_flags(self):
+        with self.assertRaises(ValueError):
+            AUDIT["verify_cost_binary"](27, 27, "a" * 64, "b" * 64)
+        AUDIT["verify_cost_binary"](27, 27, "a" * 64, "a" * 64)
+
     def test_accepts_precise_and_strict_modes_and_excludes_fixture_from_jolt_define(self):
         AUDIT["audit_release_fp"]("win-x64", windows_entries(("/fp:strict",)))
 

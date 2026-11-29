@@ -176,7 +176,7 @@ JPH::RefConst<JPH::Shape> cook_root(JPH::StaticCompoundShapeSettings& compound, 
     const auto* root = static_cast<const JPH::StaticCompoundShape*>(result.Get().GetPtr());
     if (root->GetNumSubShapes() != geometry.leaves.size())
         return {};
-    std::vector<bool> seen(geometry.leaves.size());
+    CostVector<bool> seen(geometry.leaves.size());
     for (uint32_t i = 0; i < root->GetNumSubShapes(); ++i) {
         const auto& child = root->GetSubShape(i);
         const uint32_t id = child.mUserData;
@@ -252,6 +252,7 @@ PreparedShape prepare_box(khaoz_vec3 half_extents) {
 }
 
 khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, khaoz_shape_refusal_reason* detail) {
+    const CostPhaseScope cost(CostPhase::cook);
     khaoz_shape_refusal_reason discarded;
     auto& refusal = detail ? *detail : discarded;
     refusal = KHAOZ_SHAPE_REFUSAL_NONE;
@@ -261,7 +262,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     const std::span all_points(desc.vertices, desc.vertex_count);
     const std::span all_indices(desc.indices, desc.index_count);
-    auto geometry = std::make_shared<RepresentedGeometry>();
+    auto geometry = std::allocate_shared<RepresentedGeometry>(CostAllocator<RepresentedGeometry>{});
     geometry->leaves.reserve(desc.leaf_count);
     geometry->records.reserve(desc.leaf_count);
     geometry->manifest.reserve(desc.leaf_count);

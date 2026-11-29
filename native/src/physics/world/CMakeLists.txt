@@ -1,4 +1,5 @@
 set(world_fp_boundaries
+    "${CMAKE_CURRENT_SOURCE_DIR}/cost_probe.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/world.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/ordered_batch.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/tick_publication.cpp"
@@ -7,6 +8,7 @@ set(world_fp_boundaries
 
 target_sources(khaoz_native_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/src/abi/world_abi.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/vendor_cloth_profile.cpp"
     ${world_fp_boundaries}
 )
 

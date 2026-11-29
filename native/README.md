@@ -84,10 +84,14 @@ before publishing the tick. The next tick starts from those positions. During a 
 interval the last published surface stays readable. Publication resumes after an endpoint refit
 and a clear continuous tick. The posed fallback uses the same checks during handoff.
 
-Every fixed tick, bind and teleport passes one final check before it is accepted, whether or not a
-correction ran: pins, max distance, backstop, edge and material strain, the support sweep and folds.
-A clear tick outside its skin bound reports `SkinConstraint` and one outside its strain bound reports
-`ExcessStrain`. Both keep the last accepted generation.
+Every fixed tick, bind, retained rebind, teleport and display update passes one final check before
+publication. The checks cover pins, max distance, backstop, edge and material strain, the support
+sweep and folds. A fractional display prediction that refuses can try the last fixed material with
+pins posed at the closing sample, using the remaining proof budget. A clear sample outside its skin
+bound reports `SkinConstraint`. A clear sample outside its strain bound reports `ExcessStrain`.
+Refused samples keep the last accepted display generation. The replacement scene gathers
+statics over both the old visible surface and the replacement bound. A retry retains its
+original prediction refusal and witness for the receipt.
 
 Native publish copies accepted material in source order. Refused endpoints advance the private
 solver recovery history while rigid publication completes. A failed material prediction holds that cloth at
@@ -120,6 +124,74 @@ route requires zero refusals across warm-up and measurement and a passing frozen
 Its receipt records the first refusal, failed gates, and material and contact captures at loaded bearing, re-entry deadlines, withdrawal and final plumb.
 On refusal, `ReturnedVisible` is the restored raw surface and `AttemptedMaterial` retains the
 projection that failed validation.
+
+## Untimed cost receipts
+
+`tools/JoltSpike/Cost` runs the same installed tile and active-dynamics recipes through Bepu and
+Jolt. Each tick applies commands, steps, runs the contact controller and ground probes, copies
+body and query results, and orders them by logical index. The receipt records the common input
+digest and observed work for each case. The warmed window excludes installation. Product CI
+compiles both cost projects and keeps its ordinary tests on Bepu.
+
+Build the detached fallback host before running the cloth smoke or the cost receipt tests.
+The host uses the pinned reference checkout and fake GPU resources. Product projects retain
+their existing dependencies.
+
+```sh
+sh tools/JoltSpike/cloth/export-reference.sh "$PWD" "$fallback_host" --fallback-host
+KhaozNativeLibPath="$PWD/native/out/build/$rid_preset" build-slot --label m3-cost-smoke -- dotnet run --project tools/JoltSpike/Cost -c Release -- --mode smoke --workload physics --fixture tools/JoltSpike/Cost/Fixtures/physics-ticks.json --output "$physics_receipt"
+KE_JOLT_FALLBACK_HOST="$fallback_host" KhaozNativeLibPath="$PWD/native/out/build/$rid_preset" build-slot --label m3-cost-smoke -- dotnet run --project tools/JoltSpike/Cost -c Release -- --mode smoke --workload cloth --fixture tools/JoltSpike/Cost/Fixtures/wearer-32.json --output "$cloth_receipt"
+```
+
+The cloth smoke runs the 1, 2, 4, 8, 16 and 32-wearer rungs at 144 and 60 Hz. Each rung
+executes body-only, full fallback and mixed cohorts with the same frozen body poses. The 32-wearer
+mixed cohort requests one cloth, 15 swing and 16 held wearers. The cloth owner uses the fitted
+two-support hanging panel. The other 31 wearers use the archived layered wardrobe with body
+capsules, armour, plates and four lower-tail chains. The full fallback cohort uses the same
+outfits. Both paths prepare one displayed cape per wearer. Accepted Jolt geometry uses the
+published proxy to pose the bound normal and tangent, then stages the accepted positions in
+the archived garment's model-vertex upload buffer.
+
+A separate count-only control submits the layered owner at frame zero. The reference requests
+live cloth and records its transfer disposition, proxy and detailed work. The candidate records
+the merged proof support count, bind result and generation. The reference currently refuses
+transfer at the SweepWork gate and Jolt exhausts its narrow candidate budget. Moving layered
+cloth requires an admitted layered fit and its fixed-tick and display support histories.
+
+The primary cohort's stationary handoff retrieves the archive's paired proxy and detailed
+surface on that frame alone. At 144 Hz the candidate publishes the certified endpoint. At
+60 Hz the endpoint exceeds the visible material strain limit and the candidate retains its
+previous publication. Geometry comparisons and digests follow the caller interval.
+
+The caller clock runs from posed input through upload preparation. In probe builds Jolt's external
+profiler attributes identified soft-body collision and constraint scopes on the executing thread.
+Worker records sum phase counts and thread CPU independently of the caller wall partition.
+The combined contact and velocity function and the remainder of the vendor update stay unattributed. Count-only smoke reads no clocks.
+GPU submission and T4 cost require a renderer.
+
+Physics measurement requires an exact approved hosted workflow dispatch. Configure cost
+artifacts with `-DKHAOZ_COST_SOURCE_SHA=<detached-head>`. The build embeds the full digest of
+the compilation database that generated it. The audit checks the exact staged library,
+Release configuration, compiler database digest, FP, ISA, variant and runner identity.
+Set `--artifact <library> --receipt <audit>` on `check-physics-build-flags.py`. Use
+`--determinism off` for the optional flag attribution variant.
+
+Run separate physics passes with the same inputs and runner. Build the scoring binary
+with `-DKHAOZ_COST_PROBES=OFF` and its managed adapter with `-p:KhaozCostProbes=false`.
+The scored ticks use the enclosing wall-clock pair. Build the attribution pass with probes
+enabled in both layers. It reports phases, caller and process allocations, pool CPU, solver
+and bridge heap traffic and arena requests. Native bridge traffic includes the shape cook
+objects, backing geometry and solver evidence. The Bepu result names the reason its
+unmanaged attribution is unavailable. Installation uses its prebuilt input lists and has a
+separate window from first-use runtime and JIT work.
+
+Use `--pass scoring` or `--pass attribution` in the admitted CLI and
+`--mode combine --scoring <receipt> --attribution <receipt> --output <receipt>` to pair the
+results. Supply `--fixture <packet>` when combining a replay that used a different permitted
+physics recipe. The combine step requires the exact case, backend and tick sequence from the
+approved fixture in each pass, including the alternating backend order. It also checks the
+workload digests, runtime and runner. Only the deterministic combined receipt can contribute
+to go scoring.
 
 ## Private package and smoke
 

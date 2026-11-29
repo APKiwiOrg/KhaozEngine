@@ -120,6 +120,59 @@ typedef struct khaoz_contact_record {
     uint32_t reserved;
 } khaoz_contact_record;
 
+enum khaoz_cost_flag {
+    KHAOZ_COST_DETERMINISTIC = 1,
+    KHAOZ_COST_PRECISE = 2,
+    KHAOZ_COST_SSE2 = 4,
+    KHAOZ_COST_NEON = 8,
+    KHAOZ_COST_RELEASE = 16,
+    KHAOZ_COST_INSTRUMENTED = 32
+};
+
+enum khaoz_cost_metric {
+    KHAOZ_COST_UPDATE_CALLS,
+    KHAOZ_COST_CAPTURE_CALLS,
+    KHAOZ_COST_COPY_CALLS,
+    KHAOZ_COST_PUBLISH_CALLS,
+    KHAOZ_COST_UPDATE_NS,
+    KHAOZ_COST_CAPTURE_NS,
+    KHAOZ_COST_COPY_NS,
+    KHAOZ_COST_PUBLISH_NS,
+    KHAOZ_COST_WORKER_NS,
+    KHAOZ_COST_WORKER_WINDOWS,
+    KHAOZ_COST_SOLVER_ALLOCS,
+    KHAOZ_COST_SOLVER_BYTES,
+    KHAOZ_COST_BRIDGE_ALLOCS,
+    KHAOZ_COST_BRIDGE_BYTES,
+    KHAOZ_COST_ARENA_REQUESTS,
+    KHAOZ_COST_ARENA_BYTES,
+    KHAOZ_COST_COOK_CALLS,
+    KHAOZ_COST_COOK_NS,
+    KHAOZ_COST_CLOTH_MATERIAL,
+    KHAOZ_COST_CLOTH_CONTACT,
+    KHAOZ_COST_VENDOR_COLLISION,
+    KHAOZ_COST_VENDOR_SOLVE,
+    KHAOZ_COST_WORKER_COLLISION,
+    KHAOZ_COST_WORKER_SOLVE,
+    KHAOZ_COST_WORKER_COLLISION_CPU_NS,
+    KHAOZ_COST_WORKER_SOLVE_CPU_NS,
+    KHAOZ_COST_WORKER_CPU_MISSES,
+    KHAOZ_COST_COUNT
+};
+
+KHAOZ_API uint32_t KHAOZ_CALL khaoz_physics_cost_flags(void);
+/* Returns the source SHA length. A short buffer stays untouched. */
+KHAOZ_API uint32_t KHAOZ_CALL khaoz_physics_cost_source(uint8_t* dst, uint32_t cap);
+/* Returns the database digest length. A short buffer stays untouched. */
+KHAOZ_API uint32_t KHAOZ_CALL khaoz_physics_cost_database(uint8_t* dst, uint32_t cap);
+/* One scope per calling thread. Count-only scopes never read clocks. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_cost_begin(uint32_t timed);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_cost_end(uint64_t* values, uint32_t cap);
+/* Return the previous phase. Set -1 idle, 0 material, 1 contact, 2 surface, 3 draw, 4 transport or 5 unattributed. */
+typedef int32_t(KHAOZ_CALL* khaoz_cloth_cost_observer)(int32_t phase);
+/* Borrows a caller-thread observer until replaced or cleared. Each invocation preserves the solver FP environment. */
+KHAOZ_API void KHAOZ_CALL khaoz_physics_cost_cloth_observer(khaoz_cloth_cost_observer observer);
+
 /* Right-handed Y-up SI coordinates with XYZW quaternions. Zero tokens are invalid. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_world_create(const khaoz_world_desc* desc, khaoz_token* world);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_world_destroy(khaoz_token world);

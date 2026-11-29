@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <KhaozEngineFlattenHostNatives>false</KhaozEngineFlattenHostNatives>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../../../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
+    <ProjectReference Include="../../../KhaozEngine.Locomotion/KhaozEngine.Locomotion.csproj" />
+    <ProjectReference Include="../../../KhaozEngine.Attachments/KhaozEngine.Attachments.csproj" />
+    <InternalsVisibleTo Include="JoltSpike.Cost.Tests" />
+    <Compile Include="../../../KhaozEngine.Physics.Jolt.Tests/ClothFixturePacket.cs" Link="ClothFixturePacket.cs" />
+    <Compile Include="../../../KhaozEngine.Physics.Jolt.Tests/ClothReferenceMeasurements.cs" Link="ClothReferenceMeasurements.cs" />
+    <Compile Include="../../../KhaozEngine.Physics.Jolt.Tests/CapeFixtureBinding.cs" Link="CapeFixtureBinding.cs" />
+    <Compile Include="../../../KhaozEngine.Render.Tests/Render3D/ThreadCpuClock.cs" Link="ThreadCpuClock.cs" />
+    <EmbeddedResource Include="../../../KhaozEngine.Physics.Jolt.Tests/Fixtures/Cloth/reference.json" LogicalName="Cloth.reference.json" />
+    <EmbeddedResource Include="../../../KhaozEngine.Physics.Jolt.Tests/Fixtures/Cloth/portable-inputs.bin" LogicalName="Cloth.portable-inputs.bin" />
+    <None Update="Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

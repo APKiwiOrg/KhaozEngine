@@ -85,7 +85,7 @@ public sealed class WearableClothRoundThreeTests
     public void PendingFaceSolveReusesTheRecordedTick86Material()
     {
         ClothFixtureCase fixture = Reference.Value;
-        var bind = WearableClothTests.CapeBind(fixture);
+        var bind = CapeFixtureBinding.CapeBind(fixture);
         using var stream = typeof(WearableClothTests).Assembly.GetManifestResourceStream("Cloth.flat-tick-86.bin")!;
         using var reader = new BinaryReader(stream);
         Vector3[] opening = Read(), material = Read();
@@ -117,7 +117,7 @@ public sealed class WearableClothRoundThreeTests
         }
 
         static WearableClothSupport Support(ClothCapsule capsule, ulong id) =>
-            new(id, WearableClothTests.RigidPose(capsule), new(0, .5f * Vector3.Distance(capsule.A, capsule.B), 0),
+            new(id, CapeFixtureBinding.RigidPose(capsule), new(0, .5f * Vector3.Distance(capsule.A, capsule.B), 0),
                 capsule.Radius);
     }
 

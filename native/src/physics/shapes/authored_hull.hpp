@@ -1,5 +1,7 @@
 #pragma once
 
+#include "physics/world/cost_probe.hpp"
+
 #include "khaoz/khaoz_shapes.h"
 
 #include <span>
@@ -13,6 +15,6 @@ struct AuthoredPlane {
 };
 
 bool has_authored_volume(std::span<const khaoz_vec3> points);
-std::vector<uint32_t> authored_hull_corners(std::span<const khaoz_vec3> points);
+CostVector<uint32_t> authored_hull_corners(std::span<const khaoz_vec3> points);
 
 } // namespace khaoz::physics

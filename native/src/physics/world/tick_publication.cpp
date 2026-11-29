@@ -1,5 +1,7 @@
 #include "world.hpp"
 
+#include "cost_probe.hpp"
+
 #include "abi/last_error.hpp"
 #include "fp_scope.hpp"
 
@@ -35,13 +37,14 @@ khaoz_vec3 normalized(JPH::Vec3Arg v) noexcept {
 void ContactCollector::begin(size_t limit) {
     if (limit > capacity_) {
         storage_ = std::make_unique_for_overwrite<khaoz_contact_record[]>(limit);
+        record_bridge_allocation(limit * sizeof(khaoz_contact_record));
         capacity_ = limit;
     }
     limit_ = limit;
     next_.store(0, std::memory_order_relaxed);
 }
 
-bool ContactCollector::copy_to(std::vector<khaoz_contact_record>& records) const {
+bool ContactCollector::copy_to(CostVector<khaoz_contact_record>& records) const {
     const auto written = next_.load(std::memory_order_relaxed);
     if (written > limit_)
         return false;
@@ -103,8 +106,7 @@ bool World::capture_bodies() {
     return true;
 }
 
-bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
-                           std::vector<PlacedGeometry>* placements) const {
+bool World::capture_leaves(CostLeafBounds& records, uint64_t generation, CostVector<PlacedGeometry>* placements) const {
     records.clear();
     if (placements) {
         placements->clear();
@@ -159,15 +161,19 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
     // Jolt reserves at least four constraints even when the requested contact capacity is smaller.
     contacts_.begin_solve_order(size_t(std::max(contact_capacity_, 4u)) * collision_steps);
     try {
-        if (const auto status = start_cloth_tick(dt, collision_steps); status != KHAOZ_OK)
-            return status;
-        update_drives(dt);
-        prepare_rigid_response();
-        if (const auto status = update(dt, collision_steps); status != KHAOZ_OK) {
-            faulted_ = true;
-            return status;
+        {
+            const CostPhaseScope update_cost(CostPhase::update);
+            if (const auto status = start_cloth_tick(dt, collision_steps); status != KHAOZ_OK)
+                return status;
+            update_drives(dt);
+            prepare_rigid_response();
+            if (const auto status = update(dt, collision_steps); status != KHAOZ_OK) {
+                faulted_ = true;
+                return status;
+            }
+            finish_rigid_response();
         }
-        finish_rigid_response();
+        const CostPhaseScope capture_cost(CostPhase::capture);
         if (!contacts_.copy_to(pending_.contacts) || !capture_solve_order()) {
             faulted_ = true;
             abi::set_last_error("The step exceeded its contact evidence budget.");
@@ -228,7 +234,7 @@ khaoz_status World::read(uint64_t tick, RecordKind record_kind, void* dst, uint3
         if (tick != generation_)
             return KHAOZ_ERROR_STALE_HANDLE;
         const FpScope fp;
-        std::vector<khaoz_leaf_bounds> leaves;
+        CostLeafBounds leaves;
         if (!capture_leaves(leaves, generation_))
             return KHAOZ_ERROR_INTERNAL;
         return copy_records(std::span<const khaoz_leaf_bounds>(leaves), dst, cap, counts);

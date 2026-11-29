@@ -106,9 +106,5 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
         return resource;
     }
 
-    public void Dispose()
-    {
-        for (int i = _owned.Count - 1; i >= 0; --i) _owned[i].Dispose();
-        _owned.Clear();
-    }
+    public void Dispose() => ResourceConstruction.ReleaseOwned(_owned);
 }

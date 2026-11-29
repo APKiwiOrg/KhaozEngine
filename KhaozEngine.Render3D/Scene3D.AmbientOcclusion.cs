@@ -69,7 +69,7 @@ public sealed partial class Scene3D
         }
         catch (Exception failure)
         {
-            candidate?.Dispose();
+            if (candidate is not null) ResourceConstruction.TryRelease(candidate.Dispose);
             RefuseAmbientOcclusion(failure);
         }
     }

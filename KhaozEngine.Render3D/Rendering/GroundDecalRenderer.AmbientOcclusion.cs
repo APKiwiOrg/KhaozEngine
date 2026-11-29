@@ -18,10 +18,9 @@ internal sealed partial class GroundDecalRenderer
         GpuBlendAttachment attenuate = new(true, GpuBlendFactor.Zero, GpuBlendFactor.InverseSourceAlpha,
             GpuBlendFunction.Add, GpuBlendFactor.Zero, GpuBlendFactor.One, GpuBlendFunction.Add);
         var pipeline = construction.Own(Pipe(factory, outputs, GpuBlendAttachment.AlphaBlend, GpuComparison.Greater, shaders, attenuate));
-        pipeline.EnsureDeviceReady();
+        construction.Commit();
         _ambientBlobShaders = shaders;
         _ambientBlobPipeline = pipeline;
-        construction.Commit();
     }
 
     internal void ReleaseAmbientBlobPipeline()

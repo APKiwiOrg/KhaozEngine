@@ -155,9 +155,9 @@ namespace KhaozEngine.Render3D.Rendering
         {
             using var construction = new ResourceConstruction();
             var replacement = BuildPipelines(_gd.Factory, colorOutput, construction);
+            construction.Commit();
             var outgoing = (Alpha: _alphaPipe, Additive: _additivePipe, VoidAlpha: _voidAlphaPipe, VoidAdditive: _voidAdditivePipe);
             (_alphaPipe, _additivePipe, _voidAlphaPipe, _voidAdditivePipe) = replacement;
-            construction.Commit();
             _retired.Retire(outgoing.Alpha, outgoing.Additive, outgoing.VoidAlpha);
             _retired.Retire(outgoing.VoidAdditive);
         }

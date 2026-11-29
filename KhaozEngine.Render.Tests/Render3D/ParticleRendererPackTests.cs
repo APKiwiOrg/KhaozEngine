@@ -29,8 +29,10 @@ namespace KhaozEngine.Tests.Render3D
             Blend = BillboardBlend.Alpha,
         };
 
-        [Fact]
-        public void RefusedOutputRebuildKeepsTheWorkingPipelineAndCanBeRetried()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RefusedOutputRebuildKeepsTheWorkingPipelineAndCanBeRetried(bool refuseReadiness)
         {
             using var device = new FakeGpuDevice();
             var factory = (FakeGpuResourceFactory)device.Factory;
@@ -53,8 +55,12 @@ namespace KhaozEngine.Tests.Render3D
             var outputs = replacementTarget.ColorDepthFB.Outputs;
             Assert.NotEqual(workingTarget.ColorDepthFB.Outputs.Colour[0], outputs.Colour[0]);
             var refusal = new InvalidOperationException();
-            factory.PipelineCreationFailure = d => (d.ShaderSet as FakeShaderSet)?.Program?.Id == "effects.particle"
+            Exception? RefuseReplacement(GpuPipelineDescription d) => (d.ShaderSet as FakeShaderSet)?.Program?.Id == "effects.particle"
                 && d.Outputs.Colour[0] == outputs.Colour[0] ? refusal : null;
+            if (refuseReadiness)
+                factory.PipelineReadinessFailure = RefuseReplacement;
+            else
+                factory.PipelineCreationFailure = RefuseReplacement;
 
             Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() => particles.SetOutputs(outputs)));
             retired.BeginFrame();
@@ -64,9 +70,11 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Same(shaders, Assert.Single(factory.ShaderSets, set => !set.Disposed));
 
             factory.PipelineCreationFailure = null;
+            factory.PipelineReadinessFailure = null;
             particles.SetOutputs(outputs);
             var replacement = Draw(replacementTarget);
             Assert.NotSame(working, replacement);
+            if (refuseReadiness) Assert.True(replacement.DeviceReady);
             Assert.Equal(outputs.Colour, replacement.Request!.Value.Description.Outputs.Colour);
             Assert.False(working.Disposed);
             retired.BeginFrame();

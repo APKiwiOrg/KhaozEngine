@@ -9,16 +9,11 @@ internal readonly record struct EffectPipelineSet(IGpuPipeline? Primary, IGpuPip
     internal static EffectPipelineSet Build(IGpuShaderSet shaders, Func<IGpuShaderSet, IGpuPipeline> primary,
         Func<IGpuShaderSet, IGpuPipeline>? secondary = null)
     {
-        IGpuPipeline first = primary(shaders);
-        try
-        {
-            return new EffectPipelineSet(first, secondary?.Invoke(shaders));
-        }
-        catch
-        {
-            ResourceConstruction.TryRelease(first.Dispose);
-            throw;
-        }
+        using var construction = new ResourceConstruction();
+        var first = construction.Own(primary(shaders));
+        var second = secondary is null ? null : construction.Own(secondary(shaders));
+        construction.Commit();
+        return new EffectPipelineSet(first, second);
     }
 
     internal void Publish(ref EffectPipelineSet active, GpuRetireQueue? retired)

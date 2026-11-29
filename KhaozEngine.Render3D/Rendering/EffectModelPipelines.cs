@@ -39,19 +39,11 @@ internal sealed class EffectModelPipelines : IDisposable
     internal void Rebuild(in GpuOutputDescription outputs, GpuRetireQueue? retired, Func<IGpuShaderSet, IGpuPipeline> primary,
         Func<IGpuShaderSet, IGpuPipeline>? secondary = null)
     {
+        using var construction = new ResourceConstruction();
         IGpuShaderSet? pendingMotion = _motion;
-        EffectPipelineSet candidate;
-        try
-        {
-            candidate = _variants.Select(outputs, _ordinaryId, _motionId, () => _ordinary,
-                () => pendingMotion ??= Create(_motionId), shaders => EffectPipelineSet.Build(shaders, primary, secondary));
-        }
-        catch
-        {
-            if (_motion is null) pendingMotion?.Dispose();
-            throw;
-        }
-
+        var candidate = _variants.Select(outputs, _ordinaryId, _motionId, () => _ordinary,
+            () => pendingMotion ??= construction.Own(Create(_motionId)), shaders => EffectPipelineSet.Build(shaders, primary, secondary));
+        construction.Commit();
         _motion = pendingMotion;
         candidate.Publish(ref _active, retired);
         if (!ShadowVisibilityTargets.HasVisibility(outputs)) _variants.Release(retired);

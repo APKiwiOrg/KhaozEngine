@@ -43,12 +43,15 @@ namespace KhaozEngine.Render3D.Rendering
             construction.Commit();
         }
 
-        /// <summary>Rebuild the pipeline for a new target output description (e.g. multisampled for MSAA - a
-        /// pipeline's sample count must match its framebuffer). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Replace the pipeline for a new framebuffer output.</summary>
         public void SetOutputs(GpuOutputDescription targetOutput, GpuRetireQueue? retired = null)
         {
-            ResourceRetirement.Free(_pipeline, retired);
-            _pipeline = BuildPipeline(_gd.Factory, targetOutput);
+            using var construction = new ResourceConstruction();
+            var replacement = construction.Own(BuildPipeline(_gd.Factory, targetOutput));
+            construction.Commit();
+            var outgoing = _pipeline;
+            _pipeline = replacement;
+            ResourceRetirement.Free(outgoing, retired);
         }
 
         IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription targetOutput)

@@ -7,12 +7,11 @@ using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("NativeDeviceLifecycle")]
-public sealed class AmbientOcclusionGpuTests(ITestOutputHelper output)
+public sealed class AmbientOcclusionGpuTests
 {
     const int Width = 17, Height = 13;
 
@@ -54,7 +53,6 @@ public sealed class AmbientOcclusionGpuTests(ITestOutputHelper output)
         Assert.Equal(new Vector3(destination.R, destination.G, destination.B), Rgb(baseline, sample));
         Vector3 fullLoss = Rgb(baseline, sample) - Rgb(unattenuated, sample);
         Vector3 foggedLoss = Rgb(baseline, sample) - Rgb(fogged, sample);
-        output.WriteLine($"Receiver RGB loss before fog: {fullLoss}, fog-transmitted: {foggedLoss}, fogged alpha: {fogged[sample + 3]}");
         Assert.True(fullLoss.X > 0 && fullLoss.Y > 0 && fullLoss.Z > 0, $"Unattenuated RGB loss: {fullLoss}");
         Assert.True(foggedLoss.X > 0 && foggedLoss.Y > 0 && foggedLoss.Z > 0, $"Fogged RGB loss: {foggedLoss}");
         AssertLossNear("Unattenuated GLSL reference", fullLoss, new(.021484375f, .01416015625f, .007080078125f));

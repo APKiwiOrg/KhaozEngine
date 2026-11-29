@@ -113,8 +113,11 @@ public sealed class CompiledShaderFactoryConstructionTests
     [InlineData("distortion", "effects.distortion")]
     [InlineData("ground-decal", "decal.ground", true)]
     [InlineData("ground-decal", "decal.ground", true, true)]
+    [InlineData("billboard", "effects.billboard", true, true, true)]
+    [InlineData("distortion", "effects.distortion", false, false, true)]
+    [InlineData("ground-decal", "decal.ground", true, false, true)]
     public void InitialEffectPipelineRefusalReleasesAllOwnedResources(
-        string owner, string program, bool additive = false, bool borrowAtmosphere = false)
+        string owner, string program, bool additive = false, bool borrowAtmosphere = false, bool refuseReadiness = false)
     {
         using var gpu = new FakeGpuDevice(Backend);
         var handles = (FakeGpuResourceFactory)gpu.Factory;
@@ -124,8 +127,12 @@ public sealed class CompiledShaderFactoryConstructionTests
         using var atmosphere = borrowAtmosphere ? new AtmosphereBindings(device) : null;
         var refusal = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, "Pipeline refused.")
         { Label = program, Set = 0, Binding = 0 };
-        handles.PipelineCreationFailure = d => (d.ShaderSet as FakeShaderSet)?.Program?.Id == program
+        Exception? RefusePipeline(GpuPipelineDescription d) => (d.ShaderSet as FakeShaderSet)?.Program?.Id == program
             && (!additive || d.BlendAttachments[0].Equals(GpuBlendAttachment.Additive)) ? refusal : null;
+        if (refuseReadiness)
+            handles.PipelineReadinessFailure = RefusePipeline;
+        else
+            handles.PipelineCreationFailure = RefusePipeline;
 
         var caught = Assert.Throws<ShaderValidationException>(() => ConstructEffect(owner, device, retired, atmosphere));
 
@@ -142,6 +149,7 @@ public sealed class CompiledShaderFactoryConstructionTests
         AssertNoLiveResources(handles, factory, atmosphere);
 
         handles.PipelineCreationFailure = null;
+        handles.PipelineReadinessFailure = null;
         using (ConstructEffect(owner, device, retired, atmosphere))
             Assert.Contains(handles.Pipelines, p => !p.Disposed && p.Request?.Program?.Id == program);
         AssertNoLiveResources(handles, factory, atmosphere);

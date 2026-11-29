@@ -32,8 +32,10 @@ namespace KhaozEngine.Tests.Render3D
             => Assert.Equal(expected,
                 GroundDecalRenderer.AcceptsGroundReceiver(surfaceY, groundY, tolerance, maxStep, normalY));
 
-        [Fact]
-        public void RefusedOutputReplacementKeepsTheWorkingDecalPipelines()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RefusedOutputReplacementKeepsTheWorkingDecalPipelines(bool refuseReadiness)
         {
             using var device = new FakeGpuDevice();
             var factory = (FakeGpuResourceFactory)device.Factory;
@@ -46,23 +48,33 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(4, original.Count);
             var refusal = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, "Decal pipeline refused.")
             { Label = "decal.ground", Set = 0, Binding = 2 };
-            factory.PipelineCreationFailure = description => description.Outputs.Colour[0] == newOutput.Colour[0]
+            Exception? RefuseLastPipeline(GpuPipelineDescription description) => description.Outputs.Colour[0] == newOutput.Colour[0]
                 && description.DepthStencil.Comparison == GpuComparison.Equal
                 && description.BlendAttachments[0].Equals(GpuBlendAttachment.Additive) ? refusal : null;
+            if (refuseReadiness)
+                factory.PipelineReadinessFailure = RefuseLastPipeline;
+            else
+                factory.PipelineCreationFailure = RefuseLastPipeline;
 
             Assert.Same(refusal, Assert.Throws<ShaderValidationException>(() => renderer.SetOutputs(newOutput)));
             var candidates = factory.Pipelines.Where(p => p.Request?.Description.Outputs.Colour[0] == newOutput.Colour[0]).ToArray();
             Assert.NotEmpty(candidates);
+            if (refuseReadiness) Assert.Equal(original.Count, candidates.Length);
             Assert.All(candidates, p => Assert.True(p.Disposed));
             retired.FlushAll();
             Assert.All(original, p => Assert.False(p.Disposed));
             Assert.True(original.SetEquals(Draw(ordinary)));
 
             factory.PipelineCreationFailure = null;
+            factory.PipelineReadinessFailure = null;
             renderer.SetOutputs(newOutput);
             var current = Draw(replacement);
             Assert.Equal(original.Count, current.Count);
-            Assert.All(current, p => Assert.Equal(newOutput.Colour[0], p.Request!.Value.Description.Outputs.Colour[0]));
+            Assert.All(current, p =>
+            {
+                if (refuseReadiness) Assert.True(p.DeviceReady);
+                Assert.Equal(newOutput.Colour[0], p.Request!.Value.Description.Outputs.Colour[0]);
+            });
             Assert.All(original, p => Assert.False(p.Disposed));
             retired.FlushAll();
             Assert.All(original, p => Assert.True(p.Disposed));

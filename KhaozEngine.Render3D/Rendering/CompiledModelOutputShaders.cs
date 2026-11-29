@@ -25,18 +25,11 @@ internal sealed class CompiledModelOutputShaders(IGpuResourceFactory factory, IG
         if (_sets.TryGetValue(key, out var existing))
             return build(existing.Shaders);
 
-        var shaders = factory.CreateShaders(source.Get(id, output.Variant));
-        TResult candidate;
-        try
-        {
-            candidate = build(shaders);
-        }
-        catch
-        {
-            shaders.Dispose();
-            throw;
-        }
+        using var construction = new ResourceConstruction();
+        var shaders = construction.Own(factory.CreateShaders(source.Get(id, output.Variant)));
+        TResult candidate = build(shaders);
         _sets.Add(key, (shaders, output.AmbientSlot >= 0));
+        construction.Commit();
         return candidate;
     }
 

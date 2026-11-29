@@ -49,9 +49,12 @@ public sealed class AmbientOcclusionLifecycleTests
     }
 
     [Theory]
-    [InlineData("ao.composite", "")]
-    [InlineData("decal.ground", "ambient-blob")]
-    public void AoPipelineRefusalFreesTheCandidateAndAllowsAnOrdinaryFrameBeforeRetry(string id, string variant)
+    [InlineData("ao.composite", "", null)]
+    [InlineData("decal.ground", "ambient-blob", null)]
+    [InlineData("ao.composite", "", "ao.horizon")]
+    [InlineData("decal.ground", "ambient-blob", "ao.composite")]
+    public void AoPipelineRefusalFreesTheCandidateAndAllowsAnOrdinaryFrameBeforeRetry(
+        string id, string variant, string? refusedDisposal)
     {
         using var rig = new HeadlessSceneRig();
         var factory = rig.Factory;
@@ -63,9 +66,20 @@ public sealed class AmbientOcclusionLifecycleTests
             "The fake refused the AO pipeline layout.") { Label = id, Set = 0, Binding = 5 };
         int textures = factory.Textures.Count, sets = factory.ResourceSets.Count, buffers = factory.Buffers.Count;
         int framebuffers = factory.Framebuffers.Count, shaders = factory.ShaderSets.Count;
+        int pipelines = factory.Pipelines.Count;
+        FakePipeline? cleanupPipeline = null;
         factory.PipelineCreationFailure = description =>
-            description.ShaderSet is FakeShaderSet { Program: { } program }
-            && program.Id == id && program.Variant == variant ? failure : null;
+        {
+            if (description.ShaderSet is not FakeShaderSet { Program: { } program } ||
+                program.Id != id || program.Variant != variant)
+                return null;
+            if (refusedDisposal is not null)
+            {
+                cleanupPipeline = Assert.Single(factory.Pipelines.Skip(pipelines), p => p.Request?.ProgramId == refusedDisposal);
+                cleanupPipeline.OnDispose = () => throw new InvalidOperationException("AO pipeline disposal refused.");
+            }
+            return failure;
+        };
 
         rig.Scene.Post.AmbientOcclusion.Enabled = true;
         commands.Clear();
@@ -87,7 +101,16 @@ public sealed class AmbientOcclusionLifecycleTests
         Assert.All(factory.Buffers.Skip(buffers), buffer => Assert.True(buffer.Disposed));
         Assert.All(factory.Framebuffers.Skip(framebuffers), fb => Assert.True(fb.Disposed));
         Assert.All(factory.ShaderSets.Skip(shaders), shader => Assert.True(shader.Disposed));
-        Assert.True(Assert.Single(factory.Pipelines, p => p.Request is { Program: { Id: "ao.horizon" } }).Disposed);
+        var aoPipelines = factory.Pipelines.Skip(pipelines).Where(p =>
+            p.Request?.ProgramId is "ao.horizon" or "ao.composite").ToArray();
+        Assert.Contains(aoPipelines, pipeline => pipeline.Request?.ProgramId == "ao.horizon");
+        Assert.All(aoPipelines, pipeline => Assert.Equal(!ReferenceEquals(pipeline, cleanupPipeline), pipeline.Disposed));
+        if (refusedDisposal is not null)
+        {
+            Assert.NotNull(cleanupPipeline);
+            cleanupPipeline.OnDispose = null;
+            cleanupPipeline.Dispose();
+        }
         Assert.Same(ordinaryTarget, commands.Steps[^1].Framebuffer);
         Assert.False(ordinaryTarget.Disposed);
 

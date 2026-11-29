@@ -80,9 +80,11 @@ public sealed class TransparentMotionPipelineTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void RefusedSecondPipelineKeepsBothWorkingBlendsAndCanBeRetried(bool billboard)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void RefusedSecondPipelineKeepsBothWorkingBlendsAndCanBeRetried(bool billboard, bool refuseReadiness)
     {
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
@@ -127,9 +129,19 @@ public sealed class TransparentMotionPipelineTests
         var workingShaders = factory.ShaderSets.Where(shaders => !shaders.Disposed)
             .ToHashSet<FakeShaderSet>(ReferenceEqualityComparer.Instance);
         var refusal = new InvalidOperationException();
-        factory.PipelineCreationFailure = d => (d.ShaderSet as FakeShaderSet)?.Program?.Id == motionId
+        Exception? RefuseSecondPipeline(GpuPipelineDescription d) => (d.ShaderSet as FakeShaderSet)?.Program?.Id == motionId
             && d.BlendAttachments[0].Equals(refusedBlend) ? refusal : null;
+        if (refuseReadiness)
+            factory.PipelineReadinessFailure = RefuseSecondPipeline;
+        else
+            factory.PipelineCreationFailure = RefuseSecondPipeline;
         Assert.Same(refusal, Assert.Throws<InvalidOperationException>(Rebuild));
+        if (refuseReadiness)
+        {
+            var candidates = factory.Pipelines.Where(p => p.Request?.Program?.Id == motionId).ToArray();
+            Assert.Equal(working.Length, candidates.Length);
+            Assert.All(candidates, p => Assert.True(p.Disposed));
+        }
         Assert.Equal(working, DrawBlends(workingTarget.ModelFB));
         Assert.All(working, pipeline => Assert.False(pipeline.Disposed));
         Assert.DoesNotContain(factory.Pipelines, pipeline => !pipeline.Disposed && !working.Contains(pipeline));
@@ -137,6 +149,7 @@ public sealed class TransparentMotionPipelineTests
         Assert.Equal(0, retired.PendingCount);
 
         factory.PipelineCreationFailure = null;
+        factory.PipelineReadinessFailure = null;
         Rebuild();
         var active = DrawBlends(candidateTarget.ModelFB);
         Assert.Equal(working.Length, active.Length);
@@ -144,6 +157,7 @@ public sealed class TransparentMotionPipelineTests
         {
             Assert.DoesNotContain(pipeline, working);
             Assert.False(pipeline.Disposed);
+            if (refuseReadiness) Assert.True(pipeline.DeviceReady);
             Assert.Equal(motionId, pipeline.Request!.Value.Program!.Id);
         });
         Assert.All(working, pipeline => Assert.False(pipeline.Disposed));

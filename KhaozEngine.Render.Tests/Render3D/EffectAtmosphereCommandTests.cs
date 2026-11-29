@@ -136,6 +136,42 @@ public sealed class EffectAtmosphereCommandTests
             && p.DepthStencil is { DepthTestEnabled: true, DepthWriteEnabled: false, Comparison: GpuComparison.LessEqual });
     }
 
+    [Fact]
+    public void DepthLineReplacementKeepsTheWorkingPipelineWhenReadinessFails()
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        using var current = new RenderResources(device, 8, 8, hdrColor: false);
+        using var replacement = new RenderResources(device, 8, 8, hdrColor: true);
+        using var lines = new DepthLineRenderer(device, current.ColorDepthFB.Outputs);
+        var working = Draw(current.ColorDepthFB);
+        var refusal = new InvalidOperationException();
+        factory.PipelineReadinessFailure = _ => refusal;
+
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() => lines.SetOutputs(replacement.ColorDepthFB.Outputs, retired)));
+        Assert.True(Assert.Single(factory.Pipelines, pipeline => !ReferenceEquals(pipeline, working)).Disposed);
+        retired.FlushAll();
+        Assert.Same(working, Draw(current.ColorDepthFB));
+        Assert.False(working.Disposed);
+
+        factory.PipelineReadinessFailure = null;
+        lines.SetOutputs(replacement.ColorDepthFB.Outputs, retired);
+        var active = Draw(replacement.ColorDepthFB);
+        Assert.NotSame(working, active);
+        Assert.True(active.DeviceReady);
+        retired.FlushAll();
+        Assert.True(working.Disposed);
+
+        FakePipeline Draw(IGpuFramebuffer target)
+        {
+            IGpuPipeline? bound = null;
+            using var commands = new NullGpuCommandList { PipelineBinding = pipeline => bound = pipeline };
+            lines.Draw(commands, Matrix4x4.Identity, [default, default], target);
+            return Assert.IsType<FakePipeline>(bound);
+        }
+    }
+
     [Theory]
     [InlineData("overlay", false, false, 2)]
     [InlineData("overlay", false, true, 2)]

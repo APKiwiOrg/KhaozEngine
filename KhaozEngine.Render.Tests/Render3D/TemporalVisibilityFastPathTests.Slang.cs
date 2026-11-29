@@ -83,8 +83,17 @@ public sealed partial class TemporalVisibilityFastPathTests
                     LegacyWeight(row[4], 'x'), LegacyWeight(row[5], 'y'))));
         }
         Assert.Equal(36, Regex.Matches(history, @"\baddHistory\(").Count);
-        Assert.Equal("history.sum=mad(value,wx*wy,history.sum);history.weight=mad(wx,wy,history.weight);",
-            Function(Module, "voidaddHistory"));
+
+        string module = Module;
+        const string parameterName = @"([A-Za-z_]\w*)";
+        string[] parameters = Assert.Single(Captures(module,
+            $@"\bvoidaddHistory\(inoutHistoryAccumulation{parameterName},float{parameterName},float{parameterName},float{parameterName}\)"));
+        string steps = Regex.Replace(Function(module, "voidaddHistory"), @"(?<!\.)\b[A-Za-z_]\w*\b", match =>
+        {
+            int position = Array.IndexOf(parameters, match.Value);
+            return position < 0 ? match.Value : $"${position}";
+        });
+        Assert.Equal("$0.sum=mad($1,$2*$3,$0.sum);$0.weight=mad($2,$3,$0.weight);", steps);
     }
 
     [Fact]

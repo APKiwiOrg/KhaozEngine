@@ -215,8 +215,12 @@ def additional_occupancy(api, selected, known, critical):
     for run in runs.values():
         spike = workflow_path(run) in (WORKFLOW_PATH, CAMPAIGN_PATH)
         for job in all_attempt_jobs(api, run):
-            if job["conclusion"] == "skipped" or not job["runner_name"] or not job["started_at"] or not job["completed_at"]:
+            if job["conclusion"] == "skipped" or not job["runner_name"] or not job["started_at"]:
                 continue
+            if not job["completed_at"]:
+                if seconds(job["started_at"]) >= ended:
+                    continue
+                job = {**job, "completed_at": date(ended)}
             try:
                 row = job_times(job, run, job, spike)
             except (KeyError, ValueError) as error:

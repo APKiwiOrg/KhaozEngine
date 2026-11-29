@@ -106,6 +106,12 @@ class RoundThreeContracts(unittest.TestCase):
         self.assertEqual([(row["id"], row["overlap_seconds"]) for row in spike], [(100, 30)])
         self.assertEqual(background["seconds"], 0)
 
+    def test_running_spike_job_counts_until_the_queue_ends(self):
+        run = {**RUN, "id": 11, "status": "in_progress"}
+        job = {**runner_job(100, 2, 20, 50), "completed_at": None, "conclusion": None}
+        spike, _ = self.read_occupancy(OccupancyReads(run, [job]))
+        self.assertEqual([(row["id"], row["overlap_seconds"]) for row in spike], [(100, 40)])
+
     def test_earlier_attempt_job_counts_when_latest_attempt_is_outside_queue(self):
         run = {**RUN, "id": 11}
         earlier = runner_job(100, 1, 20, 50)

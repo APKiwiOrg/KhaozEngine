@@ -182,13 +182,14 @@ Rigid and skinned meshes, terrain, tile ground and foliage share the export. Ear
 attenuate the stored term by their blend coverage. Direct lights, emissive and fog in-scatter
 stay in the main colour attachment.
 
-After all opaque draws, the horizon pass reconstructs positions from the R32F zero-to-one device
+After all opaque draws, the bundled `ao.horizon` pass reconstructs positions from the R32F zero-to-one device
 depth and the current jittered projection. The depth colour clear equals the background red
 channel. The extra attachment's coverage disambiguates geometry at that same value. The pass
 integrates four horizon slices at half internal resolution using geometric normals and a world
-radius. Joint filtering and upsampling reject unrelated depths and normals. Composition subtracts
-only the occluded fraction of stored indirect RGB through the HDR framebuffer blend and preserves
-alpha. It completes before the opaque temporal copy, later effects, water and the TAA resolve.
+radius and stores loss in an R8 UNorm texture. The bundled `ao.composite` pass filters and upsamples
+that loss, rejecting unrelated depths and normals. Its full-resolution HDR framebuffer blend subtracts
+only the occluded fraction of stored indirect RGB and preserves alpha. It completes before the opaque
+temporal copy, later effects, water and the TAA resolve.
 Bloom and the HDR operator receive the resulting scene. AO has no independent history. The
 temporal resolve uses its existing motion, disocclusion and camera-cut handling on the composed
 frame. A change in the active AO settings invalidates previously shaded history.

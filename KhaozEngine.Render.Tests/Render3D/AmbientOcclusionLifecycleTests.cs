@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -9,6 +10,102 @@ namespace KhaozEngine.Tests.Render3D;
 
 public sealed class AmbientOcclusionLifecycleTests
 {
+    [Fact]
+    public void CompiledHorizonAndCompositeDrawToTheirOwnAttachments()
+    {
+        const int width = 65, height = 49;
+        using var rig = new HeadlessSceneRig();
+        using var commands = new RecordingGpuCommandList(rig.Factory.CreateCommandList()) { Steps = [] };
+        rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+        rig.Scene.Post.AmbientOcclusion.Enabled = true;
+        rig.Frame(width, height, commands: commands);
+
+        Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
+        var (horizon, horizonSet) = FindDraw(commands, "ao.horizon", "AO.horizon");
+        var loss = Assert.Single(horizon.Colour);
+        Assert.Equal(GpuPixelFormat.R8UNorm, loss.Format);
+        Assert.Equal((33u, 25u), (loss.Width, loss.Height));
+        Assert.Null(horizon.Outputs.Depth);
+
+        var (composite, compositeSet) = FindDraw(commands, "ao.composite", "AO.composite");
+        var color = Assert.Single(composite.Colour);
+        Assert.Equal(GpuPixelFormat.R16G16B16A16Float, color.Format);
+        Assert.Equal(((uint)width, (uint)height), (color.Width, color.Height));
+        Assert.NotNull(composite.Outputs.Depth);
+        Assert.Same(rig.Device.PointSampler, horizonSet.Resources[3]);
+        Assert.Same(rig.Device.PointSampler, compositeSet.Resources[3]);
+        Assert.Same(loss, compositeSet.Resources[5]);
+        var diffuse = horizonSet.Resources[2];
+        Assert.Same(diffuse, compositeSet.Resources[2]);
+        Assert.Contains(commands.FramebufferBindings.OfType<FakeFramebuffer>(), fb =>
+            fb.Colour.Length == 4 && ReferenceEquals(fb.Colour[0], color) && ReferenceEquals(fb.Colour[3], diffuse));
+        Assert.Contains(rig.Factory.Framebuffers, fb => fb.Colour.Length == 2
+            && ReferenceEquals(fb.Colour[0], color) && ReferenceEquals(fb.Colour[1], diffuse));
+    }
+
+    [Fact]
+    public void CompositePipelineRefusalFreesTheCandidateAndAllowsAnOrdinaryFrameBeforeRetry()
+    {
+        using var rig = new HeadlessSceneRig();
+        var factory = rig.Factory;
+        using var commands = new RecordingGpuCommandList(factory.CreateCommandList()) { Steps = [] };
+        rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+        rig.Frame(commands: commands);
+        var ordinaryTarget = Assert.IsType<FakeFramebuffer>(commands.Steps![^1].Framebuffer);
+        var failure = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch,
+            "The fake refused the composite layout.") { Label = "ao.composite", Set = 0, Binding = 5 };
+        int textures = factory.Textures.Count, sets = factory.ResourceSets.Count, buffers = factory.Buffers.Count;
+        int framebuffers = factory.Framebuffers.Count, shaders = factory.ShaderSets.Count;
+        factory.PipelineCreationFailure = description =>
+            description.ShaderSet is FakeShaderSet { Program: { Id: "ao.composite", Variant: "" } } ? failure : null;
+
+        rig.Scene.Post.AmbientOcclusion.Enabled = true;
+        commands.Clear();
+        rig.Frame(commands: commands);
+        Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, rig.Scene.EffectiveAmbientOcclusion);
+        Assert.Same(failure, rig.Scene.AmbientOcclusionFailure);
+        Assert.Equal(0, rig.Scene.AmbientOcclusionTextureBytes);
+        Assert.NotEmpty(factory.Textures.Skip(textures));
+        Assert.NotEmpty(factory.Buffers.Skip(buffers));
+        Assert.NotEmpty(factory.Framebuffers.Skip(framebuffers));
+        Assert.NotEmpty(factory.ResourceSets.Skip(sets));
+        Assert.NotEmpty(factory.ShaderSets.Skip(shaders));
+        Assert.All(factory.Textures.Skip(textures), texture => Assert.True(texture.Disposed));
+        Assert.All(factory.ResourceSets.Skip(sets), set =>
+        {
+            Assert.True(set.Disposed);
+            Assert.True(Assert.IsType<FakeResourceLayout>(set.Layout).Disposed);
+        });
+        Assert.All(factory.Buffers.Skip(buffers), buffer => Assert.True(buffer.Disposed));
+        Assert.All(factory.Framebuffers.Skip(framebuffers), fb => Assert.True(fb.Disposed));
+        Assert.All(factory.ShaderSets.Skip(shaders), shader => Assert.True(shader.Disposed));
+        Assert.True(Assert.Single(factory.Pipelines, p => p.Request is { Program: { Id: "ao.horizon" } }).Disposed);
+        Assert.Same(ordinaryTarget, commands.Steps[^1].Framebuffer);
+        Assert.False(ordinaryTarget.Disposed);
+
+        factory.PipelineCreationFailure = null;
+        rig.Frame();
+        Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, rig.Scene.EffectiveAmbientOcclusion);
+        rig.Scene.Post.AmbientOcclusion.Enabled = false;
+        rig.Frame();
+        rig.Scene.Post.AmbientOcclusion.Enabled = true;
+        rig.Frame();
+        Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
+        Assert.Null(rig.Scene.AmbientOcclusionFailure);
+    }
+
+    static (FakeFramebuffer Target, FakeResourceSet Set) FindDraw(RecordingGpuCommandList commands, string id, string layoutId)
+    {
+        var draw = Assert.Single(commands.Steps!, step =>
+            step.Pipeline is FakePipeline { Request: { Program: { Variant: "" } program } } && program.Id == id);
+        var pipeline = Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value.Description;
+        var bound = Assert.IsType<FakeResourceSet>(draw.Set0);
+        var layout = Assert.IsType<FakeResourceLayout>(Assert.Single(pipeline.ResourceLayouts));
+        Assert.Same(layout, bound.Layout);
+        Assert.Equal(VulkanDescriptorLimitTests.ShippedLayouts[layoutId].Elements, layout.Description.Elements);
+        return (Assert.IsType<FakeFramebuffer>(draw.Framebuffer), bound);
+    }
+
     [Fact]
     public void NativeTemporalRetainsItsBaseAttachmentsWhenAoHasNoSpareSlot()
     {

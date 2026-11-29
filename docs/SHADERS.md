@@ -20,14 +20,15 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.transmittance`, `sky.multi-scattering`, `sky.sky-view` | `AtmosphereRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.background` | `SkyRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.starfield` | `StarfieldRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/ao/programs.json` | `ao.horizon`, `ao.composite` | `OpaqueAmbientOcclusion` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`. Graphics owners call
 `CreateShaders(bundle.Get(id, variant))`. The ocean producer calls `CreateComputeShader(bundle.GetCompute(id, variant))`
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
-transitions, motion-vectors view, ocean FFT, atmosphere LUTs and backgrounds. The post programs import
-`khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output with the orientation and
-transparency settings.
+transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds and opaque ambient occlusion.
+The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
+with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
 defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
 FXAA samples mip zero because the final blit generates the mip chain after FXAA. Both bloom blur axes share
@@ -51,9 +52,14 @@ solar disc in `khaoz.atmosphere`. Its physical branch selects discs from uniform
 feather derivatives run before the planet-limb test discards radiance. The starfield hashes a fixed cell
 grid in screen space. Both renderers load their programs at construction and reuse the shader sets when
 the output pipeline is rebuilt.
+The AO passes share geometry reconstruction through `khaoz.aoGeometry` and use integer mip-zero texels.
+Both layouts keep the point sampler at set 0, binding 3. The 160-byte frame block at binding 4 stores
+the inverse jittered projection, view matrix, projection scale and AO parameters in that order.
+The composite also binds the half-resolution loss texture at binding 5. See the
+[render pipeline](RENDER-PIPELINE.md#opaque-ambient-occlusion) for formats, blend and scheduling.
 The Effects shaders use `TonemapCommonGlsl` for display-space overlays. Render3D's remaining GLSL fullscreen
-stage, `ShaderSources.FullscreenVert`, serves ambient occlusion, target outlines and the
-temporal resolve and its supporting passes. GLSL graphics programs go through
+stage, `ShaderSources.FullscreenVert`, serves target outlines and the temporal resolve and its supporting
+passes. GLSL graphics programs go through
 `CreateShadersFromSpirv`. The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Ocean FFT
@@ -119,7 +125,7 @@ A project lists its programs in a `programs.json` beside its sources:
 A root manifest can list `include`, `programs`, or both:
 
 ```json
-{ "include": ["ocean/programs.json", "post/programs.json", "sky/programs.json"] }
+{ "include": ["ao/programs.json", "ocean/programs.json", "post/programs.json", "sky/programs.json"] }
 ```
 
 Each include uses `/` and points to a `programs.json` one folder below the root manifest. The family folder

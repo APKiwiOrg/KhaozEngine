@@ -1035,7 +1035,8 @@ This applies even when optional post effects are disabled. See the [compiled sha
   radius is `RadiusMeters = 1.05f` and `Strength = 0.5f` caps the local loss at half of the
   opaque indirect diffuse light. It uses device depth and geometric normals at internal resolution,
   so an occluder must be visible in the frame. Direct and emissive lighting and fog in-scatter keep
-  their contribution. Native TAA resolves the shaded opaque scene with the rest of the frame.
+  their contribution. The [bundled AO passes](../docs/RENDER-PIPELINE.md#opaque-ambient-occlusion)
+  compute loss at half resolution and apply it before Native TAA resolves the shaded opaque scene.
   AO requires HDR, a single-sample scene target and a spare MRT attachment. Read
   `scene.EffectiveAmbientOcclusion`, `AmbientOcclusionFailure` and `AmbientOcclusionTextureBytes`
   for the effective path, resource failure and texture payload. Off by default.

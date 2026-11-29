@@ -19,17 +19,20 @@ internal sealed record Ray(Vector3 Start, Vector3 Axis, float Range) : PhysicsFi
 internal sealed record Sweep(Vector3 Start, Vector3 Axis, float Range, float Radius, float Length) : PhysicsFixtureOp;
 internal sealed record Advance(float Dt) : PhysicsFixtureOp;
 internal sealed record Sample : PhysicsFixtureOp;
+internal sealed record InstallHull(uint Id, Vector3 Position, Vector3[] Vertices) : PhysicsFixtureOp;
 
 internal static class PhysicsFixtureStream
 {
     private const uint Magic = 0x58464A4B;
-    private const uint Schema = 1;
+    private const uint Schema = 2;
 
     internal static IReadOnlyList<PhysicsFixtureOp> Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
         using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-        if (reader.ReadUInt32() != Magic || reader.ReadUInt32() != Schema)
+        uint magic = reader.ReadUInt32();
+        uint schema = reader.ReadUInt32();
+        if (magic != Magic || schema is < 1 or > Schema)
             throw new InvalidDataException("The fixture format is unsupported.");
         uint count = reader.ReadUInt32();
         var operations = new List<PhysicsFixtureOp>();
@@ -49,12 +52,24 @@ internal static class PhysicsFixtureStream
                 10 => new Sweep(Vector(), Vector(), Scalar(), Scalar(), Scalar()),
                 11 => new Advance(Scalar()),
                 12 => new Sample(),
+                13 when schema >= 2 => new InstallHull(Id(), Vector(), HullVertices()),
                 _ => throw new InvalidDataException($"Unknown fixture operation at row {index}."),
             });
         }
         if (operations.Count == 0 || operations[^1] is not Sample || stream.ReadByte() != -1)
             throw new InvalidDataException("The fixture must end at its last declared tick.");
         return operations;
+
+        Vector3[] HullVertices()
+        {
+            uint vertexCount = reader.ReadUInt32();
+            if (vertexCount is < 4 or > ushort.MaxValue)
+                throw new InvalidDataException("The fixture hull has an invalid vertex count.");
+            var vertices = new Vector3[vertexCount];
+            for (int index = 0; index < vertices.Length; index++)
+                vertices[index] = Vector();
+            return vertices;
+        }
 
         uint Id()
         {

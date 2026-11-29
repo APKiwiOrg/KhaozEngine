@@ -195,6 +195,7 @@ void trace_joint(const TraceFields& trace, const ConstraintEntry& entry) {
         trace.real("maximum", distance.GetMaxDistance());
         trace_spring(trace.group("limitSpring"), distance.GetLimitsSpringSettings());
         trace.real("positionLambda", distance.GetTotalLambdaPosition());
+        trace.vector("retainedNormal", distance.GetWorldSpaceNormal());
         break;
     }
     case JPH::EConstraintSubType::Point:
@@ -287,6 +288,8 @@ khaoz_status World::read_trace_settings(uint8_t* dst, uint32_t cap, khaoz_counts
         fields.group("solverOrder").bits(indexed("body", i), body_order[i].second);
 
     trace_contact_cache(fields.group("contactCache"), physics_, live_bodies);
+    for (const auto& path : completed_.solve_order)
+        fields.group("solveOrder").bits(path, 1);
 
     std::vector<const ConstraintEntry*> joints;
     std::unordered_map<const JPH::Constraint*, uint64_t> joint_ids;

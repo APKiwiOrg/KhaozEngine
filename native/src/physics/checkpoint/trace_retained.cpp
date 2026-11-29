@@ -23,6 +23,8 @@ class LiveContactFilter final : public JPH::StateRecorderFilter {
     const LiveBodies& bodies_;
 };
 
+} // namespace
+
 std::string shape_address(const BodyEntry& body, uint32_t packed) {
     JPH::SubShapeID remainder;
     remainder.SetValue(packed);
@@ -40,7 +42,7 @@ std::string shape_address(const BodyEntry& body, uint32_t packed) {
                 throw std::logic_error("Invalid compound address in the solver contact cache.");
             const auto index = compound.GetSubShapeIndexFromID(remainder, remainder);
             const auto& child = compound.GetSubShape(index);
-            address += authored_compound ? indexed("leaf", child.mUserData) : indexed("part", index);
+            address += indexed(authored_compound ? "leaf" : "part", child.mUserData);
             authored_compound = false;
             shape = child.mShape.GetPtr();
             continue;
@@ -54,6 +56,8 @@ std::string shape_address(const BodyEntry& body, uint32_t packed) {
         return address.empty() ? "leaf[0]" : address;
     }
 }
+
+namespace {
 
 struct ContactKey {
     uint32_t body_a;

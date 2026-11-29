@@ -87,7 +87,8 @@ bool append_pyramids(JPH::StaticCompoundShapeSettings& compound, std::span<const
         RepresentedGeometry audit;
         if (piece->GetNumPoints() != vertices.size() || !audit_hull(*piece, vertices, audit, error))
             return false;
-        compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), piece);
+        const auto piece_id = uint32_t(compound.mSubShapes.size()) + 1u;
+        compound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), piece, piece_id);
         first = last;
     }
     return true;

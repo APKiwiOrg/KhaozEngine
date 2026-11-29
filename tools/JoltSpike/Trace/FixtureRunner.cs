@@ -32,6 +32,9 @@ internal static class FixtureRunner
                     case InstallBody body:
                         Install(body);
                         break;
+                    case InstallHull hull:
+                        statics.Add(hull.Id, world.AddStatic(new ConvexHullShape(hull.Vertices), Pose.At(hull.Position)));
+                        break;
                     case EvictStatic evict:
                         world.RemoveStatic(statics[evict.Id]);
                         statics.Remove(evict.Id);

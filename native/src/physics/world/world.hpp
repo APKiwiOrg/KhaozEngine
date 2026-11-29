@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -85,9 +86,22 @@ class StepScratch final : public JPH::TempAllocator {
     std::atomic<bool> exceeded_ = false;
 };
 
+struct SolveContact {
+    uint32_t step;
+    uint32_t island;
+    uint32_t order;
+    uint32_t shape_a;
+    uint32_t shape_b;
+    uint64_t body_a;
+    uint64_t body_b;
+    uint64_t island_candidate;
+};
+
 class ContactCollector final : public JPH::ContactListener {
   public:
     void begin(size_t limit);
+    void begin_solve_order(size_t limit);
+    bool copy_solve_order(std::vector<SolveContact>& records) const;
     bool copy_to(std::vector<khaoz_contact_record>& records) const;
 
   private:
@@ -96,11 +110,15 @@ class ContactCollector final : public JPH::ContactListener {
     void OnContactPersisted(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold,
                             JPH::ContactSettings& settings) override;
     void record(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold) noexcept;
+    void OnContactSolveOrder(uint32_t step, uint32_t island, uint32_t order, const JPH::Body& a, const JPH::Body& b,
+                             const JPH::SubShapeID& shape_a, const JPH::SubShapeID& shape_b) noexcept override;
 
     std::unique_ptr<khaoz_contact_record[]> storage_;
     size_t capacity_ = 0;
     size_t limit_ = 0;
     std::atomic<uint64_t> next_ = 0;
+    std::vector<SolveContact> solve_order_;
+    std::atomic<size_t> next_solve_contact_ = 0;
 };
 
 struct BodyEntry {
@@ -200,6 +218,7 @@ class World {
     void finish_cloth_tick(bool accept) noexcept;
     khaoz_status update(float dt, uint32_t collision_steps);
     bool capture_bodies();
+    bool capture_solve_order();
     bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
                         std::vector<PlacedGeometry>* placements = nullptr) const;
     const BodyEntry* find_body(uint64_t logical_id) const noexcept;
@@ -208,6 +227,7 @@ class World {
         uint64_t id = 0;
         std::vector<khaoz_body_record> bodies;
         std::vector<khaoz_contact_record> contacts;
+        std::vector<std::string> solve_order;
         std::vector<khaoz_leaf_bounds> leaves;
         std::vector<PlacedGeometry> leaf_placements;
     };

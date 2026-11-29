@@ -353,9 +353,12 @@ Ordinary queries recheck a candidate's current body bounds under the body read l
 use a final scalar-bit tie break. The trace retains the completed rigid body state, queries in
 fixture order and normalized contact rows ordered by logical body IDs and scalar bits. It also
 captures live solver settings for gravity, authored geometry, body response and sleep, and connected
-constraint frames and drives. Retained sleep timers, sleep test spheres, joint impulses and the
-live contact cache are included because later steps reuse them. Solver ordering uses logical
-body and constraint IDs, and cached features are named by their shape addresses.
+constraint frames and drives. Retained sleep timers, sleep test spheres, joint impulses, the
+distance joint's retained normal and the live contact cache are included because later steps reuse
+them. The trace records the sorted velocity-solver contacts for each island and collision substep
+before batch splitting. Island and contact keys use logical IDs and authored shape addresses,
+including engine-assigned partition piece IDs. Checkpoint restore retains the order of the last
+completed tick.
 Each tick stores named scalars and a SHA-256 over their little-endian encoding. The trace reader
 verifies the stored digest against the fields. Cosmetic and managed movement
 data stay outside the trace.
@@ -372,7 +375,7 @@ Use `--restore-tick 32` to sample the restored world's retained tick and then co
 Comparison prints `mismatches=0` on equality. A mismatch names the first tick, scalar path and
 expected and actual bits and exits with status 1.
 
-Fixture schema 1 starts with ASCII `KJFX`, a 32-bit schema and a 32-bit operation count.
+Fixture schemas 1 and 2 start with ASCII `KJFX`, a 32-bit schema and a 32-bit operation count.
 Each operation starts with a one-byte tag. IDs are 32-bit unsigned, vectors are three binary32
 values and other scalars are binary32. Multibyte fields are little-endian.
 
@@ -390,3 +393,4 @@ values and other scalars are binary32. Multibyte fields are little-endian.
 | 10 | Capsule sweep | Start, direction, range, radius, segment length |
 | 11 | Advance | Timestep |
 | 12 | Sample | No payload |
+| 13 | Install hull (schema 2) | Fixture body ID, position, unsigned 32-bit vertex count, vertex vectors |

@@ -27,6 +27,11 @@ public sealed class PhysicsCheckpointTests
         Assert.Contains(retained, field => field.Path == "constraint[1].solver.positionLambda.y" && field.Bits != 0);
         Assert.Contains(retained, field => field.Path.StartsWith("contactCache.", StringComparison.Ordinal) &&
             field.Path.EndsWith(".normalLambda", StringComparison.Ordinal) && field.Bits != 0);
+        var restoredTick = Assert.Single(actual.Ticks, sample => sample.Tick == 32);
+        Assert.Contains(restoredTick.Fields, field => field.Path.StartsWith("solveOrder.", StringComparison.Ordinal) &&
+            field.Path.Contains("part[", StringComparison.Ordinal));
+        Assert.Contains(restoredTick.Fields, field => field.Path.StartsWith("contactCache.", StringComparison.Ordinal) &&
+            field.Path.Contains("part[", StringComparison.Ordinal));
         Assert.Null(CanonicalTickFields.FirstDifference(expected, actual));
         Assert.Equal(expected.Ticks.Length, actual.Ticks.Length);
         foreach (var (a, b) in expected.Ticks.Zip(actual.Ticks))

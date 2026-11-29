@@ -334,6 +334,12 @@ void World::save_tick(CheckpointWriter& out) const {
     out.count(tick.contacts.size());
     for (const auto& row : tick.contacts)
         contact_record(out, row);
+    out.count(tick.solve_order.size());
+    for (const auto& name : tick.solve_order) {
+        out.count(name.size());
+        for (const auto byte : name)
+            out(uint8_t(byte));
+    }
     out.count(tick.leaf_placements.size());
     for (const auto& placed : tick.leaf_placements) {
         const auto* live = find_body(placed.logical_id);
@@ -357,6 +363,14 @@ void World::restore_tick(CheckpointReader& in) {
     tick.contacts.resize(in.count(68));
     for (auto& row : tick.contacts)
         contact_record(in, row);
+    const auto order_count = in.count(5);
+    tick.solve_order.reserve(order_count);
+    for (uint32_t i = 0; i < order_count; ++i) {
+        const auto name = in.blob();
+        if (name.empty())
+            throw InvalidCheckpoint{};
+        tick.solve_order.emplace_back(name.begin(), name.end());
+    }
     const auto placements = in.count(53, body_capacity_);
     tick.leaf_placements.reserve(placements);
     for (uint32_t row = 0; row < placements; ++row) {

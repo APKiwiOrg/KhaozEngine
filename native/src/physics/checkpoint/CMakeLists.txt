@@ -17,6 +17,7 @@ set(checkpoint_fp_boundaries
 
 target_sources(khaoz_native_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/src/abi/checkpoint_abi.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/contact_solve_trace.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/trace_retained.cpp"
     ${checkpoint_fp_boundaries})
 target_include_directories(khaoz_native_objects PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
@@ -30,6 +31,8 @@ set_property(SOURCE ${checkpoint_fp_boundaries} TARGET_DIRECTORY khaoz_native_ob
     APPEND PROPERTY COMPILE_OPTIONS ${checkpoint_fp_options})
 
 if(BUILD_TESTING)
-    target_sources(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/test_physics_checkpoint.cpp")
+    target_sources(khaoz_native_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/tests/test_physics_checkpoint.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_checkpoint_solver_trace.cpp")
     add_test(NAME physics_checkpoint COMMAND khaoz_native_tests --test-suite=physics_checkpoint)
 endif()

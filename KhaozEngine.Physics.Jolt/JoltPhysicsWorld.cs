@@ -154,8 +154,11 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         {
             var bodies = CopyTick<khaoz_body_record>(pending, khaoz_record_kind.KHAOZ_RECORD_BODY);
             var contacts = CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT);
+            long proofStart = JoltCostScope.Mark();
+            long priorCopies = JoltCostScope.CopyTicks;
             if (!_proofEvidence.TryStage(pending, generation, out var staged))
                 throw new PhysicsEvidencePublicationException(pending, generation);
+            JoltCostScope.Published(proofStart, priorCopies);
             var evidence = new TickEvidence(pending, bodies, contacts);
             if (!sessions.IsEmpty)
             {
@@ -169,9 +172,12 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
                 }
             }
             PhysicsBatch.Check(_native.Publish(pending, true, &completed));
+            proofStart = JoltCostScope.Mark();
+            priorCopies = JoltCostScope.CopyTicks;
             _proofEvidence.Published(generation, staged);
             _evidence = evidence;
             _geometryGeneration = generation;
+            JoltCostScope.Published(proofStart, priorCopies);
         }
         catch
         {

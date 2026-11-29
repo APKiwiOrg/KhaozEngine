@@ -1,0 +1,215 @@
+#include "cost_probe.hpp"
+
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Core/Memory.h>
+
+#include <array>
+#include <atomic>
+#include <bit>
+#include <chrono>
+#include <optional>
+
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <pthread.h>
+#elif defined(__linux__)
+#include <pthread.h>
+#include <time.h>
+#endif
+
+namespace khaoz::physics {
+namespace {
+
+using Metrics = std::array<std::atomic<uint64_t>, KHAOZ_COST_COUNT>;
+
+struct Observation {
+    Metrics values{};
+    bool timed = false;
+};
+
+thread_local Observation storage;
+thread_local Observation* caller = nullptr;
+thread_local bool cost_worker = false;
+std::atomic<Observation*> workers = nullptr;
+JPH::AllocateFunction allocate_original;
+JPH::ReallocateFunction reallocate_original;
+JPH::AlignedAllocateFunction aligned_original;
+
+#if defined(__APPLE__) || defined(__linux__)
+std::array<std::atomic<pthread_t>, 3> worker_handles{};
+#endif
+
+void add(Observation* observation, khaoz_cost_metric index, uint64_t value) noexcept {
+    if (observation)
+        observation->values[index].fetch_add(value, std::memory_order_relaxed);
+}
+
+Observation* jolt_observation() noexcept { return cost_worker ? workers.load(std::memory_order_acquire) : caller; }
+
+void record_jolt(void* memory, std::size_t size) noexcept {
+    if (memory) {
+        auto* observation = jolt_observation();
+        add(observation, KHAOZ_COST_SOLVER_ALLOCS, 1);
+        add(observation, KHAOZ_COST_SOLVER_BYTES, size);
+    }
+}
+
+void* allocate(std::size_t size) {
+    void* memory = allocate_original(size);
+    record_jolt(memory, size);
+    return memory;
+}
+
+void* reallocate(void* prior, std::size_t old_size, std::size_t size) {
+    void* memory = reallocate_original(prior, old_size, size);
+    record_jolt(memory, size);
+    return memory;
+}
+
+void* aligned(std::size_t size, std::size_t alignment) {
+    void* memory = aligned_original(size, alignment);
+    record_jolt(memory, size);
+    return memory;
+}
+
+uint64_t timestamp() noexcept {
+    return uint64_t(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+}
+
+std::optional<uint64_t> pool_cpu() noexcept {
+#if defined(__APPLE__) || defined(__linux__)
+    uint64_t total = 0;
+    for (auto& slot : worker_handles) {
+        const auto handle = slot.load(std::memory_order_acquire);
+        if (handle == pthread_t{})
+            continue;
+#if defined(__APPLE__)
+        std::array<integer_t, THREAD_BASIC_INFO_COUNT> words{};
+        mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+        const auto port = pthread_mach_thread_np(handle);
+        if (thread_info(port, THREAD_BASIC_INFO, words.data(), &count) != KERN_SUCCESS || count != words.size())
+            return std::nullopt;
+        const auto info = std::bit_cast<thread_basic_info_data_t>(words);
+        total += (uint64_t(info.user_time.seconds) + uint64_t(info.system_time.seconds)) * 1'000'000'000 +
+                 (uint64_t(info.user_time.microseconds) + uint64_t(info.system_time.microseconds)) * 1000;
+#else
+        clockid_t clock{};
+        timespec value{};
+        if (pthread_getcpuclockid(handle, &clock) != 0 || clock_gettime(clock, &value) != 0)
+            return std::nullopt;
+        total += uint64_t(value.tv_sec) * 1'000'000'000 + uint64_t(value.tv_nsec);
+#endif
+    }
+    return total;
+#else
+    return std::nullopt;
+#endif
+}
+
+std::pair<khaoz_cost_metric, khaoz_cost_metric> metrics(CostPhase phase) noexcept {
+    switch (phase) {
+    case CostPhase::update:
+        return {KHAOZ_COST_UPDATE_CALLS, KHAOZ_COST_UPDATE_NS};
+    case CostPhase::capture:
+        return {KHAOZ_COST_CAPTURE_CALLS, KHAOZ_COST_CAPTURE_NS};
+    case CostPhase::copy:
+        return {KHAOZ_COST_COPY_CALLS, KHAOZ_COST_COPY_NS};
+    case CostPhase::publish:
+        return {KHAOZ_COST_PUBLISH_CALLS, KHAOZ_COST_PUBLISH_NS};
+    case CostPhase::cook:
+        return {KHAOZ_COST_COOK_CALLS, KHAOZ_COST_COOK_NS};
+    }
+    std::terminate();
+}
+
+} // namespace
+
+bool begin_cost_observation(bool timed) noexcept {
+    if (caller)
+        return false;
+    for (auto& value : storage.values)
+        value.store(0, std::memory_order_relaxed);
+    storage.timed = timed;
+    caller = &storage;
+    return true;
+}
+
+bool end_cost_observation(uint64_t* values) noexcept {
+    if (!caller)
+        return false;
+    for (std::size_t index = 0; index < storage.values.size(); ++index)
+        values[index] = storage.values[index].load(std::memory_order_relaxed);
+    caller = nullptr;
+    return true;
+}
+
+void register_cost_worker([[maybe_unused]] int index) noexcept {
+    cost_worker = true;
+#if defined(__APPLE__) || defined(__linux__)
+    if (index >= 0 && std::size_t(index) < worker_handles.size())
+        worker_handles[std::size_t(index)].store(pthread_self(), std::memory_order_release);
+#endif
+}
+
+void install_cost_allocator() noexcept {
+    JPH::RegisterDefaultAllocator();
+    allocate_original = JPH::Allocate;
+    reallocate_original = JPH::Reallocate;
+    aligned_original = JPH::AlignedAllocate;
+    JPH::Allocate = allocate;
+    JPH::Reallocate = reallocate;
+    JPH::AlignedAllocate = aligned;
+}
+
+void record_arena_request(std::size_t bytes) noexcept {
+    auto* observation = jolt_observation();
+    add(observation, KHAOZ_COST_ARENA_REQUESTS, 1);
+    add(observation, KHAOZ_COST_ARENA_BYTES, bytes);
+}
+
+void record_bridge_allocation(std::size_t bytes) noexcept {
+    add(caller, KHAOZ_COST_BRIDGE_ALLOCS, 1);
+    add(caller, KHAOZ_COST_BRIDGE_BYTES, bytes);
+}
+
+CostPhaseScope::CostPhaseScope(CostPhase phase) noexcept : phase_(phase) {
+    if (!caller)
+        return;
+    const auto [calls, _] = metrics(phase_);
+    add(caller, calls, 1);
+    timed_ = caller->timed;
+    if (timed_)
+        start_ = timestamp();
+}
+
+CostPhaseScope::~CostPhaseScope() {
+    if (timed_)
+        add(caller, metrics(phase_).second, timestamp() - start_);
+}
+
+CostWorkerScope::CostWorkerScope() noexcept {
+    if (!caller)
+        return;
+    workers.store(caller, std::memory_order_release);
+    if (caller->timed)
+        if (const auto sample = pool_cpu()) {
+            start_ = *sample;
+            timed_ = true;
+        }
+}
+
+CostWorkerScope::~CostWorkerScope() {
+    if (!caller)
+        return;
+    workers.store(nullptr, std::memory_order_release);
+    if (timed_)
+        if (const auto sample = pool_cpu(); sample && *sample >= start_) {
+            add(caller, KHAOZ_COST_WORKER_NS, *sample - start_);
+            add(caller, KHAOZ_COST_WORKER_WINDOWS, 1);
+        }
+}
+
+} // namespace khaoz::physics

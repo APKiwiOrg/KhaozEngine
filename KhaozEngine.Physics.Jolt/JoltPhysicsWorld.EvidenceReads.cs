@@ -55,6 +55,7 @@ internal sealed partial class JoltPhysicsWorld
     private unsafe int ReadEvidence(ulong address, uint kind, bool shapeGeometry, void* payload, uint capacity,
         ref khaoz_counts counts, khaoz_vec3? previewOrigin)
     {
+        long copying = JoltCostScope.Mark();
         int status;
         fixed (khaoz_counts* output = &counts)
         {
@@ -66,6 +67,7 @@ internal sealed partial class JoltPhysicsWorld
             else
                 status = _native.Read(address, (khaoz_record_kind)kind, payload, capacity, output);
         }
+        JoltCostScope.Copied(copying);
         GC.KeepAlive(_native);
         return _evidenceReadInterceptor is { } intercept
             ? intercept(shapeGeometry, kind, payload, status, ref counts)

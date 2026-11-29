@@ -15,6 +15,8 @@ on:
       - KhaozEngine.Physics.Jolt/**
       - KhaozEngine.Physics.Jolt.Tests/**
       - native/**
+      - tools/JoltSpike/Cost/**
+      - tools/JoltSpike/Cost.Tests/**
 
 concurrency:
   group: m3-jolt-spike-pr-${{ github.event.pull_request.number }}
@@ -192,6 +194,15 @@ jobs:
             --results-directory stage/receipt 2>&1 | tee stage/receipt/loader.log
           python native/scripts/check-required-tests.py stage/receipt/loader.trx --minimum 6 \
             --require 'KhaozEngine.Tests.Physics.Jolt.NativeLoaderTests.*' | tee stage/receipt/loader-counts.txt
+
+      - name: 'Test: untimed cost receipts'
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          dotnet test tools/JoltSpike/Cost.Tests -c Release -p:KhaozNativeLibPath="$PWD/$BUILD_DIR" \
+            --logger 'trx;LogFileName=cost-smoke.trx' --results-directory stage/receipt
+          python native/scripts/check-required-tests.py stage/receipt/cost-smoke.trx \
+            --require 'KhaozEngine.Tests.Physics.Jolt.Cost.CostAttributionTests.RealReceiptSmokeUsesPairedPhysicsAndVisibleClothWithoutClocks'
 
       - name: Stage cloth qualification fixtures
         if: matrix.rid == 'linux-x64'

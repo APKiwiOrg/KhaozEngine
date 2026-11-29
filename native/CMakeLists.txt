@@ -70,6 +70,21 @@ target_include_directories(khaoz_native_objects PUBLIC "${CMAKE_CURRENT_SOURCE_D
 target_include_directories(khaoz_native_objects PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_objects PRIVATE Threads::Threads Jolt)
 
+set(KHAOZ_COST_SOURCE_SHA "" CACHE STRING "Full detached checkout SHA for a cost artifact")
+if(NOT KHAOZ_COST_SOURCE_SHA STREQUAL "")
+    string(LENGTH "${KHAOZ_COST_SOURCE_SHA}" cost_source_length)
+    if(NOT cost_source_length EQUAL 40 OR NOT KHAOZ_COST_SOURCE_SHA MATCHES "^[0-9a-f]+$")
+        message(FATAL_ERROR "A cost artifact requires a full lowercase Git SHA")
+    endif()
+    find_package(Git REQUIRED)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+                    OUTPUT_VARIABLE cost_checkout OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    if(NOT cost_checkout STREQUAL KHAOZ_COST_SOURCE_SHA)
+        message(FATAL_ERROR "The native cost artifact SHA differs from its checkout")
+    endif()
+endif()
+target_compile_definitions(khaoz_native_objects PRIVATE "KHAOZ_COST_CHECKOUT=\"${KHAOZ_COST_SOURCE_SHA}\"")
+
 add_library(khaoz_native SHARED)
 target_include_directories(khaoz_native PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(khaoz_native PRIVATE khaoz_native_objects Threads::Threads Jolt)

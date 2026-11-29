@@ -2,7 +2,12 @@
 """Verify the Release compiler options for the Jolt spike."""
 
 import argparse
+import ctypes
+import hashlib
+import json
+import os
 import re
+import subprocess
 from collections import Counter
 from pathlib import Path
 
@@ -88,20 +93,78 @@ def audit_release_fp(rid, entries, deterministic=True):
     return {target: counts[target] for target in expected_targets}, compile_defines
 
 
+def write_cost_audit(args, entries, database):
+    if args.rid not in {"osx-arm64", "linux-x64"}:
+        raise ValueError("A cost build audit requires the matching arm64 macOS or x64 Linux host.")
+    arm = args.rid == "osx-arm64"
+    for entry in entries:
+        options = compiler_options(entry, args.rid)
+        if arm:
+            if not any(option == "-arch" and options[i + 1:i + 2] == ["arm64"]
+                       for i, option in enumerate(options)):
+                raise ValueError(f"{entry['file']}: expected the arm64 target.")
+        elif "-march=x86-64" not in options or "-msse2" not in options or any(
+                option.startswith(("-mavx", "-msse3", "-mssse3", "-msse4", "-mfma", "-mcpu="))
+                or option.startswith("-march=") and option != "-march=x86-64" for option in options):
+            raise ValueError(f"{entry['file']}: expected the SSE2 floor.")
+
+    image = ctypes.CDLL(str(args.artifact.resolve()))
+    flags = image.khaoz_physics_cost_flags
+    flags.argtypes = ()
+    flags.restype = ctypes.c_uint32
+    expected = (1 if args.determinism == "on" else 0) | 2 | (8 if arm else 4)
+    if flags() != expected:
+        raise ValueError("The staged library flags differ from the audited compiler options.")
+
+    repo = Path(__file__).resolve().parents[2]
+    if subprocess.run(["git", "-C", repo, "diff", "--quiet", "HEAD", "--"], check=False).returncode != 0:
+        raise ValueError("The cost build checkout has tracked changes.")
+    sha = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+    read_source = image.khaoz_physics_cost_source
+    read_source.argtypes = (ctypes.POINTER(ctypes.c_uint8), ctypes.c_uint32)
+    read_source.restype = ctypes.c_uint32
+    source = (ctypes.c_uint8 * 40)()
+    if read_source(source, len(source)) != len(source) or bytes(source).decode("ascii") != sha:
+        raise ValueError("The staged library was built for a different or unspecified checkout.")
+
+    runner = {key: os.environ[name] for key, name in (("run", "GITHUB_RUN_ID"), ("attempt", "GITHUB_RUN_ATTEMPT"),
+                                                     ("job", "GITHUB_JOB"), ("name", "RUNNER_NAME"))}
+    if not all(runner.values()):
+        raise ValueError("The build audit requires the complete runner identity.")
+    result = {
+        "sha": sha,
+        "rid": args.rid,
+        "artifactHash": hashlib.sha256(args.artifact.read_bytes()).hexdigest(),
+        "compileCommandsHash": hashlib.sha256(database).hexdigest(),
+        "determinism": args.determinism,
+        "instructionSet": "NEON" if arm else "SSE2",
+        "floatingPoint": "precise/no-contraction",
+        "runner": runner,
+    }
+    args.receipt.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rid", choices=("linux-x64", "linux-arm64", "osx-arm64", "win-x64"))
     parser.add_argument("compile_commands", type=Path)
     parser.add_argument("--determinism", choices=("on", "off"), default="on")
+    parser.add_argument("--artifact", type=Path)
+    parser.add_argument("--receipt", type=Path)
     args = parser.parse_args()
+    if bool(args.artifact) != bool(args.receipt):
+        parser.error("--artifact and --receipt must be supplied together")
     try:
-        entries = read_compile_commands(args.compile_commands.read_bytes())
+        database = args.compile_commands.read_bytes()
+        entries = read_compile_commands(database)
         counts, defines = audit_release_fp(args.rid, entries, deterministic=args.determinism == "on")
         compiler, = (args.compile_commands.parent / "CMakeFiles").glob("*/CMakeCXXCompiler.cmake")
         for line in compiler.read_text(encoding="utf-8").splitlines():
             if re.match(r"set\(CMAKE_CXX_COMPILER(?:_ID|_VERSION)? ", line):
                 print(line)
-    except (KeyError, TypeError, ValueError, OSError) as exc:
+        if args.artifact:
+            write_cost_audit(args, entries, database)
+    except (AttributeError, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"{args.compile_commands}: {exc}\n")
 
     print(f"{len(entries)} compile commands with contraction off")

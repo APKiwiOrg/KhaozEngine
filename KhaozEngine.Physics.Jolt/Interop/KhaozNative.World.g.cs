@@ -216,8 +216,55 @@ internal partial struct khaoz_contact_record
     public uint reserved;
 }
 
+internal enum khaoz_cost_flag
+{
+    KHAOZ_COST_DETERMINISTIC = 1,
+    KHAOZ_COST_PRECISE = 2,
+    KHAOZ_COST_SSE2 = 4,
+    KHAOZ_COST_NEON = 8,
+}
+
+internal enum khaoz_cost_metric
+{
+    KHAOZ_COST_UPDATE_CALLS,
+    KHAOZ_COST_CAPTURE_CALLS,
+    KHAOZ_COST_COPY_CALLS,
+    KHAOZ_COST_PUBLISH_CALLS,
+    KHAOZ_COST_UPDATE_NS,
+    KHAOZ_COST_CAPTURE_NS,
+    KHAOZ_COST_COPY_NS,
+    KHAOZ_COST_PUBLISH_NS,
+    KHAOZ_COST_WORKER_NS,
+    KHAOZ_COST_WORKER_WINDOWS,
+    KHAOZ_COST_SOLVER_ALLOCS,
+    KHAOZ_COST_SOLVER_BYTES,
+    KHAOZ_COST_BRIDGE_ALLOCS,
+    KHAOZ_COST_BRIDGE_BYTES,
+    KHAOZ_COST_ARENA_REQUESTS,
+    KHAOZ_COST_ARENA_BYTES,
+    KHAOZ_COST_COOK_CALLS,
+    KHAOZ_COST_COOK_NS,
+    KHAOZ_COST_COUNT,
+}
+
 internal static unsafe partial class KhaozNative
 {
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("uint32_t")]
+    public static extern uint khaoz_physics_cost_flags();
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("uint32_t")]
+    public static extern uint khaoz_physics_cost_source([NativeTypeName("uint8_t *")] byte* dst, [NativeTypeName("uint32_t")] uint cap);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_physics_cost_begin([NativeTypeName("uint32_t")] uint timed);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_physics_cost_end([NativeTypeName("uint64_t *")] ulong* values, [NativeTypeName("uint32_t")] uint cap);
+
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_physics_world_create([NativeTypeName("const khaoz_world_desc *")] khaoz_world_desc* desc, [NativeTypeName("khaoz_token *")] ulong* world);

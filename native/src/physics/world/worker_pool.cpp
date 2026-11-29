@@ -1,5 +1,6 @@
 #include "worker_pool.hpp"
 
+#include "cost_probe.hpp"
 #include "world.hpp"
 
 #include "abi/last_error.hpp"
@@ -19,7 +20,7 @@ namespace {
 class Registration {
   public:
     Registration() {
-        JPH::RegisterDefaultAllocator();
+        install_cost_allocator();
         JPH::Factory::sInstance = &factory_;
         try {
             JPH::RegisterTypes();
@@ -42,9 +43,13 @@ class Registration {
 
 void initialize_worker_fp(int) noexcept { FpScope::set_solver_mode(); }
 
-std::unique_ptr<JPH::JobSystemThreadPool> make_worker_pool(int worker_count) {
+std::unique_ptr<JPH::JobSystemThreadPool> make_worker_pool(int worker_count, bool instrument) {
     auto pool = std::make_unique<JPH::JobSystemThreadPool>();
-    pool->SetThreadInitFunction(initialize_worker_fp);
+    pool->SetThreadInitFunction([instrument](int index) {
+        initialize_worker_fp(index);
+        if (instrument)
+            register_cost_worker(index);
+    });
     pool->Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, worker_count);
     return pool;
 }
@@ -56,7 +61,7 @@ class WorldRuntime {
             return single_;
         if (!pool_) {
             const auto budget = std::clamp(std::thread::hardware_concurrency(), 1u, 4u);
-            pool_ = make_worker_pool(int(budget - 1));
+            pool_ = make_worker_pool(int(budget - 1), true);
         }
         return *pool_;
     }
@@ -75,8 +80,11 @@ WorldRuntime& runtime() {
 }
 
 void* StepScratch::Allocate(JPH::uint size) {
-    if (arena_.CanAllocate(size))
+    if (arena_.CanAllocate(size)) {
+        if (size != 0)
+            record_arena_request(size);
         return arena_.Allocate(size);
+    }
     // Let the solver unwind normally when this budget is exceeded. The resulting tick cannot publish.
     exceeded_.store(true, std::memory_order_relaxed);
     return fallback_.Allocate(size);
@@ -98,6 +106,7 @@ khaoz_status World::update(float dt, uint32_t collision_steps) {
     settings.mPointVelocitySleepThreshold = 0.03f * float(collision_steps);
     physics_.SetPhysicsSettings(settings);
     auto& jobs = runtime_.jobs(worker_mode_);
+    const CostWorkerScope cost;
     const auto error = physics_.Update(dt, int(collision_steps), &scratch_, &jobs);
     if (error == JPH::EPhysicsUpdateError::None && !scratch_.exceeded())
         return KHAOZ_OK;

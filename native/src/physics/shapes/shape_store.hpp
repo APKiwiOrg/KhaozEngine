@@ -1,5 +1,7 @@
 #pragma once
 
+#include "physics/world/cost_probe.hpp"
+
 #include "khaoz/khaoz_dynamics.h"
 
 #include <Jolt/Jolt.h>
@@ -119,7 +121,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output,
                            khaoz_shape_refusal_reason* detail = nullptr);
 UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install,
                           const khaoz_rigid_motion* motion = nullptr);
-bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGeometry& placed, uint64_t generation);
+bool capture_leaf_bounds(CostLeafBounds& records, const PlacedGeometry& placed, uint64_t generation);
 
 struct PartitionedHullCook {
     JPH::RefConst<JPH::Shape> shape;

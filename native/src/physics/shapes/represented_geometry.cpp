@@ -300,7 +300,7 @@ PlacedGeometry BodyEntry::place(const JPH::Body& body, khaoz_token token) const 
             layer_mask};
 }
 
-bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGeometry& placed, uint64_t generation) {
+bool capture_leaf_bounds(CostLeafBounds& records, const PlacedGeometry& placed, uint64_t generation) {
     const auto& leaves = placed.geometry->leaves;
     if (records.size() > UINT32_MAX - leaves.size())
         return false;

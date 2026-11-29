@@ -8,8 +8,8 @@
   "controls": ["body-only", "full-fallback", "mixed"],
   "frames": [
     { "phase": "steady", "frame": 1, "owner": 0, "weight": 1 },
-    { "phase": "handoff", "frame": 2, "owner": 0, "weight": 0.5 },
-    { "phase": "replacement", "frame": 3, "owner": 1, "weight": 1 }
+    { "phase": "handoff", "frame": 2, "owner": 0, "weight": 0 },
+    { "phase": "replacement", "frame": 3, "owner": 0, "weight": 1 }
   ],
   "settleFrames": 1200,
   "warmFrames": 120,

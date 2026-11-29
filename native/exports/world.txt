@@ -4,3 +4,7 @@ khaoz_physics_apply
 khaoz_physics_step_prepare
 khaoz_physics_publish
 khaoz_physics_read
+khaoz_physics_cost_flags
+khaoz_physics_cost_begin
+khaoz_physics_cost_end
+khaoz_physics_cost_source

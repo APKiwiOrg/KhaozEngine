@@ -252,6 +252,7 @@ PreparedShape prepare_box(khaoz_vec3 half_extents) {
 }
 
 khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, khaoz_shape_refusal_reason* detail) {
+    const CostPhaseScope cost(CostPhase::cook);
     khaoz_shape_refusal_reason discarded;
     auto& refusal = detail ? *detail : discarded;
     refusal = KHAOZ_SHAPE_REFUSAL_NONE;

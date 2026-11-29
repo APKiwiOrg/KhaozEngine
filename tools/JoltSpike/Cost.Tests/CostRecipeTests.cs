@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Physics.Jolt.Cost;
 public sealed class CostRecipeTests
 {
     [Fact]
-    public void SmokeUsesMatchedWholeWindowAndEmitsNoTimes()
+    public void MatchedPhysicsReceiptRejectsMissingPhases()
     {
         var a = new WorkObservation("tile", "Bepu", "digest", 1, 1, 3, 2, 1);
         var b = a with { Backend = "Jolt" };

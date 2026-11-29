@@ -84,10 +84,12 @@ before publishing the tick. The next tick starts from those positions. During a 
 interval the last published surface stays readable. Publication resumes after an endpoint refit
 and a clear continuous tick. The posed fallback uses the same checks during handoff.
 
-Every fixed tick, bind and teleport passes one final check before it is accepted, whether or not a
-correction ran: pins, max distance, backstop, edge and material strain, the support sweep and folds.
-A clear tick outside its skin bound reports `SkinConstraint` and one outside its strain bound reports
-`ExcessStrain`. Both keep the last accepted generation.
+Every fixed tick, bind, retained rebind, teleport and display update passes one final check before
+publication. The checks cover pins, max distance, backstop, edge and material strain, the support
+sweep and folds. A fractional display prediction that refuses can try the last fixed material with
+pins posed at the closing sample, using the remaining proof budget. A clear sample outside its skin
+bound reports `SkinConstraint`. A clear sample outside its strain bound reports `ExcessStrain`.
+Refused samples keep the last accepted display generation.
 
 Native publish copies accepted material in source order. Refused endpoints advance the private
 solver recovery history while rigid publication completes. A failed material prediction holds that cloth at
@@ -134,23 +136,34 @@ KhaozNativeLibPath="$PWD/native/out/build/$rid_preset" build-slot --label m3-cos
 KhaozNativeLibPath="$PWD/native/out/build/$rid_preset" build-slot --label m3-cost-smoke -- dotnet run --project tools/JoltSpike/Cost -c Release -- --mode smoke --workload cloth --fixture tools/JoltSpike/Cost/Fixtures/wearer-32.json --output "$cloth_receipt"
 ```
 
-The cloth receipt replays frozen body poses with the raised cape at 144 and 60 Hz.
-It reports the single cape and the 32-wearer body-only, full-fallback and mixed cases, with steady,
-handoff and replacement frames. The fallback control runs the pinned cape guides. The headless
-harness returns detailed geometry and verified contact faces. The full preparation window also
-needs the complete layered wardrobe, renderer
-draw writes, upload preparation and presented handoff history. The cloth receipt keeps that window
-on hold. The [frozen reference smoke](../tools/JoltSpike/cloth/README.md#single-cape-cost-smoke) runs
-the pinned managed one-cape preparation separately.
+The cloth receipt replays frozen body poses with the raised cape at 144 and 60 Hz. Each crowd
+uses the same 32 poses. Equipped cohorts advance the lower-tail rigs and the authored cape
+guides or the Jolt cape. The short smoke includes warm frames, a steady observation, a certified
+display handoff and a compatible replacement on the same wearer. The receipt keeps the
+garment's nominal face count, fixed-step proof, presentation proof and replacement result separate.
+It also carries the archived settle, warm and observation schedule with its four-second pose hold
+and the proposed wearer-count search. The complete renderer preparation window remains held on
+outfit fitting, lower-tier coupling, presentation history, real draw writes and upload preparation.
+The [frozen reference smoke](../tools/JoltSpike/cloth/README.md#single-cape-cost-smoke) runs the
+pinned managed one-cape preparation.
 
-Smoke receipts contain no timing samples. Physics measurements require an exact, approved
-workflow dispatch on a hosted macOS arm64 or Linux x64 runner. The comparison uses interleaved
-Bepu and Jolt ticks with nearest-rank p95. It reports caller and process CPU, caller and process
-managed bytes, and the separately observed cold installation. Native worker CPU and native
-allocator bytes are unavailable, and the native publication and ABI copies within Step are
-included in the step interval. The optional
-`-DKHAOZ_JOLT_CROSS_PLATFORM_DETERMINISTIC=OFF` build is for flag attribution. Use
-`check-physics-build-flags.py --determinism off` for that build and exclude it from go scoring.
+Smoke receipts contain no timing samples. Count-only scopes record native work without reading
+clocks. Physics measurements require the exact approved workflow dispatch on a hosted macOS
+arm64 or Linux x64 runner. The build audit records the tested SHA, compiler database hash,
+staged library hash, FP and ISA settings, and the runner identity. Admission checks that record
+against the loaded library's build flags and compiled checkout SHA. Configure cost artifacts
+with `-DKHAOZ_COST_SOURCE_SHA=<detached-head>`. Produce the audit with
+`check-physics-build-flags.py --artifact <library> --receipt <audit>`. Use the optional
+`-DKHAOZ_JOLT_CROSS_PLATFORM_DETERMINISTIC=OFF` variant for flag attribution, audited with
+`--determinism off`. Only deterministic builds can contribute to go scoring.
+
+The paired physics cases hash each backend's installed geometry, initial states, controller
+settings and command stream. They interleave ticks with nearest-rank p95 and report first-use
+runtime separately from cold installation and native shape cooking. Native counters separate
+native update, evidence capture, ABI reads and publication. The adapter scopes its managed
+copy and proof publication work. Worker CPU observations cover the Jolt pool during an update.
+Solver heap allocations, instrumented bridge heap allocations and arena requests are distinct.
+The enclosing clock records caller and process CPU and managed bytes.
 
 ## Private package and smoke
 

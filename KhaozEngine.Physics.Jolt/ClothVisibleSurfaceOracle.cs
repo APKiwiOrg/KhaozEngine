@@ -122,7 +122,28 @@ internal sealed class ClothVisibleSurfaceOracle
     {
         _broad = _narrow = 0;
         _work = SubdivisionBudget;
-        return TryStageRemaining(frame, nodes, out candidate, reach: 0, complete: false);
+        return TryStageContinuing(frame, nodes, out candidate);
+    }
+
+    internal bool TryStageContinuing(in WearableClothFrame frame, ReadOnlySpan<Vector3> nodes, out WearableClothSurface candidate)
+    {
+        if (!TryStageRemaining(frame, nodes, out candidate, reach: 0, complete: false))
+            return false;
+        return CheckFinalState(frame.Pose.Skin.Span, ref candidate);
+    }
+
+    private bool CheckFinalState(ReadOnlySpan<Vector3> skin, ref WearableClothSurface candidate)
+    {
+        var failure = Bounded(_stagedProxies, skin);
+        if (failure == WearableClothFitFailure.None)
+            return true;
+        candidate = candidate with { Status = candidate.Status with
+        {
+            FitFailure = failure,
+            Reason = failure == WearableClothFitFailure.SkinConstraint ?
+                WearableClothRefusal.SkinConstraint : WearableClothRefusal.ExcessStrain,
+        } };
+        return false;
     }
 
     private bool TryStageRemaining(in WearableClothFrame frame, ReadOnlySpan<Vector3> nodes,
@@ -182,15 +203,7 @@ internal sealed class ClothVisibleSurfaceOracle
                 _stage.CopyTo(_rawVisible ??= new Vector3[_stage.Length], 0);
         }
         if (clear)
-        {
-            var bounded = Bounded(nodes, frame.Pose.Skin.Span);
-            if (bounded == WearableClothFitFailure.None)
-                return FinishVelocity(particles, ref candidate);
-            candidate = candidate with { Status = candidate.Status with { FitFailure = bounded,
-                Reason = bounded == WearableClothFitFailure.SkinConstraint ? WearableClothRefusal.SkinConstraint :
-                    WearableClothRefusal.ExcessStrain } };
-            return false;
-        }
+            return CheckFinalState(frame.Pose.Skin.Span, ref candidate) && FinishVelocity(particles, ref candidate);
         if (raw.Reason != WearableClothRefusal.VisibleSupport || frame.ClothWeight != 1)
             return false;
 
@@ -219,9 +232,8 @@ internal sealed class ClothVisibleSurfaceOracle
                 return Restore(nodes, raw, WearableClothFitFailure.WorkLimit, out candidate);
             if (clear)
             {
-                var bounded = Bounded(nodes, frame.Pose.Skin.Span);
-                if (bounded != WearableClothFitFailure.None)
-                    return Restore(nodes, raw, bounded, out candidate);
+                if (!CheckFinalState(frame.Pose.Skin.Span, ref candidate))
+                    return Restore(nodes, raw, candidate.Status.FitFailure, out candidate);
                 if (FinishVelocity(particles, ref candidate))
                     return true;
                 return Restore(nodes, raw, WearableClothFitFailure.WorkLimit, out candidate);

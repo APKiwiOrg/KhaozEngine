@@ -73,6 +73,8 @@ udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The b
 KMSDRM, libdecor and the Linux console keyboard path. X11 and Wayland handle their own keyboard
 input, and the Linux joystick backend retains its evdev timestamps. Configuration writes the
 extracted timestamp source before Ninja records its compile dependency.
+The bundled build disables SDL's optional `.note.dlopen` metadata because the Ubuntu 24.04
+runtime-floor auditor cannot decode that FDO note type.
 
 The Linux build-tree CMake adaptation gives SDL its own Wayland and D-Bus package queries. They
 use verified header and library paths and installed version metadata. The vendor sources stay

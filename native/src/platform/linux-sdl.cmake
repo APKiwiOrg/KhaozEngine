@@ -5,7 +5,7 @@ khaoz_sdl_prepare_linux_configure(sdl_config_source)
 foreach(option IN ITEMS DEPS_SHARED X11 X11_SHARED WAYLAND WAYLAND_SHARED LIBUDEV DBUS)
     set(SDL_${option} ON)
 endforeach()
-foreach(option IN ITEMS KMSDRM RPI ROCKCHIP WAYLAND_LIBDECOR IBUS LIBURING FRIBIDI LIBTHAI)
+foreach(option IN ITEMS KMSDRM RPI ROCKCHIP WAYLAND_LIBDECOR IBUS LIBURING FRIBIDI LIBTHAI DLOPEN_NOTES)
     set(SDL_${option} OFF)
 endforeach()
 

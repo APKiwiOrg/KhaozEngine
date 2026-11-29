@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -13,17 +14,53 @@ namespace KhaozEngine.Tests.Render3D
     /// <summary>Headless contracts for the edge outline ahead of the temporal resolve.</summary>
     public sealed class TemporalOutlineTests
     {
-        [Fact]
-        public void Both_outline_programs_take_their_edge_test_from_the_shared_module()
+        [Theory]
+        [InlineData("edge", false)]
+        [InlineData("edgeTemporal", true)]
+        public void Both_outline_programs_take_their_edge_test_from_the_shared_module(string program, bool temporal)
+            => AssertSharedEdgeFeedsOutput(SourceSweep.Render3DSource($"Shaders/post/{program}.slang"), temporal);
+
+        static void AssertSharedEdgeFeedsOutput(string source, bool temporal)
         {
-            foreach (string path in new[] { "Shaders/post/edge.slang", "Shaders/post/edgeTemporal.slang" })
+            Assert.Matches(@"(?m)^\s*import\s+khaoz\.edge\s*;", source);
+            Assert.Single(Regex.Matches(source, @"\bedgeWeight\s*\("));
+            Assert.DoesNotMatch(@"\bfloat\s+linearizeDepth\s*\(", source);
+
+            string fragment = FragmentBody(source);
+            Assert.Single(Regex.Matches(fragment, @"\breturn\b"));
+            Match assignment = Regex.Match(fragment, @"\bfloat\s+(?<weight>\w+)\s*=\s*edgeWeight\s*\([^;]*\)\s*;");
+            Assert.True(assignment.Success, "The fragment must assign the shared edge weight.");
+
+            string weight = Regex.Escape(assignment.Groups["weight"].Value);
+            string blend = $@"float4\s*\(\s*lerp\s*\([^,;()]+,[^,;()]+,\s*{weight}\s*\)\s*,[^,;()]+\)";
+            string output = fragment[(assignment.Index + assignment.Length)..];
+            if (!temporal)
             {
-                string source = SourceSweep.Render3DSource(path);
-                Assert.Matches(@"(?m)^\s*import\s+khaoz\.edge\s*;", source);
-                Assert.Single(Regex.Matches(source, @"\bedgeWeight\s*\("));
-                Assert.Matches(@"=\s*edgeWeight\s*\(", source);
-                Assert.DoesNotMatch(@"\bfloat\s+linearizeDepth\s*\(", source);
+                Assert.True(Regex.IsMatch(output, $@"\A\s*return\s+{blend}\s*;\s*\z"),
+                    "The chain fragment must return a blend using the shared edge weight.");
+                return;
             }
+
+            Match targets = Regex.Match(output, $@"\A\s*\w+\s+(?<targets>\w+)\s*;\s*"
+                + $@"(?:\k<targets>\s*\.\s*(?<field>\w+)\s*=\s*{blend}\s*;\s*){{2}}"
+                + @"return\s+\k<targets>\s*;\s*\z");
+            Assert.True(targets.Success, "The temporal fragment must return both blends using the shared edge weight.");
+            Assert.Equal(new[] { "opaque", "scene" }, targets.Groups["field"].Captures
+                .Select(field => field.Value).Order(StringComparer.Ordinal));
+        }
+
+        static string FragmentBody(string source)
+        {
+            Match opening = Regex.Match(source, @"\[\s*shader\s*\(\s*""fragment""\s*\)\s*\][^{;]*\{");
+            Assert.True(opening.Success, "The shader must declare a fragment.");
+            int start = opening.Index + opening.Length;
+            int depth = 1;
+            for (int i = start; i < source.Length; i++)
+            {
+                if (source[i] == '{') depth++;
+                else if (source[i] == '}' && --depth == 0) return source[start..i];
+            }
+            throw new InvalidOperationException("The fragment body has no closing brace.");
         }
 
         [Theory]

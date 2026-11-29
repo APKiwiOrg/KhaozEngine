@@ -62,6 +62,7 @@ TARGET_FEATURES = {
     "strict-align", "unaligned-access", "xsave", "xsavec", "xsaveopt", "xsaves",
 }
 FORWARDED_FLAGS = {
+    "-ffunction-sections", "-fdata-sections",
     "-nostdinc", "-nostdinc++", "-nostdlibinc", "-nobuiltininc", "-pthread",
     "-m32", "-m64", "-mx32", "-marm", "-mthumb", "-mbig-endian", "-mlittle-endian",
     "-msoft-float", "-mhard-float",

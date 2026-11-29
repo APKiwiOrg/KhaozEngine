@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="managed/*.cs" />
+    <InternalsVisibleTo Include="KhaozEngine.Audio" />
     <InternalsVisibleTo Include="KhaozEngine.Native.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Native" />
     <InternalsVisibleTo Include="NativeSmoke" />

@@ -187,7 +187,7 @@ internal sealed class ClothVisibleSurfaceOracle
         if (captureRaw)
             _attemptedMaterial ??= new Vector3[nodes.Length];
         int edgeBudget = 32768;
-        for (int pass = 0; pass < 4; pass++)
+        for (int pass = 0; pass < ClothContactFit.MaxFitPasses; pass++)
         {
             bool projected = _fit.TryProject(_stage, this, frame.Pose, _fitSource, nodes, ref _broad,
                 ref _narrow, ref _work, ref edgeBudget, out var failure);

@@ -34,35 +34,71 @@ void CosmeticContacts::OnSoftBodyContactAdded(const JPH::Body& body, const JPH::
 
     auto& cloth = **match;
     const auto transform = body.GetCenterOfMassTransform();
-    const auto inverse = transform.InversedRotationTranslation();
     auto& vertices = cloth.motion->GetVertices();
     for (size_t i = 0; i < vertices.size(); ++i) {
         auto& particle = vertices[i];
         if (particle.mInvMass == 0 || !manifold.HasContact(particle))
             continue;
-        const auto rigid = manifold.GetContactBodyID(particle);
+        cloth.particle_witnesses[i] = {manifold.GetContactBodyID(particle),
+                                       transform * manifold.GetLocalContactPoint(particle)};
+        cloth.contacts[i] = {0,
+                             from_vec(transform.Multiply3x3(-manifold.GetContactNormal(particle))),
+                             from_vec(transform * particle.mPosition),
+                             {},
+                             {},
+                             particle.mKhaozContactProjection * float(cloth.iterations)};
+    }
+}
+
+void CosmeticContacts::capture_opening(const JPH::Body& body, khaoz_token token) {
+    const auto id = body.GetID();
+    if (rigid_motion_.size() <= id.GetIndex())
+        rigid_motion_.resize(size_t(id.GetIndex()) + 1);
+    auto& frame = rigid_motion_[id.GetIndex()];
+    frame = {id, token, JPH::Mat44::sIdentity()};
+    if (!body.IsStatic()) {
+        frame.closing_to_opening = body.GetWorldTransform();
+        moving_colliders_.push_back(id);
+    }
+}
+
+void CosmeticContacts::finish_motion(const JPH::BodyInterface& bodies) {
+    const FpScope fp;
+    for (const auto id : moving_colliders_) {
+        auto& frame = rigid_motion_[id.GetIndex()];
+        frame.closing_to_opening =
+            frame.closing_to_opening * bodies.GetWorldTransform(id).InversedRotationTranslation();
+    }
+}
+
+bool CosmeticContacts::apply_friction(WearableCloth& cloth, JPH::Body& body) const {
+    const FpScope fp;
+    bool moved = false;
+    const auto transform = body.GetCenterOfMassTransform();
+    const auto inverse = transform.InversedRotationTranslation();
+    auto& vertices = cloth.motion->GetVertices();
+    for (size_t i = 0; i < vertices.size(); ++i) {
+        auto& contact = cloth.contacts[i];
+        const float load = contact.normal_response;
+        if (load == 0)
+            continue;
+        const auto& witness = cloth.particle_witnesses[i];
         const auto support =
-            std::ranges::find_if(cloth.support_motion, [&](const auto& row) { return row.id == rigid; });
-        const auto normal = -manifold.GetContactNormal(particle);
+            std::ranges::find_if(cloth.support_motion, [&](const auto& row) { return row.id == witness.collider; });
+        const auto& frame =
+            support == cloth.support_motion.end() ? rigid_motion_[witness.collider.GetIndex()] : *support;
+        contact.support = frame.token;
+        if (cloth.static_friction == 0)
+            continue;
+        auto& particle = vertices[i];
+        const auto normal = inverse.Multiply3x3(to_vec(contact.normal));
         const auto opening = inverse * to_vec(cloth.solver_opening[i]);
         const auto prior_motion = cloth.prior_velocity[i] * cloth_tick_seconds;
         const auto stock_delta = particle.mPosition - opening;
-        const auto load = particle.mKhaozContactProjection * float(cloth.iterations);
-        auto& contact = cloth.contacts[i];
-        contact = {support == cloth.support_motion.end() ? khaoz_token(0) : support->token,
-                   from_vec(transform.Multiply3x3(normal)),
-                   from_vec(transform * particle.mPosition),
-                   {},
-                   {},
-                   load};
-        if (support == cloth.support_motion.end() || cloth.static_friction == 0 || load == 0)
-            continue;
-
-        const auto point = transform * manifold.GetLocalContactPoint(particle);
-        const auto motion = tangent(inverse.Multiply3x3(point - support->closing_to_opening * point), normal);
+        const auto motion =
+            tangent(inverse.Multiply3x3(witness.point - frame.closing_to_opening * witness.point), normal);
         const auto relative = tangent(prior_motion - motion, normal);
         const auto actual = tangent(stock_delta, normal);
-        // Jolt uses the static-frame friction branch for kinematic body contacts.
         const bool sticks = relative.LengthSq() <= JPH::Square(cloth.static_friction * load);
         const auto correction =
             limited(sticks ? motion - actual : -limited(relative, cloth.kinetic_friction * load), max_correction);
@@ -70,11 +106,13 @@ void CosmeticContacts::OnSoftBodyContactAdded(const JPH::Body& body, const JPH::
             sticks ? limited(motion - tangent(particle.mVelocity * cloth_tick_seconds, normal), max_correction) /
                          cloth_tick_seconds
                    : correction / cloth_tick_seconds;
+        moved |= correction != JPH::Vec3::sZero() || velocity_delta != JPH::Vec3::sZero();
         particle.mPosition += correction;
         particle.mVelocity += velocity_delta;
         contact.friction_delta = from_vec(transform.Multiply3x3(correction));
         contact.friction_velocity_delta = from_vec(transform.Multiply3x3(velocity_delta));
     }
+    return moved;
 }
 
 } // namespace khaoz::physics

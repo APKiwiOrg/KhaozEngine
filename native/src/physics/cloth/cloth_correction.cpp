@@ -38,7 +38,7 @@ khaoz_status World::correct_cloth(khaoz_token token, std::span<const khaoz_vec3>
     if (cloth.staged != generation || positions.size() != cloth.nodes.size())
         return KHAOZ_ERROR_STALE_HANDLE;
 
-    if (cloth.corrected || cloth.reject_readback)
+    if (cloth.corrected || cloth.reject_readback || cloth.metric_refused)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
     const FpScope fp;
@@ -94,11 +94,7 @@ khaoz_status World::correct_cloth(khaoz_token token, std::span<const khaoz_vec3>
             vertex.mPosition = proposed;
             cloth.candidate[i].current = positions[i];
         }
-        const auto gravity = inverse.Multiply3x3(physics_.GetGravity());
-        const auto displacement = ((cloth.air_decay > 0 ? 1.0f : 0.5f * (1 + 1.0f / float(cloth.iterations))) *
-                                   JPH::Square(cloth_tick_seconds)) *
-                                  gravity;
-        cloth.motion->RefreshKhaozContactBounds(cloth_tick_seconds, displacement);
+        cloth.refresh_next_bounds(body, physics_.GetGravity());
     }
     cloth.corrected = true;
     physics_.GetBodyInterface().NotifyShapeChanged(cloth.body, JPH::Vec3::sZero(), false,

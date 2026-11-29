@@ -137,6 +137,7 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
     cloth->closing.resize(desc.node_count);
     cloth->joints.resize(desc.node_count);
     cloth->contacts.resize(desc.node_count);
+    cloth->particle_witnesses.resize(desc.node_count);
     cloth->prior_velocity.resize(desc.node_count);
     cloth->support_motion.reserve(cloth_max_supports);
     cloth->supports.reserve(cloth_max_supports);

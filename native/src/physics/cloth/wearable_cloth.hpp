@@ -18,6 +18,11 @@ struct SupportMotion {
     JPH::Mat44 closing_to_opening;
 };
 
+struct ParticleWitness {
+    JPH::BodyID collider;
+    JPH::Vec3 point;
+};
+
 struct WearableCloth {
     JPH::BodyID body;
     JPH::SoftBodyMotionProperties* motion = nullptr;
@@ -33,6 +38,8 @@ struct WearableCloth {
     uint64_t generation = 0;
     uint64_t staged = 0;
     uint64_t advanced = 0;
+    bool metric_refused = false;
+    bool resume_skin = false;
     bool corrected = false;
     bool reject_readback = false;
     std::vector<khaoz_vec3> solver_opening;
@@ -49,16 +56,22 @@ struct WearableCloth {
     JPH::Array<JPH::Vec3> prior_velocity;
     std::vector<SupportMotion> support_motion;
     std::vector<khaoz_cloth_contact> contacts;
+    std::vector<ParticleWitness> particle_witnesses;
 
     UnassignedBody create_body(JPH::BodyInterface& interface, std::span<const khaoz_vec3> fitted);
     void skin(JPH::Body& rigid, std::span<const khaoz_vec3> targets, JPH::TempAllocator& scratch);
     bool capture(JPH::Body& rigid);
+    void refresh_next_bounds(const JPH::Body& body, JPH::Vec3Arg gravity) const;
     void predict_velocity(const JPH::Body& rigid, JPH::Vec3Arg gravity);
     void setup_material();
 };
 
 class CosmeticContacts final : public JPH::SoftBodyContactListener {
   public:
+    void begin_tick() { moving_colliders_.clear(); }
+    void capture_opening(const JPH::Body& body, khaoz_token token);
+    void finish_motion(const JPH::BodyInterface& bodies);
+    bool apply_friction(WearableCloth& cloth, JPH::Body& body) const;
     explicit CosmeticContacts(const std::vector<std::shared_ptr<WearableCloth>>& cloth) : cloth_(cloth) {}
 
   private:
@@ -67,6 +80,8 @@ class CosmeticContacts final : public JPH::SoftBodyContactListener {
     void OnSoftBodyContactAdded(const JPH::Body& body, const JPH::SoftBodyManifold& manifold) override;
 
     const std::vector<std::shared_ptr<WearableCloth>>& cloth_;
+    std::vector<SupportMotion> rigid_motion_;
+    std::vector<JPH::BodyID> moving_colliders_;
 };
 
 } // namespace khaoz::physics

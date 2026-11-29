@@ -223,7 +223,7 @@ internal static class ClothSweptGeometry
         return MathF.Sqrt(squared) - shape.Radius;
     }
 
-    private static Vector3 Barycentric(in Triangle triangle, Vector3 point)
+    internal static Vector3 Barycentric(in Triangle triangle, Vector3 point)
     {
         Vector3 u = triangle.B - triangle.A, v = triangle.C - triangle.A, w = point - triangle.A;
         double uu = WearableClothMaterialTriangle.Dot(u, u), uv = WearableClothMaterialTriangle.Dot(u, v);
@@ -314,7 +314,7 @@ internal static class ClothSweptGeometry
 
     private static int VertexCount(in WearableClothSupport shape) => shape.HullVertices.IsDefaultOrEmpty ? 8 : shape.HullVertices.Length;
 
-    private static Vector3 Vertex(in WearableClothSupport shape, int index) => shape.HullVertices.IsDefaultOrEmpty
+    internal static Vector3 Vertex(in WearableClothSupport shape, int index) => shape.HullVertices.IsDefaultOrEmpty
         ? new((index & 1) == 0 ? shape.Extents.X : -shape.Extents.X, (index & 2) == 0 ? shape.Extents.Y : -shape.Extents.Y,
             (index & 4) == 0 ? shape.Extents.Z : -shape.Extents.Z)
         : shape.HullVertices.AsSpan()[index];
@@ -333,7 +333,7 @@ internal static class ClothSweptGeometry
     private static float SegmentTriangle(Vector3 start, Vector3 end, in Triangle triangle) =>
         SegmentTriangle(start, end, triangle, out _, out _);
 
-    private static float SegmentTriangle(Vector3 start, Vector3 end, in Triangle triangle,
+    internal static float SegmentTriangle(Vector3 start, Vector3 end, in Triangle triangle,
         out Vector3 onSegment, out Vector3 onTriangle)
     {
         Vector3 normal = triangle.Normal;

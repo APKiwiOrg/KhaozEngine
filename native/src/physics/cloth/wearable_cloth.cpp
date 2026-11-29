@@ -60,10 +60,27 @@ bool World::capture_cloth_tick() {
         return true;
 
     const FpScope fp;
+    auto& bodies = physics_.GetBodyInterface();
+    cloth_contacts_->finish_motion(physics_.GetBodyInterfaceNoLock());
     for (const auto& cloth : wearable_cloth_) {
-        JPH::BodyLockWrite lock(physics_.GetBodyLockInterface(), cloth->body);
-        if (!lock.SucceededAndIsInBroadPhase() || !cloth->capture(lock.GetBody()))
-            return false;
+        if (cloth->metric_refused) {
+            bodies.AddBody(cloth->body, JPH::EActivation::Activate);
+            continue;
+        }
+        bool moved = false;
+        {
+            JPH::BodyLockWrite lock(physics_.GetBodyLockInterface(), cloth->body);
+            if (!lock.SucceededAndIsInBroadPhase())
+                return false;
+            auto& body = lock.GetBody();
+            moved = cloth_contacts_->apply_friction(*cloth, body);
+            if (moved)
+                cloth->refresh_next_bounds(body, physics_.GetGravity());
+            if (!cloth->capture(body))
+                return false;
+        }
+        if (moved)
+            bodies.NotifyShapeChanged(cloth->body, JPH::Vec3::sZero(), false, JPH::EActivation::DontActivate);
     }
     return true;
 }
@@ -71,10 +88,11 @@ bool World::capture_cloth_tick() {
 void World::finish_cloth_tick(bool accept) noexcept {
     for (const auto& cloth : wearable_cloth_) {
         if (accept) {
-            for (size_t i = 0; i < cloth->candidate.size(); ++i)
-                cloth->solver_opening[i] = cloth->candidate[i].current;
+            if (!cloth->metric_refused)
+                for (size_t i = 0; i < cloth->candidate.size(); ++i)
+                    cloth->solver_opening[i] = cloth->candidate[i].current;
             cloth->advanced = cloth->staged;
-            if (!cloth->reject_readback) {
+            if (!cloth->reject_readback && !cloth->metric_refused) {
                 for (size_t i = 0; i < cloth->candidate.size(); ++i)
                     cloth->candidate[i].previous = cloth->accepted[i].current;
                 cloth->accepted.swap(cloth->candidate);
@@ -82,6 +100,7 @@ void World::finish_cloth_tick(bool accept) noexcept {
             }
         }
         cloth->staged = 0;
+        cloth->metric_refused = false;
         cloth->corrected = false;
         cloth->reject_readback = false;
     }
@@ -95,6 +114,8 @@ khaoz_status World::read_cloth(khaoz_token token, khaoz_cloth_vertex* dst, uint6
     const auto& cloth = **entry;
     if (cloth.generation == generation)
         return copy_records(std::span<const khaoz_cloth_vertex>(cloth.accepted), dst, cap, counts);
+    if (cloth.staged == generation && owns_pending_tick() && cloth.metric_refused)
+        return KHAOZ_ERROR_UNSUPPORTED;
     if (cloth.staged == generation && owns_pending_tick())
         return copy_records(std::span<const khaoz_cloth_vertex>(cloth.candidate), dst, cap, counts);
     return KHAOZ_ERROR_STALE_HANDLE;

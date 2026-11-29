@@ -38,17 +38,26 @@ public sealed class WearableClothContactWindowTests
     public void InteriorSweepWitnessCanClearARecoverableGrazingPass()
     {
         Vector3[] nodes = [new(-.015f, 0, -.015f), new(.015f, 0, -.015f), new(0, 0, .015f)];
-        var proof = new ClothVisibleSurfaceOracle(WearableClothReviewTests.Panel(nodes));
-        var sphere = new WearableClothSupport(1, Pose.At(new(-.1f, .0497f, 0)), Vector3.Zero, .05f);
-        var opening = new WearableClothPose(1, nodes, nodes, new[] { sphere });
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
+        using var session = new WearableClothSession(world);
+        var bind = WearableClothReviewTests.Panel(nodes) with { StaticFriction = .5f, KineticFriction = .3f };
+        Pose start = Pose.At(new(-.1f, .0497f, 0)), end = Pose.At(new(.1f, .0497f, 0));
+        ulong sphere = world.InstallClothSupport(new SphereShape(.05f), start, 307, 0);
+        var opening = new WearableClothPose(1, nodes, nodes, new[] { world.ClothSupportAt(sphere, start) });
+        Assert.True(session.TryRebind(bind, opening, out var status), status.ToString());
+        var closing = opening with { Supports = new[] { world.ClothSupportAt(sphere, end) } };
+        var frame = new WearableClothFrame(1d / 120, new[] { closing }, closing);
+        Assert.Equal(WearableClothRefusal.None, session.Advance(frame).Reason);
+        Assert.InRange(session.RawContact.Witness.Fraction, .499f, .501f);
+        Assert.InRange(session.RawContact.Witness.SignedDistance, -.000301f, -.000299f);
+        var proof = new ClothVisibleSurfaceOracle(bind);
         Assert.True(proof.TryStage(new(0, default, opening), nodes, out var initial));
         proof.Accept(initial, opening.Supports.Span);
-        var closing = opening with { Supports = new[] { sphere with { Pose = Pose.At(new(.1f, .0497f, 0)) } } };
-        var frame = new WearableClothFrame(1d / 120, default, closing);
-        Vector3[] material = (Vector3[])nodes.Clone();
-        Assert.True(proof.TryFit(frame, material, out var candidate, out var raw), candidate.Status.ToString());
-        Assert.InRange(raw.Witness.Fraction, .01f, .99f);
-        Assert.True(proof.TryStage(frame, material, out _));
+        Assert.True(proof.TryStage(frame, session.CurrentMaterial, out _));
+        Assert.Contains(session.NativeContactEvidence.ToArray(), particle =>
+            particle.contact.normal_response > 0 && particle.velocity.y < 0 && particle.velocity.x > 0);
+        Assert.Contains(session.CaptureWitnesses(), row =>
+            row.Support == sphere && row.SupportMotion.X > .19f && row.Load > 0 && row.Normal.Y < -.99f);
     }
 
     [Fact]
@@ -115,6 +124,100 @@ public sealed class WearableClothContactWindowTests
         Assert.False(proof.TryFit(new(0, default, pose), corrected, out var candidate, out _));
         Assert.Equal(WearableClothRefusal.WorkLimit, candidate.Refusal);
         Assert.Equal(nodes, corrected);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FaceSlidingAcrossASmallStaticFeatureReceivesFriction(bool mesh)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = new(3, -9.81f, 0) });
+        using var session = new WearableClothSession(world);
+        Vector3[] nodes = [new(-.1f, .0007f, -.1f), new(.1f, .0007f, -.1f), new(0, .0007f, .1f)];
+        var bind = WearableClothReviewTests.Panel(nodes) with { StaticFriction = .8f, KineticFriction = .5f };
+        if (mesh)
+            world.AddStatic(new TriangleMeshShape([new(-.01f, 0, -.01f), new(0, 0, .01f), new(.01f, 0, -.01f)],
+                [0, 1, 2]), Pose.Identity);
+        else
+            world.AddStatic(new BoxShape(new(.01f)), Pose.At(new(0, -.01f, 0)));
+        var pose = new WearableClothPose(1, nodes, nodes, default);
+        Assert.True(session.TryRebind(bind, pose, out var status), status.ToString());
+        Assert.Equal(WearableClothRefusal.None, session.Advance(new(1d / 120, new[] { pose }, pose)).Reason);
+        Assert.Contains(session.NativeContactEvidence.ToArray(), v =>
+            v.contact.normal_response > 0 && v.contact.friction_velocity_delta.x < 0);
+    }
+
+    [Fact]
+    public void OrdinaryAndRegisteredPlateGiveTheSameTangentialResponse()
+    {
+        var ordinary = Slide(false);
+        var registered = Slide(true);
+        Assert.True(registered.Friction < -.00001f);
+        Assert.InRange(MathF.Abs(ordinary.Travel - registered.Travel), 0, .000001f);
+        Assert.InRange(MathF.Abs(ordinary.Friction - registered.Friction), 0, .000001f);
+
+        static (float Travel, float Friction) Slide(bool registered)
+        {
+            using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = new(3, -9.81f, 0) });
+            using var session = new WearableClothSession(world);
+            Vector3[] nodes = [new(0, .00074f, 0), new(.1f, .00074f, 0), new(0, .00074f, .1f)];
+            var bind = WearableClothReviewTests.Panel(nodes) with { StaticFriction = .8f, KineticFriction = .5f };
+            var plate = new BoxShape(new(1, .1f, 1));
+            var pose = new WearableClothPose(1, nodes, nodes, default);
+            var location = Pose.At(new(0, -.1f, 0));
+            if (registered)
+            {
+                ulong body = world.InstallClothSupport(plate, location, 308, 0);
+                pose = pose with { Supports = new[] { world.ClothSupportAt(body, location) } };
+            }
+            else
+                world.AddStatic(plate, location);
+            Assert.True(session.TryRebind(bind, pose, out var status), status.ToString());
+            Assert.Equal(WearableClothRefusal.None, session.Advance(new(1d / 120, new[] { pose }, pose)).Reason);
+            var particle = session.NativeContactEvidence[0];
+            Assert.True(particle.contact.normal_response > 0);
+            return (particle.current.x, particle.contact.friction_delta.x);
+        }
+    }
+
+    [Fact]
+    public void CollapsedMetricKeepsItsGenerationWhileTheSharedWorldAdvances()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        using var invalid = new WearableClothSession(world);
+        using var healthy = new WearableClothSession(world);
+        Vector3[] nodes = [Vector3.Zero, Vector3.UnitX, Vector3.UnitY];
+        var bind = WearableClothReviewTests.Panel(nodes) with
+        {
+            MaterialCoordinates = ImmutableArray.Create(Vector2.Zero, Vector2.UnitX, Vector2.UnitY),
+            Stiffness = new(28800),
+        };
+        bind.Nodes[0] = bind.Nodes[0] with { MaxDistance = 0 };
+        bind.Nodes[1] = bind.Nodes[1] with { MaxDistance = 0 };
+        var pose = new WearableClothPose(1, nodes, nodes, default);
+        Assert.True(invalid.TryRebind(bind, pose, out var status), status.ToString());
+        Assert.True(healthy.TryRebind(WearableClothReviewTests.Panel(nodes), pose, out status), status.ToString());
+        ulong old = invalid.Surface.Generation, other = healthy.Surface.Generation;
+        var collapsed = pose with { Skin = new[] { Vector3.Zero, Vector3.Zero, Vector3.UnitY } };
+        WearableClothSession[] sessions = [invalid, healthy];
+        WearableClothStatus[] outcomes = new WearableClothStatus[2];
+        WearableClothSession.AdvanceBatch(sessions,
+            [new(1d / 120, new[] { collapsed }, collapsed), new(1d / 120, new[] { pose }, pose)], outcomes);
+        Assert.Equal(WearableClothRefusal.InvalidMaterial, outcomes[0].Reason);
+        Assert.Equal(old, invalid.Surface.Generation);
+        Assert.Equal(WearableClothRefusal.None, outcomes[1].Reason);
+        Assert.True(healthy.Surface.Generation > other);
+        Assert.True(healthy.CurrentMaterial[0].Y < nodes[0].Y);
+        Assert.Equal(1ul, world.CompletedTick);
+        for (int tick = 2; tick <= 3; tick++)
+        {
+            var frame = new WearableClothFrame(tick / 120d, new[] { pose }, pose);
+            WearableClothSession.AdvanceBatch(sessions, [frame, frame], outcomes);
+            Assert.Equal(WearableClothRefusal.None, outcomes[1].Reason);
+        }
+        Assert.Equal(WearableClothRefusal.None, outcomes[0].Reason);
+        Assert.True(invalid.Surface.Generation > old);
+        Assert.Equal(3ul, world.CompletedTick);
     }
 
     private static (float Height, float Travel, bool Contact) OnPlate(float y, float drag)

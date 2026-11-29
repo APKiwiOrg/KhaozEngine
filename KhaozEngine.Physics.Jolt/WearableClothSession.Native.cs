@@ -99,9 +99,20 @@ internal sealed partial class WearableClothSession
         _tick++;
         _nativeGeneration++;
         khaoz_counts counts = default;
+        int read;
         fixed (khaoz_cloth_vertex* output = _nativeNodes)
-            PhysicsBatch.Check(KhaozNative.khaoz_cloth_read(_world.ClothWorldToken, _token, _nativeGeneration,
-                output, (uint)_nativeNodes.Length, &counts));
+            read = KhaozNative.khaoz_cloth_read(_world.ClothWorldToken, _token, _nativeGeneration,
+                output, (uint)_nativeNodes.Length, &counts);
+        if (read == (int)khaoz_status_code.KHAOZ_ERROR_UNSUPPORTED)
+        {
+            RememberPose(pose);
+            var refused = new WearableClothStatus(WearableClothRefusal.InvalidMaterial, _bind.Source, _epoch,
+                Tick: _tick, NativeStatus: read);
+            MarkRefused(refused);
+            _fixedProof!.ForgetOpening();
+            return refused;
+        }
+        PhysicsBatch.Check(read);
 
         _nodes.CopyTo(_previousNodes, 0);
         for (int i = 0; i < _nodes.Length; i++)
@@ -159,17 +170,22 @@ internal sealed partial class WearableClothSession
         }
 
         RefuseNativeReadback();
+        MarkRefused(result);
+        if (!scene.SceneOverflow)
+            proof.TrackRefusedEndpoint(scene.Supports.Span);
+        else
+            proof.ForgetOpening();
+        return result;
+    }
+
+    private void MarkRefused(in WearableClothStatus result)
+    {
         if (FirstFixedRefusal.Reason == WearableClothRefusal.None)
             FirstFixedRefusal = result;
         if (_refusedSince == 0)
             _refusedSince = _tick;
         _validatedAfterRefusal = false;
         _recoveredEndpoint = false;
-        if (!scene.SceneOverflow)
-            proof.TrackRefusedEndpoint(scene.Supports.Span);
-        else
-            proof.ForgetOpening();
-        return result;
     }
 
     private void RefuseNativeReadback() =>

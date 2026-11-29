@@ -79,12 +79,20 @@ interval the last published surface stays readable. Publication resumes after an
 and a clear continuous tick. The posed fallback uses the same checks during handoff.
 
 Native publish copies accepted material in source order. Refused endpoints advance the private
-solver recovery history while rigid publication completes. The previous sample of a new publication comes from the last accepted generation. Coordinate re-expression translates
+solver recovery history while rigid publication completes. A failed material prediction holds that cloth at
+its last solver state while other cloth and rigid bodies advance. Reading its pending generation returns
+`KHAOZ_ERROR_UNSUPPORTED` and the session reports `InvalidMaterial`. The next valid pose seeds both skin
+buffers and starts interval revalidation. The previous sample of a new publication comes from the last accepted generation. Coordinate re-expression translates
 material, proof and published histories with the epoch and keeps any refused interval active.
 Teleport recreates the solver body from the fitted reset positions so Jolt computes
-both local bounds before discovering destination contacts. The solver's kinematic contact
-callback reads the normal displacement accumulated at the plane constraints. The cloth
-adapter uses one support-relative friction law with stock cloth friction zero. The face solve keeps each witness normal, support displacement and closing load through the velocity projection. Clearance missing at the opening supplies no friction. The ABI writes the resulting velocity change to the pending particles. The 1 mm
+both local bounds before discovering destination contacts. The soft-body contact callback records the contacted rigid and its material witness.
+After rigid stepping, particle friction uses the motion of that world-space point. Posed supports
+supply their authored transform pair and ordinary colliders supply their actual rigid transforms.
+Stock cloth friction is zero. Face contact uses individual normals, support motion and physical closing
+loads. An interior sweep witness survives position reproof and transfers its impulse even when the
+closing surfaces have separated. Box, hull and mesh face contacts use the closest represented facet.
+Clearance missing at the opening supplies no friction. The ABI writes velocity changes to the pending
+particles. The 1 mm
 tangential cap applies to particle displacement and velocity changes. The ABI exposes
 the pre-friction position, normal response and applied deltas for qualification receipts.
 

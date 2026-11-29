@@ -107,10 +107,21 @@ khaoz_status World::start_cloth_tick(float dt, uint32_t collision_steps) {
             return KHAOZ_ERROR_INTERNAL;
         const auto& body = lock.GetBody();
         cloth->predict_velocity(body, physics_.GetGravity());
-        if (cloth->metric &&
+        cloth->metric_refused =
+            cloth->metric &&
             !cloth->metric->predict(cloth->motion->GetVertices(), cloth->prior_velocity, cloth->closing,
-                                    body.GetCenterOfMassTransform().InversedRotationTranslation(), dt, cloth->damping))
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
+                                    body.GetCenterOfMassTransform().InversedRotationTranslation(), dt, cloth->damping);
+    }
+
+    cloth_contacts_->begin_tick();
+    for (const auto& [logical, token] : logical_ids_) {
+        const auto* entry = find_body(logical);
+        if (!entry)
+            return KHAOZ_ERROR_INTERNAL;
+        const auto* body = physics_.GetBodyLockInterfaceNoLock().TryGetBody(entry->id);
+        if (!body)
+            return KHAOZ_ERROR_INTERNAL;
+        cloth_contacts_->capture_opening(*body, shape_token(token));
     }
 
     for (const auto& cloth : wearable_cloth_) {
@@ -128,6 +139,11 @@ khaoz_status World::start_cloth_tick(float dt, uint32_t collision_steps) {
             cloth->support_motion.push_back({rigid->id, support.body, opening * closing.InversedRotationTranslation()});
         }
 
+        if (cloth->metric_refused) {
+            physics_.GetBodyInterface().RemoveBody(cloth->body);
+            cloth->resume_skin = true;
+            continue;
+        }
         JPH::BodyLockWrite lock(physics_.GetBodyLockInterface(), cloth->body);
         if (!lock.SucceededAndIsInBroadPhase())
             return KHAOZ_ERROR_INTERNAL;
@@ -140,7 +156,9 @@ khaoz_status World::start_cloth_tick(float dt, uint32_t collision_steps) {
             cloth->motion->RefreshKhaozContactBounds(dt, JPH::Vec3::sZero());
         }
         std::fill(cloth->contacts.begin(), cloth->contacts.end(), khaoz_cloth_contact{});
-        cloth->skin(body, cloth->opening, scratch_);
+        // Jolt interpolates both skin buffers, including on the first valid tick after a rejected pose.
+        cloth->skin(body, cloth->resume_skin ? cloth->closing : cloth->opening, scratch_);
+        cloth->resume_skin = false;
         cloth->skin(body, cloth->closing, scratch_);
     }
     return KHAOZ_OK;

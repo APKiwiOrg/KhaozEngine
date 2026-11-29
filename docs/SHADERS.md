@@ -253,6 +253,10 @@ throw `NotSupportedException` until an implementation supports the compiled comp
 - Vulkan hands each stage's SPIR-V to `vkCreateShaderModule` through the device's shared module cache, so two
   programs with the same stage bytes share one module. The entry point is `main` because slangc names every
   SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build step never passes it.
+  `CreateComputeShader(GpuComputeProgram)` loads the validated module byte for byte with default math and
+  reports the program's X, Y and Z workgroup sizes. The device retains the module until teardown. Compute
+  pipeline creation checks the program's bindings against the declared layouts before obtaining the native
+  pipeline layout.
 - Metal compiles each stage's bundled MSL at runtime with `newLibraryWithSource`, under the same pinned options
   as the GLSL path (language 3.2, fast math, preserve invariance off), and takes each function by its Slang entry
   point name. There is no `.metallib`, because macOS caches compiled libraries across processes. The index
@@ -353,8 +357,12 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
 
 ### Construction identity
 
-The construction identity of a pipeline built from a program records the bundled source in place of GLSL. On
-Metal each stage's source digest is its bundled MSL (`khaozengine.bundle-msl/1`), the code-generation options
+The construction identity of a pipeline built from a program records the bundled source in place of GLSL.
+Vulkan records the bundled SPIR-V (`khaozengine.bundle-spirv/1`) as the source, the SPIR-V handed to the
+driver (`spirv.bytes/1`) as the artifact, and the program id and variant in the compiler flags. A bundled
+compute pipeline records one `compute` stage with entry point `main` and all three workgroup dimensions.
+
+On Metal each stage's source digest is its bundled MSL (`khaozengine.bundle-msl/1`), the code-generation options
 are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, and the stage artifact stays
 `Unsupported`, because the runtime compile retains no native artifact. On Direct3D 11 each stage's source
 digest is its bundled HLSL (`khaozengine.bundle-hlsl/1`), its artifact digest is the DXBC handed to the

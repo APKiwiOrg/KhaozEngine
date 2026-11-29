@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -9,17 +12,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// WHAT ROW 13's PIPELINE CREATION ACTUALLY ASKS THE DRIVER FOR, driven against the fake pipeline seam: the
-    /// vertex input derived from the seam's own layouts, the <c>VkPipelineRenderingCreateInfo</c> derived from
-    /// <see cref="GpuOutputDescription"/>, the dynamic state held to viewport and scissor, the SHARED
-    /// <c>VkPipelineLayout</c> and the dynamic-uniform limit that comes with it, and the deferred destroy on
-    /// disposal. Work-breakdown row 13 (https://github.com/APKiwiOrg/KhaozEngine/issues/523).
-    ///
-    /// <para>ALL DEVICE-FREE, like every other row in this phase. A <c>[GpuFact]</c> here would need a Vulkan
-    /// loader, which is what the golden legs have and the developer machines do not, and everything asserted below
-    /// is a decision this backend takes rather than something a driver answers.</para>
-    /// </summary>
+    [Collection("NativeDeviceLifecycle")]
     public sealed class VulkanPipelineCreationTests
     {
         const string VertGlsl =
@@ -596,6 +589,112 @@ namespace KhaozEngine.Tests.Gpu
             {
                 DisposeAll(owned);
             }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Bundled_compute_uses_the_module_and_checks_the_exact_layout(bool wrongSlot)
+        {
+            var fixture = new VulkanResourceFixture();
+            IGpuResourceFactory factory = fixture.Factory;
+            GpuComputeProgram program = LoadBundledCompute();
+            using IGpuComputeShader shader = factory.CreateComputeShader(program);
+            using IGpuResourceLayout empty = factory.CreateResourceLayout(new GpuResourceLayoutDescription());
+            using IGpuResourceLayout storage = factory.CreateResourceLayout(CopyLayout(wrongSlot));
+            var description = new GpuComputePipelineDescription(shader, empty, storage);
+
+            if (wrongSlot)
+            {
+                var refusal = Assert.Throws<ShaderValidationException>(() => factory.CreateComputePipeline(description));
+                Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, refusal.Reason);
+                Assert.Equal("copy", refusal.Label);
+                Assert.Equal(1, refusal.Set);
+                Assert.Equal(1, refusal.Binding);
+                Assert.Empty(fixture.DescriptorApi.PipelineLayouts);
+                Assert.Empty(fixture.PipelineApi.Compute);
+                return;
+            }
+
+            var cached = Assert.IsType<VulkanComputeShader>(shader);
+            byte[] driverBytes = Assert.Single(fixture.ShaderApi.Created);
+            Assert.Equal(program.Compute.Spirv.ToArray(), driverBytes);
+            using IGpuComputeShader second = factory.CreateComputeShader(program);
+            shader.Dispose();
+            Assert.Empty(fixture.ShaderApi.Destroyed);
+            Assert.Equal((8u, 4u, 2u), (second.ThreadGroupSizeX, second.ThreadGroupSizeY, second.ThreadGroupSizeZ));
+
+            using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new GpuComputePipelineDescription(second, empty, storage));
+            var native = Assert.IsType<VulkanComputePipeline>(pipeline);
+            var spec = Assert.Single(fixture.PipelineApi.Compute);
+            Assert.Equal(cached.Module, spec.Module);
+            Assert.Equal(spec.PipelineLayout, native.PipelineLayout);
+            Assert.Equal(new[] { ((VulkanResourceLayout)empty).SetLayout, ((VulkanResourceLayout)storage).SetLayout },
+                fixture.DescriptorApi.PipelineLayouts[spec.PipelineLayout]);
+
+            var identity = native.ConstructionIdentity;
+            Assert.Equal((8u, 4u, 2u), (identity.LocalSizeX, identity.LocalSizeY, identity.LocalSizeZ));
+            var stage = Assert.Single(identity.Stages);
+            Assert.Equal(("compute", "main"), (stage.Stage, stage.EntryPoint));
+            Assert.Equal(new GpuDiagnosticDigest(Convert.ToHexStringLower(SHA256.HashData(program.Compute.Spirv.Span)),
+                "khaozengine.bundle-spirv/1", GpuDiagnosticStatus.Available, null), stage.SourceSha256);
+            Assert.Equal(new GpuDiagnosticDigest(Convert.ToHexStringLower(SHA256.HashData(driverBytes)),
+                "spirv.bytes/1", GpuDiagnosticStatus.Available, null), stage.ShaderArtifactSha256);
+            Assert.Equal("khaozengine.shader-bundle/1,program=copy,variant=wide", identity.CompilerFlags);
+        }
+
+        [GpuFact]
+        public void BundledComputeCreatesANativeVulkanPipeline()
+        {
+            if (!VulkanDormancy.NativeDeviceAvailable()) return;
+
+            using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless(GpuBackendKind.VulkanNative);
+            IGpuResourceFactory factory = gpu.GpuDevice.Factory;
+            using IGpuComputeShader shader = factory.CreateComputeShader(LoadBundledCompute());
+            using IGpuResourceLayout empty = factory.CreateResourceLayout(new GpuResourceLayoutDescription());
+            using IGpuResourceLayout storage = factory.CreateResourceLayout(CopyLayout());
+            using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new GpuComputePipelineDescription(shader, empty, storage));
+            Assert.NotEqual(0UL, Assert.IsType<VulkanComputePipeline>(pipeline).Handle);
+        }
+
+        static GpuResourceLayoutDescription CopyLayout(bool wrongSlot = false) => new(
+            new GpuResourceLayoutElement("Source", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute),
+            new GpuResourceLayoutElement("Output", wrongSlot ? GpuResourceKind.StructuredBufferReadOnly
+                : GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute));
+
+        static GpuComputeProgram LoadBundledCompute()
+        {
+            // slangc 2026.23 emits main for this Slang entry, with a literal LocalSize in the module.
+            const string spirv =
+                "AwIjBwADAQAAACgAFQAAAAAAAAARAAIAAQAAAA4AAwAAAAAAAQAAAA8ABQAFAAAAAgAAAG1haW4AAAAAEAAGAAIAAAARAAAACAAA" +
+                "AAQAAAACAAAAAwADAAsAAAABAAAABQAHAAoAAABSV1N0cnVjdHVyZWRCdWZmZXIAAAYABgAKAAAAAAAAAF9fbWVtYmVyMAAAAAUA" +
+                "BAANAAAAT3V0cHV0AAAFAAcADwAAAFN0cnVjdHVyZWRCdWZmZXIAAAAABgAGAA8AAAAAAAAAX19tZW1iZXIwAAAABQAEABEAAABT" +
+                "b3VyY2UAAAUABQACAAAAY29tcHV0ZU1haW4ARwAEAAsAAAAGAAAABAAAAEcAAwAKAAAAAwAAAEgABQAKAAAAAAAAACMAAAAAAAAA" +
+                "RwAEAA0AAAAhAAAAAQAAAEcABAANAAAAIgAAAAEAAABHAAMADwAAAAMAAABIAAUADwAAAAAAAAAjAAAAAAAAAEcABAARAAAAIQAA" +
+                "AAAAAABHAAQAEQAAACIAAAABAAAARwADABEAAAAYAAAAEwACAAEAAAAhAAMAAwAAAAEAAAAVAAQABQAAACAAAAABAAAAKwAEAAUA" +
+                "AAAGAAAAAAAAABUABAAHAAAAIAAAAAAAAAAgAAQACAAAAAIAAAAHAAAAHQADAAsAAAAHAAAAHgADAAoAAAALAAAAIAAEAAwAAAAC" +
+                "AAAACgAAAB4AAwAPAAAACwAAACAABAAQAAAAAgAAAA8AAAA7AAQADAAAAA0AAAACAAAAOwAEABAAAAARAAAAAgAAADYABQABAAAA" +
+                "AgAAAAAAAAADAAAA+AACAAQAAABBAAYACAAAAAkAAAANAAAABgAAAAYAAABBAAYACAAAAA4AAAARAAAABgAAAAYAAAA9AAQABwAA" +
+                "ABIAAAAOAAAAPgADAAkAAAASAAAA/QABADgAAQA=";
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes($$"""
+                {
+                  "format": "khaoz-shader-bundle", "version": 2, "slangc": "2026.23",
+                  "programs": [{
+                    "id": "copy", "variant": "wide", "kind": "compute", "workgroupSize": [8, 4, 2],
+                    "bindings": [
+                      {"name":"Source","set":1,"binding":0,"kind":"StructuredBufferReadOnly","metal":0,"hlsl":0},
+                      {"name":"Output","set":1,"binding":1,"kind":"StructuredBufferReadWrite","metal":1,"hlsl":0}
+                    ],
+                    "compute": {
+                      "entryPoint": "computeMain",
+                      "spirv": "{{spirv}}",
+                      "msl": "kernel void computeMain(device const uint* src [[buffer(0)]], device uint* dst [[buffer(1)]]) { dst[0] = src[0]; }",
+                      "hlsl": "StructuredBuffer<uint> src : register(t0); RWStructuredBuffer<uint> dst : register(u0); [numthreads(8,4,2)] void computeMain() { dst[0] = src[0]; }"
+                    }
+                  }]
+                }
+                """));
+            return GpuShaderBundle.Load(stream, "Vulkan compute fixture").GetCompute("copy", "wide");
         }
 
         // ---- fixtures ----

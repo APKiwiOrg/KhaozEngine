@@ -543,6 +543,7 @@ namespace KhaozEngine.Tests.Gpu
                 nameof(IGpuResourceFactory.CreateShadersFromSpirv),
                 nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv),
                 nameof(IGpuResourceFactory.CreateShaders),
+                nameof(IGpuResourceFactory.CreateComputeShader),
 
                 // And row 13 (https://github.com/APKiwiOrg/KhaozEngine/issues/523) took the last two, which is
                 // what empties the refusal list below. See VulkanPipelineCreationTests for what they build.

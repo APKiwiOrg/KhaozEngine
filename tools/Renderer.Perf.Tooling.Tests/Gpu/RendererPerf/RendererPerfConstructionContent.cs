@@ -39,6 +39,7 @@ internal sealed class RendererPerfConstructionContent(RendererPerfConstructionAd
                 Text(w, s.Stage); Text(w, s.EntryPoint); Text(w, SourceHash(s.Source));
                 w.Write(s.LocalX); w.Write(s.LocalY); w.Write(s.LocalZ);
             }
+            RendererPerfConstructionEncoding.BundleProgram(w, shader.BundleProgram);
         });
 
     internal RendererPerfLayoutRecipe Layout(RendererPerfLayoutRecipe layout)

@@ -144,27 +144,51 @@ internal static class RendererPerfCompilerCorrespondence
         && a.LayoutSha256 == b.LayoutSha256 && a.CodeGenerationSha256 == b.CodeGenerationSha256
         && a.LocalSizeX == b.LocalSizeX && a.LocalSizeY == b.LocalSizeY && a.LocalSizeZ == b.LocalSizeZ && a.Stages.SequenceEqual(b.Stages);
 
+    /// <summary>Compares retained shader stages and local sizes with a pipeline's construction witness.</summary>
+    internal static ImmutableArray<string> ShaderReasons(ImmutableArray<RendererPerfStageSource> stages,
+        GpuPipelineConstructionIdentity actual, GpuBackendKind backend, RendererPerfPipelineKind kind, GpuBackendKind? bundleBackend)
+    {
+        var reasons = StageReasons(stages, actual.Stages, backend, kind, bundleBackend);
+        for (int n = 0; n < Math.Min(stages.Length, actual.Stages.Length); n++)
+        {
+            var s = stages[n];
+            var size = (s.LocalX, s.LocalY, s.LocalZ);
+            if (kind == RendererPerfPipelineKind.Graphics && size != (0u, 0u, 0u))
+                reasons = reasons.Add("Graphics source carries compute local sizes.");
+            if (kind == RendererPerfPipelineKind.Compute && (s.LocalX == 0 || s.LocalY == 0 || s.LocalZ == 0
+                || size != (actual.LocalSizeX, actual.LocalSizeY, actual.LocalSizeZ)))
+                reasons = reasons.Add("Resolved compute local size disagrees.");
+        }
+        return reasons;
+    }
+
     /// <summary>Why captured stages disagree with a witness's stages, empty when every stage matches.</summary>
     internal static ImmutableArray<string> StageReasons(ImmutableArray<RendererPerfStageSource> stages,
-        ImmutableArray<GpuPipelineStageIdentity> actual, GpuBackendKind backend, RendererPerfPipelineKind kind)
+        ImmutableArray<GpuPipelineStageIdentity> actual, GpuBackendKind backend, RendererPerfPipelineKind kind,
+        GpuBackendKind? bundleBackend = null)
     {
         var reasons = ImmutableArray.CreateBuilder<string>();
         void Require(bool condition, string reason) { if (!condition) reasons.Add(reason); }
         Require(stages.Length == (kind == RendererPerfPipelineKind.Compute ? 1 : 2) && stages.Length == actual.Length,
             "Recipe stage membership disagrees.");
         // Every stage of one program shares one source encoding, GLSL or the bundle form of this backend.
-        string? encoding = kind == RendererPerfPipelineKind.Compute ? RendererPerfCompiledStages.Glsl
-            : actual.Select(a => a.SourceSha256.Source).Distinct(StringComparer.Ordinal).Count() == 1 ? actual[0].SourceSha256.Source : null;
-        Require(encoding == RendererPerfCompiledStages.Glsl || (encoding is not null && encoding == RendererPerfCompiledStages.BundleEncoding(backend)),
+        string? encoding = actual.IsDefaultOrEmpty ? null : actual[0].SourceSha256.Source;
+        string? compiledEncoding = RendererPerfCompiledStages.BundleEncoding(backend);
+        bool validEncoding = bundleBackend.HasValue
+            ? bundleBackend == backend && encoding == compiledEncoding
+            : encoding == RendererPerfCompiledStages.Glsl || kind == RendererPerfPipelineKind.Graphics && encoding == compiledEncoding;
+        Require(encoding is not null && validEncoding && actual.All(s => s.SourceSha256.Source == encoding),
             "Witness stage source encoding is mixed or foreign to the backend.");
         for (int n = 0; n < Math.Min(stages.Length, actual.Length); n++)
         {
             var s = stages[n]; var a = actual[n];
-            // A compiled program's Direct3D 11 stage keeps its Slang entry point name, and every other stage is main.
-            bool slangEntry = backend == GpuBackendKind.Direct3D11Native && encoding == RendererPerfCompiledStages.BundleHlsl;
-            if (backend is GpuBackendKind.VulkanNative or GpuBackendKind.Direct3D11Native)
-                Require((slangEntry ? s.EntryPoint.Length > 0 : s.EntryPoint == "main") && s.Stage == (kind == RendererPerfPipelineKind.Compute ? "compute"
-                    : n == 0 ? "vertex" : backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment"),
+            bool slangEntry = encoding is RendererPerfCompiledStages.BundleHlsl or RendererPerfCompiledStages.BundleMsl;
+            if (kind == RendererPerfPipelineKind.Compute)
+                Require(s.Stage == "compute" && (slangEntry ? s.EntryPoint.Length > 0 : s.EntryPoint == "main"),
+                    "Compute stage or entry point is foreign.");
+            else if (backend is GpuBackendKind.VulkanNative or GpuBackendKind.Direct3D11Native)
+                Require((slangEntry ? s.EntryPoint.Length > 0 : s.EntryPoint == "main")
+                    && s.Stage == (n == 0 ? "vertex" : backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment"),
                     "Primary backend stage or entry point is foreign.");
             Require(s.Stage == a.Stage && s.EntryPoint == a.EntryPoint && encoding is not null
                 && a.SourceSha256 == RendererPerfCompiledStages.Digest(s.Source, encoding),
@@ -182,17 +206,8 @@ internal static class RendererPerfCompilerCorrespondence
             "Witness does not identify the full actual device configuration.");
         Require(w.CodeGenerationSha256.Source == "khaozengine.pipeline-code-generation/1", "Unknown code-generation encoding provenance.");
         Require(w.CodeGenerationSha256 == r.CodeGenerationSha256, "Recipe code-generation identity disagrees.");
-        var stages = i.Shaders[r.ShaderId].Stages;
-        reasons.AddRange(StageReasons(stages, w.Stages, configuration.Backend, r.Kind));
-        for (int n = 0; n < Math.Min(stages.Length, w.Stages.Length); n++)
-        {
-            var s = stages[n];
-            if (r.Kind == RendererPerfPipelineKind.Graphics)
-                Require(s.LocalX == 0 && s.LocalY == 0 && s.LocalZ == 0, "Graphics source carries compute local sizes.");
-            if (r.Kind == RendererPerfPipelineKind.Compute)
-                Require(s.LocalX > 0 && s.LocalY > 0 && s.LocalZ > 0 && s.LocalX == w.LocalSizeX && s.LocalY == w.LocalSizeY && s.LocalZ == w.LocalSizeZ,
-                    "Resolved compute local size disagrees.");
-        }
+        var shader = i.Shaders[r.ShaderId];
+        reasons.AddRange(ShaderReasons(shader.Stages, w, configuration.Backend, r.Kind, shader.BundleProgram?.Backend));
         if (r.Kind == RendererPerfPipelineKind.Graphics)
             Require(r.Graphics is not null && w.LocalSizeX == 0 && w.LocalSizeY == 0 && w.LocalSizeZ == 0, "Graphics state/local size disagrees.");
         else Require(r.Graphics is null, "Compute recipe has graphics state.");

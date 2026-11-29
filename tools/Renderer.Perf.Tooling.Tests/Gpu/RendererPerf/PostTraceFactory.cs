@@ -22,6 +22,7 @@ internal sealed class PostTraceFactory(IGpuResourceFactory inner,
     public IGpuShaderSet CreateShaders(GpuShaderProgram program) => inner.CreateShaders(program);
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => inner.CreateGraphicsPipeline(d);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.CreateComputeShaderFromSpirv(source);
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => inner.CreateComputeShader(program);
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => inner.CreateComputePipeline(d);
     public IGpuCommandList CreateCommandList()
     {

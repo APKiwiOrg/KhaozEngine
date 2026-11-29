@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
@@ -121,15 +120,16 @@ bool temporalVisibilityReleases(vec2 uv, ivec2 centre, ivec2 last, vec2 previous
             CrossCompiledPair hlsl = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.FullscreenVert, fragment, label);
             byte[] dxbc = D3D11Fxc.Compile(hlsl.FragmentSource, D3D11ShaderProfile.Fragment, D3D11ShaderDebug.Optimized,
                 label);
-            GCHandle pin = GCHandle.Alloc(dxbc, GCHandleType.Pinned);
-            try
+            return Disassemble(dxbc);
+        }
+
+        [SupportedOSPlatform("windows")]
+        internal static unsafe string Disassemble(ReadOnlySpan<byte> dxbc)
+        {
+            fixed (byte* bytes = dxbc)
             {
-                using var disassembly = Compiler.Disassemble(pin.AddrOfPinnedObject(), dxbc.Length, DisasmFlags.None, null!);
+                using var disassembly = Compiler.Disassemble((nint)bytes, dxbc.Length, DisasmFlags.None, null!);
                 return disassembly.AsString();
-            }
-            finally
-            {
-                pin.Free();
             }
         }
     }

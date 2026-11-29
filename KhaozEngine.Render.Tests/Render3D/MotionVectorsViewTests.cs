@@ -2,9 +2,11 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -33,7 +35,7 @@ public sealed class MotionVectorsViewTests
 
         Assert.True(harness.Scene.MotionVectorsViewBuiltForTests);
         FakeGraphicsPipelineRequest view = Assert.Single(factory.GraphicsPipelines,
-            p => p.FragmentGlsl == ShaderSources.MotionVectorsViewFrag);
+            p => p.ProgramId == PostProgramIds.MotionVectorsView);
         Assert.Equal(harness.Target.Outputs.Colour, view.Description.Outputs.Colour);
     }
 
@@ -98,21 +100,35 @@ public sealed class MotionVectorsViewTests
         Assert.Equal(!temporalStaysOn, motion.Disposed);
     }
 
-    /// <summary>The view's background test is <see cref="MotionMath.IsBackground"/>, the rule the resolve uses too: the
-    /// U channel alone past the threshold. A pixel whose V alone is large is motion, and the view draws it.</summary>
     [Fact]
-    public void TheShaderTreatsTheSameValuesAsBackgroundAsEveryOtherConsumer()
+    public void TheShaderUsesTheViewThresholdsAndTestsOnlyUForBackground()
     {
-        string[] lines = ShaderSources.MotionVectorsViewFrag.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        Assert.Contains("const float BackgroundThreshold = "
-            + MotionMath.BackgroundThreshold.ToString("0.0", CultureInfo.InvariantCulture) + ";", lines);
-        string test = Assert.Single(lines, line => line.Contains("> BackgroundThreshold", StringComparison.Ordinal));
-        Assert.Equal("    if (abs(motion.x) > BackgroundThreshold || magnitude < StillPixels) {", test);
+        AssertBackgroundRule(SourceSweep.Render3DSource("Shaders/post/motionVectorsView.slang"));
 
-        // The C# rule the line restates.
         Assert.True(MotionMath.IsBackground(new Vector2(MotionMath.BackgroundThreshold + 1f, 0f)));
         Assert.True(MotionMath.IsBackground(new Vector2(-MotionMath.BackgroundThreshold - 1f, 0f)));
         Assert.False(MotionMath.IsBackground(new Vector2(0f, MotionMath.Sentinel)));
         Assert.False(MotionMath.IsBackground(new Vector2(MotionMath.BackgroundThreshold, 0f)));
+    }
+
+    static void AssertBackgroundRule(string source)
+    {
+        string[] lines = source.Split('\n');
+        string background = AssertThreshold("BackgroundThreshold", MotionMath.BackgroundThreshold);
+        AssertThreshold("FullBrightnessPixels", MotionVectorsView.FullBrightnessPixels);
+        AssertThreshold("StillPixels", MotionVectorsView.StillPixels);
+        // One use of the threshold and of its literal keeps a second channel cutoff out of the fragment.
+        string test = Assert.Single(lines, line => Regex.IsMatch(line, @"\bBackgroundThreshold\b")
+            && !line.Contains("static const", StringComparison.Ordinal));
+        Assert.Equal("if (abs(motion.x) > BackgroundThreshold || magnitude < StillPixels)", test.Trim());
+        Assert.Single(lines, line => line.Contains(background, StringComparison.Ordinal));
+
+        string AssertThreshold(string name, float expected)
+        {
+            var pattern = new Regex($@"^\s*static\s+const\s+float\s+{name}\s*=\s*(\S+)\s*;\s*$");
+            Match match = Assert.Single(lines.Select(line => pattern.Match(line)), m => m.Success);
+            Assert.Equal(expected, float.Parse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture));
+            return match.Groups[1].Value;
+        }
     }
 }

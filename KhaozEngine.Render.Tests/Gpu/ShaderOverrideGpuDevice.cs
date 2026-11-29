@@ -10,7 +10,10 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
     Func<GpuResourceSetDescription, GpuResourceSetDescription>? setRewrite = null,
     Func<GpuBufferDescription, GpuBufferDescription>? bufferRewrite = null,
     Func<Type, byte[], byte[]>? uploadRewrite = null,
-    Action<GpuResourceLayoutDescription, IGpuResourceLayout>? layoutCreated = null) : IGpuDevice, IGpuResourceFactory
+    Action<GpuResourceLayoutDescription, IGpuResourceLayout>? layoutCreated = null,
+    Action<GpuResourceSetDescription, IGpuResourceSet>? setCreated = null,
+    Action<GpuPipelineDescription, IGpuPipeline>? pipelineCreated = null,
+    Func<GpuComputeProgram, Exception?>? computeRefusal = null) : IGpuDevice, IGpuResourceFactory
 {
     public GpuBackendKind Backend => inner.Backend;
     public GpuCapabilities Capabilities => inner.Capabilities;
@@ -56,11 +59,25 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
         layoutCreated?.Invoke(d, layout);
         return layout;
     }
-    public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => inner.Factory.CreateResourceSet(setRewrite?.Invoke(d) ?? d);
+    public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d)
+    {
+        var description = setRewrite?.Invoke(d) ?? d;
+        var set = inner.Factory.CreateResourceSet(description);
+        setCreated?.Invoke(description, set);
+        return set;
+    }
     public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => inner.Factory.CreateShadersFromSpirv(rewrite(vertex), rewrite(fragment));
     public IGpuShaderSet CreateShaders(GpuShaderProgram program) => inner.Factory.CreateShaders(program);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.Factory.CreateComputeShaderFromSpirv(rewrite(source));
-    public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => inner.Factory.CreateGraphicsPipeline(d);
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => computeRefusal?.Invoke(program) is { } refusal
+        ? throw refusal
+        : inner.Factory.CreateComputeShader(program);
+    public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
+    {
+        var pipeline = inner.Factory.CreateGraphicsPipeline(d);
+        pipelineCreated?.Invoke(d, pipeline);
+        return pipeline;
+    }
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => inner.Factory.CreateComputePipeline(d);
     public IGpuCommandList CreateCommandList() => inner.Factory.CreateCommandList();
     public IGpuFence CreateFence() => inner.Factory.CreateFence();

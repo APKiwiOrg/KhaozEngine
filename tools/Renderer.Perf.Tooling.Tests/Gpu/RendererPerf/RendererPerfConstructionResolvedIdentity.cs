@@ -29,14 +29,16 @@ internal static class RendererPerfConstructionResolvedIdentity
         {
             if (r.Kind == RendererPerfPipelineKind.Compute)
             {
-                w.Write("compute,main,no-specialization"); w.Write(identity.ShaderArtifactSha256.Sha256!); w.Write(layout);
+                string entry = backend == GpuBackendKind.Direct3D11Native ? identity.Stages[0].EntryPoint : "main";
+                w.Write($"compute,{entry},no-specialization"); w.Write(identity.ShaderArtifactSha256.Sha256!); w.Write(layout);
                 w.Write(identity.LocalSizeX); w.Write(identity.LocalSizeY); w.Write(identity.LocalSizeZ); return;
             }
             var g = r.Graphics!;
             var vertices = g.VertexLayouts.Select(v => new GpuVertexLayoutDescription(v.Stride, v.InstanceStepRate, v.Elements.ToArray())).ToArray();
             bool vulkan = backend == GpuBackendKind.VulkanNative;
             w.Write(vulkan ? "graphics,vertex=main,fragment=main,no-specialization,dynamic=viewport+scissor"
-                : "graphics,vertex=main,pixel=main,no-specialization,dynamic=viewport+scissor,stencil=disabled");
+                : $"graphics,vertex={identity.Stages[0].EntryPoint},pixel={identity.Stages[1].EntryPoint},"
+                  + "no-specialization,dynamic=viewport+scissor,stencil=disabled");
             if (vulkan) w.Write(identity.ShaderArtifactSha256.Sha256!);
             else { w.Write(identity.Stages[0].ShaderArtifactSha256.Sha256!); w.Write(identity.Stages[1].ShaderArtifactSha256.Sha256!); }
             w.Write(layout); w.Write((int)g.Topology);

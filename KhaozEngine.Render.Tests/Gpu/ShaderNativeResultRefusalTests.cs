@@ -64,6 +64,7 @@ public sealed class ShaderNativeResultRefusalTests
             () => D3D11ShaderResultValidation.RequireFxcOutput(0, "cs_5_0", "output"));
         Assert.Equal(ShaderValidationRefusal.D3D11FxcOutputEmpty, output.Reason);
         Assert.Equal("output", output.Label);
+        Assert.Equal(GpuShaderStages.Compute, output.Stage);
         Assert.Equal("cs_5_0", output.Profile);
 
         D3D11ShaderResultValidation.RequireVertexModule(1, "vertex");

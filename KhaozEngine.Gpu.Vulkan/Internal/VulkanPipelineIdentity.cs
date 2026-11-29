@@ -10,6 +10,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal;
 internal sealed record VulkanShaderIdentity(string Source, string Artifact, string CompilerFlags,
     ImmutableArray<GpuPipelineStageIdentity> Stages, GpuDiagnosticDigest CodeGeneration)
 {
+    const string BundleFrontend = "khaozengine.shader-bundle/1";
+
     static GpuPipelineStageIdentity Stage(string stage, string source, ReadOnlySpan<byte> artifact)
         => new(stage, "main", GpuDiagnosticIdentityEncoding.Text(source, "glsl.utf8/1"), null,
             GpuDiagnosticIdentityEncoding.Bytes(artifact, "spirv.bytes/1"));
@@ -36,12 +38,24 @@ internal sealed record VulkanShaderIdentity(string Source, string Artifact, stri
         ImmutableArray<GpuPipelineStageIdentity> stages =
             [Bundled("vertex", program.Vertex.Spirv.Span, vertexArtifact),
                 Bundled("fragment", program.Fragment.Spirv.Span, program.Fragment.Spirv.Span)];
-        string flags = $"khaozengine.shader-bundle/1,program={program.Id},variant={program.Variant}"
+        string flags = $"{BundleFrontend},program={program.Id},variant={program.Variant}"
             + (program.VertexPreciseMath ? ",precise=1" : "");
+        return CreateBundled(stages, flags);
+    }
+
+    internal static VulkanShaderIdentity Program(GpuComputeProgram program)
+    {
+        ReadOnlySpan<byte> spirv = program.Compute.Spirv.Span;
+        return CreateBundled([Bundled("compute", spirv, spirv)],
+            $"{BundleFrontend},program={program.Id},variant={program.Variant}");
+    }
+
+    static VulkanShaderIdentity CreateBundled(ImmutableArray<GpuPipelineStageIdentity> stages, string flags)
+    {
         RequireRetainable(GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(flags));
         return new(GpuDiagnosticIdentityEncoding.Stages("source", stages).Sha256 ?? "",
             GpuDiagnosticIdentityEncoding.Stages("artifact", stages).Sha256 ?? "", flags, stages,
-            GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.VulkanNative, [new("frontend", "khaozengine.shader-bundle/1")]));
+            GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.VulkanNative, [new("frontend", BundleFrontend)]));
     }
 
     static void RequireRetainable(int compilerFlagsBytes)

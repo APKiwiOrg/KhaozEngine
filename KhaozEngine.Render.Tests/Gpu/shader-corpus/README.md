@@ -1,15 +1,16 @@
 # The shipped shader corpus
 
-Two tables of the same 320 artefacts, taken from the same shader sources through two different
-shader toolchains, in two different processes.
+The two historical captures cover the same 320 artefacts from the same shader sources through two
+different toolchains in separate processes.
 
 - `corpus.veldrid-spirv.txt` is the **outgoing** toolchain: `Veldrid.SPIRV` 1.0.15, taken at commit
   `5d839de4` while it was still referenced.
-- `corpus.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
+- `corpus.khaoz-shaders-migration.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
-`corpus.txt` covers the GLSL shaders only. The Slang programs (`sprite`, `sprite.masked`, `scaledCopy`) are
-compiled at build time, and the bundle hash files pin their bytes per payload
-([docs/SHADERS.md](../../../docs/SHADERS.md#bundle-hashes)).
+`corpus.txt` covers the current GLSL shaders, including the water draws. The compiled Render3D payloads
+have separate pins for [post-processing](../shader-bundle-hashes/KhaozEngine.Render3D/post.sha256.txt) and
+the [ocean FFT](../shader-bundle-hashes/KhaozEngine.Render3D/ocean.sha256.txt).
+See [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes) for the compiled bundle checks and update procedure.
 
 The comparison had to happen this way. Section 2.3 result 4 of
 `docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md` measured that the two libraries corrupt each other
@@ -20,13 +21,13 @@ existence. Two processes and a diff is what is left.
 
 ## Regenerating
 
-`corpus.txt`, any time the shipped shader set changes:
+Regenerate `corpus.txt` after changing the shipped GLSL shader set.
 
 ```bash
 KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
 ```
 
-Add `KE_SHADER_CORPUS_DUMP=<dir>` to also drop all 234 emitted artefacts as files under that
+Add `KE_SHADER_CORPUS_DUMP=<dir>` to also drop all emitted artefacts as files under that
 directory. That is what makes a toolchain comparison readable at all: the tables carry hashes, and a
 moved hash cannot tell a one-word header change apart from a permuted binding. The dump is not
 committed.

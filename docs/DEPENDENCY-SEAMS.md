@@ -2071,13 +2071,13 @@ created device implements it to get the disposal latch the deleted Veldrid wrapp
 resource wrapper disposed after the device no-ops instead of calling into freed driver objects.
 
 **THE RUNTIME TOOLCHAIN IS LEAVING, and P2 is what makes that a contained change.** Engine programs move to Slang
-compiled at build time ([SHADERS.md](SHADERS.md)), one family at a time. A program read from a bundle reaches its
-backend through `CreateShaders(GpuShaderProgram)` and never touches glslang or SPIRV-Cross: Vulkan takes the
-bundled SPIR-V, Metal compiles the bundled MSL, and Direct3D 11 hands the bundled HLSL to its own FXC call. The
-backends read the bundle's binding table instead of `HlslRegisterRemap` and `MslIndexRemap`. The 2D programs
-(`sprite`, `sprite.masked`, `scaledCopy`) already take that path, and every other program still goes through the
-toolchain described above. When the last family moves, `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` leave
-`KhaozEngine.Gpu` and no backend changes, because none of them ever referenced the toolchain. The build-time
+compiled at build time ([SHADERS.md](SHADERS.md)), one family at a time. Bundled programs reach the backend
+through `CreateShaders(GpuShaderProgram)` or `CreateComputeShader(GpuComputeProgram)`. Vulkan loads bundled
+SPIR-V directly, Metal compiles bundled MSL and Direct3D 11 hands bundled HLSL to FXC. The backends read the
+bundle's binding table and use its validated workgroup dimensions for compute. The remaining GLSL programs
+use the runtime toolchain above, including `HlslRegisterRemap` and `MslIndexRemap`. When the last family moves, `Silk.NET.Shaderc` and
+`Silk.NET.SPIRV.Cross` leave `KhaozEngine.Gpu` and no backend changes, because none of them ever referenced
+the toolchain. The build-time
 compiler is not a package edge at all: it is slangc behind the
 [build-only tool edge](#shader-build-tool-a-build-only-edge).
 

@@ -76,6 +76,12 @@ namespace KhaozEngine.Tests.Gpu
         internal bool ObserveComputePipelines { get; init; }
         internal List<(GpuComputeProgram Program, GpuResourceLayoutDescription[] Layouts,
             (uint X, uint Y, uint Z) GroupSize)> ComputePipelines { get; } = [];
+        internal List<StubComputeShader> ComputeShaders { get; } = [];
+        internal Func<GpuComputeProgram, Exception?>? NativeComputeRefusal { get; set; }
+        internal bool TrackTextureSetup { get; init; }
+        internal List<FakeTexture> PendingTextureSetup { get; } = [];
+        internal bool SetupReferencedDisposedTexture { get; private set; }
+        internal Action? BeforeWaitForIdle { get; set; }
 
         /// <summary>How many times <see cref="Present"/> ran.</summary>
         internal int Presents { get; private set; }
@@ -148,7 +154,13 @@ namespace KhaozEngine.Tests.Gpu
             FencedSubmits++;
             Order.Add("submit+fence");
         }
-        public void WaitForIdle() { }
+        public void WaitForIdle()
+        {
+            BeforeWaitForIdle?.Invoke();
+            if (!TrackTextureSetup) return;
+            SetupReferencedDisposedTexture |= PendingTextureSetup.Any(texture => texture.Disposed);
+            PendingTextureSetup.Clear();
+        }
 
         public void Submit(IGpuCommandList cl, ReadOnlySpan<IGpuFence> completions)
         {
@@ -199,7 +211,12 @@ namespace KhaozEngine.Tests.Gpu
 
             public IGpuBuffer CreateBuffer(in GpuBufferDescription d) => _inner.CreateBuffer(d);
             public IGpuTexture CreateTexture(in GpuTextureDescription d)
-                => new CountingGpuTexture(_inner.CreateTexture(d), _device);
+            {
+                var texture = (FakeTexture)_inner.CreateTexture(d);
+                if (_device.TrackTextureSetup)
+                    _device.PendingTextureSetup.Add(texture);
+                return new CountingGpuTexture(texture, _device);
+            }
             public IGpuFramebuffer CreateFramebuffer(IGpuTexture? depth, params IGpuTexture[] colour)
                 => _inner.CreateFramebuffer(depth, colour);
             public IGpuSampler CreateSampler(in GpuSamplerDescription d) => _inner.CreateSampler(d);
@@ -212,8 +229,16 @@ namespace KhaozEngine.Tests.Gpu
             public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
                 => _inner.CreateGraphicsPipeline(d);
             public IGpuCommandList CreateCommandList() => new TrackingCommandList(_device);
-            public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => new StubComputeShader();
-            public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => new StubComputeShader(program);
+            public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => TrackComputeShader(null);
+            public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => TrackComputeShader(program);
+
+            StubComputeShader TrackComputeShader(GpuComputeProgram? program)
+            {
+                var shader = new StubComputeShader(_device, program);
+                _device.ComputeShaders.Add(shader);
+                return shader;
+            }
+
             public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
             {
                 if (d.Shader is StubComputeShader { Program: { } program } shader)
@@ -226,7 +251,7 @@ namespace KhaozEngine.Tests.Gpu
                         _device.ComputePipelines.Add((program, layouts,
                             (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ)));
                 }
-                return new StubComputePipeline();
+                return new StubComputePipeline(d.Shader);
             }
             // The fake factory throws for this, which is the right answer when the device reports no fences.
             public IGpuFence CreateFence()
@@ -279,22 +304,47 @@ namespace KhaozEngine.Tests.Gpu
             { }
             public void GenerateMipmaps(IGpuTexture texture) { }
             public void ResolveTexture(IGpuTexture src, IGpuTexture dst) { }
-            public void SetComputePipeline(IGpuComputePipeline p) { }
+            public void SetComputePipeline(IGpuComputePipeline p)
+            {
+                if (p is StubComputePipeline pipeline)
+                    pipeline.Bind();
+            }
             public void SetComputeResourceSet(uint slot, IGpuResourceSet set) { }
             public void SetComputeResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset) { }
             public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ) { }
             public void Dispose() { }
         }
 
-        sealed class StubComputeShader(GpuComputeProgram? program = null) : IGpuComputeShader
+        internal sealed class StubComputeShader(OpenListTrackingGpuDevice device, GpuComputeProgram? program) : IGpuComputeShader
         {
             internal GpuComputeProgram? Program { get; } = program;
+            internal bool CompilationReady { get; private set; }
+            internal bool DeviceReady { get; private set; }
+            internal bool Disposed { get; private set; }
             public uint ThreadGroupSizeX => Program?.ThreadGroupSizeX ?? 1;
             public uint ThreadGroupSizeY => Program?.ThreadGroupSizeY ?? 1;
             public uint ThreadGroupSizeZ => Program?.ThreadGroupSizeZ ?? 1;
-            public void Dispose() { }
+            public void EnsureCompilationReady() => CompilationReady = true;
+            public void EnsureDeviceReady()
+            {
+                ObjectDisposedException.ThrowIf(Disposed, this);
+                if (DeviceReady) return;
+                EnsureCompilationReady();
+                if (Program is { } compiled && device.NativeComputeRefusal?.Invoke(compiled) is { } refusal)
+                    throw refusal;
+                DeviceReady = true;
+            }
+            public void Dispose() => Disposed = true;
         }
 
-        sealed class StubComputePipeline : IGpuComputePipeline { public void Dispose() { } }
+        sealed class StubComputePipeline(IGpuComputeShader shader) : IGpuComputePipeline
+        {
+            internal void Bind()
+            {
+                if (shader is StubComputeShader compute)
+                    compute.EnsureDeviceReady();
+            }
+            public void Dispose() { }
+        }
     }
 }

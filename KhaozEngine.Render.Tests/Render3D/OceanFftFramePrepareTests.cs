@@ -136,7 +136,7 @@ namespace KhaozEngine.Tests.Render3D
             else
                 producer.Prepare(settings, 0f, wantOcean: false);
             var originalMap = producer.Map;
-            var originalResources = LiveResources(device.Resources);
+            var originalResources = LiveResources(device);
             settings.SeaState.CascadeResolution = 64;
 
             refuse = true;
@@ -145,20 +145,18 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal((GpuCompiledShaderRefusal.CompiledProgramsUnavailable, "ocean.column", "n64", typeof(ShaderOverrideGpuDevice)),
                 (refusal.Reason, refusal.ProgramId, refusal.Variant, refusal.FactoryType));
             Assert.Same(originalMap, producer.Map);
-            Assert.Equal(originalResources, LiveResources(device.Resources));
+            Assert.Equal(originalResources, LiveResources(device));
 
             refuse = false;
             Frame(device, producer, settings, Dt, frameList);
             Assert.Equal(64, producer.Resolution);
             Assert.NotSame(originalMap, producer.Map);
             producer.Dispose();
-            Assert.Empty(LiveResources(device.Resources));
+            Assert.Empty(LiveResources(device));
         }
 
-        [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void A_failure_while_allocating_or_priming_discards_only_the_replacement(bool duringPrime)
+        [Fact]
+        public void A_native_column_refusal_during_prepare_keeps_the_previous_bake()
         {
             using var device = new OpenListTrackingGpuDevice();
             using var producer = new OceanFftProducer(device);
@@ -166,30 +164,107 @@ namespace KhaozEngine.Tests.Render3D
             var settings = OceanSettings();
             Frame(device, producer, settings, 0f, frameList);
             var originalMap = producer.Map;
-            var originalResources = LiveResources(device.Resources);
+            var originalResources = LiveResources(device);
+            settings.SeaState.CascadeResolution = 64;
+            var expected = new NotSupportedException("planned native compute refusal");
+            device.NativeComputeRefusal = program => program.Id == "ocean.column" && program.Variant == "n64"
+                ? expected
+                : null;
+
+            var refusal = Assert.Throws<NotSupportedException>(() => producer.Prepare(settings, Dt, wantOcean: true));
+
+            Assert.Same(expected, refusal);
+            var column = Assert.Single(device.ComputeShaders, shader => shader.Program is { Id: "ocean.column", Variant: "n64" });
+            Assert.True(column.CompilationReady);
+            Assert.False(column.DeviceReady);
+            Assert.Same(originalMap, producer.Map);
+            Assert.Equal(originalResources, LiveResources(device));
+
+            device.NativeComputeRefusal = null;
+            producer.Prepare(settings, Dt, wantOcean: true);
+            Assert.Equal(64, producer.Resolution);
+            Assert.NotSame(originalMap, producer.Map);
+            var replacement = device.ComputeShaders.Where(shader => !shader.Disposed).ToArray();
+            Assert.Equal(Passes, replacement.Select(shader => shader.Program!.Id).Order(StringComparer.Ordinal));
+            Assert.All(replacement, shader => Assert.True(shader.DeviceReady));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_failure_while_allocating_or_priming_discards_only_the_replacement(bool duringPrime)
+        {
+            using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+            using var producer = new OceanFftProducer(device);
+            using var frameList = device.Factory.CreateCommandList();
+            var settings = OceanSettings();
+            Frame(device, producer, settings, 0f, frameList);
+            var originalMap = producer.Map;
+            var originalResources = LiveResources(device);
 
             settings.SeaState.CascadeResolution = 64;
+            var failure = new InvalidOperationException("planned replacement failure");
             if (duringPrime)
-                device.BeforeBegin = () => throw new InvalidOperationException("planned priming failure");
+                device.BeforeBegin = () => throw failure;
             else
-                device.Resources.FailResourceSetCreationAfter(successfulCreates: 1);
-            Assert.Throws<InvalidOperationException>(() => producer.Prepare(settings, Dt, wantOcean: true));
+                device.Resources.ResourceSetCreationFailure = _ =>
+                {
+                    Assert.Contains(device.PendingTextureSetup, texture => texture.Width == 64 && !texture.Disposed);
+                    return failure;
+                };
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => producer.Prepare(settings, Dt, wantOcean: true)));
 
             Assert.Same(originalMap, producer.Map);
-            Assert.Equal(originalResources, LiveResources(device.Resources));
+            Assert.Equal(originalResources, LiveResources(device));
+            Assert.Empty(device.PendingTextureSetup);
+            Assert.False(device.SetupReferencedDisposedTexture);
             device.BeforeBegin = null;
-            device.Resources.ThrowOnResourceSetCreate = 0;
+            device.Resources.ResourceSetCreationFailure = null;
             Frame(device, producer, settings, Dt, frameList);
             Assert.Equal(64, producer.Resolution);
             producer.Dispose();
-            Assert.Empty(LiveResources(device.Resources));
+            Assert.Empty(LiveResources(device));
         }
 
-        static IDisposable[] LiveResources(FakeGpuResourceFactory factory) =>
+        [Fact]
+        public void A_failed_setup_drain_leaves_the_rejected_textures_alive_until_retry()
+        {
+            using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+            using var producer = new OceanFftProducer(device);
+            using var frameList = device.Factory.CreateCommandList();
+            var settings = OceanSettings();
+            Frame(device, producer, settings, 0f, frameList);
+            var originalMap = producer.Map;
+            settings.SeaState.CascadeResolution = 64;
+            device.Resources.FailResourceSetCreationAfter(successfulCreates: 1);
+            var drainFailure = new InvalidOperationException("planned setup drain failure");
+            device.BeforeWaitForIdle = () => throw drainFailure;
+            Exception failure;
+            try
+            {
+                failure = Assert.Throws<InvalidOperationException>(() => producer.Prepare(settings, Dt, wantOcean: true));
+            }
+            finally { device.BeforeWaitForIdle = null; }
+
+            Assert.Same(drainFailure, failure);
+            Assert.Same(originalMap, producer.Map);
+            var rejectedTextures = device.PendingTextureSetup.ToArray();
+            Assert.NotEmpty(rejectedTextures);
+            Assert.All(rejectedTextures, texture => Assert.False(texture.Disposed));
+
+            device.Resources.ThrowOnResourceSetCreate = 0;
+            Frame(device, producer, settings, Dt, frameList);
+            Assert.Equal(64, producer.Resolution);
+            Assert.All(rejectedTextures, texture => Assert.True(texture.Disposed));
+            Assert.False(device.SetupReferencedDisposedTexture);
+        }
+
+        static IDisposable[] LiveResources(OpenListTrackingGpuDevice device) =>
         [
-            .. factory.Buffers.Where(b => !b.Disposed),
-            .. factory.Textures.Where(t => !t.Disposed),
-            .. factory.ResourceSets.Where(s => !s.Disposed),
+            .. device.Resources.Buffers.Where(b => !b.Disposed),
+            .. device.Resources.Textures.Where(t => !t.Disposed),
+            .. device.Resources.ResourceSets.Where(s => !s.Disposed),
+            .. device.ComputeShaders.Where(s => !s.Disposed),
         ];
 
         // One frame the way the water renderer drives it: prepare with nothing open, then record into the frame's

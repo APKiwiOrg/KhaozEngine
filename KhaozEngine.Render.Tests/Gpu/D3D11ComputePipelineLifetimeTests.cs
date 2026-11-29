@@ -33,8 +33,11 @@ public sealed class D3D11ComputePipelineLifetimeTests
             Assert.Equal((8u, 4u, 2u), (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
             Assert.Equal(dxbc, shader.Bytecode.ToArray());
             identity = pipeline.ConstructionIdentity;
+            shader.EnsureCompilationReady();
             Assert.Null(native.Handle);
-            Assert.Same(shader.ShaderHandle, ((ID3D11ComputePipelineState)pipeline).ComputeShader);
+            ((IGpuComputeShader)shader).EnsureDeviceReady();
+            Assert.NotNull(native.Handle);
+            Assert.Same(native.Handle, ((ID3D11ComputePipelineState)pipeline).ComputeShader);
         }
 
         var stage = Assert.Single(identity.Stages);

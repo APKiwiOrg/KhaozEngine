@@ -76,6 +76,7 @@ namespace KhaozEngine.Render3D.Rendering
         IGpuTexture? _idleMap;
         IGpuSampler? _sampler;
         OceanFftResources? _resources;
+        OceanFftResources? _failedReplacement;
         int _pong;
         Bake _baked;
         bool _spectrumDirty;
@@ -209,6 +210,7 @@ namespace KhaozEngine.Render3D.Rendering
             if (_pending is not null) _clock.Invalidate();
             _prepared = true;
             _pending = null;
+            DrainFailedReplacement();
             EnsureIdle();
             LastStallCount = 0;
             LastStallMs = 0d;
@@ -437,12 +439,15 @@ namespace KhaozEngine.Render3D.Rendering
                 heightVariance += stats.HeightVariance;
             }
 
-            var replacement = shapeChanged ? OceanFftResources.Create(_gd.Factory, n, cascades, want.Mipped) : null;
+            var replacement = shapeChanged ? new OceanFftResources() : null;
             var resources = replacement ?? previous!;
             try
             {
                 if (replacement is not null)
+                {
+                    replacement.Initialize(_gd.Factory, n, cascades, want.Mipped);
                     _gd.UpdateBuffer(resources.Foam, 0, new float[texels * cascades]);
+                }
                 else
                     _spectrumDirty = true;
 
@@ -451,12 +456,13 @@ namespace KhaozEngine.Render3D.Rendering
             }
             catch
             {
-                if (replacement is not null)
+                if (replacement is { MayHaveSetupWork: true })
                 {
-                    // Vulkan can queue setup uploads before the prime submits its list.
-                    try { _gd.WaitForIdle(); }
-                    finally { replacement.Dispose(); }
+                    _failedReplacement = replacement;
+                    DrainFailedReplacement();
                 }
+                else
+                    replacement?.Dispose();
                 throw;
             }
 
@@ -474,6 +480,15 @@ namespace KhaozEngine.Render3D.Rendering
             SignificantHeight = WaterShoaling.SignificantHeight(heightVariance);
             _baked = want;
             _spectrumDirty = false;
+        }
+
+        void DrainFailedReplacement()
+        {
+            if (_failedReplacement is not { } failed) return;
+            // Vulkan queues texture transitions at creation and flushes them before waiting for idle.
+            _gd.WaitForIdle();
+            failed.Dispose();
+            _failedReplacement = null;
         }
 
         void EnsureIdle()
@@ -498,6 +513,8 @@ namespace KhaozEngine.Render3D.Rendering
         public void Dispose()
         {
             _gd.WaitForIdle();
+            _failedReplacement?.Dispose();
+            _failedReplacement = null;
             _resources?.Dispose();
             _resources = null;
             _idleMap?.Dispose();

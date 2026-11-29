@@ -19,29 +19,21 @@ internal sealed class OceanFftResources : IDisposable
     internal IGpuComputePipeline ColumnPipeline { get; private set; } = null!;
     internal IGpuResourceSet[] RowSets { get; } = new IGpuResourceSet[2];
     internal IGpuResourceSet[] ColumnSets { get; } = new IGpuResourceSet[2];
+    internal bool MayHaveSetupWork { get; private set; }
 
-    private OceanFftResources() { }
-
-    internal static OceanFftResources Create(IGpuResourceFactory factory, int resolution, int cascades, bool mipped)
+    internal void Initialize(IGpuResourceFactory factory, int resolution, int cascades, bool mipped)
     {
         string variant = OceanFftPrograms.Variant(resolution);
         GpuComputeProgram row = Render3DShaderBundle.GetCompute(OceanFftPrograms.Row, variant);
         GpuComputeProgram column = Render3DShaderBundle.GetCompute(OceanFftPrograms.Column, variant);
-        var resources = new OceanFftResources();
-        try
-        {
-            var rowShader = resources.Own(factory.CreateComputeShader(row));
-            var columnShader = resources.Own(factory.CreateComputeShader(column));
-            resources.Build(factory, resolution, cascades, mipped, rowShader, columnShader);
-            rowShader.EnsureCompilationReady();
-            columnShader.EnsureCompilationReady();
-            return resources;
-        }
-        catch
-        {
-            resources.Dispose();
-            throw;
-        }
+        var rowShader = Own(factory.CreateComputeShader(row));
+        var columnShader = Own(factory.CreateComputeShader(column));
+        rowShader.EnsureCompilationReady();
+        columnShader.EnsureCompilationReady();
+        rowShader.EnsureDeviceReady();
+        columnShader.EnsureDeviceReady();
+        MayHaveSetupWork = true;
+        Build(factory, resolution, cascades, mipped, rowShader, columnShader);
     }
 
     void Build(IGpuResourceFactory factory, int resolution, int cascades, bool mipped,

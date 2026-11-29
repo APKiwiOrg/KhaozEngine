@@ -71,8 +71,9 @@ UAV load. For `C` cascades, the array's first `C` layers carry displacement and 
 carry slope, foam and Jacobian. The water shaders sample this array through the existing GLSL path.
 The column dispatch and sampling draw share the scene's command list. When water uses mipmaps, the
 producer copies the output layers to a sampled array and builds its mip chain on that list before the draw.
-A shape change installs a replacement after its pipeline build, spectrum upload and priming dispatch
-succeed. If preparation fails, it releases the candidate and retains the last completed bake.
+A shape change installs a replacement after both native shaders, pipeline build, spectrum upload and
+priming succeed. If preparation fails, the last completed bake stays live. Candidate textures and buffers
+are released after any queued setup work completes.
 
 ## The manifest
 

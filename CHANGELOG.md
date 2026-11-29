@@ -75,7 +75,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Render3D bundle.
   [Shaders](docs/SHADERS.md)
 - The ocean FFT loads its Slang row and column programs from the Render3D bundle for 32, 64, 128 and 256 points.
-  The column pass writes the same displacement and derivative layers for water to sample.
+  The column pass writes the same displacement and derivative layers for water to sample. A replacement bake
+  prepares both native shaders and primes its row pass before it replaces the working bake.
   [Ocean FFT](docs/SHADERS.md#ocean-fft)
 - Shader bundles now use format v2 with typed graphics and compute entries. Compute entries carry their
   validated workgroup dimensions. Rebuild assemblies that embed v1 bundles before loading them with this

@@ -1102,7 +1102,8 @@ first-use join, without an `AggregateException` wrapper.
 
 Use `IGpuPipeline.EnsureDeviceReady()` to realize a candidate's native shaders, blend, depth,
 rasterizer and input layout objects on the prepare thread when a feature needs to handle
-driver refusal before recording. Ordinary binding continues to realize deferred pipelines on demand.
+driver refusal before recording. Use `IGpuComputeShader.EnsureDeviceReady()` to realize a native compute shader
+before publishing its pipeline. Ordinary binding continues to realize deferred objects on demand.
 
 Optional features can call `EnsureCompilationReady` on each shader owner after queueing their complete
 batch. This explicit CPU-only join reads the prepared compiler result and its diagnostics, without running

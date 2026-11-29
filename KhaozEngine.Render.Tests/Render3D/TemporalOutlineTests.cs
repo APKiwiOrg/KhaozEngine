@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
@@ -14,53 +15,82 @@ namespace KhaozEngine.Tests.Render3D
     /// <summary>Headless contracts for the edge outline ahead of the temporal resolve.</summary>
     public sealed class TemporalOutlineTests
     {
-        [Theory]
-        [InlineData("edge", false)]
-        [InlineData("edgeTemporal", true)]
-        public void Both_outline_programs_take_their_edge_test_from_the_shared_module(string program, bool temporal)
-            => AssertSharedEdgeFeedsOutput(SourceSweep.Render3DSource($"Shaders/post/{program}.slang"), temporal);
+        [Fact]
+        public void Both_outline_programs_take_their_edge_test_from_the_shared_module()
+            => AssertSharedEdgeInputs(SourceSweep.Render3DSource("Shaders/post/edge.slang"),
+                SourceSweep.Render3DSource("Shaders/post/edgeTemporal.slang"));
 
-        static void AssertSharedEdgeFeedsOutput(string source, bool temporal)
+        static void AssertSharedEdgeInputs(string chain, string temporal)
+        {
+            var chainInputs = ReadEdgeInputs(chain);
+            var temporalInputs = ReadEdgeInputs(temporal);
+            Assert.Equal(chainInputs.Arguments, temporalInputs.Arguments);
+            Assert.Equal(chainInputs.Normal, temporalInputs.Normal);
+            Assert.Equal(chainInputs.Depth, temporalInputs.Depth);
+        }
+
+        static (string Arguments, string Normal, string Depth) ReadEdgeInputs(string source)
         {
             Assert.Matches(@"(?m)^\s*import\s+khaoz\.edge\s*;", source);
             Assert.Single(Regex.Matches(source, @"\bedgeWeight\s*\("));
-            Assert.DoesNotMatch(@"\bfloat\s+linearizeDepth\s*\(", source);
 
             string fragment = FragmentBody(source);
-            Assert.Single(Regex.Matches(fragment, @"\breturn\b"));
-            Match assignment = Regex.Match(fragment, @"\bfloat\s+(?<weight>\w+)\s*=\s*edgeWeight\s*\([^;]*\)\s*;");
+            Match assignment = Regex.Match(fragment,
+                @"\b(?<weight>\w+)\s*=\s*edgeWeight\s*\((?<arguments>[^;]*)\)\s*;");
             Assert.True(assignment.Success, "The fragment must assign the shared edge weight.");
-
+            string afterAssignment = fragment[(assignment.Index + assignment.Length)..];
             string weight = Regex.Escape(assignment.Groups["weight"].Value);
-            string blend = $@"float4\s*\(\s*lerp\s*\([^,;()]+,[^,;()]+,\s*{weight}\s*\)\s*,[^,;()]+\)";
-            string output = fragment[(assignment.Index + assignment.Length)..];
-            if (!temporal)
-            {
-                Assert.True(Regex.IsMatch(output, $@"\A\s*return\s+{blend}\s*;\s*\z"),
-                    "The chain fragment must return a blend using the shared edge weight.");
-                return;
-            }
+            Assert.Contains(Regex.Matches(afterAssignment, $@"(?<member>\.\s*)?\b{weight}\b(?!\s*=(?!=))"),
+                match => !match.Groups["member"].Success);
 
-            Match targets = Regex.Match(output, $@"\A\s*\w+\s+(?<targets>\w+)\s*;\s*"
-                + $@"(?:\k<targets>\s*\.\s*(?<field>\w+)\s*=\s*{blend}\s*;\s*){{2}}"
-                + @"return\s+\k<targets>\s*;\s*\z");
-            Assert.True(targets.Success, "The temporal fragment must return both blends using the shared edge weight.");
-            Assert.Equal(new[] { "opaque", "scene" }, targets.Groups["field"].Captures
-                .Select(field => field.Value).Order(StringComparer.Ordinal));
+            return (WithoutWhitespace(assignment.Groups["arguments"].Value),
+                CentreTap(source, fragment, "NormalTex", "n0"),
+                CentreTap(source, fragment, "DepthTex", "d0"));
         }
+
+        static string CentreTap(string source, string fragment, string texture, string sample)
+        {
+            string textureCall = $@"\b{texture}\s*\.\s*\w+\s*\(";
+            Assert.Single(Regex.Matches(source, textureCall));
+            Match assignment = Regex.Match(fragment, $@"\b{sample}\s*=\s*(?<tap>{textureCall}[^;]+);");
+            Assert.True(assignment.Success, $"The fragment must read the {texture} centre tap into {sample}.");
+            return WithoutWhitespace(assignment.Groups["tap"].Value);
+        }
+
+        static string WithoutWhitespace(string source) => Regex.Replace(source, @"\s+", "");
 
         static string FragmentBody(string source)
         {
-            Match opening = Regex.Match(source, @"\[\s*shader\s*\(\s*""fragment""\s*\)\s*\][^{;]*\{");
-            Assert.True(opening.Success, "The shader must declare a fragment.");
-            int start = opening.Index + opening.Length;
+            MatchCollection entries = Regex.Matches(source,
+                @"\[\s*shader\s*\(\s*""(?<stage>\w+)""\s*\)\s*\][^{};]*\{");
+            Assert.Equal(new[] { "fragment", "vertex" }, entries.Select(entry => entry.Groups["stage"].Value)
+                .Order(StringComparer.Ordinal));
+
+            var outsideEntries = new StringBuilder();
+            string fragment = "";
+            int cursor = 0;
+            foreach (Match entry in entries)
+            {
+                outsideEntries.Append(source.AsSpan(cursor, entry.Index - cursor));
+                int start = entry.Index + entry.Length;
+                int end = BodyEnd(source, start);
+                if (entry.Groups["stage"].Value == "fragment") fragment = source[start..end];
+                cursor = end + 1;
+            }
+            outsideEntries.Append(source.AsSpan(cursor));
+            Assert.DoesNotMatch(@"\)\s*(?:(?::|where\b)[^;{}]+)?\s*\{", outsideEntries.ToString());
+            return fragment;
+        }
+
+        static int BodyEnd(string source, int start)
+        {
             int depth = 1;
             for (int i = start; i < source.Length; i++)
             {
                 if (source[i] == '{') depth++;
-                else if (source[i] == '}' && --depth == 0) return source[start..i];
+                else if (source[i] == '}' && --depth == 0) return i;
             }
-            throw new InvalidOperationException("The fragment body has no closing brace.");
+            throw new InvalidOperationException("The shader entry point body has no closing brace.");
         }
 
         [Theory]

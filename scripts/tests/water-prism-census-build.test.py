@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -66,6 +67,8 @@ with tempfile.TemporaryDirectory(prefix='khaozengine-census-build-') as temporar
     for name in ('pack-packages.sh', 'pack-local-feed.sh', 'pack-standard.sh', 'tag-standard.sh'):
         shutil.copy2(ROOT / 'scripts' / name, root / 'scripts' / name)
     (root / 'scripts/check-doc-versions.sh').touch()
+    fixture = ROOT / 'scripts/tests/pack-stage-fixture.py'
+    run(root, sys.executable, '-B', str(fixture), 'copy', str(root))
     run(root, 'git', 'init', '-q', '--initial-branch=main')
     run(root, 'git', 'add', '.')
     run(root, 'git', '-c', 'user.name=Build fixture', '-c', 'user.email=build@example.invalid',
@@ -123,12 +126,14 @@ with tempfile.TemporaryDirectory(prefix='khaozengine-census-build-') as temporar
             code=1, diagnostic='KECENSUS001')
     run(root, 'dotnet', 'publish', 'Library.csproj', '--no-build', '--no-restore', '-p:WaterPrismCensus=true',
         code=1, diagnostic='KECENSUS001')
-    environment = dict(os.environ, KHAOZENGINE_FEED=str(scratch / 'private-feed'))
+    stage = scratch / 'native-stage'
+    run(root, sys.executable, '-B', str(fixture), 'stage', str(root), str(stage))
+    environment = dict(os.environ, KHAOZENGINE_FEED=str(scratch / 'private-feed'), KHAOZ_NATIVE_STAGE=str(stage))
     for script in ('pack-packages.sh', 'pack-local-feed.sh'):
         run(root, 'sh', 'scripts/' + script, '--no-build', '--no-restore', '-p:WaterPrismCensus=true',
             code=1, env=environment, diagnostic='KECENSUS001')
     assert not list(scratch.rglob('*.nupkg'))
-    assert not list(scratch.rglob('*.dll'))
+    assert set(scratch.rglob('*.dll')) == {stage / 'lib/win-x64/khaoz_native.dll'}
 print('census build policy passed for packable, nonpackable, solution, publish, overrides and both pack scripts')
 
 if options.artifact_proof:

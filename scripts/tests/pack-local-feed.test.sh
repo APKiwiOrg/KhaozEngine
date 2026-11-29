@@ -26,7 +26,8 @@ for f in pack-standard.sh tag-standard.sh pack-local-feed.sh pack-packages.sh ch
   [ -f "$SRC/$f" ] || { echo "pack-local-feed.test: missing script under test: $SRC/$f" >&2; exit 2; }
 done
 
-TMPROOT=$(mktemp -d)
+TMPROOT=$(mktemp -d "${TMPDIR:-/tmp}/pack-local-feed.XXXXXX")
+TMPROOT=$(cd "$TMPROOT" && pwd -P)
 trap 'rm -rf "$TMPROOT"' EXIT
 OUTFILE="$TMPROOT/out"
 GIT="git -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false -c tag.gpgsign=false"
@@ -52,6 +53,7 @@ newfixture() {
     cp "$SRC/$_f" "$REPO/scripts/$_f"
   done
   cp "$SRC/hooks/pack-release-guard.sh" "$REPO/scripts/hooks/pack-release-guard.sh"
+  python3 -B "$here/pack-stage-fixture.py" copy "$REPO"
   # check-doc-versions.sh is the engine marker tag-standard.sh keys on to pick KhaozEngineVersion over
   # Version, so the fixture carries a stub of it. Presence is the whole contract.
   echo '#!/bin/sh' > "$REPO/scripts/check-doc-versions.sh"
@@ -69,6 +71,9 @@ EOF
   ( cd "$REPO" && $GIT init -q . >/dev/null 2>&1 && $GIT add -A && $GIT commit -q --no-verify -m "chore: fixture" )
   ( cd "$REPO" && git update-ref refs/remotes/origin/main HEAD )
   REAL=$(cd "$REPO" && pwd -P)
+  FIXTURE_STAGE="$TMPROOT/$1-stage"
+  python3 -B "$here/pack-stage-fixture.py" stage "$REPO" "$FIXTURE_STAGE"
+  FIXTURE_STAGE=$(cd "$FIXTURE_STAGE" && pwd -P)
 }
 
 # addworktree -> a linked worktree of the fixture at .worktrees/wt on a new branch, the layout the
@@ -111,18 +116,19 @@ EOF
 # packrun [VAR=VALUE ...] -> the fixture's wrapper in --dry-run from $AT, never invoking dotnet.
 packrun() {
   set +e
-  ( cd "$AT" && env -u PACK_RELEASED_OK -u KHAOZENGINE_FEED "$@" sh scripts/pack-local-feed.sh --dry-run ) >"$OUTFILE" 2>&1
+  ( cd "$AT" && env -u PACK_RELEASED_OK -u KHAOZENGINE_FEED KHAOZ_NATIVE_STAGE="$FIXTURE_STAGE" "$@" sh scripts/pack-local-feed.sh --dry-run ) >"$OUTFILE" 2>&1
   rc=$?
   set -e
 }
 
-# packrun_actual <fake-package-source> <fake-log> [fail] -> runs the fixture wrapper against a fake dotnet. The
+# packrun_actual <fake-package-source> <fake-log> <fail> [VAR=VALUE ...] -> runs the fixture wrapper against a fake dotnet. The
 # fake copies only package names absent from the output directory, reproducing the stale same-version
 # output that #1172 observed from the SDK's incremental pack target.
 packrun_actual() {
   _source=$1
   _log=$2
-  _fail=${3:-0}
+  _fail=$3
+  shift 3
   _fakebin="$TMPROOT/fake-dotnet-bin"
   mkdir -p "$_fakebin"
   cat > "$_fakebin/dotnet" <<'EOF'
@@ -133,6 +139,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     -o|--output) out=$2; shift 2 ;;
     -o=*|--output=*) out=${1#*=}; shift ;;
+    -p:KhaozNativeStage=*) printf '%s\n' "${1#*=}" > "$FAKE_PACK_LOG.native"; shift ;;
     *) shift ;;
   esac
 done
@@ -153,7 +160,7 @@ EOF
     cd "$AT" || exit 2
     env -u PACK_RELEASED_OK -u KHAOZENGINE_FEED \
       PATH="$_fakebin:$PATH" FAKE_PACK_SOURCE="$_source" FAKE_PACK_LOG="$_log" FAKE_PACK_FAIL="$_fail" \
-      sh scripts/pack-local-feed.sh
+      KHAOZ_NATIVE_STAGE="$FIXTURE_STAGE" "$@" sh scripts/pack-local-feed.sh
   ) >"$OUTFILE" 2>&1
   rc=$?
   set -e
@@ -276,7 +283,7 @@ check "  failed pack leaves the feed unchanged" 0 "$r"
 [ ! -d "$(cat "$FAKE_LOG")" ] && r=0 || r=1
 check "  failed pack removes its scratch directory" 0 "$r"
 
-packrun_actual "$FRESH" "$FAKE_LOG"
+packrun_actual "$FRESH" "$FAKE_LOG" 0
 check "wrapper succeeds over stale outputs" 0 "$rc"
 [ "$(cat "$FAKE_LOG" 2>/dev/null || true)" != "$REAL/local-feed" ] && r=0 || r=1
 check "  packs through a fresh output directory" 0 "$r"
@@ -574,7 +581,7 @@ feedrun KHAOZENGINE_FEED=relfeed
 says "STAGED     8.8.8  commit $ALT_COMMIT on origin/main";  check "  the report reads the same place" 0 "$r"
 mkdir -p "$WT/sub"
 set +e
-( cd "$WT/sub" && env -u PACK_RELEASED_OK KHAOZENGINE_FEED=relfeed sh ../scripts/pack-local-feed.sh --dry-run ) >"$OUTFILE" 2>&1
+( cd "$WT/sub" && env -u PACK_RELEASED_OK KHAOZENGINE_FEED=relfeed KHAOZ_NATIVE_STAGE="$FIXTURE_STAGE" sh ../scripts/pack-local-feed.sh --dry-run ) >"$OUTFILE" 2>&1
 rc=$?
 set -e
 check "  from a subdirectory too" 0 "$rc"
@@ -594,6 +601,103 @@ feedrun
 check "report refuses the same layout as a usage error" 2 "$rc"
 feedrun KHAOZENGINE_FEED="$TMPROOT/sepfeed"
 check "  and the override gets it through" 0 "$rc"
+
+echo "== native stage resolution before any package is written =="
+newfixture native-stage 2.0.0
+native_id=$(git -C "$REPO" rev-parse HEAD:native)
+build_commit=$(git -C "$REPO" rev-parse HEAD)
+advance
+cache_root="$TMPROOT/cache"
+cached_stage="$cache_root/khaozengine/native-stage/$native_id"
+private_feed="$TMPROOT/native-private-feed"
+log="$TMPROOT/native-pack"
+gh_bin="$TMPROOT/gh-bin"
+mkdir "$gh_bin"
+cat > "$gh_bin/gh" <<'EOF'
+#!/bin/sh
+set -eu
+[ "$1" = run ]
+case "$2" in
+  list) cat "$GH_FIXTURE/runs.json" ;;
+  download)
+    id=$3
+    shift 3
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --name|--pattern) artifact=$2; shift 2 ;;
+        --dir) dest=$2; shift 2 ;;
+        --repo) shift 2 ;;
+        *) exit 2 ;;
+      esac
+    done
+    case "$artifact" in
+      khaoz-native-package) cp -R "$GH_FIXTURE/$id/package/." "$dest" ;;
+      'khaoz-native-stage-*') cp -R "$GH_FIXTURE/$id/parts/." "$dest" ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  *) exit 2 ;;
+esac
+EOF
+chmod +x "$gh_bin/gh"
+export PATH="$gh_bin:$PATH"
+export GH_FIXTURE="$TMPROOT/gh-artifacts"
+stale_stage="$TMPROOT/stale-native-stage"
+python3 -B "$here/pack-stage-fixture.py" stage "$REPO" "$stale_stage" stale-inputs
+mkdir -p "$GH_FIXTURE/1/package" "$GH_FIXTURE/2/package" "$GH_FIXTURE/2/parts"
+printf '[{"databaseId":2,"createdAt":"2026-11-28T00:00:00Z","event":"pull_request","headSha":"%s"},{"databaseId":1,"createdAt":"2026-11-29T00:00:00Z","event":"push"}]\n' \
+  "$build_commit" > "$GH_FIXTURE/runs.json"
+cp "$stale_stage/inventory.json" "$GH_FIXTURE/1/package/"
+cp "$FIXTURE_STAGE/inventory.json" "$GH_FIXTURE/2/package/"
+for rid_dir in "$FIXTURE_STAGE"/lib/*; do
+  rid=$(basename "$rid_dir")
+  part="$GH_FIXTURE/2/parts/khaoz-native-stage-$rid"
+  mkdir -p "$part/lib" "$part/symbols"
+  cp -R "$rid_dir" "$part/lib/"
+  cp -R "$FIXTURE_STAGE/symbols/$rid" "$part/symbols/"
+  python3 -B -c 'import json, sys; data=json.load(sys.stdin); print(json.dumps({sys.argv[1]: data[sys.argv[1]]}))' "$rid" \
+    < "$FIXTURE_STAGE/inventory.json" > "$part/inventory.json"
+done
+
+native_pack() {
+  rm -f "$log" "$log.native"
+  packrun_actual "$FRESH" "$log" 0 KHAOZENGINE_FEED="$private_feed" XDG_CACHE_HOME="$cache_root" KHAOZ_NATIVE_STAGE="$1"
+}
+
+native_pack "$FIXTURE_STAGE"
+check "explicit stage packs" 0 "$rc"
+check "  explicit stage reaches native pack" "$FIXTURE_STAGE" "$(cat "$log.native" 2>/dev/null || true)"
+
+native_pack "$stale_stage"
+check "stale explicit stage refuses despite a hosted match" 21 "$rc"
+[ ! -e "$log" ] && r=0 || r=1
+check "  stale stage never invokes a pack" 0 "$r"
+
+native_pack ''
+check "hosted stage resolves past a newer stale inventory" 0 "$rc"
+check "  downloaded stage reaches native pack via the cache" "$cached_stage" "$(cat "$log.native" 2>/dev/null || true)"
+cmp "$FIXTURE_STAGE/inventory.json" "$cached_stage/inventory.json" >/dev/null 2>&1 && r=0 || r=1
+check "  cached inventory matches the successful run" 0 "$r"
+
+printf '%s\n' '[{"databaseId":1,"createdAt":"2026-11-29T00:00:00Z","event":"push"}]' > "$GH_FIXTURE/runs.json"
+native_pack ''
+check "valid cache hit packs with no matching hosted run" 0 "$rc"
+check "  cached stage reaches native pack" "$cached_stage" "$(cat "$log.native" 2>/dev/null || true)"
+packrun KHAOZENGINE_FEED="$private_feed" XDG_CACHE_HOME="$cache_root" KHAOZ_NATIVE_STAGE=
+check "dry run resolves the selected stage" 0 "$rc"
+says "$cached_stage"; check "  dry run reports the stage path" 0 "$r"
+
+rm -rf "$cached_stage"
+native_pack ''
+check "missing matching stage has a distinct exit code" 22 "$rc"
+[ ! -e "$log" ] && r=0 || r=1
+check "  missing stage never invokes a pack" 0 "$r"
+
+printf '%s\n' '[{"databaseId":2,"createdAt":"2026-11-28T00:00:00Z","event":"pull_request","headSha":"ffffffffffffffffffffffffffffffffffffffff"}]' > "$GH_FIXTURE/runs.json"
+native_pack ''
+check "a matching artifact from an unrelated PR commit is refused" 22 "$rc"
+[ ! -e "$log" ] && r=0 || r=1
+check "  an unrelated PR never causes a pack" 0 "$r"
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "== hook cases SKIPPED (no jq on PATH) =="

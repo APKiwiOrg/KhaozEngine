@@ -71,7 +71,8 @@ def check_tooling_and_census_routes(matcher, rules):
 
     for path in (
         'scripts/pack-packages.sh', 'scripts/pack-local-feed.sh', 'scripts/pack-standard.sh',
-        'scripts/tag-standard.sh', 'build/WaterPrismCensus.props', 'build/WaterPrismCensus.targets',
+        'scripts/tag-standard.sh', 'scripts/resolve-native-stage.py', 'scripts/tests/pack-stage-fixture.py',
+        'build/WaterPrismCensus.props', 'build/WaterPrismCensus.targets',
         'scripts/regenerate-water-prism-census.py', 'scripts/check-water-kernel-trx.py',
         'KhaozEngine.TileWorld.Physics.Tests/Fixtures/WaterPrismCensusBaseline.json',
     ):

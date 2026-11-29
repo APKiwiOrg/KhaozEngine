@@ -129,6 +129,13 @@ asset digests, ABI or domain mismatches and stale native inputs fail the pack. N
 package README and one `runtimes/<rid>/native/<library>` asset per supported RID. Keep symbols in
 the stage artifact. Pack verification uses an isolated feed outside the checkout.
 
+Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
+to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
+`${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
+a cache miss from matching artifacts on a successful Product CI run. If the stage is unavailable,
+dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and
+validates the stage before packing. A host-only stage supports development builds and tests.
+
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results.

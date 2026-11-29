@@ -3,7 +3,7 @@
 `Coverage.Verify` ships as the `KhaozEngine.Coverage.Tool` dotnet tool, command `ke-coverage`.
 Its executable and tests stay outside `KhaozEngine.slnx` and every engine umbrella, keeping offline
 construction and process verification out of ordinary solution builds and test discovery.
-The standard `scripts/pack-packages.sh` inventory packs both the solution and this tool. The guarded
+The cumulative pack includes this tool even though it builds outside the solution. The guarded
 local-feed wrapper and release publish use that inventory. No runtime package references the tool.
 Public fixtures contain synthetic geometry only.
 The living [equipment coverage guide](../../docs/EQUIPMENT-COVERAGE.md) connects this offline contract

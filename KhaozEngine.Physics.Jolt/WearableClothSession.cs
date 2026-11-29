@@ -25,10 +25,19 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
     private int _lastSupportCount;
     private ulong _token, _epoch, _generation, _nativeGeneration;
     private int _tick;
+    private int _refusedSince;
+    private bool _recoveredEndpoint;
+    private bool _validatedAfterRefusal;
     private double _time;
     private bool _disposed;
 
+    internal IWearableClothEvidence? Evidence { private get; init; }
     internal WearableClothSurface Surface { get; private set; }
+    internal WearableClothStatus RawContact { get; private set; }
+    internal WearableClothStatus FirstFixedRefusal { get; private set; }
+    internal int RefusedSinceTick => _refusedSince;
+    internal ReadOnlySpan<Vector3> CurrentMaterial => _nodes;
+    internal ReadOnlySpan<khaoz_cloth_vertex> NativeContactEvidence => _nativeNodes.AsSpan(0, _nodes.Length);
 
     internal bool TryRebind(in WearableClothBind bind, in WearableClothPose pose, out WearableClothStatus status)
     {
@@ -40,7 +49,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
             status = status with { Reason = WearableClothRefusal.StaleEpoch };
             return false;
         }
-        if (!ClothVisibleSurfaceOracle.Valid(bind))
+        if (!ClothVisibleSurfaceOracle.Valid(bind) || !_world.ValidateClothSupports(pose.Supports.Span))
             return false;
 
         var owned = bind with
@@ -53,8 +62,14 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
             VisibleFaces = (WearableClothTriangle[])bind.VisibleFaces.Clone(),
         };
         bool retain = _token != 0 && Compatible(owned) && pose.Skin.Span.SequenceEqual(_lastSkin);
-        Vector3[] fitted = retain ? _nodes : pose.Skin.ToArray();
-        if (!StageReplacement(owned, pose, fitted, out var presentation, out var fixedProof, out status))
+        Vector3[] fitted = retain ? (Vector3[])_nodes.Clone() : Array.ConvertAll(owned.Nodes, static node => node.Fitted);
+        bool clear = StageReplacement(owned, pose, fitted, allowFit: !retain, out var presentation, out var fixedProof,
+            out status, out var raw, Evidence is not null);
+        RawContact = raw;
+        if (Evidence is { } recorder && raw.Reason != WearableClothRefusal.None)
+            recorder.RecordBind(pose, raw, status, Array.ConvertAll(owned.Nodes, static node => node.Fitted), fitted,
+                presentation.RawVisible, presentation.StagedVertices);
+        if (!clear)
             return false;
 
         ulong candidate = _token;
@@ -63,8 +78,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
             status = status with { Reason = WearableClothRefusal.NativeStep };
             return false;
         }
-        var kind = retain ? khaoz_cloth_reset_kind.KHAOZ_CLOTH_RETAIN : khaoz_cloth_reset_kind.KHAOZ_CLOTH_TELEPORT;
-        if (ResetNative(candidate, pose, kind, Vector3.Zero) != 0)
+        if (ResetNative(candidate, pose, khaoz_cloth_reset_kind.KHAOZ_CLOTH_RETAIN, Vector3.Zero) != 0)
         {
             if (!retain)
                 ReleaseNative(candidate);
@@ -88,6 +102,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
         _epoch = pose.Epoch;
         _presentation = presentation;
         _fixedProof = fixedProof;
+        ClearRefusedInterval();
         RememberPose(pose);
         Publish(presentation.Surface, retain ? Surface.Previous : presentation.Surface.Previous);
         return true;
@@ -179,7 +194,8 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
     {
         using var write = _world.EnterClothMutation();
         RequireLive();
-        if (_token == 0 || !ClothVisibleSurfaceOracle.Finite(translation))
+        if (_token == 0 || !ClothVisibleSurfaceOracle.Finite(translation) ||
+            !_world.ValidateClothSupports(pose.Supports.Span))
             return new(WearableClothRefusal.InvalidInput, _bind.Source, pose.Epoch);
         if (pose.Epoch <= _epoch)
             return new(WearableClothRefusal.StaleEpoch, _bind.Source, pose.Epoch);
@@ -188,9 +204,13 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
         Vector3[] current = rebase ? Translated(_nodes, translation) : pose.Skin.ToArray();
         Vector3[] previous = rebase ? Translated(_previousNodes, translation) : (Vector3[])current.Clone();
         Vector3[] visiblePrevious = rebase ? Translated(Surface.Previous.Span, translation) : [];
-        if (!StageReplacement(_bind, pose, current, out var presentation, out var fixedProof, out var status))
+        if (!StageReplacement(_bind, pose, current, allowFit: !rebase, out var presentation, out var fixedProof,
+            out var status, out var raw))
             return status;
-        if (ResetNative(_token, pose, kind, translation) != 0)
+        RawContact = raw;
+        if (!rebase)
+            current.CopyTo(previous, 0);
+        if (ResetNative(_token, pose, kind, translation, rebase ? default : current) != 0)
             return status with { Reason = WearableClothRefusal.NativeStep };
 
         _epoch = pose.Epoch;
@@ -198,6 +218,7 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
         _previousNodes = previous;
         _presentation = presentation;
         _fixedProof = fixedProof;
+        ClearRefusedInterval();
         RememberPose(pose);
         Publish(presentation.Surface, rebase ? visiblePrevious : presentation.Surface.Previous);
         return status;
@@ -212,24 +233,31 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
     }
 
     private static bool StageReplacement(in WearableClothBind bind, in WearableClothPose pose, Vector3[] fitted,
-        out ClothVisibleSurfaceOracle presentation, out ClothVisibleSurfaceOracle fixedProof, out WearableClothStatus status)
+        bool allowFit, out ClothVisibleSurfaceOracle presentation, out ClothVisibleSurfaceOracle fixedProof,
+        out WearableClothStatus status, out WearableClothStatus raw, bool captureRaw = false)
     {
         presentation = new(bind);
         fixedProof = new(bind);
         var frame = new WearableClothFrame(0, default, pose);
-        bool clear = presentation.TryStage(frame, fitted, out var next);
+        raw = default;
+        bool clear = allowFit ? presentation.TryFit(frame, fitted, out var next, out raw, captureRaw) :
+            presentation.TryStage(frame, fitted, out next);
+        if (!allowFit)
+            raw = next.Status;
         status = next.Status;
         if (!clear)
             return false;
 
         presentation.Accept(next, pose.Supports.Span);
-        if (!fixedProof.TryStage(frame, fitted, out next))
-        {
-            status = next.Status;
-            return false;
-        }
-        fixedProof.Accept(next, pose.Supports.Span);
+        fixedProof.OpenFrom(presentation);
         return true;
+    }
+
+    private void ClearRefusedInterval()
+    {
+        _refusedSince = 0;
+        _recoveredEndpoint = false;
+        _validatedAfterRefusal = false;
     }
 
     private bool Compatible(in WearableClothBind bind) =>
@@ -237,20 +265,21 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
         bind.KineticFriction == _bind.KineticFriction && bind.Damping == _bind.Damping &&
         bind.Nodes.AsSpan().SequenceEqual(_bind.Nodes) && bind.Faces.AsSpan().SequenceEqual(_bind.Faces) &&
         bind.Edges.AsSpan().SequenceEqual(_bind.Edges) && bind.Bends.AsSpan().SequenceEqual(_bind.Bends) &&
-        bind.Detail.AsSpan().SequenceEqual(_bind.Detail) && bind.VisibleFaces.AsSpan().SequenceEqual(_bind.VisibleFaces);
+        bind.Detail.AsSpan().SequenceEqual(_bind.Detail) && bind.VisibleFaces.AsSpan().SequenceEqual(_bind.VisibleFaces) &&
+        bind.Material.AsSpan().SequenceEqual(_bind.Material.AsSpan());
 
     private WearableClothStatus ValidateFrame(in WearableClothFrame frame)
     {
         if (frame.Pose.Epoch != _epoch)
             return new(WearableClothRefusal.StaleEpoch, _bind.Source, frame.Pose.Epoch);
         if (_token == 0 || !(frame.ClothWeight is >= 0 and <= 1) || !double.IsFinite(frame.Time) || frame.Time < _time || frame.Ticks.Length > MaxTicksPerFrame ||
-            Math.Floor(frame.Time * TickHz + 1e-9) != _tick + frame.Ticks.Length || !_presentation!.Valid(frame.Pose))
+            Math.Floor(frame.Time * TickHz + 1e-9) != _tick + frame.Ticks.Length || !_presentation!.Valid(frame.Pose) || !_world.ValidateClothSupports(frame.Pose.Supports.Span))
             return new(WearableClothRefusal.InvalidInput, _bind.Source, _epoch);
         foreach (var pose in frame.Ticks.Span)
         {
             if (pose.Epoch != _epoch)
                 return new(WearableClothRefusal.StaleEpoch, _bind.Source, pose.Epoch);
-            if (!_fixedProof!.Valid(pose))
+            if (!_fixedProof!.Valid(pose) || !_world.ValidateClothSupports(pose.Supports.Span))
                 return new(WearableClothRefusal.InvalidInput, _bind.Source, _epoch);
         }
         return new(WearableClothRefusal.None, _bind.Source, _epoch);
@@ -263,12 +292,24 @@ internal sealed partial class WearableClothSession(JoltPhysicsWorld world) : IDi
             _displayNodes[i] = _bind.Nodes[i].MaxDistance == 0 ? frame.Pose.Skin.Span[i] :
                 _nodes[i] + fraction * (_nodes[i] - _previousNodes[i]);
 
-        if (_presentation!.TryStage(frame, _displayNodes, out var candidate))
+        bool recovering = _refusedSince != 0;
+        if (recovering && !_validatedAfterRefusal)
+            return new(WearableClothRefusal.RefusedInterval, _bind.Source, _epoch, Tick: _tick);
+        var presentation = recovering ? new ClothVisibleSurfaceOracle(_bind) : _presentation!;
+        if (recovering)
+            presentation.OpenFrom(_fixedProof!);
+
+        if (presentation.TryFit(frame, _displayNodes, out var candidate, out var raw))
         {
-            _presentation.Accept(candidate, frame.Pose.Supports.Span);
-            Publish(_presentation.Surface, _presentation.Surface.Previous);
+            candidate = candidate with { Status = candidate.Status with { Recovered = recovering, Tick = _tick } };
+            presentation.Accept(candidate, frame.Pose.Supports.Span);
+            _presentation = presentation;
+            Publish(presentation.Surface, recovering ? presentation.Surface.Current : presentation.Surface.Previous);
+            ClearRefusedInterval();
         }
-        return candidate.Status;
+        if (raw.Reason != WearableClothRefusal.None)
+            RawContact = raw with { Tick = _tick };
+        return candidate.Status with { Tick = _tick };
     }
 
     private void Publish(in WearableClothSurface surface, ReadOnlyMemory<Vector3> previous) =>

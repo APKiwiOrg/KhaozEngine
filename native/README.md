@@ -52,23 +52,35 @@ build-slot --label m3-cloth-packet -- dotnet test KhaozEngine.Physics.Jolt.Tests
 ## Wearable cloth candidate
 
 The opt-in client adapter stages one pose per live cloth for each shared world tick. Cloth uses
-one rigid collision step at 120 Hz and 16 soft-body solver iterations per tick. Rendering at an
-off-grid time extrapolates material positions between completed ticks and uses the requested
-pose for the fixed band. The adapter validates the reconstructed lining, outer skin and rim
-against continuous support motion and checks non-neighbor proxy faces for folds. The posed
-fallback can blend out of cloth and reverse using the same continuous checks. A refusal leaves
-the previous visible generation available.
+one rigid collision step at 120 Hz and 16 soft-body iterations per tick. Binding uses the
+authored fitted material as its seed and validates intrinsic lining, outer and rim geometry
+against the posed supports. The fixed band follows separate skin targets.
 
-The native cloth token owns copied topology and material inputs. Poses and support commands
-are staged before the world steps. Publish updates the native material history in source order.
-Coordinate re-expression translates history, while teleport resamples the skin and clears
-velocity. The server does not install cloth. Cloth supplies no rigid contact impulse or
-authoritative replay record. A kinematic contact can add up to 1 mm per tick of tangential
-correction when the solver reports contact. The visible clearance check covers that correction.
+The support registry reads represented geometry from the installed shapes and requires a
+complete set of registered supports for each pose. Cosmetic-only supports collide with cloth
+and stay out of rigid queries and replay evidence. A shared gameplay support can register
+through the same registry and keep its ordinary rigid behavior.
 
-The frozen cape qualification remains on hold. The headless suite reports the refused generation
-and the physical gates from the fixture packet. Set `KE_JOLT_CLOTH_QUALIFY=1` when running
-`WearableClothTests` to require a clear bind and a passing frozen score on both underlayers.
+The visible proof tests actual adjacent fixed intervals and the requested presentation. It
+checks moving supports and non-neighbor folds, and can project a capsule witness back through
+the detailed mapping to free material nodes. Each projection pass fits within a total 4 mm
+per-node displacement, checks pins and material strain, and proves the resulting sweep under
+the existing work budgets. The projection changes the presented material sample. The native
+solver keeps its own material history. During a refused interval the last published generation
+stays readable. Publication resumes once a current endpoint refit and a subsequent continuous
+tick have cleared. The posed fallback uses the same checks during handoff.
+
+Native publish copies material history in source order. Coordinate re-expression translates
+history. Teleport recreates the solver body from the fitted reset positions so Jolt computes
+both local bounds before discovering destination contacts. The solver's kinematic contact
+callback measures net normal response against the unconstrained particle displacement and
+caps both added position and velocity changes to a 1 mm equivalent per tick. The ABI exposes
+the pre-friction position, normal response and applied deltas for qualification receipts.
+
+The ordinary headless suite verifies refusals and generation retention. The spike workflow's
+`Test: cloth-qualification` job runs the four cape rows with `KE_JOLT_CLOTH_QUALIFY=1`. That
+route requires zero refusals across warm-up and measurement and a passing frozen score.
+Its receipt records the first refusal, failed gates and matched material and contact captures.
 
 ## Private package and smoke
 

@@ -27,7 +27,8 @@ enum khaoz_shape_refusal_reason {
 enum khaoz_mobility {
     KHAOZ_MOBILITY_STATIC = 1,
     KHAOZ_MOBILITY_KINEMATIC = 2,
-    KHAOZ_MOBILITY_DYNAMIC = 4
+    KHAOZ_MOBILITY_DYNAMIC = 4,
+    KHAOZ_MOBILITY_COSMETIC_SUPPORT = 8
 };
 
 enum khaoz_geometry_kind {
@@ -95,7 +96,7 @@ typedef struct khaoz_geometry_leaf {
     float max_vertex_error;
 } khaoz_geometry_leaf;
 
-/* Hull face IDs rank sorted authored vertex sets. Face loops have outward winding. Vertex IDs are authored point indices. */
+/* Hull face IDs rank sorted authored vertex sets. Loops wind outward. Vertex IDs index authored points. */
 typedef struct khaoz_geometry_face {
     uint32_t leaf_id;
     uint32_t feature_id;
@@ -150,7 +151,7 @@ typedef struct khaoz_query {
     float length;
 } khaoz_query;
 
-/* Zero fields means no hit. Normal points out of the target. An inside-solid ray reports its origin and has no normal or feature. */
+/* Zero fields means no hit. Normals point outward. Inside-solid rays report the origin without a normal or feature. */
 typedef struct khaoz_query_result {
     uint64_t logical_id;
     uint64_t generation;
@@ -165,13 +166,15 @@ typedef struct khaoz_query_result {
 
 /* Output is written only on success. Operation error reason uses khaoz_shape_refusal_reason. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_install_shape(khaoz_token world, const khaoz_shape_desc* shape,
-                                                            const khaoz_body_install* body, khaoz_installed_shape* output,
-                                                            khaoz_operation_error* error);
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_shape_geometry(khaoz_token world, khaoz_token shape, uint32_t record_kind,
-                                                              void* dst, uint32_t cap, khaoz_counts* counts);
+                                                              const khaoz_body_install* body,
+                                                              khaoz_installed_shape* output,
+                                                              khaoz_operation_error* error);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_shape_geometry(khaoz_token world, khaoz_token shape,
+                                                               uint32_t record_kind, void* dst, uint32_t cap,
+                                                               khaoz_counts* counts);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_query(khaoz_token world, const khaoz_selection* selection,
-                                                     const khaoz_query* requests, uint32_t count,
-                                                     khaoz_query_result* results, uint32_t cap, khaoz_counts* counts);
+                                                      const khaoz_query* requests, uint32_t count,
+                                                      khaoz_query_result* results, uint32_t cap, khaoz_counts* counts);
 
 #ifdef __cplusplus
 }

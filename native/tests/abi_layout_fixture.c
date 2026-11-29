@@ -121,8 +121,11 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_cloth_layout(uint32_t record, uint32_t 
         {7, SIZE(cloth_reset_desc), OFFSET(cloth_reset_desc, skin), OFFSET(cloth_reset_desc, supports),
          OFFSET(cloth_reset_desc, epoch), OFFSET(cloth_reset_desc, translation), OFFSET(cloth_reset_desc, kind),
          OFFSET(cloth_reset_desc, node_count), OFFSET(cloth_reset_desc, support_count)},
-        {3, SIZE(cloth_vertex), OFFSET(cloth_vertex, previous), OFFSET(cloth_vertex, current),
-         OFFSET(cloth_vertex, source_id)},
+        {4, SIZE(cloth_vertex), OFFSET(cloth_vertex, previous), OFFSET(cloth_vertex, current),
+         OFFSET(cloth_vertex, source_id), OFFSET(cloth_vertex, contact)},
+        {6, SIZE(cloth_contact), OFFSET(cloth_contact, support), OFFSET(cloth_contact, normal),
+         OFFSET(cloth_contact, before_friction), OFFSET(cloth_contact, friction_delta),
+         OFFSET(cloth_contact, friction_velocity_delta), OFFSET(cloth_contact, normal_response)},
     };
     if (record >= sizeof(layouts) / sizeof(layouts[0]) || member >= sizeof(layouts[0]) / sizeof(layouts[0][0]))
         return UINT32_MAX;

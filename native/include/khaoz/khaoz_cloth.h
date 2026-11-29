@@ -84,10 +84,20 @@ typedef struct khaoz_cloth_reset_desc {
     uint32_t support_count;
 } khaoz_cloth_reset_desc;
 
+typedef struct khaoz_cloth_contact {
+    khaoz_token support;
+    khaoz_vec3 normal;
+    khaoz_vec3 before_friction;
+    khaoz_vec3 friction_delta;
+    khaoz_vec3 friction_velocity_delta;
+    float normal_response;
+} khaoz_cloth_contact;
+
 typedef struct khaoz_cloth_vertex {
     khaoz_vec3 previous;
     khaoz_vec3 current;
     uint64_t source_id;
+    khaoz_cloth_contact contact;
 } khaoz_cloth_vertex;
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_cloth_bind(khaoz_token world, const khaoz_cloth_bind_desc* desc,

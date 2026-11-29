@@ -60,6 +60,22 @@ internal static class ClothSweptGeometry
         }
     }
 
+    internal static bool MayReach(in Bounds face, in WearableClothSupport opening, in WearableClothSupport closing,
+        float clearance = Roundoff)
+    {
+        if (opening.Radius <= 0)
+            return true;
+
+        Vector3 a = Vector3.Transform(opening.Extents, opening.Pose.Orientation);
+        Vector3 b = Vector3.Transform(closing.Extents, closing.Pose.Orientation);
+        Vector3 expansion = new(Rotation(opening, closing));
+        Vector3 min = Vector3.Min(opening.Pose.Position - Vector3.Abs(a), closing.Pose.Position - Vector3.Abs(b)) - expansion;
+        Vector3 max = Vector3.Max(opening.Pose.Position + Vector3.Abs(a), closing.Pose.Position + Vector3.Abs(b)) + expansion;
+        Vector3 gap = Vector3.Max(Vector3.Zero, Vector3.Max(min - face.Max, face.Min - max));
+        float radius = opening.Radius + clearance;
+        return gap.LengthSquared() <= radius * radius;
+    }
+
     internal static bool SupportClear(in Triangle prior, in Triangle next, in WearableClothSupport opening,
         in WearableClothSupport closing, ref int work, out float distance, out float fraction)
     {
@@ -138,10 +154,20 @@ internal static class ClothSweptGeometry
     private static float Rotation(in WearableClothSupport a, in WearableClothSupport b)
     {
         float reach = a.Extents.Length();
-        foreach (Vector3 vertex in a.HullVertices.Span)
+        foreach (Vector3 vertex in a.HullVertices.AsSpan())
             reach = MathF.Max(reach, vertex.Length());
         Quaternion delta = Quaternion.Conjugate(a.Pose.Orientation) * b.Pose.Orientation;
         return 2 * reach * MathF.Atan2(new Vector3(delta.X, delta.Y, delta.Z).Length(), MathF.Abs(delta.W));
+    }
+
+    internal static float CapsuleSeparation(in Triangle triangle, in WearableClothSupport shape,
+        out Vector3 normal)
+    {
+        Vector3 axis = Vector3.Transform(shape.Extents, shape.Pose.Orientation);
+        Vector3 a = shape.Pose.Position - axis, b = shape.Pose.Position + axis;
+        float squared = SegmentTriangle(a, b, triangle, out Vector3 axisPoint, out Vector3 facePoint);
+        normal = squared > 0 ? (facePoint - axisPoint) / MathF.Sqrt(squared) : Vector3.Zero;
+        return MathF.Sqrt(squared) - shape.Radius;
     }
 
     private static float SignedDistance(in Triangle world, WearableClothSupport shape)
@@ -153,7 +179,7 @@ internal static class ClothSweptGeometry
 
         float gap = float.NegativeInfinity;
         Axis(triangle.Normal);
-        if (shape.HullVertices.IsEmpty)
+        if (shape.HullVertices.IsDefaultOrEmpty)
         {
             BoxAxis(Vector3.UnitX);
             BoxAxis(Vector3.UnitY);
@@ -161,9 +187,9 @@ internal static class ClothSweptGeometry
         }
         else
         {
-            foreach (var face in shape.HullFaces.Span)
+            foreach (var face in shape.HullFaces.AsSpan())
             {
-                Triangle facet = Read(shape.HullVertices.Span, face);
+                Triangle facet = Read(shape.HullVertices.AsSpan(), face);
                 Axis(facet.Normal);
                 for (int i = 0; i < 3; i++)
                     CrossEdges(facet.Edge(i));
@@ -194,7 +220,7 @@ internal static class ClothSweptGeometry
             float a = Vector3.Dot(triangle.A, axis), b = Vector3.Dot(triangle.B, axis), c = Vector3.Dot(triangle.C, axis);
             float low = MathF.Min(a, MathF.Min(b, c)), high = MathF.Max(a, MathF.Max(b, c));
             float min, max;
-            if (shape.HullVertices.IsEmpty)
+            if (shape.HullVertices.IsDefaultOrEmpty)
             {
                 max = Vector3.Dot(Vector3.Abs(axis), shape.Extents);
                 min = -max;
@@ -203,7 +229,7 @@ internal static class ClothSweptGeometry
             {
                 min = float.PositiveInfinity;
                 max = float.NegativeInfinity;
-                foreach (Vector3 vertex in shape.HullVertices.Span)
+                foreach (Vector3 vertex in shape.HullVertices.AsSpan())
                 {
                     float projection = Vector3.Dot(vertex, axis);
                     min = MathF.Min(min, projection);
@@ -214,12 +240,12 @@ internal static class ClothSweptGeometry
         }
     }
 
-    private static int VertexCount(in WearableClothSupport shape) => shape.HullVertices.IsEmpty ? 8 : shape.HullVertices.Length;
+    private static int VertexCount(in WearableClothSupport shape) => shape.HullVertices.IsDefaultOrEmpty ? 8 : shape.HullVertices.Length;
 
-    private static Vector3 Vertex(in WearableClothSupport shape, int index) => shape.HullVertices.IsEmpty
+    private static Vector3 Vertex(in WearableClothSupport shape, int index) => shape.HullVertices.IsDefaultOrEmpty
         ? new((index & 1) == 0 ? shape.Extents.X : -shape.Extents.X, (index & 2) == 0 ? shape.Extents.Y : -shape.Extents.Y,
             (index & 4) == 0 ? shape.Extents.Z : -shape.Extents.Z)
-        : shape.HullVertices.Span[index];
+        : shape.HullVertices.AsSpan()[index];
 
     private static float TriangleDistance(in Triangle a, in Triangle b)
     {
@@ -232,29 +258,66 @@ internal static class ClothSweptGeometry
         return MathF.Sqrt(distance);
     }
 
-    private static float SegmentTriangle(Vector3 start, Vector3 end, in Triangle triangle)
+    private static float SegmentTriangle(Vector3 start, Vector3 end, in Triangle triangle) =>
+        SegmentTriangle(start, end, triangle, out _, out _);
+
+    private static float SegmentTriangle(Vector3 start, Vector3 end, in Triangle triangle,
+        out Vector3 onSegment, out Vector3 onTriangle)
     {
         Vector3 normal = triangle.Normal;
         float a = Vector3.Dot(start - triangle.A, normal), b = Vector3.Dot(end - triangle.A, normal);
-        if ((a <= 0 && b >= 0 || a >= 0 && b <= 0) && a != b &&
-            Inside(Vector3.Lerp(start, end, a / (a - b)), triangle, normal))
-            return 0;
+        if ((a <= 0 && b >= 0 || a >= 0 && b <= 0) && a != b)
+        {
+            Vector3 intersection = Vector3.Lerp(start, end, a / (a - b));
+            if (Inside(intersection, triangle, normal))
+            {
+                onSegment = onTriangle = intersection;
+                return 0;
+            }
+        }
 
-        float distance = MathF.Min(PointTriangle(start, triangle, normal), PointTriangle(end, triangle, normal));
+        onSegment = start;
+        float distance = PointTriangle(start, triangle, normal, out onTriangle);
+        float last = PointTriangle(end, triangle, normal, out Vector3 endFace);
+        if (last < distance)
+        {
+            distance = last;
+            onSegment = end;
+            onTriangle = endFace;
+        }
         for (int i = 0; i < 3; i++)
-            distance = MathF.Min(distance, SegmentDistance(start, end, triangle[i], triangle[(i + 1) % 3]));
+        {
+            float edge = SegmentDistance(start, end, triangle[i], triangle[(i + 1) % 3], out var line, out var face);
+            if (edge < distance)
+            {
+                distance = edge;
+                onSegment = line;
+                onTriangle = face;
+            }
+        }
         return distance;
     }
 
-    private static float PointTriangle(Vector3 point, in Triangle triangle, Vector3 normal)
+    private static float PointTriangle(Vector3 point, in Triangle triangle, Vector3 normal, out Vector3 closest)
     {
         float area = normal.LengthSquared();
         float height = area > 0 ? Vector3.Dot(point - triangle.A, normal) / area : 0;
-        if (area > 0 && Inside(point - height * normal, triangle, normal))
+        closest = point - height * normal;
+        if (area > 0 && Inside(closest, triangle, normal))
             return height * height * area;
 
-        return MathF.Min(PointSegment(point, triangle.A, triangle.B),
-            MathF.Min(PointSegment(point, triangle.B, triangle.C), PointSegment(point, triangle.C, triangle.A)));
+        float distance = float.PositiveInfinity;
+        for (int i = 0; i < 3; i++)
+        {
+            Vector3 candidate = ClosestOnSegment(point, triangle[i], triangle[(i + 1) % 3]);
+            float square = Vector3.DistanceSquared(point, candidate);
+            if (square < distance)
+            {
+                closest = candidate;
+                distance = square;
+            }
+        }
+        return distance;
     }
 
     private static bool Inside(Vector3 point, in Triangle triangle, Vector3 normal)
@@ -265,14 +328,15 @@ internal static class ClothSweptGeometry
         return true;
     }
 
-    private static float PointSegment(Vector3 point, Vector3 a, Vector3 b)
+    private static Vector3 ClosestOnSegment(Vector3 point, Vector3 a, Vector3 b)
     {
         Vector3 edge = b - a;
         float square = edge.LengthSquared();
-        return Vector3.DistanceSquared(point, square == 0 ? a : a + Math.Clamp(Vector3.Dot(point - a, edge) / square, 0, 1) * edge);
+        return square == 0 ? a : a + Math.Clamp(Vector3.Dot(point - a, edge) / square, 0, 1) * edge;
     }
 
-    private static float SegmentDistance(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    private static float SegmentDistance(Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+        out Vector3 onFirst, out Vector3 onSecond)
     {
         Vector3 u = b - a, v = d - c, delta = a - c;
         float uu = u.LengthSquared(), uv = Vector3.Dot(u, v), vv = v.LengthSquared();
@@ -282,10 +346,30 @@ internal static class ClothSweptGeometry
         {
             float s = (uv * vd - vv * ud) / divisor, t = (uu * vd - uv * ud) / divisor;
             if (s >= 0 && s <= 1 && t >= 0 && t <= 1)
-                return (delta + s * u - t * v).LengthSquared();
+            {
+                onFirst = a + s * u;
+                onSecond = c + t * v;
+                return Vector3.DistanceSquared(onFirst, onSecond);
+            }
         }
 
-        return MathF.Min(MathF.Min(PointSegment(a, c, d), PointSegment(b, c, d)),
-            MathF.Min(PointSegment(c, a, b), PointSegment(d, a, b)));
+        onFirst = a;
+        onSecond = ClosestOnSegment(a, c, d);
+        float nearest = Vector3.DistanceSquared(onFirst, onSecond);
+        Check(b, ClosestOnSegment(b, c, d), ref nearest, ref onFirst, ref onSecond);
+        Check(ClosestOnSegment(c, a, b), c, ref nearest, ref onFirst, ref onSecond);
+        Check(ClosestOnSegment(d, a, b), d, ref nearest, ref onFirst, ref onSecond);
+        return nearest;
+
+        static void Check(Vector3 first, Vector3 second, ref float best, ref Vector3 bestFirst, ref Vector3 bestSecond)
+        {
+            float distance = Vector3.DistanceSquared(first, second);
+            if (distance < best)
+            {
+                best = distance;
+                bestFirst = first;
+                bestSecond = second;
+            }
+        }
     }
 }

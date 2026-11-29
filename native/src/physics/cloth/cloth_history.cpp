@@ -40,23 +40,33 @@ khaoz_status World::reset_cloth(khaoz_token token, const khaoz_cloth_reset_desc&
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         for (const auto& row : cloth.accepted)
             if (!finite(from_vec(to_vec(row.previous) + translation)) ||
-                !finite(from_vec(to_vec(row.current) + translation)))
+                !finite(from_vec(to_vec(row.current) + translation)) ||
+                !finite(from_vec(to_vec(row.contact.before_friction) + translation)))
                 return KHAOZ_ERROR_INVALID_ARGUMENT;
         interface.SetPosition(cloth.body, position, JPH::EActivation::Activate);
         for (auto& row : cloth.accepted) {
             row.previous = from_vec(to_vec(row.previous) + translation);
             row.current = from_vec(to_vec(row.current) + translation);
+            row.contact.before_friction = from_vec(to_vec(row.contact.before_friction) + translation);
         }
     } else if (desc.kind == KHAOZ_CLOTH_TELEPORT) {
-        {
-            JPH::BodyLockWrite lock(physics_.GetBodyLockInterface(), cloth.body);
-            if (!lock.SucceededAndIsInBroadPhase())
-                return KHAOZ_ERROR_INTERNAL;
-            cloth.skin(lock.GetBody(), std::span(desc.skin, desc.node_count), true, scratch_);
+        auto replacement = cloth.create_body(interface, std::span(desc.skin, desc.node_count));
+        if (!replacement)
+            return KHAOZ_ERROR_OUT_OF_MEMORY;
+        const auto old_id = cloth.body;
+        interface.RemoveBody(old_id);
+        interface.DestroyBody(old_id);
+        if (!interface.AssignBodyID(replacement.get())) {
+            faulted_ = true;
+            return KHAOZ_ERROR_INTERNAL;
         }
-        interface.NotifyShapeChanged(cloth.body, JPH::Vec3::sZero(), false, JPH::EActivation::Activate);
+        auto* installed = replacement.release();
+        cloth.body = installed->GetID();
+        cloth.motion = static_cast<JPH::SoftBodyMotionProperties*>(installed->GetMotionProperties());
+        interface.AddBody(cloth.body, JPH::EActivation::Activate);
         for (uint32_t i = 0; i < desc.node_count; ++i)
-            cloth.accepted[i] = {desc.skin[i], desc.skin[i], cloth.nodes[i].source_id};
+            cloth.accepted[i] = {
+                desc.skin[i], desc.skin[i], cloth.nodes[i].source_id, {0, {}, desc.skin[i], {}, {}, 0}};
     }
 
     for (const auto& support : supports) {

@@ -4,7 +4,6 @@
 
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/SoftBody/SoftBodyContactListener.h>
-#include <Jolt/Physics/SoftBody/SoftBodyCreationSettings.h>
 
 #include <algorithm>
 #include <array>
@@ -111,6 +110,10 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
 
     auto cloth = std::make_shared<WearableCloth>();
     cloth->epoch = desc.epoch;
+    cloth->shared = settings;
+    cloth->iterations = desc.solver_iterations;
+    cloth->half_thickness = desc.half_thickness;
+    cloth->damping = desc.damping;
     cloth->static_friction = desc.static_friction;
     cloth->kinetic_friction = desc.kinetic_friction;
     cloth->nodes.assign(desc.nodes, desc.nodes + desc.node_count);
@@ -119,12 +122,13 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
     cloth->opening.resize(desc.node_count);
     cloth->closing.resize(desc.node_count);
     cloth->joints.resize(desc.node_count);
+    cloth->contacts.resize(desc.node_count);
     cloth->prior_velocity.resize(desc.node_count);
     cloth->support_motion.reserve(cloth_max_supports);
     cloth->supports.reserve(cloth_max_supports);
     for (uint32_t i = 0; i < desc.node_count; ++i) {
         const auto& node = desc.nodes[i];
-        cloth->accepted[i] = {node.fitted, node.fitted, node.source_id};
+        cloth->accepted[i] = {node.fitted, node.fitted, node.source_id, {0, {}, node.fitted, {}, {}, 0}};
         cloth->opening[i] = node.fitted;
     }
 
@@ -133,29 +137,18 @@ khaoz_status World::bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& t
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
     cloth_.reserve_new_slots(reservation.new_slots());
     wearable_cloth_.reserve(wearable_cloth_.size() + 1);
-    JPH::SoftBodyCreationSettings creation(settings, JPH::RVec3::sZero(), JPH::Quat::sIdentity(), moving_layer);
-    creation.mNumIterations = desc.solver_iterations;
-    creation.mFriction = desc.kinetic_friction;
-    creation.mVertexRadius = desc.half_thickness;
-    creation.mLinearDamping = desc.damping;
-    creation.mAllowSleeping = false;
-    creation.mUpdatePosition = false;
     auto& bodies = physics_.GetBodyInterface();
     if (!cloth_contacts_) {
         cloth_contacts_ = std::make_shared<CosmeticContacts>(wearable_cloth_, physics_);
         physics_.SetSoftBodyContactListener(cloth_contacts_.get());
     }
-    auto* body = bodies.CreateSoftBody(creation);
-    if (!body)
+    auto body = cloth->create_body(bodies, cloth->opening);
+    if (!body || !bodies.AssignBodyID(body.get()))
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
 
-    cloth->body = body->GetID();
-    cloth->motion = static_cast<JPH::SoftBodyMotionProperties*>(body->GetMotionProperties());
-    cloth->skin(*body, cloth->opening, true, scratch_);
-    if (scratch_.exceeded()) {
-        bodies.DestroyBody(cloth->body);
-        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
-    }
+    auto* installed = body.release();
+    cloth->body = installed->GetID();
+    cloth->motion = static_cast<JPH::SoftBodyMotionProperties*>(installed->GetMotionProperties());
     bodies.AddBody(cloth->body, JPH::EActivation::Activate);
     token = cloth_.insert(cloth);
     wearable_cloth_.push_back(std::move(cloth));

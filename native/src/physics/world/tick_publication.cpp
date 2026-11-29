@@ -118,6 +118,8 @@ bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t gen
         const auto* entry = find_body(logical_id);
         if (!entry)
             return false;
+        if (entry->cosmetic)
+            continue;
         const JPH::BodyLockRead lock(physics_.GetBodyLockInterface(), entry->id);
         if (!lock.SucceededAndIsInBroadPhase() ||
             !capture_leaf_bounds(records, lock.GetBody(), token, generation, entry->layer_mask, *entry->shape.geometry))

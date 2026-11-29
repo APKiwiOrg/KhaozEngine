@@ -3,20 +3,33 @@
 #include "physics/world/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/Body.h>
+#include <Jolt/Physics/SoftBody/SoftBodyCreationSettings.h>
 
 namespace khaoz::physics {
 
-void WearableCloth::skin(JPH::Body& body, std::span<const khaoz_vec3> targets, bool reset,
-                         JPH::TempAllocator& scratch) {
+UnassignedBody WearableCloth::create_body(JPH::BodyInterface& interface, std::span<const khaoz_vec3> fitted) {
+    // Jolt builds both local bounds from the creation vertices, while cloned constraints retain authored rest data.
+    auto settings = shared->Clone();
+    for (size_t i = 0; i < fitted.size(); ++i)
+        settings->mVertices[i].mPosition = {fitted[i].x, fitted[i].y, fitted[i].z};
+    JPH::SoftBodyCreationSettings creation(settings, JPH::RVec3::sZero(), JPH::Quat::sIdentity(), cloth_layer);
+    creation.mNumIterations = iterations;
+    creation.mFriction = kinetic_friction;
+    creation.mVertexRadius = half_thickness;
+    creation.mLinearDamping = damping;
+    creation.mAllowSleeping = false;
+    creation.mUpdatePosition = false;
+    return UnassignedBody(interface.CreateSoftBodyWithoutID(creation), {&interface});
+}
+
+void WearableCloth::skin(JPH::Body& body, std::span<const khaoz_vec3> targets, JPH::TempAllocator& scratch) {
     const auto transform = body.GetCenterOfMassTransform();
     const auto inverse = transform.InversedRotationTranslation();
-    for (size_t i = 0; i < targets.size(); ++i)
-        joints[i] = JPH::Mat44::sTranslation(inverse * to_vec(targets[i]) - to_vec(nodes[i].rest));
     auto& motion = *static_cast<JPH::SoftBodyMotionProperties*>(body.GetMotionProperties());
-    motion.SkinVertices(transform, joints.data(), uint32_t(joints.size()), reset, scratch);
-    if (reset)
-        for (auto& vertex : motion.GetVertices())
-            vertex.mPreviousPosition = vertex.mPosition;
+    const auto& vertices = motion.GetSettings()->mVertices;
+    for (size_t i = 0; i < targets.size(); ++i)
+        joints[i] = JPH::Mat44::sTranslation(inverse * to_vec(targets[i]) - JPH::Vec3(vertices[i].mPosition));
+    motion.SkinVertices(transform, joints.data(), uint32_t(joints.size()), false, scratch);
 }
 
 bool WearableCloth::capture(JPH::Body& body) {
@@ -26,7 +39,10 @@ bool WearableCloth::capture(JPH::Body& body) {
         const auto position = from_vec(transform * vertices[i].mPosition);
         if (!finite(position))
             return false;
-        candidate[i] = {accepted[i].current, position, nodes[i].source_id};
+        auto contact = contacts[i];
+        if (contact.normal_response == 0)
+            contact.before_friction = position;
+        candidate[i] = {accepted[i].current, position, nodes[i].source_id, contact};
     }
     return true;
 }
@@ -54,8 +70,8 @@ void World::finish_cloth_tick(bool accept) noexcept {
     }
 }
 
-khaoz_status World::read_cloth(khaoz_token token, uint64_t generation, khaoz_cloth_vertex* dst, uint32_t cap,
-                               khaoz_counts& counts) const {
+khaoz_status World::read_cloth(khaoz_token token, khaoz_cloth_vertex* dst, uint64_t generation, khaoz_counts& counts,
+                               uint32_t cap) const {
     const std::shared_ptr<WearableCloth>* entry = nullptr;
     if (const auto status = cloth_.find(token, entry); status != KHAOZ_OK)
         return status;

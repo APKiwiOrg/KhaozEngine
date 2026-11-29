@@ -13,12 +13,17 @@ inline constexpr uint32_t cloth_max_supports = 64;
 
 struct SupportMotion {
     JPH::BodyID id;
+    khaoz_token token;
     JPH::Mat44 closing_to_opening;
 };
 
 struct WearableCloth {
     JPH::BodyID body;
     JPH::SoftBodyMotionProperties* motion = nullptr;
+    JPH::RefConst<JPH::SoftBodySharedSettings> shared;
+    uint32_t iterations = 0;
+    float half_thickness = 0;
+    float damping = 0;
     float static_friction = 0;
     float kinetic_friction = 0;
     uint64_t epoch = 0;
@@ -33,8 +38,10 @@ struct WearableCloth {
     JPH::Array<JPH::Mat44> joints;
     JPH::Array<JPH::Vec3> prior_velocity;
     std::vector<SupportMotion> support_motion;
+    std::vector<khaoz_cloth_contact> contacts;
 
-    void skin(JPH::Body& rigid, std::span<const khaoz_vec3> targets, bool reset, JPH::TempAllocator& scratch);
+    UnassignedBody create_body(JPH::BodyInterface& interface, std::span<const khaoz_vec3> fitted);
+    void skin(JPH::Body& rigid, std::span<const khaoz_vec3> targets, JPH::TempAllocator& scratch);
     bool capture(JPH::Body& rigid);
 };
 

@@ -169,6 +169,22 @@ internal unsafe partial struct khaoz_cloth_reset_desc
     public uint support_count;
 }
 
+internal partial struct khaoz_cloth_contact
+{
+    [NativeTypeName("khaoz_token")]
+    public ulong support;
+
+    public khaoz_vec3 normal;
+
+    public khaoz_vec3 before_friction;
+
+    public khaoz_vec3 friction_delta;
+
+    public khaoz_vec3 friction_velocity_delta;
+
+    public float normal_response;
+}
+
 internal partial struct khaoz_cloth_vertex
 {
     public khaoz_vec3 previous;
@@ -177,6 +193,8 @@ internal partial struct khaoz_cloth_vertex
 
     [NativeTypeName("uint64_t")]
     public ulong source_id;
+
+    public khaoz_cloth_contact contact;
 }
 
 internal static unsafe partial class KhaozNative

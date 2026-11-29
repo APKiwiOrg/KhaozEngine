@@ -30,24 +30,40 @@ bool finite(khaoz_vec3 value) noexcept;
 
 inline constexpr JPH::ObjectLayer static_layer = 0;
 inline constexpr JPH::ObjectLayer moving_layer = 1;
+inline constexpr JPH::ObjectLayer cloth_layer = 2;
+inline constexpr JPH::ObjectLayer cloth_support_layer = 3;
 
 class WorldLayers final : public JPH::BroadPhaseLayerInterface,
                           public JPH::ObjectVsBroadPhaseLayerFilter,
                           public JPH::ObjectLayerPairFilter {
   public:
-    JPH::uint GetNumBroadPhaseLayers() const override { return 2; }
+    JPH::uint GetNumBroadPhaseLayers() const override { return 4; }
     JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override {
         return JPH::BroadPhaseLayer(JPH::BroadPhaseLayer::Type(layer));
     }
     bool ShouldCollide(JPH::ObjectLayer a, JPH::BroadPhaseLayer b) const override {
-        return a == moving_layer || b.GetValue() == moving_layer;
+        return ShouldCollide(a, static_cast<JPH::ObjectLayer>(b.GetValue()));
     }
+    // The collision pair is symmetric. NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override {
+        if (a == cloth_support_layer || b == cloth_support_layer)
+            return a == cloth_layer || b == cloth_layer;
+        if (a == cloth_layer || b == cloth_layer)
+            return a != b;
         return a == moving_layer || b == moving_layer;
     }
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
     const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer layer) const override {
-        return layer.GetValue() == static_layer ? "Static" : "Moving";
+        switch (layer.GetValue()) {
+        case static_layer:
+            return "Static";
+        case cloth_layer:
+            return "Cloth";
+        case cloth_support_layer:
+            return "ClothSupport";
+        default:
+            return "Moving";
+        }
     }
 #endif
 };
@@ -88,6 +104,7 @@ struct BodyEntry {
     uint64_t logical_id = 0;
     PreparedShape shape;
     uint32_t layer_mask = 0;
+    bool cosmetic = false;
 };
 
 enum class RecordKind : uint8_t {
@@ -117,8 +134,8 @@ class World {
 
     khaoz_status bind_cloth(const khaoz_cloth_bind_desc& desc, khaoz_token& token);
     khaoz_status pose_cloth(khaoz_token token, const khaoz_cloth_pose_batch& pose);
-    khaoz_status read_cloth(khaoz_token token, uint64_t generation, khaoz_cloth_vertex* dst, uint32_t cap,
-                            khaoz_counts& counts) const;
+    khaoz_status read_cloth(khaoz_token token, khaoz_cloth_vertex* dst, uint64_t generation, khaoz_counts& counts,
+                            uint32_t cap) const;
     khaoz_status reset_cloth(khaoz_token token, const khaoz_cloth_reset_desc& desc);
     khaoz_status release_cloth(khaoz_token token);
 

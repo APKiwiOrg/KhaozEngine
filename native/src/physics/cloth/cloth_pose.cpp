@@ -76,7 +76,10 @@ khaoz_status World::pose_cloth(khaoz_token token, const khaoz_cloth_pose_batch& 
             continue;
         for (const auto& support : supports)
             for (const auto& prior : other->supports)
-                if (support.body == prior.body)
+                if (support.body == prior.body &&
+                    (!to_vec(support.closing.position).IsClose(to_vec(prior.closing.position), 1e-12f) ||
+                     std::abs(to_quat(support.closing.orientation).Dot(to_quat(prior.closing.orientation))) <
+                         0.999999f))
                     return KHAOZ_ERROR_INVALID_ARGUMENT;
     }
 
@@ -113,18 +116,19 @@ khaoz_status World::start_cloth_tick(float dt, uint32_t collision_steps) {
                                                                   to_vec(support.opening.position));
             const auto closing = JPH::Mat44::sRotationTranslation(to_quat(support.closing.orientation).Normalized(),
                                                                   to_vec(support.closing.position));
-            cloth->support_motion.push_back({rigid->id, opening * closing.InversedRotationTranslation()});
+            cloth->support_motion.push_back({rigid->id, support.body, opening * closing.InversedRotationTranslation()});
         }
 
         JPH::BodyLockWrite lock(physics_.GetBodyLockInterface(), cloth->body);
         if (!lock.SucceededAndIsInBroadPhase())
             return KHAOZ_ERROR_INTERNAL;
         auto& body = lock.GetBody();
+        std::fill(cloth->contacts.begin(), cloth->contacts.end(), khaoz_cloth_contact{});
         const auto& vertices = cloth->motion->GetVertices();
         for (size_t i = 0; i < vertices.size(); ++i)
             cloth->prior_velocity[i] = vertices[i].mVelocity;
-        cloth->skin(body, cloth->opening, false, scratch_);
-        cloth->skin(body, cloth->closing, false, scratch_);
+        cloth->skin(body, cloth->opening, scratch_);
+        cloth->skin(body, cloth->closing, scratch_);
     }
     return KHAOZ_OK;
 }

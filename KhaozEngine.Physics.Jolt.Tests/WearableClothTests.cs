@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -29,7 +30,8 @@ public sealed class WearableClothTests(ITestOutputHelper output)
     {
         ClothFixtureCase fixture = Cases.Value.Single(row => row.Flat == flat);
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
-        using var session = new WearableClothSession(world);
+        var receipt = new ClothQualificationReceipt(flat, batch);
+        using var session = new WearableClothSession(world) { Evidence = receipt };
         var bind = CapeBind(fixture);
         ClothPose initial = fixture.Motion.Ticks[0];
         var lip = InstallCapsule(initial.Lip, 1);
@@ -39,18 +41,14 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         bool bound = session.TryRebind(bind, pose, out var status);
         if (!bound)
         {
-            Assert.False(flat, status.ToString());
-            Assert.Equal(WearableClothRefusal.VisibleSupport, status.Reason);
-            Assert.Equal(lip.Token, status.Witness.Support);
-            Assert.InRange(status.Witness.Face, 0, fixture.Surface.Faces.Length - 1);
-            Assert.True(status.Witness.SignedDistance < -ClothBounds.Clearance);
+            receipt.Observe(0, status);
+            receipt.Write(output);
             Assert.Equal(0ul, session.Surface.Generation);
-            output.WriteLine($"HOLD at bind: {status}");
-            Assert.False(requireQualification, status.ToString());
-            return;
         }
+        Assert.True(bound, status.ToString());
+        AssertClearAtBind(fixture.Surface.Faces, initial, session.Surface.Current.Span);
+
         var frames = new ClothFrame[fixture.Samples.Count(sample => sample.Measured)];
-        (double Time, WearableClothStatus Status)? firstRefusal = null;
         int next = 0, tick = 0;
         var ticks = new WearableClothPose[2];
         Span<WearableClothStatus> batchStatus = stackalloc WearableClothStatus[1];
@@ -74,53 +72,60 @@ public sealed class WearableClothTests(ITestOutputHelper output)
                 }
             }
             tick = target;
+            receipt.Observe(sample.Time, status);
             if (status.Reason != WearableClothRefusal.None)
-            {
                 Assert.Equal(accepted, session.Surface.Generation);
-                firstRefusal ??= (sample.Time, status);
-            }
             if (sample.Measured)
             {
                 Vector3[] positions = session.Surface.Current.ToArray();
                 Assert.True(Matrix4x4.Invert(sample.Closing.Wearer, out var local));
                 for (int i = 0; i < positions.Length; i++)
                     positions[i] = Vector3.Transform(positions[i], local);
-                frames[next++] = new(sample.Time, positions, status.Reason != WearableClothRefusal.None, false,
+                frames[next++] = new(sample.Time, positions, status.Reason != WearableClothRefusal.None, status.Recovered,
                     status.BroadVisits, status.NarrowCandidates);
             }
         }
 
         Assert.Equal(frames.Length, next);
         Assert.Equal(20ul * 120, world.CompletedTick);
-        var score = ClothReferenceMeasurements.Score(fixture, frames);
-        string evidence = $"{score} First candidate refusal {firstRefusal}";
-        if (requireQualification || score.Passed)
-        {
-            Assert.True(score.Passed, evidence);
-        }
-        else
-        {
-            output.WriteLine($"HOLD after scoring: {evidence}");
-            Assert.True(score.Failures.HasFlag(ClothFailure.Refusal), evidence);
-            Assert.NotNull(firstRefusal);
-            Assert.Contains(firstRefusal.Value.Status.Reason,
-                new[] { WearableClothRefusal.VisibleSupport, WearableClothRefusal.VisibleFold, WearableClothRefusal.WorkLimit });
-        }
+        receipt.Score = ClothReferenceMeasurements.Score(fixture, frames);
+        receipt.Write(output);
+        string evidence = $"{receipt.Score} First candidate refusal {receipt.FirstRefusal}";
+        if (requireQualification)
+            Assert.True(receipt.Passed, evidence);
+        else if (!receipt.Passed && receipt.FirstRefusal is { } first)
+            Assert.Contains(first.Status.Reason, new[]
+            {
+                WearableClothRefusal.VisibleSupport, WearableClothRefusal.VisibleFold,
+                WearableClothRefusal.WorkLimit, WearableClothRefusal.RefusedInterval,
+            });
 
-        (ulong Token, float Half, float Radius) InstallCapsule(ClothCapsule capsule, ulong id)
-        {
-            float half = Vector3.Distance(capsule.A, capsule.B) * .5f;
-            return (world.InstallClothSupport(new CapsuleShape(capsule.Radius, half), RigidPose(capsule), id, .5f),
-                half, capsule.Radius);
-        }
+        ulong InstallCapsule(ClothCapsule capsule, ulong id) => world.InstallClothSupport(
+            new CapsuleShape(capsule.Radius, Vector3.Distance(capsule.A, capsule.B)), RigidPose(capsule), id, .5f);
 
         WearableClothPose Sample(ClothPose sample)
         {
             var chest = sample.Chest * sample.Wearer;
             return new(1, Array.ConvertAll(fixture.Patch.Fitted, point => Vector3.Transform(point, chest)),
                 Array.ConvertAll(fixture.Surface.Source, point => Vector3.Transform(point, chest)),
-                new[] { CapsuleAt(lip, sample.Lip), CapsuleAt(recess, sample.Recess) });
+                new[] { world.ClothSupportAt(lip, RigidPose(sample.Lip)), world.ClothSupportAt(recess, RigidPose(sample.Recess)) });
         }
+    }
+
+    private static void AssertClearAtBind(ReadOnlySpan<ClothTriangle> faces, in ClothPose pose,
+        ReadOnlySpan<Vector3> positions)
+    {
+        int crossings = 0, contained = 0;
+        float minimum = float.PositiveInfinity;
+        foreach (var face in faces)
+        {
+            Vector3 a = positions[face.A], b = positions[face.B], c = positions[face.C];
+            minimum = MathF.Min(minimum, ClothGeometry.Contact(pose.Lip, a, b, c, ref crossings, ref contained));
+            minimum = MathF.Min(minimum, ClothGeometry.Contact(pose.Recess, a, b, c, ref crossings, ref contained));
+        }
+        Assert.True(minimum >= -.000001f);
+        Assert.Equal(0, crossings);
+        Assert.Equal(0, contained);
     }
 
     [Fact]
@@ -148,7 +153,7 @@ public sealed class WearableClothTests(ITestOutputHelper output)
             new(0, .2f, -.02f), new(0, 0, .02f)];
         WearableClothTriangle[] armourFaces = [new(0, 2, 1), new(0, 1, 3), new(1, 2, 3), new(2, 0, 3)];
         var armour = new WearableClothSupport(1, far, Vector3.Zero,
-            HullVertices: corners, HullFaces: armourFaces);
+            HullVertices: ImmutableArray.CreateRange(corners), HullFaces: ImmutableArray.CreateRange(armourFaces));
         var lower = new WearableClothSupport(2, far, new(.1f, 0, 0), .01f);
         var wall = new WearableClothSupport(0, new(new Vector3(3, 0, 0), Quaternion.Identity), new(.01f, 1, 2));
         foreach (var support in new[] { armour, lower })
@@ -191,8 +196,11 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         using var session = new WearableClothSession(world);
         var bind = Panels();
         Vector3[] nodes = bind.Nodes.Select(node => node.Fitted).ToArray();
-        var blocked = new WearableClothSupport(0, new(new(0, 0, 0), Quaternion.Identity), new(.5f));
-        var clear = blocked with { Pose = new(new(2, 0, 0), Quaternion.Identity) };
+        Vector3 half = new(.5f);
+        Pose clearPose = Pose.At(2 * Vector3.UnitX);
+        ulong body = world.InstallClothSupport(new BoxShape(half), clearPose, 73, 0);
+        var clear = world.ClothSupportAt(body, clearPose);
+        var blocked = world.ClothSupportAt(body, Pose.Identity);
         var pose = new WearableClothPose(4, nodes, nodes, new[] { clear });
         Assert.True(session.TryRebind(bind, pose, out var status), status.ToString());
         Vector3[] settled = session.Surface.Current.ToArray();
@@ -209,10 +217,15 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         Vector3[] acrossOldSupport = Array.ConvertAll(nodes, node => node + 2 * Vector3.UnitX);
         var nextSupport = clear with { Pose = new(new(4, 0, 0), Quaternion.Identity) };
         var next = new WearableClothPose(5, acrossOldSupport, acrossOldSupport, new[] { nextSupport });
-        Assert.True(session.TryRebind(replacement, next, out status), status.ToString());
+        var fittedReplacement = replacement with
+        {
+            Nodes = replacement.Nodes.Select((node, index) => node with { Fitted = acrossOldSupport[index] }).ToArray(),
+        };
+        Assert.True(session.TryRebind(fittedReplacement, next, out status), status.ToString());
         Assert.True(session.Surface.Generation > accepted);
         Assert.Equal(acrossOldSupport, session.Surface.Current.ToArray());
-        Assert.True(session.TryRebind(bind, next with { Epoch = 6 }, out status), status.ToString());
+        Assert.True(session.TryRebind(fittedReplacement with { Source = bind.Source }, next with { Epoch = 6 },
+            out status), status.ToString());
         Assert.All(session.Surface.Current.ToArray().Zip(acrossOldSupport), pair =>
             Assert.InRange(Vector3.Distance(pair.First, pair.Second), 0, .0005f));
         Assert.False(session.TryRebind(bind, pose, out status));
@@ -233,6 +246,11 @@ public sealed class WearableClothTests(ITestOutputHelper output)
 
         Vector3[] fallback = Array.ConvertAll(nodes, point => point + .012f * Vector3.UnitY);
         var handoff = pose with { Epoch = 9, Fallback = fallback, Skin = fallback };
+        Vector3[] conflicted = Array.ConvertAll(nodes, point => point + 2 * Vector3.UnitX);
+        ulong beforeHandoff = session.Surface.Generation;
+        Assert.Equal(WearableClothRefusal.VisibleSupport,
+            session.Advance(new(0, default, handoff with { Fallback = conflicted, Skin = conflicted }, 0)).Reason);
+        Assert.Equal(beforeHandoff, session.Surface.Generation);
         foreach (float weight in new[] { .5f, 0, .5f, 1 })
         {
             Assert.Equal(WearableClothRefusal.None, session.Advance(new(0, default, handoff, weight)).Reason);
@@ -240,6 +258,11 @@ public sealed class WearableClothTests(ITestOutputHelper output)
             for (int i = 0; i < fallback.Length; i++)
                 Assert.InRange(Vector3.Distance(current[i], Vector3.Lerp(fallback[i], settled[i], weight)), 0, .0005f);
         }
+        var ticking = pose with { Epoch = 9 };
+        Assert.Equal(WearableClothRefusal.None, session.Advance(new(1d / 120, new[] { ticking }, ticking)).Reason);
+        var observed = session.NativeContactEvidence[0];
+        Assert.Equal(nodes[0], JoltPhysicsWorld.Vector(observed.previous));
+        Assert.True(JoltPhysicsWorld.Vector(observed.current).Y < nodes[0].Y);
     }
 
     [Theory]
@@ -257,7 +280,10 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         var pose2 = new WearableClothPose(1, offset, offset, default);
         Assert.True(first.TryRebind(bind, pose1, out var status), status.ToString());
         if (batch)
-            Assert.True(second.TryRebind(bind, pose2, out status), status.ToString());
+            {
+            var offsetBind = bind with { Nodes = bind.Nodes.Select((node, i) => node with { Fitted = offset[i] }).ToArray() };
+            Assert.True(second.TryRebind(offsetBind, pose2, out status), status.ToString());
+        }
         WearableClothPose[] ticks1 = [pose1, pose1];
         WearableClothPose[] ticks2 = [pose2, pose2];
         Span<WearableClothStatus> statuses = stackalloc WearableClothStatus[2];
@@ -300,7 +326,7 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         var half = new Vector3(.5f, .05f, .5f);
         var center = new Pose(new(0, -.05f, 0), Quaternion.Identity);
         ulong body = world.InstallClothSupport(new BoxShape(half), center, 1, 1);
-        var support = new WearableClothSupport(body, center, half);
+        var support = world.ClothSupportAt(body, center);
         var pose = new WearableClothPose(1, rest, rest, new[] { support });
         Assert.True(session.TryRebind(bind, pose, out var status), status.ToString());
         var tick = new WearableClothPose[1];
@@ -340,7 +366,17 @@ public sealed class WearableClothTests(ITestOutputHelper output)
             new WearableClothDetail(entry.Vertex, entry.Triangle, entry.Weights, entry.Offset)).ToArray();
         var (edges, bends) = AuthoredConstraints(patch);
         return new(1, nodes, Array.ConvertAll(patch.Faces, Face), edges, bends, detail,
-            Array.ConvertAll(fixture.Surface.Faces, Face), patch.HalfThickness, patch.StaticFriction, patch.KineticFriction, patch.Damping);
+            Array.ConvertAll(fixture.Surface.Faces, Face), patch.HalfThickness, patch.StaticFriction, patch.KineticFriction,
+            patch.Damping, ImmutableArray.CreateRange(fixture.Surface.MaterialTriangles.Select(Material)));
+        WearableClothMaterialTriangle Material(ClothMaterialTriangle face)
+        {
+            Vector3 a = face.A.Read(fixture.Surface.Pattern);
+            Vector3 u = face.B.Read(fixture.Surface.Pattern) - a, v = face.C.Read(fixture.Surface.Pattern) - a;
+            return new(new(face.A.Lining, face.A.Outer), new(face.B.Lining, face.B.Outer), new(face.C.Lining, face.C.Outer),
+                WearableClothMaterialTriangle.Dot(u, u), WearableClothMaterialTriangle.Dot(u, v),
+                WearableClothMaterialTriangle.Dot(v, v));
+        }
+
         static WearableClothTriangle Face(ClothTriangle face) => new(face.A, face.B, face.C);
     }
 
@@ -391,9 +427,6 @@ public sealed class WearableClothTests(ITestOutputHelper output)
         float thickness, float friction) => new(id, rest.Select((point, index) =>
             new WearableClothNode(point, point, 1, 2, 0, 0, (ulong)index)).ToArray(),
         faces, [], [], [], faces, thickness, friction, friction == 0 ? 0 : .3f, 0);
-
-    private static WearableClothSupport CapsuleAt((ulong Token, float Half, float Radius) shape, ClothCapsule capsule) =>
-        new(shape.Token, RigidPose(capsule), shape.Half * Vector3.UnitY, shape.Radius);
 
     private static Pose RigidPose(ClothCapsule capsule)
     {

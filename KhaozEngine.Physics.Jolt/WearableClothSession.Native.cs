@@ -93,22 +93,52 @@ internal sealed partial class WearableClothSession
             PhysicsBatch.Check(KhaozNative.khaoz_cloth_read(_world.ClothWorldToken, _token, _nativeGeneration,
                 output, (uint)_nativeNodes.Length, &counts));
 
+        _nodes.CopyTo(_previousNodes, 0);
         for (int i = 0; i < _nodes.Length; i++)
-        {
-            _previousNodes[i] = JoltPhysicsWorld.Vector(_nativeNodes[i].previous);
             _nodes[i] = JoltPhysicsWorld.Vector(_nativeNodes[i].current);
-        }
+
         RememberPose(pose);
         var frame = new WearableClothFrame(_tick / (double)TickHz, default, pose);
-        if (_fixedProof!.TryStage(frame, _nodes, out var candidate))
-            _fixedProof.Accept(candidate, pose.Supports.Span);
-        return candidate.Status;
+        var proof = _fixedProof!;
+        bool refitting = _refusedSince != 0 && !_recoveredEndpoint;
+        if (refitting)
+            proof.ForgetOpening();
+        bool clear = proof.TryFit(frame, _nodes, out var candidate, out var raw, Evidence is not null);
+        if (raw.Reason != WearableClothRefusal.None)
+            RawContact = raw with { Tick = _tick };
+
+        WearableClothStatus result = candidate.Status with { Tick = _tick };
+        if (raw.Reason != WearableClothRefusal.None)
+            Evidence?.Record(frame, raw with { Tick = _tick }, result, NativeContactEvidence, _nodes,
+                proof.AttemptedMaterial, proof.RawVisible, candidate.Current.Span);
+        if (clear)
+        {
+            proof.Accept(candidate, pose.Supports.Span);
+            if (refitting)
+            {
+                _recoveredEndpoint = true;
+                return result with { Reason = WearableClothRefusal.RefusedInterval };
+            }
+            if (_refusedSince != 0)
+                _validatedAfterRefusal = true;
+            return result;
+        }
+
+        if (FirstFixedRefusal.Reason == WearableClothRefusal.None)
+            FirstFixedRefusal = result;
+        if (_refusedSince == 0)
+            _refusedSince = _tick;
+        _validatedAfterRefusal = false;
+        _recoveredEndpoint = false;
+        proof.TrackRefusedEndpoint(pose.Supports.Span);
+        return result;
     }
 
-    private unsafe int ResetNative(ulong token, in WearableClothPose pose, khaoz_cloth_reset_kind kind, Vector3 shift)
+    private unsafe int ResetNative(ulong token, in WearableClothPose pose, khaoz_cloth_reset_kind kind, Vector3 shift,
+        ReadOnlySpan<Vector3> resetMaterial = default)
     {
         uint count = (uint)WriteSupports(pose.Supports.Span, requireOpening: false);
-        fixed (Vector3* targets = pose.Skin.Span)
+        fixed (Vector3* targets = resetMaterial.IsEmpty ? pose.Skin.Span : resetMaterial)
         fixed (khaoz_cloth_support* supports = _nativeSupports)
         {
             var desc = new khaoz_cloth_reset_desc

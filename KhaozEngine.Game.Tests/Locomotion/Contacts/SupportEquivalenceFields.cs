@@ -41,16 +41,20 @@ internal sealed class SupportEquivalenceFields
         return Convert.ToHexString(SHA256.HashData(stream.ToArray()))[..32];
     }
 
-    internal static Row Read(SupportEquivalenceQueryAnchor q, IPhysicsWorld world, IPhysicsQueryLease lease)
+    internal static Row Read(SupportEquivalenceQueryAnchor q, IPhysicsWorld world, IPhysicsQueryLease lease,
+        StaticHandle? candidateHandle = null)
     {
         var capture = new SupportEquivalenceFields();
         string summary;
         if (q.TargetId.HasValue)
         {
             var faces = new CapsuleIncidentFace[256];
-            var r = ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(lease, new(q.TargetId.Value),
+            var stableTarget = new StaticHandle(q.TargetId.Value);
+            var r = ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(lease, candidateHandle ?? stableTarget,
                 new CapsuleShape(q.Radius, q.Length), q.Pose, q.Band, faces, QueryFilter.StaticsOnly);
-            capture.Feature(r);
+            int target = r.Status == CapsuleFeatureStatus.Complete
+                ? CanonicalBody(r.Target, candidateHandle, stableTarget.Value) : r.Target.Value;
+            capture.Feature(r, target);
             for (int i = 0; i < r.Written; i++)
             {
                 capture.prefix = $"face/{i}/";
@@ -63,8 +67,8 @@ internal sealed class SupportEquivalenceFields
         }
         else
         {
-            var (r, joined) = capture.Neighborhood(q, world, lease, q.Slope, "primary/");
-            capture.Neighborhood(q, world, lease, q.AlternateSlope, "alternate/");
+            var (r, joined) = capture.Neighborhood(q, world, lease, q.Slope, "primary/", candidateHandle);
+            capture.Neighborhood(q, world, lease, q.AlternateSlope, "alternate/", candidateHandle);
             summary = $"{q.Row} {r.Status} {r.Elements} {joined}";
         }
         return new(q.Row, q.SceneDigest, JsonSerializer.Serialize(SupportEquivalenceQueryAnchors.Bits.Encode(q)),
@@ -72,7 +76,7 @@ internal sealed class SupportEquivalenceFields
     }
 
     (SupportNeighborhoodResult, int) Neighborhood(SupportEquivalenceQueryAnchor q, IPhysicsWorld world,
-        IPhysicsQueryLease lease, float slope, string section)
+        IPhysicsQueryLease lease, float slope, string section, StaticHandle? candidateHandle)
     {
         var elements = new SupportElement[256];
         var joins = new ulong[1024];
@@ -89,7 +93,7 @@ internal sealed class SupportEquivalenceFields
         {
             prefix = section + $"element/{i}/";
             var e = elements[i];
-            I("static", "identity", e.Static.Value);
+            I("static", "identity", CanonicalBody(e.Static, candidateHandle, 0));
             I("kind", "identity", (int)e.Kind);
             I("id", "identity", e.ElementId);
             V("normal", "normal", e.Normal);
@@ -122,12 +126,20 @@ internal sealed class SupportEquivalenceFields
         return (r, joined / 2);
     }
 
-    void Feature(CapsuleFeatureResult r)
+    // The frozen scenes each contain one body, with logical fixture ID 0.
+    static int CanonicalBody(StaticHandle actual, StaticHandle? installed, int stableId)
+    {
+        if (installed is not { } handle) return actual.Value;
+        Assert.Equal(handle, actual);
+        return stableId;
+    }
+
+    void Feature(CapsuleFeatureResult r, int target)
     {
         I("status", "eligibility", (int)r.Status);
         I("written", "eligibility", r.Written);
         I("required", "eligibility", r.RequiredCapacity);
-        I("target", "identity", r.Target.Value);
+        I("target", "identity", target);
         I("leaf", "identity", r.LeafId);
         I("id", "identity", r.FeatureId);
         I("kind", "identity", (int)r.Kind);

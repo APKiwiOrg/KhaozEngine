@@ -3,12 +3,24 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public sealed partial class CapturedStairExplicitSweepTests
 {
+    static void AssertCandidateBoundary(CapturedStairSweepFixture fixture, SupportFootprintRequest request)
+    {
+        new CapturedStairEdgeOracle(fixture).AssertNearTangency(request);
+        using var lease = fixture.View.AcquireQueryReadLease();
+        var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
+        var joins = new ulong[members.Length * SupportFootprintResult.JoinWordsFor(members.Length)];
+        var result = fixture.View.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly);
+        Assert.True(result.Members > 0);
+        SupportFootprintTests.CheckQueryOracle(fixture.Scene, request, result, members, joins);
+    }
+
     static void AssertShellClear(CapturedStairSweepFixture fixture, TickCapture capture)
     {
         Assert.True(capture.Sweeps.Count >= 3);

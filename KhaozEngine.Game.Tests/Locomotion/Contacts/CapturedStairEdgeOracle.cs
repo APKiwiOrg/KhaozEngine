@@ -5,6 +5,7 @@ using System.Numerics;
 using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
@@ -15,16 +16,23 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 /// <summary>Exact edge/disc discriminants from installed source operands under both actual transform readings.</summary>
 internal sealed class CapturedStairEdgeOracle
 {
-    readonly List<(V[] Real, V[] Represented, SupportPolygon Raw)> faces = [];
+    readonly List<(V[] Real, V[] Represented, SupportPolygon? Raw)> faces = [];
     readonly List<SupportPolygon> raw = [];
 
     internal CapturedStairEdgeOracle(CapturedStairSweepFixture fixture)
     {
-        using var lease = fixture.World.AcquireQueryReadLease();
-        var sim = CertifiedGeneralSweepFixture.Sim(fixture.World);
+        using var lease = fixture.Read();
+        if (fixture.Scene.CapturedFaces.Count != 0)
+        {
+            foreach (var face in fixture.Scene.CapturedFaces.Where(f => f.Face.Normal.Y > 0))
+                faces.Add((face.Real, face.Face.ExactVertices!, null));
+            Assert.NotEmpty(faces);
+            return;
+        }
+        var sim = CertifiedGeneralSweepFixture.Sim(fixture.Scene.World);
         foreach (var handle in fixture.StairHandles.Append(fixture.Approach).Append(fixture.Landing))
         {
-            var entry = CertifiedGeneralSweepFixture.Static(fixture.World, handle);
+            var entry = CertifiedGeneralSweepFixture.Static(fixture.Scene.World, handle);
             sim.Statics.GetDescription(entry.Handle, out var installed);
             var scratch = new CapsuleFeatureCaptureScratch();
             var leaves = new List<CapsuleFeaturePolyhedron>();
@@ -106,9 +114,10 @@ internal sealed class CapturedStairEdgeOracle
                 Residual(pair.face.Represented, pair.edge, request) > R.Zero);
         Assert.True(Residual(disagreement.face.Real, disagreement.edge, request) < R.Zero);
         Assert.True(Residual(disagreement.face.Represented, disagreement.edge, request) > R.Zero);
-        Assert.Equal(GeometrySign.Positive, disagreement.face.Raw.SourcePredicates.EdgeDiscriminant(
-            disagreement.face.Raw, disagreement.edge, FeaturePoint.Exact(new Vector3(request.Axis.X, 0, request.Axis.Y)),
-            FeatureNumber.Exact(request.Radius)));
+        if (disagreement.face.Raw is { } polygon)
+            Assert.Equal(GeometrySign.Positive, polygon.SourcePredicates.EdgeDiscriminant(
+                polygon, disagreement.edge, FeaturePoint.Exact(new Vector3(request.Axis.X, 0, request.Axis.Y)),
+                FeatureNumber.Exact(request.Radius)));
     }
 
     internal bool IsNearTangency(SupportFootprintRequest request) => faces.Any(face =>

@@ -23,6 +23,10 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     internal bool TryStage(ulong pendingTick, long generation, [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot) =>
         TryStageRows(owner.CopyPendingLeafBounds(pendingTick), generation, out snapshot);
 
+    internal bool TryStageRebase(Vector3 origin, long generation,
+        [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot) =>
+        TryStageRows(owner.CopyRebaseLeafBounds(origin), generation, out snapshot);
+
     internal PhysicsEvidenceSnapshot? ReadLive(long generation)
     {
         lock (_sync)

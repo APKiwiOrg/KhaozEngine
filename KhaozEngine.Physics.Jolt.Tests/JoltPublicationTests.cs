@@ -12,6 +12,60 @@ public sealed class JoltPublicationTests
     private const float Tick = 1f / 60f;
     private static readonly TriangleMeshShape Triangle = new([new(-2, 0, -2), new(2, 0, -2), new(-2, 0, 2)], [0, 1, 2]);
 
+    [Fact]
+    public unsafe void RebaseRefusesMissingProofBeforePublishingTheNewFrame()
+    {
+        bool inject = false;
+        bool refuseLiveCopy = false;
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default,
+            (bool shape, uint kind, void* payload, int status, ref khaoz_counts counts) =>
+            {
+                if (refuseLiveCopy && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS)
+                    return (int)khaoz_status_code.KHAOZ_ERROR_INTERNAL;
+                return inject ? LoseRecord("manifest", shape, kind, payload, status, ref counts) : status;
+            });
+        world.Step(Tick);
+        var floor = world.AddStatic(new BoxShape(new(1, 0.5f, 1)), Pose.At(new(0, -0.5f, 0)));
+        long staticGeneration = world.StaticGeometryGeneration;
+        long geometryGeneration;
+        using (var before = world.AcquireQueryReadLease())
+            geometryGeneration = before.GeometryGeneration;
+        var origin = new Vector3(16, 8, -16);
+        inject = true;
+
+        var refusal = Assert.Throws<PhysicsEvidencePublicationException>(() => world.Rebase(origin));
+        Assert.Equal(PhysicsEvidencePublicationFailure.StageRejected, refusal.Reason);
+        Assert.Null(refusal.PendingTick);
+        Assert.Equal(geometryGeneration + 1, refusal.GeometryGeneration);
+        Assert.Equal(Vector3.Zero, world.Origin);
+        Assert.Equal(staticGeneration, world.StaticGeometryGeneration);
+        using (var afterRefusal = world.AcquireQueryReadLease())
+            Assert.Equal(geometryGeneration, afterRefusal.GeometryGeneration);
+        Assert.Equal(1ul, world.CompletedTick);
+        Assert.True(world.Raycast(Vector3.UnitY, -Vector3.UnitY, 2, out var hit));
+        Assert.Equal(floor, hit.Body);
+        Assert.Equal(Vector3.Zero, hit.Point);
+
+        inject = false;
+        world.Rebase(origin);
+        Assert.Equal(origin, world.Origin);
+        Assert.Equal(staticGeneration + 1, world.StaticGeometryGeneration);
+        Assert.Equal(1ul, world.CompletedTick);
+        refuseLiveCopy = true;
+        using var lease = world.AcquireQueryReadLease();
+        Assert.Equal(geometryGeneration + 1, lease.GeometryGeneration);
+        bool captured = false;
+        Assert.Equal(PhysicsEvidenceStatus.Complete, world.CaptureStaticEvidence(lease, new Vector3(-2) - origin,
+            new Vector3(2) - origin, 8, (in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> vertices) =>
+            {
+                Assert.Equal(floor, face.Static);
+                Assert.All(vertices.ToArray(), point => Assert.InRange(point.Y, -9d, -8d));
+                captured = true;
+                return true;
+            }));
+        Assert.True(captured);
+    }
+
     [Theory]
     [InlineData("manifest")]
     [InlineData("triangle")]

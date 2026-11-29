@@ -32,6 +32,8 @@ internal sealed partial class JoltPhysicsWorld
 
         long generation = checked(_geometryGeneration + 1);
         long staticGeneration = checked(_staticGeneration + 1);
+        if (!_proofEvidence.TryStageRebase(newOrigin, generation, out var proof))
+            throw new PhysicsEvidencePublicationException(pendingTick: null, generation);
         TickEvidence staged = TranslateEvidence(_evidence, delta);
         int status = KhaozNative.khaoz_physics_rebase(_native.Token, PhysicsBatch.Vector(newOrigin));
         GC.KeepAlive(_native);
@@ -41,6 +43,7 @@ internal sealed partial class JoltPhysicsWorld
             PhysicsBatch.Check(status);
         }
 
+        _proofEvidence.Published(generation, proof);
         _evidence = staged;
         _geometryGeneration = generation;
         _staticGeneration = staticGeneration;

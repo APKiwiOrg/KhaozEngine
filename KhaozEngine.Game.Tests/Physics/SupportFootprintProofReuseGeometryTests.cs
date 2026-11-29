@@ -39,7 +39,7 @@ public sealed class SupportFootprintProofReuseGeometryTests
         using var fixture = new CapturedStairSweepFixture(compound, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2),
             rebase ? new(1024, 2, -1024) : Vector3.Zero);
         Vector3 point = fixture.Rotate(new(0, 0.5f, -0.25f)) - fixture.World.Origin;
-        Check(fixture.World, SupportFootprintTests.Request(point.X, point.Z, 0.15f, 0.70710677f,
+        Check(fixture.Scene.World, SupportFootprintTests.Request(point.X, point.Z, 0.15f, 0.70710677f,
             0.1 - fixture.World.Origin.Y, 0.9 - fixture.World.Origin.Y));
     }
 

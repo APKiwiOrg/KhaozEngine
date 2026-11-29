@@ -11,8 +11,8 @@ public enum PhysicsEvidencePublicationFailure
 
 public sealed class PhysicsEvidencePublicationException : InvalidOperationException
 {
-    internal PhysicsEvidencePublicationException(ulong pendingTick, long geometryGeneration)
-        : base("The pending physics tick did not provide complete installed geometry.")
+    internal PhysicsEvidencePublicationException(ulong? pendingTick, long geometryGeneration)
+        : base("The proposed physics publication did not provide complete installed geometry.")
     {
         Reason = PhysicsEvidencePublicationFailure.StageRejected;
         PendingTick = pendingTick;

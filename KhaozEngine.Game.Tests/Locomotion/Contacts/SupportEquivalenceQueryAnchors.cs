@@ -18,41 +18,62 @@ internal sealed record SupportEquivalenceQueryAnchor(string Row, Pose Pose, floa
 
 // Owns the historical questions independently of the support geometry oracle. The fixture has only integer
 // float encodings. Capture still compares the original answer fixture and never enables digest replacement.
-internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
+internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bool candidate = false)
 {
     const string CaptureVariable = "KHAOZENGINE_SUPPORT_ANCHOR_CAPTURE";
     const string FixtureName = "support-equivalence-queries.json";
     readonly List<Bits> _observed = [];
-    readonly Dictionary<IPhysicsWorld, string> _scenes = [];
+    private sealed class Scene(bool candidate) : IDisposable
+    {
+        internal BepuPhysicsWorld Control { get; } = new(Vector3.Zero);
+        private readonly IPhysicsWorld? _candidate = candidate ? PhysicsSpikeWorlds.Create(true, Vector3.Zero) : null;
+        internal IPhysicsWorld Receiver => _candidate ?? Control;
+        internal string Digest { get; set; } = string.Empty;
+        internal StaticHandle? CandidateHandle { get; private set; }
+
+        internal StaticHandle AddStatic(PhysicsShape shape, Pose pose)
+        {
+            StaticHandle handle = Control.AddStatic(shape, pose);
+            if (_candidate is not null) CandidateHandle = _candidate.AddStatic(shape, pose);
+            return handle;
+        }
+
+        public void Dispose()
+        {
+            _candidate?.Dispose();
+            Control.Dispose();
+        }
+    }
     static readonly Lazy<Dictionary<string, Bits>> Frozen = new(() =>
         JsonSerializer.Deserialize<Bits[]>(File.ReadAllText(FixturePath))!.ToDictionary(row => row.Row));
     internal bool VerifyOnly { get; } = verifyOnly;
+    private bool IsCandidate => candidate;
     static string FixturePath => Path.Combine(AppContext.BaseDirectory, "Locomotion", "Contacts", "Fixtures", FixtureName);
     internal static SupportEquivalenceQueryAnchor Read(string row) => Frozen.Value[row].Decode();
 
-    internal StaticHandle AddStatic(BepuPhysicsWorld world, PhysicsShape shape, Pose pose)
+    private static StaticHandle AddStatic(Scene world, PhysicsShape shape, Pose pose)
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         WritePose(writer, pose);
         WriteShape(writer, shape);
         writer.Flush();
-        _scenes.Add(world, Convert.ToHexString(SHA256.HashData(stream.ToArray())));
+        world.Digest = Convert.ToHexString(SHA256.HashData(stream.ToArray()));
         return world.AddStatic(shape, pose);
     }
 
-    internal SupportEquivalenceQueryAnchor Resolve(string row, IPhysicsWorld world, CapsuleShape probe,
+    private SupportEquivalenceQueryAnchor Resolve(string row, Scene world, CapsuleShape probe,
         Pose pose, int? targetId = null)
     {
         var generated = new SupportEquivalenceQueryAnchor(row, pose, probe.Radius, probe.Length,
             SupportCertification.ContactBand, new(pose.Position.X, pose.Position.Z), 0.70710677f, 0.5f,
-            targetId, _scenes[world]);
+            targetId, world.Digest);
         Bits bits = Bits.Encode(generated);
         _observed.Add(bits);
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(CaptureVariable))) return generated;
+        if (!candidate && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(CaptureVariable))) return generated;
         Bits frozen = Frozen.Value[row];
         Assert.Equal(frozen.SceneDigest, bits.SceneDigest);
-        if (VerifyOnly) Assert.Equal(JsonSerializer.Serialize(frozen), JsonSerializer.Serialize(bits));
+        if (VerifyOnly || candidate) Assert.Equal(JsonSerializer.Serialize(frozen), JsonSerializer.Serialize(bits));
         return frozen.Decode();
     }
 
@@ -61,7 +82,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
         Assert.Equal(1952, _observed.Count);
         Assert.Equal(_observed.Count, _observed.Select(row => row.Row).Distinct().Count());
         string? capture = Environment.GetEnvironmentVariable(CaptureVariable);
-        if (!string.IsNullOrEmpty(capture))
+        if (!candidate && !string.IsNullOrEmpty(capture))
             File.WriteAllText(CapturePath(capture), JsonSerializer.Serialize(_observed, new JsonSerializerOptions { WriteIndented = true }) + "\n");
         else Assert.Equal(Frozen.Value.Keys.Order(), _observed.Select(row => row.Row).Order());
     }
@@ -71,7 +92,10 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
     const float Band = SupportCertification.ContactBand;
     static readonly CapsuleShape[] Probes = [new(0.01f, 0.01f), new(0.2f, 0.01f)];
 
-    internal void Generate(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease> observe)
+    internal void Generate(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease> observe) =>
+        Generate((query, world, lease, _) => observe(query, world, lease));
+
+    internal void Generate(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe)
     {
         Polyhedra(observe, this);
         Meshes(observe, this);
@@ -80,16 +104,16 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
         Features(observe, this);
     }
 
-    void Visit(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease> observe, string row,
-        IPhysicsWorld world, IPhysicsQueryLease lease, CapsuleShape probe, OracleVector lowest, int? target = null)
+    void Visit(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, string row,
+        Scene world, IPhysicsQueryLease lease, CapsuleShape probe, OracleVector lowest, int? target = null)
     {
         SupportEquivalenceQueryAnchor query = Resolve(row, world, probe,
             Pose.At(new Vector3((float)lowest.X, (float)(lowest.Y + 0.01f * 0.5), (float)lowest.Z)), target);
-        if (!VerifyOnly) observe(query, world, lease);
+        if (!VerifyOnly) observe(query, world.Receiver, lease, world.CandidateHandle);
     }
 
-    void Visit(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease> observe, string row,
-        IPhysicsWorld world, IPhysicsQueryLease lease, StaticHandle target, CapsuleShape probe, OracleVector lowest) =>
+    void Visit(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, string row,
+        Scene world, IPhysicsQueryLease lease, StaticHandle target, CapsuleShape probe, OracleVector lowest) =>
         Visit(observe, row, world, lease, probe, lowest, target.Value);
 
     // This is deliberately the historical real-quaternion expression and operation order from 28273267c.
@@ -113,12 +137,12 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
     }
 
     // Random boxes and hulls under random rotations, each probe placed against a random face point, both radii.
-    static void Polyhedra(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
+    static void Polyhedra(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, SupportEquivalenceQueryAnchors anchors)
     {
         var random = new Random(6438);
         for (int solid = 0; solid < 40; solid++)
         {
-            using var world = new BepuPhysicsWorld(Vector3.Zero);
+            using var world = new Scene(anchors.IsCandidate);
             Quaternion rotation = RandomRotation(random);
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
             List<OracleFace> faces;
@@ -126,7 +150,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
             {
                 var half = new Vector3(Between(random, 0.15, 0.8), Between(random, 0.15, 0.8), Between(random, 0.15, 0.8));
                 var pose = new Pose(position, rotation);
-                faces = SupportNeighborhoodOracle.Box(anchors.AddStatic(world, new BoxShape(half), pose), half, pose, HistoricalPoint);
+                faces = SupportNeighborhoodOracle.Box(AddStatic(world, new BoxShape(half), pose), half, pose, HistoricalPoint);
             }
             else
             {
@@ -137,10 +161,10 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
                     OracleVector direction = new OracleVector(Signed(random), Signed(random), Signed(random)).Unit;
                     points[i] = new Vector3((float)direction.X, (float)direction.Y, (float)direction.Z) * scale;
                 }
-                StaticHandle hull = anchors.AddStatic(world, new ConvexHullShape(points), new Pose(position, rotation));
-                faces = SupportNeighborhoodOracle.InstalledHull(world, hull, HistoricalHull);
+                StaticHandle hull = AddStatic(world, new ConvexHullShape(points), new Pose(position, rotation));
+                faces = SupportNeighborhoodOracle.InstalledHull(world.Control, hull, HistoricalHull);
             }
-            using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+            using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world.Receiver).AcquireQueryReadLease();
             for (int sample = 0; sample < 10; sample++)
             {
                 OracleFace face = faces[random.Next(faces.Count)];
@@ -154,19 +178,19 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
     }
 
     // Random heightfields, level or under any rotation, each probe placed against a random triangle point.
-    static void Meshes(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
+    static void Meshes(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, SupportEquivalenceQueryAnchors anchors)
     {
         var random = new Random(7438);
         for (int field = 0; field < 20; field++)
         {
-            using var world = new BepuPhysicsWorld(Vector3.Zero);
+            using var world = new Scene(anchors.IsCandidate);
             Vector3[] vertices = Heightfield(random, 4, Between(random, 0.2, 0.5), Between(random, 0.05, 0.3));
             Quaternion rotation = field % 2 == 0 ? Quaternion.Identity : RandomRotation(random);
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
-            StaticHandle mesh = anchors.AddStatic(world, new TriangleMeshShape(vertices,
+            StaticHandle mesh = AddStatic(world, new TriangleMeshShape(vertices,
                 [.. Enumerable.Range(0, vertices.Length)]), new Pose(position, rotation));
-            List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh(world, mesh, HistoricalPoint);
-            using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+            List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh(world.Control, mesh, HistoricalPoint);
+            using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world.Receiver).AcquireQueryReadLease();
             for (int sample = 0; sample < 10; sample++)
             {
                 OracleFace face = faces[random.Next(faces.Count)];
@@ -184,12 +208,12 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
     }
 
     // Spheres, capsules and cylinders, every other one a compound leaf under its own rotated pose.
-    static void Curved(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
+    static void Curved(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, SupportEquivalenceQueryAnchors anchors)
     {
         var random = new Random(8331);
         for (int solid = 0; solid < 30; solid++)
         {
-            using var world = new BepuPhysicsWorld(Vector3.Zero);
+            using var world = new Scene(anchors.IsCandidate);
             Quaternion rotation = RandomRotation(random);
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
             float radius = Between(random, 0.25, 0.8), length = Between(random, 0.2, 1.5);
@@ -202,9 +226,9 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
             if (solid % 2 == 1)
                 shape = new CompoundShape([new(shape, new Pose(new Vector3(Signed(random), Signed(random),
                     Signed(random)) * 0.5f, RandomRotation(random)))]);
-            StaticHandle handle = anchors.AddStatic(world, shape, new Pose(position, rotation));
-            List<OracleTangent> tangents = SupportNeighborhoodOracle.InstalledCurved(world, handle, HistoricalCurved);
-            using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+            StaticHandle handle = AddStatic(world, shape, new Pose(position, rotation));
+            List<OracleTangent> tangents = SupportNeighborhoodOracle.InstalledCurved(world.Control, handle, HistoricalCurved);
+            using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world.Receiver).AcquireQueryReadLease();
             for (int sample = 0; sample < 10; sample++)
             {
                 OracleTangent element = tangents[random.Next(tangents.Count)];
@@ -223,14 +247,14 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
 
     // Flat fans of up-facing triangles meeting at the origin, with a square rim of half size 1. A probe at the apex
     // meets every triangle, which is the join pass's worst case below capacity and a capacity refusal above it.
-    static void Fans(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
+    static void Fans(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, SupportEquivalenceQueryAnchors anchors)
     {
         foreach (int triangles in new[] { 96, 300 })
         {
-            using var world = new BepuPhysicsWorld(Vector3.Zero);
-            anchors.AddStatic(world, new TriangleMeshShape(Fan(triangles), [.. Enumerable.Range(0, 3 * triangles)]),
+            using var world = new Scene(anchors.IsCandidate);
+            AddStatic(world, new TriangleMeshShape(Fan(triangles), [.. Enumerable.Range(0, 3 * triangles)]),
                 Pose.Identity);
-            using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+            using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world.Receiver).AcquireQueryReadLease();
             foreach (CapsuleShape probe in Probes)
             {
                 anchors.Visit(observe, $"fan/{triangles}/apex/{probe.Radius}", world, lease, probe,
@@ -270,12 +294,12 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
 
     // The closest-feature query over random boxes, hulls and heightfields, unrotated or under random rotations, each
     // probe placed within the band of a random face point.
-    static void Features(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease> observe, SupportEquivalenceQueryAnchors anchors)
+    static void Features(Action<SupportEquivalenceQueryAnchor, IPhysicsWorld, IPhysicsQueryLease, StaticHandle?> observe, SupportEquivalenceQueryAnchors anchors)
     {
         var random = new Random(9438);
         for (int solid = 0; solid < 18; solid++)
         {
-            using var world = new BepuPhysicsWorld(Vector3.Zero);
+            using var world = new Scene(anchors.IsCandidate);
             // Every other triple is unrotated, where most closest features are decided exactly.
             Quaternion rotation = solid / 3 % 2 == 0 ? Quaternion.Identity : RandomRotation(random);
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
@@ -287,7 +311,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
                 case 0:
                     var half = new Vector3(Between(random, 0.15, 0.8), Between(random, 0.15, 0.8),
                         Between(random, 0.15, 0.8));
-                    target = anchors.AddStatic(world, new BoxShape(half), pose);
+                    target = AddStatic(world, new BoxShape(half), pose);
                     faces = SupportNeighborhoodOracle.Box(target, half, pose, HistoricalPoint);
                     break;
                 case 1:
@@ -298,17 +322,17 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false)
                         OracleVector direction = new OracleVector(Signed(random), Signed(random), Signed(random)).Unit;
                         points[i] = new Vector3((float)direction.X, (float)direction.Y, (float)direction.Z) * scale;
                     }
-                    target = anchors.AddStatic(world, new ConvexHullShape(points), pose);
-                    faces = SupportNeighborhoodOracle.InstalledHull(world, target, HistoricalHull);
+                    target = AddStatic(world, new ConvexHullShape(points), pose);
+                    faces = SupportNeighborhoodOracle.InstalledHull(world.Control, target, HistoricalHull);
                     break;
                 default:
                     Vector3[] vertices = Heightfield(random, 4, Between(random, 0.2, 0.5), Between(random, 0.05, 0.3));
-                    target = anchors.AddStatic(world, new TriangleMeshShape(vertices, [.. Enumerable.Range(0, vertices.Length)]),
+                    target = AddStatic(world, new TriangleMeshShape(vertices, [.. Enumerable.Range(0, vertices.Length)]),
                         pose);
-                    faces = SupportNeighborhoodOracle.InstalledMesh(world, target, HistoricalPoint);
+                    faces = SupportNeighborhoodOracle.InstalledMesh(world.Control, target, HistoricalPoint);
                     break;
             }
-            using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+            using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world.Receiver).AcquireQueryReadLease();
             for (int sample = 0; sample < 4; sample++)
             {
                 OracleFace face = faces[random.Next(faces.Count)];

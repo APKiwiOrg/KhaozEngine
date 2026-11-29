@@ -123,6 +123,9 @@ The internal adapter installs collision shapes through an owning world handle. E
 uses `PhysicsSpikeWorlds` with `KE_JOLT_SPIKE=1` for Jolt. Set `KhaozNativeLibPath` to the native build
 directory when building an opted-in fixture project. An unavailable candidate fails at creation.
 Production and the existing physics fixtures keep Bepu as their default.
+The paired tile, low-lip, captured stair and support fixtures use the same controller commands and
+geometry inputs for both backends. The candidate compares the frozen support digest after mapping
+its installed body handle to the fixture's logical body ID.
 
 World options supply the ABI version, gravity and positive body, pair, contact and scratch budgets.
 The single-thread solver is the reference. Pooled steps share one synchronous admission and count
@@ -248,7 +251,9 @@ Jolt uses fixed compliance for passive ball-socket, unbounded hinge and weld joi
 settings still tune supported limits and drives.
 
 The writer validates the target and recomputes outward bounds from the rebased live and completed-tick
-collider poses before applying a rebase. The [pinned translation hook](third_party/README.md) moves
+collider poses before applying a rebase. The managed adapter reads the proposed live bounds with
+`khaoz_physics_preview_rebase` and stages the proof index before it accepts the new frame. A refused
+stage preserves the previous origin, geometry generation and completed tick. The [pinned translation hook](third_party/README.md) moves
 registered bodies, refits their broadphase leaves and translates the sleep samples without
 restarting the timer. World attachments
 translate by the same delta. Contact witnesses in the retained tick translate too. The solver's

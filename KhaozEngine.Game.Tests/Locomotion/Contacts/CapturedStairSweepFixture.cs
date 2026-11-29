@@ -7,7 +7,6 @@ using System.Text.Json;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using KhaozEngine.Tests.Physics;
@@ -20,12 +19,14 @@ internal sealed class CapturedStairSweepFixture : IDisposable
     internal const float PlacementOffset = 0.001f;
     internal static readonly MovementSpaceKey Room = new("world", "room");
     internal static readonly MovementQueryIdentity QueryIdentity = new("certified-general-sweeps", 1, "captured-stairs");
-    internal readonly SupportFootprintScene Scene = new();
+    internal readonly SupportFootprintScene Scene;
     readonly IPhysicsWorldQueryView restricted;
     readonly Dictionary<(StaticHandle, int), MovementSupportKey> registration = [];
     readonly long generation;
     readonly Quaternion yaw;
-    internal BepuPhysicsWorld World => Scene.World;
+    internal IPhysicsWorld World => Scene.Physics;
+    internal long StaticGeneration => ((IPhysicsStaticGeometrySource)World).StaticGeometryGeneration;
+    internal IPhysicsQueryLease Read() => ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease();
     internal CountingQueryView View { get; }
     internal EnvironmentAcquisitionFixture Producer { get; }
     internal MovementQueryScope Scope { get; }
@@ -44,8 +45,9 @@ internal sealed class CapturedStairSweepFixture : IDisposable
     internal MovementAvailability LastAcquisitionStatus;
     internal MovementQueryLease? LastLease;
 
-    internal CapturedStairSweepFixture(bool compound, Quaternion yaw, Vector3 origin)
+    internal CapturedStairSweepFixture(bool compound, Quaternion yaw, Vector3 origin, bool candidate = false)
     {
+        Scene = new(candidate);
         this.yaw = yaw;
         using JsonDocument capture = ReadCapture();
         PhysicsShape[] hulls = capture.RootElement.GetProperty("parts").EnumerateArray()
@@ -62,7 +64,7 @@ internal sealed class CapturedStairSweepFixture : IDisposable
         foreach (OracleFace face in Scene.Faces)
             registration.Add((face.Static, face.ElementId), new("world",
                 face.Static == approach ? "approach-pad" : face.Static == landing ? "landing-pad" : "stairs"));
-        generation = World.StaticGeometryGeneration;
+        generation = StaticGeneration;
         restricted = World.CreateQueryViewExcludingStatics([]);
         View = new CountingQueryView(restricted);
         var frame = new MovementFrameDescriptor(WorldFrame.Origin, World.Origin, 1);
@@ -83,7 +85,7 @@ internal sealed class CapturedStairSweepFixture : IDisposable
         var producer = new EnvironmentAcquisitionFixture(View, scope) { ContactSupportEnabled = true };
         producer.OnPrepare = () =>
         {
-            if (World.StaticGeometryGeneration != generation) producer.Fault = "stale-pin";
+            if (StaticGeneration != generation) producer.Fault = "stale-pin";
         };
         producer.OnBodySample = (in MovementBodyQuery _) => new(MovementAvailability.Known, Room, null, false, 0, null);
         producer.OnCoverage = (in MovementMediumSweepQuery _, Span<MovementCoverageSpan> spans,
@@ -100,7 +102,7 @@ internal sealed class CapturedStairSweepFixture : IDisposable
         producer.OnContactSupport = (in MovementContactSupportRequest request, out MovementContactSupportBinding binding) =>
         {
             binding = default;
-            if (World.StaticGeometryGeneration != generation || request.Static is not { } handle ||
+            if (StaticGeneration != generation || request.Static is not { } handle ||
                 !registration.TryGetValue((handle, request.FeatureId), out var owner)) return MovementAvailability.Unresolved;
             binding = new(owner, Room, null, QueryIdentity);
             if (RecordBindings) Bindings.Add((request, binding));

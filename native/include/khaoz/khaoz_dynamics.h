@@ -91,6 +91,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_read_dynamic(khaoz_token world, 
                                                              khaoz_body_record* output);
 /* Moves the scene into the target frame. The last completed tick retains its ID. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_rebase(khaoz_token world, khaoz_vec3 new_origin);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_preview_rebase(khaoz_token world, khaoz_vec3 new_origin,
+                                                               khaoz_leaf_bounds* dst, uint32_t cap,
+                                                               khaoz_counts* counts);
 
 #ifdef __cplusplus
 }

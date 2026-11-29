@@ -127,4 +127,8 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_physics_rebase([NativeTypeName("khaoz_token")] ulong world, khaoz_vec3 new_origin);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_physics_preview_rebase([NativeTypeName("khaoz_token")] ulong world, khaoz_vec3 new_origin, khaoz_leaf_bounds* dst, [NativeTypeName("uint32_t")] uint cap, khaoz_counts* counts);
 }

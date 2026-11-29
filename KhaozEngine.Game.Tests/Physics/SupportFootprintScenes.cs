@@ -19,9 +19,11 @@ namespace KhaozEngine.Tests.Physics;
 public enum FootprintPartition { Boxes, Hulls, Compound, Mesh }
 
 /// <summary>Installed float geometry. Capture reads shapes and poses only, never production support kernels.</summary>
-internal sealed class SupportFootprintScene : IDisposable
+internal sealed class SupportFootprintScene(bool candidate = false) : IDisposable
 {
-    internal BepuPhysicsWorld World { get; } = new(Vector3.Zero);
+    internal IPhysicsWorld Physics { get; } = PhysicsSpikeWorlds.Create(candidate, Vector3.Zero);
+    internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
+    internal List<CapturedPolyhedronFace> CapturedFaces { get; } = [];
     internal StaticHandle Crate { get; set; }
     internal List<OracleFace> Faces { get; } = [];
     internal List<OracleTangent> Curves { get; } = [];
@@ -30,7 +32,7 @@ internal sealed class SupportFootprintScene : IDisposable
 
     internal StaticHandle Install(PhysicsShape shape, Pose pose)
     {
-        StaticHandle handle = World.AddStatic(shape, pose);
+        StaticHandle handle = Physics.AddStatic(shape, pose);
         Capture(handle);
         return handle;
     }
@@ -40,6 +42,16 @@ internal sealed class SupportFootprintScene : IDisposable
         Faces.RemoveAll(f => f.Static == owner);
         Curves.RemoveAll(f => f.Static == owner);
         Meshes.Remove(owner);
+        CapturedFaces.RemoveAll(f => f.Face.Static == owner);
+        if (Physics is KhaozEngine.Physics.Jolt.JoltPhysicsWorld jolt)
+        {
+            foreach (var face in JoltFootprintOracle.Capture(jolt, owner))
+            {
+                Faces.Add(face.Face);
+                CapturedFaces.Add(face);
+            }
+            return;
+        }
         BepuSim sim = World.SimulationForTests;
         var handles = World.StaticHandlesForTests;
         sim.Statics.GetDescription(handles[owner.Value].Handle, out StaticDescription description);
@@ -93,7 +105,7 @@ internal sealed class SupportFootprintScene : IDisposable
         }
     }
 
-    public void Dispose() => World.Dispose();
+    public void Dispose() => Physics.Dispose();
 }
 
 internal static class SupportFootprintScenes

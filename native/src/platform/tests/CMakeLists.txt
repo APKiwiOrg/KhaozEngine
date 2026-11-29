@@ -1,0 +1,4 @@
+add_executable(khaoz_native_platform_tests test_sdl.c)
+target_link_libraries(khaoz_native_platform_tests PRIVATE SDL3::SDL3-static khaoz_native_warnings)
+add_test(NAME platform.OffscreenWindow COMMAND khaoz_native_platform_tests offscreen)
+add_test(NAME platform.UnavailableVideoDriver COMMAND khaoz_native_platform_tests unavailable)

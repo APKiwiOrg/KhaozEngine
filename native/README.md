@@ -33,6 +33,26 @@ for the offline hash check and explicit refresh command. A selected domain can l
 build packages in `native/ci/linux-packages/<domain>.txt`, one package per line. The hosted Linux
 build installs the union for core and the selected domains before CMake runs.
 
+### Platform domain
+
+Pass `-DKHAOZ_NATIVE_DOMAINS=platform` to configure the vendored SDL3 static library. It builds
+video, events, joystick and gamepad support with HIDAPI, including offscreen and dummy video
+drivers. It retains Vulkan surface and macOS Metal view support for the engine's render backends.
+The SDL audio, render, GPU, camera, dialog, tray, haptic, sensor, process and storage backends are
+disabled. SDL's dynamic API is disabled. The platform CTests link SDL privately and run on each RID.
+
+Linux builds X11 and Wayland. X11 client libraries, Wayland client, cursor and EGL, xkbcommon,
+udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The build excludes
+KMSDRM, libdecor and the Linux console keyboard path. X11 and Wayland handle their own keyboard
+input, and the Linux joystick backend retains its evdev timestamps.
+
+The scoped CMake `FindPkgConfig` module provides the pinned SDL checks with verified header and
+library paths and installed version metadata. It lets the manylinux build omit pkg-config and
+pkgconf while retaining SDL's Wayland discovery and protocol generation. The image's
+`wayland-scanner` reads the vendored XML into the build directory. Configuration requires the
+offscreen, dummy, X11 and Wayland drivers on Linux and requires the X11 and Wayland runtime
+loading paths.
+
 ## ABI ownership
 
 `include/khaoz/khaoz_core.h` defines the library-wide ABI version, fixed-width status type, Cdecl

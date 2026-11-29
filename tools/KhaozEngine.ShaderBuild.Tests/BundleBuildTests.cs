@@ -146,6 +146,7 @@ public sealed class BundleBuildTests : IDisposable
     {
         var (exit, error, bytes) = Build(Path.Combine(AppContext.BaseDirectory, "Fixtures", "modelOutputs"));
         Assert.True(exit == 0, error);
+        Assert.Equal(string.Empty, error);
         using var stream = new MemoryStream(bytes);
         var program = GpuShaderBundle.Load(stream, "model-outputs-test").Get("model-outputs", variant);
         var expected = components.Select((width, location) => (location, width)).ToArray();

@@ -18,6 +18,7 @@ public sealed class CompiledModelOutputShadersTests
     const string Motion = "modelOutputs.motion";
     const string Preserver = "modelOutputs.preserver";
     const int Size = 4;
+    const byte Seed = 64;
     static readonly Lazy<GpuShaderBundle> Fixture =
         new(() => GpuShaderBundle.FromAssembly(typeof(CompiledModelOutputShadersTests).Assembly));
 
@@ -229,7 +230,7 @@ public sealed class CompiledModelOutputShadersTests
         {
             commands.SetFramebuffer(framebuffer);
             for (uint slot = 0; slot < outputs.Colour.Length; slot++)
-                commands.ClearColorTarget(slot, Color.Transparent);
+                commands.ClearColorTarget(slot, new Color(Seed / 255f, 0, 0, 0));
             commands.SetPipeline(pipeline);
             commands.SetVertexBuffer(0, vertices);
             commands.Draw(3);
@@ -239,7 +240,7 @@ public sealed class CompiledModelOutputShadersTests
 
         Assert.All(TemporalTextureIo.Read(device, targets.DepthColorTex), depth => Assert.Equal(0.5f, depth));
         Assert.All(TemporalVisibilityHistoryGpuTests.Read(device, targets.LitVisibilityTex!),
-            value => Assert.Equal(opaque ? byte.MaxValue : (byte)0, value));
+            value => Assert.Equal(opaque ? byte.MaxValue : Seed, value));
         if (ambient is not null)
         {
             var pixels = TemporalTextureIo.Read(device, ambient);

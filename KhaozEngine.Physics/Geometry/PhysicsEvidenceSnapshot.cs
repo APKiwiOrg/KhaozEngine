@@ -56,8 +56,7 @@ internal sealed class PhysicsEvidenceSnapshot
 
     static bool ValidateCurvedSource(in AdmittedColliderLeaf leaf)
     {
-        if (leaf.Represented is not (SphereShape or CapsuleShape or CylinderShape) ||
-            (!leaf.Certified && leaf.ExactMap is null)) return true;
+        if (!leaf.Certified || leaf.Represented is not (SphereShape or CapsuleShape or CylinderShape)) return true;
         if (!PhysicsLeafGeometry.TryMap(leaf, out var map) ||
             !SupportCurvedGeometry.RepresentedColumn(map.Y, map.RepresentedY, out _)) return false;
 

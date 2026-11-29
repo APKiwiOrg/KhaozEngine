@@ -86,18 +86,28 @@ public sealed class PhysicsCandidateIndexTests
     }
 
     [Fact]
-    public void ExclusionRemovesUnprovedBodyBeforeCertification()
+    public void ExclusionRemovesAnUncertifiedCurvedSourceBeforeCertification()
     {
-        InstalledColliderLeaf[] installed =
-        [
-            Box(1, 0, 0, Quaternion.Identity),
-            Box(2, 0, 100, Quaternion.Identity) with { Certified = false }
-        ];
+        var center = new Vector3(100, 0, 0);
+        var x = FeaturePoint.Exact(Vector3.UnitX);
+        var y = FeaturePoint.Exact(Vector3.UnitY);
+        var z = FeaturePoint.Exact(Vector3.UnitZ);
+        var representedY = FeaturePoint.Exact(new Vector3(0, 0.99f, 0));
+        var map = InstalledPoseOperator.CreateForTests(x, y, z, center, x, representedY, z);
+        InstalledColliderLeaf sphere = new(2, 0, 3, Pose.At(center), new SphereShape(0.5f), default,
+            center - new Vector3(2), center + new Vector3(2), 0, false) { ExactMap = map };
+        InstalledColliderLeaf[] installed = [Box(1, 0, 0, Quaternion.Identity), sphere];
         Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, installed, Manifest(installed), out var snapshot));
+
         var query = new PhysicsAabb(new(-1), new(1));
-        var selection = new PhysicsSelection(Generation, ExcludedStaticBodyIds: new[] { 2 });
         int[] candidates = [Sentinel, Sentinel];
-        Assert.Equal(PhysicsEvidenceStatus.Complete, snapshot!.Index.Collect(query, selection, candidates, out int required));
+        Assert.Equal(PhysicsEvidenceStatus.Unresolved, snapshot.Index.Collect(query, new PhysicsSelection(Generation),
+            candidates, out int required));
+        Assert.Equal(0, required);
+        Assert.Equal([Sentinel, Sentinel], candidates);
+
+        var selection = new PhysicsSelection(Generation, ExcludedStaticBodyIds: new[] { 2 });
+        Assert.Equal(PhysicsEvidenceStatus.Complete, snapshot.Index.Collect(query, selection, candidates, out required));
         Assert.Equal(1, required);
         Assert.Equal([0, Sentinel], candidates);
     }

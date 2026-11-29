@@ -65,16 +65,19 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   Vulkan software rasterizers. [#1840](https://github.com/APKiwiOrg/KhaozEngine/issues/1840)
 - The 2D shaders are Slang, compiled at build time into a bundle the owning assembly embeds. `SpriteBatch`,
   masked sprite draws and `GpuScaledCopy` load their programs through `GpuShaderBundle` and
-  `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` and no longer compile GLSL at load. Every factory they
-  draw through now receives a compiled program, so a fake or wrapping factory that serves them must implement or
-  forward `CreateShaders`. Their pixels match the committed goldens on all three backends. Games and players
-  need no new tool. Building the engine fetches the pinned slangc 2026.23, checks its SHA-256 and caches it
+  `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` and no longer compile GLSL at load. Their pixels match
+  the committed goldens on all three backends. Games and players need no new tool. Building the engine
+  fetches the pinned slangc 2026.23, checks its SHA-256 and caches it
   under `KHAOZ_SLANGC_CACHE`, and `SLANGC` names a local copy instead. [Shaders](docs/SHADERS.md)
 - Render3D builds its final blit, tonemap with colour grade, FXAA, bloom, distortion apply, palette, chain and
   temporal outlines, transitions and motion-vectors view from Slang into an embedded shader bundle. These
   passes load through `CreateShaders(GpuShaderProgram)`, and the renderer performance identity includes the
   Render3D bundle.
   [Shaders](docs/SHADERS.md)
+- Factories serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
+  must implement or forward `CreateShaders(GpuShaderProgram)`. The interface default refuses with
+  `GpuCompiledShaderUnsupportedException`, a `NotSupportedException` with a reason, program id, variant
+  and factory type. Scene construction requires compiled programs even with optional post effects disabled.
 - A pipeline built from a compiled program refuses resource layouts that do not match its bindings one to one
   with `ShaderValidationRefusal.BundleLayoutMismatch`, and Direct3D 11 refuses bundled HLSL registers that
   differ from its layout rule with `D3D11RegisterMismatch`. A missing, stale or malformed bundle refuses at load

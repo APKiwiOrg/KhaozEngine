@@ -42,7 +42,7 @@ namespace KhaozEngine.Render3D.Rendering
         bool _prevFrozenActive;
         bool _haveResolvedFrame;
 
-        public TransitionRenderer(IGpuDevice gd, GpuOutputDescription targetOutput)
+        public TransitionRenderer(IGpuDevice gd, GpuOutputDescription targetOutput, PreparedPostShaders? prepared = null)
         {
             _gd = gd;
             var f = gd.Factory;
@@ -50,8 +50,10 @@ namespace KhaozEngine.Render3D.Rendering
             _solidBuf = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer));   // 1 vec4
             _crossBuf = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer));   // 1 vec4
 
-            _solidShaders = f.CreateShaders(Render3DShaderBundle.Get(PostProgramIds.TransitionSolid));
-            _crossShaders = f.CreateShaders(Render3DShaderBundle.Get(PostProgramIds.TransitionCrossfade));
+            _solidShaders = prepared is null ? f.CreateShaders(Render3DShaderBundle.Get(PostProgramIds.TransitionSolid))
+                : prepared.Take(PostProgramIds.TransitionSolid);
+            _crossShaders = prepared is null ? f.CreateShaders(Render3DShaderBundle.Get(PostProgramIds.TransitionCrossfade))
+                : prepared.Take(PostProgramIds.TransitionCrossfade);
 
             _solidLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Fill", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));

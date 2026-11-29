@@ -6,6 +6,10 @@ The package carries no ECS edge. Entity rendering (`Transform3D`, `MeshInstance`
 in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only consumer does not pull `Ecs`,
 `Simulation` and `Serialization`. The `Game3D` umbrella carries both.
 
+Custom GPU factories and decorators used by `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
+must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled post passes.
+This applies even when optional post effects are disabled. See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
+
 - `IsoCamera3D` provides orthographic projection, `ScreenToRay` and `ScreenToGround` picking, and
   `Frame` to fit bounds. At the default azimuth and elevation, each ground axis rises about 0.447
   pixels per horizontal pixel. Set `Elevation = MathF.PI / 6f` at the default 45 degree azimuth
@@ -1026,9 +1030,8 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
   (`R16G16B16A16Float`) and the bright-pass reads the PRE-tonemap scene, so `Threshold` sees luma over 1.0 (set it at
   or above 1.0 to bloom only genuinely over-range content). In legacy mode the target is `R8G8B8A8UNorm` with no
   over-1.0 headroom, so it thresholds the already-clamped-to-[0,1] colour (lower `Threshold` for a softer cutoff).
-  Either way it is a convincing glow on beams/emissive materials/bright billboards. The pure math (`BloomMath`: the
-  knee curve, gaussian weight generation, half-res sizing) is headless-tested and mirrors the GLSL bright-pass/blur
-  shaders exactly.
+  Headless tests cover `BloomMath` for half-resolution sizing, the bright-pass knee curve and Gaussian
+  weights for the [bundled bloom passes](../docs/SHADERS.md#engine-programs).
 - **Contact ambient occlusion.** Set `scene.Post.AmbientOcclusion.Enabled = true`. The starting
   radius is `RadiusMeters = 1.05f` and `Strength = 0.5f` caps the local loss at half of the
   opaque indirect diffuse light. It uses device depth and geometric normals at internal resolution,

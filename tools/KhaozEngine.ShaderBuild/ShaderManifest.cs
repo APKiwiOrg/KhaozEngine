@@ -87,8 +87,8 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
     {
         var segments = include.Split('/');
         return segments.Length == 2 && segments[1] == "programs.json"
-            && !string.IsNullOrWhiteSpace(segments[0]) && segments[0] is not ("." or "..")
-            && segments[0].IndexOfAny(['\\', ':']) < 0
+            && !string.IsNullOrWhiteSpace(segments[0])
+            && segments[0].IndexOfAny(['.', '\\', ':']) < 0
             && segments[0].IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
     }
 

@@ -71,9 +71,10 @@ A root manifest can list `include`, `programs`, or both:
 { "include": ["post/programs.json"] }
 ```
 
-Each include uses `/` and points to a `programs.json` one folder below the root manifest. A family manifest
-lists its own `programs`. Each id starts with the family folder and a dot, such as `post.blit`. A `source`
-path such as `blit.slang` is relative to the family manifest's folder. The build reads the root programs
+Each include uses `/` and points to a `programs.json` one folder below the root manifest. The family folder
+name cannot contain a dot because the first dot in a program id separates its family from the rest of the id.
+A family manifest lists its own `programs`. Each id starts with the family folder and a dot, such as `post.blit`.
+A `source` path such as `blit.slang` is relative to the family manifest's folder. The build reads the root programs
 followed by each listed family's programs. The bundle sorts by id then variant, so reordering the include
 list preserves the bundle bytes. Render3D's root `Shaders/programs.json` lists only includes. Add each
 family in its own folder and keep the include list alphabetical so parallel changes meet at the list.

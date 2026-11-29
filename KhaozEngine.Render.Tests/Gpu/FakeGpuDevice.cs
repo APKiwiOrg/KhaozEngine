@@ -580,7 +580,8 @@ namespace KhaozEngine.Tests.Gpu
         public void SetComputeResourceSet(uint slot, IGpuResourceSet set) { }
         public void SetComputeResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset) { }
         public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ) { }
-        public void Dispose() { }
+        internal bool Disposed { get; private set; }
+        public void Dispose() => Disposed = true;
     }
 
     /// <summary>Shared list of the command kinds <c>CommandTallyGpuCommandList</c> counts. Ordered the way

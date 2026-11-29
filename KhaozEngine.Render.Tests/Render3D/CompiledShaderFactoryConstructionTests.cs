@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using KhaozEngine.Gpu;
+using KhaozEngine.Render3D;
+using KhaozEngine.Tests.Gpu;
+using Xunit;
+using RecordingDevice = KhaozEngine.Tests.Render2D.SpriteBatchMaskedTestRig.RecordingDevice;
+
+namespace KhaozEngine.Tests.Render3D;
+
+[Collection("GraphicsBackendGlobalState")]
+public sealed class CompiledShaderFactoryConstructionTests
+{
+    const GpuBackendKind Backend = GpuBackendKind.VulkanNative;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SceneHostsRefuseLegacyFactoryWithoutLeakingResources(bool preview)
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var factory = new LegacyFactory(gpu.Factory);
+
+        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(() => ConstructSceneHost(gpu, factory, preview));
+
+        Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
+        Assert.Equal("post.palette", refusal.ProgramId);
+        Assert.Equal("", refusal.Variant);
+        Assert.Equal(typeof(LegacyFactory), refusal.FactoryType);
+        AssertNoLiveResources((FakeGpuResourceFactory)gpu.Factory, factory);
+    }
+
+    [Fact]
+    public void SnapshotReleasesPreparedShadersWhenTheFactoryRefusesALaterProgram()
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var factory = new CompiledFactory(gpu.Factory, refusedProgramId: "post.transitionCrossfade");
+
+        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(() => ConstructSceneHost(gpu, factory, preview: false));
+
+        Assert.Equal("post.transitionCrossfade", refusal.ProgramId);
+        var handles = (FakeGpuResourceFactory)gpu.Factory;
+        Assert.Contains(handles.ShaderSets, shaders => shaders.Program?.Id == "post.palette");
+        AssertNoLiveResources(handles, factory);
+    }
+
+    [Fact]
+    public void SnapshotAcceptsFactoryThatForwardsCompiledPrograms()
+    {
+        using var gpu = new FakeGpuDevice(Backend);
+        var factory = new CompiledFactory(gpu.Factory);
+
+        ConstructSceneHost(gpu, factory, preview: false);
+
+        AssertNoLiveResources((FakeGpuResourceFactory)gpu.Factory, factory);
+    }
+
+    static void ConstructSceneHost(FakeGpuDevice gpu, IGpuResourceFactory factory, bool preview)
+    {
+        using var device = new RecordingDevice((IGpuDevice)gpu, factory);
+        if (preview)
+        {
+            using var surface = new Render3DPreview(device, 8, 8);
+            return;
+        }
+        using var backend = new BackendProviderScope(Backend, new FakeBackendProvider(Backend) { Device = device });
+        using var env = new EnvScope(GpuBackendSelector.EnvVarName, "vulkan-native");
+        Render3DSnapshot.CaptureSequence(8, 8, _ => { }, (_, _) => { }, frames: 1, onFrame: (_, _) => { }, warmupFrames: 1);
+    }
+
+    static void AssertNoLiveResources(FakeGpuResourceFactory handles, LegacyFactory factory)
+    {
+        Assert.DoesNotContain(handles.Textures, texture => !texture.Disposed);
+        Assert.DoesNotContain(handles.Framebuffers, framebuffer => !framebuffer.Disposed);
+        Assert.DoesNotContain(handles.Buffers, buffer => !buffer.Disposed);
+        Assert.DoesNotContain(handles.Samplers, sampler => !sampler.Disposed);
+        Assert.DoesNotContain(handles.ResourceSets, set => !set.Disposed);
+        Assert.DoesNotContain(handles.Pipelines, pipeline => !pipeline.Disposed);
+        Assert.DoesNotContain(handles.ShaderSets, shaders => !shaders.Disposed);
+        Assert.DoesNotContain(handles.CommandLists, commands => !commands.Disposed);
+        Assert.DoesNotContain(factory.Layouts, layout => !layout.Disposed);
+    }
+
+    class LegacyFactory(IGpuResourceFactory inner) : IGpuResourceFactory
+    {
+        protected IGpuResourceFactory Inner => inner;
+        internal List<FakeResourceLayout> Layouts { get; } = new();
+        public IGpuBuffer CreateBuffer(in GpuBufferDescription d) => inner.CreateBuffer(d);
+        public IGpuTexture CreateTexture(in GpuTextureDescription d) => inner.CreateTexture(d);
+        public IGpuFramebuffer CreateFramebuffer(IGpuTexture? depth, params IGpuTexture[] colour) => inner.CreateFramebuffer(depth, colour);
+        public IGpuSampler CreateSampler(in GpuSamplerDescription d) => inner.CreateSampler(d);
+        public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d)
+        {
+            var layout = (FakeResourceLayout)inner.CreateResourceLayout(d);
+            Layouts.Add(layout);
+            return layout;
+        }
+        public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => inner.CreateResourceSet(d);
+        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl) => inner.CreateShadersFromSpirv(vertGlsl, fragGlsl);
+        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions options) =>
+            inner.CreateShadersFromSpirv(vertGlsl, fragGlsl, options);
+        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => inner.CreateComputeShaderFromSpirv(computeGlsl);
+        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options) =>
+            inner.CreateComputeShaderFromSpirv(computeGlsl, options);
+        public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => inner.CreateGraphicsPipeline(d);
+        public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => inner.CreateComputePipeline(d);
+        public IGpuCommandList CreateCommandList() => inner.CreateCommandList();
+        public IGpuFence CreateFence() => inner.CreateFence();
+    }
+
+    sealed class CompiledFactory(IGpuResourceFactory inner, string? refusedProgramId = null) : LegacyFactory(inner), IGpuResourceFactory
+    {
+        public IGpuShaderSet CreateShaders(GpuShaderProgram program) => program.Id == refusedProgramId
+            ? ((IGpuResourceFactory)new LegacyFactory(Inner)).CreateShaders(program)
+            : Inner.CreateShaders(program);
+    }
+}

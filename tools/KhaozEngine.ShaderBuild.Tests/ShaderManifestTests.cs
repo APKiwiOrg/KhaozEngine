@@ -138,6 +138,7 @@ public sealed class ShaderManifestTests : IDisposable
     [InlineData("a\\programs.json")]
     [InlineData("a/b/programs.json")]
     [InlineData("../programs.json")]
+    [InlineData("a.extra/programs.json")]
     [InlineData("a/other.json")]
     public void An_include_outside_the_family_manifest_layout_is_refused(string include)
     {

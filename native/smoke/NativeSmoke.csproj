@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>KhaozEngine.NativeSmoke</RootNamespace>
+    <KhaozEngineFlattenHostNatives>false</KhaozEngineFlattenHostNatives>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
+  </ItemGroup>
+</Project>

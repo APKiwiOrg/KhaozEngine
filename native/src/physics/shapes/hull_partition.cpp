@@ -104,6 +104,7 @@ struct OuterFace {
     std::vector<uint32_t> winding;
     std::vector<uint32_t> sorted;
     JPH::Vec3 normal;
+    ExactFacet plane;
 };
 
 std::vector<OuterFace> outer_faces(const JPH::ConvexHullBuilder& builder, std::span<const khaoz_vec3> points,
@@ -111,7 +112,7 @@ std::vector<OuterFace> outer_faces(const JPH::ConvexHullBuilder& builder, std::s
     std::vector<OuterFace> faces;
     faces.reserve(builder.GetFaces().size());
     for (const auto* face : builder.GetFaces()) {
-        OuterFace outer{{}, {}, face->mNormal.NormalizedOr(JPH::Vec3::sZero())};
+        OuterFace outer{{}, {}, face->mNormal.NormalizedOr(JPH::Vec3::sZero()), {}};
         const auto* edge = face->mFirstEdge;
         do {
             const auto* twin = edge->mNeighbourEdge;
@@ -128,16 +129,11 @@ std::vector<OuterFace> outer_faces(const JPH::ConvexHullBuilder& builder, std::s
         const auto second = exact_offset(to_vec(points[outer.winding[2]]), anchor);
         if (!first || !second)
             return {};
-        const ExactFacet facet{anchor, *first, *second};
-        if (facet.side(apex) != -1)
+        outer.plane = {anchor, *first, *second};
+        if (outer.plane.side(apex) != -1)
             return {};
-        for (const auto point : points) {
-            const auto side = facet.side(to_vec(point));
-            if (!side || *side > 0)
-                return {};
-        }
         for (const auto index : outer.winding)
-            if (facet.side(to_vec(points[index])) != 0)
+            if (outer.plane.side(to_vec(points[index])) != 0)
                 return {};
         outer.sorted = outer.winding;
         std::sort(outer.sorted.begin(), outer.sorted.end());
@@ -150,6 +146,92 @@ std::vector<OuterFace> outer_faces(const JPH::ConvexHullBuilder& builder, std::s
                            [](const auto& a, const auto& b) { return a.sorted == b.sorted; }) != faces.end())
         return {};
     return faces;
+}
+
+constexpr size_t stock_point_limit = JPH::ConvexHullShape::cMaxPointsInHull;
+
+std::vector<khaoz_vec3> distinct_stock_points(std::span<const khaoz_vec3> points) {
+    std::vector<khaoz_vec3> distinct;
+    distinct.reserve(stock_point_limit);
+    for (const auto point : points) {
+        if (std::any_of(distinct.begin(), distinct.end(), [point](khaoz_vec3 candidate) {
+                return candidate.x == point.x && candidate.y == point.y && candidate.z == point.z;
+            }))
+            continue;
+        if (distinct.size() == stock_point_limit)
+            return {};
+        distinct.push_back(point);
+    }
+    return distinct;
+}
+
+struct HullInputAudit {
+    std::vector<khaoz_vec3> possibly_extreme;
+    bool exact_boundary = true;
+};
+
+std::optional<HullInputAudit> audit_input(std::span<const khaoz_vec3> points, std::span<const OuterFace> faces) {
+    std::vector<bool> boundary(points.size());
+    for (const auto& face : faces)
+        for (const auto vertex : face.winding)
+            boundary[vertex] = true;
+
+    HullInputAudit result;
+    for (size_t i = 0; i < points.size(); ++i) {
+        const auto point = to_vec(points[i]);
+        bool strictly_inside = true;
+        for (const auto& face : faces) {
+            const auto side = face.plane.side(point);
+            if (!side)
+                return std::nullopt;
+            if (*side > 0) {
+                if (boundary[i])
+                    return std::nullopt;
+                result.exact_boundary = false;
+            }
+            if (*side >= 0)
+                strictly_inside = false;
+        }
+        if (!strictly_inside)
+            result.possibly_extreme.push_back(points[i]);
+    }
+    return result;
+}
+
+bool forms_corner(const ExactVector& first, const ExactVector& second) {
+    for (size_t axis = 0; axis < 3; ++axis) {
+        const size_t next = (axis + 1) % 3;
+        const double a = first[axis] * second[next];
+        const double b = first[next] * second[axis];
+        if (a != b || std::fma(first[axis], second[next], -a) != std::fma(first[next], second[axis], -b))
+            return true;
+    }
+    return false;
+}
+
+std::optional<std::vector<khaoz_vec3>> extreme_points(std::span<const khaoz_vec3> points,
+                                                      std::span<const OuterFace> faces) {
+    std::vector<bool> corners(points.size());
+    for (const auto& face : faces) {
+        const auto& winding = face.winding;
+        for (size_t index = 0; index < winding.size(); ++index) {
+            const uint32_t vertex = winding[index];
+            if (corners[vertex])
+                continue;
+            const auto anchor = to_vec(points[vertex]);
+            const auto prev =
+                exact_offset(to_vec(points[winding[(index + winding.size() - 1) % winding.size()]]), anchor);
+            const auto next = exact_offset(to_vec(points[winding[(index + 1) % winding.size()]]), anchor);
+            if (!prev || !next)
+                return std::nullopt;
+            corners[vertex] = forms_corner(*prev, *next);
+        }
+    }
+    std::vector<khaoz_vec3> extremes;
+    for (size_t index = 0; index < points.size(); ++index)
+        if (corners[index])
+            extremes.push_back(points[index]);
+    return extremes;
 }
 
 bool append_pyramids(JPH::StaticCompoundShapeSettings& compound, std::span<const khaoz_vec3> points,
@@ -199,25 +281,19 @@ bool audit_placements(const JPH::StaticCompoundShape& root, float& error) {
 } // namespace
 
 PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, RepresentedGeometry& geometry) {
+    auto distinct = distinct_stock_points(points);
+    if (!distinct.empty())
+        return {{}, 0, std::move(distinct)};
     if (points.size() > size_t(std::numeric_limits<int>::max()))
         return {};
     JPH::ConvexHullBuilder::Positions positions;
     positions.reserve(points.size());
     for (const auto point : points)
         positions.push_back(to_vec(point));
-    using HullResult = JPH::ConvexHullBuilder::EResult;
-    const char* build_error = nullptr;
-    {
-        JPH::ConvexHullBuilder stock(positions);
-        const float stock_tolerance = JPH::ConvexHullShapeSettings{}.mHullTolerance;
-        const auto result = stock.Initialize(JPH::ConvexHullShape::cMaxPointsInHull, stock_tolerance, build_error);
-        if (result == HullResult::Success)
-            return {{}, 0, true};
-        if (result != HullResult::MaxVerticesReached)
-            return {};
-    }
     JPH::ConvexHullBuilder builder(positions);
-    if (builder.Initialize(int(points.size()), hull_tolerance, build_error) != HullResult::Success)
+    const char* build_error = nullptr;
+    // The builder proposes faces. The exact support-plane audit classifies the authored hull.
+    if (builder.Initialize(int(points.size()), 0, build_error) != JPH::ConvexHullBuilder::EResult::Success)
         return {};
     JPH::Vec3 apex;
     float volume = 0;
@@ -227,6 +303,23 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
     const auto faces = outer_faces(builder, points, apex);
     if (faces.size() < 4)
         return {};
+
+    const auto audit = audit_input(points, faces);
+    if (!audit)
+        return {};
+    // A strictly interior point of this verified inner hull cannot extend the authored hull.
+    auto stock_points = distinct_stock_points(audit->possibly_extreme);
+    if (!stock_points.empty())
+        return {{}, 0, std::move(stock_points)};
+    if (!audit->exact_boundary)
+        return {};
+
+    auto extremes = extreme_points(points, faces);
+    if (!extremes || extremes->size() < 4)
+        return {};
+    stock_points = distinct_stock_points(*extremes);
+    if (!stock_points.empty())
+        return {{}, 0, std::move(stock_points)};
 
     // Pyramids from one interior point meet only on shared cuts and cover the outer hull.
     JPH::StaticCompoundShapeSettings compound;
@@ -247,6 +340,7 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
     auto& boundary = geometry.partitions[leaf];
     boundary.first_face = uint32_t(geometry.faces.size());
     boundary.face_count = uint32_t(faces.size());
+    boundary.face_anchors.reserve(faces.size());
     std::vector<bool> used(points.size());
     const auto center = shape->GetCenterOfMass();
     for (uint32_t feature = 0; feature < faces.size(); ++feature) {
@@ -254,6 +348,7 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
         if (face.winding.size() > UINT32_MAX - geometry.vertices.size())
             return {};
         boundary.vertex_entries += uint32_t(face.winding.size());
+        boundary.face_anchors.push_back(to_vec(points[face.winding.front()]));
         geometry.faces.push_back(
             {leaf, feature, uint32_t(geometry.vertices.size()), uint32_t(face.winding.size()), from_vec(face.normal)});
         for (const auto index : face.winding) {
@@ -265,7 +360,7 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
             }
         }
     }
-    return {shape, error};
+    return {shape, error, {}};
 }
 
 } // namespace khaoz::physics

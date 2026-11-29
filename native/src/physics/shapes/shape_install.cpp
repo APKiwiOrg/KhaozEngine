@@ -106,22 +106,26 @@ JPH::RefConst<JPH::Shape> cook_leaf(const khaoz_shape_leaf_desc& desc, std::span
             refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;
             return {};
         }
+        JPH::ConvexHullShapeSettings settings;
+        settings.mMaxConvexRadius = 0;
         if (points.size() > JPH::ConvexHullShape::cMaxPointsInHull) {
             const auto partition = cook_partitioned_hull(points, geometry);
             if (partition.shape) {
                 row.max_vertex_error = partition.error;
                 return partition.shape;
             }
-            if (!partition.use_stock_hull) {
+            if (partition.stock_points.empty()) {
                 refusal = KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE;
                 return {};
             }
+            settings.mPoints.reserve(partition.stock_points.size());
+            for (const auto point : partition.stock_points)
+                settings.mPoints.push_back(to_vec(point));
+        } else {
+            settings.mPoints.reserve(points.size());
+            for (const auto point : points)
+                settings.mPoints.push_back(to_vec(point));
         }
-        JPH::ConvexHullShapeSettings settings;
-        settings.mMaxConvexRadius = 0;
-        settings.mPoints.reserve(points.size());
-        for (const auto point : points)
-            settings.mPoints.push_back(to_vec(point));
         const auto result = settings.Create();
         if (!result.IsValid()) {
             refusal = KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE;

@@ -105,6 +105,61 @@ public sealed class CertifiedSweepBoundsTests
         Assert.False(world.Raycast(origin, Vector3.UnitX, 5, out _));
     }
 
+    [Theory]
+    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    public void ScaledOverCapHullPreservesSelectionWideRefusal(bool jolt)
+    {
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        var shape = PhysicsShapeScale.Uniform(OverFaceCapHull(), 0.125f);
+        var hull = world.AddStatic(shape, Pose.At(new(100, 0, 0)));
+
+        Refused(BepuCertifiedCapsuleSweepTests.Read(world, Pose.Identity));
+        using var excluded = world.CreateQueryViewExcludingStatics([hull]);
+        BepuCertifiedCapsuleSweepTests.Clear(BepuCertifiedCapsuleSweepTests.Read(excluded, Pose.Identity), 4);
+    }
+
+    [Theory]
+    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    public void LargeAuthoredHullRequiresPositiveDepthForPenetration(bool jolt)
+    {
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        var capsule = new CapsuleShape(0.25f, 0.5f);
+
+        Assert.False(world.ComputePenetration(capsule, Pose.At(new(1.25f, 0, 0)), out Vector3 tangent));
+        Assert.Equal(Vector3.Zero, tangent);
+        Assert.True(world.ComputePenetration(capsule, Pose.At(new(1.125f, 0, 0)), out Vector3 overlap));
+        Assert.InRange(Vector3.Distance(overlap, new(0.125f, 0, 0)), 0, 0.001f);
+    }
+
+    public static TheoryData<bool, float, float> TouchingHullSweeps
+    {
+        get
+        {
+            var rows = new TheoryData<bool, float, float> { { false, 1, 0 }, { false, 1, 5 }, { false, -1, 5 } };
+            if (PhysicsSpikeWorlds.CandidateEnabled)
+            {
+                rows.Add(true, 1, 0);
+                rows.Add(true, 1, 5);
+                rows.Add(true, -1, 5);
+            }
+            return rows;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(TouchingHullSweeps))]
+    public void LargeAuthoredHullSweepIncludesInitialTangency(bool jolt, float directionX, float range)
+    {
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        var hull = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+
+        Assert.True(world.SweepCapsule(new CapsuleShape(0.25f, 0.5f), Pose.At(new(-1.25f, 0, 0)),
+            Vector3.UnitX * directionX, range, out SweepHit hit));
+        Assert.Equal(hull, hit.Body);
+        Assert.Equal(0f, hit.Distance);
+    }
+
     [Fact]
     public void RotatedBoxInwardBoundsAreRepairedBeforeEvidencePublication()
     {

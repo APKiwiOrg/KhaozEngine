@@ -28,6 +28,7 @@ struct RepresentedLeaf {
 
 struct PartitionedHull {
     std::vector<JPH::Vec3> points;
+    std::vector<JPH::Vec3> face_anchors;
     uint32_t first_face = 0;
     uint32_t face_count = 0;
     uint32_t vertex_entries = 0;
@@ -102,7 +103,7 @@ bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGe
 struct PartitionedHullCook {
     JPH::RefConst<JPH::Shape> shape;
     float error = 0;
-    bool use_stock_hull = false;
+    std::vector<khaoz_vec3> stock_points;
 };
 
 PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, RepresentedGeometry& geometry);

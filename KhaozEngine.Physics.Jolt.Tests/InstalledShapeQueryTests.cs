@@ -29,8 +29,10 @@ public sealed class InstalledShapeQueryTests
         Assert.Empty(world.CopyLiveLeafBounds());
     }
 
-    [Fact]
-    public void ReducedHullWithInteriorPaddingKeepsStockFaces()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReducedHullWithInteriorPaddingKeepsStockFaces(bool distinctInterior)
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
         var vertices = new Vector3[257];
@@ -38,6 +40,9 @@ public sealed class InstalledShapeQueryTests
             vertices[corner] = new((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1,
                 (corner & 4) == 0 ? -1 : 1);
         vertices[8] = new(0, MathF.BitIncrement(1f), 0);
+        if (distinctInterior)
+            for (int i = 9; i < vertices.Length; i++)
+                vertices[i] = new(i / 512f, 0, 0);
 
         StaticHandle installed = world.AddStatic(new ConvexHullShape(vertices), Pose.Identity);
 

@@ -4,6 +4,7 @@
 #include <vorbis/vorbisfile.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 
 namespace khaoz::audio {
@@ -31,8 +32,19 @@ class VorbisDecoder final : public Decoder {
     }
 
     khaoz_audio_decode_reason initialize() {
+        std::array<char, 2048> initial{};
+        const auto initial_bytes = file_->read(initial.data(), 1, initial.size());
+        if (file_->faulted()) {
+            return KHAOZ_AUDIO_DECODE_IO_FAULT;
+        }
+        if (initial_bytes == 0) {
+            return KHAOZ_AUDIO_DECODE_MALFORMED_DATA;
+        }
+
+        // Vorbisfile seeks a page before its first read callback, so prime libogg's sync buffer.
         const ov_callbacks callbacks{read_file, nullptr, nullptr, nullptr};
-        opened_ = ov_open_callbacks(file_.get(), &vorbis_, nullptr, 0, callbacks) == 0;
+        opened_ =
+            ov_open_callbacks(file_.get(), &vorbis_, initial.data(), static_cast<long>(initial_bytes), callbacks) == 0;
         if (file_->faulted()) {
             return KHAOZ_AUDIO_DECODE_IO_FAULT;
         }

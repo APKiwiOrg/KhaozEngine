@@ -160,12 +160,20 @@ TEST_CASE("Bad sources report reasons without disturbing a valid decoder") {
         CHECK(invalid.info.reason == KHAOZ_AUDIO_DECODE_IO_FAULT);
         CHECK(invalid.info.decoder == 0);
     }
-    SUBCASE("empty file") {
-        TestFile empty(u8"empty.ogg");
-        empty.empty();
-        OpenDecoder invalid("empty.ogg");
+    SUBCASE("invalid Vorbis source") {
+        TestFile invalid_file(u8"invalid.ogg");
+        auto reason = KHAOZ_AUDIO_DECODE_MALFORMED_DATA;
+        SUBCASE("empty file") { invalid_file.empty(); }
+        SUBCASE("unrecognized capture pattern") {
+            invalid_file.wav({.channels = 2, .declared_bytes = sizeof(pcm)}, pcm);
+        }
+        SUBCASE("I/O refusal") {
+            invalid_file.directory();
+            reason = KHAOZ_AUDIO_DECODE_IO_FAULT;
+        }
+        OpenDecoder invalid("invalid.ogg");
         CHECK(invalid.status == KHAOZ_ERROR_FAULTED);
-        CHECK(invalid.info.reason == KHAOZ_AUDIO_DECODE_MALFORMED_DATA);
+        CHECK(invalid.info.reason == reason);
         CHECK(invalid.info.decoder == 0);
     }
     SUBCASE("unsupported extension") {

@@ -7,6 +7,7 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include <miniaudio.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <limits>
@@ -100,110 +101,74 @@ class WavDecoder final : public Decoder {
 };
 
 class Mp3Decoder final : public Decoder {
-    std::unique_ptr<AudioSource> file_;
     Mp3Stream stream_;
-    ma_dr_mp3 mp3_{};
-    bool opened_ = false;
-    static constexpr auto unknown_count = std::numeric_limits<ma_uint64>::max();
-    ma_uint64 declared_frames_ = unknown_count;
-    ma_uint64 frame_end_ = 0;
+    ma_dr_mp3dec codec_{};
     std::array<float, MA_DR_MP3_MAX_SAMPLES_PER_FRAME> pcm_{};
+    uint32_t channels_ = 0;
+    uint32_t sample_rate_ = 0;
+    size_t pcm_frames_ = 0;
+    size_t pcm_cursor_ = 0;
 
-    static size_t read_file(void* source, void* destination, size_t bytes) noexcept {
-        return static_cast<Mp3Stream*>(source)->read(destination, bytes);
-    }
-
-    static ma_bool32 seek_file(void* source, int offset, ma_dr_mp3_seek_origin origin) noexcept {
-        const auto whence = origin == MA_DR_MP3_SEEK_SET   ? SeekOrigin::begin
-                            : origin == MA_DR_MP3_SEEK_CUR ? SeekOrigin::current
-                                                           : SeekOrigin::end;
-        return static_cast<Mp3Stream*>(source)->seek(offset, whence);
-    }
-
-    static ma_bool32 tell_file(void* source, ma_int64* cursor) noexcept {
-        *cursor = static_cast<Mp3Stream*>(source)->tell();
-        return *cursor >= 0;
-    }
-
-    bool first_frame_is_vbri() const noexcept {
-        if (mp3_.pcmFramesRemainingInMP3Frame == 0) {
-            return false;
+    void decode(const Mp3Frame& frame) noexcept {
+        if (codec_.header[0] != 0xff) {
+            codec_ = {};
         }
-
-        const auto* header = mp3_.decoder.header;
-        const auto frame_bytes =
-            ma_dr_mp3_hdr_frame_bytes(header, mp3_.decoder.free_format_bytes) + ma_dr_mp3_hdr_padding(header);
-        if (frame_bytes <= 0 || static_cast<size_t>(frame_bytes) > mp3_.dataConsumed) {
-            return false;
-        }
-        const auto buffered = std::span(mp3_.pData, mp3_.dataConsumed).last(static_cast<size_t>(frame_bytes));
-        const auto frame_start = mp3_.streamCursor - mp3_.dataSize - buffered.size();
-        return frame_start < mp3_.streamLength && is_vbri_frame(buffered, mp3_.streamLength - frame_start);
-    }
-
-    bool open_codec() noexcept {
-        return ma_dr_mp3_init(&mp3_, read_file, seek_file, tell_file, nullptr, &stream_, nullptr) != 0;
+        // The exact frame size and cached header keep miniaudio's packet decoder on the validated frame.
+        std::ranges::copy(frame.bytes.first<mp3_header_bytes>(), codec_.header);
+        codec_.free_format_bytes = static_cast<int>(frame.bytes.size() - frame.header.padding);
+        ma_dr_mp3dec_frame_info info{};
+        pcm_frames_ = static_cast<size_t>(ma_dr_mp3dec_decode_frame(
+            &codec_, frame.bytes.data(), static_cast<int>(frame.bytes.size()), pcm_.data(), &info));
+        pcm_cursor_ = 0;
     }
 
   public:
-    explicit Mp3Decoder(std::unique_ptr<AudioSource> file) : file_(std::move(file)), stream_(*file_) {}
-
-    ~Mp3Decoder() override {
-        if (opened_) {
-            ma_dr_mp3_uninit(&mp3_);
-        }
-    }
+    explicit Mp3Decoder(std::unique_ptr<AudioSource> file) : stream_(std::move(file)) {}
 
     khaoz_audio_decode_reason initialize() {
-        opened_ = stream_.initialize() && open_codec();
-        if (opened_ && !file_->faulted() && first_frame_is_vbri()) {
-            const auto metadata_end = mp3_.streamCursor - mp3_.dataSize;
-            ma_dr_mp3_uninit(&mp3_);
-            stream_.trim_prefix(static_cast<int64_t>(metadata_end));
-            opened_ = open_codec();
+        auto frame = stream_.first_frame();
+        if (!frame.bytes.empty() && is_mp3_metadata_frame(frame)) {
+            frame = stream_.next_frame();
         }
-        if (file_->faulted()) {
-            return KHAOZ_AUDIO_DECODE_IO_FAULT;
+        while (!frame.bytes.empty()) {
+            decode(frame);
+            if (pcm_frames_ != 0) {
+                channels_ = frame.header.channels;
+                sample_rate_ = frame.header.sample_rate;
+                return KHAOZ_AUDIO_DECODE_NONE;
+            }
+            frame = stream_.next_frame();
         }
-        if (!opened_) {
-            return KHAOZ_AUDIO_DECODE_MALFORMED_DATA;
-        }
-        // NLayer retains encoder delay and padding in the decoded audio.
-        declared_frames_ = mp3_.totalPCMFrameCount;
-        mp3_.totalPCMFrameCount = unknown_count;
-        mp3_.delayInPCMFrames = 0;
-        mp3_.paddingInPCMFrames = 0;
-        frame_end_ = mp3_.streamCursor - mp3_.dataSize;
-        return KHAOZ_AUDIO_DECODE_NONE;
+        return frame.reason == KHAOZ_AUDIO_DECODE_NONE ? KHAOZ_AUDIO_DECODE_MALFORMED_DATA : frame.reason;
     }
 
-    uint32_t channels() const noexcept override { return mp3_.channels; }
-    uint32_t sample_rate() const noexcept override { return mp3_.sampleRate; }
+    uint32_t channels() const noexcept override { return channels_; }
+    uint32_t sample_rate() const noexcept override { return sample_rate_; }
 
     ReadResult read(std::span<int16_t> destination) override {
         const auto capacity = destination.size() / channels();
         uint32_t written = 0;
         while (written < capacity) {
-            // Check the layout of each MPEG frame before handing its samples to the caller.
-            const auto request = std::min<size_t>(capacity - written, std::max(1u, mp3_.pcmFramesRemainingInMP3Frame));
-            const auto frames = ma_dr_mp3_read_pcm_frames_f32(&mp3_, request, pcm_.data());
-            if (file_->faulted()) {
-                return {written, false, KHAOZ_AUDIO_DECODE_IO_FAULT};
-            }
-            if (frames == 0) {
-                if ((declared_frames_ != unknown_count && mp3_.currentPCMFrame < declared_frames_) ||
-                    (mp3_.streamLength != unknown_count && frame_end_ < mp3_.streamLength)) {
-                    return {written, false, KHAOZ_AUDIO_DECODE_MALFORMED_DATA};
+            if (pcm_cursor_ == pcm_frames_) {
+                const auto frame = stream_.next_frame();
+                if (frame.reason != KHAOZ_AUDIO_DECODE_NONE) {
+                    return {written, false, frame.reason};
                 }
-                return {written, true};
-            }
-            if (mp3_.mp3FrameChannels != channels() || mp3_.mp3FrameSampleRate != sample_rate()) {
-                return {written, false, KHAOZ_AUDIO_DECODE_UNSUPPORTED_FORMAT};
+                if (frame.bytes.empty()) {
+                    return {written, true};
+                }
+                if (frame.header.channels != channels()) {
+                    return {written, false, KHAOZ_AUDIO_DECODE_UNSUPPORTED_FORMAT};
+                }
+                decode(frame);
+                continue;
             }
 
-            frame_end_ = mp3_.streamCursor - mp3_.dataSize;
-            auto output = destination.subspan(static_cast<size_t>(written) * channels(), frames * channels());
-            std::ranges::transform(std::span(pcm_).first(output.size()), output.begin(), to_pcm);
+            const auto frames = std::min(capacity - written, pcm_frames_ - pcm_cursor_);
+            const auto count = frames * channels();
+            auto output = destination.subspan(static_cast<size_t>(written) * channels(), count);
+            std::ranges::transform(std::span(pcm_).subspan(pcm_cursor_ * channels(), count), output.begin(), to_pcm);
+            pcm_cursor_ += frames;
             written += static_cast<uint32_t>(frames);
         }
         return {written};
@@ -218,31 +183,25 @@ template <typename T> OpenResult open_miniaudio(std::unique_ptr<AudioSource> fil
 
 } // namespace
 
-bool ends_on_mp3_frame(std::span<const uint8_t> bytes) noexcept {
-    const auto size = static_cast<int>(bytes.size());
-    int free_format_size = 0;
-    int frame_bytes = 0;
-    const auto start = ma_dr_mp3d_find_frame(bytes.data(), size, &free_format_size, &frame_bytes);
-    if (frame_bytes == 0) {
-        return false;
+std::optional<Mp3FrameHeader> parse_mp3_header(std::span<const uint8_t, mp3_header_bytes> bytes) noexcept {
+    static_assert(mp3_header_bytes == MA_DR_MP3_HDR_SIZE);
+    static_assert(mp3_max_frame_bytes == MA_DR_MP3_MAX_FREE_FORMAT_FRAME_SIZE + 1);
+    const auto* header = bytes.data();
+    if (!ma_dr_mp3_hdr_valid(header) || MA_DR_MP3_HDR_GET_LAYER(header) != 1) {
+        return std::nullopt;
     }
 
-    const auto* first = bytes.data() + start;
-    if (MA_DR_MP3_HDR_GET_LAYER(first) != 1) {
-        return false;
-    }
-    for (auto cursor = start; cursor < size;) {
-        const auto* header = bytes.data() + cursor;
-        if (size - cursor < MA_DR_MP3_HDR_SIZE || !ma_dr_mp3_hdr_compare(first, header)) {
-            return false;
-        }
-        const auto length = ma_dr_mp3_hdr_frame_bytes(header, free_format_size) + ma_dr_mp3_hdr_padding(header);
-        if (length < MA_DR_MP3_HDR_SIZE || length > size - cursor) {
-            return false;
-        }
-        cursor += length;
-    }
-    return true;
+    const bool mono = MA_DR_MP3_HDR_IS_MONO(header);
+    const bool mpeg1 = MA_DR_MP3_HDR_TEST_MPEG1(header);
+    const size_t side_info = mpeg1 ? (mono ? 17 : 32) : (mono ? 9 : 17);
+    return Mp3FrameHeader{
+        .version_layer = static_cast<uint8_t>(static_cast<unsigned>(bytes[1]) & 0x1eu),
+        .sample_rate = ma_dr_mp3_hdr_sample_rate_hz(header),
+        .channels = mono ? 1u : 2u,
+        .side_info_bytes = side_info,
+        .unpadded_bytes = static_cast<size_t>(ma_dr_mp3_hdr_frame_bytes(header, 0)),
+        .padding = static_cast<size_t>(ma_dr_mp3_hdr_padding(header)),
+    };
 }
 
 OpenResult open_wav(std::unique_ptr<AudioSource> file) { return open_miniaudio<WavDecoder>(std::move(file)); }

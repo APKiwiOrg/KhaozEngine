@@ -1,79 +1,29 @@
 #include "mp3_stream.hpp"
 
-#include <algorithm>
-#include <array>
 #include <cstring>
-#include <optional>
 
 namespace khaoz::audio {
 namespace {
 
-using Id3Header = std::array<uint8_t, 10>;
-constexpr auto id3_header_size = static_cast<int64_t>(Id3Header{}.size());
+std::optional<size_t> leading_id3_size(std::span<const uint8_t> bytes) noexcept {
+    constexpr size_t header_bytes = 10;
+    if (bytes.size() < header_bytes || std::memcmp(bytes.data(), "ID3", 3) != 0 || bytes[3] < 2 || bytes[3] > 4 ||
+        bytes[4] == 0xff) {
+        return std::nullopt;
+    }
 
-std::optional<int64_t> id3_body_size(const Id3Header& header) noexcept {
-    uint32_t size = 0;
-    for (const auto byte : std::span(header).last<4>()) {
+    size_t body_bytes = 0;
+    for (const auto byte : bytes.subspan<6, 4>()) {
         if ((static_cast<unsigned>(byte) & 0x80u) != 0) {
             return std::nullopt;
         }
-        size = (size << 7u) | static_cast<uint32_t>(byte);
+        body_bytes = (body_bytes << 7u) | static_cast<size_t>(byte);
     }
-    return size;
+    const bool footer = bytes[3] == 4 && (static_cast<unsigned>(bytes[5]) & 0x10u) != 0;
+    return header_bytes + body_bytes + (footer ? header_bytes : 0);
 }
 
-int64_t leading_id3_end(AudioSource& source) noexcept {
-    Id3Header header{};
-    if (!source.seek(0, SeekOrigin::begin) || source.read(header.data(), 1, header.size()) != header.size() ||
-        std::memcmp(header.data(), "ID3", 3) != 0) {
-        return 0;
-    }
-    const auto size = id3_body_size(header);
-    const bool has_footer = (static_cast<unsigned>(header[5]) & 0x10u) != 0;
-    return size ? id3_header_size + *size + (has_footer ? id3_header_size : 0) : 0;
-}
-
-bool has_audio_boundary(AudioSource& source, int64_t end) noexcept {
-    // Eight KiB holds several Layer III frames even at the maximum free-format frame size.
-    constexpr int64_t window_size = 8192;
-    const auto start = std::max(leading_id3_end(source), end - window_size);
-    if (start >= end || !source.seek(start, SeekOrigin::begin)) {
-        return false;
-    }
-    std::array<uint8_t, window_size> window{};
-    const auto size = static_cast<size_t>(end - start);
-    return source.read(window.data(), 1, size) == size && ends_on_mp3_frame(std::span(window).first(size));
-}
-
-std::optional<int64_t> id3v24_start(AudioSource& source, int64_t end) noexcept {
-    constexpr int minimum_body_bytes = 11;
-    if (end < 2 * id3_header_size + minimum_body_bytes) {
-        return std::nullopt;
-    }
-
-    Id3Header footer{};
-    if (!source.seek(end - id3_header_size, SeekOrigin::begin) ||
-        source.read(footer.data(), 1, footer.size()) != footer.size() || std::memcmp(footer.data(), "3DI", 3) != 0 ||
-        footer[3] != 4 || footer[4] == 0xff || (static_cast<unsigned>(footer[5]) & 0x1fu) != 0x10u) {
-        return std::nullopt;
-    }
-
-    const auto body_bytes = id3_body_size(footer);
-    if (!body_bytes || *body_bytes < minimum_body_bytes || *body_bytes > end - 2 * id3_header_size) {
-        return std::nullopt;
-    }
-
-    const auto start = end - 2 * id3_header_size - *body_bytes;
-    Id3Header header{};
-    if (!source.seek(start, SeekOrigin::begin) || source.read(header.data(), 1, header.size()) != header.size() ||
-        std::memcmp(header.data(), "ID3", 3) != 0 ||
-        !std::ranges::equal(std::span(header).subspan<3>(), std::span(footer).subspan<3>())) {
-        return std::nullopt;
-    }
-    return has_audio_boundary(source, start) ? std::optional{start} : std::nullopt;
-}
-
-uint32_t big_endian_value(std::span<const uint8_t> bytes) noexcept {
+uint32_t big_endian_u32(std::span<const uint8_t, 4> bytes) noexcept {
     uint32_t value = 0;
     for (const auto byte : bytes) {
         value = (value << 8u) | static_cast<uint32_t>(byte);
@@ -81,81 +31,178 @@ uint32_t big_endian_value(std::span<const uint8_t> bytes) noexcept {
     return value;
 }
 
+bool has_xing_count(std::span<const uint8_t> tag) noexcept {
+    if (tag.size() < 8 || (std::memcmp(tag.data(), "Xing", 4) != 0 && std::memcmp(tag.data(), "Info", 4) != 0)) {
+        return false;
+    }
+
+    const auto flags = big_endian_u32(tag.subspan<4, 4>());
+    const bool has_frames = (flags & 1u) != 0;
+    if (has_frames && tag.size() >= 12 && big_endian_u32(tag.subspan<8, 4>()) != 0) {
+        return true;
+    }
+    const size_t byte_count_offset = has_frames ? 12 : 8;
+    return (flags & 2u) != 0 && tag.size() >= byte_count_offset + 4 &&
+           big_endian_u32(tag.subspan(byte_count_offset).first<4>()) != 0;
+}
+
 } // namespace
 
-bool is_vbri_frame(std::span<const uint8_t> frame, uint64_t stream_bytes) noexcept {
-    // NLayer locates the VBRI header 36 bytes into the first MPEG frame.
-    constexpr size_t tag_offset = 36;
-    constexpr size_t header_bytes = 26;
-    constexpr uint32_t mpeg_header_bytes = 4;
-    if (frame.size() < tag_offset + header_bytes || stream_bytes < frame.size() + mpeg_header_bytes) {
-        return false;
-    }
-
-    const auto tag = frame.subspan<tag_offset>();
-    if (std::memcmp(tag.data(), "VBRI", 4) != 0 || big_endian_value(tag.subspan<4, 2>()) != 1) {
-        return false;
-    }
-
-    const auto bytes = big_endian_value(tag.subspan<10, 4>());
-    const auto frames = big_endian_value(tag.subspan<14, 4>());
-    if (frames == 0 || frames > bytes / mpeg_header_bytes || bytes > stream_bytes) {
-        return false;
-    }
-
-    const auto entries = big_endian_value(tag.subspan<18, 2>());
-    const auto scale = big_endian_value(tag.subspan<20, 2>());
-    const auto entry_size = big_endian_value(tag.subspan<22, 2>());
-    const auto frames_per_entry = big_endian_value(tag.subspan<24, 2>());
-    return entries != 0 && scale != 0 && entry_size >= 1 && entry_size <= 4 &&
-           entries <= (tag.size() - header_bytes) / entry_size && entries * frames_per_entry >= frames;
+size_t Mp3FrameHeader::frame_size(size_t free_format_bytes) const noexcept {
+    const auto unpadded = unpadded_bytes != 0 ? unpadded_bytes : free_format_bytes;
+    return unpadded == 0 ? 0 : unpadded + padding;
 }
 
-bool Mp3Stream::initialize() noexcept {
-    if (!source_.seek(0, SeekOrigin::end)) {
-        return false;
-    }
-    end_ = source_.tell();
-    if (end_ < 0) {
-        return false;
+bool Mp3FrameHeader::compatible_with(const Mp3FrameHeader& other) const noexcept {
+    return version_layer == other.version_layer && sample_rate == other.sample_rate;
+}
+
+bool is_mp3_metadata_frame(const Mp3Frame& frame) noexcept {
+    // FFmpeg reads the first frame's Xing/Info and VBRI headers at these MPEG offsets.
+    const size_t xing_offset = mp3_header_bytes + frame.header.side_info_bytes;
+    if (frame.bytes.size() >= xing_offset && has_xing_count(frame.bytes.subspan(xing_offset))) {
+        return true;
     }
 
-    if (const auto start = id3v24_start(source_, end_)) {
-        end_ = *start;
-    } else {
-        constexpr int id3v1_bytes = 128;
-        std::array<char, 3> signature{};
-        if (end_ >= id3v1_bytes && source_.seek(end_ - id3v1_bytes, SeekOrigin::begin) &&
-            source_.read(signature.data(), 1, signature.size()) == signature.size() &&
-            std::memcmp(signature.data(), "TAG", 3) == 0) {
-            end_ = id3v24_start(source_, end_ - id3v1_bytes).value_or(end_);
+    constexpr size_t vbri_offset = mp3_header_bytes + 32;
+    if (frame.bytes.size() < vbri_offset + 18) {
+        return false;
+    }
+    const auto tag = frame.bytes.subspan<vbri_offset>();
+    return std::memcmp(tag.data(), "VBRI", 4) == 0 && tag[4] == 0 && tag[5] == 1 &&
+           (big_endian_u32(tag.subspan<10, 4>()) != 0 || big_endian_u32(tag.subspan<14, 4>()) != 0);
+}
+
+std::span<const uint8_t> Mp3Stream::peek(size_t required) noexcept {
+    if (end_ - cursor_ < required && !exhausted_) {
+        if (buffer_.size() - cursor_ < required) {
+            end_ -= cursor_;
+            std::memmove(buffer_.data(), buffer_.data() + cursor_, end_);
+            cursor_ = 0;
+        }
+        const auto space = buffer_.size() - end_;
+        const auto read = source_->read(buffer_.data() + end_, 1, space);
+        end_ += read;
+        exhausted_ = read < space;
+    }
+    return std::span(buffer_).subspan(cursor_, end_ - cursor_);
+}
+
+std::optional<Mp3FrameHeader> Mp3Stream::header_at(size_t offset) noexcept {
+    const auto bytes = peek(offset + mp3_header_bytes);
+    if (bytes.size() < offset + mp3_header_bytes) {
+        return std::nullopt;
+    }
+    return parse_mp3_header(bytes.subspan(offset).first<mp3_header_bytes>());
+}
+
+bool Mp3Stream::skip_leading_id3() noexcept {
+    for (;;) {
+        const auto bytes = peek(10);
+        const auto size = leading_id3_size(bytes);
+        if (!size) {
+            return !source_->faulted();
+        }
+        if (*size <= bytes.size()) {
+            cursor_ += *size;
+        } else {
+            if (exhausted_ || !source_->seek(static_cast<int64_t>(*size - bytes.size()), SeekOrigin::current)) {
+                return false;
+            }
+            cursor_ = 0;
+            end_ = 0;
         }
     }
-
-    return !source_.faulted() && seek(0, SeekOrigin::begin);
 }
 
-size_t Mp3Stream::read(void* destination, size_t bytes) noexcept {
-    const auto bounded = std::min<uint64_t>(bytes, static_cast<uint64_t>(end_ - cursor_));
-    if (bounded == 0) {
-        return 0;
+bool Mp3Stream::confirms_run(const Mp3FrameHeader& candidate, size_t free_format_bytes, SyncFrames count) noexcept {
+    size_t offset = candidate.frame_size(free_format_bytes);
+    for (size_t i = 1; i < static_cast<size_t>(count); ++i) {
+        const auto next = header_at(offset);
+        if (!next || !candidate.compatible_with(*next)) {
+            return false;
+        }
+        const auto size = next->frame_size(free_format_bytes);
+        if (size == 0) {
+            return false;
+        }
+        offset += size;
     }
-    const auto read = source_.read(destination, 1, static_cast<size_t>(bounded));
-    cursor_ += static_cast<int64_t>(read);
-    return read;
+    return peek(offset).size() >= offset;
 }
 
-bool Mp3Stream::seek(int64_t offset, SeekOrigin origin) noexcept {
-    const auto base = origin == SeekOrigin::begin ? start_ : origin == SeekOrigin::current ? cursor_ : end_;
-    if (offset < start_ - base || offset > end_ - base) {
-        return false;
+bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrames count) noexcept {
+    // A free-format header has no frame size until the next sync supplies its distance.
+    const auto first_possible = mp3_header_bytes + candidate.side_info_bytes + candidate.padding;
+    const auto last_possible = mp3_max_frame_bytes - 1 + candidate.padding;
+    for (auto distance = first_possible; distance <= last_possible; ++distance) {
+        const auto next = header_at(distance);
+        if (next && next->unpadded_bytes == 0 && candidate.compatible_with(*next) &&
+            confirms_run(candidate, distance - candidate.padding, count)) {
+            free_format_bytes_ = distance - candidate.padding;
+            return true;
+        }
     }
-    const auto next = base + offset;
-    if (!source_.seek(next, SeekOrigin::begin)) {
-        return false;
+    return false;
+}
+
+std::optional<Mp3FrameHeader> Mp3Stream::find_frame_run() noexcept {
+    while (peek(mp3_header_bytes).size() >= mp3_header_bytes) {
+        const auto header = header_at(0);
+        if (header && (format_.sample_rate == 0 || format_.compatible_with(*header))) {
+            const bool confirmed = header->frame_size(free_format_bytes_) != 0
+                                       ? confirms_run(*header, free_format_bytes_, SyncFrames::search)
+                                       : find_free_format_size(*header, SyncFrames::search);
+            if (confirmed) {
+                return header;
+            }
+        }
+        ++cursor_;
     }
-    cursor_ = next;
-    return true;
+    return std::nullopt;
+}
+
+Mp3Frame Mp3Stream::first_frame() noexcept {
+    std::optional<Mp3FrameHeader> header;
+    if (skip_leading_id3()) {
+        header = header_at(0);
+        if (header && header->unpadded_bytes == 0 &&
+            !find_free_format_size(*header, SyncFrames::anchored_free_format)) {
+            header.reset();
+        }
+        if (!header) {
+            header = find_frame_run();
+        }
+    }
+    if (!header) {
+        return {.reason = source_->faulted() ? KHAOZ_AUDIO_DECODE_IO_FAULT : KHAOZ_AUDIO_DECODE_MALFORMED_DATA};
+    }
+    format_ = *header;
+    return next_frame();
+}
+
+Mp3Frame Mp3Stream::next_frame() noexcept {
+    auto header = header_at(0);
+    if (!header || !format_.compatible_with(*header) ||
+        (header->frame_size(free_format_bytes_) == 0 &&
+         !find_free_format_size(*header, SyncFrames::anchored_free_format))) {
+        header = find_frame_run();
+    }
+    if (!header) {
+        return {.reason = source_->faulted() ? KHAOZ_AUDIO_DECODE_IO_FAULT : KHAOZ_AUDIO_DECODE_NONE};
+    }
+
+    const auto length = header->frame_size(free_format_bytes_);
+    const auto bytes = peek(length);
+    if (source_->faulted()) {
+        return {.reason = KHAOZ_AUDIO_DECODE_IO_FAULT};
+    }
+    if (bytes.size() < length) {
+        return {.reason = KHAOZ_AUDIO_DECODE_MALFORMED_DATA};
+    }
+
+    cursor_ += length;
+    return {bytes.first(length), *header};
 }
 
 } // namespace khaoz::audio

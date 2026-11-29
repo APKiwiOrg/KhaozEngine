@@ -73,9 +73,11 @@ Game-agnostic audio: streaming music, one-shot SFX, protected loops and 3D posit
 The internal native PCM decoder streams a resolved WAV, MP3 or Ogg Vorbis file through
 `KhaozEngine.Native`. Reads preserve the source sample rate and channel order. The native
 library uses miniaudio for 16-bit PCM WAV and MP3 and Xiph vorbisfile for Vorbis.
-It skips Xing, Info and validated VBRI MP3 header frames. It excludes an appended ID3v2.4 tag
-after confirming that the tag starts at an MPEG frame boundary. It checks RIFF chunk boundaries throughout the WAV file and reports truncated PCM
-during reads. The stock OpenAL backends use the managed decoders and require no native decoder
+MP3 decoding starts at a valid header at byte zero or after leading ID3v2 tags and walks forward
+by physical frame size. Starting at any other offset or resuming after a break requires four
+consistent frames. First-frame Xing, Info and VBRI metadata follow the demuxer's field rules.
+Bytes after the final frame are trailer data. A partial MPEG frame is malformed.
+The WAV reader checks RIFF chunk boundaries throughout the file and reports truncated PCM during reads. The stock OpenAL backends use the managed decoders and require no native decoder
 initialization.
 
 ## Refusals

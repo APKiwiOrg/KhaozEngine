@@ -37,3 +37,16 @@ signal='if(between(t,0.06,0.18),0.24*sin(2*PI*431*t),0)|if(between(t,0.06,0.18),
 ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc='${signal}':s=44100" -t 0.32 \
     -c:a libmp3lame -b:a 64k -reservoir 0 -write_xing 0 -id3v2_version 0 -y silence-tone-silence.mp3
 ```
+
+`mp3-framing-48k.mp3` contains eleven 960-byte stereo frames at 48 kHz.
+Its silent regions hold the synthetic sync run used to test that the
+decoder follows whole frames through to the final audio boundary.
+
+```sh
+fixture_work=$(mktemp -d)
+signal='if(between(t,0.10,0.18),0.24*sin(2*PI*431*t),0)|if(between(t,0.10,0.18),0.19*sin(2*PI*647*t),0)'
+ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc='${signal}':s=48000" -t 0.3 \
+    -c:a libmp3lame -b:a 320k -reservoir 0 -write_xing 0 -id3v2_version 0 -y "$fixture_work/high-input.mp3"
+dd if="$fixture_work/high-input.mp3" of=mp3-framing-48k.mp3 bs=960 count=11
+rm -r "$fixture_work"
+```

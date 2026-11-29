@@ -467,7 +467,8 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
                     remove_body_constraints(remove->token);
                 status = execute_remove(preflight.bodies, bodies_, logical_ids_, *remove);
                 if (status == KHAOZ_OK)
-                    std::erase(partitioned_body_ids_, remove->logical_id);
+                    std::erase_if(partitioned_bodies_,
+                                  [&](const auto& body) { return body.logical_id == remove->logical_id; });
             } else if (const auto* velocity = std::get_if<ChangeVelocity>(&entry)) {
                 const auto& command = velocity->value;
                 error = {velocity->logical_id, command.body, index, 0};

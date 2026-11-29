@@ -77,8 +77,8 @@ World options supply the ABI version, gravity and positive body, pair, contact a
 The single-thread solver is the reference. Pooled steps share one synchronous admission and count
 the caller in a budget of at most four threads. Solver entry and workers use round-to-nearest with
 subnormals enabled, and entry restores the caller's floating-point state on exit. Dynamic rounding
-is enabled per source file at these boundaries. The native compile database audit checks that scope.
-Contraction stays off.
+is enabled per source file at these boundaries. The native audit checks the effective compile options
+and keeps FP environment pragmas in the designated header. Contraction stays off.
 
 Each ordered batch has a bounded byte payload, one result slot per operation and a diagnostic with
 the failing index and logical ID where available. Preflight checks capacity and references at each

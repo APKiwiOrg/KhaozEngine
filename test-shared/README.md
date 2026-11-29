@@ -62,8 +62,13 @@ one window while the measured thread allocated nothing (#1391, #1449).
 
 `SerializedReportingTestFramework` keeps xUnit's discovery and scheduling and replaces only the bus.
 Each message is delivered on the thread that reports it, one delivery at a time across threads, so a
-collection leaves nothing queued when it finishes. The test host still flushes fewer than ten cached
-results on its own timer, which stays far inside the budget.
+collection leaves nothing queued in xUnit when it finishes. VSTest has its own cache and can serialize
+pending test starts and results on a timer thread during an allocation window. This work can race the
+runtime's region setup even when its allocation stays within budget and xUnit delivered no messages.
+`KhaozEngine.Game.Tests` sets VSTest's `RunConfiguration.BatchSize` to `1` through its runsettings so
+each start and result flushes on the thread reporting it and leaves the timer with an empty cache.
+To check this path, run `dotnet test` with `--diag <path>` and pass the resulting host log to
+`python3 test-shared/check-vstest-reporting.py <host-log>`.
 
 ## Renderer scene inputs
 

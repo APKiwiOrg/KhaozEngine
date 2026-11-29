@@ -108,7 +108,7 @@ public enum ShaderValidationRefusal
     /// <summary>Refuses a Metal program that is neither a compute stage nor a vertex and fragment pair.</summary>
     MetalProgramStageShapeInvalid,
 
-    /// <summary>Refuses a repeated resource use in one Metal stage.</summary>
+    /// <summary>Refuses a repeated resource use in one Metal stage or two logical bindings sharing a physical argument index.</summary>
     MetalResourceUseDuplicate,
 
     /// <summary>Refuses a cross-compiled Metal stage with no resource-use list.</summary>
@@ -161,4 +161,10 @@ public enum ShaderValidationRefusal
 
     /// <summary>Refuses an assembly that embeds no shader bundle resource.</summary>
     BundleMissing,
+
+    /// <summary>Refuses a bundle lookup whose requested program kind differs from the existing key's kind.</summary>
+    BundleProgramKindMismatch,
+
+    /// <summary>Refuses a bundled Metal buffer index outside 0 through 15.</summary>
+    MetalBundleBufferIndexOutOfRange,
 }

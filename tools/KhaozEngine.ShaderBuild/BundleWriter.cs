@@ -11,7 +11,7 @@ namespace KhaozEngine.ShaderBuild;
 public static class BundleWriter
 {
     public const string Format = "khaoz-shader-bundle";
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 2;
 
     /// <summary>Returns UTF-8 JSON with LF line endings and two-space indents, programs by id then variant.</summary>
     public static byte[] Write(string slangcVersion, IEnumerable<BundleProgram> programs)
@@ -45,9 +45,35 @@ public static class BundleWriter
         json.WriteStartObject();
         json.WriteString("id", program.Id);
         json.WriteString("variant", program.Variant);
-        json.WriteBoolean("vertexPreciseMath", program.VertexPreciseMath);
+        switch (program)
+        {
+            case BundleGraphicsProgram graphics:
+                json.WriteString("kind", "graphics");
+                json.WriteBoolean("vertexPreciseMath", graphics.VertexPreciseMath);
+                WriteBindings(json, graphics.Bindings);
+                WriteStage(json, "vertex", graphics.Vertex);
+                WriteStage(json, "fragment", graphics.Fragment);
+                break;
+            case BundleComputeProgram compute:
+                json.WriteString("kind", "compute");
+                WriteBindings(json, compute.Bindings);
+                json.WriteStartArray("workgroupSize");
+                json.WriteNumberValue(compute.WorkgroupSize.X);
+                json.WriteNumberValue(compute.WorkgroupSize.Y);
+                json.WriteNumberValue(compute.WorkgroupSize.Z);
+                json.WriteEndArray();
+                WriteStage(json, "compute", compute.Compute);
+                break;
+            default:
+                throw new ArgumentException("Unsupported bundle program type.", nameof(program));
+        }
+        json.WriteEndObject();
+    }
+
+    private static void WriteBindings(Utf8JsonWriter json, IReadOnlyList<BundleBinding> bindings)
+    {
         json.WriteStartArray("bindings");
-        foreach (var binding in program.Bindings.OrderBy(b => b.Set).ThenBy(b => b.Binding))
+        foreach (var binding in bindings.OrderBy(b => b.Set).ThenBy(b => b.Binding))
         {
             json.WriteStartObject();
             json.WriteString("name", binding.Name);
@@ -59,9 +85,6 @@ public static class BundleWriter
             json.WriteEndObject();
         }
         json.WriteEndArray();
-        WriteStage(json, "vertex", program.Vertex);
-        WriteStage(json, "fragment", program.Fragment);
-        json.WriteEndObject();
     }
 
     private static void WriteStage(Utf8JsonWriter json, string name, BundleStage stage)
@@ -76,8 +99,15 @@ public static class BundleWriter
 }
 
 /// <summary>One compiled program variant as the bundle records it.</summary>
-public sealed record BundleProgram(
-    string Id, string Variant, bool VertexPreciseMath, IReadOnlyList<BundleBinding> Bindings, BundleStage Vertex, BundleStage Fragment);
+public abstract record BundleProgram(string Id, string Variant, IReadOnlyList<BundleBinding> Bindings);
+
+/// <summary>One compiled graphics program variant as the bundle records it.</summary>
+public sealed record BundleGraphicsProgram(string Id, string Variant, IReadOnlyList<BundleBinding> Bindings,
+    bool VertexPreciseMath, BundleStage Vertex, BundleStage Fragment) : BundleProgram(Id, Variant, Bindings);
+
+/// <summary>One compiled compute program variant as the bundle records it.</summary>
+public sealed record BundleComputeProgram(string Id, string Variant, IReadOnlyList<BundleBinding> Bindings,
+    (uint X, uint Y, uint Z) WorkgroupSize, BundleStage Compute) : BundleProgram(Id, Variant, Bindings);
 
 /// <summary>One stage's declared entry point and its SPIR-V, MSL and HLSL code.</summary>
 public sealed record BundleStage(string EntryPoint, byte[] Spirv, string Msl, string Hlsl);

@@ -2,12 +2,16 @@ using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.Metal.Internal;
 
-/// <summary>The device-free half of loading a compiled program on Metal: its MSL stages, index table and shader set.</summary>
+/// <summary>Maps bundled programs to Metal source, argument indices and shader metadata.</summary>
 internal static class MetalBundledProgram
 {
     /// <summary>The program's two MSL stages with the index table its bundled bindings give.</summary>
     internal static MetalMslProgram Msl(GpuShaderProgram program)
         => new(Stages(program), MetalShaderIndexTable.FromEntries(program.Bindings, program.Id));
+
+    /// <summary>The kernel's MSL and compute-only argument table.</summary>
+    internal static MetalMslProgram Msl(GpuComputeProgram program)
+        => new([Stage(program)], MetalShaderIndexTable.FromComputeEntries(program.Bindings, program.Id));
 
     /// <summary>The runtime compile options a program's stages take, precise vertex math included.</summary>
     internal static GpuShaderCompileOptions Options(GpuShaderProgram program) => new(program.VertexPreciseMath);
@@ -25,6 +29,15 @@ internal static class MetalBundledProgram
         ];
         return new MetalShaderSet(liveness, stages, table, evidence) { Program = program };
     }
+
+    /// <summary>Wrap the compiled kernel with its bundled bindings, workgroup dimensions and source identity.</summary>
+    internal static MetalComputeShader ComputeShader(IDeviceLiveness liveness, MetalCompiledStage stage,
+        MetalShaderIndexTable table, GpuComputeProgram program, GpuEffectiveDiagnosticConfiguration? effective)
+        => new MetalComputeShader(liveness, stage, table, program.ThreadGroupSizeX, program.ThreadGroupSizeY,
+            program.ThreadGroupSizeZ, MetalShaderEvidence.Bundled(Stage(program), program, effective)) { Program = program };
+
+    static MetalMslStage Stage(GpuComputeProgram program)
+        => new(MetalShaderStage.Compute, program.Compute.EntryPoint, program.Compute.Msl);
 
     static MetalMslStage[] Stages(GpuShaderProgram program) =>
     [

@@ -8,14 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// Tripwire tests for the hand-computed C# &lt;-&gt; GLSL std140 UBO layout agreements. The 3D renderer mirrors
-    /// GLSL uniform blocks (in <see cref="ShaderSources"/>) with C# structs and hand-computed byte offsets
-    /// (<see cref="ModelRenderer"/> HeaderBytes/UboBytes, <see cref="SplatParamsData"/> SizeInBytes,
-    /// <see cref="PixelPostProcess"/> buffer sizes). Those agreements were enforced only by "MUST mirror" comments;
-    /// these tests turn them into red/green checks so a drift on EITHER half (struct or shader) fails headlessly
-    /// under plain <c>dotnet test</c>. Every failure message names the drifted pair and where the other half lives.
-    /// </summary>
+    /// <summary>Checks buffer layouts shared by C# and the renderer's GLSL and Slang shaders.</summary>
     public class UboLayoutTests
     {
         [Fact]
@@ -315,7 +308,6 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void EdgeUbo_MarshalSize_EqualsEdgeBufferAllocation()
         {
-            // GLSL: Edge { vec4 OutlineColor; vec4 Texel; vec4 Thresh; vec4 Fade; } = 4 vec4 = 64 bytes (EdgeFrag).
             Assert.Equal(
                 (int)PixelPostProcess.EdgeBufferBytes,
                 Marshal.SizeOf<PixelPostProcess.EdgeUbo>());
@@ -324,22 +316,17 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void FinalUbo_MarshalSize_EqualsFinalBufferAllocation()
         {
-            // GLSL: Final { vec4 Params; } = 1 vec4 = 16 bytes (BlitFrag).
             Assert.Equal(
                 (int)PixelPostProcess.FinalBufferBytes,
                 Marshal.SizeOf<PixelPostProcess.FinalUbo>());
         }
 
         [Fact]
-        public void PaletteScratch_MatchesPaletteBuffer_And_GlslColorsArray()
+        public void PaletteScratch_MatchesPaletteBufferAndColorSlots()
         {
-            // The Pal block is `vec4 Colors[MaxPaletteColors]; vec4 Info;`. The CPU scratch mirrors it flat as
-            // floats, so PaletteScratchFloats * 4 must equal the GPU buffer byte size (PaletteBufferBytes). If they
-            // drift, the palette upload over/under-fills the GPU buffer (PixelPostProcess.PrepareUniforms).
             Assert.Equal(
                 PixelPostProcess.PaletteBufferBytes,
                 (uint)PixelPostProcess.PaletteScratchFloats * sizeof(float));
-            // And the scratch is exactly (MaxPaletteColors + 1) vec4 worth of floats.
             Assert.Equal(
                 (PixelPostProcess.MaxPaletteColors + 1) * 4,
                 PixelPostProcess.PaletteScratchFloats);
@@ -348,7 +335,6 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void FxaaBuffer_IsOneVec4()
         {
-            // GLSL: Fxaa { vec4 Rcp; } = 1 vec4 = 16 bytes (FxaaFrag).
             Assert.Equal(16u, PixelPostProcess.FxaaBufferBytes);
         }
 
@@ -357,7 +343,6 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void BrightUbo_MarshalSize_EqualsBrightBufferAllocation()
         {
-            // GLSL: Bright { vec4 Params; } = 1 vec4 = 16 bytes (BloomBrightFrag).
             Assert.Equal(
                 (int)PixelPostProcess.BrightBufferBytes,
                 Marshal.SizeOf<PixelPostProcess.BrightUbo>());
@@ -366,7 +351,6 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void CompositeUbo_MarshalSize_EqualsCompositeBufferAllocation()
         {
-            // GLSL: Composite { vec4 Params; } = 1 vec4 = 16 bytes (BloomCompositeFrag).
             Assert.Equal(
                 (int)PixelPostProcess.CompositeBufferBytes,
                 Marshal.SizeOf<PixelPostProcess.CompositeUbo>());
@@ -375,7 +359,6 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void ToneUbo_MarshalSize_EqualsToneBufferAllocation()
         {
-            // GLSL: Tone { vec4 Params; } = 1 vec4 = 16 bytes (TonemapFrag).
             Assert.Equal(16u, PixelPostProcess.ToneBufferBytes);
             Assert.Equal(
                 (int)PixelPostProcess.ToneBufferBytes,
@@ -385,7 +368,6 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void ApplyUbo_MarshalSize_EqualsApplyBufferAllocation()
         {
-            // GLSL: Apply { vec4 Params; } = 1 vec4 = 16 bytes (DistortionApplyFrag).
             Assert.Equal(16u, PixelPostProcess.ApplyBufferBytes);
             Assert.Equal(
                 (int)PixelPostProcess.ApplyBufferBytes,
@@ -393,11 +375,8 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void BlurScratch_MatchesBlurBuffer_And_GlslWeightsArray()
+        public void BlurScratch_MatchesBlurBufferAndWeightSlots()
         {
-            // The Blur block is `vec4 Texel; vec4 Params; vec4 Weights[BlurWeightSlots];`. The CPU scratch mirrors
-            // it flat as floats, so BlurScratchFloats * 4 must equal the GPU buffer byte size (BlurBufferBytes). If
-            // they drift, the per-axis blur upload over/under-fills the GPU buffer (PixelPostProcess.PrepareUniforms).
             Assert.Equal(
                 PixelPostProcess.BlurBufferBytes,
                 (uint)PixelPostProcess.BlurScratchFloats * sizeof(float));
@@ -410,13 +389,10 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void BloomBlurFrag_WeightsArray_SizedByBlurWeightSlots()
+        public void BloomBlurShader_WeightsArray_SizedByBlurWeightSlots()
         {
-            // BloomBlurFrag declares Weights[9] (BlurWeightSlots). Build the GLSL spelling from the C# constant so
-            // the array size and PixelPostProcess.BlurWeightSlots stay coupled.
-            string weightsArray = "vec4 Weights[" + PixelPostProcess.BlurWeightSlots + "];";
-            Assert.True(ShaderSources.BloomBlurFrag.Contains(weightsArray),
-                $"BloomBlurFrag lost '{weightsArray}': the blur weight slot count drifted from PixelPostProcess.BlurWeightSlots ({PixelPostProcess.BlurWeightSlots}). Fix ShaderSources.BloomBlurFrag or the constant.");
+            string weightsArray = "float4 Weights[" + PixelPostProcess.BlurWeightSlots + "];";
+            Assert.Contains(weightsArray, SourceSweep.Render3DSource("Shaders/post/bloomBlur.slang"));
         }
 
         // ---- GLSL <-> C# constant agreement (string assertions against the embedded shader sources) ----
@@ -785,13 +761,10 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void PaletteFrag_ColorsArray_SizedByMaxPaletteColors()
+        public void PaletteShader_ColorsArray_SizedByMaxPaletteColors()
         {
-            // The palette-quantize block declares Colors[MaxPaletteColors]. Build the GLSL spelling from the C#
-            // constant so the palette buffer sizing and the shader array stay coupled. Other half: ShaderSources.PaletteFrag.
-            string colorsArray = "vec4 Colors[" + PixelPostProcess.MaxPaletteColors + "];";
-            Assert.True(ShaderSources.PaletteFrag.Contains(colorsArray),
-                $"PaletteFrag lost '{colorsArray}': the palette size drifted from PixelPostProcess.MaxPaletteColors ({PixelPostProcess.MaxPaletteColors}). Fix ShaderSources.PaletteFrag or the constant.");
+            string colorsArray = "float4 Colors[" + PixelPostProcess.MaxPaletteColors + "];";
+            Assert.Contains(colorsArray, SourceSweep.Render3DSource("Shaders/post/palette.slang"));
         }
     }
 }

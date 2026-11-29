@@ -11,7 +11,8 @@ internal static class RendererPerfColdCollector
     internal static RendererPerfColdResult Collect(RendererPerfCompilerInventory inventory, RendererPerfSchedule schedule, GpuDeviceContext diagnostic,
         GpuEffectiveDiagnosticConfiguration production, RendererPerfUnitBudget budget,
         Func<GpuBackendKind, RendererPerfReadReservation?> reserveReport,
-        Action<RendererPerfReadReservation, int> commitReportBytes)
+        Action<RendererPerfReadReservation, int> commitReportBytes,
+        IGpuShaderProgramSource? programSource = null)
     {
         var failures = ImmutableArray.CreateBuilder<GpuDiagnosticFailure>();
         var pipelines = ImmutableArray.CreateBuilder<GpuPipelineCompilerReport>();
@@ -46,7 +47,8 @@ internal static class RendererPerfColdCollector
                     if (reservation != expected) throw new InvalidOperationException("The compiler read reservation substituted its fixed profile.");
                     budget.Check("renderer.graph.before");
                     attempted[(int)recipe.Kind]++;
-                    object pipeline = RendererPerfReplayGraph.Create(inventory, recipe, diagnostic.GpuDevice.Factory, graph, budget);
+                    object pipeline = RendererPerfReplayGraph.Create(inventory, recipe, diagnostic.GpuDevice.Factory,
+                        diagnostic.Backend, programSource, graph, budget);
                     if (pipeline is not IGpuBudgetedPipelineDiagnostics reader)
                         throw new NotSupportedException("Replay requires the optional budgeted compiler reader.");
                     if (pipeline is not IGpuPipelineConstructionDiagnostics construction)

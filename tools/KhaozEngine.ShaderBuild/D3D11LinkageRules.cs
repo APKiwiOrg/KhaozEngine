@@ -75,27 +75,42 @@ public static class D3D11LinkageRules
     /// <summary>Within each register file a binding's register is its rank in set then binding order.</summary>
     public static void RequireRegisters(IReadOnlyList<BundleBinding> bindingsBySetThenBinding)
     {
-        var next = new Dictionary<BundleResourceKind, int>();
+        var next = new Dictionary<char, int>();
         foreach (var binding in bindingsBySetThenBinding)
         {
-            var expected = next.GetValueOrDefault(binding.Kind);
+            var file = RegisterFileFor(binding.Kind).Letter;
+            var expected = next.GetValueOrDefault(file);
             if (binding.HlslRegister != expected)
             {
-                var file = binding.Kind switch
-                {
-                    BundleResourceKind.UniformBuffer => 'b',
-                    BundleResourceKind.TextureReadOnly => 't',
-                    _ => 's',
-                };
                 throw new ShaderBuildException(
                     ShaderBuildFailure.ManifestInvalid,
                     $"Shader parameter '{binding.Name}' takes HLSL register {file}{binding.HlslRegister} where the Direct3D 11 layout rule gives {file}{expected}. "
-                    + "Within each register file (b, t, s), declare the parameters in set then binding order.")
+                    + "Within each register file (b, t, s, u), declare the parameters in set then binding order.")
                 { Parameter = binding.Name };
             }
-            next[binding.Kind] = expected + 1;
+            next[file] = expected + 1;
         }
     }
+
+    internal static void RequireGraphicsBindings(IReadOnlyList<BundleBinding> bindings)
+    {
+        foreach (var binding in bindings)
+        {
+            if (RegisterFileFor(binding.Kind).Letter != 'u') continue;
+            throw new ShaderBuildException(ShaderBuildFailure.ManifestInvalid,
+                $"Graphics shader parameter '{binding.Name}' requires a UAV, which the Direct3D 11 backend binds only for compute.")
+            { Parameter = binding.Name };
+        }
+    }
+
+    internal static (char Letter, string Category) RegisterFileFor(BundleResourceKind kind) => kind switch
+    {
+        BundleResourceKind.UniformBuffer => ('b', "constantBuffer"),
+        BundleResourceKind.TextureReadOnly or BundleResourceKind.StructuredBufferReadOnly => ('t', "shaderResource"),
+        BundleResourceKind.Sampler => ('s', "samplerState"),
+        BundleResourceKind.TextureReadWrite or BundleResourceKind.StructuredBufferReadWrite => ('u', "unorderedAccess"),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The resource kind has no HLSL register file."),
+    };
 
     // Slang reports a struct field's location relative to its parent, so the location sums down the path. An
     // inout varying lists one binding per direction.

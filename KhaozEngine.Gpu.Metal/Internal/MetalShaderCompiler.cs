@@ -113,7 +113,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         internal MetalShaderSet CreateShaderSet(GpuShaderProgram program)
         {
             MetalMslProgram msl = MetalBundledProgram.Msl(program);
-            MetalCompiledStage[] stages = CompileOnMacOs(msl, MetalBundledProgram.Options(program));
+            MetalCompiledStage[] stages = CompileOnMacOs(msl, MetalBundledProgram.Options(program), program.Id);
             return MetalBundledProgram.ShaderSet(_liveness, stages, _tables.Canonical(msl.Table), program, _effective);
         }
 
@@ -130,24 +130,30 @@ namespace KhaozEngine.Gpu.Metal.Internal
             return new MetalComputeShader(_liveness, stages[0], _tables.Canonical(program.Table), x, y, z, evidence);
         }
 
-        /// <summary>
-        /// THE BOUNDARY BETWEEN THE TWO HALVES, and the only member here that touches Metal. Everything above it
-        /// is device-free; everything it does is one <c>newLibraryWithSource:</c> and one
-        /// <c>newFunctionWithName:</c> per stage.
-        /// <para>
-        /// INTERNAL RATHER THAN PRIVATE because it is the seat of the one claim only a device can settle: that
-        /// Metal accepts what this engine emits. <c>MetalShaderGpuTests</c> drives it with a hand-built program
-        /// to reach the REJECTION path, which no shipped shader can produce and which would otherwise be the one
-        /// branch on the device half with no coverage at all.
-        /// </para>
-        /// <para>
-        /// A failure part way through releases what already landed rather than leaking it: a shader set is only
-        /// ever handed out whole, so there is no owner for a partial one.
-        /// </para>
-        /// </summary>
+        /// <summary>Compile bundled MSL and retain the kernel's exact argument table and workgroup dimensions.</summary>
+        [SupportedOSPlatform("macos")]
+        internal MetalComputeShader CreateComputeShader(GpuComputeProgram program)
+        {
+            MetalMslProgram msl = MetalBundledProgram.Msl(program);
+            MetalCompiledStage stage = CompileOnMacOs(msl, bundleProgramId: program.Id)[0];
+            try
+            {
+                return MetalBundledProgram.ComputeShader(_liveness, stage, _tables.Canonical(msl.Table), program, _effective);
+            }
+            catch
+            {
+                using ObjCAutoreleasePool pool = ObjCAutoreleasePool.Enter();
+                stage.Function.Release();
+                stage.Library.Release();
+                throw;
+            }
+        }
+
+        /// <summary>Compile each stage and resolve its entry point, releasing completed stages if a later stage fails.</summary>
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal MetalCompiledStage[] CompileOnMacOs(MetalMslProgram program, GpuShaderCompileOptions options = default)
+        internal MetalCompiledStage[] CompileOnMacOs(MetalMslProgram program, GpuShaderCompileOptions options = default,
+            string? bundleProgramId = null)
         {
             using ObjCAutoreleasePool pool = ObjCAutoreleasePool.Enter();
 
@@ -157,7 +163,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 foreach (MetalMslStage stage in program.Stages)
                 {
                     MTLCompileOptions nativeOptions = NewPinnedOptions(stage.Stage, options);
-                    try { compiled.Add(CompileStage(stage, nativeOptions)); }
+                    try { compiled.Add(CompileStage(stage, nativeOptions, bundleProgramId)); }
                     finally { nativeOptions.Release(); }
                 }
 
@@ -176,7 +182,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        MetalCompiledStage CompileStage(MetalMslStage stage, MTLCompileOptions options)
+        MetalCompiledStage CompileStage(MetalMslStage stage, MTLCompileOptions options, string? bundleProgramId)
         {
             string where = stage.Stage.ToString().ToLowerInvariant() + " stage '" + stage.EntryPointName + "'";
 
@@ -190,34 +196,41 @@ namespace KhaozEngine.Gpu.Metal.Internal
                     "the native Metal device rejected the emitted MSL for the " + where + ": "
                     + (error.IsNull ? "-newLibraryWithSource:options:error: answered nil and wrote no NSError, "
                         + "which means the failure is not a compile error at all." : diagnostic)
-                    + " The source that failed is SPIRV-Cross output rather than anything hand-written, so the "
-                    + "line number above is a line of emitted MSL: cross-compile the GLSL with "
-                    + "ShaderValidation.ValidatePair to see it.")
+                    + (bundleProgramId is null
+                        ? " The diagnostic refers to SPIRV-Cross output. Use ShaderValidation.ValidatePair to see the emitted MSL."
+                        : $" The diagnostic refers to the MSL bundled for '{bundleProgramId}'."))
                 {
+                    Label = bundleProgramId,
                     Stage = stage.Stage.ToGpu(),
                     EntryPoint = stage.EntryPointName,
                     Diagnostic = diagnostic,
                     NativeDiagnosticMissing = error.IsNull,
-                    SourceOrigin = "SPIRV-Cross output",
+                    SourceOrigin = bundleProgramId is null ? "SPIRV-Cross output" : "bundled MSL",
                 };
             }
 
-            MTLFunction function = library.NewFunction(NSString.FromManaged(stage.EntryPointName));
-            if (function.IsNull)
+            try
+            {
+                MTLFunction function = library.NewFunction(NSString.FromManaged(stage.EntryPointName));
+                if (function.IsNull)
+                {
+                    throw new ShaderValidationException(ShaderValidationRefusal.MetalLibraryFunctionMissing,
+                        "The MSL for the " + where + " compiled, but the library carries no function of that name.")
+                    {
+                        Label = bundleProgramId,
+                        Stage = stage.Stage.ToGpu(),
+                        EntryPoint = stage.EntryPointName,
+                        Policy = "M-S5",
+                    };
+                }
+
+                return new MetalCompiledStage(stage.Stage, library, function);
+            }
+            catch
             {
                 library.Release();
-                throw new ShaderValidationException(ShaderValidationRefusal.MetalLibraryFunctionMissing,
-                    "the emitted MSL for the " + where + " compiled, but the library carries no function of that "
-                    + "name. The name was READ out of the emission rather than assumed (M-S5), so this means the "
-                    + "entry-point parse and Metal disagree about what the function is called.")
-                {
-                    Stage = stage.Stage.ToGpu(),
-                    EntryPoint = stage.EntryPointName,
-                    Policy = "M-S5",
-                };
+                throw;
             }
-
-            return new MetalCompiledStage(stage.Stage, library, function);
         }
 
         // The pin, applied. Written every time rather than cached on the device, because MTLCompileOptions is

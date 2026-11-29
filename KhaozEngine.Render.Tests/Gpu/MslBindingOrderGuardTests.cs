@@ -6,40 +6,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// The Metal binding-order guard, from both sides: every case is REAL SHIPPED SOURCE with one line moved or
-    /// one expression dropped, and every one is proved to pass again the moment the perturbation is undone, so a
-    /// guard that had started rejecting everything would fail here rather than look like a pass.
-    /// <para>
-    /// <b>HALF OF THESE FACTS INVERTED IN 18.0.0, AND THEY ARE REWRITTEN RATHER THAN DELETED.</b> Row 10 (#693)
-    /// made the engine AUTHOR each resource's Metal index, walking the reflected layout in ascending
-    /// <c>(set, binding)</c>, so a stage's emitted indices are in binding order by construction. That is exactly
-    /// the property <c>MslBindingOrder.CheckStage</c> existed to enforce, and its premise (the cross-compiler
-    /// numbers a stage's arguments in FIRST-REFERENCE order) is simply false now. The check is inert: it cannot
-    /// fire on any input. So the three first-reference cases below assert that the perturbed source is now
-    /// ACCEPTED, which is the honest record of what changed and is what makes the deletion in
-    /// <see href="https://github.com/APKiwiOrg/KhaozEngine/issues/604">#604</see> a removal of dead code rather
-    /// than a loosening.
-    /// </para>
-    /// <para>
-    /// <b>AND THE PREFIX CHECK IS GONE.</b> <c>CheckPrefix</c> tested a property of the SHADER (which elements
-    /// each stage reads) rather than of the numbering, so it went on throwing after row 10 and was the last
-    /// mechanical enforcement of the one-uniform-buffer-per-pipeline rule. #604 retired both,
-    /// once the shaders it blocked had been rewritten. Its two cases are kept and inverted for the same reason
-    /// the first-reference ones are: a deleted row records nothing, and an inverted one says exactly which
-    /// refusal stopped happening.
-    /// </para>
-    /// <para>
-    /// These are plain <c>[Fact]</c>s. The whole check is a text read of a cross-compile, so it runs in the fast
-    /// GPU-free lane on every push, which is the entire point: the three shipped bugs of this shape were each
-    /// found by an image golden or a bisect, days later and on one backend only.
-    /// </para>
-    /// <para>
-    /// Line endings are NORMALISED to LF and then run BOTH ways, exactly as
-    /// <see cref="OceanFftShaderValidationTests"/> does and for the same reason: the sources are C# verbatim
-    /// string literals, so a Windows checkout carries CRLF and a <c>"\n"</c> marker silently never matches.
-    /// </para>
-    /// </summary>
+    /// <summary>GLSL resource layout and emitted Metal argument checks, including legacy water regressions.</summary>
     public sealed class MslBindingOrderGuardTests
     {
         // ---- 1. The graphics pair, which had no guard at all before 17.36.0 -------------------------------
@@ -170,47 +137,6 @@ void main() { o = texture(sampler2D(A, S), vec2(0.5)); }";
             declared.Sort(static (a, b) => a.Item1 != b.Item1 ? a.Item1.CompareTo(b.Item1) : a.Item2.CompareTo(b.Item2));
             return declared.ToArray();
         }
-
-        // ---- 2. The compute guard, which could not see a same-kind swap before 17.36.0 -------------------
-
-        /// <summary>
-        /// TWO STORAGE BUFFERS SWAPPING, THE COMPUTE HALF OF THE SAME INVERSION. Metal spells both
-        /// <c>device T&amp;</c> and the reflection calls both <c>StructuredBufferReadWrite</c>, so nothing about
-        /// their KINDS distinguishes them, which is why the kind-comparing guard was blind to this and the id
-        /// join was not. The column pass reads the work buffer (binding 1) and then the foam accumulator
-        /// (binding 2), and lifting the foam read above the work reads used to swap their Metal slots. The
-        /// authored indices follow binding order, so it no longer does.
-        /// </summary>
-        [Fact]
-        public void TheColumnPassWithItsFoamReadLifted_IsAcceptedBecauseTheIndexIsAuthored()
-        {
-            string lf = OceanComputeShaders.ColumnPass(32).Replace("\r\n", "\n");
-
-            // Both are std430 storage buffers, which is precisely why the ORDER-OF-KINDS check cannot see this
-            // swap and the SPIR-V id join can.
-            Assert.Contains("layout(std430, set = 0, binding = 1) buffer WorkBuf", lf);
-            Assert.Contains("layout(std430, set = 0, binding = 2) buffer FoamBuf", lf);
-
-            const string foamRead = "    uint fiLo = ";
-            const string workLoop = "    uint stride = ";
-            int start = lf.IndexOf(foamRead, System.StringComparison.Ordinal);
-            int end = lf.IndexOf("\n    Foam[fiLo]", System.StringComparison.Ordinal);
-            Assert.True(start > 0 && end > start);
-            string block = lf[start..(end + 1)];
-
-            foreach (string source in new[] { lf, lf.Replace("\n", "\r\n") })
-            {
-                string nl = NewlineOf(source);
-                string moved = block.Replace("\n", nl);
-                string broken = source.Replace(moved, "").Replace(workLoop, moved + workLoop);
-                Assert.NotEqual(source, broken);
-
-                ShaderValidation.ValidateCompute(broken, "ColumnPassWithTheFoamReadLifted");
-                ShaderValidation.ValidateCompute(source, "ColumnPassUnmodified");
-            }
-        }
-
-        // ---- 3. The false-positive budget ----------------------------------------------------------------
 
         [Theory]
         [InlineData("DeadStripped", DeadStrippedFragment)]

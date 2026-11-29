@@ -1,6 +1,9 @@
 using System;
+using System.Linq;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
@@ -24,6 +27,84 @@ namespace KhaozEngine.Tests.Render3D
     public sealed class OceanFftFramePrepareTests
     {
         const float Dt = 1f / 60f;
+        static readonly string[] Passes = ["ocean.column", "ocean.row"];
+        static readonly int[] BundledResolutions = [32, 64, 128, 256];
+
+        public static TheoryData<string, int> Variants
+        {
+            get
+            {
+                var cases = new TheoryData<string, int>();
+                foreach (string id in Passes)
+                for (int resolution = OceanSpectrum.MinResolution; resolution <= OceanSpectrum.MaxResolution; resolution *= 2)
+                    cases.Add(id, resolution);
+                return cases;
+            }
+        }
+
+        [Theory, MemberData(nameof(Variants))]
+        public void Every_ocean_variant_matches_its_producers_layout_and_workgroup(string id, int resolution)
+        {
+            using var device = new OpenListTrackingGpuDevice { ObserveComputePipelines = true };
+            using var producer = new OceanFftProducer(device);
+            var settings = OceanSettings();
+            settings.SeaState.CascadeResolution = resolution;
+            producer.Prepare(settings, 0f, wantOcean: true);
+
+            var observed = device.ComputePipelines.ToDictionary(p => p.Program.Id, StringComparer.Ordinal);
+            Assert.Equal(Passes, observed.Keys.Order(StringComparer.Ordinal));
+
+            GpuShaderBinding[] bindings = id == "ocean.row"
+            ?
+            [
+                new("Params", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+                new("H0Buf", 0, 1, GpuResourceKind.StructuredBufferReadWrite, 1, 0),
+                new("WorkBuf", 0, 2, GpuResourceKind.StructuredBufferReadWrite, 2, 1),
+            ]
+            :
+            [
+                new("Params", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+                new("WorkBuf", 0, 1, GpuResourceKind.StructuredBufferReadWrite, 1, 0),
+                new("FoamBuf", 0, 2, GpuResourceKind.StructuredBufferReadWrite, 2, 1),
+                new("OceanMap", 0, 3, GpuResourceKind.TextureReadWrite, 0, 2),
+            ];
+
+            var pipeline = observed[id];
+            Assert.Equal(("n" + resolution, "computeMain"), (pipeline.Program.Variant, pipeline.Program.Compute.EntryPoint));
+            Assert.Equal(bindings, pipeline.Program.Bindings);
+            Assert.Equal(bindings.Select(binding => new GpuResourceLayoutElement(
+                binding.Name, binding.Kind, GpuShaderStages.Compute)), Assert.Single(pipeline.Layouts).Elements);
+            Assert.Equal(((uint)resolution / 2, 1u, 1u), pipeline.GroupSize);
+            AssertEmittedSlots(pipeline.Program.Compute, bindings);
+        }
+
+        static void AssertEmittedSlots(GpuShaderStageCode code, GpuShaderBinding[] bindings)
+        {
+            Assert.Equal(bindings.Length, Regex.Matches(code.Msl, @"\[\[\s*(?:buffer|texture|sampler)\(\d+\)\s*\]\]").Count);
+            Assert.Equal(bindings.Length, Regex.Matches(code.Hlsl, @"\bregister\s*\(").Count);
+            foreach (var binding in bindings)
+            {
+                string name = @"\b" + Regex.Escape(binding.Name) + @"(?:_\d+)?\s*";
+                string space = binding.Kind == GpuResourceKind.TextureReadWrite ? "texture" : "buffer";
+                string register = binding.Kind == GpuResourceKind.UniformBuffer ? "b" : "u";
+                Assert.Matches(name + $@"\[\[\s*{space}\({binding.MetalIndex}\)\s*\]\]", code.Msl);
+                Assert.Matches(name + $@":\s*register\({register}{binding.HlslRegister}\)", code.Hlsl);
+            }
+        }
+
+        [Fact]
+        public void The_shipped_compute_bundles_contain_every_ocean_variant_and_no_other_kernels()
+        {
+            var expected = from id in Passes
+                           from resolution in BundledResolutions
+                           select $"KhaozEngine.Render3D:{id}:n{resolution}";
+            var discovered = ShippedShaderBundles.ComputeEntries()
+                .Select(entry => $"{entry.Assembly}:{entry.Program.Id}:{entry.Program.Variant}");
+            Assert.Equal(expected.Order(StringComparer.Ordinal), discovered.Order(StringComparer.Ordinal));
+
+            var renderBundle = GpuShaderBundle.FromAssembly(typeof(OceanFftProducer).Assembly);
+            Assert.DoesNotContain(renderBundle.Programs, program => program.Id.StartsWith("ocean.", StringComparison.Ordinal));
+        }
 
         static WaterSettings OceanSettings()
         {
@@ -34,6 +115,157 @@ namespace KhaozEngine.Tests.Render3D
             settings.SeaState.CascadeResolution = 32;
             return settings;
         }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Column_refusal_preserves_the_current_resources_and_allows_retry(bool replacing)
+        {
+            using var device = new OpenListTrackingGpuDevice();
+            bool refuse = false;
+            using var decorator = new ShaderOverrideGpuDevice(device, source => source, computeRefusal: program =>
+                refuse && program.Id == "ocean.column"
+                    ? new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
+                        program.Id, program.Variant, typeof(ShaderOverrideGpuDevice))
+                    : null);
+            using var producer = new OceanFftProducer(decorator);
+            using var frameList = device.Factory.CreateCommandList();
+            var settings = OceanSettings();
+            if (replacing)
+                Frame(device, producer, settings, 0f, frameList);
+            else
+                producer.Prepare(settings, 0f, wantOcean: false);
+            var originalMap = producer.Map;
+            var originalResources = LiveResources(device);
+            settings.SeaState.CascadeResolution = 64;
+
+            refuse = true;
+            var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(
+                () => producer.Prepare(settings, Dt, wantOcean: true));
+            Assert.Equal((GpuCompiledShaderRefusal.CompiledProgramsUnavailable, "ocean.column", "n64", typeof(ShaderOverrideGpuDevice)),
+                (refusal.Reason, refusal.ProgramId, refusal.Variant, refusal.FactoryType));
+            Assert.Same(originalMap, producer.Map);
+            Assert.Equal(originalResources, LiveResources(device));
+
+            refuse = false;
+            Frame(device, producer, settings, Dt, frameList);
+            Assert.Equal(64, producer.Resolution);
+            Assert.NotSame(originalMap, producer.Map);
+            producer.Dispose();
+            Assert.Empty(LiveResources(device));
+        }
+
+        [Fact]
+        public void A_native_column_refusal_during_prepare_keeps_the_previous_bake()
+        {
+            using var device = new OpenListTrackingGpuDevice();
+            using var producer = new OceanFftProducer(device);
+            using var frameList = device.Factory.CreateCommandList();
+            var settings = OceanSettings();
+            Frame(device, producer, settings, 0f, frameList);
+            var originalMap = producer.Map;
+            var originalResources = LiveResources(device);
+            settings.SeaState.CascadeResolution = 64;
+            var expected = new NotSupportedException("planned native compute refusal");
+            device.NativeComputeRefusal = program => program.Id == "ocean.column" && program.Variant == "n64"
+                ? expected
+                : null;
+
+            var refusal = Assert.Throws<NotSupportedException>(() => producer.Prepare(settings, Dt, wantOcean: true));
+
+            Assert.Same(expected, refusal);
+            var column = Assert.Single(device.ComputeShaders, shader => shader.Program is { Id: "ocean.column", Variant: "n64" });
+            Assert.True(column.CompilationReady);
+            Assert.False(column.DeviceReady);
+            Assert.Same(originalMap, producer.Map);
+            Assert.Equal(originalResources, LiveResources(device));
+
+            device.NativeComputeRefusal = null;
+            producer.Prepare(settings, Dt, wantOcean: true);
+            Assert.Equal(64, producer.Resolution);
+            Assert.NotSame(originalMap, producer.Map);
+            var replacement = device.ComputeShaders.Where(shader => !shader.Disposed).ToArray();
+            Assert.Equal(Passes, replacement.Select(shader => shader.Program!.Id).Order(StringComparer.Ordinal));
+            Assert.All(replacement, shader => Assert.True(shader.DeviceReady));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_failure_while_allocating_or_priming_discards_only_the_replacement(bool duringPrime)
+        {
+            using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+            using var producer = new OceanFftProducer(device);
+            using var frameList = device.Factory.CreateCommandList();
+            var settings = OceanSettings();
+            Frame(device, producer, settings, 0f, frameList);
+            var originalMap = producer.Map;
+            var originalResources = LiveResources(device);
+
+            settings.SeaState.CascadeResolution = 64;
+            var failure = new InvalidOperationException("planned replacement failure");
+            if (duringPrime)
+                device.BeforeBegin = () => throw failure;
+            else
+                device.Resources.ResourceSetCreationFailure = _ =>
+                {
+                    Assert.Contains(device.PendingTextureSetup, texture => texture.Width == 64 && !texture.Disposed);
+                    return failure;
+                };
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => producer.Prepare(settings, Dt, wantOcean: true)));
+
+            Assert.Same(originalMap, producer.Map);
+            Assert.Equal(originalResources, LiveResources(device));
+            Assert.Empty(device.PendingTextureSetup);
+            Assert.False(device.SetupReferencedDisposedTexture);
+            device.BeforeBegin = null;
+            device.Resources.ResourceSetCreationFailure = null;
+            Frame(device, producer, settings, Dt, frameList);
+            Assert.Equal(64, producer.Resolution);
+            producer.Dispose();
+            Assert.Empty(LiveResources(device));
+        }
+
+        [Fact]
+        public void A_failed_setup_drain_leaves_the_rejected_textures_alive_until_retry()
+        {
+            using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+            using var producer = new OceanFftProducer(device);
+            using var frameList = device.Factory.CreateCommandList();
+            var settings = OceanSettings();
+            Frame(device, producer, settings, 0f, frameList);
+            var originalMap = producer.Map;
+            settings.SeaState.CascadeResolution = 64;
+            device.Resources.FailResourceSetCreationAfter(successfulCreates: 1);
+            var drainFailure = new InvalidOperationException("planned setup drain failure");
+            device.BeforeWaitForIdle = () => throw drainFailure;
+            Exception failure;
+            try
+            {
+                failure = Assert.Throws<InvalidOperationException>(() => producer.Prepare(settings, Dt, wantOcean: true));
+            }
+            finally { device.BeforeWaitForIdle = null; }
+
+            Assert.Same(drainFailure, failure);
+            Assert.Same(originalMap, producer.Map);
+            var rejectedTextures = device.PendingTextureSetup.ToArray();
+            Assert.NotEmpty(rejectedTextures);
+            Assert.All(rejectedTextures, texture => Assert.False(texture.Disposed));
+
+            device.Resources.ThrowOnResourceSetCreate = 0;
+            Frame(device, producer, settings, Dt, frameList);
+            Assert.Equal(64, producer.Resolution);
+            Assert.All(rejectedTextures, texture => Assert.True(texture.Disposed));
+            Assert.False(device.SetupReferencedDisposedTexture);
+        }
+
+        static IDisposable[] LiveResources(OpenListTrackingGpuDevice device) =>
+        [
+            .. device.Resources.Buffers.Where(b => !b.Disposed),
+            .. device.Resources.Textures.Where(t => !t.Disposed),
+            .. device.Resources.ResourceSets.Where(s => !s.Disposed),
+            .. device.ComputeShaders.Where(s => !s.Disposed),
+        ];
 
         // One frame the way the water renderer drives it: prepare with nothing open, then record into the frame's
         // list, which is already recording (that is the whole point - Record must be safe there).

@@ -79,6 +79,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// </summary>
     internal sealed class MetalShaderIndexTable
     {
+        const int MaxBundledBufferIndex = 15;
+
         readonly Dictionary<MetalIndexTableKey, MetalIndexTableEntry> _entries;
         readonly GpuResourceLayoutDescription[] _layouts;
 
@@ -253,11 +255,24 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
         /// <summary>Build the table for a compiled program from its bundled bindings, every binding visible to both stages.</summary>
         internal static MetalShaderIndexTable FromEntries(IReadOnlyList<GpuShaderBinding> bindings, string label)
+            => FromEntries(bindings, label, [MetalShaderStage.Vertex, MetalShaderStage.Fragment]);
+
+        /// <summary>Build the compute-only table from a compiled kernel's bundled bindings.</summary>
+        internal static MetalShaderIndexTable FromComputeEntries(IReadOnlyList<GpuShaderBinding> bindings, string label)
+            => FromEntries(bindings, label, [MetalShaderStage.Compute]);
+
+        static MetalShaderIndexTable FromEntries(IReadOnlyList<GpuShaderBinding> bindings, string label,
+            ReadOnlySpan<MetalShaderStage> stages)
         {
             ArgumentNullException.ThrowIfNull(bindings);
 
+            GpuShaderStages visibility = GpuShaderStages.None;
+            foreach (MetalShaderStage stage in stages) visibility |= stage.ToGpu();
+            GpuShaderStages? refusalStage = stages.Length == 1 ? visibility : null;
+
             var sets = new List<List<GpuResourceLayoutElement>>();
             var entries = new Dictionary<MetalIndexTableKey, MetalIndexTableEntry>();
+            var occupied = new HashSet<MetalIndexTableEntry>();
             foreach (GpuShaderBinding binding in bindings.OrderBy(b => b.Set).ThenBy(b => b.Binding))
             {
                 while (sets.Count <= binding.Set) sets.Add([]);
@@ -269,6 +284,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                         + "bindings here, so one Metal argument would answer for both.")
                     {
                         Label = label,
+                        Stage = refusalStage,
                         Set = binding.Set,
                         Binding = binding.Binding,
                     };
@@ -283,17 +299,43 @@ namespace KhaozEngine.Gpu.Metal.Internal
                         + "position matches it.")
                     {
                         Label = label,
+                        Stage = refusalStage,
                         Set = binding.Set,
                         Binding = binding.Binding,
                         ElementCount = elements.Count,
                     };
                 }
 
-                elements.Add(new GpuResourceLayoutElement(binding.Name, binding.Kind,
-                    GpuShaderStages.Vertex | GpuShaderStages.Fragment));
                 var entry = new MetalIndexTableEntry(MetalIndexSpaces.For(binding.Kind), binding.MetalIndex);
-                entries.Add(new MetalIndexTableKey(binding.Set, binding.Binding, MetalShaderStage.Vertex), entry);
-                entries.Add(new MetalIndexTableKey(binding.Set, binding.Binding, MetalShaderStage.Fragment), entry);
+                if (entry.Space == MetalIndexSpace.Buffer && (uint)entry.Index > MaxBundledBufferIndex)
+                {
+                    throw new ShaderValidationException(ShaderValidationRefusal.MetalBundleBufferIndexOutOfRange,
+                        $"{label}: Metal buffer index {Text(entry.Index)} for '{binding.Name}' must be in 0 to {MaxBundledBufferIndex}.")
+                    {
+                        Label = label,
+                        Stage = refusalStage,
+                        Set = binding.Set,
+                        Binding = binding.Binding,
+                        ArgumentIndex = entry.Index,
+                    };
+                }
+                if (!occupied.Add(entry))
+                {
+                    throw new ShaderValidationException(ShaderValidationRefusal.MetalResourceUseDuplicate,
+                        $"{label}: '{binding.Name}' shares Metal {entry.Space.Word()} index {Text(entry.Index)} with another binding.")
+                    {
+                        Label = label,
+                        Stage = refusalStage,
+                        Set = binding.Set,
+                        Binding = binding.Binding,
+                        Space = entry.Space.Word(),
+                        ArgumentIndex = entry.Index,
+                    };
+                }
+
+                elements.Add(new GpuResourceLayoutElement(binding.Name, binding.Kind, visibility));
+                foreach (MetalShaderStage stage in stages)
+                    entries.Add(new MetalIndexTableKey(binding.Set, binding.Binding, stage), entry);
             }
 
             var layouts = new GpuResourceLayoutDescription[sets.Count];

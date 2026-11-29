@@ -1,6 +1,7 @@
 {
   "programs": [
     { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
-    { "id": "sprite-precise", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true }
+    { "id": "sprite-precise", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true },
+    { "id": "shared-scratch", "source": "sharedScratch.slang", "compute": "computeMain" }
   ]
 }

@@ -47,8 +47,6 @@ namespace KhaozEngine.Tests.Gpu
             var rows = new List<ShaderCorpusRow>();
             foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
                 EmitGraphics(program, rows, dump);
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-                EmitCompute(kernel, rows, dump);
 
             rows.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
             return rows;
@@ -69,14 +67,6 @@ namespace KhaozEngine.Tests.Gpu
                 }
                 keys.Add($"{program.Name}.layout.msl");
                 keys.Add($"{program.Name}.layout.hlsl");
-            }
-            foreach (ShippedComputeKernel kernel in ShippedShaderPrograms.ComputeKernels())
-            {
-                keys.Add($"{kernel.Name}.compute.spirv");
-                keys.Add($"{kernel.Name}.compute.msl");
-                keys.Add($"{kernel.Name}.compute.hlsl");
-                keys.Add($"{kernel.Name}.layout.msl");
-                keys.Add($"{kernel.Name}.layout.hlsl");
             }
             keys.Sort(StringComparer.Ordinal);
             return keys;
@@ -102,20 +92,6 @@ namespace KhaozEngine.Tests.Gpu
             rows.Add(Row($"{program.Name}.vertex.hlsl", hlsl.VertexSource, dump));
             rows.Add(Row($"{program.Name}.fragment.hlsl", hlsl.FragmentSource, dump));
             rows.Add(LayoutRow($"{program.Name}.layout.hlsl", hlsl.Reflection));
-        }
-
-        static void EmitCompute(ShippedComputeKernel kernel, List<ShaderCorpusRow> rows, Action<string, byte[]>? dump)
-        {
-            byte[] spirv = SpirvFrontEnd.ToSpirv(kernel.ComputeGlsl, GpuShaderStages.Compute, kernel.Name);
-            rows.Add(Row($"{kernel.Name}.compute.spirv", spirv, dump));
-
-            CrossCompiledCompute msl = SpirvCrossCompile.ComputeToMsl(spirv, kernel.Name);
-            rows.Add(Row($"{kernel.Name}.compute.msl", msl.ComputeSource, dump));
-            rows.Add(LayoutRow($"{kernel.Name}.layout.msl", msl.Reflection));
-
-            CrossCompiledCompute hlsl = SpirvCrossCompile.ComputeToHlsl(spirv, kernel.Name);
-            rows.Add(Row($"{kernel.Name}.compute.hlsl", hlsl.ComputeSource, dump));
-            rows.Add(LayoutRow($"{kernel.Name}.layout.hlsl", hlsl.Reflection));
         }
 
         static ShaderCorpusRow Row(string key, byte[] spirv, Action<string, byte[]>? dump)

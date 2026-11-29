@@ -11,7 +11,8 @@ internal static partial class RendererPerfCompilerJson
 {
     sealed record SourceValue(string Sha256, string Source);
     sealed record StageReference(string Stage, string EntryPoint, string SourceSha256, uint LocalX, uint LocalY, uint LocalZ);
-    sealed record ShaderReference(int Id, ImmutableArray<StageReference> Stages);
+    sealed record ShaderReference(int Id, ImmutableArray<StageReference> Stages,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RendererPerfBundleProgramReference? BundleProgram = null);
     sealed record InventoryValue(string Schema, ImmutableArray<string> Operations,
         ImmutableArray<RendererPerfFactoryEvent> FactoryEvents, ImmutableArray<SourceValue> Sources,
         ImmutableArray<ShaderReference> Shaders, ImmutableArray<RendererPerfLayoutRecipe> Layouts,
@@ -40,7 +41,7 @@ internal static partial class RendererPerfCompilerJson
                 if (!sources.TryGetValue(stage.SourceSha256, out string? source)) throw new RendererPerfCompilerJsonException(RendererPerfCompilerJsonRefusal.SourceTable, "Foreign stage source reference.");
                 if (used.Add(stage.SourceSha256)) order.Add(stage.SourceSha256);
                 return new RendererPerfStageSource(stage.Stage, stage.EntryPoint, source, stage.LocalX, stage.LocalY, stage.LocalZ);
-            })])).ToImmutableArray();
+            })], s.BundleProgram)).ToImmutableArray();
             if (!order.SequenceEqual(wire.Sources.Select(s => s.Sha256)))
                 throw new RendererPerfCompilerJsonException(RendererPerfCompilerJsonRefusal.SourceTable, "Source table is unused or not in first-reference order.");
             return new(wire.Schema, wire.Operations, wire.FactoryEvents, shaders, wire.Layouts, wire.Recipes,
@@ -59,7 +60,7 @@ internal static partial class RendererPerfCompilerJson
                     hashes.Add(stage.Source, hash); sources.Add(new(hash, stage.Source));
                 }
                 return new StageReference(stage.Stage, stage.EntryPoint, hash, stage.LocalX, stage.LocalY, stage.LocalZ);
-            })])).ToImmutableArray();
+            })], s.BundleProgram)).ToImmutableArray();
             JsonSerializer.Serialize(writer, new InventoryValue(inventory.Schema, inventory.Operations, inventory.FactoryEvents,
                 sources.ToImmutable(), shaders, inventory.Layouts, inventory.Recipes, inventory.Occurrences,
                 inventory.Counts, inventory.Complete, inventory.Reason), options);

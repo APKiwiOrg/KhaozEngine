@@ -13,44 +13,9 @@ namespace KhaozEngine.Tests.Gpu
     public readonly record struct ShippedGraphicsProgram(string Name, string VertexGlsl, string FragmentGlsl,
         int? WaterVolumeBinding = null);
 
-    /// <summary>One shipped compute kernel.</summary>
-    /// <param name="Name">A stable name for the kernel, used as the hash-table key.</param>
-    /// <param name="ComputeGlsl">The compute source.</param>
-    public readonly record struct ShippedComputeKernel(string Name, string ComputeGlsl);
-
-    /// <summary>
-    /// EVERY SHADER PROGRAM THE ENGINE SHIPS, enumerated once so the shader-path tests assert against the real
-    /// set rather than a sample of it. Derived from every non-test call site of
-    /// <c>IGpuResourceFactory.CreateShadersFromSpirv</c> and <c>CreateComputeShaderFromSpirv</c>, which is
-    /// exhaustive by construction: creating a shader is only possible through that factory, so no helper can hide
-    /// a program from this list. Programs a renderer loads from a compiled Slang bundle through
-    /// <c>CreateShaders</c> are not GLSL and are covered by <c>ShaderBundleHashTests</c> instead.
-    ///
-    /// <para>
-    /// DEDUPLICATED BY SOURCE PAIR, not by call site. The catalog contains 157 graphics pairs and eight compute
-    /// kernels. The <c>Line</c> pair is created three times (<c>DepthLineRenderer</c>, and <c>LineRenderer</c> plus
-    /// <c>FillRenderer</c> through <c>OverlayRenderer</c>), and identical sources cross-compile to identical
-    /// HLSL, so three rows would be three copies of one fact. Where a pair has several call sites the name is its
-    /// primary one and the others are noted below.
-    /// </para>
-    /// <para>
-    /// WHEN A RENDERER GAINS OR LOSES A PROGRAM, ADD OR REMOVE A ROW HERE. Nothing detects the omission
-    /// automatically, and that is a known limit rather than an oversight: a reflection-driven discovery would
-    /// have to run the renderers, which needs a device, and the whole point of these tests is that they do not.
-    /// The compensating check is that every name here also appears in the checked-in hash table, so a row added
-    /// without a bake fails immediately and a row removed leaves an orphan the same test reports.
-    /// </para>
-    /// <para>
-    /// The compute kernels are PARAMETERISED by cascade resolution. <c>WaterSeaState.CascadeResolution</c> is
-    /// clamped to 32..256 and rounded down to a power of two, so the only values shipped code can reach are 32,
-    /// 64, 128 and 256, and all four are listed. The default is 128.
-    /// </para>
-    /// </summary>
+    /// <summary>Distinct shipped GLSL sources used by the hash and binding-table checks.</summary>
     public static partial class ShippedShaderPrograms
     {
-        /// <summary>The cascade resolutions <c>OceanFftProducer</c> can compile a kernel for.</summary>
-        public static readonly int[] OceanResolutions = { 32, 64, 128, 256 };
-
         /// <summary>Every distinct shipped vertex and fragment pair.</summary>
         static IEnumerable<ShippedGraphicsProgram> BaseGraphicsPrograms()
         {
@@ -188,24 +153,7 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("AtmosphereTransmittance", ShaderSources.FullscreenVert, ShaderSources.AtmosphereTransmittanceFrag);
             yield return new("AtmosphereMultiScattering", ShaderSources.FullscreenVert, ShaderSources.AtmosphereMultiScatteringFrag);
             yield return new("AtmosphereSkyView", ShaderSources.FullscreenVert, ShaderSources.AtmosphereSkyViewFrag);
-            yield return new("PostPalette", ShaderSources.FullscreenVert, ShaderSources.PaletteFrag);
-            yield return new("PostEdge", ShaderSources.FullscreenVert, ShaderSources.EdgeFrag);
-            // The edge outline ahead of the temporal resolve, built only while it runs.
-            yield return new("PostTemporalEdge", ShaderSources.FullscreenVert, ShaderSources.TemporalEdgeFrag);
-            yield return new("PostBlit", ShaderSources.FullscreenVert, ShaderSources.BlitFrag);
-            yield return new("PostFxaa", ShaderSources.FullscreenVert, ShaderSources.FxaaFrag);
-            yield return new("PostTonemap", ShaderSources.FullscreenVert, ShaderSources.TonemapFrag);
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);
-            yield return new("PostDistortionApply",
-                ShaderSources.FullscreenVert, ShaderSources.DistortionApplyFrag);
-            yield return new("PostBloomBright", ShaderSources.FullscreenVert, ShaderSources.BloomBrightFrag);
-            yield return new("PostBloomBlur", ShaderSources.FullscreenVert, ShaderSources.BloomBlurFrag);
-            yield return new("PostBloomComposite",
-                ShaderSources.FullscreenVert, ShaderSources.BloomCompositeFrag);
-            yield return new("TransitionSolid", ShaderSources.FullscreenVert, ShaderSources.TransitionSolidFrag);
-            yield return new("TransitionCrossfade",
-                ShaderSources.FullscreenVert, ShaderSources.TransitionCrossfadeFrag);
-            yield return new("MotionVectorsView", ShaderSources.FullscreenVert, ShaderSources.MotionVectorsViewFrag);
             // Render3D temporal resolve and its depth store, sharing FullscreenVert.
             yield return new("TemporalResolve", ShaderSources.FullscreenVert, ShaderSources.TemporalResolveFrag);
             yield return new("TemporalDepthStore", ShaderSources.FullscreenVert, ShaderSources.TemporalDepthStoreFrag);
@@ -231,16 +179,6 @@ namespace KhaozEngine.Tests.Gpu
                 ShaderSources.TemporalAccumulateAtDisplaySizeFrag);
             yield return new("TemporalAccumulateAtDisplaySizeHalf", ShaderSources.FullscreenVert,
                 ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag);
-        }
-
-        /// <summary>Every shipped compute kernel, across the four reachable cascade resolutions.</summary>
-        public static IEnumerable<ShippedComputeKernel> ComputeKernels()
-        {
-            foreach (int n in OceanResolutions)
-            {
-                yield return new($"OceanFftRowPass{n}", OceanComputeShaders.RowPass(n));
-                yield return new($"OceanFftColumnPass{n}", OceanComputeShaders.ColumnPass(n));
-            }
         }
     }
 }

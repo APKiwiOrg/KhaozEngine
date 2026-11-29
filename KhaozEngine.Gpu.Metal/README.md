@@ -653,10 +653,13 @@ point, compiles each stage's MSL into its own `MTLLibrary`, and looks up the ent
 the emission gave it. `CreateComputeShaderFromSpirv` is the single-stage sibling and also reports the workgroup
 size read out of the module, because MSL does not carry it and `dispatchThreadgroups` needs those exact numbers.
 
-A bundled program (`CreateShaders(GpuShaderProgram)`) skips glslang and SPIRV-Cross: each stage's build-time MSL
-is compiled at runtime under the same `MslCompilePin` options, the function is taken by its Slang entry point
-name, and the index table comes from the bundle's binding table instead of `MslIndexRemap`. There is no
-`.metallib`. [docs/SHADERS.md](../docs/SHADERS.md#loading-a-program) describes that path.
+`CreateShaders(GpuShaderProgram)` and `CreateComputeShader(GpuComputeProgram)` compile the bundle's MSL at
+runtime with `MslCompilePin` options and resolve each function by its Slang entry point. Bundled compute uses
+default math. At dispatch Metal takes validated threads per workgroup from the bundle and the number of
+workgroups along each axis from the caller. The bundle also supplies buffer, texture and sampler
+indices in independent argument tables. Buffer indices above 15 are reserved from bundled resources to leave
+room for vertex streams, which count down from 30. [Shader loading](../docs/SHADERS.md#loading-a-program)
+covers validation and refusals.
 
 **One library per STAGE is forced, not chosen.** SPIRV-Cross emits each stage as its own translation unit and
 names both entry points `main0`, so compiling the two texts together is a duplicate-symbol error. The

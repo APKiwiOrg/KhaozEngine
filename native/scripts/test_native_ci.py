@@ -47,6 +47,132 @@ def results(suite, names, skipped=None):
 
 
 class NativeCiTests(unittest.TestCase):
+    def test_headless_linux_refuses_each_optional_library_family(self):
+        check = ["sh", str(SCRIPTS.parent / "smoke/check-headless-linux.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            libraries = root / "system libraries"
+            libraries.mkdir()
+            self.assertEqual(subprocess.run([*check, str(libraries)]).returncode, 0)
+            for name in ("libX11.so.6", "libXext.so.6", "libXfixes.so.3", "libXi.so.6", "libXrandr.so.2",
+                         "libxcb.so.1", "libwayland-client.so.0", "libxkbcommon.so.0",
+                         "libasound.so.2", "libpulse.so.0", "libpipewire-0.3.so.0", "libvulkan.so.1"):
+                with self.subTest(name=name):
+                    library = libraries / name
+                    library.touch()
+                    result = subprocess.run([*check, str(libraries)], capture_output=True)
+                    self.assertEqual(result.returncode, 1)
+                    library.unlink()
+
+    def test_headless_linux_checks_alternate_loader_paths(self):
+        check = ["sh", str(SCRIPTS.parent / "smoke/check-headless-linux.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            libraries = root / "system libraries"
+            alternate = root / "alternate libraries"
+            libraries.mkdir()
+            alternate.mkdir()
+            cache_tool = root / "ldconfig"
+            cache_tool.write_text('#!/bin/sh\ncat "$HEADLESS_FIXTURE_CACHE"\n')
+            cache_tool.chmod(0o700)
+            cache = root / "cache.txt"
+            for location in ("LD_LIBRARY_PATH", "symlink", "cache"):
+                with self.subTest(location=location):
+                    environment = os.environ.copy()
+                    environment.pop("LD_LIBRARY_PATH", None)
+                    link = libraries / "nested"
+                    if location == "symlink":
+                        link.symlink_to(alternate, target_is_directory=True)
+                    elif location == "LD_LIBRARY_PATH":
+                        environment[location] = str(alternate)
+                    args = [*check, str(libraries)]
+                    library = alternate / "libvulkan.so.1"
+                    if location == "cache":
+                        environment["PATH"] = f"{root}{os.pathsep}{environment['PATH']}"
+                        environment["HEADLESS_FIXTURE_CACHE"] = str(cache)
+                        args.insert(-1, "--loader-cache")
+                        cache.write_text("")
+                    self.assertEqual(subprocess.run(args, env=environment).returncode, 0)
+                    library.touch()
+                    if location == "cache":
+                        cache.write_text(f"libvulkan.so.1 (libc6) => {alternate}/renamed.so\n")
+                    self.assertEqual(subprocess.run(args, env=environment, capture_output=True).returncode, 1)
+                    library.unlink()
+                    if location == "symlink":
+                        link.unlink()
+
+    def test_headless_linux_prunes_only_unsearchable_directories(self):
+        check = ["sh", str(SCRIPTS.parent / "smoke/check-headless-linux.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            libraries = root / "system libraries"
+            private = root / "private"
+            libraries.mkdir()
+            private.mkdir()
+            (libraries / "linked private").symlink_to(private, target_is_directory=True)
+            (private / "libvulkan.so.1").touch()
+            credentials = {}
+            if os.geteuid() == 0:
+                root.chmod(0o755)
+                credentials = {"user": 65534, "group": 65534, "extra_groups": []}
+            try:
+                for mode, expected in ((0o000, 0), (0o111, 1)):
+                    with self.subTest(mode=oct(mode)):
+                        private.chmod(mode)
+                        result = subprocess.run([*check, str(libraries)], capture_output=True, text=True,
+                                                **credentials)
+                        self.assertEqual(result.returncode, expected, result.stderr)
+            finally:
+                private.chmod(0o700)
+
+    def test_headless_smoke_resolves_loader_paths_from_probe_directory(self):
+        run = ["sh", str(SCRIPTS.parent / "smoke/run.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            source = root / "source"
+            libraries = root / "system libraries"
+            bin_dir = root / "bin"
+            for directory in (source, libraries, bin_dir):
+                directory.mkdir()
+            for name, script in {
+                "dotnet": (
+                    '[ "$1" != publish ] || exit 0\n'
+                    'pwd > "$HEADLESS_PROBE_CWD"\n'
+                    'printf "PASS %s %s\\n" "$2" "$3"\n'
+                ),
+                "ldconfig": "exit 0\n",
+                "mkdir": (
+                    '"$HEADLESS_REAL_MKDIR" "$@" || exit\n'
+                    'if [ "${HEADLESS_POISON_CWD:-}" = 1 ]; then touch "$1/libvulkan.so.1"; fi\n'
+                ),
+            }.items():
+                tool = bin_dir / name
+                tool.write_text("#!/bin/sh\n" + script)
+                tool.chmod(0o700)
+            for loader_path in ("../runtime", ":"):
+                for forbidden in (False, True):
+                    with self.subTest(loader_path=loader_path, forbidden=forbidden):
+                        out = Path(tempfile.mkdtemp(dir=root))
+                        runtime = out / "runtime"
+                        runtime.mkdir()
+                        marker = out / "probe-cwd"
+                        environment = {
+                            **os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                            "LD_LIBRARY_PATH": loader_path, "KHAOZ_NATIVE_FEED": str(root),
+                            "KHAOZ_NATIVE_VERSION": "1.0.0", "NUGET_PACKAGES": str(out / "cache"),
+                            "HEADLESS_PROBE_CWD": str(marker), "HEADLESS_REAL_MKDIR": shutil.which("mkdir"),
+                            "HEADLESS_POISON_CWD": str(int(forbidden and loader_path == ":")),
+                        }
+                        if forbidden and loader_path == "../runtime":
+                            (runtime / "libvulkan.so.1").touch()
+                        result = subprocess.run([*run, "linux-x64", "jit", str(out), "--headless-linux", str(libraries)],
+                                                cwd=source, env=environment, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, int(forbidden), result.stderr or result.stdout)
+                        if forbidden:
+                            self.assertFalse(marker.exists())
+                        else:
+                            self.assertEqual(Path(marker.read_text().strip()), out / "working")
+
     def test_same_count_cannot_replace_a_required_case(self):
         for suite, names in (("loader", LOADER_NAMES), ("ctest", CTEST_NAMES)):
             self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))

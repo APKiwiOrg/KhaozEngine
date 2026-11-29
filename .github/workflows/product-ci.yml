@@ -501,7 +501,7 @@ jobs:
           sw_vers
           uname -m
           [[ "$(sw_vers -productVersion)" == 15.* && "$(uname -m)" == arm64 ]]
-      - name: 'Test: native package JIT on clean Linux SDK'
+      - name: 'Test: native package JIT on headless Linux SDK'
         if: runner.os == 'Linux'
         shell: bash
         env:
@@ -512,7 +512,8 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -w /src \
             -v "$RUNNER_TEMP/native-package/feed:/feed:ro" -v "$RUNNER_TEMP/native-jit:/out" \
             -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
-            -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" sh native/smoke/run.sh "$RID" jit /out
+            -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" \
+            sh native/smoke/run.sh "$RID" jit /out --headless-linux /lib /usr/lib /usr/local/lib
       - name: 'Test: native package JIT and NativeAOT on hosted runtime'
         shell: bash
         run: |
@@ -525,6 +526,9 @@ jobs:
           export KHAOZ_NATIVE_FEED="$feed"
           if [[ "$RUNNER_OS" != Linux ]]; then
             NUGET_PACKAGES="$out/jit-cache" sh native/smoke/run.sh "$RID" jit "$out/jit"
+          fi
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            NUGET_PACKAGES="$out/portable-cache" sh native/smoke/run.sh "$RID" portable "$out/portable"
           fi
           NUGET_PACKAGES="$out/aot-cache" sh native/smoke/run.sh "$RID" aot "$out/aot"
 

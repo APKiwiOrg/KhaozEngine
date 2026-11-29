@@ -21,3 +21,30 @@ retained, because the repository's dash and prose guards read every tracked Mark
 Run `sh native/scripts/refresh-third-party.sh --check` to verify the complete inventory and hashes
 offline. Pass a component name to restore its tracked files from the pinned archive. The refresh
 verifies the archive and every selected file before copying it into the checkout.
+
+## Redistribution notices
+
+Each domain's manifest lives at `native/notices/<domain>.json` and maps each vendor or bundled
+notice group to its notice paths. `all` applies to every RID, and a RID key adds paths for that RID or
+provides its entire notice set. Use native-relative paths to standalone retained licenses and to
+project-owned excerpts and attribution in `native/notices/`. Review bundled source and headers
+against the actual platform compile inputs when changing a pin or its enabled sources.
+
+The qualified build collects vendor and generated input paths from the shipping compiler
+commands and their header dependencies. A vendor path requires its top-level notice.
+`native/notices/required-groups.json` also maps exact files and directory prefixes to bundled
+notice groups. Use `third_party/` for vendored paths and `build/` for generated paths relative to
+the build directory. Directory prefixes end with a slash. Test-only dependencies contribute no notices.
+
+The complete stage combines the selected domains' notices and labels each section with its
+applicable RIDs. The pack refuses a compiled component or matched bundled group without notice
+coverage and checks the assembled file before including it in the package. Consumer publish
+copies that file beside the resolved native assets.
+
+The image and SDL PNG/JPEG sources carry the IJG acknowledgement. The audio notices select
+MIT-0 for miniaudio and its embedded decoders, Xiph BSD-3-Clause for libogg and libvorbis, and
+retain the TU-Berlin LPC notice. The Vorbis decode library must strip the encoder-side Rothweiler
+routine before shipping. Its source provenance stays with the attribution. SDL's manifest carries
+its own Zlib terms and the notices for its bundled inputs. The Linux entries carry the Wayland
+protocol notices. The pointer-gestures license block comes from Wayland Protocols 1.48 because
+the retained XML predates the upstream attribution block.

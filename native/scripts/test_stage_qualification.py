@@ -14,7 +14,7 @@ from native_source import pack_source_identity
 from native_stage import LIBRARIES
 from ninja_qualification import COMPILE_EVIDENCE
 from qualified_build import verify_build
-from test_native_pack import fixture
+from test_native_pack import fixture, shipping_domains
 
 MERGE = runpy.run_path(str(Path(__file__).with_name("check-stage.py")))["merge"]
 BUILD = runpy.run_path(str(Path(__file__).with_name("build-qualified.py")))["build_qualified"]
@@ -156,7 +156,8 @@ class StageQualificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             stage = root / "fixture"
-            entries = fixture(stage)
+            domains = shipping_domains()
+            entries = fixture(stage, domains=domains)
             source = entries["linux-x64"]["source"]
             parts = root / "parts"
             for rid, entry in entries.items():
@@ -165,12 +166,12 @@ class StageQualificationTests(unittest.TestCase):
                     shutil.copytree(stage / folder / rid, part / folder / rid)
                 (part / "inventory.json").write_text(json.dumps({rid: entry}))
             assembled = root / "assembled"
-            MERGE(parts, assembled, [], source)
+            MERGE(parts, assembled, domains, source)
             self.assertEqual(json.loads((assembled / "inventory.json").read_text()), entries)
             (parts / "khaoz-native-stage-linux-extra").mkdir()
             refused = root / "refused"
             with self.assertRaises(ValueError):
-                MERGE(parts, refused, [], source)
+                MERGE(parts, refused, domains, source)
             self.assertFalse(refused.exists())
 
 

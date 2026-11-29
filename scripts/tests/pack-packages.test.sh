@@ -26,17 +26,19 @@ stage="$fixture/verified stage"
 python3 -B "$root/scripts/tests/pack-stage-fixture.py" stage "$root" "$stage"
 stage=$(cd "$stage" && pwd -P)
 pack "$stage"
+expected_domains=$(awk '$2 != "core" { print $2 }' "$root/native/areas.txt" | LC_ALL=C sort -u | paste -sd ';' -)
+expected_domains=$(printf '%s' "$expected_domains" | sed 's/;/%3B/g')
 cat > "$fixture/expected" <<EOF
 pack KhaozEngine.slnx -c Release -o artifact-output --no-build
 pack tools/Coverage.Verify/Coverage.Verify.csproj -c Release -o artifact-output --no-build
-pack native/KhaozEngine.Native.csproj -c Release -o artifact-output --no-build -p:KhaozNativeStage=$stage -p:KhaozNativeDomains=
+pack native/KhaozEngine.Native.csproj -c Release -o artifact-output --no-build -p:KhaozNativeStage=$stage -p:KhaozNativeDomains=$expected_domains
 EOF
 if [ "$code" != 0 ] || ! cmp "$fixture/expected" "$PACK_COMMANDS"; then
   echo "FAIL: complete stage, expected the full pack inventory (exit $code)"
   failures=$((failures + 1))
 fi
 
-override=-p:KhaozNativeDomains=invalid
+override=-p:KhaozNativeDomains=fixture-invalid
 pack "$stage" "$override"
 sed "s/--no-build/--no-build $override/" "$fixture/expected" > "$fixture/expected-override"
 if [ "$code" != 0 ] || ! cmp "$fixture/expected-override" "$PACK_COMMANDS"; then

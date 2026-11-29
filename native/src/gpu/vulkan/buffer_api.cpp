@@ -9,7 +9,7 @@ using namespace khaoz::gpu;
 using namespace khaoz::vulkan;
 
 void require_map_mode(uint32_t mode) {
-    if (mode > KHAOZ_GPU_MAP_READ_WRITE) {
+    if (mode > abi_u32(KHAOZ_GPU_MAP_READ_WRITE)) {
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "The map mode is invalid");
     }
 }
@@ -29,7 +29,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const kh
         if (request.size_bytes == 0 || (request.usage & ~uint32_t{255}) != 0) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid buffer size or usage");
         }
-        if ((request.usage & KHAOZ_GPU_BUFFER_STRUCTURED_WRITE) != 0) {
+        if ((request.usage & abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE)) != 0) {
             refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Writable storage buffers require compute");
         }
 

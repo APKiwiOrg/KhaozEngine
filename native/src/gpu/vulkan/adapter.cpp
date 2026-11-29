@@ -30,8 +30,10 @@ const char* missing_requirement(const VolkInstanceTable& api, VkPhysicalDevice p
     VkPhysicalDeviceMemoryProperties memory{};
     api.vkGetPhysicalDeviceMemoryProperties(physical, &memory);
     const auto types = std::span{memory.memoryTypes}.first(memory.memoryTypeCount);
-    return std::ranges::any_of(
-               types, [](const auto& type) { return (type.propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0; })
+    return std::ranges::any_of(types,
+                               [](const auto& type) {
+                                   return (type.propertyFlags & gpu::abi_u32(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) != 0;
+                               })
                ? nullptr
                : "Host-visible memory is required";
 }
@@ -71,7 +73,7 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
     api.vkGetPhysicalDeviceQueueFamilyProperties(candidate, &count, queues.data());
     queues.resize(count);
     const auto graphics = std::ranges::find_if(queues, [](const auto& family) {
-        return family.queueCount != 0 && (family.queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0;
+        return family.queueCount != 0 && (family.queueFlags & gpu::abi_u32(VK_QUEUE_GRAPHICS_BIT)) != 0;
     });
     if (graphics == queues.end()) {
         result.rejection = "A graphics queue is required";
@@ -91,7 +93,7 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
     return result;
 }
 
-uint32_t adapter_class(VkPhysicalDeviceType type) {
+khaoz_gpu_adapter_class adapter_class(VkPhysicalDeviceType type) {
     switch (type) {
     case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
         return KHAOZ_GPU_ADAPTER_INTEGRATED;
@@ -115,7 +117,7 @@ const adapter* choose(const khaoz_gpu_device_desc& request, std::span<const adap
             choice.name = adapter.properties.deviceName;
             choice.rejection = adapter.rejection;
             std::ranges::copy(adapter.persistent_id, choice.persistent_id);
-            choice.adapter_class = adapter_class(adapter.properties.deviceType);
+            choice.adapter_class = gpu::abi_u32(adapter_class(adapter.properties.deviceType));
             choice.software_adapter = adapter.llvmpipe;
             choices.push_back(choice);
         }
@@ -149,8 +151,8 @@ void device::select_adapter(const khaoz_gpu_device_desc& request) {
 
     std::vector<adapter> candidates;
     candidates.reserve(adapters.size());
-    for (const auto handle : adapters)
-        candidates.push_back(inspect(instance_api_, handle));
+    for (const auto candidate_handle : adapters)
+        candidates.push_back(inspect(instance_api_, candidate_handle));
     if (const auto* picked = choose(request, candidates)) {
         physical = *picked;
         return;

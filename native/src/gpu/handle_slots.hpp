@@ -29,23 +29,23 @@ class handle_slots {
   public:
     khaoz_gpu_handle add(const handle_record& record, std::shared_ptr<void> value) {
         const auto index = take_index();
-        auto& slot = at(index);
-        const auto token = prefix | (uint64_t{++slot.generation} << index_bits) | index;
-        slot.owner.store(record.owner);
-        slot.properties.store(record.properties);
-        slot.value = std::move(value);
-        slot.token.store(token);
+        auto& entry = at(index);
+        const auto token = prefix | (uint64_t{++entry.generation} << index_bits) | index;
+        entry.owner.store(record.owner);
+        entry.properties.store(record.properties);
+        entry.value = std::move(value);
+        entry.token.store(token);
         return token;
     }
 
     std::optional<handle_record> inspect(khaoz_gpu_handle id) const noexcept {
-        const auto* slot = find(id);
-        if (slot == nullptr || slot->token.load() != id)
+        const auto* entry = find(id);
+        if (entry == nullptr || entry->token.load() != id)
             return std::nullopt;
 
         // Sequentially consistent loads bracket the metadata with its unique live generation.
-        handle_record record{slot->owner.load(), slot->properties.load()};
-        return slot->token.load() == id ? std::optional{record} : std::nullopt;
+        handle_record record{entry->owner.load(), entry->properties.load()};
+        return entry->token.load() == id ? std::optional{record} : std::nullopt;
     }
 
     std::shared_ptr<void> get(khaoz_gpu_handle id) const { return at(index_of(id)).value; }
@@ -53,12 +53,12 @@ class handle_slots {
     std::shared_ptr<void> remove(khaoz_gpu_handle id) noexcept { return recycle(index_of(id)); }
 
     void set_flag(khaoz_gpu_handle id, handle_flag flag, bool enabled) noexcept {
-        auto& properties = at(index_of(id)).properties;
+        auto& bits = at(index_of(id)).properties;
         const auto mask = uint64_t{static_cast<uint16_t>(flag)};
         if (enabled)
-            properties.fetch_or(mask);
+            bits.fetch_or(mask);
         else
-            properties.fetch_and(~mask);
+            bits.fetch_and(~mask);
     }
 
     std::atomic_uint64_t& properties(khaoz_gpu_handle id) noexcept { return at(index_of(id)).properties; }
@@ -103,8 +103,8 @@ class handle_slots {
         if ((id & prefix_mask) != prefix)
             return nullptr;
         const auto index = index_of(id);
-        const auto* page = pages_[index / page_size].load(std::memory_order_acquire);
-        return page == nullptr ? nullptr : &(*page)[index % page_size];
+        const auto* found_page = pages_[index / page_size].load(std::memory_order_acquire);
+        return found_page == nullptr ? nullptr : &(*found_page)[index % page_size];
     }
 
     slot& at(uint32_t index) const noexcept {
@@ -119,20 +119,20 @@ class handle_slots {
         }
         if (extent_ == capacity)
             refuse(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_GPU_REASON_STALE, "The GPU handle namespace is exhausted");
-        auto& page = pages_.at(extent_ / page_size);
-        if (page.load(std::memory_order_relaxed) == nullptr)
-            page.store(new handle_slots::page{}, std::memory_order_release);
+        auto& allocated_page = pages_.at(extent_ / page_size);
+        if (allocated_page.load(std::memory_order_relaxed) == nullptr)
+            allocated_page.store(new handle_slots::page{}, std::memory_order_release);
         return extent_++;
     }
 
     std::shared_ptr<void> recycle(uint32_t index) noexcept {
-        auto& slot = at(index);
-        slot.token.store(0);
-        if (slot.generation != std::numeric_limits<uint32_t>::max()) {
-            slot.next_free = free_;
+        auto& entry = at(index);
+        entry.token.store(0);
+        if (entry.generation != std::numeric_limits<uint32_t>::max()) {
+            entry.next_free = free_;
             free_ = index;
         }
-        return std::move(slot.value);
+        return std::move(entry.value);
     }
 
     static bool owned(const slot& entry, khaoz_gpu_handle owner) noexcept {

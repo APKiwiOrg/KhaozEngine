@@ -55,7 +55,7 @@ void device::open(const khaoz_gpu_device_desc& desc) {
 }
 
 void device::create_instance(uint32_t validation_mode) {
-    const bool enable_validation = validation_mode != KHAOZ_GPU_VALIDATION_OFF;
+    const bool enable_validation = validation_mode != gpu::abi_u32(KHAOZ_GPU_VALIDATION_OFF);
     const uint32_t loader_version = volkGetInstanceVersion();
     if (loader_version < api_version || vkCreateInstance == nullptr ||
         vkEnumerateInstanceExtensionProperties == nullptr) {
@@ -95,7 +95,7 @@ void device::create_instance(uint32_t validation_mode) {
         desc.enabledLayerCount = 1;
         desc.ppEnabledLayerNames = &validation_layer;
         desc.pNext = &debug;
-        if (validation_mode == KHAOZ_GPU_VALIDATION_SYNC) {
+        if (validation_mode == gpu::abi_u32(KHAOZ_GPU_VALIDATION_SYNC)) {
             std::vector<VkExtensionProperties> layer_extensions;
             check(enumerate(layer_extensions,
                             [](auto* count, auto* entries) {

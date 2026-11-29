@@ -6,9 +6,13 @@ import json
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
+
+from native_source import source_identity
+from native_stage import abi_version, domain_set
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "native/KhaozEngine.Native.csproj"
@@ -21,8 +25,11 @@ ASSETS = {
 }
 
 
-def git(revision):
-    return subprocess.check_output(["git", "rev-parse", revision], cwd=ROOT, text=True).strip()
+def shipping_domains(repo=ROOT):
+    return domain_set(subprocess.check_output(
+        [sys.executable, "-B", str(ROOT / "native/scripts/check-native-abi.py"),
+         "--root", str(repo), "--list-domains"], text=True,
+    ).strip())
 
 
 def write_asset(stage, relative, data):
@@ -42,8 +49,11 @@ def fixture_library(rid):
     return dos + b"PE\x00\x00" + struct.pack("<HHIIIHHH", 0x8664, 0, 0, 0, 0, 2, 0x2002, 0x020b)
 
 
-def fixture(stage):
-    source = {"commit": git("HEAD"), "tree": git("HEAD^{tree}"), "native_inputs": git("HEAD:native")}
+def fixture(stage, repo=ROOT, *, domains=None):
+    native = repo / "native"
+    source = source_identity(native)
+    abi = abi_version(native)
+    domains = shipping_domains(repo) if domains is None else domains
     entries = {}
     for rid, (name, symbol, isa, flags) in ASSETS.items():
         facts = {
@@ -64,7 +74,7 @@ def fixture(stage):
         entries[rid] = {
             "library": write_asset(stage, f"lib/{rid}/{name}", fixture_library(rid)),
             "symbols": symbols,
-            "abi": 5, "domains": [], "source": source.copy(), "runtime": facts,
+            "abi": abi, "domains": domains.copy(), "source": source.copy(), "runtime": facts,
             "toolchain": {"compiler_id": "fixture", "compiler_version": "1", "cmake_version": "3.28",
                           "generator": "Ninja", "generator_version": "1.13", "image": "fixture", "target_flags": flags,
                           "compile_database_sha256": "a" * 64, "build_library_sha256": "b" * 64},
@@ -75,14 +85,16 @@ def fixture(stage):
 class NativePackTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.domains = shipping_domains()
         result = subprocess.run(["dotnet", "build", str(PROJECT), "-c", "Release"],
                                 cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if result.returncode:
             raise RuntimeError(result.stdout)
 
     def pack(self, output, stage=None):
+        domains = "%3B".join(self.domains)
         args = ["dotnet", "pack", str(PROJECT), "-c", "Release", "--no-build",
-                "-o", str(output)]
+                "-o", str(output), f"-p:KhaozNativeDomains={domains}"]
         if stage is not None:
             args.append(f"-p:KhaozNativeStage={stage}")
         return subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -91,7 +103,7 @@ class NativePackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             stage = root / "stage with spaces"
-            entries = fixture(stage)
+            entries = fixture(stage, domains=self.domains)
             (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
             result = self.pack(root / "feed", stage)
             self.assertEqual(result.returncode, 0, result.stdout)
@@ -115,7 +127,7 @@ class NativePackTests(unittest.TestCase):
             with self.subTest(error=error), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 stage = root / "stage"
-                entries = fixture(stage)
+                entries = fixture(stage, domains=self.domains)
                 rid = "linux-arm64"
                 entry = entries[rid]
                 library = stage / entry["library"]["path"]
@@ -143,7 +155,7 @@ class NativePackTests(unittest.TestCase):
                 if error == "wrong-abi":
                     entry["abi"] -= 1
                 if error == "wrong-domains":
-                    entry["domains"] = ["extra"]
+                    entry["domains"].append("fixture-invalid")
                 (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
                 result = self.pack(root / "feed", None if error == "absent" else stage)
                 self.assertNotEqual(result.returncode, 0, result.stdout)

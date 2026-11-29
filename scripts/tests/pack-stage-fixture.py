@@ -2,13 +2,12 @@
 
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE_SCRIPTS = ROOT / "native/scripts"
 sys.path.insert(0, str(NATIVE_SCRIPTS))
-from native_stage import abi_version, write_inventory
+from native_stage import write_inventory
 from test_native_pack import fixture
 
 
@@ -30,17 +29,7 @@ def copy_validation(repo):
 
 
 def write_stage(repo, stage, fault=""):
-    def revision(value):
-        return subprocess.check_output(["git", "-C", str(repo), "rev-parse", value], text=True).strip()
-
-    source = {"commit": revision("HEAD"), "tree": revision("HEAD^{tree}"), "native_inputs": revision("HEAD:native")}
-    entries = fixture(stage)
-    domains = subprocess.check_output(
-        [sys.executable, "-B", str(ROOT / "native/scripts/check-native-abi.py"), "--root", str(repo), "--list-domains"],
-        text=True,
-    ).strip()
-    for entry in entries.values():
-        entry.update(source=source.copy(), abi=abi_version(repo / "native"), domains=domains.split(";") if domains else [])
+    entries = fixture(stage, repo)
     rid = "linux-arm64"
     if fault == "missing-rid":
         del entries[rid]

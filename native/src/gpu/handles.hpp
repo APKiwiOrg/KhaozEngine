@@ -10,12 +10,12 @@ class handles {
   public:
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
         std::lock_guard lock(mutex_);
-        return slots_.add({owner, kind}, std::move(value));
+        return slots_.add({owner, abi_u32(kind)}, std::move(value));
     }
 
     template <class T>
     khaoz_gpu_handle add_buffer(khaoz_gpu_handle owner, std::shared_ptr<T> value, uint32_t length, bool staging) {
-        uint64_t properties = (uint64_t{length} << 32u) | uint64_t{KHAOZ_GPU_KIND_BUFFER};
+        uint64_t properties = (uint64_t{length} << 32u) | abi_u32(KHAOZ_GPU_KIND_BUFFER);
         if (staging)
             properties |= static_cast<uint16_t>(handle_flag::staging);
         std::lock_guard lock(mutex_);
@@ -37,20 +37,23 @@ class handles {
     }
 
     handle_record inspect(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) const {
+        const auto expected_kind = abi_u32(kind);
         const auto item = slots_.inspect(id);
         if (!item) {
             throw refusal_error{KHAOZ_ERROR_STALE_HANDLE,
-                                {KHAOZ_GPU_REASON_STALE, 0, id, 0, 0, kind, 0},
+                                {KHAOZ_GPU_REASON_STALE, 0, id, 0, 0, expected_kind, 0},
                                 "The GPU handle is invalid or has been released"};
         }
-        if ((kind != 0 && item->kind() != kind) || (owner != 0 && item->kind() == KHAOZ_GPU_KIND_DEVICE)) {
+        const auto actual_kind = item->kind();
+        if ((expected_kind != 0 && actual_kind != expected_kind) ||
+            (owner != 0 && actual_kind == abi_u32(KHAOZ_GPU_KIND_DEVICE))) {
             throw refusal_error{KHAOZ_ERROR_WRONG_KIND,
-                                {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, kind, item->kind()},
+                                {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, expected_kind, actual_kind},
                                 "The GPU handle has the wrong kind"};
         }
         if (item->owner != owner) {
             throw refusal_error{KHAOZ_ERROR_WRONG_OWNER,
-                                {KHAOZ_GPU_REASON_OWNER, 0, id, owner, item->owner, kind, item->kind()},
+                                {KHAOZ_GPU_REASON_OWNER, 0, id, owner, item->owner, expected_kind, actual_kind},
                                 "The resource belongs to another device"};
         }
         return *item;
@@ -60,7 +63,7 @@ class handles {
 
     // The owning device mutex excludes handle removal while publishing mutable status.
     void set_device_fault(khaoz_gpu_handle id, uint32_t value) noexcept {
-        slots_.properties(id).store((uint64_t{value} << 32u) | uint64_t{KHAOZ_GPU_KIND_DEVICE});
+        slots_.properties(id).store((uint64_t{value} << 32u) | abi_u32(KHAOZ_GPU_KIND_DEVICE));
     }
 
     std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {

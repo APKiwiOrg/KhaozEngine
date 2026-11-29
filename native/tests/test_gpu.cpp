@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "gpu/abi_u32.hpp"
 #include "khaoz/khaoz_gpu.h"
 
 #include <array>
@@ -93,7 +94,7 @@ TEST_SUITE("GpuAbi") {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
         auto* truncated = reinterpret_cast<const khaoz_gpu_device_desc*>(&size);
         CHECK(khaoz_gpu_device_create(truncated, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-        CHECK(refusal.reason == KHAOZ_GPU_REASON_DESCRIPTOR);
+        CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
         CHECK(device == 0);
     }
 
@@ -103,7 +104,7 @@ TEST_SUITE("GpuAbi") {
         khaoz_gpu_handle device{};
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_device_create(&desc, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
-        CHECK(refusal.reason == KHAOZ_GPU_REASON_DESCRIPTOR);
+        CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
     }
 
     TEST_CASE("InvalidDevice") {
@@ -112,7 +113,7 @@ TEST_SUITE("GpuAbi") {
         constexpr khaoz_gpu_handle unknown = 123;
         CHECK(khaoz_gpu_device_describe(unknown, &info, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
         CHECK(refusal.subject == unknown);
-        CHECK(refusal.reason == KHAOZ_GPU_REASON_STALE);
+        CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_STALE));
     }
 
     TEST_CASE("LoaderUnavailable") {
@@ -122,7 +123,7 @@ TEST_SUITE("GpuAbi") {
         khaoz_gpu_handle device{};
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_device_create(&desc, &device, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-        CHECK(refusal.reason == KHAOZ_GPU_REASON_LOADER);
+        CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_LOADER));
         CHECK(device == 0);
     }
 }
@@ -137,13 +138,13 @@ TEST_SUITE("GpuDevice") {
 
         auto request = headless_request();
         request.select_adapter = [](const khaoz_gpu_adapter* adapters, uint32_t count, void* context) -> int32_t {
-            auto& nested = *static_cast<attempt*>(context);
+            auto& result = *static_cast<attempt*>(context);
             auto inner = headless_request();
             khaoz_gpu_handle id{};
             const auto status = khaoz_gpu_device_create(&inner, &id, nullptr);
             if (status == KHAOZ_OK)
-                nested.destroyed = khaoz_gpu_device_destroy(id, nullptr);
-            nested.created.set_value(status);
+                result.destroyed = khaoz_gpu_device_destroy(id, nullptr);
+            result.created.set_value(status);
             for (uint32_t i = 0; i < count; ++i)
                 if (adapters[i].rejection == nullptr)
                     return static_cast<int32_t>(i);
@@ -207,7 +208,7 @@ TEST_SUITE("GpuDevice") {
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_commands_copy_buffer(owner.id, list, foreign, 0, target, 0, 4, &refusal) ==
               KHAOZ_ERROR_WRONG_OWNER);
-        CHECK(refusal.reason == KHAOZ_GPU_REASON_OWNER);
+        CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_OWNER));
         CHECK(refusal.subject == foreign);
         CHECK(refusal.expected_owner == owner.id);
         CHECK(refusal.actual_owner == other.id);
@@ -227,7 +228,7 @@ TEST_SUITE("GpuDevice") {
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_commands_copy_buffer(device.id, list, stale, 0, target, 0, 4, &refusal) ==
               KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(refusal.reason == KHAOZ_GPU_REASON_STALE);
+        CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_STALE));
         CHECK(refusal.subject == stale);
         ok(khaoz_gpu_commands_copy_buffer(device.id, list, source, 0, target, 0, 4, nullptr));
         device.verify_and_close();
@@ -343,7 +344,7 @@ TEST_SUITE("GpuWait") {
         control.invoke(gpu_fixture_command::lose_next_submit);
         REQUIRE(khaoz_gpu_buffer_update(device.id, buffer, 0, &contents, sizeof(contents), &refusal) ==
                 KHAOZ_ERROR_FAULTED);
-        REQUIRE(refusal.reason == KHAOZ_GPU_REASON_DEVICE_LOST);
+        REQUIRE(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
         khaoz_gpu_device_info info{};
         ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
         CHECK(info.device_lost == 1);
@@ -491,15 +492,15 @@ TEST_SUITE("GpuWait") {
         ok(submission.get());
 
         CHECK(other.status == KHAOZ_ERROR_WRONG_OWNER);
-        CHECK(other.refusal.reason == KHAOZ_GPU_REASON_OWNER);
+        CHECK(other.refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_OWNER));
         CHECK(other.refusal.subject == foreign_fence);
         CHECK(other.refusal.expected_owner == device.id);
         CHECK(other.refusal.actual_owner == foreign.id);
         CHECK(revoked.status == KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(revoked.refusal.reason == KHAOZ_GPU_REASON_STALE);
+        CHECK(revoked.refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_STALE));
         CHECK(revoked.refusal.subject == stale);
         CHECK(unaligned.status == KHAOZ_ERROR_INVALID_ARGUMENT);
-        CHECK(unaligned.refusal.reason == KHAOZ_GPU_REASON_ALIGNMENT);
+        CHECK(unaligned.refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_ALIGNMENT));
         CHECK(unaligned.refusal.subject == target);
         for (const auto& result : {other, revoked, unaligned, valid}) {
             CHECK(result.completed == 0);
@@ -533,10 +534,10 @@ TEST_SUITE("GpuWait") {
         request.validation_sink = [](void* context, uint32_t, int32_t id, const char* name, const char*) {
             if (name == nullptr || std::string_view{name} != "KE-fixture-message")
                 return;
-            auto& message = *static_cast<delivery*>(context);
-            message.message_id = id;
-            message.entered.set_value();
-            message.resume.wait();
+            auto& delivered = *static_cast<delivery*>(context);
+            delivered.message_id = id;
+            delivered.entered.set_value();
+            delivered.resume.wait();
         };
         headless device(request);
         const auto list = device.recording();

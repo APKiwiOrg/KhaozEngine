@@ -9,7 +9,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* des
     return call(refusal, [&] {
         output(id) = 0;
         const auto request = descriptor(desc);
-        if (request.validation > KHAOZ_GPU_VALIDATION_SYNC) {
+        if (request.validation > abi_u32(KHAOZ_GPU_VALIDATION_SYNC)) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown GPU validation mode");
         }
         auto device = std::make_shared<khaoz::vulkan::device>();

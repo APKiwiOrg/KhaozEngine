@@ -43,14 +43,14 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
     signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     auto commands = info<VkCommandBufferSubmitInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO);
     commands.commandBuffer = work->commands;
-    auto submit = info<VkSubmitInfo2>(VK_STRUCTURE_TYPE_SUBMIT_INFO_2);
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &commands;
-    submit.signalSemaphoreInfoCount = 1;
-    submit.pSignalSemaphoreInfos = &signal;
+    auto submission = info<VkSubmitInfo2>(VK_STRUCTURE_TYPE_SUBMIT_INFO_2);
+    submission.commandBufferInfoCount = 1;
+    submission.pCommandBufferInfos = &commands;
+    submission.signalSemaphoreInfoCount = 1;
+    submission.pSignalSemaphoreInfos = &signal;
 
     pending_.push_back(work);
-    const VkResult result = api.vkQueueSubmit2(queue_, 1, &submit, VK_NULL_HANDLE);
+    const VkResult result = api.vkQueueSubmit2(queue_, 1, &submission, VK_NULL_HANDLE);
     if (result != VK_SUCCESS) {
         // Out-of-memory failures guarantee that the queue did not consume the recording.
         if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY)

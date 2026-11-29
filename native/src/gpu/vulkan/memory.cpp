@@ -6,15 +6,16 @@ namespace {
 
 VkBufferUsageFlags native_usage(uint32_t usage) {
     VkBufferUsageFlags flags = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    if ((usage & KHAOZ_GPU_BUFFER_VERTEX) != 0)
+    if ((usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_VERTEX)) != 0)
         flags |= VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-    if ((usage & KHAOZ_GPU_BUFFER_INDEX) != 0)
+    if ((usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_INDEX)) != 0)
         flags |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-    if ((usage & KHAOZ_GPU_BUFFER_UNIFORM) != 0)
+    if ((usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_UNIFORM)) != 0)
         flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
-    if ((usage & (uint32_t{KHAOZ_GPU_BUFFER_STRUCTURED_READ} | uint32_t{KHAOZ_GPU_BUFFER_STRUCTURED_WRITE})) != 0)
+    if ((usage & (gpu::abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ) | gpu::abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE))) !=
+        0)
         flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    if ((usage & KHAOZ_GPU_BUFFER_INDIRECT) != 0)
+    if ((usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_INDIRECT)) != 0)
         flags |= VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
     return flags;
 }
@@ -22,7 +23,8 @@ VkBufferUsageFlags native_usage(uint32_t usage) {
 } // namespace
 
 buffer::buffer(VmaAllocator allocator, buffer_allocation request)
-    : size(request.size), staging((request.usage & KHAOZ_GPU_BUFFER_STAGING) != 0), allocator_(allocator) {
+    : size(request.size), staging((request.usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_STAGING)) != 0),
+      allocator_(allocator) {
     auto desc = info<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
     desc.size = size;
     desc.usage = native_usage(request.usage);
@@ -54,7 +56,7 @@ void buffer::read(uint32_t offset, void* data, uint32_t length) {
 void* buffer::map(uint32_t mode) {
     void* data{};
     check(vmaMapMemory(allocator_, allocation_, &data), "Could not map the buffer");
-    if (mode != KHAOZ_GPU_MAP_WRITE) {
+    if (mode != gpu::abi_u32(KHAOZ_GPU_MAP_WRITE)) {
         const VkResult result = vmaInvalidateAllocation(allocator_, allocation_, 0, size);
         if (result != VK_SUCCESS) {
             vmaUnmapMemory(allocator_, allocation_);
@@ -67,8 +69,9 @@ void* buffer::map(uint32_t mode) {
 }
 
 void buffer::unmap() {
-    const VkResult result =
-        map_mode_ == KHAOZ_GPU_MAP_READ ? VK_SUCCESS : vmaFlushAllocation(allocator_, allocation_, 0, size);
+    const VkResult result = map_mode_ == gpu::abi_u32(KHAOZ_GPU_MAP_READ)
+                                ? VK_SUCCESS
+                                : vmaFlushAllocation(allocator_, allocation_, 0, size);
     vmaUnmapMemory(allocator_, allocation_);
     mapped = false;
     check(result, "Could not flush the mapped buffer");

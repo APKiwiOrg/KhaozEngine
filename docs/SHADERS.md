@@ -14,15 +14,19 @@ holds the cross-backend rules for GLSL shaders.
 |---|---|---|---|
 | `KhaozEngine.Render2D` | `Shaders/programs.json` | `sprite`, `sprite.masked` | `SpriteBatch`, `MaskedSpriteBatchResources` |
 | `KhaozEngine.Gpu` | `Shaders/programs.json` | `scaledCopy` | `GpuScaledCopy` |
-| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit`, `post.tonemap` (default and `grade`) | `PixelPostProcess`, `ColorGradeTonemap` |
+| `KhaozEngine.Render3D` | `Shaders/programs.json` | `post.blit`, `post.tonemap` (default and `grade`), `post.fxaa`, `post.bloomBright`, `post.bloomBlur`, `post.bloomComposite`, `post.distortionApply`, `post.palette` | `PixelPostProcess`, `ColorGradeTonemap` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`, and creates its shader
 set with `CreateShaders(bundle.Get(id, variant))`. `sprite` and `sprite.masked` share the sprite vertex stage
 through the `khaoz.sprite` module, so both programs carry byte-identical vertex payloads. Render3D includes
-`Shaders/post/programs.json` from its root manifest. The post blit and tonemap import `khaoz.fullscreen` for
-their fullscreen triangle. The blit samples the chain output with the orientation and transparency settings.
+`Shaders/post/programs.json` from its root manifest. These post programs import `khaoz.fullscreen` for their
+fullscreen triangle. The blit samples the chain output with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
 defines `KHAOZ_COLOR_GRADE=1` to add the lookup texture at set 0, binding 3, and blends its result after tonemapping.
+FXAA samples mip zero because the final blit generates the mip chain after FXAA. Both bloom blur axes share
+one program with per-axis uniform buffers. The composite flips the blurred texture vertically to compensate
+for the three draws in the bloom branch. Distortion takes alpha from the unwarped source to preserve the
+background marker. Palette dithering uses pixel position for its 4-by-4 Bayer threshold and keeps source alpha.
 The Effects shaders still splice `TonemapCommonGlsl` for display-space overlays. The remaining GLSL
 programs go through `CreateShadersFromSpirv`.
 

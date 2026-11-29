@@ -85,14 +85,11 @@ public sealed class RendererPerfEffectsRecipeTests
             ShaderSources.OverlayUnlitMotionFrag, ShaderSources.SilhouetteMotionFrag, ShaderSources.DistortionFrag,
             ShaderSources.TargetOutlineFullMaskFrag, ShaderSources.TargetOutlineVisibleMaskFrag,
             ShaderSources.TargetOutlineCompositeFrag, ShaderSources.TemporalEdgeFrag,
-            ShaderSources.DistortionApplyFrag, ShaderSources.BloomBrightFrag, ShaderSources.BloomBlurFrag,
-            ShaderSources.BloomCompositeFrag,
             ShaderSources.TemporalDepthStoreFrag, ShaderSources.TemporalSharpenFrag })
             Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == fragment);
-        Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw"
-            && (c.Pipeline as FakePipeline)?.Request?.ProgramId == PostProgramIds.Blit);
-        Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw"
-            && (c.Pipeline as FakePipeline)?.Request?.ProgramId == PostProgramIds.Tonemap);
+        foreach (string program in new[] { PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.DistortionApply,
+            PostProgramIds.BloomBright, PostProgramIds.BloomBlur, PostProgramIds.BloomComposite })
+            Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.ProgramId == program);
         Assert.Equal(1, rig.Record.CommandTrace!.Count(c => c.Kind == "draw"
             && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == ShaderSources.TemporalEdgeFrag));
         Assert.Equal(4, rig.Record.CommandTrace!.Count(c => c.Kind == "draw"

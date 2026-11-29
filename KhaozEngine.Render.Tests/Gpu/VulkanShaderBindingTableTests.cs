@@ -176,15 +176,9 @@ namespace KhaozEngine.Tests.Gpu
                 ["WaterCausticSubtract"] = "WaterCausticRenderer subtract",
                 ["WaterCausticSheet"] = "WaterCausticRenderer sheet",
 
-                ["PostPalette"] = "PixelPostProcess pal",
                 ["PostEdge"] = "PixelPostProcess edge",
                 ["PostTemporalEdge"] = "PixelPostProcess temporal edge",
-                ["PostFxaa"] = "PixelPostProcess fxaa",
-                ["PostDistortionApply"] = "PixelPostProcess apply",
                 ["PostTemporalSharpen"] = "TemporalSharpenPass",
-                ["PostBloomBright"] = "PixelPostProcess bright",
-                ["PostBloomBlur"] = "PixelPostProcess blur",
-                ["PostBloomComposite"] = "PixelPostProcess composite",
 
                 ["TransitionSolid"] = "TransitionRenderer solid",
                 ["TransitionCrossfade"] = "TransitionRenderer cross",
@@ -368,6 +362,12 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", PostProgramIds.Blit, "", "PixelPostProcess blit"),
             ("KhaozEngine.Render3D", PostProgramIds.Tonemap, "", "PixelPostProcess tone"),
             ("KhaozEngine.Render3D", PostProgramIds.Tonemap, PostProgramIds.TonemapGradeVariant, "ColorGradeTonemap"),
+            ("KhaozEngine.Render3D", PostProgramIds.Fxaa, "", "PixelPostProcess fxaa"),
+            ("KhaozEngine.Render3D", PostProgramIds.BloomBright, "", "PixelPostProcess bright"),
+            ("KhaozEngine.Render3D", PostProgramIds.BloomBlur, "", "PixelPostProcess blur"),
+            ("KhaozEngine.Render3D", PostProgramIds.BloomComposite, "", "PixelPostProcess composite"),
+            ("KhaozEngine.Render3D", PostProgramIds.DistortionApply, "", "PixelPostProcess apply"),
+            ("KhaozEngine.Render3D", PostProgramIds.Palette, "", "PixelPostProcess pal"),
         ];
 
         public static TheoryData<string, string, string, string> BundledPrograms

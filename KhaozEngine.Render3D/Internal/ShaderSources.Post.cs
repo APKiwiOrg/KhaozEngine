@@ -1,10 +1,6 @@
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>
-    /// Overlay, fullscreen and post-processing passes (14 of the renderer's shader sources).
-    /// Part of the <see cref="ShaderSources"/> partial: see ShaderSources.cs for the shared contract
-    /// (GLSL #version 450, cross-compiled at load via the GPU seam's SPIR-V path).
-    /// </summary>
+    /// <summary>GLSL overlay, outline and transition shaders and their shared fullscreen vertex stage.</summary>
     internal static partial class ShaderSources
     {
 
@@ -70,61 +66,6 @@ void main() {
     vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
     vUv = p;
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}";
-
-        // ---- Screen-space distortion apply: the FIRST post-chain pass (both modes). Re-samples the chain source
-        // through the accumulated half-res offset field so refraction warps the scene BEFORE every camera-response
-        // pass (bloom halos follow the warped sources, the retro path quantizes the warped image). Preserves each
-        // pixel's OWN alpha so the background marker (transparent background) never warps (warping it would corrupt the blit's
-        // marker semantics, D-S5). Only ever run when a distortion sprite was queued this frame
-        // (RenderResources.DistortAllocated), so a distortion-free frame is byte-identical to before distortion existed.
-        public const string DistortionApplyFrag = @"#version 450
-layout(set=0, binding=0) uniform texture2D Src;        // the chain source (ColorTex on the first pass)
-layout(set=0, binding=1) uniform texture2D OffsetTex;  // half/quarter-res R16G16Float signed UV offset field
-layout(set=0, binding=2) uniform sampler Samp;         // linear: bilinear offset upsample + colour resample
-layout(set=0, binding=3) uniform Apply { vec4 Params; }; // .x = strength->UV scale, .y = max UV excursion clamp, zw reserved
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-void main() {
-    // Own tap first (binding order Src then OffsetTex, the Metal static-sample rule), keeping this pixel's own alpha
-    // so the background marker survives the warp.
-    vec4 own = texture(sampler2D(Src, Samp), vUv);
-    vec2 offset = texture(sampler2D(OffsetTex, Samp), vUv).rg;   // bilinear half-res upsample
-    // World-ish offset -> UV excursion, clamped so a hot mess of stacked sprites cannot smear the whole screen.
-    vec2 duv = clamp(offset * Params.x, -vec2(Params.y), vec2(Params.y));
-    // Keep the warped sample inside the viewport (half a texel in from each edge).
-    ivec2 sz = textureSize(sampler2D(Src, Samp), 0);
-    vec2 halfTexel = 0.5 / vec2(sz);
-    vec2 wuv = clamp(vUv + duv, halfTexel, vec2(1.0) - halfTexel);
-    vec3 warped = texture(sampler2D(Src, Samp), wuv).rgb;
-    oColor = vec4(warped, own.a);
-}";
-
-        // ---- Palette quantize (+ optional Bayer dither) ----
-        public const string PaletteFrag = @"#version 450
-layout(set=0, binding=0) uniform texture2D Src;
-layout(set=0, binding=1) uniform sampler Samp;
-layout(set=0, binding=2) uniform Pal { vec4 Colors[64]; vec4 Info; }; // Info.x=count, .y=ditherOn
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-const float bayer[16] = float[16](
-    0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-void main() {
-    vec4 src = texture(sampler2D(Src, Samp), vUv);
-    vec3 c = src.rgb;
-    if (Info.y > 0.5) {
-        ivec2 px = ivec2(gl_FragCoord.xy);
-        float th = (bayer[(px.y & 3) * 4 + (px.x & 3)] / 16.0 - 0.5);
-        c += th * (1.0 / 8.0);
-    }
-    int count = int(Info.x);
-    float best = 1e9; vec3 bestC = c;
-    for (int i = 0; i < count; i++) {
-        vec3 pc = Colors[i].rgb;
-        float d = dot(c - pc, c - pc);
-        if (d < best) { best = d; bestC = pc; }
-    }
-    oColor = vec4(bestC, src.a); // preserve background alpha marker
 }";
 
         // ---- Depth/normal edge outline ----
@@ -222,131 +163,6 @@ void main() {
     vec2 suv = vec2(vUv.x, 1.0 - vUv.y);   // match the blit's ColorTex flip so the frozen frame aligns with the target
     vec4 s = texture(sampler2D(Src, Samp), suv);
     oColor = vec4(s.rgb, P.x);
-}";
-
-        // ---- FXAA (fast approximate anti-aliasing) ----
-        // The classic Timothy Lottes FXAA3-console pass: read a 3x3 luma neighbourhood, skip near-flat areas
-        // (contrast gate), otherwise estimate the edge direction from the luma gradient and blend two/four taps along
-        // it. Softens high-contrast edges (geometry silhouettes AND shaded interiors) in one cheap fullscreen pass.
-        // Preserves the CENTRE pixel's alpha so the blit's background marker (a < 0.5 for transparent background) still
-        // works. Runs on the internal target BEFORE the blit; like the other post passes it flips V, so the blit's
-        // flipV parity counts it. Rcp.xy = 1/targetSize.
-        public const string FxaaFrag = @"#version 450
-layout(set=0, binding=0) uniform texture2D Src;
-layout(set=0, binding=1) uniform sampler Samp;
-layout(set=0, binding=2) uniform Fxaa { vec4 Rcp; }; // .xy = 1/size
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-void main() {
-    vec2 inv = Rcp.xy;
-    // Only mip zero is current here. The final blit generates the chain after FXAA.
-    vec4 M = textureLod(sampler2D(Src, Samp), vUv, 0.0);
-    vec3 rgbM = M.rgb;
-    vec3 rgbNW = textureLod(sampler2D(Src, Samp), vUv + vec2(-1.0, -1.0) * inv, 0.0).rgb;
-    vec3 rgbNE = textureLod(sampler2D(Src, Samp), vUv + vec2( 1.0, -1.0) * inv, 0.0).rgb;
-    vec3 rgbSW = textureLod(sampler2D(Src, Samp), vUv + vec2(-1.0,  1.0) * inv, 0.0).rgb;
-    vec3 rgbSE = textureLod(sampler2D(Src, Samp), vUv + vec2( 1.0,  1.0) * inv, 0.0).rgb;
-    float lM = luma(rgbM), lNW = luma(rgbNW), lNE = luma(rgbNE), lSW = luma(rgbSW), lSE = luma(rgbSE);
-    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
-    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
-    float range = lMax - lMin;
-    // Contrast gate: leave near-flat regions untouched (also keeps flat interiors crisp and cheap).
-    if (range < max(0.0312, lMax * 0.125)) { oColor = vec4(rgbM, M.a); return; }
-    vec2 dir;
-    dir.x = -((lNW + lNE) - (lSW + lSE));
-    dir.y =  ((lNW + lSW) - (lNE + lSE));
-    float dirReduce = max((lNW + lNE + lSW + lSE) * (0.25 * 0.125), 1.0 / 128.0);
-    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
-    dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * inv;
-    vec3 rgbA = 0.5 * (textureLod(sampler2D(Src, Samp), vUv + dir * (1.0 / 3.0 - 0.5), 0.0).rgb
-                     + textureLod(sampler2D(Src, Samp), vUv + dir * (2.0 / 3.0 - 0.5), 0.0).rgb);
-    vec3 rgbB = rgbA * 0.5 + 0.25 * (textureLod(sampler2D(Src, Samp), vUv + dir * -0.5, 0.0).rgb
-                                   + textureLod(sampler2D(Src, Samp), vUv + dir *  0.5, 0.0).rgb);
-    float lB = luma(rgbB);
-    vec3 outRgb = (lB < lMin || lB > lMax) ? rgbA : rgbB;   // reject an over-blurred tap
-    oColor = vec4(outRgb, M.a);
-}";
-
-        // ---- Bloom: bright-pass -> separable gaussian blur (H then V) -> additive composite. LDR (R8G8B8A8UNorm
-        // internal target, no HDR headroom), so the bright-pass thresholds the already-tonemapped-to-[0,1] lit
-        // colour rather than an over-1.0 linear value - see BloomSettings' LDR-not-HDR doc note. kneeWeight mirrors
-        // BloomMath.KneeWeight EXACTLY (keep in sync); the gaussian blur's weights are uploaded from
-        // BloomMath.GaussianWeights so the shader never re-derives sigma. All three passes reuse FullscreenVert (a
-        // fullscreen vUv in [0,1] independent of the target's resolution), so the bright-pass and blur passes -
-        // which render into the HALF-RES bloom targets - need no extra scaling: the vertex shader, the framebuffer
-        // viewport, and Src's sampling all resolve in the destination's own resolution.
-
-        // ---- Bloom bright-pass: threshold the full-res lit colour into the half-res bright target ----
-        public const string BloomBrightFrag = @"#version 450
-layout(set=0, binding=0) uniform texture2D Src;
-layout(set=0, binding=1) uniform sampler Samp;
-layout(set=0, binding=2) uniform Bright { vec4 Params; }; // Params.x=threshold, .y=knee
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-// Mirrors BloomMath.KneeWeight exactly: knee<=0 is a hard threshold; else a smoothstep ramp of half-width `knee`
-// centred on `threshold`.
-float kneeWeight(float l, float threshold, float knee) {
-    if (knee <= 0.0) return l >= threshold ? 1.0 : 0.0;
-    float lo = threshold - knee;
-    float hi = threshold + knee;
-    float t = clamp((l - lo) / max(hi - lo, 1e-5), 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
-void main() {
-    vec3 c = texture(sampler2D(Src, Samp), vUv).rgb;
-    float w = kneeWeight(luma(c), Params.x, Params.y);
-    oColor = vec4(c * w, 1.0);
-}";
-
-        // ---- Bloom separable gaussian blur: one axis per draw (horizontal pass writes to BloomB, vertical pass
-        // reads BloomB and writes back to BloomA), radius taps per side (MaxRadius clamps the array). Weights[i].x
-        // holds the 1D weight for offset i (0 = the centre tap); the shader mirrors the tap loop against a runtime
-        // tap count (2*radius+1) so a radius smaller than MaxRadius just leaves the tail weights unused (0-init from
-        // the C# array is never assumed - the loop bound (Params.x) is authoritative). ----
-        public const string BloomBlurFrag = @"#version 450
-layout(set=0, binding=0) uniform texture2D Src;
-layout(set=0, binding=1) uniform sampler Samp;
-layout(set=0, binding=2) uniform Blur {
-    vec4 Texel;              // .xy = 1/halfResSize
-    vec4 Params;             // .x = radius (taps per side), .y = dirX (texel units), .z = dirY (texel units)
-    vec4 Weights[9];         // Weights[i].x = 1D gaussian weight for tap i (i=0..radius); MaxRadius=8 => 9 slots
-};
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-void main() {
-    int radius = int(Params.x);
-    vec2 dir = vec2(Params.y, Params.z) * Texel.xy;
-    vec3 sum = texture(sampler2D(Src, Samp), vUv).rgb * Weights[0].x;
-    for (int i = 1; i <= radius; i++) {
-        float w = Weights[i].x;
-        vec2 o = dir * float(i);
-        sum += texture(sampler2D(Src, Samp), vUv + o).rgb * w;
-        sum += texture(sampler2D(Src, Samp), vUv - o).rgb * w;
-    }
-    oColor = vec4(sum, 1.0);
-}";
-
-        // ---- Bloom composite: additively blend the blurred (half-res, bilinear-upsampled by the sampler) bright
-        // target onto the full-res colour chain. Sampled UP FRONT in binding order (Src, Bloom - see the Metal
-        // first-sample-order rule in EdgeFrag/ModelFrag). Preserves Src's alpha UNCHANGED so the blit's background
-        // marker (alpha < 0.5 for transparent background) is untouched - bloom must never resurrect an
-        // alpha-0 background pixel into an opaque one; adding a near-zero (thresholded-out) bloom colour to the
-        // background also does not visibly brighten it in practice, since nothing exceeds the bright-pass threshold
-        // there.
-        // Bloom always needs one V flip relative to Src because it passes through bright, horizontal and vertical blur.
-        public const string BloomCompositeFrag = @"#version 450
-layout(set=0, binding=0) uniform texture2D Src;
-layout(set=0, binding=1) uniform texture2D Bloom;
-layout(set=0, binding=2) uniform sampler Samp;
-layout(set=0, binding=3) uniform Composite { vec4 Params; }; // Params.x = intensity
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oColor;
-void main() {
-    vec4 src = texture(sampler2D(Src, Samp), vUv);
-    vec3 bloom = texture(sampler2D(Bloom, Samp), vec2(vUv.x, 1.0 - vUv.y)).rgb;
-    oColor = vec4(src.rgb + bloom * Params.x, src.a);
 }";
     }
 }

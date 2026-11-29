@@ -2,22 +2,10 @@ using System;
 
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>
-    /// Pure bloom math shared between the C# host (settings plumbing + headless tests) and the GLSL
-    /// <c>BloomBrightFrag</c>/<c>BloomBlurFrag</c>, which mirror <see cref="KneeWeight"/> and
-    /// <see cref="GaussianWeights(int)"/> exactly (keep in sync, like <c>OutlineMath</c> mirrors <c>EdgeFrag</c>). No GPU
-    /// state, no allocations beyond the returned weight array.
-    /// </summary>
+    /// <summary>Bloom thresholds, blur weights and target sizing for the post chain.</summary>
     internal static class BloomMath
     {
-        /// <summary>
-        /// Soft-knee bright-pass curve: how much of a pixel's colour survives the threshold, in [0,1]. Below
-        /// <paramref name="threshold"/> minus the knee width, nothing passes (0); above it, everything passes (1);
-        /// in between a smoothstep ramps between the two so the cutoff doesn't hard-edge (banding/aliasing on the
-        /// bloom's silhouette). <paramref name="knee"/> is the ramp half-width in luma units (0 = a hard threshold,
-        /// matching the brief's "a hard threshold with a small smoothstep knee is acceptable"). Mirrors the GLSL
-        /// <c>kneeWeight</c> function in <c>BloomBrightFrag</c> exactly.
-        /// </summary>
+        /// <summary>The bright pass uses a smoothstep across threshold plus or minus the knee width to avoid a hard cutoff.</summary>
         public static float KneeWeight(float luma, float threshold, float knee)
         {
             if (knee <= 0f) return luma >= threshold ? 1f : 0f;
@@ -29,19 +17,10 @@ namespace KhaozEngine.Render3D.Internal
             return t * t * (3f - 2f * t); // smoothstep
         }
 
-        /// <summary>Rec. 709 relative luma of a linear-ish LDR colour (the same weights <c>EdgeFrag</c>/<c>FxaaFrag</c>
-        /// use elsewhere in the post chain, kept consistent across passes).</summary>
+        /// <summary>Rec. 601 luma weights used by bloom and FXAA.</summary>
         public static float Luma(float r, float g, float b) => 0.299f * r + 0.587f * g + 0.114f * b;
 
-        /// <summary>
-        /// Normalized 1D Gaussian sample weights for a separable blur of <paramref name="radius"/> taps per side
-        /// (so <c>2*radius+1</c> total taps, radius &gt;= 0). Sigma is derived from the radius
-        /// (<c>radius / 2</c>, clamped away from 0) so a bigger radius gives a visibly wider spread rather than a
-        /// tight bell truncated by a hard cutoff. The returned array sums to 1 (energy-preserving: a flat input
-        /// stays flat after the blur) and is symmetric (<c>weights[i] == weights[N-1-i]</c>). Mirrors the GLSL
-        /// constant-array unroll in <c>BloomBlurFrag</c> (built at C# call time from the same formula the shader
-        /// bakes in for the max supported radius; see <see cref="MaxRadius"/>).
-        /// </summary>
+        /// <summary>Symmetric, normalized Gaussian weights with sigma proportional to radius to widen the bloom as radius grows.</summary>
         public static float[] GaussianWeights(int radius)
         {
             if (radius < 0) throw new ArgumentOutOfRangeException(nameof(radius), "radius must be >= 0.");
@@ -76,9 +55,7 @@ namespace KhaozEngine.Render3D.Internal
             for (int i = 0; i < taps; i++) w[i] *= invSum;
         }
 
-        /// <summary>The largest blur radius (taps per side) the shader's fixed-size unroll supports (see
-        /// <c>BloomBlurFrag</c>'s <c>MaxRadius</c>-sized constant array). <see cref="BloomSettings.Radius"/> is
-        /// clamped to <c>[0, MaxRadius]</c> when the pass runs.</summary>
+        /// <summary>The largest blur radius supported by the shader's symmetric weight array.</summary>
         public const int MaxRadius = 8;
 
         /// <summary>

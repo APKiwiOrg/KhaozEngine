@@ -32,9 +32,7 @@ namespace KhaozEngine.Render3D.Internal
     /// is kept. The motion target never reads as background off screen: an x channel past
     /// <see cref="TemporalResolveTuning.MotionSentinel"/> is background, and a previous UV outside [0, 1], which every
     /// clamped or behind-the-camera motion gives, rejects history as off screen.</para>
-    /// <para><b>D3D11 SIGNATURE.</b> Each <c>main</c> reads <c>vUv</c> with a <c>1e-30</c> weight, which changes no
-    /// output, so the pixel-input signature is TEXCOORD0 then SV_Position, the shape <c>PaletteFrag</c> ships on every
-    /// backend, rather than SV_Position alone after a vertex stage that writes TEXCOORD0.</para>
+    /// <para>D3D11 needs TEXCOORD0 before SV_Position, so each entry reads <c>vUv</c> with a negligible <c>1e-30</c> weight.</para>
     /// <para>The constants mirror <see cref="TemporalResolveTuning"/> one for one, and the helpers mirror
     /// <see cref="TemporalResolveMath"/>. Change both together.</para>
     /// </summary>

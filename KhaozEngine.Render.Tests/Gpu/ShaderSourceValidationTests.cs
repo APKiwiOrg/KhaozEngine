@@ -155,10 +155,6 @@ namespace KhaozEngine.Tests.Gpu
             => ShaderValidation.ValidatePair(ShaderSources.WaterVert, ShaderSources.WaterFrag, "Water");
 
         [Fact]
-        public void PostPalette()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.PaletteFrag, "PostPalette");
-
-        [Fact]
         public void PostEdge()
             => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.EdgeFrag, "PostEdge");
 
@@ -166,14 +162,6 @@ namespace KhaozEngine.Tests.Gpu
         public void PostTemporalEdge()
             => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.TemporalEdgeFrag,
                 "PostTemporalEdge");
-
-        [Fact]
-        public void PostFxaa()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.FxaaFrag, "PostFxaa");
-
-        [Fact]
-        public void PostDistortionApply()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.DistortionApplyFrag, "PostDistortionApply");
 
         [Fact]
         public void PostTemporalSharpen()
@@ -207,18 +195,6 @@ namespace KhaozEngine.Tests.Gpu
         public void TemporalAccumulate()
             => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.TemporalAccumulateFrag,
                 "TemporalAccumulate");
-
-        [Fact]
-        public void PostBloomBright()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.BloomBrightFrag, "PostBloomBright");
-
-        [Fact]
-        public void PostBloomBlur()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.BloomBlurFrag, "PostBloomBlur");
-
-        [Fact]
-        public void PostBloomComposite()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.BloomCompositeFrag, "PostBloomComposite");
 
         [Fact]
         public void TransitionSolid()

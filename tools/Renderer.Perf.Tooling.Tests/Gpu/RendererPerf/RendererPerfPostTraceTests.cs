@@ -33,24 +33,21 @@ public sealed class RendererPerfPostTraceTests
             Assert.True(e.Owner.HasValue, $"Unowned {e.Op}"));
         Assert.All(rig.Commands.Events.Where(e => e.Owner.HasValue), e =>
             Assert.DoesNotContain(observer.Passes, p => p.Parent == e.Owner));
-        var draws = rig.Commands.Events.Where(e => e.Op.StartsWith("draw", StringComparison.Ordinal));
-        var blits = draws.Where(e => e.Owner?.Id == "post.blit").ToArray();
-        Assert.NotEmpty(blits);
-        Assert.All(blits, e => Assert.Equal(PostProgramIds.Blit, ProgramId(e)));
-        Assert.All(draws.Where(e => ProgramId(e) == PostProgramIds.Blit), e => Assert.Equal("post.blit", e.Owner?.Id));
-        if (mode != "legacy")
-        {
-            const string tonePass = "post.tonemap";
-            var tones = draws.Where(e => ProgramId(e) == PostProgramIds.Tonemap).ToArray();
-            Assert.NotEmpty(tones);
-            Assert.All(tones, e => Assert.Equal(tonePass, e.Owner?.Id));
-            Assert.All(draws.Where(e => e.Owner?.Id == tonePass), e => Assert.Equal(PostProgramIds.Tonemap, ProgramId(e)));
-        }
+        var draws = rig.Commands.Events.Where(e => e.Op.StartsWith("draw", StringComparison.Ordinal)).ToArray();
+        AssertBundledDraws(draws, PostProgramIds.Blit, true, "post.blit");
+        AssertBundledDraws(draws, PostProgramIds.Tonemap, mode != "legacy", "post.tonemap");
+        AssertBundledDraws(draws, PostProgramIds.BloomBright, true, "post.bloom.bright");
+        string[] blurPasses = ["post.bloom.horizontal", "post.bloom.vertical"];
+        AssertBundledDraws(draws, PostProgramIds.BloomBlur, true, blurPasses);
+        // The vertical blur consumes the horizontal result, and the composite assumes two blur draws.
+        Assert.Equal(blurPasses, draws.Where(e => ProgramId(e) == PostProgramIds.BloomBlur).Select(e => e.Owner?.Id));
+        AssertBundledDraws(draws, PostProgramIds.BloomComposite, true, "post.bloom.composite");
+        AssertBundledDraws(draws, PostProgramIds.DistortionApply, mode != "outdoors", "post.distortion-apply");
+        bool retroOrMsaa = mode is "legacy" or "msaa-blob";
+        AssertBundledDraws(draws, PostProgramIds.Palette, retroOrMsaa, "post.quantize");
+        AssertBundledDraws(draws, PostProgramIds.Fxaa, retroOrMsaa, "post.fxaa");
         foreach (var (shader, owner) in new[]
         {
-            (ShaderSources.BloomBrightFrag, "post.bloom.bright"),
-            (ShaderSources.BloomCompositeFrag, "post.bloom.composite"),
-            (ShaderSources.DistortionApplyFrag, "post.distortion-apply"),
             (ShaderSources.TemporalEdgeFrag, "temporal.outline-inputs"),
             (ShaderSources.TemporalDepthStoreFrag, "temporal.depth-store"),
             (ShaderSources.TargetOutlineFullMaskFrag, "outline.mask"),
@@ -58,8 +55,6 @@ public sealed class RendererPerfPostTraceTests
             (ShaderSources.TargetOutlineCompositeFrag, "outline.composite"),
         })
             Assert.All(rig.Commands.Events.Where(e => IsDraw(e, shader)), e => Assert.Equal(owner, e.Owner?.Id));
-        Assert.Equal(new[] { "post.bloom.horizontal", "post.bloom.vertical" }, rig.Commands.Events
-            .Where(e => IsDraw(e, ShaderSources.BloomBlurFrag)).Select(e => e.Owner?.Id));
         if (mode == "outdoors")
         {
             Assert.Equal(2, rig.Commands.Events.Count(e => e.Op == "dispatch"));
@@ -76,7 +71,7 @@ public sealed class RendererPerfPostTraceTests
                 "display.billboards-additive", "display.billboards-alpha", "display.transition", "ui.sprites" })
                 Assert.Contains(observer.Passes, p => p.Key.Id == id);
             Assert.Equal(4, observer.Passes.Count(p => p.Key.Id == "outline.composite"));
-            if (mode == "legacy" || mode == "msaa-blob")
+            if (retroOrMsaa)
                 foreach (string id in new[] { "post.quantize", "post.edge", "post.fxaa", "background.starfield" })
                     Assert.Contains(observer.Passes, p => p.Key.Id == id);
             else
@@ -210,6 +205,25 @@ public sealed class RendererPerfPostTraceTests
         commands.Events.Select(e => e with { Owner = null, Pipeline = null }).ToArray();
 
     static string? ProgramId(GeometryTraceCommands.Event e) => (e.Pipeline as FakePipeline)?.Request?.ProgramId;
+
+    static void AssertBundledDraws(GeometryTraceCommands.Event[] draws, string program, bool enabled, params string[] passes)
+    {
+        var matching = draws.Where(e => ProgramId(e) == program).ToArray();
+        if (enabled)
+        {
+            Assert.NotEmpty(matching);
+            Assert.All(matching, e => Assert.Contains(e.Owner?.Id, passes));
+        }
+        else
+            Assert.Empty(matching);
+
+        foreach (string pass in passes)
+        {
+            var scoped = draws.Where(e => e.Owner?.Id == pass).ToArray();
+            Assert.True(scoped.Select(ProgramId).ToHashSet().SetEquals(enabled ? [program] : []),
+                $"Unexpected program IDs in {pass} for {program}.");
+        }
+    }
 
     static bool IsDraw(GeometryTraceCommands.Event e, string shader) =>
         e.Op.StartsWith("draw", StringComparison.Ordinal)

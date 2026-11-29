@@ -121,7 +121,7 @@ namespace KhaozEngine.Tests.Gpu
             // The catalog deduplicates identical source pairs such as Line while retaining every target-outline
             // mask and composite pair. The count moves with every GLSL pipeline the renderers gain or move to a
             // compiled bundle. Two compute kernels span the four reachable cascade resolutions.
-            Assert.Equal(158, graphics.Length);
+            Assert.Equal(152, graphics.Length);
             Assert.Equal(8, compute.Length);
 
             Assert.Equal(graphics.Length, graphics.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count());

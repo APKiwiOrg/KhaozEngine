@@ -322,6 +322,7 @@ namespace KhaozEngine.Tests.Gpu
         static void AssertSpirvLengthRefused(int length, Action operation)
         {
             var failure = Assert.Throws<ShaderValidationArgumentException>(operation);
+            Assert.IsAssignableFrom<ArgumentException>(failure);
             Assert.Equal("spirv", failure.ParamName);
             Assert.Equal(ShaderValidationRefusal.SpirvLengthInvalid, failure.Reason);
             Assert.Equal(length, failure.ByteLength);

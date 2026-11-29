@@ -55,8 +55,8 @@ class TraceWorld {
     }
 
     void step() const {
-        uint64_t pending;
-        uint64_t completed;
+        uint64_t pending{};
+        uint64_t completed{};
         REQUIRE(khaoz_physics_step_prepare(token, 1.0f / 60.0f, 1, &pending) == KHAOZ_OK);
         REQUIRE(khaoz_physics_publish(token, pending, 1, &completed) == KHAOZ_OK);
     }
@@ -73,7 +73,7 @@ class TraceWorld {
     std::vector<std::string> solve_order() const {
         const auto bytes = trace();
         CheckpointReader packet(bytes);
-        uint32_t version;
+        uint32_t version{};
         packet(version);
         REQUIRE(version == KHAOZ_TRACE_SCHEMA_VERSION);
         std::vector<std::string> result;

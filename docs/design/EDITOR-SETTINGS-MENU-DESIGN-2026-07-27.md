@@ -15,7 +15,7 @@ change it at runtime (#364), and sky, lighting, and ocean appearance are not adj
 - The white squares are the engine's procedural starfield. `PixelPostProcessSettings.Starfield`
   defaults to true and `SkySettings.Enabled` defaults to false, and the map editor never touches
   `Post`, so the background behind the terrain is a space backdrop
-  (`ShaderSources.Sky.cs` `StarfieldFrag`: whole 220x124 grid cells lit by a hash, hence squares).
+  (`sky.starfield` lights whole cells on a 220x124 grid using a hash).
 - The jagged band is the far plane (500 m) cutting through wave-displaced water geometry.
   `RenderDistanceProfile` deliberately places the ocean rim (600 m) past `FarClip`, so the visible
   water edge is the far-plane cut across displaced coarse quads, against a near-black clear color.

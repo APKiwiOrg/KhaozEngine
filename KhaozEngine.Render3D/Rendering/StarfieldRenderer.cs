@@ -7,28 +7,10 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>
-    /// Draws the procedural starfield as a single fullscreen BACKGROUND pass into the lit colour attachment +
-    /// read-only scene depth (ColorDepthFB), exactly like <see cref="SkyRenderer"/>: the fullscreen triangle sits at
-    /// the far plane (StarfieldVert, z=1) and a read-only Equal depth test passes ONLY where the stored depth still
-    /// EQUALS the cleared far plane, i.e. background pixels where no geometry was drawn. Geometry (depth &lt; 1)
-    /// rejects the stars, so the pass never overwrites the scene and never touches the MRT normal / linear-depth
-    /// attachments the outline pass reads (ColorDepthFB binds only colour + depth). Runs after the model pass wrote
-    /// depth and before the decals + post chain, so the stars flow through the pixel post like the rest of the
-    /// scene. Zero cost when the background is not the starfield (the scene skips this pass entirely). One UBO, one
-    /// draw.
-    /// </summary>
-    /// <remarks>
-    /// The stars used to be generated at the END of the chain, in the final blit, which rebuilt the background from
-    /// the clear colour wherever the colour target's alpha marker read &lt; 0.5. That discarded anything drawn at a
-    /// background pixel, so translucent content over the void was either erased or punched a star-free hole. Painting
-    /// the stars into the scene up front removes that whole class of bug (see the 11.8.0 CHANGELOG entry).
-    /// </remarks>
+    /// <summary>Draws procedural stars at the cleared far depth.</summary>
     internal sealed class StarfieldRenderer : IDisposable
     {
-        /// <summary>32-byte UBO matching the Starfield block in <see cref="ShaderSources.StarfieldFrag"/> (2 vec4,
-        /// every member 16-byte aligned, so std140 needs no extra padding). Size-checked by the UboLayoutTests
-        /// tripwire.</summary>
+        /// <summary>32-byte host layout for the <c>sky.starfield</c> constant buffer.</summary>
         public struct StarfieldUbo
         {
             public Vector4 BgColor;   // rgb = the scene clear colour the stars sit on
@@ -49,7 +31,7 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             var f = gd.Factory;
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.StarfieldVert, ShaderSources.StarfieldFrag);
+            _shaders = f.CreateShaders(Render3DShaderBundle.Get("sky.starfield"));
             _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Starfield", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
             _ubo = f.CreateBuffer(new GpuBufferDescription(UboBytes, GpuBufferUsage.UniformBuffer));
@@ -57,8 +39,7 @@ namespace KhaozEngine.Render3D.Rendering
             _pipe = Pipe(f, colorOutput);
         }
 
-        /// <summary>Rebuild the pipeline for a new colour-target output description (e.g. the MRT became multisampled
-        /// for MSAA, and a pipeline's sample count must match its framebuffer). Layout / shaders / buffer are kept.</summary>
+        /// <summary>Rebuilds the pipeline for the new framebuffer outputs while retaining its shaders and resources.</summary>
         public void SetOutputs(GpuOutputDescription colorOutput, GpuRetireQueue? retired = null)
         {
             ResourceRetirement.Free(_pipe, retired);
@@ -70,11 +51,7 @@ namespace KhaozEngine.Render3D.Rendering
             {
                 BlendFactor = Vector4.Zero,
                 BlendAttachments = new[] { GpuBlendAttachment.OverrideBlend },
-                // Read-only, Equal depth test: the far-plane triangle (StarfieldVert, z=1) passes only where the
-                // stored depth still EQUALS the cleared far plane (fragZ==1==storedZ), i.e. true background where no
-                // geometry was drawn. Geometry sits at depth < 1 (LessEqual model pass) so it fails Equal and
-                // occludes the stars. GreaterEqual would be wrong here: 1 >= any storedZ, so the stars would paint
-                // over ALL geometry. No depth write, so the scene depth is untouched for any later pass.
+                // Depth equals 1 only where the opaque pass left the clear value.
                 DepthStencil = new GpuDepthStencilState(depthTestEnabled: true, depthWriteEnabled: false, GpuComparison.Equal),
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: false, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
@@ -84,9 +61,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Outputs = outputs,
             });
 
-        /// <summary>Pure: pack the clear colour + the inverse render size into the UBO. The fragment rebuilds its UV
-        /// from gl_FragCoord (upper-left on every backend) times <see cref="StarfieldUbo.Res"/>, the same
-        /// backend-independent convention SkyFrag and DecalFrag use.</summary>
+        /// <summary>Packs the clear colour and inverse size for top-left fragment coordinates.</summary>
         public static StarfieldUbo PackUbo(Color bgColor, int renderWidth, int renderHeight)
         {
             float invW = renderWidth > 0 ? 1f / renderWidth : 0f;

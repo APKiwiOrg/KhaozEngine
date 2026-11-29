@@ -117,7 +117,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             var graphics = ShippedShaderPrograms.GraphicsPrograms().ToArray();
 
-            Assert.Equal(147, graphics.Length);
+            Assert.Equal(142, graphics.Length);
 
             Assert.Equal(graphics.Length, graphics.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count());
             Assert.All(graphics, p =>

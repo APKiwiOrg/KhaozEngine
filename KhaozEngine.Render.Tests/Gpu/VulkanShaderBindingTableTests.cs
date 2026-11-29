@@ -162,11 +162,6 @@ namespace KhaozEngine.Tests.Gpu
                 ["TargetOutlineSkinnedFull"] = "TargetOutlineRenderer skinned full",
                 ["TargetOutlineSkinnedVisible"] = "TargetOutlineRenderer skinned visible",
 
-                ["Sky"] = "SkyRenderer",
-                ["AtmosphereTransmittance"] = "AtmosphereRenderer transmittance",
-                ["AtmosphereMultiScattering"] = "AtmosphereRenderer multi-scattering",
-                ["AtmosphereSkyView"] = "AtmosphereRenderer sky-view",
-                ["Starfield"] = "StarfieldRenderer",
                 ["Water"] = "WaterRenderer",
                 ["WaterClipmap"] = "WaterRenderer",
                 ["BoundedWater"] = "WaterRenderer bounded",
@@ -352,6 +347,13 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", PostProgramIds.TransitionSolid, "", "TransitionRenderer solid"),
             ("KhaozEngine.Render3D", PostProgramIds.TransitionCrossfade, "", "TransitionRenderer cross"),
             ("KhaozEngine.Render3D", PostProgramIds.MotionVectorsView, "", "MotionVectorsView"),
+            ("KhaozEngine.Render3D", "sky.transmittance", "", "AtmosphereRenderer transmittance"),
+            ("KhaozEngine.Render3D", "sky.multi-scattering", "", "AtmosphereRenderer multi-scattering"),
+            ("KhaozEngine.Render3D", "sky.sky-view", "", "AtmosphereRenderer sky-view"),
+            ("KhaozEngine.Render3D", "sky.background", "", "SkyRenderer"),
+            ("KhaozEngine.Render3D", "sky.starfield", "", "StarfieldRenderer"),
+            ("KhaozEngine.Render3D", "ao.horizon", "", "OpaqueAmbientOcclusion horizon"),
+            ("KhaozEngine.Render3D", "ao.composite", "", "OpaqueAmbientOcclusion composite"),
         ];
 
         public static TheoryData<string, string, string, string> BundledPrograms

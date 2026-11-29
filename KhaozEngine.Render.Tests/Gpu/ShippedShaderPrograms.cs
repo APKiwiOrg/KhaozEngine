@@ -136,8 +136,6 @@ namespace KhaozEngine.Tests.Gpu
                 ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineVisibleMaskFrag);
 
             // Render3D background and water.
-            yield return new("Sky", ShaderSources.SkyVert, ShaderSources.SkyFrag);
-            yield return new("Starfield", ShaderSources.StarfieldVert, ShaderSources.StarfieldFrag);
             yield return new("Water", ShaderSources.WaterVert, ShaderSources.WaterFrag);
             // Built lazily, only for a scene that asks for the clipmap grid, but it ships and it compiles.
             yield return new("WaterClipmap", ShaderSources.WaterClipmapVert, ShaderSources.WaterFrag);
@@ -150,9 +148,6 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("WaterCausticSheet", ShaderSources.WaterCausticSheetVert, ShaderSources.WaterCausticSheetFrag);
 
             // Render3D fullscreen passes, all sharing FullscreenVert.
-            yield return new("AtmosphereTransmittance", ShaderSources.FullscreenVert, ShaderSources.AtmosphereTransmittanceFrag);
-            yield return new("AtmosphereMultiScattering", ShaderSources.FullscreenVert, ShaderSources.AtmosphereMultiScatteringFrag);
-            yield return new("AtmosphereSkyView", ShaderSources.FullscreenVert, ShaderSources.AtmosphereSkyViewFrag);
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);
             // Render3D temporal resolve and its depth store, sharing FullscreenVert.
             yield return new("TemporalResolve", ShaderSources.FullscreenVert, ShaderSources.TemporalResolveFrag);

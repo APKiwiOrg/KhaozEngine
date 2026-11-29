@@ -1,8 +1,11 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.ShaderBuild;
 using Xunit;
@@ -137,7 +140,7 @@ public sealed class BundleBuildTests : IDisposable
     }
 
     [Fact]
-    public void A_program_importing_a_module_builds_and_the_bundle_reads_back()
+    public void Imported_resource_parameters_keep_the_entry_layout_and_stage_linkage()
     {
         var (exit, error, bundleBytes) = Build(CopyFamilyFixture(Path.Combine(_folder, "family")));
 
@@ -145,7 +148,74 @@ public sealed class BundleBuildTests : IDisposable
         using var stream = new MemoryStream(bundleBytes);
         var bundle = GpuShaderBundle.Load(stream, "family-test");
         Assert.NotEmpty(bundle.Get("a.one").Fragment.Msl);
+        AssertResourceImport(bundle.Get("a.resource-base1"),
+            [
+                new("Prefix", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+                new("Tail", 0, 1, GpuResourceKind.UniformBuffer, 1, 1),
+                new("TailTex", 0, 2, GpuResourceKind.TextureReadOnly, 0, 0),
+                new("TailSampler", 0, 3, GpuResourceKind.Sampler, 0, 0),
+            ]);
+        AssertResourceImport(bundle.Get("a.resource-base7"),
+            [
+                new("Prefix", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+                new("RedTex", 0, 1, GpuResourceKind.TextureReadOnly, 0, 0),
+                new("RedSampler", 0, 2, GpuResourceKind.Sampler, 0, 0),
+                new("GreenTex", 0, 3, GpuResourceKind.TextureReadOnly, 1, 1),
+                new("GreenSampler", 0, 4, GpuResourceKind.Sampler, 1, 1),
+                new("BlueTex", 0, 5, GpuResourceKind.TextureReadOnly, 2, 2),
+                new("BlueSampler", 0, 6, GpuResourceKind.Sampler, 2, 2),
+                new("Tail", 0, 7, GpuResourceKind.UniformBuffer, 1, 1),
+                new("TailTex", 0, 8, GpuResourceKind.TextureReadOnly, 3, 3),
+                new("TailSampler", 0, 9, GpuResourceKind.Sampler, 3, 3),
+            ]);
     }
+
+    private static void AssertResourceImport(GpuShaderProgram program, GpuShaderBinding[] expected)
+    {
+        // A successful build requires the vertex and fragment reflection tables to agree.
+        Assert.Equal(expected, program.Bindings);
+        Assert.False(program.Vertex.Spirv.IsEmpty);
+        Assert.False(program.Fragment.Spirv.IsEmpty);
+        foreach (var stage in new[] { program.Vertex, program.Fragment })
+        {
+            Assert.Contains(stage.EntryPoint + "(", stage.Msl);
+            var linkage = Regex.Matches(stage.Hlsl, @":\s*(TEXCOORD\d+|SV_Position)\b",
+                RegexOptions.IgnoreCase).Select(match => match.Groups[1].Value.ToUpperInvariant());
+            Assert.Equal(stage == program.Vertex
+                ? ["TEXCOORD0", "SV_POSITION", "TEXCOORD0"]
+                : new[] { "TEXCOORD0", "SV_POSITION" }, linkage);
+        }
+
+        AssertEmittedResourceSlots(program.Fragment.Msl, program.Fragment.Hlsl, expected);
+    }
+
+    private static void AssertEmittedResourceSlots(string msl, string hlsl, GpuShaderBinding[] expected)
+    {
+        var slots = expected.Select(binding =>
+        {
+            var (metalFile, hlslFile) = binding.Kind switch
+            {
+                GpuResourceKind.UniformBuffer => ("buffer", "b"),
+                GpuResourceKind.TextureReadOnly => ("texture", "t"),
+                GpuResourceKind.Sampler => ("sampler", "s"),
+                _ => throw new InvalidOperationException($"No register file for {binding.Kind}."),
+            };
+            return (Metal: (binding.Name, metalFile, binding.MetalIndex),
+                Hlsl: (binding.Name, hlslFile, binding.HlslRegister));
+        }).OrderBy(slot => slot.Metal.Name, StringComparer.Ordinal).ToArray();
+
+        Assert.Equal(slots.Select(slot => slot.Metal), ReadEmittedResourceSlots(msl,
+            @"\b(?<name>\w+?)(?:_\d+)?\s*\[\[(?<file>buffer|texture|sampler)\((?<index>\d+)\)\]\]"));
+        Assert.Equal(slots.Select(slot => slot.Hlsl), ReadEmittedResourceSlots(hlsl,
+            @"\b(?<name>\w+?)(?:_\d+)?\s*:\s*register\((?<file>[a-z])(?<index>\d+)\)"));
+    }
+
+    private static (string Name, string File, int Index)[] ReadEmittedResourceSlots(string source, string pattern) =>
+        Regex.Matches(source, pattern)
+            .Select(match => (Name: match.Groups["name"].Value, File: match.Groups["file"].Value,
+                Index: int.Parse(match.Groups["index"].Value, CultureInfo.InvariantCulture)))
+            .OrderBy(slot => slot.Name, StringComparer.Ordinal)
+            .ToArray();
 
     [Fact]
     public void Two_staging_folders_build_the_same_bytes_for_an_importing_program()
@@ -260,7 +330,8 @@ public sealed class BundleBuildTests : IDisposable
 
     internal static string CopyFamilyFixture(string folder, bool crlf = false) =>
         CopyFixtures(Path.Combine(AppContext.BaseDirectory, "Fixtures", "families"), folder, crlf,
-            "programs.json", "a/programs.json", "a/one.slang", "khaoz/shared.slang");
+            "programs.json", "a/programs.json", "a/one.slang", "a/resourceBase1.slang", "a/resourceBase7.slang",
+            "khaoz/shared.slang", "khaoz/resourceProbe.slang");
 
     private static string CopyFixtures(string fixture, string folder, bool crlf, params string[] files)
     {

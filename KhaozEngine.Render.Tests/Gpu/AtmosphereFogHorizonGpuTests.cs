@@ -27,24 +27,14 @@ public sealed class AtmosphereFogHorizonGpuTests : IClassFixture<AtmosphereGolde
         }, _ => { });
         var device = _fixture.GpuDevice;
         var factory = device.Factory;
-        string bindings = ShaderSources.AtmosphereBindingsAt1Glsl
-            .Replace("binding=1", "binding=0", StringComparison.Ordinal)
-            .Replace("binding=2", "binding=1", StringComparison.Ordinal)
-            .Replace("binding=3", "binding=2", StringComparison.Ordinal);
-        string fragment = "#version 450\n" + bindings + ShaderSources.AtmosphereFogGlsl + @"
-layout(location=0) out vec4 oColor;
-void main() {
-    float step = 0.0001 * ATMO_PI / 180.0;
-    vec3 at = atmosphereFogColour(Atmo.Camera.xyz + vec3(-100000.0, 0.0, 0.0));
-    vec3 above = atmosphereFogColour(Atmo.Camera.xyz + vec3(-cos(step), sin(step), 0.0) * 100000.0);
-    oColor = vec4((above - at) / (step * length(at)), 1.0);
-}";
-        using var target = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
+        using var target = factory.CreateTexture(GpuTextureDescription.Texture2D(4, 1,
             GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.RenderTarget));
-        using var staging = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
+        using var staging = factory.CreateTexture(GpuTextureDescription.Texture2D(4, 1,
             GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.Staging));
         using var framebuffer = factory.CreateFramebuffer(null, target);
-        using var shaders = factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, fragment);
+        var program = GpuShaderBundle.FromAssembly(typeof(AtmosphereFogHorizonGpuTests).Assembly)
+            .Get("atmosphere-fog-horizon");
+        using var shaders = factory.CreateShaders(program);
         using var layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout()));
         using var set = factory.CreateResourceSet(new GpuResourceSetDescription(layout,
             _fixture.Scene.AtmosphereForTests.Bindings.AppendResources()));
@@ -83,13 +73,22 @@ void main() {
         device.Submit(commands);
         device.WaitForIdle();
         var mapping = device.Map(staging, GpuMapMode.Read);
-        var bytes = new byte[8];
+        var bytes = new byte[32];
         try { Marshal.Copy(mapping.Data, bytes, 0, bytes.Length); }
         finally { device.Unmap(staging); }
-        var slope = new Vector3((float)BitConverter.ToHalf(bytes, 0), (float)BitConverter.ToHalf(bytes, 2),
-            (float)BitConverter.ToHalf(bytes, 4));
+        float Channel(int pixel, int channel) => (float)BitConverter.ToHalf(bytes, 8 * pixel + 2 * channel);
+        Vector3 Rgb(int pixel) => new(Channel(pixel, 0), Channel(pixel, 1), Channel(pixel, 2));
+        var slope = Rgb(0);
         Console.WriteLine($"FOG_HORIZON_GPU_SLOPE relativeSlopePerRadian={slope}");
         Assert.True(slope.Length() < .01f, $"The upward GPU fog colour slope {slope} must meet the downward colour.");
+        var sceneAfterDraw = _fixture.Scene;
+        float height = sceneAfterDraw.CameraOverride!.Eye.Y;
+        var expectedTransmission = AtmosphereFog.Transmittance(sceneAfterDraw.Post.Atmosphere, 100000, height, height);
+        Assert.NotEqual(Vector3.One, expectedTransmission);
+        Assert.InRange(Vector3.Distance(expectedTransmission, Rgb(1)), 0, .001f);
+        Assert.Equal(Vector3.One, Rgb(2));
+        Assert.Equal(Vector3.One, Rgb(3));
+        Assert.Equal((1f, 1f, 1f), (Channel(1, 3), Channel(2, 3), Channel(3, 3)));
     }
 
     [GpuFact]

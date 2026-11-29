@@ -74,6 +74,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   passes load through `CreateShaders(GpuShaderProgram)`, and the renderer performance identity includes the
   Render3D bundle.
   [Shaders](docs/SHADERS.md)
+- Render3D loads the three physical atmosphere LUT pipelines, sky, starfield and both opaque ambient
+  occlusion passes from its embedded Slang shader bundle. [Shaders](docs/SHADERS.md#engine-programs)
 - The ocean FFT loads its Slang row and column programs from the Render3D bundle for 32, 64, 128 and 256 points.
   The column pass writes the same displacement and derivative layers for water to sample. A replacement bake
   prepares both native shaders and primes its row pass before it replaces the working bake.

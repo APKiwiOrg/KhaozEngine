@@ -54,7 +54,12 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         var baseline = File.GetLastWriteTimeUtc(_project.Bundle);
 
         var familyManifest = Path.Combine(_project.Shaders, "a", "programs.json");
-        var afterModule = RebuildAfterTouch(Path.Combine(_project.Shaders, "khaoz", "shared.slang"), baseline);
+        var beforeModule = ReadImportingProgram();
+        var afterModule = RebuildAfterModuleEdit(baseline);
+        var rebuilt = ReadImportingProgram();
+        Assert.False(beforeModule.Fragment.Spirv.Span.SequenceEqual(rebuilt.Fragment.Spirv.Span));
+        Assert.NotEqual(beforeModule.Fragment.Msl, rebuilt.Fragment.Msl);
+        Assert.NotEqual(beforeModule.Fragment.Hlsl, rebuilt.Fragment.Hlsl);
         var afterManifest = RebuildAfterTouch(familyManifest, afterModule);
 
         var unchanged = _project.Build();
@@ -74,6 +79,32 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         {
             File.WriteAllBytes(familyManifest, manifestBytes);
             File.SetLastWriteTimeUtc(familyManifest, manifestTime);
+        }
+    }
+
+    private GpuShaderProgram ReadImportingProgram()
+    {
+        using var stream = File.OpenRead(_project.Bundle);
+        return GpuShaderBundle.Load(stream, _project.Bundle).Get("a.one");
+    }
+
+    private DateTime RebuildAfterModuleEdit(DateTime previousBuild)
+    {
+        var module = Path.Combine(_project.Shaders, "khaoz", "shared.slang");
+        var originalBytes = File.ReadAllBytes(module);
+        var originalTime = File.GetLastWriteTimeUtc(module);
+        try
+        {
+            File.WriteAllText(module, """
+                module "khaoz.shared";
+                public float4 sharedColor() { return float4(0.0, 0.5, 0.0, 1.0); }
+                """);
+            return RebuildAfterTouch(module, previousBuild);
+        }
+        finally
+        {
+            File.WriteAllBytes(module, originalBytes);
+            File.SetLastWriteTimeUtc(module, originalTime);
         }
     }
 

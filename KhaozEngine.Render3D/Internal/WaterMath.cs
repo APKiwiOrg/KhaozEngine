@@ -3,16 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>
-    /// Pure, GPU-free mirror of the water FRAGMENT shader's domain warp, distance detail fade,
-    /// depth grading (both the Beer-Lambert and the legacy two-stop path), fresnel/reflection tint, GGX and legacy
-    /// specular glint, foam, and shore-fade math, plus the CPU-side surface-grid layout (<c>WaterFrag</c> in
-    /// <see cref="ShaderSources"/> MUST mirror this exactly, like
-    /// <see cref="SkyMath"/> mirrors <c>SkyFrag</c> and <see cref="SurfaceShading"/> mirrors <c>ModelFrag</c>).
-    /// The Gerstner swell is the sibling mirror <see cref="GerstnerWaves"/> (its offset per vertex, its normal and fold
-    /// per pixel), and the ripple slope spectrum is <see cref="RippleSpectrum"/>.
-    /// Documents the intended math and makes it headless-unit-testable. No GPU state, no allocations.
-    /// </summary>
+    /// <summary>CPU mirror of the water shader's surface and grid math.</summary>
     internal static class WaterMath
     {
         /// <summary>

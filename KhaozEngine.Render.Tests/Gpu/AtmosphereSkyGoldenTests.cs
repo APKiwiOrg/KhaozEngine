@@ -54,6 +54,40 @@ public sealed class AtmosphereSkyGoldenTests : IClassFixture<AtmosphereGoldenSce
     }
 
     [GpuFact]
+    public void PhysicalSolarDiscKeepsItsUpperLimbAfterTheCentreSets()
+    {
+        byte[] disk = CaptureLimb(sunEnabled: true);
+        byte[] control = CaptureLimb(sunEnabled: false);
+        int x = AtmosphereGoldenScene.Width / 2, horizon = AtmosphereGoldenScene.Height / 2;
+        var upper = AveragePatch(disk, x, horizon - 4, 1);
+        var upperControl = AveragePatch(control, x, horizon - 4, 1);
+        Assert.True(Vector3.Distance(upper, upperControl) > .1f, "The upper limb must add visible solar radiance.");
+        Assert.Equal(AveragePatch(control, x, horizon + 4, 1), AveragePatch(disk, x, horizon + 4, 1));
+    }
+
+    static byte[] CaptureLimb(bool sunEnabled)
+    {
+        const int width = AtmosphereGoldenScene.Width, height = AtmosphereGoldenScene.Height;
+        return Render3DSnapshot.Capture(width, height, scene =>
+        {
+            scene.Post.UseSmoothPreset();
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            scene.Post.Background = BackgroundMode.Sky;
+            scene.Post.Atmosphere = AtmosphereSettings.Earth();
+            scene.Post.Atmosphere.Enabled = true;
+            scene.Post.Atmosphere.SunAngularRadiusRadians = .055f;
+            scene.Post.Sky.SunEnabled = sunEnabled;
+            scene.Post.Sky.SunDirectionOverride = Vector3.Normalize(new Vector3(0, -.02f, 1));
+            scene.CameraOverride = new FlyCamera3D
+            {
+                Position = Vector3.Zero,
+                FieldOfView = MathF.PI / 3,
+                AspectRatio = (float)width / height,
+            };
+        }, _ => { }, frames: 2);
+    }
+
+    [GpuFact]
     public void Golden_SharedFixtureMatchesFreshScene()
     {
         _fixture.Capture(.5f);

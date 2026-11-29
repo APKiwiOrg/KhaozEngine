@@ -1,5 +1,7 @@
 {
   "programs": [
-    { "id": "a.one", "source": "one.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+    { "id": "a.one", "source": "one.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "a.resource-base1", "source": "resourceBase1.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "a.resource-base7", "source": "resourceBase7.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
   ]
 }

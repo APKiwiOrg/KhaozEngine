@@ -45,7 +45,7 @@ GPU-free building blocks almost every other package sits on.
 | [KhaozEngine.Diagnostics](../KhaozEngine.Diagnostics/README.md) | Captures logs, crash reports, runtime telemetry, and connection health, with bounded log history and report redaction. | None | Every umbrella |
 | [KhaozEngine.App](../KhaozEngine.App/README.md) | Provides application metadata, data paths, service registration, localization, clean restarts, and single-instance control. | Diagnostics, Platform | Every umbrella |
 | [KhaozEngine.Platform](../KhaozEngine.Platform/README.md) | Connects games to native clipboards, application icons, Windows taskbar identity, developer consoles, and process control. | None | Every umbrella |
-| [KhaozEngine.Native](../native/README.md) | Shared managed interop and prebuilt native runtime for engine adapters on four desktop RIDs. | None | Opt-in |
+| [KhaozEngine.Native](../native/README.md) | Shared managed interop and prebuilt native runtime for engine adapters on four desktop RIDs. | None | Game2D, Game3D |
 | [KhaozEngine.Serialization](../KhaozEngine.Serialization/README.md) | Shares tolerant JSON readers and consistent serializer defaults for configuration, persistence, and entity data. | None | Every umbrella |
 | [KhaozEngine.Persistence](../KhaozEngine.Persistence/README.md) | Stores settings and saves with atomic writes, tamper detection, backups, migration, recovery, and queued batch logging. | Diagnostics, App, Serialization | Every umbrella |
 | [KhaozEngine.Content](../KhaozEngine.Content/README.md) | Loads JSON configuration, validates schemas, and enforces content schemas during consumer builds. | Diagnostics, Serialization, Primitives (+ JsonSchema.Net) | Every umbrella |
@@ -72,7 +72,7 @@ What draws, plays and lays out a frame, plus the game loop and headless screensh
 
 | Package | What it gives you | Depends on | Carried by |
 |---|---|---|---|
-| [KhaozEngine.Render2D](../KhaozEngine.Render2D/README.md) | Sprites, fonts, text layout, cameras, primitives and offscreen capture. | Windowing, Gpu, Primitives, Imaging | Game2D, Game3D |
+| [KhaozEngine.Render2D](../KhaozEngine.Render2D/README.md) | Sprites, fonts, text layout, cameras, primitives and offscreen capture. | Windowing, Gpu, Primitives, Imaging, Native | Game2D, Game3D |
 | [KhaozEngine.Render3D](../KhaozEngine.Render3D/README.md) | Mesh rendering, animation, materials, lighting, shadows, cameras, water, visual effects and skinned GLB loading from paths or bytes. | Windowing, Gpu, Render2D, Collision, Physics, Primitives, Diagnostics | Game3D |
 | [KhaozEngine.Render3D.Ecs](../KhaozEngine.Render3D.Ecs/README.md) | Components and a scene binder for drawing entities with 3D transforms, meshes and materials. | Ecs, Render3D | Game3D |
 | [KhaozEngine.Gui](../KhaozEngine.Gui/README.md) | Immediate-mode controls, retained widgets, screen stacks, menus, notifications and editor tools. | App, Windowing, Render2D, Updates, Diagnostics, Netcode | Game2D, Game3D |

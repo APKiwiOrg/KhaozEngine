@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <OutputType>Library</OutputType>
+    <OutputType>Exe</OutputType>
+    <GenerateProgramFile>false</GenerateProgramFile>
     <!-- Pinned so moved files keep their KhaozEngine.Tests.* namespaces, consistent with every other split
          test project (goldens are loaded by [CallerFilePath], not manifest name, but the pin keeps namespaces
          and any future resource inference consistent). -->
@@ -118,6 +119,7 @@
     <ProjectReference Include="../KhaozEngine.TestSupport/KhaozEngine.TestSupport.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Windowing/KhaozEngine.TestSupport.Windowing.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport.Gpu/KhaozEngine.TestSupport.Gpu.csproj" />
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../KhaozEngine.MapDoc.Tests/Foliage/FarFoliageGenerationFixtures.cs" Link="MapDoc/FarFoliageGenerationFixtures.cs" />
@@ -134,6 +136,17 @@
     <Compile Include="../test-shared/CapacityDemandProbe.cs" Link="Shared/CapacityDemandProbe.cs" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
+  <Target Name="StageImageCodecAbiFixture" AfterTargets="StageNativeTestAssets">
+    <PropertyGroup>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+      <_ImageCodecAbiFixture>$(_NativeTestPrefix)khaoz_native_stale_abi_fixture$(_NativeTestExtension)</_ImageCodecAbiFixture>
+    </PropertyGroup>
+    <Copy SourceFiles="$(KhaozNativeFixturePath)/$(_ImageCodecAbiFixture)"
+          DestinationFolder="$(TargetDir)ImageCodecTestAssets">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
   <ItemGroup>
     <Compile Include="../test-shared/D3D11CompileQuiesce.cs" Link="Shared/D3D11CompileQuiesce.cs" />
   </ItemGroup>

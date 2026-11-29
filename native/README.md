@@ -103,6 +103,18 @@ sh native/scripts/generate-bindings.sh --check
 python3 native/scripts/check-native-abi.py --source
 ```
 
+### Visual decode
+
+The `image` domain probes encoded visual headers and decodes into a caller-owned RGBA8 buffer.
+Probe reads metadata only. Decode checks the expected dimensions before and after pixel decoding,
+and publishes pixels only on success. Bounded decode charges live allocations, including allocator
+headers, both blocks during realloc and the used part of the caller's RGBA destination. The result
+reports the measured native and combined byte peaks, plus the attempted peak on budget refusal.
+The domain uses memory input and has no dependency on video or graphics initialization.
+Top-down BI_RGB and BI_BITFIELDS BMPs use budgeted scratch storage to reverse their rows before
+decode. For 32-bit BI_RGB, the native path preserves the fourth byte as alpha whenever any pixel
+has a nonzero alpha byte. An entirely zero alpha channel becomes opaque, matching StbImageSharp.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses
@@ -124,8 +136,9 @@ Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNa
 in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
 `lib/<rid>` directory. The import copies the library beside the test assemblies and under
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
-Builds without the property need no native files. The loader suite also takes
-`KhaozNativeFixturePath` for its test-only libraries.
+Builds without the property need no native files. Both `KhaozEngine.Native.Tests` and
+`KhaozEngine.Render.Tests` copy test-only ABI fixtures. Set `KhaozNativeFixturePath` to the
+native build directory when `KhaozNativeLibPath` points to a separate verified stage.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each native RID job runs the listed projects with `KE_NATIVE_TESTS=1` and
@@ -162,8 +175,8 @@ asset digests, ABI or domain mismatches and stale native inputs fail the pack. N
 package README and one `runtimes/<rid>/native/<library>` asset per supported RID. Keep symbols in
 the stage artifact. Pack verification uses an isolated feed outside the checkout.
 
-Product CI selects the native jobs through the native compile scope rows. Each of the four RID
-jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+Product CI selects the native jobs when the interop project or a registered managed native test is selected.
+Each of the four RID jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results.
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.

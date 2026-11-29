@@ -197,7 +197,7 @@ all native-scene `Check` and typed-origin `Report` call sites. Dynamic names are
 translation, decode accessor kinds and shared admission helpers. Their caller profile and originating
 identity choose the runtime limit. The `origin.LimitName` marker denotes an originating-profile
 report whose consumed baseline and original allowance travel with its typed origin. The guard checks those expressions too, while behavioral tests
-assert the resolved limit and baseline. This table is an inventory of evaluated gates, including
+assert the resolved limit and baseline. This inventory covers evaluated gates, including
 representation and throttle gates. It does not claim every site is reached by every build.
 
 | Source | Site expression | Limit expression |
@@ -401,9 +401,19 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc/Water/MapWaterWorkBudget.cs | `"MapWaterWorkBudget.MaxPieces.1"` | `"MaxPieces"` |
 | KhaozEngine.MapDoc/Water/MapWaterWorkBudget.cs | `"MapWaterWorkBudget.name.1"` | `name` |
 | KhaozEngine.MapDoc/Water/MapWaterWorkBudget.cs | `"MapWaterWorkMeter.Traversal"` | `nameof(MapWaterCompileLimits.MaxBoundCells)` |
+
+### Decode gates
+
+`ImageDecodeAdmission` publishes the bounded header estimate at `ImageRgba.MaxPeakBytes.1`.
+If the native allocator refuses an allocation, the same gate reports the attempted live bytes,
+including the RGBA destination and any realloc overlap. Both checks use the caller's allowance
+and its originating profile fields.
+
+| Source | Site expression | Limit expression |
+| --- | --- | --- |
+| KhaozEngine.Render2D/ImageDecodeAdmission.cs | `"ImageRgba.MaxPeakBytes.1"` | `"MaxPeakBytes"` |
 | KhaozEngine.Render2D/ImageRgba.cs | `"ImageRgba.MaxImageBufferPixels.1"` | `"MaxImageBufferPixels"` |
 | KhaozEngine.Render2D/ImageRgba.cs | `"ImageRgba.MaxImagePixels.1"` | `"MaxImagePixels"` |
-| KhaozEngine.Render2D/ImageRgba.cs | `"ImageRgba.MaxPeakBytes.1"` | `"MaxPeakBytes"` |
 | KhaozEngine.Render3D/Models/GltfDecodeAdmission.cs | `"GltfDecodeAdmission.5999.1"` | `budget.Limits.MaxVertices>=budget.Limits.MaxIndices?"MaxVertices":"MaxIndices"` |
 | KhaozEngine.Render3D/Models/GltfDecodeAdmission.cs | `"GltfDecodeAdmission.7136.1"` | `components==1?"MaxIndices":"MaxVertices"` |
 | KhaozEngine.Render3D/Models/GltfDecodeAdmission.cs | `"GltfDecodeAdmission.MaxImageBufferPixels.1"` | `"MaxImageBufferPixels"` |

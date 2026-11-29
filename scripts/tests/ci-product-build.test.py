@@ -378,7 +378,7 @@ def main():
         assert sorted(roots) == sorted(canonical + outside)
         assert len(roots) == len(set(roots))
         assert len(tests) == 45 and len(outside) == 14
-        assert sum(item['role'] == 'compile' for item in manifest.values()) - len(outside) == 13
+        assert sum(item['role'] == 'compile' for item in manifest.values()) - len(outside) == 12
         assert set(tests) == set(full['test_roots'])
         assert not set(tests) & set(outside)
         assert len(projects(scratch / 'water.slnx')) == 2
@@ -395,6 +395,14 @@ def main():
 
         _, tokens, _ = matcher.select(rules, ['KhaozEngine.Native.Tests/NativeLoaderTests.cs'])
         assert plan(False, tokens, scratch)['native']
+        for path in (
+            'KhaozEngine.Render2D/ImageRgba.cs',
+            'KhaozEngine.TestSupport.Native/NativeAttributes.cs',
+            'native/src/image/visual_decode.cpp',
+        ):
+            full, tokens, _ = matcher.select(rules, [path])
+            assert not full and 'render' in tokens, path
+            assert plan(False, tokens, scratch)['native'], path
 
     if args.replay:
         paths = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0')

@@ -53,54 +53,55 @@ ProbeVaryings vertexMain(uint vertexId : SV_VertexID)
 [shader("fragment")]
 float4 fragmentMain(ProbeVaryings input) : SV_Target0
 {
-    switch (int(input.position.x))
+    // Independent marker branches keep mixed resource reads out of FXC switch lowering.
+    int pixel = int(input.position.x);
+    if (pixel == 0) return input.view;
+    if (pixel == 1) return Frame.PointPosRadius[0];
+    if (pixel == 2) return Frame.PointPosRadius[15];
+    if (pixel == 3) return Frame.PointColorIntensity[15];
+    if (pixel == 4) return mul(Frame.ShadowMat[3], Probe);
+    if (pixel == 5) return Frame.ShadowParams;
+    if (pixel == 6) return Frame.RenderOrigin;
+    if (pixel == 7) return Frame.PointShadowParams[15];
+    if (pixel == 8) return Frame.PointShadowAtlas;
+    if (pixel == 9) return Frame.PointShadowFilter;
+    if (pixel == 10) return Frame.PointShadowTransientAtlas;
+    if (pixel == 11) return Frame.ClusterDepth;
+    if (pixel == 12) return Frame.ClusterCamera;
+    if (pixel == 13) return Frame.InteriorCutWindow;
+    if (pixel == 14) return Frame.InteriorCutHeights;
+    if (pixel == 15) return Frame.IndirectParams;
+    if (pixel == 16) return Frame.IrradianceSH[8];
+    if (pixel == 17) return input.draw;
+    if (pixel == 18) return input.tint;
+    if (pixel == 19) return input.emissive;
+    if (pixel == 20) return input.specular;
+    if (pixel == 21) return input.flags;
+    if (pixel == 22) return input.bone126;
+    if (pixel == 23) return input.bone127;
+    if (pixel == 24) return Material.MaterialEmissive;
+    if (pixel == 25) return PointLights[0].PosRadius;
+    if (pixel == 26) return PointLights[0].ColorIntensity;
+    if (pixel == 27) return PointLights[0].ShadowParams;
+    if (pixel == 28) return PointLights[1].PosRadius;
+    if (pixel == 29) return PointLights[1].ColorIntensity;
+    if (pixel == 30) return PointLights[1].ShadowParams;
+    if (pixel == 31)
     {
-    case 0: return input.view;
-    case 1: return Frame.PointPosRadius[0];
-    case 2: return Frame.PointPosRadius[15];
-    case 3: return Frame.PointColorIntensity[15];
-    case 4: return mul(Frame.ShadowMat[3], Probe);
-    case 5: return Frame.ShadowParams;
-    case 6: return Frame.RenderOrigin;
-    case 7: return Frame.PointShadowParams[15];
-    case 8: return Frame.PointShadowAtlas;
-    case 9: return Frame.PointShadowFilter;
-    case 10: return Frame.PointShadowTransientAtlas;
-    case 11: return Frame.ClusterDepth;
-    case 12: return Frame.ClusterCamera;
-    case 13: return Frame.InteriorCutWindow;
-    case 14: return Frame.InteriorCutHeights;
-    case 15: return Frame.IndirectParams;
-    case 16: return Frame.IrradianceSH[8];
-    case 17: return input.draw;
-    case 18: return input.tint;
-    case 19: return input.emissive;
-    case 20: return input.specular;
-    case 21: return input.flags;
-    case 22: return input.bone126;
-    case 23: return input.bone127;
-    case 24: return Material.MaterialEmissive;
-    case 25: return PointLights[0].PosRadius;
-    case 26: return PointLights[0].ColorIntensity;
-    case 27: return PointLights[0].ShadowParams;
-    case 28: return PointLights[1].PosRadius;
-    case 29: return PointLights[1].ColorIntensity;
-    case 30: return PointLights[1].ShadowParams;
-    case 31:
         uint count, offset;
         readPointLightClusterHeader(PointLightClusters, 5, count, offset);
         return float4(float(offset), float(count), float(clusteredPointLightIndex(PointLightClusters, offset)), 1.0);
-    case 32: return MarkerImage.SampleLevel(MarkerSampler, float2(0.5), 0.0);
-    case 33: return readWaterVolume(WaterVolumes, 0).bounds;
-    case 34: return readWaterVolume(WaterVolumes, 0).level;
-    case 35: return readWaterVolume(WaterVolumes, 0).optics;
-    case 36: return readWaterVolume(WaterVolumes, 1).bounds;
-    case 37: return readWaterVolume(WaterVolumes, 1).level;
-    case 38: return readWaterVolume(WaterVolumes, 1).optics;
-    case 39: return input.previousModel;
-    case 40: return input.previousBone127;
-    case 41: return Frame.ShadowParams2;
-    case 42: return Frame.ShadowNormalOffsets;
-    default: return float4(0.0);
     }
+    if (pixel == 32) return MarkerImage.SampleLevel(MarkerSampler, float2(0.5), 0.0);
+    if (pixel == 33) return readWaterVolume(WaterVolumes, 0).bounds;
+    if (pixel == 34) return readWaterVolume(WaterVolumes, 0).level;
+    if (pixel == 35) return readWaterVolume(WaterVolumes, 0).optics;
+    if (pixel == 36) return readWaterVolume(WaterVolumes, 1).bounds;
+    if (pixel == 37) return readWaterVolume(WaterVolumes, 1).level;
+    if (pixel == 38) return readWaterVolume(WaterVolumes, 1).optics;
+    if (pixel == 39) return input.previousModel;
+    if (pixel == 40) return input.previousBone127;
+    if (pixel == 41) return Frame.ShadowParams2;
+    if (pixel == 42) return Frame.ShadowNormalOffsets;
+    return float4(0.0);
 }

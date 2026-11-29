@@ -99,6 +99,8 @@ float4 fragmentMain(ProbeVaryings input) : SV_Target0
     case 38: return readWaterVolume(WaterVolumes, 1).optics;
     case 39: return input.previousModel;
     case 40: return input.previousBone127;
+    case 41: return Frame.ShadowParams2;
+    case 42: return Frame.ShadowNormalOffsets;
     default: return float4(0.0);
     }
 }

@@ -30,7 +30,9 @@ public sealed partial class LitModelPackingTests
         Store(frame, (int)(ModelRenderer.HeaderBytes + ModelRenderer.LightArrayBytes - 16), Marker(2));
         Store(frame, (int)(ModelRenderer.HeaderBytes + 2 * ModelRenderer.LightArrayBytes - 16), Marker(3));
         Store(frame, (int)(ModelRenderer.ShadowTailOffset + 3 * 64), Matrix(4));
-        Store(frame, (int)(ModelRenderer.ShadowTailOffset + 4 * 64), Marker(5));
+        Store(frame, (int)ShadowOffset(nameof(ModelRenderer.ShadowUbo.Params)), Marker(5));
+        Store(frame, (int)ShadowOffset(nameof(ModelRenderer.ShadowUbo.Params2)), Marker(37));
+        Store(frame, (int)ShadowOffset(nameof(ModelRenderer.ShadowUbo.NormalOffsets)), Marker(38));
         Store(frame, (int)ModelRenderer.RenderOriginOffset, Marker(6));
         Store(frame, (int)(ModelRenderer.PointShadowTailOffset + ModelRenderer.LightArrayBytes - 16), Marker(7));
         Store(frame, (int)(ModelRenderer.PointShadowTailOffset + ModelRenderer.LightArrayBytes), Marker(8));
@@ -110,6 +112,7 @@ public sealed partial class LitModelPackingTests
             Marker(25), Marker(26), new(-1, .125f, .25f, -1), Marker(27), Marker(28), new(7, .125f, .25f, 9),
             new(7, 3, -13, 1), new(1, 0, 1, 1), Marker(29), Marker(30), Marker(31), Marker(32), Marker(33), Marker(34),
             Vector4.Transform(Probe, Matrix(35)), Vector4.Transform(Probe, Matrix(36)),
+            Marker(37), Marker(38),
         ];
         using var target = factory.CreateTexture(GpuTextureDescription.Texture2D((uint)expected.Length, 1,
             GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.RenderTarget));
@@ -156,7 +159,22 @@ public sealed partial class LitModelPackingTests
         var bytes = checked((uint)MemoryMarshal.AsBytes(data.AsSpan()).Length);
         var usage = stride == 0 ? GpuBufferUsage.UniformBuffer : GpuBufferUsage.StructuredBufferReadOnly;
         var buffer = device.Factory.CreateBuffer(new GpuBufferDescription(bytes, usage, stride));
-        device.UpdateBuffer(buffer, 0, data);
-        return buffer;
+        try
+        {
+            device.UpdateBuffer(buffer, 0, data);
+            return buffer;
+        }
+        catch
+        {
+            try
+            {
+                buffer.Dispose();
+            }
+            catch
+            {
+                // Preserve the upload failure if the device also rejects disposal.
+            }
+            throw;
+        }
     }
 }

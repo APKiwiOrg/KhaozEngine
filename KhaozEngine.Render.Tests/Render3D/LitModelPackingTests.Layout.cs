@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -21,28 +22,44 @@ public sealed partial class LitModelPackingTests
         var fragment = new SpirvPacking(program.Fragment.Spirv.Span);
         var vertex = new SpirvPacking(program.Vertex.Spirv.Span);
         uint header = ModelRenderer.HeaderBytes, array = ModelRenderer.LightArrayBytes;
-        uint shadows = ModelRenderer.ShadowTailOffset, pointShadows = ModelRenderer.PointShadowTailOffset;
+        uint pointShadows = ModelRenderer.PointShadowTailOffset;
         uint cluster = ModelRenderer.ClusterTailOffset;
-        uint[] frameOffsets =
+        (string Name, uint Offset)[] frameMembers =
         [
-            FrameOffset(nameof(ModelRenderer.FrameUbo.ViewProj)), FrameOffset(nameof(ModelRenderer.FrameUbo.Dir)),
-            FrameOffset(nameof(ModelRenderer.FrameUbo.Color)), FrameOffset(nameof(ModelRenderer.FrameUbo.Ambient)),
-            FrameOffset(nameof(ModelRenderer.FrameUbo.Params)), FrameOffset(nameof(ModelRenderer.FrameUbo.FillDir)),
-            FrameOffset(nameof(ModelRenderer.FrameUbo.FillColor)), FrameOffset(nameof(ModelRenderer.FrameUbo.CameraPos)),
-            header, header + array, shadows, shadows + 256, shadows + 272, shadows + 288,
-            ModelRenderer.RenderOriginOffset, pointShadows, pointShadows + array, pointShadows + array + 16,
-            ModelRenderer.PointShadowTransientTailOffset, cluster, cluster + 16,
-            ModelRenderer.InteriorCutWindowOffset, ModelRenderer.InteriorCutHeightsOffset,
-            IndirectUniforms.TailOffset, IndirectUniforms.TailOffset + 16,
+            ("ViewProj", FrameOffset(nameof(ModelRenderer.FrameUbo.ViewProj))),
+            ("LightDir", FrameOffset(nameof(ModelRenderer.FrameUbo.Dir))),
+            ("LightColor", FrameOffset(nameof(ModelRenderer.FrameUbo.Color))),
+            ("Ambient", FrameOffset(nameof(ModelRenderer.FrameUbo.Ambient))),
+            ("Params", FrameOffset(nameof(ModelRenderer.FrameUbo.Params))),
+            ("FillDir", FrameOffset(nameof(ModelRenderer.FrameUbo.FillDir))),
+            ("FillColor", FrameOffset(nameof(ModelRenderer.FrameUbo.FillColor))),
+            ("CameraPos", FrameOffset(nameof(ModelRenderer.FrameUbo.CameraPos))),
+            ("PointPosRadius", header),
+            ("PointColorIntensity", header + array),
+            ("ShadowMat", ShadowOffset(nameof(ModelRenderer.ShadowUbo.Cascade0))),
+            ("ShadowParams", ShadowOffset(nameof(ModelRenderer.ShadowUbo.Params))),
+            ("ShadowParams2", ShadowOffset(nameof(ModelRenderer.ShadowUbo.Params2))),
+            ("ShadowNormalOffsets", ShadowOffset(nameof(ModelRenderer.ShadowUbo.NormalOffsets))),
+            ("RenderOrigin", ModelRenderer.RenderOriginOffset),
+            ("PointShadowParams", pointShadows),
+            ("PointShadowAtlas", pointShadows + array),
+            ("PointShadowFilter", pointShadows + array + 16),
+            ("PointShadowTransientAtlas", ModelRenderer.PointShadowTransientTailOffset),
+            ("ClusterDepth", cluster),
+            ("ClusterCamera", cluster + 16),
+            ("InteriorCutWindow", ModelRenderer.InteriorCutWindowOffset),
+            ("InteriorCutHeights", ModelRenderer.InteriorCutHeightsOffset),
+            ("IndirectParams", IndirectUniforms.TailOffset),
+            ("IrradianceSH", IndirectUniforms.TailOffset + 16),
         ];
-        var frame = fragment.AssertBlock(0, 0, frameOffsets);
+        var frame = fragment.AssertNamedBlock(0, 0, frameMembers);
         fragment.AssertMatrix(frame[0], 0);
-        vertex.AssertMatrix(vertex.AssertBlock(0, 0, frameOffsets)[0], 0);
+        vertex.AssertMatrix(vertex.AssertNamedBlock(0, 0, frameMembers)[0], 0);
         fragment.AssertArray(frame, 8, (uint)ModelRenderer.MaxPointLights, 16);
         fragment.AssertArray(frame, 9, (uint)ModelRenderer.MaxPointLights, 16);
         fragment.AssertArray(frame, 10, (uint)ModelRenderer.MaxCascades, 64, matrix: true);
         fragment.AssertArray(frame, 15, (uint)ModelRenderer.MaxPointLights, 16);
-        fragment.AssertArray(frame, 24, (ModelRenderer.UboBytes - frameOffsets[^1]) / 16, 16);
+        fragment.AssertArray(frame, 24, (ModelRenderer.UboBytes - frameMembers[^1].Offset) / 16, 16);
 
         fragment.AssertBlock(materialSet, materialBinding, (uint)Marshal.OffsetOf<ModelRenderer.MaterialParamsUbo>(
             nameof(ModelRenderer.MaterialParamsUbo.Emissive)));
@@ -72,8 +89,12 @@ public sealed partial class LitModelPackingTests
 
     static uint FrameOffset(string member) => (uint)Marshal.OffsetOf<ModelRenderer.FrameUbo>(member);
 
+    static uint ShadowOffset(string member) => ModelRenderer.ShadowTailOffset
+        + (uint)Marshal.OffsetOf<ModelRenderer.ShadowUbo>(member);
+
     internal sealed class SpirvPacking
     {
+        const uint MemberName = 6;
         const uint TypeArray = 28, TypeRuntimeArray = 29, TypeStruct = 30, TypePointer = 32;
         const uint Constant = 43, Variable = 59, Decorate = 71, MemberDecorate = 72;
         const uint RowMajor = 4, ArrayStride = 6, MatrixStride = 7, Binding = 33, Set = 34, Offset = 35;
@@ -90,6 +111,20 @@ public sealed partial class LitModelPackingTests
         {
             uint[] block = Block(set, binding);
             AssertOffsets(block, offsets);
+            return block;
+        }
+
+        internal uint[] AssertNamedBlock(int set, int binding, (string Name, uint Offset)[] expected)
+        {
+            uint[] block = Block(set, binding);
+            var members = Enumerable.Range(0, block.Length - 1)
+                .Select(member =>
+                {
+                    var words = Of(MemberName).Single(words => words[0] == block[0] && words[1] == member);
+                    var name = MemoryMarshal.AsBytes(words.AsSpan(2));
+                    return (Encoding.UTF8.GetString(name[..name.IndexOf((byte)0)]), MemberOffset(block[0], member));
+                });
+            Assert.Equal(expected, members);
             return block;
         }
 
@@ -136,8 +171,11 @@ public sealed partial class LitModelPackingTests
         }
 
         void AssertOffsets(uint[] structure, uint[] expected)
-            => Assert.Equal(expected, Enumerable.Range(0, structure.Length - 1).Select(member =>
-                Of(MemberDecorate).Single(words => words[0] == structure[0] && words[1] == member && words[2] == Offset)[3]));
+            => Assert.Equal(expected, Enumerable.Range(0, structure.Length - 1)
+                .Select(member => MemberOffset(structure[0], member)));
+
+        uint MemberOffset(uint structure, int member)
+            => Of(MemberDecorate).Single(words => words[0] == structure && words[1] == member && words[2] == Offset)[3];
 
         uint? Decoration(uint id, uint kind)
             => Of(Decorate).SingleOrDefault(words => words[0] == id && words[1] == kind)?[2];

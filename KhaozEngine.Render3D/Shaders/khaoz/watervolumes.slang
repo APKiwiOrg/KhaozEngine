@@ -56,13 +56,23 @@ public struct WaterVolumeData
     public float4 optics;
 };
 
+uint waterVolumeRecordStart(uint record)
+{
+    return 28512u + record * 3u;
+}
+
+float4 readWaterVolumeVector(StructuredBuffer<uint4> volumes, uint index)
+{
+    return asfloat(volumes[index]);
+}
+
 public WaterVolumeData readWaterVolume(StructuredBuffer<uint4> volumes, uint record)
 {
-    uint baseVector = 28512u + record * 3u;
+    uint baseVector = waterVolumeRecordStart(record);
     WaterVolumeData volume;
-    volume.bounds = asfloat(volumes[baseVector]);
-    volume.level = asfloat(volumes[baseVector + 1u]);
-    volume.optics = asfloat(volumes[baseVector + 2u]);
+    volume.bounds = readWaterVolumeVector(volumes, baseVector);
+    volume.level = readWaterVolumeVector(volumes, baseVector + 1u);
+    volume.optics = readWaterVolumeVector(volumes, baseVector + 2u);
     return volume;
 }
 
@@ -114,15 +124,15 @@ public UnderwaterKey underwaterKeyForFragment(LitFrame frame, StructuredBuffer<u
             : waterVolumeWord(volumes, 3456u + clusterIndex * 32u + candidate);
         if (record >= recordCount) continue;
 
-        WaterVolumeData volume = readWaterVolume(volumes, record);
-        float4 bounds = volume.bounds;
-        float4 level = volume.level;
+        uint baseVector = waterVolumeRecordStart(record);
+        float4 bounds = readWaterVolumeVector(volumes, baseVector);
+        float4 level = readWaterVolumeVector(volumes, baseVector + 1u);
         if (renderPos.x < bounds.x || renderPos.z < bounds.y ||
             renderPos.x >= bounds.z || renderPos.z >= bounds.w ||
             renderPos.y < level.y || renderPos.y >= level.x) continue;
 
         if (result.submerged && level.x >= surfaceY) continue;
-        float4 optics = volume.optics;
+        float4 optics = readWaterVolumeVector(volumes, baseVector + 2u);
         result.submerged = true;
         surfaceY = level.x;
         absorption = float3(level.zw, optics.x);

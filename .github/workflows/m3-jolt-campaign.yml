@@ -110,9 +110,19 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
-      - name: Collect report-only cost observations
+      - name: Collect report-only scoring observations
         shell: bash
-        run: bash tools/JoltSpike/evidence/run-cost.sh "$PWD/stage/cost"
+        run: bash tools/JoltSpike/evidence/run-cost.sh "$PWD/stage/scoring" scoring
+      - name: Upload scoring evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: m3-jolt-cost-${{ needs.campaign-inputs.outputs.workload }}-${{ needs.campaign-inputs.outputs.host }}-${{ needs.campaign-inputs.outputs.determinism }}-scoring-${{ env.SPIKE_HEAD }}-a${{ github.run_attempt }}
+          path: stage/scoring/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Collect report-only attribution observations
+        shell: bash
+        run: bash tools/JoltSpike/evidence/run-cost.sh "$PWD/stage/cost" attribution "$PWD/stage/scoring/scoring.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:

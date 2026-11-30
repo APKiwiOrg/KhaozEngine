@@ -14,7 +14,11 @@ internal sealed class PinnedFallbackHost : IDisposable
     private readonly ArchiveContext _archive;
     private readonly Type _wearer;
     private readonly ConstructorInfo _create;
+#if KHAOZ_MANAGED_COST_PROBES
     private readonly Func<int, int>? _phaseSwitch;
+#else
+    private const Func<int, int>? NoObserver = null;
+#endif
 
     internal PinnedFallbackHost(string revision, bool attribute)
     {
@@ -27,7 +31,9 @@ internal sealed class PinnedFallbackHost : IDisposable
             throw new InvalidDataException("The fallback host revision differs from the frozen cloth recipe.");
         ProbesAvailable = _wearer.GetField("ProbesAvailable")?.GetRawConstantValue() as bool?
             ?? throw new InvalidDataException("The fallback host has no compiled probe mode.");
+#if KHAOZ_MANAGED_COST_PROBES
         _phaseSwitch = attribute ? ClothPhaseTrace.SwitchExternal : null;
+#endif
         _create = _wearer.GetConstructor([typeof(bool), typeof(bool)])
             ?? throw new InvalidDataException("The fallback host has an incompatible wearer constructor.");
     }
@@ -39,7 +45,11 @@ internal sealed class PinnedFallbackHost : IDisposable
         try
         {
             return new(_wearer, _create.Invoke([equipped, layered]), equipped ? proxyCount : 0, equipped ? vertexCount : 0,
+#if KHAOZ_MANAGED_COST_PROBES
                 _phaseSwitch);
+#else
+                NoObserver);
+#endif
         }
         catch (TargetInvocationException error) when (error.InnerException is Exception failure)
         {
@@ -51,7 +61,12 @@ internal sealed class PinnedFallbackHost : IDisposable
 
     internal sealed class Wearer : IDisposable
     {
+#if KHAOZ_MANAGED_COST_PROBES
         private readonly Func<int, int>? _phaseSwitch;
+        private Func<int, int>? PhaseObserver => _phaseSwitch;
+#else
+        private static Func<int, int>? PhaseObserver => NoObserver;
+#endif
         private readonly IDisposable _resource;
         private readonly Action<double, Vector3> _pose;
         private readonly PrepareFrame _prepare;
@@ -71,7 +86,9 @@ internal sealed class PinnedFallbackHost : IDisposable
         internal Wearer(Type type, object instance, int proxyCount, int vertexCount, Func<int, int>? phaseSwitch)
         {
             _resource = (IDisposable)instance;
+#if KHAOZ_MANAGED_COST_PROBES
             _phaseSwitch = phaseSwitch;
+#endif
             _pose = type.GetMethod("Pose")!.CreateDelegate<Action<double, Vector3>>(instance);
             _prepare = type.GetMethod("Prepare")!.CreateDelegate<PrepareFrame>(instance);
             CopySupports = type.GetMethod("CopySupports")!.CreateDelegate<Action<Vector4[]>>(instance);
@@ -93,11 +110,11 @@ internal sealed class PinnedFallbackHost : IDisposable
         internal void Pose(double seconds, Vector3 position) => _pose(seconds, position);
 
         internal int Draw(ReadOnlyMemory<Vector3> vertices, ReadOnlySpan<Vector3> nodes = default) =>
-            _draw(vertices, nodes, _phaseSwitch);
+            _draw(vertices, nodes, PhaseObserver);
 
         internal FallbackEndpoint Prepare(float dt, bool held, bool owner, bool handoff)
         {
-            bool referenceCertified = _prepare(dt, held, owner, handoff, _proxy, _vertices, _phaseSwitch, out int packed);
+            bool referenceCertified = _prepare(dt, held, owner, handoff, _proxy, _vertices, PhaseObserver, out int packed);
             CapeVertices = packed;
             return handoff ? new(_proxy, _vertices, referenceCertified) : default;
         }

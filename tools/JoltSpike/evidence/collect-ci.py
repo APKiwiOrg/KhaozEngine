@@ -12,21 +12,23 @@ import subprocess
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
-from receipt_io import FIXTURES, NATIVE_FILES, package_hashes, recipe_blob, sha256, source_digest
+from receipt_io import (
+    FIXTURES, NATIVE_FILES, RUNNER_FIELDS, package_hashes, recipe_blob, sha256, source_digest,
+    verified_member, verify_executed_recipe,
+)
 
 
 from campaign import parse_ref
 from candidate_inventory import SUITES, trx_rows, verify_inventory
+from cost_evidence import verify_cost
 from evidence_checks import (
-    EvidenceError, approval_entries, approved_runs, cloth_controls, cloth_score, physics_attribution,
+    EvidenceError, approval_entries, approved_runs, cloth_attribution, cloth_controls, cloth_score, physics_attribution,
     physics_schedule, reference_endpoint_refusal, require, timing, trace_recipe_ticks, verify_trace,
 )
 from pr_attribution import (
     CAMPAIGN_PATH, WORKFLOW_PATH, attribution, pr_entry, require_complete_jobs, select_pr_runs,
     within_run_attribution, workflow_path,
 )
-
-RUNNER_FIELDS = ("image", "image_version", "arch")
 
 
 def packaged_sources(run, head, packages):
@@ -118,8 +120,11 @@ class RunArtifacts:
         self.pr_event = None
         self.campaign = parse_ref("refs/heads/" + run["head_branch"]) if run["event"] == "push" else None
 
+    def artifact_name(self, name):
+        return f"m3-jolt-{name}-{self.api.head}-a{self.run['run_attempt']}"
+
     def open(self, name):
-        artifacts = self.artifacts[f"m3-jolt-{name}-{self.api.head}-a{self.run['run_attempt']}"]
+        artifacts = self.artifacts[self.artifact_name(name)]
         require(len(artifacts) == 1, "missing_artifact", f"Expected one {name} artifact")
         artifact, = artifacts
         require(not artifact["expired"] and artifact["workflow_run"]["id"] == self.run["id"]
@@ -229,13 +234,6 @@ NATIVE_TESTS = {
 }
 TRACE_TRIALS = ("single-1", "single-2", "single-restore", "bounded-1", "bounded-2", "bounded-restore")
 COST_HOSTS = ("linux-x64", "osx-arm64")
-
-
-def verified_member(archive, manifest, key, name=None):
-    name = name or key
-    data = archive.read(name)
-    require(manifest["files"].get(key) == sha256(data), "bad_digest", f"{name} differs from the build receipt")
-    return data
 
 
 def counts(archive, path, required=(), minimum=1):
@@ -460,73 +458,6 @@ def verify_traces(evidence, recipe, expected_ticks, reference=None):
     return reference
 
 
-def verify_executed_recipe(archive, manifest, path, expect, name):
-    require(path in archive.namelist() and manifest["files"]["recipe"] == expect
-            and sha256(archive.read(path)) == expect,
-            "wrong_fixture", f"{name}: executed recipe differs from the approved bytes")
-
-
-def verify_cost(evidence, workload, rid, variant, recipe):
-    name = f"cost-{workload}-{rid}-{variant}"
-    job = f"Test: {name}"
-    with evidence.open(name) as archive:
-        manifest = evidence.manifest(name, archive, "identity.json", f"cost-{workload}", job, rid)
-        samples = evidence.campaign["samples"]
-        verify_executed_recipe(archive, manifest, "recipe", recipe, name)
-        observed = {}
-        for mode in ("scoring", "attribution"):
-            if workload == "cloth":
-                require(f"{mode}.json" in archive.namelist(), "missing_tests",
-                        f"{name}: the {mode} receipt is absent")
-                verified_member(archive, manifest, f"{mode}-fallback-host.dll")
-            audit_bytes = verified_member(archive, manifest, f"{mode}-audit.json")
-            audit = json.loads(audit_bytes)
-            binary = verified_member(archive, manifest, f"{mode}-{NATIVE_FILES[rid]}")
-            database = verified_member(archive, manifest, f"{mode}-compile_commands.json")
-            verified_member(archive, manifest, f"{mode}-managed.dll")
-            verified_member(archive, manifest, f"{mode}-adapter.dll")
-            verified_member(archive, manifest, f"{mode}-bepu.dll")
-            verified_member(archive, manifest, f"{mode}-runtime.txt")
-            receipt = json.loads(verified_member(archive, manifest, f"{mode}.json"))
-            request = receipt["approval"]["request"]
-            flags = (int(variant == "on") | 2 | (8 if rid == "osx-arm64" else 4)
-                     | 16 | (32 if mode == "attribution" else 0))
-            require(receipt["binaryFlags"] == flags and audit["floatingPoint"] == "precise/no-contraction"
-                    and audit["instructionSet"] == ("NEON" if rid == "osx-arm64" else "SSE2")
-                    and receipt["host"]["rid"] == rid
-                    and audit["sha"] == manifest["source"] == request["sha"] and audit["rid"] == rid == request["rid"]
-                    and audit["compileCommandsHash"] == sha256(database)
-                    and audit["artifactHash"] == sha256(binary) == request["artifactHash"]
-                    and audit["runner"] == request["runner"]
-                    and audit["runner"]["run"] == str(manifest["run"])
-                    and audit["runner"]["attempt"] == str(manifest["attempt"])
-                    and audit["runner"]["name"] == manifest["runner"] and audit["runner"]["job"] == manifest["job"]
-                    and audit["determinism"] == variant == request["determinism"]
-                    and audit["instrumented"] == receipt["managedProbes"] == (mode == "attribution")
-                    and receipt["approval"]["build"] == audit and request["auditHash"] == sha256(audit_bytes)
-                    and receipt["host"]["configuration"] == "Release" and receipt["mode"] == "measure"
-                    and request["fixtureHash"] == recipe and request["pass"] == mode
-                    and request["workload"] == workload and request["count"] == str(samples)
-                    and receipt["approval"]["samples"] == samples
-                    and (workload != "cloth" or (receipt["result"]["pass"] == mode
-                         and receipt["result"]["fallbackHostProbes"] == (mode == "attribution"))),
-                    "wrong_build", f"{name}: {mode} does not match its audited build or approved recipe")
-            observed[mode] = receipt
-        evidence.proof[name]["observed"] = {
-            mode: {**receipt, "result": {
-                key: {"count": len(value)} if key in ("scoringSamples", "attributionSamples", "samples") else value
-                for key, value in receipt["result"].items()
-            }} for mode, receipt in observed.items()
-        }
-        if workload == "physics":
-            combined = json.loads(verified_member(archive, manifest, "combined.json"))
-            require(all(combined[key] == value for key, value in observed.items())
-                    and combined["scoreEligible"] == (variant == "on"),
-                    "wrong_build", f"{name}: the combined receipt does not match both passes")
-    evidence.success(job)
-    return observed
-
-
 def variant_costs(campaigns, entries, workload, recipes):
     variants = ("on", "off") if workload == "physics" else ("on",)
     selected = approved_runs(workload, entries, campaigns)
@@ -603,6 +534,7 @@ def grade_cloth(campaigns, entries, recipes):
             row for row in attribution["observations"] if row.get("attributionRefusal") is not None
         ]
         try:
+            cloth_attribution(result, attribution, run.campaign["samples"])
             score = cloth_score(result, run.campaign["samples"])
             run.proof[name]["score"] = score
             ceiling = score["rungs"][str(score["searchCeiling"])]

@@ -2,6 +2,8 @@
 set -euo pipefail
 
 out=$1
+pass=$2
+case "$pass" in scoring|attribution) ;; *) exit 2 ;; esac
 python tools/JoltSpike/evidence/receipt_io.py verify-campaign
 mkdir -p local-feed "$out"
 unset KhaozNativeLibPath LD_LIBRARY_PATH LD_PRELOAD DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES
@@ -11,15 +13,19 @@ case "$RID" in
     linux-x64)
         preset=linux-x64
         library=libkhaoz_native.so
-        printf 'FROM %s\nRUN command -v ninja >/dev/null || pipx install ninja==1.13.2\n' "$M3_MANYLINUX_X64" \
-            | docker build -t m3-jolt-cost-build -
+        if [ "$pass" = scoring ]; then
+            printf 'FROM %s\nRUN command -v ninja >/dev/null || pipx install ninja==1.13.2\n' "$M3_MANYLINUX_X64" \
+                | docker build -t m3-jolt-cost-build -
+        fi
         ;;
 esac
 case "$WORKLOAD" in
     physics) recipe=tools/JoltSpike/Cost/Fixtures/physics-ticks.json ;;
     cloth)
         recipe=tools/JoltSpike/Cost/Fixtures/wearer-32.json
-        git fetch --no-tags origin refs/heads/feature/equipment-fit-simulated-cloth-design
+        if [ "$pass" = scoring ]; then
+            git fetch --no-tags origin refs/heads/feature/equipment-fit-simulated-cloth-design
+        fi
         ;;
 esac
 
@@ -48,13 +54,13 @@ configure_and_build() {
 }
 build_pass() {
     local pass=$1 probes=on managed_probes=true fallback_mode=--fallback-host
+    local fallback="$RUNNER_TEMP/fallback-$pass"
     if [ "$pass" = scoring ]; then
         probes=off
         managed_probes=false
         fallback_mode=--fallback-host-scoring
     fi
     if [ "$WORKLOAD" = cloth ]; then
-        local fallback="$RUNNER_TEMP/fallback-$pass"
         sh tools/JoltSpike/cloth/export-reference.sh "$PWD" "$fallback" "$fallback_mode"
         cp "$fallback/KhaozEngine.Render.Tests.dll" "$out/$pass-fallback-host.dll"
         stamp+=(--file "$pass-fallback-host.dll=$out/$pass-fallback-host.dll")
@@ -73,6 +79,9 @@ build_pass() {
     python native/scripts/check-runtime-floor.py "$RID" "$binary" "$database" > "$out/$pass-runtime.txt"
     dotnet build tools/JoltSpike/Cost -c Release -o "$managed" -p:KhaozCostProbes="$managed_probes" \
         -p:KhaozNativeLibPath="$stage/lib/$RID" -t:Rebuild
+    if [ "$WORKLOAD" = cloth ] && [ "$pass" = scoring ]; then
+        python tools/JoltSpike/evidence/check-cloth-scoring.py "$managed" "$fallback"
+    fi
     local app="$managed/JoltSpike.Cost.dll"
     local asset="$managed/runtimes/$RID/native/$library"
     cmp "$binary" "$asset"
@@ -102,14 +111,18 @@ measure() {
     stamp+=(--file "$pass.json=$receipt")
 }
 
-build_pass scoring
-build_pass attribution
-python tools/JoltSpike/evidence/receipt_io.py stamp "cost-$WORKLOAD" "$out/identity.json" "${stamp[@]}"
-measure scoring
-measure attribution
-if [ "$WORKLOAD" = physics ]; then
+write_identity() {
+    python tools/JoltSpike/evidence/receipt_io.py stamp "cost-$WORKLOAD" "$out/identity.json" "${stamp[@]}"
+}
+
+build_pass "$pass"
+if [ "$pass" = attribution ]; then
+    write_identity
+fi
+measure "$pass"
+if [ "$WORKLOAD" = physics ] && [ "$pass" = attribution ]; then
     dotnet "$RUNNER_TEMP/managed-attribution/JoltSpike.Cost.dll" --mode combine --fixture "$recipe" \
-        --scoring "$out/scoring.json" --attribution "$out/attribution.json" --output "$out/combined.json"
+        --scoring "$3" --attribution "$out/attribution.json" --output "$out/combined.json"
     stamp+=(--file "combined.json=$out/combined.json")
 fi
-python tools/JoltSpike/evidence/receipt_io.py stamp "cost-$WORKLOAD" "$out/identity.json" "${stamp[@]}"
+write_identity

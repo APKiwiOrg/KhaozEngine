@@ -197,7 +197,12 @@ public sealed class CostRoundTwoTests
     public void ClothSmokeReportsUntimedPhaseCoverageAcrossTheCallerWindow()
     {
         using var receipt = JsonDocument.Parse(CostSmokeReceipts.Read("cloth"));
-        var frame = Assert.Single(receipt.RootElement.GetProperty("result").GetProperty("observations").EnumerateArray(),
+        var result = receipt.RootElement.GetProperty("result");
+        var probes = result.GetProperty("clothProbes");
+        Assert.True(probes.GetProperty("adapter").GetBoolean());
+        Assert.True(probes.GetProperty("costTool").GetBoolean());
+        Assert.True(result.GetProperty("fallbackHostProbes").GetBoolean());
+        var frame = Assert.Single(result.GetProperty("observations").EnumerateArray(),
             row => row.GetProperty("control").GetString() == "mixed" && row.GetProperty("posedWearers").GetInt32() == 32 &&
                 row.GetProperty("rateHz").GetInt32() == 60 && row.GetProperty("phase").GetString() == "steady");
         var native = frame.GetProperty("nativeWork");

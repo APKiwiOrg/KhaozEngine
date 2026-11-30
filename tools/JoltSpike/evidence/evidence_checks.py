@@ -213,6 +213,7 @@ WEARER_RUNGS = (1, 2, 4, 8, 16, 32)
 CLOTH_RATES = (144, 60)
 CLOTH_CONTROLS = ("body-only", "full-fallback", "mixed")
 CLOTH_PHASES = ("steady", "handoff", "replacement")
+CLOTH_ATTRIBUTION_PHASES = ("material", "contact", "surface", "draw", "transport", "unattributed")
 CLOTH_CPU = ("callerCpuNanoseconds", "callerManagedBytes", "processManagedBytes")
 
 
@@ -224,24 +225,50 @@ def cloth_refused(row):
     return row["refusal"] is not None or (row["replacementProof"] or {}).get("status", "None") != "None"
 
 
-def cloth_score(result, samples):
-    require(result["pass"] == "scoring" and not result["fallbackHostProbes"],
-            "wrong_build", "Cloth CPU and allocation grading requires a probe-free scoring pass")
-    require(tuple(result["wearerSearch"]) == WEARER_RUNGS, "missing_tests", "The timed wearer search is incomplete")
-    measured = {cloth_key(row, "cohort", "wearers"): row["window"] for row in result["samples"]}
-    require(len(measured) == len(result["samples"]), "wrong_fixture", "Cloth samples repeat a frame")
+def cloth_observations(result, samples, reason):
     observations = result["observations"]
-    require(all(row.get(field) is None for row in observations
-                for field in ("nativeWork", "phaseTotals", "attributionRefusal")),
-            "wrong_build", "The cloth scoring observations contain attribution")
     grid = Counter((row["rateHz"], row["control"], row["posedWearers"]) for row in observations)
     expected = {(rate, control, wearers): samples for rate in CLOTH_RATES
                 for wearers in WEARER_RUNGS for control in CLOTH_CONTROLS}
     expected.update({(rate, "single-cape", 1): samples for rate in CLOTH_RATES})
-    require(grid == expected, "missing_tests", "Cloth observations differ from the approved rates, cohorts and counts")
-    uncontested = {cloth_key(row, "control", "posedWearers"): row["window"]
-                   for row in observations if not cloth_refused(row)}
-    require(measured == uncontested, "wrong_fixture", "Cloth samples differ from accepted observations")
+    require(grid == expected, reason, "Cloth observations differ from the approved rates, cohorts and counts")
+    frames = {cloth_key(row, "control", "posedWearers"): row for row in observations}
+    require(len(frames) == len(observations), reason, "Cloth observations repeat a frame")
+    return frames
+
+
+def cloth_samples(result, observations, reason):
+    measured = {cloth_key(row, "cohort", "wearers"): (row.get("fixedSteps"), row["window"])
+                for row in result["samples"]}
+    require(len(measured) == len(result["samples"]), reason, "Cloth samples repeat a frame")
+    accepted = {key: (row.get("fixedSteps"), row["window"]) for key, row in observations.items()
+                if not cloth_refused(row) and row.get("attributionRefusal") is None}
+    require(measured == accepted, reason, "Cloth samples differ from accepted observations")
+
+
+def cloth_attribution(scoring, attribution, samples):
+    other = cloth_observations(attribution, samples, "missing_attribution")
+    same = cloth_observations(scoring, samples, "missing_tests")
+    require(other.keys() == same.keys() and all(row["digest"] == same[key]["digest"] for key, row in other.items()),
+            "missing_attribution", "The cloth attribution pass differs from the scoring frame identities")
+    for row in other.values():
+        refusal = row.get("attributionRefusal")
+        require(refusal is None or (isinstance(refusal, dict) and refusal.get("reason") == "SwitchCountOverflow"
+                                   and refusal.get("phase") in CLOTH_ATTRIBUTION_PHASES),
+                "missing_attribution", "A cloth trace refusal lacks its reason or phase")
+    cloth_samples(attribution, other, "missing_attribution")
+
+
+def cloth_score(result, samples):
+    require(result["pass"] == "scoring" and not result["fallbackHostProbes"],
+            "wrong_build", "Cloth CPU and allocation grading requires a probe-free scoring pass")
+    require(tuple(result["wearerSearch"]) == WEARER_RUNGS, "missing_tests", "The timed wearer search is incomplete")
+    frames = cloth_observations(result, samples, "missing_tests")
+    observations = frames.values()
+    require(all(row.get(field) is None for row in observations
+                for field in ("nativeWork", "phaseTotals", "attributionRefusal")),
+            "wrong_build", "The cloth scoring observations contain attribution")
+    cloth_samples(result, frames, "wrong_fixture")
 
     groups = defaultdict(dict)
     single = defaultdict(list)

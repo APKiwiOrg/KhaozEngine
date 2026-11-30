@@ -114,7 +114,7 @@ internal static class WearableCost
         var layeredControls = new List<LayeredBindControl>();
         var archived = new List<ClothCostSchedule>(recipe.Rates.Length);
         int[] sizes = countOnly ? [recipe.WearerCeiling] : ClothCostSchedule.WearerCounts(recipe.WearerCeiling);
-        var trace = attribute ? new ClothPhaseTrace() : null;
+        var instrumentation = new ClothCostInstrumentation(attribute);
         foreach (int rate in recipe.Rates)
         {
             var archive = ClothCostSchedule.Archived(recipe, rate);
@@ -124,7 +124,7 @@ internal static class WearableCost
                 var singleSchedule = measure ? archive with { ObservedFrames = observationsPerCase } :
                     ClothCostSchedule.Smoke(rate, SingleSmokeFrames, SingleSmokeFrames);
                 var singleDigest = CostFixtures.Digest(new { recipeDigest, rate, wearers = 1 });
-                RunScreen(fixture, fallback, singleSchedule, singleDigest, observations, trace, timed);
+                RunScreen(fixture, fallback, singleSchedule, singleDigest, observations, instrumentation, timed);
             }
 
             var crowdSchedule = timed ? archive with { ObservedFrames = observationsPerCase } :
@@ -133,7 +133,7 @@ internal static class WearableCost
             {
                 string digest = CostFixtures.Digest(new { recipeDigest, rate, wearers = count });
                 foreach (string control in recipe.Controls)
-                    RunCrowd(recipe, fixture, fallback, crowdSchedule, count, control, digest, observations, trace, timed);
+                    RunCrowd(recipe, fixture, fallback, crowdSchedule, count, control, digest, observations, instrumentation, timed);
                 if (!measure)
                     layeredControls.Add(LayeredBindControl.Capture(rate, count, fixture, fallback));
             }
@@ -148,7 +148,7 @@ internal static class WearableCost
     }
 
     private static void RunScreen(ClothFixtureCase fixture, PinnedFallbackHost fallback, ClothCostSchedule schedule,
-        string digest, List<ClothObservation> observations, ClothPhaseTrace? trace, bool timed)
+        string digest, List<ClothObservation> observations, ClothCostInstrumentation instrumentation, bool timed)
     {
         int rate = schedule.RateHz;
         using var single = fallback.Create(true, false, fixture.Patch.Fitted.Length, fixture.Surface.Source.Length);
@@ -159,7 +159,7 @@ internal static class WearableCost
             var plan = new ClothFramePlan(sample ? "screen" : "screen-prime", index, 0, 1);
             single.Pose(schedule.PoseSeconds(index), Vector3.Zero);
             bool observe = !timed || sample;
-            using var capture = new ClothCostCapture(trace, observe, timed, native: true);
+            using var capture = instrumentation.Begin(observe, timed, native: true);
             single.Prepare(1f / rate, false, true, false);
             var cape = screen.Prepare(plan);
             if (observe)
@@ -170,7 +170,7 @@ internal static class WearableCost
 
     private static void RunCrowd(in ClothCostRecipe recipe, ClothFixtureCase fixture, PinnedFallbackHost fallback,
         ClothCostSchedule schedule, int count, string control, string digest, List<ClothObservation> observations,
-        ClothPhaseTrace? trace, bool timed)
+        ClothCostInstrumentation instrumentation, bool timed)
     {
         int rate = schedule.RateHz;
         int budget = Math.Min(recipe.Cloth + recipe.Swing, Math.Max(1, count / 2));
@@ -200,7 +200,7 @@ internal static class WearableCost
                     wardrobes[i].Pose(time, positions[i]);
 
                 bool observe = frame.Frame >= schedule.FirstObservedFrame;
-                using var capture = new ClothCostCapture(trace, observe, timed, native: slot is not null);
+                using var capture = instrumentation.Begin(observe, timed, native: slot is not null);
                 int simulated = equipped ? MotionLevels.Assign(positions, Vector3.Zero, count * 2, budget, selection, levels) : 0;
                 if (equipped && (simulated != budget || levels[frame.Owner] != MotionLevel.Simulated))
                     throw new InvalidOperationException("The fallback scene lost a scheduled wearer.");

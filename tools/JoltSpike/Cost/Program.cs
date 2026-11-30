@@ -69,7 +69,8 @@ internal static class Program
                     _ => ClothCostPass.Smoke,
                 };
                 var summary = WearableCost.Run(recipe, pass, approval?.Samples ?? 0);
-                result = new { summary.Pass, summary.FallbackHostProbes, recipe.OwnerOutfit, recipe.OtherWearersOutfit,
+                var clothProbes = new { Adapter = ClothPhaseProbes.Available, CostTool = ClothCostInstrumentation.ProbesAvailable };
+                result = new { summary.Pass, summary.FallbackHostProbes, ClothProbes = clothProbes, recipe.OwnerOutfit, recipe.OtherWearersOutfit,
                     summary.WholeWindowAvailable, summary.Observations, summary.Samples,
                     summary.ReferenceMesh, summary.ReferenceDetailedVertices, summary.UnavailablePhases,
                     summary.ArchivedSchedules, summary.WearerSearch, summary.LayeredBindControls };

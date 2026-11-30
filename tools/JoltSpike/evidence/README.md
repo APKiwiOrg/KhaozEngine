@@ -74,8 +74,11 @@ collector reads the committed blobs at `--head` from the checkout's Git object s
 
 Physics and cloth build probe-free scoring and instrumented attribution on the same runner.
 The physics determinism-off variant provides the flag comparison. Cloth builds a detached
-reference host for each pass with matching probe settings. Each cost receipt and build audit
-is hashed separately in the same campaign artifact.
+reference host for each pass with matching probe settings. The scoring build checks the
+compiled adapter, cost tool and fallback DLLs for attribution members. The receipt attests
+each managed cloth probe configuration. The job stamps and uploads the scoring artifact
+before building or running attribution. The collector can retain verified scoring evidence
+if attribution stops. Qualification requires both artifacts.
 
 Cloth uses the two-support owner and 31 layered peers in the 32-wearer cohort. The untimed
 receipt keeps distinct layered frame-zero controls and the 60 Hz reference endpoint refusal.
@@ -84,7 +87,8 @@ wall ticks, thread CPU and caller and process managed bytes. Only that receipt s
 added CPU median, p95 and warm allocation grades. The scorer checks both baselines even on
 an excluded reference endpoint. The attribution receipt adds native work and fixed per-frame
 phase totals with exclusive wall ticks and switch counts. A trace refusal retains its frame
-and structured reason while subsequent observations continue.
+and structured reason while subsequent observations continue. The collector matches attribution
+frame identities and counts to scoring and checks that its samples cover every accepted observation.
 
 Qualification also needs the full renderer preparation window and the closing-contact velocity
 and backstop friction fixes. The cloth cost job allows 150 minutes for both builds and

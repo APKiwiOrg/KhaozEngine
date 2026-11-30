@@ -280,8 +280,10 @@ internal static unsafe partial class KhaozNative
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_physics_cost_end([NativeTypeName("uint64_t *")] ulong* values, [NativeTypeName("uint32_t")] uint cap);
 
+#if KHAOZ_MANAGED_COST_PROBES
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void khaoz_physics_cost_cloth_observer([NativeTypeName("khaoz_cloth_cost_observer")] delegate* unmanaged[Cdecl]<int, int> observer);
+#endif
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

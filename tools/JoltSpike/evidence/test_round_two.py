@@ -213,35 +213,48 @@ class RoundTwoContracts(unittest.TestCase):
                                                        "managedProbes": probes,
                                                        "host": {"rid": "linux-x64", "configuration": "Release"},
                                                        "mode": "measure",
-                                                       "result": {"pass": mode, "fallbackHostProbes": probes}}).encode()})
+                                                       "result": {"pass": mode, "fallbackHostProbes": probes,
+                                                                  "clothProbes": {"adapter": probes, "costTool": probes}}}).encode()})
         manifest = {"source": HEAD, "event_sha": HEAD, "input_sha256": RECIPE, "kind": "cost-cloth",
                     "rid": "linux-x64", "configuration": "Release", "run": 12, "attempt": 2,
                     "job": "cost", "runner": "host", **RUNNER,
                     "campaign": {**parse_ref(ref), "sha": HEAD, "ref": ref, "run": 12, "attempt": 2,
-                                 "recipe_sha256": digest},
-                    "files": {**{name: collector.sha256(data) for name, data in files.items()}, "recipe": digest}}
+                                 "recipe_sha256": digest}}
         jobs = [{"id": 1, "name": "Test: cost-cloth-linux-x64-on", "head_sha": HEAD, "run_id": 12,
                  "run_attempt": 2, "runner_name": "host", "conclusion": "success"},
                 {"id": 2, "name": "Scope", "head_sha": HEAD, "run_id": 12,
                  "run_attempt": 2, "runner_name": "scope", "conclusion": "success"}]
-        for failure in (None, "tampered-recipe", "missing-scoring"):
+        name = "cost-cloth-linux-x64-on"
+        for failure, reason in ((None, None), ("tampered-recipe", "wrong_fixture"), ("missing-scoring", "missing_tests"),
+                                ("missing-attribution", "missing_attribution")):
             with self.subTest(failure=failure):
                 api.rows.clear()
                 api.archives.clear()
-                members = {**files, "identity.json": json.dumps(manifest), "recipe": recipe}
+                scoring = {key: value for key, value in files.items() if key.startswith("scoring")}
+                attribution = {key: value for key, value in files.items() if key.startswith("attribution")}
+                for artifact, members in ((f"{name}-scoring", scoring), (name, attribution)):
+                    members["recipe"] = recipe
+                    hashes = {key: collector.sha256(value) for key, value in members.items()}
+                    members["identity.json"] = json.dumps({**manifest, "files": hashes})
                 if failure == "tampered-recipe":
-                    members["recipe"] = b'{"cpuBudgetMilliseconds":3}'
+                    scoring["recipe"] = b'{"cpuBudgetMilliseconds":3}'
                 if failure == "missing-scoring":
-                    del members["scoring.json"]
-                api.add("cost-cloth-linux-x64-on", members)
+                    del scoring["scoring.json"]
+                api.add(f"{name}-scoring", scoring)
+                if failure != "missing-attribution":
+                    api.add(name, attribution)
+                else:
+                    jobs[0]["conclusion"] = "cancelled"
                 with patch.object(collector, "gh", api.archive):
                     evidence = api.artifacts(api.run, jobs)
                     evidence.recipe = digest
-                    if failure:
+                    if reason:
                         with self.assertRaises(collector.EvidenceError) as caught:
                             collector.verify_cost(evidence, "cloth", "linux-x64", "on", digest)
-                        self.assertEqual(caught.exception.reason,
-                                         "wrong_fixture" if failure == "tampered-recipe" else "missing_tests")
+                        self.assertEqual(caught.exception.reason, reason)
+                        if failure == "missing-attribution":
+                            observed = evidence.proof[f"{name}-scoring"]["observed"]
+                            self.assertEqual(observed["scoring"]["approval"]["request"]["pass"], "scoring")
                     else:
                         self.assertEqual(set(collector.verify_cost(evidence, "cloth", "linux-x64", "on", digest)),
                                          {"scoring", "attribution"})

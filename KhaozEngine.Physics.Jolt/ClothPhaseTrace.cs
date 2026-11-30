@@ -1,16 +1,29 @@
+#if KHAOZ_MANAGED_COST_PROBES
 using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
+#endif
 
 namespace KhaozEngine.Physics.Jolt;
 
+internal static class ClothPhaseProbes
+{
+#if KHAOZ_MANAGED_COST_PROBES
+    internal static bool Available => true;
+#else
+    internal static bool Available => false;
+#endif
+}
+
+internal readonly record struct ClothPhaseTotal(string Phase, long? ExclusiveWallTicks, ulong SwitchCount);
+
+#if KHAOZ_MANAGED_COST_PROBES
 internal enum ClothPhase { Material, Contact, Surface, Draw, Transport, Unattributed }
 
 internal enum ClothAttributionRefusalReason { SwitchCountOverflow }
 
-internal readonly record struct ClothPhaseTotal(string Phase, long? ExclusiveWallTicks, ulong SwitchCount);
 internal readonly record struct ClothAttributionRefusal(ClothAttributionRefusalReason Reason, string Phase);
 internal readonly record struct ClothPhaseAttribution(ClothPhaseTotal[] Totals, ClothAttributionRefusal? Refusal);
 
@@ -57,7 +70,6 @@ internal sealed class ClothPhaseTrace
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Region Enter(ClothPhase phase)
     {
-#if KHAOZ_MANAGED_COST_PROBES
         var trace = _current;
         if (trace is not null && trace._phase != phase)
         {
@@ -65,7 +77,6 @@ internal sealed class ClothPhaseTrace
             trace.Switch(phase);
             return new(trace, prior);
         }
-#endif
         return default;
     }
 
@@ -135,15 +146,9 @@ internal sealed class ClothPhaseTrace
         }
     }
 
-#if KHAOZ_MANAGED_COST_PROBES
     internal readonly struct Region(ClothPhaseTrace trace, ClothPhase? prior) : IDisposable
     {
         public void Dispose() => trace?.Switch(prior);
     }
-#else
-    internal readonly struct Region : IDisposable
-    {
-        public void Dispose() { }
-    }
-#endif
 }
+#endif

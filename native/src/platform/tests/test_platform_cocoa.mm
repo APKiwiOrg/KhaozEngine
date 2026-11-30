@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <span>
 
-extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
+#import <objc/runtime.h>
 
 namespace {
 using khaoz::platform::test::Batch;
@@ -25,6 +25,55 @@ NSWindow* cocoa_window(const Window& window) {
     REQUIRE(handles.kind == KHAOZ_PLATFORM_WINDOW_KIND_COCOA);
     REQUIRE(handles.window != nullptr);
     return (__bridge NSWindow*)handles.window;
+}
+
+using Monitor = NSEvent* (^)(NSEvent*);
+NSMutableArray<Monitor>* monitor_blocks = nil;
+
+} // namespace
+
+@interface NSEvent (KhaozScrollRegistration)
++ (id)khaoz_recordLocalMonitorForEventsMatchingMask:(NSEventMask)mask handler:(Monitor)handler;
+@end
+
+@implementation NSEvent (KhaozScrollRegistration)
++ (id)khaoz_recordLocalMonitorForEventsMatchingMask:(NSEventMask)mask handler:(Monitor)handler {
+    id token = [self khaoz_recordLocalMonitorForEventsMatchingMask:mask handler:handler];
+    if (token != nil && (mask & NSEventMaskScrollWheel) != 0)
+        [monitor_blocks addObject:[handler copy]];
+    return token;
+}
+@end
+
+namespace {
+
+class CocoaScrollRegistration {
+  public:
+    CocoaScrollRegistration() {
+        original_ = class_getClassMethod([NSEvent class], @selector(addLocalMonitorForEventsMatchingMask:handler:));
+        capture_ =
+            class_getClassMethod([NSEvent class], @selector(khaoz_recordLocalMonitorForEventsMatchingMask:handler:));
+        REQUIRE(original_ != nullptr);
+        REQUIRE(capture_ != nullptr);
+        monitor_blocks = [NSMutableArray array];
+        method_exchangeImplementations(original_, capture_);
+    }
+
+    ~CocoaScrollRegistration() {
+        method_exchangeImplementations(original_, capture_);
+        monitor_blocks = nil;
+    }
+
+  private:
+    Method original_{};
+    Method capture_{};
+};
+
+void admit_scroll(SDL_WindowID window) {
+    SDL_Event admission{};
+    admission.window.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    admission.window.windowID = window;
+    REQUIRE(SDL_PeepEvents(&admission, 1, SDL_ADDEVENT, 0, 0) == 1);
 }
 
 NSEvent* scroll_event(NSWindow* window) {
@@ -67,6 +116,28 @@ TEST_SUITE("platform") {
             }
                                 forName:NSArgumentDomain];
 
+            select_driver("khaoz-unavailable");
+            const khaoz_platform_window_settings invalid_driver{
+                sizeof(khaoz_platform_window_settings), KHAOZ_PLATFORM_RECORD_VERSION, "unavailable driver", 64, 48,
+            };
+            khaoz_platform_window* rejected = nullptr;
+            khaoz_platform_result refusal{};
+            REQUIRE(khaoz_platform_window_create(&invalid_driver, &rejected, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(refusal.reason == KHAOZ_PLATFORM_REASON_NO_VIDEO_DRIVER);
+            CHECK(rejected == nullptr);
+            CHECK([defaults boolForKey:@"ApplePressAndHoldEnabled"] == YES);
+            CHECK([defaults boolForKey:@"AppleMomentumScrollSupported"] == NO);
+
+            {
+                select_driver("offscreen,cocoa");
+                Window headless;
+                headless.create("headless driver preference control");
+                REQUIRE(std::string_view(SDL_GetCurrentVideoDriver()) == "offscreen");
+                CHECK([defaults boolForKey:@"ApplePressAndHoldEnabled"] == YES);
+                CHECK([defaults boolForKey:@"AppleMomentumScrollSupported"] == NO);
+            }
+
+            select_driver("cocoa");
             Window window;
             window.create("Cocoa input preferences");
             CHECK([defaults boolForKey:@"ApplePressAndHoldEnabled"] == NO);
@@ -81,31 +152,47 @@ TEST_SUITE("platform") {
     TEST_CASE("CocoaGestureDelivery") {
         require_hosted_cocoa();
         @autoreleasepool {
+            const CocoaScrollRegistration registration;
             Window target;
             Window other;
             target.create("Cocoa scroll target");
             other.create("Cocoa scroll control");
-            NSWindow* native = cocoa_window(target);
-            khaoz_platform_result status{};
-            REQUIRE(khaoz_platform_window_show(other.handle, 0, &status) == KHAOZ_OK);
-            REQUIRE(khaoz_platform_window_show(target.handle, 1, &status) == KHAOZ_OK);
-            pump();
+            INFO("Cocoa local scroll monitor registration");
+            const auto registered = monitor_blocks.count;
+            REQUIRE(registered == 2);
 
-            REQUIRE(SDL_SetKeyboardFocus(SDL_GetWindowFromID(target.route("Cocoa scroll target"))));
-            // Admit gesture records for both queues so a monitor posting to the wrong window remains observable.
-            SDL_Event admission{};
-            admission.window.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
-            admission.window.windowID = other.route("Cocoa scroll control");
-            REQUIRE(SDL_PeepEvents(&admission, 1, SDL_ADDEVENT, 0, 0) == 1);
+            NSWindow* native = cocoa_window(target);
+            admit_scroll(target.route("Cocoa scroll target"));
+            admit_scroll(other.route("Cocoa scroll control"));
             NSEvent* event = scroll_event(native);
-            [NSApp postEvent:event atStart:YES];
+            const NSInteger event_number = event.windowNumber;
+            const NSInteger target_number = native.windowNumber;
+            const bool app_active = NSApp.active;
+            const bool key_window = native.keyWindow;
+            CAPTURE(event_number);
+            CAPTURE(target_number);
+            CAPTURE(app_active);
+            CAPTURE(key_window);
+
+            // AppKit's local monitor contract is for system-posted events. Drive the registered blocks directly.
+            NSEvent* forwarded = event;
+            for (Monitor handler in monitor_blocks) {
+                forwarded = handler(forwarded);
+                INFO("Cocoa local monitor forwarding");
+                const bool original = forwarded == event;
+                REQUIRE(original);
+            }
+            [native.contentView scrollWheel:forwarded];
             pump();
 
             Batch<> batch;
             REQUIRE(batch.poll(target) == KHAOZ_OK);
             const auto events = std::span(batch.events).first(batch.result.event_count);
-            REQUIRE(std::ranges::count(events, uint32_t{KHAOZ_PLATFORM_EVENT_GESTURE}, &khaoz_platform_event::kind) ==
-                    1);
+            {
+                INFO("Cocoa local monitor post and target queue");
+                REQUIRE(std::ranges::count(events, uint32_t{KHAOZ_PLATFORM_EVENT_GESTURE},
+                                           &khaoz_platform_event::kind) == 1);
+            }
             const auto gesture =
                 std::ranges::find(events, uint32_t{KHAOZ_PLATFORM_EVENT_GESTURE}, &khaoz_platform_event::kind);
             CHECK(gesture->code == KHAOZ_PLATFORM_GESTURE_WHEEL);
@@ -113,10 +200,14 @@ TEST_SUITE("platform") {
             CHECK(gesture->dy == static_cast<float>(event.scrollingDeltaY));
             const auto wheel =
                 std::ranges::find(events, uint32_t{KHAOZ_PLATFORM_EVENT_WHEEL}, &khaoz_platform_event::kind);
-            REQUIRE(wheel != events.end());
+            {
+                INFO("SDL Cocoa responder wheel delivery");
+                REQUIRE(wheel != events.end());
+            }
             CHECK(wheel->code == KHAOZ_PLATFORM_WHEEL_NATIVE_GESTURE);
             CHECK(wheel->dy != 0.0f);
 
+            INFO("Cocoa control window isolation");
             REQUIRE(batch.poll(other) == KHAOZ_OK);
             REQUIRE((batch.result.metrics.flags & uint32_t{KHAOZ_PLATFORM_WINDOW_FOCUSED}) != 0);
             CHECK(std::ranges::none_of(std::span(batch.events).first(batch.result.event_count), [](const auto& sample) {

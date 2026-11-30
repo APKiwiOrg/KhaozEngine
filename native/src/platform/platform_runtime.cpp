@@ -116,18 +116,16 @@ khaoz_status Runtime::create(const khaoz_platform_window_settings& settings, kha
     if (first) {
         SDL_SetMainReady();
 #ifdef __APPLE__
-        const char* driver = SDL_GetHint(SDL_HINT_VIDEO_DRIVER);
-        const bool headless =
-            driver != nullptr && (SDL_strcasecmp(driver, "offscreen") == 0 || SDL_strcasecmp(driver, "dummy") == 0);
-        if (!headless) {
-            if (!SDL_SetHintWithPriority(SDL_HINT_MAC_PRESS_AND_HOLD, "0", SDL_HINT_OVERRIDE) ||
-                !SDL_SetHintWithPriority(SDL_HINT_MAC_SCROLL_MOMENTUM, "1", SDL_HINT_OVERRIDE))
-                return sdl_failure(result);
-            configure_cocoa_input_preferences();
-        }
+        if (!SDL_SetHintWithPriority(SDL_HINT_MAC_PRESS_AND_HOLD, "0", SDL_HINT_OVERRIDE) ||
+            !SDL_SetHintWithPriority(SDL_HINT_MAC_SCROLL_MOMENTUM, "1", SDL_HINT_OVERRIDE))
+            return sdl_failure(result);
 #endif
         if (!SDL_Init(SDL_INIT_VIDEO))
             return refuse(result, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_PLATFORM_REASON_NO_VIDEO_DRIVER, SDL_GetError());
+#ifdef __APPLE__
+        if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "cocoa") == 0)
+            configure_cocoa_input_preferences();
+#endif
         if (SDL_GetPrimaryDisplay() == 0)
             return refuse(result, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_PLATFORM_REASON_NO_DISPLAY, SDL_GetError());
         if (!SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1", SDL_HINT_OVERRIDE) ||

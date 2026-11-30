@@ -20,6 +20,11 @@ restore as relative player input. CMake compiles the patched copy only on macOS 
 patch context against the pinned source. Hosted macOS CI opts into the real cursor regression
 with `KE_NATIVE_COCOA_WARP_TESTS=1`.
 
+The [Win32 clipboard build-tree patch](../src/platform/windows-sdl.cmake) reports an SDL error
+when Unicode or ANSI text is available and the clipboard stays locked through the open attempts.
+An empty clipboard still reads as empty. CMake checks both patch contexts against the SDL3 pin
+and compiles the generated copy for Windows.
+
 A component pins its newest stable release, unless that release's stable line carries later memory-safety or
 security fixes to retained files. It then pins the stable-line commit with those fixes, the version reads
 `<release>+git<yyyymmdd>` and the archive reference is that commit. Upstream documentation Markdown is not

@@ -40,6 +40,9 @@ internal static class PlatformReplayProcess
             case "fullscreen-windowed": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed); break;
             case "fullscreen-borderless": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.BorderlessFullscreen); break;
             case "fullscreen-stale-bounds": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, resizeBeforeEntry: true); break;
+            case "fullscreen-size-only": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, overridePosition: false); break;
+            case "fullscreen-position-only": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, overrideSize: false); break;
+            case "fullscreen-hidden-engine": AppWindowDisposalTests.ReplayDeferredEngineFullscreen(); break;
             case "fullscreen-engine": AppWindowDisposalTests.ReplayEngineFullscreen(); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
@@ -93,6 +96,7 @@ internal static class PlatformReplayProcess
     }
 
     internal static void Minimized(uint window, bool minimized) => Assert.Equal(1, SetMinimized(window, minimized ? 1 : 0));
+    internal static void DeferFullscreenEntry() => Assert.Equal(1, SetDeferredFullscreenEntry());
     internal static void EnableFullscreenControls() => Assert.Equal(1, SetupFullscreenControls());
     internal static void Fullscreen(uint window, bool fullscreen) =>
         Assert.Equal(1, SetFullscreen(window, fullscreen ? 1 : 0));
@@ -177,6 +181,9 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_focus", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFocus(uint window);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_defer_fullscreen_entry", CallingConvention = CallingConvention.Cdecl)]
+    static extern int SetDeferredFullscreenEntry();
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_enable_fullscreen_controls", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetupFullscreenControls();

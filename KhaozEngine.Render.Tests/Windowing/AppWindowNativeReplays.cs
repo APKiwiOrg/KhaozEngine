@@ -369,9 +369,13 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("fullscreen-borderless")]
     [InlineData("fullscreen-engine")]
     [InlineData("fullscreen-stale-bounds")]
+    [InlineData("fullscreen-size-only")]
+    [InlineData("fullscreen-position-only")]
+    [InlineData("fullscreen-hidden-engine")]
     public Task Native_fullscreen_reports_actual_mode_and_restores_geometry(string scenario) => Run(scenario);
 
-    internal static void ReplayNativeFullscreen(WindowMode previous, bool resizeBeforeEntry = false)
+    internal static void ReplayNativeFullscreen(WindowMode previous, bool resizeBeforeEntry = false,
+        bool overrideSize = true, bool overridePosition = true)
     {
         using var window = CreateWindow("fullscreen replay");
         EnableFullscreenControls();
@@ -399,25 +403,58 @@ public sealed partial class AppWindowDisposalTests
                 case 1:
                     Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
                     Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
-                    if (!resizeBeforeEntry)
-                    {
-                        window.Resize(103, 79);
-                        window.MoveTo(43, 59);
-                    }
+                    if (!resizeBeforeEntry && overrideSize) window.Resize(103, 79);
+                    if (!resizeBeforeEntry && overridePosition) window.MoveTo(43, 59);
                     Assert.Equal((original.Width, original.Height), (window.WindowWidth, window.WindowHeight));
                     Fullscreen(id, false);
                     break;
                 case 2:
                     Assert.Equal(previous, window.CurrentDisplay.WindowMode);
                     var restored = window.CurrentDisplay;
-                    Assert.Equal(previous == WindowMode.Windowed ? (43, 59, 103, 79)
+                    var windowedBounds = (overridePosition ? 43 : 31, overridePosition ? 59 : 47,
+                        overrideSize ? 103 : 91, overrideSize ? 79 : 67);
+                    Assert.Equal(previous == WindowMode.Windowed ? windowedBounds
                         : (original.X, original.Y, original.Width, original.Height),
                         (restored.X, restored.Y, restored.Width, restored.Height));
                     window.WindowMode = WindowMode.Windowed;
-                    Assert.Equal((43, 59, 103, 79), (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+                    Assert.Equal(windowedBounds, (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
                     window.Close();
                     break;
                 default: throw new InvalidOperationException("Unexpected fullscreen replay frame.");
+            }
+        });
+        Assert.Equal(3, step);
+    }
+
+    internal static void ReplayDeferredEngineFullscreen()
+    {
+        using var window = CreateWindow("deferred fullscreen");
+        EnableFullscreenControls();
+        DeferFullscreenEntry();
+        window.WindowMode = WindowMode.ExclusiveFullscreen;
+        window.Resize(103, 79);
+        window.MoveTo(43, 59);
+        uint id = Window("deferred fullscreen");
+        int step = 0;
+        window.Run(_ =>
+        {
+            switch (step++)
+            {
+                case 0:
+                    Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
+                    Fullscreen(id, true);
+                    break;
+                case 1:
+                    Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
+                    Fullscreen(id, false);
+                    break;
+                case 2:
+                    var restored = window.CurrentDisplay;
+                    Assert.Equal(WindowMode.Windowed, restored.WindowMode);
+                    Assert.Equal((43, 59, 103, 79), (restored.X, restored.Y, restored.Width, restored.Height));
+                    window.Close();
+                    break;
+                default: throw new InvalidOperationException("Unexpected deferred fullscreen frame.");
             }
         });
         Assert.Equal(3, step);

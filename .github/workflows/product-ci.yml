@@ -412,6 +412,7 @@ jobs:
             $env:KE_NATIVE_DESKTOP_TEST_DRIVER = 'windows'
             & (Join-Path $build "tests/khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiDesktopDriver
             & (Join-Path $build "tests/khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32IconPair
+            & (Join-Path $build "tests/khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32ClipboardContention
             dumpbin /NOLOGO /DEPENDENTS (Join-Path $build "src/platform/tests/khaoz_native_sdl_dependency_probe.exe")
             ninja -C $build -t commands khaoz_native_sdl_dependency_probe | Select-Object -Last 1
           }

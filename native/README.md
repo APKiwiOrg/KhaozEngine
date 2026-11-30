@@ -74,8 +74,9 @@ Two-axis wheel records are independent of native gesture samples. Cocoa and Win3
 thread and enqueue window-scoped gesture records in SDL event order. Wheel records identify whether they need
 a fallback gesture sample. Cocoa preserves precise scrolling, phase, momentum and magnification, while Win32
 preserves message-time wheel anchors and Control state. A window gesture status query reports attachment and
-the first typed failure. Hooks detach before SDL destroys their window. Before video initialization, Cocoa sets process-local defaults for key
-repeat and scroll momentum. The overrides also apply when another part of the process created NSApp first.
+the first typed failure. Hooks detach before SDL destroys their window. SDL receives the macOS key repeat
+and scroll momentum hints before video initialization. If SDL selects Cocoa, the platform applies process-local
+overrides before creating the first window, including when another part of the process created NSApp first.
 
 The fullscreen metrics flag reflects the state SDL updates on enter and leave events. The managed window
 uses it to reconcile OS changes, including after input loss. Visible mode requests synchronize with SDL

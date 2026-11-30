@@ -465,7 +465,8 @@ Wayland leaves placement to the compositor. An OS fullscreen entry, including th
 reports `ExclusiveFullscreen` in `WindowMode` and `CurrentDisplay`. Leaving restores the previous
 mode. Windowed exits use the compositor's restored bounds, with any explicit `Resize` or `MoveTo`
 request made during fullscreen applied to that geometry. Borderless exits cover the current monitor.
-A fullscreen transition the engine requested is acknowledged once. While minimized or at zero drawable extent,
+A fullscreen transition the engine requested is acknowledged once. A request made while hidden stays
+pending through the first visible polls until SDL reports entry. While minimized or at zero drawable extent,
 the loop services events and update callbacks. On return it applies the newest valid drawable
 size before rendering or presenting. The native provider registers SDL text clipboard transport when its
 window is ready. The newest registration handles reads and writes, and disposal clears it only when that

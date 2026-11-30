@@ -25,6 +25,8 @@ if(APPLE)
     if("$ENV{KE_NATIVE_COCOA_WARP_TESTS}" STREQUAL "1")
         add_test(NAME platform.CocoaDeferredWarp COMMAND khaoz_native_cocoa_deferred_warp)
     endif()
+elseif(WIN32)
+    target_sources(khaoz_native_tests PRIVATE test_platform_win32.cpp)
 endif()
 
 add_executable(khaoz_native_sdl_dependency_probe sdl_dependency_probe.c)

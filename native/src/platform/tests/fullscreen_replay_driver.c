@@ -31,3 +31,19 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_enable_fullscreen_controls(void) {
     device->SetWindowPosition = set_position;
     return 1;
 }
+
+static SDL_FullscreenResult defer_entry(SDL_VideoDevice* device, SDL_Window* window, SDL_VideoDisplay* display,
+                                        SDL_FullscreenOp operation) {
+    (void)device;
+    (void)window;
+    (void)display;
+    return operation == SDL_FULLSCREEN_OP_LEAVE ? SDL_FULLSCREEN_SUCCEEDED : SDL_FULLSCREEN_PENDING;
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_defer_fullscreen_entry(void) {
+    const char* driver = SDL_GetCurrentVideoDriver();
+    if (driver == NULL || SDL_strcmp(driver, "offscreen") != 0)
+        return 0;
+    SDL_GetVideoDevice()->SetWindowFullscreen = defer_entry;
+    return 1;
+}

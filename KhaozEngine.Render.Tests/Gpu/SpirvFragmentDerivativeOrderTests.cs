@@ -127,6 +127,78 @@ public sealed class SpirvFragmentDerivativeOrderTests
         Assert.ThrowsAny<XunitException>(() => Require(source));
     }
 
+    [Fact]
+    public void ACallerNeedsASingleReconvergedReturnFromItsHelper()
+    {
+        const string source = """
+            #version 450
+            layout(location = 0) out float color;
+            float route(float x) {
+                if (x < 4) return 0;
+                return 1;
+            }
+            void main() { color = route(gl_FragCoord.x) + fwidth(gl_FragCoord.x); }
+            """;
+        Require(source.Replace("if (x < 4) return 0;", "if (x < 4) x = 0;"));
+        Assert.ThrowsAny<XunitException>(() => Require(source));
+    }
+
+    [Fact]
+    public void SwitchValuesSharingOneCaseStillSplitBeforeTheMerge()
+    {
+        const string source = """
+            #version 450
+            layout(location = 0) out float color;
+            void main() {
+                switch (int(gl_FragCoord.x) & 1) {
+                    case 0:
+                    default: color = fwidth(gl_FragCoord.x); break;
+                }
+            }
+            """;
+        Require(source.Replace("int(gl_FragCoord.x) & 1", "0"));
+        Assert.ThrowsAny<XunitException>(() => Require(source));
+    }
+
+    [Fact]
+    public void AFootprintAfterDiscardNeedsExplicitLodOrGrad()
+    {
+        const string source = """
+            #version 450
+            #extension GL_NV_shader_texture_footprint : require
+            layout(set = 0, binding = 0) uniform sampler2D tex;
+            layout(location = 0) out float color;
+            void main() {
+                vec2 uv = gl_FragCoord.xy;
+                if (uv.x < 4) discard;
+                gl_TextureFootprint2DNV footprint;
+                textureFootprintNV(tex, uv, 1, false, footprint);
+                color = float(footprint.lod);
+            }
+            """;
+        Require(source.Replace("textureFootprintNV(tex, uv,", "textureFootprintLodNV(tex, uv, 0,"));
+        Assert.ThrowsAny<XunitException>(() => Require(source));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ImplicitSamplingRequiresADrawUniformBranch(bool uniform)
+    {
+        const string source = """
+            #version 450
+            layout(set = 0, binding = 0) uniform sampler2D tex;
+            layout(set = 0, binding = 1) uniform Params { float mode; } params;
+            layout(location = 0) out float color;
+            void main() {
+                color = 0;
+                if (params.mode > 0) color = texture(tex, gl_FragCoord.xy).r;
+            }
+            """;
+        if (uniform) Require(source);
+        else Assert.ThrowsAny<XunitException>(() => Require(source.Replace("params.mode", "gl_FragCoord.x")));
+    }
+
     static void Require(string fragmentSource)
     {
         byte[] spirv = SpirvFrontEnd.ToSpirv(fragmentSource.ReplaceLineEndings("\n"), GpuShaderStages.Fragment,

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using Silk.NET.SPIRV;
 using KhaozEngine.Gpu.Internal;
 using Xunit;
 
@@ -10,8 +13,7 @@ internal sealed class SpirvFragmentModule
 {
     internal readonly List<uint> Entries = [];
     internal readonly Dictionary<uint, Function> Functions = [];
-    readonly Dictionary<uint, uint[]> _uniformOperands = [];
-    readonly Dictionary<uint, bool> _uniform = [];
+    internal readonly SpirvUniformValues Values = new();
 
     internal static SpirvFragmentModule Read(ReadOnlySpan<byte> code, string label)
     {
@@ -23,11 +25,12 @@ internal sealed class SpirvFragmentModule
         var boolTypes = new HashSet<uint>();
         var boolConstants = new Dictionary<uint, bool>();
         var integerConstants = new Dictionary<uint, uint[]>();
+        var imports = new Dictionary<uint, string>();
         Function? function = null;
         Block? block = null;
         while (instructions.MoveNext())
         {
-            var opcode = (SpirvOp)instructions.Opcode;
+            var opcode = (Op)instructions.Opcode;
             var words = instructions.Current;
             // A declared integer type in operand one identifies a typed value definition in a Vulkan shader.
             if (words.Length >= 3 && integerTypes.TryGetValue(words[1], out uint width))
@@ -35,77 +38,99 @@ internal sealed class SpirvFragmentModule
 
             switch (opcode)
             {
-                case SpirvOp.OpTypeInt:
+                case Op.ExtInstImport:
+                    imports.Add(words[1], Encoding.UTF8.GetString(MemoryMarshal.AsBytes(words[2..])).TrimEnd('\0'));
+                    break;
+                case Op.ExtInst:
+                    string set = imports[words[3]];
+                    uint instruction = words[4];
+                    Assert.True(set == "GLSL.std.450" && instruction is >= 1 and <= 81,
+                        $"{label}: unsupported OpExtInst {set} instruction {instruction}.");
+                    if (instruction is >= 76 and <= 78)
+                        block!.Operations.Add(new Operation(opcode, Derivative: true));
+                    else if (instruction is not (35 or 51))
+                        module.Values.RecordPureExtInst(words);
+                    break;
+                case Op.GroupDecorate or Op.GroupMemberDecorate:
+                    Assert.Fail($"{label}: Op{opcode} has unclassified uniformity decorations.");
+                    break;
+                case Op.TypeInt:
                     integerTypes.Add(words[1], words[2]);
                     break;
-                case SpirvOp.OpTypeBool:
+                case Op.TypeBool:
                     boolTypes.Add(words[1]);
                     break;
-                case SpirvOp.OpConstantTrue or SpirvOp.OpConstantFalse:
-                    boolConstants.Add(words[2], opcode == SpirvOp.OpConstantTrue);
+                case Op.ConstantTrue or Op.ConstantFalse:
+                    boolConstants.Add(words[2], opcode == Op.ConstantTrue);
                     break;
-                case SpirvOp.OpConstant when integerTypes.ContainsKey(words[1]):
+                case Op.Constant when integerTypes.ContainsKey(words[1]):
                     integerConstants.Add(words[2], words[3..].ToArray());
                     break;
-                case SpirvOp.OpConstantNull when boolTypes.Contains(words[1]):
+                case Op.ConstantNull when boolTypes.Contains(words[1]):
                     boolConstants.Add(words[2], false);
                     break;
-                case SpirvOp.OpConstantNull when integerTypes.ContainsKey(words[1]):
+                case Op.ConstantNull when integerTypes.ContainsKey(words[1]):
                     integerConstants.Add(words[2], []);
                     break;
-                case SpirvOp.OpCopyObject:
+                case Op.CopyObject:
                     if (boolConstants.TryGetValue(words[3], out bool condition))
                         boolConstants.Add(words[2], condition);
                     if (integerConstants.TryGetValue(words[3], out var literal))
                         integerConstants.Add(words[2], literal);
                     break;
-                case SpirvOp.OpEntryPoint when words[1] == Fragment:
+                case Op.EntryPoint when words[1] == Fragment:
                     module.Entries.Add(words[2]);
                     break;
-                case SpirvOp.OpFunction:
+                case Op.Function:
                     function = new Function();
                     module.Functions.Add(words[2], function);
                     break;
-                case SpirvOp.OpFunctionEnd:
+                case Op.FunctionEnd:
                     function = null;
                     block = null;
                     break;
-                case SpirvOp.OpLabel:
+                case Op.Label:
                     block = new Block(words[1]);
                     function!.Blocks.Add(block.Id, block);
+                    function.LastBlock = block.Id;
                     if (function.Entry == 0) function.Entry = block.Id;
                     break;
-                case SpirvOp.OpSelectionMerge or SpirvOp.OpLoopMerge:
+                case Op.SelectionMerge or Op.LoopMerge:
                     block!.Merge = new Merge(opcode, words[1]);
                     break;
-                case SpirvOp.OpBranch:
+                case Op.Branch:
                     block!.Successors = [words[1]];
                     break;
-                case SpirvOp.OpBranchConditional:
+                case Op.BranchConditional:
                     block!.Condition = words[1];
                     block.Successors = boolConstants.TryGetValue(words[1], out bool value)
                         ? [value ? words[2] : words[3]]
                         : words[2] == words[3] ? [words[2]] : [words[2], words[3]];
                     break;
-                case SpirvOp.OpSwitch:
+                case Op.Switch:
                     block!.Condition = words[1];
                     block.Successors = SwitchTargets(words, integerValues, integerConstants, label);
                     break;
-                case SpirvOp.OpReturn or SpirvOp.OpReturnValue:
+                case Op.Return or Op.ReturnValue:
                     block!.Returns = true;
                     break;
-                case SpirvOp.OpFunctionCall:
+                case Op.Phi:
+                    block!.Phis.Add((words[2], words[3..].ToArray()));
+                    break;
+                case Op.FunctionCall:
                     block!.Operations.Add(new Operation(opcode, words[3]));
                     break;
-                case SpirvOp.OpKill or SpirvOp.OpTerminateInvocation or SpirvOp.OpDemoteToHelperInvocation:
-                case var op when op.UsesDerivatives():
+                case Op.Kill or Op.TerminateInvocation or Op.DemoteToHelperInvocation:
                     block!.Operations.Add(new Operation(opcode));
+                    break;
+                default:
+                    if (block is not null && SpirvDerivativeOps.RequiresUniformFlow(opcode, words, label))
+                        block.Operations.Add(new Operation(opcode, Derivative: true));
                     break;
             }
 
             if (block is not null) block.Terminator = opcode;
-            if (UniformOperands(opcode, words) is { } operands)
-                module._uniformOperands.Add(words[2], operands);
+            module.Values.Read(opcode, words);
         }
         return module;
     }
@@ -138,28 +163,10 @@ internal sealed class SpirvFragmentModule
         return true;
     }
 
-    static uint[]? UniformOperands(SpirvOp opcode, ReadOnlySpan<uint> words) => (uint)opcode switch
-    {
-        >= 41 and <= 44 or 46 or >= 48 and <= 52 => [],
-        59 when words[3] is 0 or 2 or 9 => [], // UniformConstant, Uniform and PushConstant.
-        61 or 81 or 83 => [words[3]], // Load, CompositeExtract and CopyObject.
-        79 or 82 => [words[3], words[4]], // VectorShuffle and CompositeInsert end in literal indices.
-        65 or 66 or 67 or 70 or 77 or 78 or 80 => words[3..].ToArray(),
-        >= 109 and <= 119 or 124 or >= 126 and <= 152 or >= 154 and <= 191 or >= 194 and <= 205 => words[3..].ToArray(),
-        _ => null,
-    };
-
-    internal bool IsUniform(uint value)
-    {
-        if (_uniform.TryGetValue(value, out bool uniform)) return uniform;
-        uniform = _uniformOperands.TryGetValue(value, out var operands) && operands.All(IsUniform);
-        _uniform.Add(value, uniform);
-        return uniform;
-    }
-
     internal sealed class Function
     {
         internal uint Entry;
+        internal uint LastBlock;
         internal readonly Dictionary<uint, Block> Blocks = [];
         internal readonly HashSet<uint> Reachable = [];
         internal Dictionary<uint, string>? Divergence;
@@ -168,11 +175,12 @@ internal sealed class SpirvFragmentModule
     internal sealed class Block(uint id)
     {
         internal uint Id { get; } = id;
+        internal readonly List<(uint Result, uint[] Incoming)> Phis = [];
         internal uint Condition;
         internal uint[] Successors = [];
         internal Merge? Merge;
         internal uint LoopConditionMerge;
-        internal SpirvOp Terminator;
+        internal Op Terminator;
         internal bool Returns;
         internal string? UnprovedLoop;
         internal string? OperationFailure;
@@ -180,6 +188,6 @@ internal sealed class SpirvFragmentModule
         internal readonly List<Operation> Operations = [];
     }
 
-    internal readonly record struct Merge(SpirvOp Kind, uint Target);
-    internal readonly record struct Operation(SpirvOp Kind, uint Callee = 0);
+    internal readonly record struct Merge(Op Kind, uint Target);
+    internal readonly record struct Operation(Op Kind, uint Callee = 0, bool Derivative = false);
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.Gpu;
+using Silk.NET.SPIRV;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -52,7 +53,7 @@ internal static class SpirvFragmentDerivativeOrder
             foreach (uint blockId in function.Reachable)
             {
                 var header = function.Blocks[blockId];
-                if (header.Merge is not { Kind: SpirvOp.OpLoopMerge, Target: var merge }) continue;
+                if (header.Merge is not { Kind: Op.LoopMerge, Target: var merge }) continue;
                 if (ReachableUntil(function, header.Successors, merge).Contains(blockId))
                     header.UnprovedLoop = $"OpLoopMerge at block %{blockId} has no proved exit";
                 AssignLoopCondition(function, header, merge);
@@ -62,6 +63,14 @@ internal static class SpirvFragmentDerivativeOrder
             string? incomplete = function.Reachable.Select(blockId => function.Blocks[blockId].ProgressFailure)
                 .FirstOrDefault(failure => failure is not null);
             if (!canReturn) incomplete ??= $"function %{id} has no reachable OpReturn or OpReturnValue";
+
+            function.Divergence = ProveUniformControl(function);
+            foreach (uint blockId in function.Reachable)
+            {
+                var block = function.Blocks[blockId];
+                if (block.Returns && (blockId != function.LastBlock || function.Divergence.ContainsKey(blockId)))
+                    incomplete ??= $"Op{block.Terminator} in %{blockId} is not a single converged final return";
+            }
 
             var completion = new Completion(canReturn, incomplete);
             _completions.Add(id, completion);
@@ -75,7 +84,7 @@ internal static class SpirvFragmentDerivativeOrder
             {
                 string? failure = OperationFailure(operation);
                 block.OperationFailure ??= failure;
-                if (operation.Kind != SpirvOp.OpFunctionCall || Prepare(operation.Callee).CanReturn) continue;
+                if (operation.Kind != Op.FunctionCall || Prepare(operation.Callee).CanReturn) continue;
                 block.Successors = [];
                 block.Returns = false;
                 return;
@@ -89,9 +98,9 @@ internal static class SpirvFragmentDerivativeOrder
         {
             return operation.Kind switch
             {
-                SpirvOp.OpKill or SpirvOp.OpTerminateInvocation or SpirvOp.OpDemoteToHelperInvocation
+                Op.Kill or Op.TerminateInvocation or Op.DemoteToHelperInvocation
                     => operation.Kind.ToString(),
-                SpirvOp.OpFunctionCall when Prepare(operation.Callee).Incomplete is { } reason
+                Op.FunctionCall when Prepare(operation.Callee).Incomplete is { } reason
                     => $"OpFunctionCall to %{operation.Callee}: {reason}",
                 _ => null,
             };
@@ -115,7 +124,7 @@ internal static class SpirvFragmentDerivativeOrder
         {
             if (!_checked.Add((id, missingLanes is not null))) return;
             var function = module.Functions[id];
-            var divergent = function.Divergence ??= FindDivergence(function);
+            var divergent = function.Divergence!;
             var pending = new Queue<(uint Block, string? MissingLanes)>();
             var visited = new HashSet<(uint Block, bool MissingLanes)>();
             pending.Enqueue((function.Entry, missingLanes));
@@ -127,10 +136,10 @@ internal static class SpirvFragmentDerivativeOrder
                 foreach (var operation in block.Operations)
                 {
                     string? reason = incomplete ?? divergent.GetValueOrDefault(block.Id);
-                    if (operation.Kind.UsesDerivatives())
+                    if (operation.Derivative)
                         Assert.True(reason is null,
-                            $"{label}: fragment function %{id}, block %{block.Id} uses {operation.Kind} under divergent control flow ({reason}).");
-                    if (operation.Kind == SpirvOp.OpFunctionCall)
+                            $"{label}: fragment function %{id}, block %{block.Id} uses Op{operation.Kind} under divergent control flow ({reason}).");
+                    if (operation.Kind == Op.FunctionCall)
                     {
                         Check(operation.Callee, reason);
                         if (!_completions[operation.Callee].CanReturn) break;
@@ -142,13 +151,34 @@ internal static class SpirvFragmentDerivativeOrder
             }
         }
 
+        Dictionary<uint, string> ProveUniformControl(SpirvFragmentModule.Function function)
+        {
+            var phis = function.Reachable.SelectMany(id => function.Blocks[id].Phis).ToArray();
+            var incomplete = ReachableUntil(function, function.Reachable
+                .Where(id => function.Blocks[id].ProgressFailure is not null).ToArray(), stop: 0);
+            while (true)
+            {
+                var divergent = FindDivergence(function);
+                bool UniformEdge(uint predecessor)
+                {
+                    var block = function.Blocks[predecessor];
+                    return !divergent.ContainsKey(predecessor) && !incomplete.Contains(predecessor) &&
+                        (block.Condition == 0 || module.Values.IsUniform(block.Condition));
+                }
+                bool changed = false;
+                foreach (var phi in phis)
+                    changed |= module.Values.ProvePhi(phi.Result, phi.Incoming, UniformEdge);
+                if (!changed) return divergent;
+            }
+        }
+
         Dictionary<uint, string> FindDivergence(SpirvFragmentModule.Function function)
         {
             var divergent = new Dictionary<uint, string>();
             foreach (uint id in function.Reachable)
             {
                 var block = function.Blocks[id];
-                if (block.Successors.Length < 2 || module.IsUniform(block.Condition)) continue;
+                if (block.Condition == 0 || module.Values.IsUniform(block.Condition)) continue;
 
                 uint merge = block.Merge?.Target ?? block.LoopConditionMerge;
                 string construct = $"{block.Terminator} at block %{id}";

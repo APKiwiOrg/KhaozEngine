@@ -22993,7 +22993,7 @@ The deleted Veldrid incumbent compounded it by issuing an extra `VSUnsetConstant
 constant-buffer bind, gated on exactly this flag. Emulation alone can cost an order of magnitude of frame rate
 on hardware that is otherwise fine, and from the outside it just reads as "this machine is slow".
 
-`GpuDeviceContext` reads the flag once at device creation and logs it next to the backend line above:
+On Direct3D11, `GpuDeviceContext` logs the probe result next to the backend at device creation.
 
 ```
 D3D11 driver threading: DriverCommandLists=TRUE, DriverConcurrentCreates=TRUE (the driver builds command lists)
@@ -23019,15 +23019,12 @@ if (GpuThreadingDiagnostics.ShouldWarn(caps))
     ShowInRed(GpuThreadingDiagnostics.EmulatedCommandListsWarning);
 ```
 
-**Null means "no answer", and that is three cases on purpose**: the device is not Direct3D11, the host is not
-Windows, or the query failed. None of them says anything about the driver, so `Describe` renders all three as
-`UnknownDescription` and `ShouldWarn` returns false for all three. An unknown must never raise the alarm that a
-measured FALSE does, or the alarm stops meaning anything.
+A null result means the backend supplied no threading capability value. `Describe` renders
+`UnknownDescription` for that result, and `ShouldWarn` returns false.
 
-**It is a hard no-op off Windows and off Direct3D11.** The guard returns before touching the device and before
-any Vortice type is named, so `Vortice.Direct3D11` never loads on macOS or Linux, and every failure path degrades
-to unknown rather than throwing. A diagnostic that can break device creation is worse than the problem it
-diagnoses.
+The Direct3D11 driver probe runs only on Windows for a Direct3D11 device. It returns no
+value when the query fails. Other backends can report their own capabilities. The headless
+native Vulkan candidate reports driver command lists and leaves concurrent creation unadvertised.
 
 ---
 

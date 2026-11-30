@@ -51,7 +51,11 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
     [InlineData(1, true)]
     [InlineData(2, false)]
     [InlineData(2, true)]
-    public void ModelAmbientOutputCarriesOnlyTheFogTransmittedIndirectLight(int family, bool motion)
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    public void OpaqueAmbientOutputCarriesOnlyTheFogTransmittedIndirectLight(int family, bool motion)
     {
         byte[] albedo = [128, 64, 192, 255];
         using var stage = new LitVisibilityGpuScene(albedo);
@@ -105,7 +109,7 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
 
         Assert.Contains(Enumerable.Range(0, combined.Visibility.Length),
             i => combined.Visibility[i] < 100 && ambient[4 * i + 3] == 1f);
-        var discarded = stage.Capture(gpu => gpu.Receiver(family, cutout: true));
+        var discarded = stage.Capture(gpu => { if (family < 3) gpu.Receiver(family, cutout: true); });
         Assert.All(discarded.Visibility, visibility => Assert.Equal(255, visibility));
         Assert.All(TemporalTextureIo.Read(stage.Device, target), value => Assert.Equal(0f, value));
     }

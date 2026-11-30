@@ -52,6 +52,7 @@ public sealed class AmbientOcclusionLifecycleTests
 
     [Theory]
     [InlineData("model.skinned-dissolve", "ambient3", null, true, false)]
+    [InlineData("ground.tile", "ambient3", null, true, false)]
     [InlineData("ao.composite", "", null, false, false)]
     [InlineData("decal.ground", "ambient-blob", null, false, false)]
     [InlineData("ao.composite", "", "ao.horizon", false, false)]
@@ -65,7 +66,22 @@ public sealed class AmbientOcclusionLifecycleTests
         var factory = rig.Factory;
         using var commands = new RecordingGpuCommandList(factory.CreateCommandList()) { Steps = [] };
         rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
-        rig.Frame(commands: commands);
+        Action<Scene3D>? draw = null;
+        if (id == "ground.tile")
+        {
+            var material = rig.Scene.LoadTileGroundMaterial(4, 4, GroundLayerImages.FlatGroundLayers(4));
+            var weights = new Vector4(1, 0, 0, 0);
+            var tangent = new Vector4(0, 0, 1, 0);
+            var mesh = rig.Scene.LoadMesh(new GltfMesh(
+                [new(new Vector3(-2, 0, -2), Vector3.UnitY, weights, Vector2.Zero, tangent),
+                 new(new Vector3(2, 0, -2), Vector3.UnitY, weights, Vector2.Zero, tangent),
+                 new(new Vector3(0, 0, 2), Vector3.UnitY, weights, Vector2.Zero, tangent)],
+                new ushort[] { 0, 1, 2 }), material);
+            draw = scene => scene.Draw(mesh, Matrix4x4.Identity);
+            commands.CaptureBindings = true;
+        }
+        rig.Frame(draw, commands);
+        var ordinaryGround = id == "ground.tile" ? BoundTile(commands, "ground.tile") : null;
         var ordinaryTarget = Assert.IsType<FakeFramebuffer>(commands.Steps![^1].Framebuffer);
         var failure = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch,
             "The fake refused the AO pipeline layout.") { Label = id, Set = 0, Binding = 5 };
@@ -95,7 +111,7 @@ public sealed class AmbientOcclusionLifecycleTests
         commands.Steps = [];
         using (var logs = new LogManager(new LoggerOptions { Synchronous = true, Clock = clock }))
         using (Log.Use(logs))
-            rig.Frame(commands: commands);
+            rig.Frame(draw, commands);
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, rig.Scene.EffectiveAmbientOcclusion);
         Assert.Same(failure, rig.Scene.AmbientOcclusionFailure);
         if (refuseLogging) Assert.True(clock.TimestampRefused);
@@ -117,7 +133,7 @@ public sealed class AmbientOcclusionLifecycleTests
         Assert.All(factory.Buffers.Skip(buffers), buffer => Assert.True(buffer.Disposed));
         Assert.All(factory.Framebuffers.Skip(framebuffers), fb => Assert.True(fb.Disposed));
         var candidateShaders = factory.ShaderSets.Skip(shaders).ToArray();
-        FakeShaderSet? retiredBlob = id.StartsWith("model.", StringComparison.Ordinal)
+        FakeShaderSet? retiredBlob = (id.StartsWith("model.", StringComparison.Ordinal) || id == "ground.tile")
             ? Assert.Single(candidateShaders, shader => shader.Program is { Id: "decal.ground", Variant: "ambient-blob" })
             : null;
         Assert.All(candidateShaders, shader => Assert.Equal(!ReferenceEquals(shader, retiredBlob), shader.Disposed));
@@ -134,6 +150,11 @@ public sealed class AmbientOcclusionLifecycleTests
         Assert.NotEmpty(commands.Steps);
         Assert.Same(ordinaryTarget, commands.Steps[^1].Framebuffer);
         Assert.False(ordinaryTarget.Disposed);
+        if (ordinaryGround is not null)
+        {
+            Assert.Same(ordinaryGround, BoundTile(commands, "ground.tile"));
+            Assert.False(ordinaryGround.Disposed);
+        }
 
         factory.PipelineCreationFailure = null;
         factory.PipelineReadinessFailure = null;
@@ -142,11 +163,18 @@ public sealed class AmbientOcclusionLifecycleTests
         rig.Scene.Post.AmbientOcclusion.Enabled = false;
         rig.Frame();
         rig.Scene.Post.AmbientOcclusion.Enabled = true;
-        rig.Frame();
+        commands.Clear();
+        rig.Frame(draw, commands);
         Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
         Assert.Null(rig.Scene.AmbientOcclusionFailure);
+        if (ordinaryGround is not null)
+            Assert.True(BoundTile(commands, "ground.tile/ambient3").DeviceReady);
         if (retiredBlob is not null) Assert.True(retiredBlob.Disposed);
     }
+
+    static FakePipeline BoundTile(RecordingGpuCommandList commands, string program) =>
+        Assert.Single(commands.Bindings.Select(draw => draw.Pipeline).OfType<FakePipeline>(),
+            pipeline => pipeline.Request?.ProgramId == program);
 
     sealed class RefusalClock : IClock
     {

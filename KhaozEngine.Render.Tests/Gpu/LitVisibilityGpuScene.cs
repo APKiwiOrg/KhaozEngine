@@ -67,10 +67,18 @@ public sealed class LitVisibilityGpuScene : IDisposable
         var skinMesh = new SkinnedGltfMesh(vertices, plane.Indices32, [Matrix4x4.Identity], [Matrix4x4.Identity]);
         _skin = _receiverAlbedo is null ? _scene.LoadSkinnedMesh(skinMesh) : _scene.LoadSkinnedMesh(skinMesh, receiverMaps);
         _skinCutout = _scene.LoadSkinnedMesh(skinMesh, new Scene3D.SurfaceMaps(clear, alphaCutoff: .5f));
-        var splat = _scene.LoadSplatMaterial(4, 4, GroundLayerImages.FlatSplatLayers(4));
-        var tile = _scene.LoadTileGroundMaterial(4, 4, GroundLayerImages.FlatGroundLayers(4));
+        var splatLayers = GroundLayerImages.FlatSplatLayers(4);
+        var tileLayers = GroundLayerImages.FlatGroundLayers(4);
+        if (_receiverAlbedo is not null)
+        {
+            byte[] layer = Enumerable.Range(0, 16).SelectMany(_ => _receiverAlbedo).ToArray();
+            splatLayers[0].AlbedoRgba = layer;
+            tileLayers[0].AlbedoRgba = layer;
+        }
+        var splat = _scene.LoadSplatMaterial(4, 4, splatLayers);
+        var tile = _scene.LoadTileGroundMaterial(4, 4, tileLayers);
         var groundVertices = plane.Vertices.Select(v => new ModelVertex(v.Position, v.Normal,
-            new Vector4(1, 0, 0, 0), v.Uv, Vector4.Zero)).ToArray();
+            new Vector4(1, 0, 0, 0), Vector2.Zero, new Vector4(0, 0, 1, 0))).ToArray();
         _splat = _scene.LoadMesh(new GltfMesh(groundVertices, plane.Indices32), splat);
         _tile = _scene.LoadMesh(new GltfMesh(groundVertices, plane.Indices32), tile);
         var foliageVertices = plane.Vertices.Select(v => new ModelVertex(

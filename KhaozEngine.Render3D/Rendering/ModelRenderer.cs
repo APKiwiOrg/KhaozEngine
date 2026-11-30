@@ -409,7 +409,7 @@ namespace KhaozEngine.Render3D.Rendering
                     new GpuVertexElement("IModel3", GpuVertexElementFormat.Float4),
                     new GpuVertexElement("ITint", GpuVertexElementFormat.Float4),
                     new GpuVertexElement("IEmissive", GpuVertexElementFormat.Float4),
-                    // Location 11: per-instance material params. Consumed by ModelVert and SplatVert. The
+                    // Location 11: per-instance material params. The
                     // TILE-GROUND pipeline shares this layout and declares nothing from 11 up (it derives its
                     // specular from the material UBO), so 11, 12 and 13 are all trailing inputs there. The rule the
                     // three of them rely on is the same one: a TRAILING input the shader does not declare is valid
@@ -441,8 +441,8 @@ namespace KhaozEngine.Render3D.Rendering
                 ? CreateCpuSkinnedMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders, rollback, dissolve: false)
                 : null;
 
-            BuildSplatPipeline(factory, modelOutputs, vertexLayout, instanceLayout);
-            BuildTileGroundPipeline(factory, modelOutputs, vertexLayout, instanceLayout);
+            BuildSplatPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders, rollback);
+            BuildTileGroundPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders, rollback);
 
             // GPU-skinning pipelines. ONE vertex buffer slot: the rest-pose SkinnedVertex stream (Position/Normal/
             // Color/TexCoord/BoneIndices/BoneWeights/Tangent = locations 0..6), no per-instance stream (the per-draw

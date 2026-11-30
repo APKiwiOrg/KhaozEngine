@@ -245,48 +245,7 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
             Assert.All(fragmentInputs, index => Assert.Contains(index, vertexOutputs));
         }
 
-        /// <summary>
-        /// THE TERRAIN INCIDENT, ASSERTED. The splat vertex orders its outputs so the fragment-USED interpolants
-        /// occupy a contiguous 0..5 block and the fragment-unused ones sit above at 6..8, and the fragment
-        /// declares only the gap-free prefix. What made the terrain go flat white was a fragment-unused
-        /// interpolant sitting BELOW the live block, being dropped, and leaving a gap the highest live
-        /// interpolant then read garbage through.
-        /// <para>
-        /// Two things are checked, because either alone would pass the wrong shader. The fragment's own inputs
-        /// must be gap-free from 0, and every one of them must be an output the vertex declares at the SAME
-        /// index, which is what stops a future edit from reintroducing an unused interpolant low in the block and
-        /// shifting the live ones up.
-        /// </para>
-        /// </summary>
-        [Fact]
-        public void TheTerrainInterpolantOrdering_KeepsTheFragmentInputsAGapFreePrefix()
-        {
-            CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-                ShaderSources.SplatVert, ShaderSources.SplatFrag, "Splat");
-
-            uint[] vertexOutputs = Semantics(pair.VertexSource, "SPIRV_Cross_Output");
-            uint[] fragmentInputs = Semantics(pair.FragmentSource, "SPIRV_Cross_Input");
-
-            Assert.NotEmpty(fragmentInputs);
-            AssertContiguousFromZero(fragmentInputs, "Splat fragment inputs",
-                "The interpolant ORDERING in ShaderSources.Terrain.cs is what keeps this contiguous: the "
-                + "fragment-used outputs occupy 0..5 and the fragment-unused ones sit above at 6..8. Putting a "
-                + "fragment-unused interpolant below the live block is what blew the terrain to flat white.");
-
-            Assert.All(fragmentInputs, index => Assert.Contains(index, vertexOutputs));
-        }
-
-        /// <summary>
-        /// THE SAME RULE ON THE TILE-GROUND PAIR, which states it in its own comment and is the newest pass to
-        /// depend on it. It takes the terrain lesson one step further: the fragment reads EVERY interpolant the
-        /// vertex declares, so the two signatures are the same set and there is no fragment-unused output for
-        /// SPIRV-Cross to drop in the first place. That equality is asserted rather than just the contiguity,
-        /// because contiguity alone would still pass a future edit that added an unused output above the live
-        /// block and then, one edit later, below it. The relief fragments share the plain vertex shader, so they owe
-        /// the same equality.
-        /// </summary>
         [Theory]
-        [InlineData("TileGround")]
         [InlineData("TileGroundRelief")]
         [InlineData("TileGroundReliefHex")]
         public void TheTileGroundInterpolants_AreGapFreeAndEntirelyRead(string name)
@@ -295,7 +254,7 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
             {
                 "TileGroundRelief" => ShaderSources.TileGroundReliefFrag,
                 "TileGroundReliefHex" => ShaderSources.TileGroundReliefHexFrag,
-                _ => ShaderSources.TileGroundFrag,
+                _ => throw new ArgumentOutOfRangeException(nameof(name)),
             };
             CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.TileGroundVert, fragment, name);
 

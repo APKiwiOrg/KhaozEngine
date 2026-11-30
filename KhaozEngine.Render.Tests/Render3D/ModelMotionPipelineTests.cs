@@ -172,25 +172,69 @@ public sealed class ModelMotionPipelineTests
         Assert.DoesNotContain(factory.GraphicsPipelines, p => p.VertexGlsl == ShaderSources.FoliageVert);
     }
 
-    [Fact]
-    public void TheTemporalTargetBuildsTheGroundVariantsOnThreeSets()
+    [Theory]
+    [InlineData(false, false, false, "")]
+    [InlineData(false, true, false, "visibility3")]
+    [InlineData(false, false, true, "ambient3")]
+    [InlineData(false, true, true, "visibility3-ambient4")]
+    [InlineData(true, false, false, "")]
+    [InlineData(true, true, false, "visibility4")]
+    [InlineData(true, false, true, "ambient4")]
+    [InlineData(true, true, true, "visibility4-ambient5")]
+    public void GroundPipelinesSelectTheProgramAndLayoutsForTheirOutputs(
+        bool motion, bool visibility, bool ambient, string variant)
     {
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
-        using var model = new ModelRenderer(device, ModelTargets.Temporal, 64, 1);
+        var colors = (motion ? ModelTargets.Temporal : ModelTargets.Base).Colour.ToList();
+        if (visibility) colors.Add(GpuPixelFormat.R8UNorm);
+        if (ambient) colors.Add(GpuPixelFormat.R16G16B16A16Float);
+        var outputs = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt, colors.ToArray());
+        using var model = new ModelRenderer(device, outputs, 64, 1);
 
-        FakeGraphicsPipelineRequest splat = Assert.Single(factory.GraphicsPipelines,
-            p => p.VertexGlsl == ShaderSources.SplatMotionVert);
-        FakeGraphicsPipelineRequest ground = Assert.Single(factory.GraphicsPipelines,
-            p => p.VertexGlsl == ShaderSources.TileGroundMotionVert);
-        Assert.Equal(ShaderSources.SplatMotionFrag, splat.FragmentGlsl);
-        Assert.Equal(ShaderSources.TileGroundMotionFrag, ground.FragmentGlsl);
-        Assert.Equal(3, splat.Description.ResourceLayouts.Length);
-        Assert.Equal(3, ground.Description.ResourceLayouts.Length);
-        Assert.Same(model.Motion!.FrameLayout, splat.Description.ResourceLayouts[2]);
-        Assert.Same(model.Motion!.FrameLayout, ground.Description.ResourceLayouts[2]);
-        Assert.DoesNotContain(factory.GraphicsPipelines, p => p.VertexGlsl == ShaderSources.SplatVert);
-        Assert.DoesNotContain(factory.GraphicsPipelines, p => p.VertexGlsl == ShaderSources.TileGroundVert);
+        string suffix = motion ? "-motion" : "";
+        var splat = Assert.Single(factory.GraphicsPipelines, p => p.Program?.Id == "ground.splat" + suffix);
+        var tile = Assert.Single(factory.GraphicsPipelines, p => p.Program?.Id == "ground.tile" + suffix);
+        Assert.Contains(factory.ShaderSets, set => set.Program is { Id: "ground.splat", Variant: "" });
+        Assert.Contains(factory.ShaderSets, set => set.Program is { Id: "ground.tile", Variant: "" });
+        if (!motion || variant.Length > 0)
+            Assert.DoesNotContain(factory.ShaderSets,
+                set => set.Program is { Id: "ground.splat-motion" or "ground.tile-motion", Variant: "" });
+
+        GpuResourceKind ubo = GpuResourceKind.UniformBuffer, storage = GpuResourceKind.StructuredBufferReadOnly;
+        GpuResourceKind texture = GpuResourceKind.TextureReadOnly, sampler = GpuResourceKind.Sampler;
+        AssertGroundLayout(splat, [("SplatParams", ubo), ("AlbedoArray", texture), ("NormalArray", texture),
+            ("Sampler", sampler), ("ShadowMap", texture), ("ShadowSamp", sampler), ("PointShadowMap", texture),
+            ("PointShadowTransientMap", texture)]);
+        AssertGroundLayout(tile, [("TileGroundParams", ubo), ("AlbedoArray", texture), ("Sampler", sampler),
+            ("ShadowMap", texture), ("ShadowSamp", sampler), ("PointShadowMap", texture),
+            ("PointShadowTransientMap", texture)]);
+
+        void AssertGroundLayout(FakeGraphicsPipelineRequest request, (string Name, GpuResourceKind Kind)[] material)
+        {
+            Assert.Equal(variant, request.Program!.Variant);
+            Assert.Equal(colors, request.Description.Outputs.Colour);
+            Assert.Equal(2, request.Description.VertexLayouts.Count);
+            var layouts = request.Description.ResourceLayouts;
+            Assert.Equal(motion ? 3 : 2, layouts.Length);
+            var frame = Assert.IsType<FakeResourceLayout>(layouts[0]).Description.Elements;
+            Assert.Equal(new[] { ubo, storage, storage, ubo, texture, sampler, storage, texture, sampler },
+                frame.Select(element => element.Kind));
+            Assert.Equal(GpuShaderStages.Vertex | GpuShaderStages.Fragment, frame[0].Stages);
+            Assert.All(frame.Skip(1), element => Assert.Equal(GpuShaderStages.Fragment, element.Stages));
+            var elements = Assert.IsType<FakeResourceLayout>(layouts[1]).Description.Elements;
+            Assert.Equal(material, elements.Select(element => (element.Name, element.Kind)));
+            Assert.Equal(material, request.Program.Bindings.Where(binding => binding.Set == 1)
+                .OrderBy(binding => binding.Binding)
+                .Select(binding => (binding.Name == "Samp" ? "Sampler" : binding.Name, binding.Kind)));
+            Assert.All(elements, element => Assert.Equal(GpuShaderStages.Fragment, element.Stages));
+            if (motion)
+            {
+                Assert.Same(model.Motion!.FrameLayout, layouts[2]);
+                var block = Assert.Single(Assert.IsType<FakeResourceLayout>(layouts[2]).Description.Elements);
+                Assert.Equal((ubo, GpuShaderStages.Vertex), (block.Kind, block.Stages));
+            }
+        }
     }
 
     [Fact]

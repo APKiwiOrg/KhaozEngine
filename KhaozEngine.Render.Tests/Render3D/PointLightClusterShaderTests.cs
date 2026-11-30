@@ -11,6 +11,8 @@ public sealed class PointLightClusterShaderTests
     [Theory]
     [InlineData("model.rigid")]
     [InlineData("model.skinned")]
+    [InlineData("ground.splat")]
+    [InlineData("ground.tile")]
     public void CompiledPointLightRecordsAndClusterWordsBindAsReadOnlyWords(string id)
     {
         var bundle = Render3DShaderBundle.Source;
@@ -30,14 +32,11 @@ public sealed class PointLightClusterShaderTests
             ("ModelDissolveFrag", ShaderSources.ModelDissolveFrag),
             ("SkinnedModelFrag", ShaderSources.SkinnedModelFrag),
             ("SkinnedModelDissolveFrag", ShaderSources.SkinnedModelDissolveFrag),
-            ("SplatFrag", ShaderSources.SplatFrag),
-            ("TileGroundFrag", ShaderSources.TileGroundFrag),
         })
             Assert.Contains(declaration, source, StringComparison.Ordinal);
 
         Assert.DoesNotContain("PointLightClusterBuffer", ShaderSources.ModelVert, StringComparison.Ordinal);
         Assert.DoesNotContain("PointLightClusterBuffer", ShaderSources.SkinnedModelVert, StringComparison.Ordinal);
-        Assert.DoesNotContain("PointLightClusterBuffer", ShaderSources.SplatVert, StringComparison.Ordinal);
         Assert.DoesNotContain("PointLightClusterBuffer", ShaderSources.TileGroundVert, StringComparison.Ordinal);
     }
 

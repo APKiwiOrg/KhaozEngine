@@ -54,7 +54,6 @@ public sealed class MotionShaderSignatureTests
     /// signatures are the same set, as <c>D3D11FxcValidationTests.TheTileGroundInterpolants_AreGapFreeAndEntirelyRead</c>
     /// holds for the base pair. The relief fragments' motion variants pair with the same vertex.</summary>
     [Theory]
-    [InlineData("TileGroundMotion")]
     [InlineData("TileGroundReliefMotion")]
     [InlineData("TileGroundReliefHexMotion")]
     public void TheTileGroundVariantReadsEveryInterpolantItsVertexEmits(string name)
@@ -63,29 +62,11 @@ public sealed class MotionShaderSignatureTests
         {
             "TileGroundReliefMotion" => ShaderSources.TileGroundReliefMotionFrag,
             "TileGroundReliefHexMotion" => ShaderSources.TileGroundReliefHexMotionFrag,
-            _ => ShaderSources.TileGroundMotionFrag,
+            _ => throw new System.ArgumentOutOfRangeException(nameof(name)),
         };
         CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.TileGroundMotionVert, fragment, name);
 
         Assert.Equal(D3D11FxcValidationTests.Semantics(pair.VertexSource, "SPIRV_Cross_Output"),
-            D3D11FxcValidationTests.Semantics(pair.FragmentSource, "SPIRV_Cross_Input"));
-    }
-
-    /// <summary>The splat variant is the one that moves interpolants. SplatFrag reads 0 to 4 and SplatVert parks three
-    /// outputs it never reads at 5 to 7, so the variant moves those three to 7 to 9 and the pair joins the read block at
-    /// 5 and 6. Its fragment reads exactly 0 to 6 and its vertex emits exactly 0 to 9, so every parked interpolant sits
-    /// above everything the fragment reads, as
-    /// <c>D3D11FxcValidationTests.TheTerrainInterpolantOrdering_KeepsTheFragmentInputsAGapFreePrefix</c> holds for the
-    /// base pair.</summary>
-    [Fact]
-    public void TheSplatVariantParksItsThreeUnreadInterpolantsAboveThePair()
-    {
-        CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-            ShaderSources.SplatMotionVert, ShaderSources.SplatMotionFrag, "SplatMotion");
-
-        Assert.Equal(Enumerable.Range(0, 10).Select(i => (uint)i).ToArray(),
-            D3D11FxcValidationTests.Semantics(pair.VertexSource, "SPIRV_Cross_Output"));
-        Assert.Equal(Enumerable.Range(0, 7).Select(i => (uint)i).ToArray(),
             D3D11FxcValidationTests.Semantics(pair.FragmentSource, "SPIRV_Cross_Input"));
     }
 }

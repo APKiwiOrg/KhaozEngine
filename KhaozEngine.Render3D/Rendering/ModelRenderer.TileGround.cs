@@ -75,7 +75,7 @@ namespace KhaozEngine.Render3D.Rendering
                 new GpuResourceLayoutElement("PointShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("PointShadowTransientMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment)));
 
-            _tileGroundShaders = factory.CreateShadersFromSpirv(ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag);
+            _tileGroundShaders = factory.CreateShaders(_modelPrograms.Get("ground.tile"));
 
             _tileGroundReliefMaterialLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("TileGroundParams", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment),
@@ -88,20 +88,21 @@ namespace KhaozEngine.Render3D.Rendering
                 new GpuResourceLayoutElement("PointShadowTransientMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment)));
         }
 
-        /// <summary>Build the tile-ground pipelines, plain and relief, from the MRT outputs and the shared vertex +
-        /// instance layouts. Called by <see cref="BuildPipelines"/>, so <see cref="SetOutputs"/> rebuilds them with
-        /// the rest when the sample count changes. The layout array order IS the set numbering the backends flatten
-        /// registers in, so set 0 (frame) comes before set 1 (material), and against a temporal target set 2 is the
-        /// motion block.</summary>
         void BuildTileGroundPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs,
-            GpuVertexLayoutDescription vertexLayout, GpuVertexLayoutDescription instanceLayout)
+            GpuVertexLayoutDescription vertexLayout, GpuVertexLayoutDescription instanceLayout,
+            CompiledModelOutputShaders shaders, ModelOutputRollback rollback)
         {
             _tileGroundOutputs = modelOutputs;
             _tileGroundVertexLayout = vertexLayout;
             _tileGroundInstanceLayout = instanceLayout;
-            _tileGroundPipeline = BuildTileGroundVariant(factory, modelOutputs, vertexLayout, instanceLayout,
-                _tileGroundMaterialLayout, ShaderSources.TileGroundFrag, ShaderSources.TileGroundMotionFrag,
-                _tileGroundShaders, motion => motion.TileGroundShaders);
+            var motion = _motion;
+            IGpuResourceLayout[] layouts = motion is null
+                ? [_tileGroundFrameLayout, _tileGroundMaterialLayout]
+                : [_tileGroundFrameLayout, _tileGroundMaterialLayout, motion.FrameLayout];
+            _tileGroundPipeline = shaders.Select(modelOutputs, "ground.tile", "ground.tile-motion",
+                () => _tileGroundShaders, () => motion!.TileGroundShaders,
+                set => ReadyModelPipeline(factory, modelOutputs, set, layouts, [vertexLayout, instanceLayout], rollback),
+                rollback.ReleaseDependency);
             // Rebuilt only once some relief material has asked for them.
             if (_tileGroundReliefShaders is not null) BuildTileGroundReliefPipeline(factory, hex: false);
             if (_tileGroundReliefHexShaders is not null) BuildTileGroundReliefPipeline(factory, hex: true);

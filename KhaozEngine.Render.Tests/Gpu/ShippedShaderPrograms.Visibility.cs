@@ -20,9 +20,9 @@ public static partial class ShippedShaderPrograms
         foreach (ShippedGraphicsProgram program in BaseGraphicsPrograms())
         {
             bool lit = program.Name is "Foliage" or "PreparedFoliage" or "PreparedFoliageMotion" or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion"
-                or "Splat" or "TileGround" or "TileGroundRelief" or "TileGroundReliefHex"
+                or "TileGroundRelief" or "TileGroundReliefHex"
 
-                or "FoliageOpaque" or "FoliageOpaqueMotion" or "FoliageMotion" or "SplatMotion" or "TileGroundMotion"
+                or "FoliageOpaque" or "FoliageOpaqueMotion" or "FoliageMotion"
                 or "TileGroundReliefMotion" or "TileGroundReliefHexMotion";
             bool preserve = program.Name == "SilhouetteMotion";
             if (!lit && !preserve) continue;

@@ -24,7 +24,8 @@ public sealed partial class D3D11FxcValidationTests
             var bundle = GpuShaderBundle.FromAssembly(typeof(Render3DShaderBundle).Assembly);
             foreach (var program in bundle.Programs.Where(program =>
                          program.Id.StartsWith("model.", StringComparison.Ordinal)
-                         || program.Id.StartsWith("shadow.", StringComparison.Ordinal)))
+                         || program.Id.StartsWith("shadow.", StringComparison.Ordinal)
+                         || program.Id.StartsWith("ground.", StringComparison.Ordinal)))
                 keys.Add(program.Id, program.Variant);
             return keys;
         }
@@ -55,6 +56,37 @@ public sealed partial class D3D11FxcValidationTests
             Assert.Matches($@"ByteAddressBuffer\s+{name}(?:_\d+)?\s*:\s*register\(t{binding.HlslRegister}\);", hlsl);
         }
         Assert.DoesNotContain("StructuredBuffer<", hlsl, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("ground.splat", 5)]
+    [InlineData("ground.splat-motion", 7)]
+    [InlineData("ground.tile", 8)]
+    [InlineData("ground.tile-motion", 10)]
+    public void BundledGroundVaryingsAreContiguousAndMatchBetweenStages(string id, int count)
+    {
+        var program = Render3DShaderBundle.Get(id);
+        var vertex = HlslSemantics(program.Vertex.Hlsl, EntrySignature(program.Vertex).Groups["output"].Value).ToArray();
+        var fragment = HlslSemantics(program.Fragment.Hlsl, EntrySignature(program.Fragment).Groups["input"].Value).ToArray();
+        Assert.Equal(Enumerable.Range(0, count).Select(location => $"TEXCOORD{location}").Append("SV_POSITION"),
+            fragment.Select(field => field.Semantic));
+        Assert.Equal(vertex, fragment);
+
+        if (OperatingSystem.IsWindows()) VerifyGroundFxcLinkage(program, count);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [SupportedOSPlatform("windows")]
+    static void VerifyGroundFxcLinkage(GpuShaderProgram program, int count)
+    {
+        var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+        using var vertex = Compiler.Reflect<ID3D11ShaderReflection>(compiled.VertexDxbc);
+        using var fragment = Compiler.Reflect<ID3D11ShaderReflection>(compiled.FragmentDxbc);
+        Assert.Equal(Locations(11), vertex.InputParameters.Select(Binding)
+            .Where(input => input.Item1 == "TEXCOORD").Select(input => (uint)input.Item2));
+        var inputs = fragment.InputParameters.Select(Binding).ToArray();
+        Assert.Equal(Locations(count), inputs.Where(input => input.Item1 == "TEXCOORD").Select(input => (uint)input.Item2));
+        Assert.Equal(vertex.OutputParameters.Select(Binding), inputs);
     }
 
     public static TheoryData<string> ShadowProgramIds => new(VulkanShaderBindingTableTests.ShadowPrograms.Select(row => row.Id));

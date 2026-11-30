@@ -30,14 +30,6 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("PreparedFoliageDepthCutout", ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.FoliageDepthCutoutFrag);
             yield return new("PreparedFoliagePoint", ShaderSources.PreparedPointFoliageVert, ShaderSources.PointShadowRigidFrag);
             yield return new("FoliageOpaque", ShaderSources.FoliageVert, ShaderSources.FoliageOpaqueFrag, 10);
-            // The terrain pass. One half of decision S5's regression evidence: its interpolant ORDERING is what
-            // keeps the fragment-used outputs a gap-free prefix.
-            yield return new("Splat", ShaderSources.SplatVert, ShaderSources.SplatFrag, 6);
-            // The tile-world ground pass. Same lesson applied ahead of the incident: every interpolant it emits is
-            // read by the fragment, so its pixel-input block is gap-free by construction.
-            yield return new("TileGround", ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag, 6);
-            // Its relief variant (TileGroundRelief): the same vertex shader, so the same interpolants, with its own
-            // fragment and material set. Built only once a relief material loads.
             yield return new("TileGroundRelief", ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefFrag, 6);
             yield return new("TileGroundReliefHex", ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefHexFrag, 6);
 
@@ -45,8 +37,6 @@ namespace KhaozEngine.Tests.Gpu
             // the motion attachment. VulkanShippedVertexLayoutTests builds one to capture them.
             yield return new("FoliageMotion", ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, 15);
             yield return new("FoliageOpaqueMotion", ShaderSources.FoliageMotionVert, ShaderSources.FoliageOpaqueMotionFrag, 10);
-            yield return new("SplatMotion", ShaderSources.SplatMotionVert, ShaderSources.SplatMotionFrag, 6);
-            yield return new("TileGroundMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundMotionFrag, 6);
             yield return new("TileGroundReliefMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefMotionFrag, 6);
             yield return new("TileGroundReliefHexMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefHexMotionFrag, 6);
             // The silhouette's base pair is not in this catalog (a gap that predates this plan, see its issue). Its

@@ -112,13 +112,11 @@ internal sealed class ModelMotionResources : IDisposable
     internal IGpuShaderSet FoliageShaders => _foliage ??= _gd.Factory.CreateShadersFromSpirv(
         ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag);
 
-    /// <summary>SplatMotionVert with SplatMotionFrag.</summary>
-    internal IGpuShaderSet SplatShaders => _splat ??= _gd.Factory.CreateShadersFromSpirv(
-        ShaderSources.SplatMotionVert, ShaderSources.SplatMotionFrag);
+    internal IGpuShaderSet SplatShaders =>
+        _splat ??= _gd.Factory.CreateShaders(_modelPrograms.Get("ground.splat-motion"));
 
-    /// <summary>TileGroundMotionVert with TileGroundMotionFrag.</summary>
-    internal IGpuShaderSet TileGroundShaders => _tileGround ??= _gd.Factory.CreateShadersFromSpirv(
-        ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundMotionFrag);
+    internal IGpuShaderSet TileGroundShaders =>
+        _tileGround ??= _gd.Factory.CreateShaders(_modelPrograms.Get("ground.tile-motion"));
 
     /// <summary>TileGroundMotionVert with TileGroundReliefMotionFrag.</summary>
     internal IGpuShaderSet TileGroundReliefShaders => _tileGroundRelief ??= _gd.Factory.CreateShadersFromSpirv(

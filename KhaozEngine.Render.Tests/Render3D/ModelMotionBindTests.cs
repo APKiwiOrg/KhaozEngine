@@ -1,10 +1,8 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
-using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
@@ -17,26 +15,8 @@ namespace KhaozEngine.Tests.Render3D;
 /// its set 1 nor its vertex slot 2.</summary>
 public sealed class ModelMotionBindTests
 {
-    // The model-pass sources these facts can meet, by name, so a failure reads as a program name and not as GLSL.
-    static readonly Dictionary<string, string> Names = new(StringComparer.Ordinal)
-    {
-        [ShaderSources.SplatVert] = nameof(ShaderSources.SplatVert),
-        [ShaderSources.SplatFrag] = nameof(ShaderSources.SplatFrag),
-        [ShaderSources.SplatMotionVert] = nameof(ShaderSources.SplatMotionVert),
-        [ShaderSources.SplatMotionFrag] = nameof(ShaderSources.SplatMotionFrag),
-        [ShaderSources.TileGroundVert] = nameof(ShaderSources.TileGroundVert),
-        [ShaderSources.TileGroundFrag] = nameof(ShaderSources.TileGroundFrag),
-        [ShaderSources.TileGroundMotionVert] = nameof(ShaderSources.TileGroundMotionVert),
-        [ShaderSources.TileGroundMotionFrag] = nameof(ShaderSources.TileGroundMotionFrag),
-    };
-
-    // The program a recorded draw's pipeline was built from, as "vertex + fragment".
-    static string Program(IGpuPipeline? pipeline)
-    {
-        FakeGraphicsPipelineRequest request = Assert.IsType<FakePipeline>(pipeline).Request!.Value;
-        return request.ProgramId ?? (Names.GetValueOrDefault(request.VertexGlsl, "another vertex") + " + "
-            + Names.GetValueOrDefault(request.FragmentGlsl, "another fragment"));
-    }
+    static string? Program(IGpuPipeline? pipeline) =>
+        Assert.IsType<FakePipeline>(pipeline).Request!.Value.ProgramId;
 
     // The CPU-skinned pass in the order Scene3D records it: the non-dissolving pipeline and a draw, then the dissolve
     // pipeline and a draw.
@@ -155,7 +135,7 @@ public sealed class ModelMotionBindTests
 
         RecordingGpuCommandList.DrawBindings draw = RecordGroundDraw(device, model, material, splat: true);
 
-        Assert.Equal("SplatVert + SplatFrag", Program(draw.Pipeline));
+        Assert.Equal("ground.splat", Program(draw.Pipeline));
         Assert.Equal(new uint[] { 0, 1 }, draw.Sets.Keys.Order().ToArray());
         Assert.Same(material, draw.Sets[1].Set);
         Assert.Equal(new uint[] { 0, 1 }, draw.VertexBuffers.Keys.Order().ToArray());
@@ -171,7 +151,7 @@ public sealed class ModelMotionBindTests
 
         RecordingGpuCommandList.DrawBindings draw = RecordGroundDraw(device, model, material, splat: true);
 
-        Assert.Equal("SplatMotionVert + SplatMotionFrag", Program(draw.Pipeline));
+        Assert.Equal("ground.splat-motion", Program(draw.Pipeline));
         Assert.Equal(new uint[] { 0, 1, 2 }, draw.Sets.Keys.Order().ToArray());
         Assert.Same(material, draw.Sets[1].Set);
         Assert.Same(model.Motion!.FrameSet, draw.Sets[2].Set);
@@ -188,7 +168,7 @@ public sealed class ModelMotionBindTests
 
         RecordingGpuCommandList.DrawBindings draw = RecordGroundDraw(device, model, material, splat: false);
 
-        Assert.Equal("TileGroundVert + TileGroundFrag", Program(draw.Pipeline));
+        Assert.Equal("ground.tile", Program(draw.Pipeline));
         Assert.Equal(new uint[] { 0, 1 }, draw.Sets.Keys.Order().ToArray());
         Assert.Same(material, draw.Sets[1].Set);
         Assert.Equal(new uint[] { 0, 1 }, draw.VertexBuffers.Keys.Order().ToArray());
@@ -204,7 +184,7 @@ public sealed class ModelMotionBindTests
 
         RecordingGpuCommandList.DrawBindings draw = RecordGroundDraw(device, model, material, splat: false);
 
-        Assert.Equal("TileGroundMotionVert + TileGroundMotionFrag", Program(draw.Pipeline));
+        Assert.Equal("ground.tile-motion", Program(draw.Pipeline));
         Assert.Equal(new uint[] { 0, 1, 2 }, draw.Sets.Keys.Order().ToArray());
         Assert.Same(material, draw.Sets[1].Set);
         Assert.Same(model.Motion!.FrameSet, draw.Sets[2].Set);

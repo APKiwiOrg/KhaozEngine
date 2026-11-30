@@ -8,7 +8,7 @@ namespace KhaozEngine.Render3D
     /// set, and only ground that names a hex-tiled layer pays for hex-tiling.</summary>
     internal enum TileGroundProgram : byte
     {
-        /// <summary>TileGroundFrag, the albedo-only program.</summary>
+        /// <summary>The albedo-only ground.tile program.</summary>
         Plain = 0,
         /// <summary>TileGroundReliefFrag: surface maps, height blending and feather breakup.</summary>
         Relief = 1,

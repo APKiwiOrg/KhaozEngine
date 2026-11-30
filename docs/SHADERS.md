@@ -136,6 +136,21 @@ attachment records the same key-shadow sample used for lighting. The ambient dif
 albedo times indirect diffuse times fog transmission, with coverage alpha one, so AO subtracts only
 the indirect contribution.
 
+### Lit ground
+
+`ground.splat` and `ground.tile` load at model renderer construction. Their `-motion` programs load
+when a temporal framebuffer needs them. All four use the [model output variants](#model-framebuffer-outputs)
+and join the model pipeline transaction before publication. Ground motion projects the same world vertex
+through both cameras and uses the current clip when the previous camera is invalid.
+
+Set 0 binds the shared frame UBO, light and cluster buffers, atmosphere at binding 3 and water volumes
+at binding 6. Set 1 holds the fragment material UBO, albedo array, normal array for splat, material sampler,
+key atlas and sampler, and the two point atlases. Motion adds the vertex MotionFrame UBO at set 2.
+Splat uses a triplanar shading normal and writes the geometric normal to the normal target. Plain tile
+interpolates weights and brightness while carrying the per-triangle material slots flat. Both take
+world-position derivatives before branching and share the lit receiver's shadows, water and fog.
+Relief and hex tile variants use their own material layout and load on demand.
+
 ### Shadow casters
 
 The cascade programs cover rigid solid, dissolve and cutout, and skinned solid and dissolve. The point
@@ -288,7 +303,7 @@ variant uses the decimal attachment slots, which gives each output a matching sh
 owners can load ordinary defaults at construction and defer motion sets until needed. It loads other keys
 from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
 [construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Each manifest lists
-the variants its programs use. Ground, foliage and pulled coverage still use `ModelVisibilityShaders`.
+the variants its programs use. Relief tile ground, foliage and pulled coverage still use `ModelVisibilityShaders`.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the

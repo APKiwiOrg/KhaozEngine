@@ -62,10 +62,16 @@ internal static class Program
             else
             {
                 var recipe = ClothCostRecipe.Read(fixture);
-                if (approval?.Request.Pass == "scoring")
-                    throw new InvalidOperationException("Cloth scoring requires a matched renderer preparation window.");
-                var summary = WearableCost.Run(recipe, approval?.Samples ?? 0);
-                result = new { recipe.OwnerOutfit, recipe.OtherWearersOutfit, summary.WholeWindowAvailable, summary.Observations, summary.Samples,
+                var pass = approval?.Request.Pass switch
+                {
+                    "scoring" => ClothCostPass.Scoring,
+                    "attribution" => ClothCostPass.Attribution,
+                    _ => ClothCostPass.Smoke,
+                };
+                var summary = WearableCost.Run(recipe, pass, approval?.Samples ?? 0);
+                var clothProbes = new { Adapter = ClothPhaseProbes.Available, CostTool = ClothCostInstrumentation.ProbesAvailable };
+                result = new { summary.Pass, summary.FallbackHostProbes, ClothProbes = clothProbes, recipe.OwnerOutfit, recipe.OtherWearersOutfit,
+                    summary.WholeWindowAvailable, summary.Observations, summary.Samples,
                     summary.ReferenceMesh, summary.ReferenceDetailedVertices, summary.UnavailablePhases,
                     summary.ArchivedSchedules, summary.WearerSearch, summary.LayeredBindControls };
             }

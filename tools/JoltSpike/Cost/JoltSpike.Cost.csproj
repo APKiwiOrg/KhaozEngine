@@ -5,6 +5,9 @@
     <KhaozEngineFlattenHostNatives>false</KhaozEngineFlattenHostNatives>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(KhaozCostProbes)' != 'false'">
+    <DefineConstants>$(DefineConstants);KHAOZ_MANAGED_COST_PROBES</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
     <ProjectReference Include="../../../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />

@@ -9,6 +9,10 @@ import subprocess
 from zipfile import ZipFile
 
 from campaign import admit
+from evidence_checks import require
+
+
+RUNNER_FIELDS = ("image", "image_version", "arch")
 
 
 NATIVE_FILES = {
@@ -39,6 +43,23 @@ def git(*args):
 
 def source_digest(head):
     return sha256(subprocess.check_output(["git", "ls-tree", "-rz", head]))
+
+
+def recipe_blob(head, path):
+    return subprocess.check_output(["git", "cat-file", "blob", f"{head}:{path}"])
+
+
+def verified_member(archive, manifest, key, name=None):
+    name = name or key
+    data = archive.read(name)
+    require(manifest["files"].get(key) == sha256(data), "bad_digest", f"{name} differs from the build receipt")
+    return data
+
+
+def verify_executed_recipe(archive, manifest, path, expect, name):
+    require(path in archive.namelist() and manifest["files"]["recipe"] == expect
+            and sha256(archive.read(path)) == expect,
+            "wrong_fixture", f"{name}: executed recipe differs from the approved bytes")
 
 
 def package_hashes(package):
@@ -114,6 +135,7 @@ def stamp(args, head):
     else:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
         record["pr_number"] = event["number"]
+        record["pr_base_sha"] = event["pull_request"]["base"]["sha"]
     path = Path(args.output)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

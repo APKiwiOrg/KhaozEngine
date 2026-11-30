@@ -62,6 +62,9 @@ internal static class CostAdmission
             ?? throw new InvalidDataException("The build audit is empty.");
         if (audit.Instrumented != JoltCostScope.ProbesAvailable)
             throw new InvalidOperationException("The managed adapter probe mode differs from the audited native build.");
+        if (request.Workload == "cloth" && (audit.Instrumented != ClothPhaseProbes.Available ||
+            audit.Instrumented != ClothCostInstrumentation.ProbesAvailable))
+            throw new InvalidOperationException("The managed cloth probe modes differ from the audited native build.");
         string actualArtifactHash = HashFile(artifactPath);
         uint binaryFlags = KhaozNative.khaoz_physics_cost_flags();
         Span<byte> source = stackalloc byte[40];

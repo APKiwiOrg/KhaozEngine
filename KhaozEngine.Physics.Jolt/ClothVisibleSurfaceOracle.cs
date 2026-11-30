@@ -175,13 +175,17 @@ internal sealed class ClothVisibleSurfaceOracle
             ReadOnlySpan<Vector3> fallbackProxy = pose.FallbackProxy.IsEmpty ? pose.Skin.Span : pose.FallbackProxy.Span;
             if (frame.ClothWeight == 0)
             {
+#if KHAOZ_MANAGED_COST_PROBES
                 using var phase = ClothPhaseTrace.Enter(ClothPhase.Surface);
+#endif
                 fallbackProxy.CopyTo(_stagedProxies);
                 fallback.CopyTo(_stage);
             }
             else if (frame.ClothWeight < 1)
             {
+#if KHAOZ_MANAGED_COST_PROBES
                 using var phase = ClothPhaseTrace.Enter(ClothPhase.Surface);
+#endif
                 for (int i = 0; i < _stagedProxies.Length; i++)
                     _stagedProxies[i] = Vector3.Lerp(fallbackProxy[i], nodes[i], frame.ClothWeight);
                 for (int i = 0; i < _stage.Length; i++)
@@ -230,7 +234,9 @@ internal sealed class ClothVisibleSurfaceOracle
         {
             bool projected;
             WearableClothFitFailure failure;
+#if KHAOZ_MANAGED_COST_PROBES
             using (ClothPhaseTrace.Enter(ClothPhase.Contact))
+#endif
                 projected = _fit.TryProject(_stage, OpeningVisible, _contacts, frame.Pose, _fitSource, nodes,
                     ref _work, ref edgeBudget, out failure);
             if (captureRaw)
@@ -264,7 +270,9 @@ internal sealed class ClothVisibleSurfaceOracle
     private WearableClothFitFailure Bounded(ReadOnlySpan<Vector3> nodes, ReadOnlySpan<Vector3> skin,
         out WearableClothGateWitness? witness)
     {
+#if KHAOZ_MANAGED_COST_PROBES
         using var phase = ClothPhaseTrace.Enter(ClothPhase.Contact);
+#endif
         if (!SkinClear(nodes, skin))
         {
             witness = new(WearableClothGate.Skin, -1);
@@ -290,7 +298,9 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private bool FinishVelocity(ReadOnlySpan<khaoz_cloth_vertex> particles, ref WearableClothSurface candidate)
     {
+#if KHAOZ_MANAGED_COST_PROBES
         using var phase = ClothPhaseTrace.Enter(ClothPhase.Contact);
+#endif
         if (particles.IsEmpty)
             return true;
         bool ok = _fit.SolveVelocity(_stage, OpeningVisible, _contacts, particles, ref _work);
@@ -390,7 +400,9 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private bool TryReconstruct(ReadOnlySpan<Vector3> nodes, ReadOnlySpan<Vector3> fallback)
     {
+#if KHAOZ_MANAGED_COST_PROBES
         using var phase = ClothPhaseTrace.Enter(ClothPhase.Surface);
+#endif
         foreach (Vector3 node in nodes)
             if (!Finite(node))
                 return false;
@@ -464,7 +476,9 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private bool SupportsClear(ReadOnlySpan<WearableClothSupport> supports, float reach, bool complete)
     {
+#if KHAOZ_MANAGED_COST_PROBES
         using var phase = ClothPhaseTrace.Enter(ClothPhase.Contact);
+#endif
         ReadOnlySpan<WearableClothSupport> tracked = _hasSurface ? _supports.AsSpan(0, _supportCount) : default;
         var gathered = _contacts.Gather(_hasSurface ? _current : _stage, _stage, supports, tracked, reach, complete,
             ref _broad, ref _narrow, ref _work);
@@ -480,7 +494,9 @@ internal sealed class ClothVisibleSurfaceOracle
 
     private bool FoldsClear(ReadOnlySpan<Vector3> positions)
     {
+#if KHAOZ_MANAGED_COST_PROBES
         using var phase = ClothPhaseTrace.Enter(ClothPhase.Contact);
+#endif
         var faces = _bind.Faces;
         var tree = _foldTree ??= new(faces, positions);
         ReadOnlySpan<Vector3> before = _hasSurface ? _proxies : positions;

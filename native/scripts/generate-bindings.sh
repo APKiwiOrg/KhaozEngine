@@ -35,4 +35,19 @@ for area do
         --include 'khaoz_*' 'KHAOZ_*' --exclude 'KHAOZ_*_H' KHAOZ_CALL KHAOZ_API \
         --with-access-specifier '*=Internal' --with-type khaoz_status=int khaoz_status_code=int --with-callconv 'khaoz_*=Cdecl' \
         --generate macro-bindings $features
+    if [ "$area" = world ]; then
+        awk '
+            NR > 1 && $0 ~ /void khaoz_physics_cost_cloth_observer\(/ {
+                print "#if KHAOZ_MANAGED_COST_PROBES"
+                print previous
+                print $0
+                previous = "#endif"
+                next
+            }
+            NR > 1 { print previous }
+            { previous = $0 }
+            END { print previous }
+        ' "$output" > "$output.tmp"
+        mv "$output.tmp" "$output"
+    fi
 done

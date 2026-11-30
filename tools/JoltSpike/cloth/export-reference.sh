@@ -1,10 +1,13 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || { [ "$#" -eq 3 ] && [ "$3" != "--cost-smoke" ] && [ "$3" != "--fallback-host" ]; }; then
-    printf '%s\n' "Usage: $0 <repo> <output-dir> [--cost-smoke|--fallback-host]" >&2
-    exit 2
-fi
+case "$#:${3-}" in
+    2:|3:--cost-smoke|3:--fallback-host|3:--fallback-host-scoring) ;;
+    *)
+        printf '%s\n' "Usage: $0 <repo> <output-dir> [--cost-smoke|--fallback-host|--fallback-host-scoring]" >&2
+        exit 2
+        ;;
+esac
 repo="$(cd "$1" && pwd -P)"
 mkdir -p "$2"
 output="$(cd "$2" && pwd -P)"
@@ -73,7 +76,11 @@ PY
 } < "$work/revisions"
 
 cost_mode="${3:-}"
-if [ "$cost_mode" = "--cost-smoke" ] || [ "$cost_mode" = "--fallback-host" ]; then
+fallback_host=false
+case "$cost_mode" in
+    --fallback-host|--fallback-host-scoring) fallback_host=true ;;
+esac
+if [ "$cost_mode" = "--cost-smoke" ] || [ "$fallback_host" = true ]; then
     set -- direct
 else
     set -- direct sparse
@@ -97,9 +104,16 @@ for role do
         printf '#define %s\n' "$define"
         cat "$tool/ClothReferenceExport.cs"
     } > "$archive/KhaozEngine.Render.Tests/Render3D/ClothReferenceExport.cs"
-    if [ "$cost_mode" = "--fallback-host" ]; then
-        cp "$tool/PinnedFallbackWearer.cs" "$archive/KhaozEngine.Render.Tests/Render3D/"
-        cp "$tool/PinnedClothCostProbe.cs" "$archive/KhaozEngine.Attachments/"
+    if [ "$fallback_host" = true ]; then
+        {
+            if [ "$cost_mode" = "--fallback-host" ]; then
+                printf '%s\n' '#define KHAOZ_PINNED_CLOTH_COST_PROBES'
+            fi
+            cat "$tool/PinnedFallbackWearer.cs"
+        } > "$archive/KhaozEngine.Render.Tests/Render3D/PinnedFallbackWearer.cs"
+        if [ "$cost_mode" = "--fallback-host" ]; then
+            cp "$tool/PinnedClothCostProbe.cs" "$archive/KhaozEngine.Attachments/"
+        fi
     fi
     python3 - "$archive/KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj" "$cost_mode" <<'PYTHON'
 from pathlib import Path
@@ -127,7 +141,7 @@ render = [
 if sys.argv[2] == "--cost-smoke":
     render += ["HangingPanelDrawRig.PreparationCost", "ClothPreparationAdmission",
                "ClothPreparationCostDiagnostics", "ClothPreparationStatistics"]
-if sys.argv[2] == "--fallback-host":
+if sys.argv[2] in ("--fallback-host", "--fallback-host-scoring"):
     render += ["PinnedFallbackWearer", "SwingCostFixture", "LayeredSwingCostOutfit"]
     rig = root / "Render3D" / "HangingPanelDrawRig.cs"
     source = rig.read_text()
@@ -148,6 +162,7 @@ if sys.argv[2] == "--fallback-host":
     if source.count(seam) != 1:
         sys.exit("Missing pinned lower chain output")
     motion.write_text(source.replace(seam, "    internal ColliderCapsule CostSegment(ChainSegment segment) => _simulation.ShownSegment(segment);\n" + seam))
+if sys.argv[2] == "--fallback-host":
     for area, file, signature, phase in (
         ("Attachments", "ChainRestPlacement.cs", r"private void Place\(", 1),
         ("Attachments", "ChainSegmentContact.cs", r"internal static Vector3 Clear\(", 1),
@@ -186,7 +201,7 @@ project.write_text("""<Project Sdk="Microsoft.NET.Sdk">
     + "".join(f'    <PackageReference Include="{name}" />\n' for name in packages)
     + "  </ItemGroup>\n</Project>\n")
 PYTHON
-    if [ "$cost_mode" = "--fallback-host" ]; then
+    if [ "$fallback_host" = true ]; then
         if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
             set -- dotnet
         else

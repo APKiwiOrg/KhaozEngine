@@ -1,80 +1,83 @@
+#if KHAOZ_MANAGED_COST_PROBES
 using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
+#endif
 
 namespace KhaozEngine.Physics.Jolt;
 
+internal static class ClothPhaseProbes
+{
+#if KHAOZ_MANAGED_COST_PROBES
+    internal static bool Available => true;
+#else
+    internal static bool Available => false;
+#endif
+}
+
+internal readonly record struct ClothPhaseTotal(string Phase, long? ExclusiveWallTicks, ulong SwitchCount);
+
+#if KHAOZ_MANAGED_COST_PROBES
 internal enum ClothPhase { Material, Contact, Surface, Draw, Transport, Unattributed }
 
-internal readonly record struct ClothPhaseSpan(string Phase, long? Start, long? End);
-internal sealed record ClothPhaseWindow(long? Start, long? End, ClothPhaseSpan[] Spans,
-    long? CallerCpuNanoseconds, long? CallerManagedBytes, long? ProcessManagedBytes);
+internal enum ClothAttributionRefusalReason { SwitchCountOverflow }
+
+internal readonly record struct ClothAttributionRefusal(ClothAttributionRefusalReason Reason, string Phase);
+internal readonly record struct ClothPhaseAttribution(ClothPhaseTotal[] Totals, ClothAttributionRefusal? Refusal);
 
 internal sealed class ClothPhaseTrace
 {
     [ThreadStatic] private static ClothPhaseTrace? _current;
-    private static readonly Func<long> Timestamp = Stopwatch.GetTimestamp;
-    private readonly ClothPhaseSpan[] _spans = new ClothPhaseSpan[32768];
-    private Func<long>? _clock;
-    private Func<long?>? _callerCpu;
-    private long? _cpuStart;
-    private long _callerBytes, _processBytes;
-    private int _count;
-    private long? _start, _phaseStart;
+    private static readonly ClothPhase[] Phases = Enum.GetValues<ClothPhase>();
+    private readonly PhaseTotal[] _totals = new PhaseTotal[Phases.Length];
     private ClothPhase? _phase;
-    private uint _seen;
-    private bool _native, _overflow;
+    private ClothAttributionRefusal? _refusal;
+    private long _phaseStart;
+    private bool _native;
+    private bool _timed;
 
-    internal Frame Begin(bool timed, bool native = false, Func<long>? clock = null, Func<long?>? callerCpu = null)
+    internal Frame Begin(bool timed, bool native)
     {
         if (_current is not null)
             throw new InvalidOperationException("A cloth phase trace is already active on this thread.");
-        _clock = timed ? clock ?? Timestamp : null;
-
+        Array.Clear(_totals);
         _phase = null;
-        _count = 0;
-        _seen = 0;
-        _overflow = false;
+        _refusal = null;
         _native = native;
-        _current = this;
+        _timed = timed;
         if (_native)
             ObserveNative(true);
-        _callerCpu = timed ? callerCpu : null;
-        _cpuStart = _callerCpu?.Invoke();
-        if (timed)
-        {
-            _processBytes = GC.GetTotalAllocatedBytes(precise: true);
-            _callerBytes = GC.GetAllocatedBytesForCurrentThread();
-        }
-        _start = _clock?.Invoke();
+        _current = this;
         return new(this);
     }
 
-    internal ClothPhaseWindow Finish()
+    internal ClothPhaseAttribution Finish()
     {
-        long? end = _clock?.Invoke();
-        long? cpu = _callerCpu?.Invoke() - _cpuStart;
-        long? callerBytes = end.HasValue ? GC.GetAllocatedBytesForCurrentThread() - _callerBytes : null;
-        long? processBytes = end.HasValue ? GC.GetTotalAllocatedBytes(precise: true) - _processBytes : null;
         if (_current != this || _phase is not null)
             throw new InvalidOperationException("The cloth phase trace has unfinished work.");
-        if (_overflow)
-            throw new InvalidOperationException("The cloth phase trace exceeded its frame capacity.");
-        var window = new ClothPhaseWindow(_start, end, _spans.AsSpan(0, _count).ToArray(), cpu, callerBytes, processBytes);
         Close();
-        return window;
+        var totals = new ClothPhaseTotal[Phases.Length];
+        for (int index = 0; index < totals.Length; index++)
+        {
+            var total = _totals[index];
+            totals[index] = new(Name(Phases[index]), _timed ? total.Ticks : null, total.Switches);
+        }
+        return new(totals, _refusal);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Region Enter(ClothPhase phase)
     {
         var trace = _current;
-        if (trace is null || trace._phase == phase)
-            return default;
-        var prior = trace._phase;
-        trace.Switch(phase);
-        return new(trace, prior);
+        if (trace is not null && trace._phase != phase)
+        {
+            var prior = trace._phase;
+            trace.Switch(phase);
+            return new(trace, prior);
+        }
+        return default;
     }
 
     internal static int SwitchExternal(int phase)
@@ -99,23 +102,19 @@ internal sealed class ClothPhaseTrace
         if (_native)
             ObserveNative(false);
         _current = null;
-        _clock = null;
     }
 
     private void Switch(ClothPhase? next)
     {
-        long? now = _clock?.Invoke();
+        long now = _timed ? Stopwatch.GetTimestamp() : 0;
         if (_phase is { } finished)
         {
-            uint bit = 1u << (int)finished;
-            if (_clock is not null || (_seen & bit) == 0)
-            {
-                if (_count == _spans.Length)
-                    _overflow = true;
-                else
-                    _spans[_count++] = new(Name(finished), _phaseStart, now);
-                _seen |= bit;
-            }
+            ref var total = ref _totals[(int)finished];
+            if (total.Switches == ulong.MaxValue)
+                _refusal ??= new(ClothAttributionRefusalReason.SwitchCountOverflow, Name(finished));
+            else
+                total.Switches++;
+            total.Ticks += now - _phaseStart;
         }
         _phase = next;
         _phaseStart = now;
@@ -132,6 +131,12 @@ internal sealed class ClothPhaseTrace
         _ => throw new ArgumentOutOfRangeException(nameof(phase)),
     };
 
+    private struct PhaseTotal
+    {
+        internal long Ticks;
+        internal ulong Switches;
+    }
+
     internal readonly struct Frame(ClothPhaseTrace trace) : IDisposable
     {
         public void Dispose()
@@ -146,3 +151,4 @@ internal sealed class ClothPhaseTrace
         public void Dispose() => trace?.Switch(prior);
     }
 }
+#endif

@@ -565,7 +565,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       DOMAINS: ${{ needs.scope.outputs.native-domains }}
       CLANG: clang-18
@@ -582,10 +582,18 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Provision pinned sanitizer image
-        run: |
-          docker build --build-context host-ca=/etc/ssl/certs --build-arg DOMAINS \
-            --tag khaoz-native-sanitizer --file native/ci/sanitizer.Dockerfile native
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: native
+          file: native/ci/sanitizer.Dockerfile
+          build-contexts: host-ca=/etc/ssl/certs
+          build-args: DOMAINS=${{ env.DOMAINS }}
+          tags: khaoz-native-sanitizer
+          load: true
+          cache-from: type=gha,scope=native-lint
+          cache-to: type=gha,mode=max,scope=native-lint
       - name: Check and test native sources offline
         run: |
           docker run --rm --network none --pull never -i -v "$PWD:/src" -w /src/native \

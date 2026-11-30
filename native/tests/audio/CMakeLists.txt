@@ -1,4 +1,8 @@
-target_sources(khaoz_native_tests PRIVATE audio_streaming.cpp)
+target_sources(khaoz_native_tests PRIVATE audio_streaming.cpp audio_mp3_stream.cpp audio_mixer.cpp)
+khaoz_add_doctest(audio.Mixer 13 --test-suite=audio-mixer)
+khaoz_add_doctest(audio.MixerThreadedCancellation 1 --test-suite=audio-mixer-worker)
+set_tests_properties(audio.MixerThreadedCancellation PROPERTIES TIMEOUT 90)
+khaoz_add_doctest(audio.Mp3Stream 2 --test-suite=audio-mp3)
 khaoz_add_doctest(audio.Streaming 1 --test-suite=audio-streaming)
 
 add_executable(khaoz_native_audio_decoder audio_decoder.cpp)

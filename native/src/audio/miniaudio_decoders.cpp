@@ -24,7 +24,7 @@ class WavDecoder final : public Decoder {
     uint64_t remaining_frames_ = 0;
 
     size_t read_bytes(void* destination, size_t bytes) noexcept {
-        return invalid_chunk_ ? 0 : file_->read(destination, 1, bytes);
+        return invalid_chunk_ || decode_cancelled(cancellation()) ? 0 : file_->read(destination, 1, bytes);
     }
 
     static size_t read_file(void* source, void* destination, size_t bytes) noexcept {
@@ -148,9 +148,9 @@ class Mp3Decoder final : public Decoder {
     ReadResult read(std::span<int16_t> destination) override {
         const auto capacity = destination.size() / channels();
         uint32_t written = 0;
-        while (written < capacity) {
+        while (written < capacity && !decode_cancelled(cancellation())) {
             if (pcm_cursor_ == pcm_frames_) {
-                const auto frame = stream_.next_frame();
+                const auto frame = stream_.next_frame(cancellation());
                 if (frame.reason != KHAOZ_AUDIO_DECODE_NONE) {
                     return {written, false, frame.reason};
                 }
@@ -171,7 +171,7 @@ class Mp3Decoder final : public Decoder {
             pcm_cursor_ += frames;
             written += static_cast<uint32_t>(frames);
         }
-        return {written};
+        return {written, decode_cancelled(cancellation())};
     }
 };
 

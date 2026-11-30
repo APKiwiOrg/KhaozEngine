@@ -1,3 +1,14 @@
 khaoz_audio_decoder_open
 khaoz_audio_decoder_read
 khaoz_audio_decoder_close
+khaoz_audio_create
+khaoz_audio_destroy
+khaoz_audio_music_start
+khaoz_audio_music_stop
+khaoz_audio_update
+khaoz_audio_clip_load
+khaoz_audio_clip_unload
+khaoz_audio_one_shot
+khaoz_audio_loop_start
+khaoz_audio_loop_stop
+khaoz_audio_voice_update

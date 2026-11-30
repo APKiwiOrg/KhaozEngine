@@ -83,9 +83,13 @@ in its bounded lookahead window. A tie goes to the larger spacing. Ancillary byt
 headers can extend a chain beyond the physical run in that window. For example, a three-frame
 suffix can appear to meet the four-frame resync threshold. For the first frame, version-1 VBRI counts override Xing or Info counts.
 The decoder skips that frame when either the resulting frame count or byte count is nonzero.
-Bytes after the final frame are trailer data. A partial MPEG frame is malformed.
-The WAV reader checks RIFF chunk boundaries throughout the file and reports truncated PCM during reads. The stock OpenAL backends use the managed decoders and require no native decoder
-initialization.
+Bytes after the final frame are trailer data. A partial MPEG frame is malformed. Resync refills
+in bounded chunks, and a source I/O fault surfaces after any complete buffered frames.
+The WAV reader checks RIFF chunk boundaries throughout the file and reports truncated PCM during reads.
+
+The [native mixer core](../native/README.md#device-free-audio-mixer) uses the native decoder for music
+and SFX clips. Its modeled sink runs without an output device. `AudioSystem` uses its existing managed
+and OpenAL backends.
 
 ## Refusals
 

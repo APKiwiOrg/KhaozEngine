@@ -50,3 +50,16 @@ ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc='${signal}':s=48000" -
 dd if="$fixture_work/high-input.mp3" of=mp3-framing-48k.mp3 bs=960 count=11
 rm -r "$fixture_work"
 ```
+
+The native mixer's mono SFX fixture uses stereo output samples captured from the engine's
+OpenAL Soft 1.23.1 package. The capture uses `ALC_SOFT_loopback` with a float stereo output
+at 48 kHz and the default speaker renderer. A looping mono PCM16 source holds sample 8192.
+The listener faces negative Z with positive Y up. The distance model is inverse-distance
+clamped, with reference 2, rolloff 0.5 and maximum distance 6. Each row uses a new source and
+takes the last stereo frame after rendering 512 frames so the initial gain ramp has settled.
+The native test checks both channels with a tolerance of one millionth for float rounding.
+
+The speaker captures include elevations of 89.9 and 89.99 degrees to cover the incumbent's
+rounded vertical projection. The threaded teardown case feeds one synthetic silent 192-byte
+MPEG-2 Layer III frame at 24 kHz followed by a damaged suffix. Its 576 source frames let the
+real decode worker reach the held read without a sink draining the output ring.

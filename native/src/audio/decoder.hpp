@@ -1,9 +1,11 @@
 #pragma once
 
+#include "decode_cancellation.hpp"
 #include "khaoz/khaoz_audio.h"
 
 #include <memory>
 #include <span>
+#include <utility>
 
 namespace khaoz::audio {
 
@@ -16,8 +18,16 @@ struct ReadResult {
 };
 
 class Decoder {
+    std::shared_ptr<const DecodeCancellation> cancellation_;
+
+  protected:
+    const DecodeCancellation* cancellation() const noexcept { return cancellation_.get(); }
+
   public:
     virtual ~Decoder() = default;
+    void set_cancellation(std::shared_ptr<const DecodeCancellation> cancellation) noexcept {
+        cancellation_ = std::move(cancellation);
+    }
     virtual uint32_t channels() const noexcept = 0;
     virtual uint32_t sample_rate() const noexcept = 0;
     virtual ReadResult read(std::span<int16_t> destination) = 0;

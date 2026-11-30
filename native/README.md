@@ -78,12 +78,13 @@ the first typed failure. Hooks detach before SDL destroys their window. SDL rece
 and scroll momentum hints before video initialization. If SDL selects Cocoa, the platform applies process-local
 overrides before creating the first window, including when another part of the process created NSApp first.
 
-The fullscreen metrics flag reflects the state SDL updates on enter and leave events. The managed window
-uses it to reconcile OS changes, including after input loss. Show, fullscreen and geometry controls validate ownership
-under the runtime mutex and release it before calling SDL. Visible requests and deferred requests at show synchronize
-before applying geometry. The build-tree SDL adaptation bounds Wayland configure and barrier loops, the X11 map notification
-and the X11 decoration remap wait with 2.5 second deadlines. A failed initial map propagates to the host. A failed synchronization returns
-`KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED`. The fullscreen flag remains readable after failure.
+The fullscreen flag follows SDL enter and leave events. Show, fullscreen and geometry controls validate
+the owner and handle under the runtime mutex, then release the mutex for SDL. All platform ABI calls
+refuse owner-thread re-entry with `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call
+returns. This keeps the window and SDL runtime alive while a host callback runs.
+Visible fullscreen requests and deferred requests at show use SDL's synchronization result.
+`KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED` means synchronization failed and the request may still
+complete. A settled windowed refusal clears SDL's requested display mode.
 
 Clipboard calls use SDL text transport on the UI owner thread. Clipboard reads return the number of UTF-8
 bytes including NUL and copy nothing if the caller's buffer is too small. A fresh SDL error accompanying

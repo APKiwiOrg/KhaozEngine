@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -21,19 +22,39 @@ khaoz_status invalid(const char* message) {
     return KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
-template <class F>
-khaoz_status with_runtime(khaoz_platform_result* result, F&& function, bool pre_window_probe = false) {
+thread_local bool inside_platform_call = false;
+
+struct OwnerCall {
+    OwnerCall() { inside_platform_call = true; }
+    ~OwnerCall() { inside_platform_call = false; }
+};
+
+template <class F> khaoz_status with_owner(khaoz_platform_result* result, F&& function, bool pre_window_probe = false) {
     if (result == nullptr)
         return invalid("A platform result is required");
     *result = {};
     return khaoz::abi::guard([&] {
+        if (inside_platform_call)
+            return refuse(*result, KHAOZ_ERROR_FAULTED, KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS,
+                          "A desktop platform operation is already active on this thread");
+        const OwnerCall active;
         auto& runtime = khaoz::platform::runtime();
-        const std::lock_guard lock(runtime.mutex);
+        std::unique_lock lock(runtime.mutex);
         if (!(pre_window_probe && runtime.empty()) && !runtime.on_owner())
             return refuse(*result, KHAOZ_ERROR_WRONG_OWNER, KHAOZ_PLATFORM_REASON_WRONG_OWNER,
                           "Desktop platform operations require the UI owner thread");
-        return std::forward<F>(function)(runtime, *result);
+        return std::forward<F>(function)(runtime, *result, lock);
     });
+}
+
+template <class F>
+khaoz_status with_runtime(khaoz_platform_result* result, F&& function, bool pre_window_probe = false) {
+    return with_owner(
+        result,
+        [&](Runtime& runtime, khaoz_platform_result& detail, auto&) {
+            return std::forward<F>(function)(runtime, detail);
+        },
+        pre_window_probe);
 }
 
 khaoz_status stale(khaoz_platform_result& result) {
@@ -50,15 +71,14 @@ khaoz_status with_window(khaoz_platform_window* handle, khaoz_platform_result* r
 
 template <class F>
 khaoz_status owner_window_operation(khaoz_platform_window* handle, khaoz_platform_result* result, F&& apply) {
-    SDL_Window* native = nullptr;
-    const auto status = with_window(handle, result, [&](Runtime&, Window& window, khaoz_platform_result&) {
-        native = window.native;
-        return KHAOZ_OK;
+    return with_owner(result, [&](Runtime& runtime, khaoz_platform_result& detail, auto& lock) {
+        Window* window = runtime.find(handle);
+        if (window == nullptr)
+            return stale(detail);
+        // OwnerCall keeps callbacks out of the ABI until SDL releases its borrow.
+        lock.unlock();
+        return std::forward<F>(apply)(window->native, detail);
     });
-    if (status != KHAOZ_OK)
-        return status;
-    // Only the UI owner can destroy this handle or submit another SDL control.
-    return khaoz::abi::guard([&] { return std::forward<F>(apply)(native, *result); });
 }
 
 template <class F>

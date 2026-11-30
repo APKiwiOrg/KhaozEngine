@@ -465,11 +465,16 @@ Wayland leaves placement to the compositor. An OS fullscreen entry, including th
 reports `ExclusiveFullscreen` in `WindowMode` and `CurrentDisplay`. Leaving restores the previous
 mode. Windowed exits use the compositor's restored bounds, with any explicit `Resize` or `MoveTo`
 request made during fullscreen applied to that geometry. Borderless exits cover the current monitor.
-SDL synchronizes visible engine fullscreen requests before returning. A hidden request settles in `Show()`.
-If entry is declined, the previous mode and border apply, including queued windowed geometry. If the
-compositor times out, the window reports its observed mode before the operation throws. A later fullscreen
-edge updates the mode on the next pump. Geometry already applied during recovery is consumed, so a later
-exit respects the compositor's restored bounds and any new fullscreen edits. While minimized
+SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
+or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous
+mode and border apply and SDL releases the requested display mode. If synchronization fails, the window
+reports the observed mode and keeps track of the outstanding transition. Assigning another mode supersedes
+that request. SDL supplies no request ID on fullscreen events. While a request is unresolved, the next
+edge in its direction completes it and the window applies the latest assignment.
+Geometry restoration checks the fullscreen flag after each border, size or position operation because
+SDL can deliver a fullscreen event inside any of them. An interrupted restore keeps each unapplied axis
+for the next windowed interval. A host callback that tries to dispose a window during a native platform
+call receives `WindowPlatformFailureReason.OperationInProgress` and can retry after the call returns. While minimized
 or at zero drawable extent, the loop services events and update callbacks. On return it applies the newest valid drawable
 size before rendering or presenting. The native provider registers SDL text clipboard transport when its
 window is ready. The newest registration handles reads and writes, and disposal clears it only when that

@@ -11,6 +11,7 @@ public enum WindowPlatformFailureReason
     StaleWindow,
     NoNativeHandles,
     OperationFailed,
+    OperationInProgress,
 }
 
 /// <summary>A refusal from the selected native window provider.</summary>

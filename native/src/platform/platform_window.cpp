@@ -16,9 +16,11 @@ float coordinates_per_point(float scale) {
 }
 
 khaoz_status settle_fullscreen(SDL_Window* window, khaoz_platform_result& result) {
-    if (SDL_SyncWindow(window))
-        return KHAOZ_OK;
-    return refuse(result, KHAOZ_ERROR_FAULTED, KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED, SDL_GetError());
+    if (!SDL_SyncWindow(window))
+        return refuse(result, KHAOZ_ERROR_FAULTED, KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED, SDL_GetError());
+    if ((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) == 0 && !SDL_SetWindowFullscreenMode(window, nullptr))
+        return sdl_failure(result);
+    return KHAOZ_OK;
 }
 
 } // namespace
@@ -91,8 +93,12 @@ khaoz_status set_fullscreen(SDL_Window* window, bool enabled, khaoz_platform_res
             !SDL_SetWindowFullscreenMode(window, &mode))
             return sdl_failure(result);
     }
-    if (!SDL_SetWindowFullscreen(window, enabled))
-        return sdl_failure(result);
+    if (!SDL_SetWindowFullscreen(window, enabled)) {
+        const auto status = sdl_failure(result);
+        if (enabled && (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) == 0)
+            SDL_SetWindowFullscreenMode(window, nullptr);
+        return status;
+    }
 
     // Geometry depends on the compositor's accepted fullscreen state.
     if ((SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN) == 0) {
@@ -102,6 +108,7 @@ khaoz_status set_fullscreen(SDL_Window* window, bool enabled, khaoz_platform_res
         if (((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0) != enabled)
             return refuse(result, KHAOZ_ERROR_FAULTED, KHAOZ_PLATFORM_REASON_OPERATION_FAILED,
                           "The window manager declined the fullscreen transition");
+        return KHAOZ_OK;
     }
     return enabled || SDL_SetWindowFullscreenMode(window, nullptr) ? KHAOZ_OK : sdl_failure(result);
 }

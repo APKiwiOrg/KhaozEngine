@@ -11,7 +11,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Windowing;
 
-internal enum FullscreenReply { Decline, Accept, Timeout, Disconnect }
+internal enum FullscreenReply { Decline, Accept, Timeout, Disconnect, EnterDuringResize }
 
 internal static class PlatformReplayProcess
 {
@@ -50,6 +50,10 @@ internal static class PlatformReplayProcess
             case "fullscreen-hidden-timeout": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Timeout, true); break;
             case "fullscreen-visible-disconnect": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Disconnect, false); break;
             case "fullscreen-late": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Timeout, true, late: true); break;
+            case "fullscreen-rollback-enter": AppWindowDisposalTests.ReplayRollbackEnter(); break;
+            case "fullscreen-superseded": AppWindowDisposalTests.ReplaySupersededEntry(); break;
+            case "fullscreen-refused-display": AppWindowDisposalTests.ReplayRefusedDisplay(); break;
+            case "fullscreen-reentry": AppWindowDisposalTests.ReplayReentrantControl(); break;
             case "fullscreen-engine": AppWindowDisposalTests.ReplayEngineFullscreen(); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
@@ -203,6 +207,15 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_defer_fullscreen_entry", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int SetDeferredFullscreenEntry(FullscreenReply outcome);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void ControlCallback();
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_on_sync", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void OnSync(ControlCallback? callback);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_has_display_mode", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int HasDisplayMode(uint id);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_bordered", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int Bordered(uint id);

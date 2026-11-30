@@ -47,8 +47,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND required_sdl_features HAVE_X11 HAVE_X11_SHARED HAVE_WAYLAND HAVE_WAYLAND_SHARED
          HAVE_LIBUDEV HAVE_DBUS HAVE_FCITX)
     khaoz_sdl_add_linux_joystick()
-    include(linux-window.cmake)
-    khaoz_sdl_patch_linux_window()
 elseif(APPLE)
     list(APPEND required_sdl_features HAVE_COCOA)
     include(cocoa-sdl.cmake)

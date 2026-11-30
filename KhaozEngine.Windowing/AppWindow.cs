@@ -182,11 +182,12 @@ namespace KhaozEngine.Windowing
         public void Resize(int width, int height)
         {
             if (width <= 0 || height <= 0) return;
+            if (UsesNativeWindow) RefreshNativeFullscreen();
             _windowedSize = new Vector2D<int>(width, height);
             if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
                 _nativeRestoreSizeOnExit = true;
             if (_windowMode == WindowMode.Windowed)
-                SetWindowSize(_windowedSize.X, _windowedSize.Y);
+                SetWindowSize(_windowedSize.X, _windowedSize.Y, rememberIfInterrupted: true);
         }
 
         /// <summary>Current window top-left X in virtual-desktop (screen) coordinates.</summary>
@@ -199,10 +200,11 @@ namespace KhaozEngine.Windowing
         /// position to restore when returning to windowed (symmetric with <see cref="Resize"/>).</summary>
         public void MoveTo(int x, int y)
         {
+            if (UsesNativeWindow) RefreshNativeFullscreen();
             _windowedPos = new Vector2D<int>(x, y);
             if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
                 _nativeRestorePositionOnExit = true;
-            if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y);
+            if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y, rememberIfInterrupted: true);
         }
 
         /// <summary>The connected monitors (index, name, bounds in window coordinates); empty on headless / no display.</summary>
@@ -279,7 +281,7 @@ namespace KhaozEngine.Windowing
         /// </summary>
         public void ApplyDisplay(in DisplaySettings settings)
         {
-            if (settings.WindowMode != _windowMode) ApplyWindowMode(settings.WindowMode);
+            if (settings.WindowMode != _windowMode || _nativeOutstandingFullscreen.HasValue) ApplyWindowMode(settings.WindowMode);
             if (settings.Width > 0 && settings.Height > 0) Resize(settings.Width, settings.Height);
             if (settings.HasPosition)
             {
@@ -296,20 +298,25 @@ namespace KhaozEngine.Windowing
         /// exclusive fullscreen the monitor is pinned first so the OS gives this window a display.</summary>
         void ApplyWindowMode(WindowMode mode)
         {
-            var (mx, my, mw, mh) = CurrentMonitorBounds();
-            WindowModePlan plan = WindowModePlanner.Compute(mode, mx, my, mw, mh,
-                _windowedSize.X, _windowedSize.Y,
-                _windowedPos.HasValue, _windowedPos?.X ?? 0, _windowedPos?.Y ?? 0);
-
-            if (!UsesNativeWindow && mode == WindowMode.ExclusiveFullscreen)
+            if (UsesNativeWindow)
+            {
+                ApplyNativeMode(mode);
+                return;
+            }
+            WindowModePlan plan = ComputeWindowModePlan(mode);
+            if (mode == WindowMode.ExclusiveFullscreen)
                 SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
 
-            if (UsesNativeWindow) ApplyNativeMode(mode, plan);
-            else
-            {
-                RealizePlan(plan);
-                _windowMode = mode;
-            }
+            RealizePlan(plan);
+            _windowMode = mode;
+        }
+
+        WindowModePlan ComputeWindowModePlan(WindowMode mode)
+        {
+            var (mx, my, mw, mh) = CurrentMonitorBounds();
+            return WindowModePlanner.Compute(mode, mx, my, mw, mh,
+                _windowedSize.X, _windowedSize.Y,
+                _windowedPos.HasValue, _windowedPos?.X ?? 0, _windowedPos?.Y ?? 0);
         }
 
         /// <summary>Write a <see cref="WindowModePlan"/> onto the Silk window: border, then state (enter/leave

@@ -17,16 +17,16 @@ internal sealed class EffectModelPipelines : IDisposable
     List<IDisposable>? _failedRetirements;
 
     internal EffectModelPipelines(IGpuResourceFactory factory, string ordinaryId, string motionId,
-        in GpuOutputDescription outputs, out IGpuShaderSet selected)
+        in GpuOutputDescription outputs, out IGpuShaderSet selected, Action<IDisposable>? releaseOnRollback = null)
     {
         _factory = factory;
         _ordinaryId = ordinaryId;
         _motionId = motionId;
-        using var construction = new ResourceConstruction();
+        using var construction = new ResourceConstruction(releaseOnRollback: releaseOnRollback);
         _variants = construction.Own(new CompiledModelOutputShaders(factory, Render3DShaderBundle.Source));
         var ordinary = _ordinary = construction.Own(Create(ordinaryId));
         selected = _variants.Select(outputs, ordinaryId, motionId, () => ordinary,
-            () => _motion ??= construction.Own(Create(motionId)));
+            () => _motion ??= construction.Own(Create(motionId)), static shaders => shaders, releaseOnRollback);
         construction.Commit();
     }
 

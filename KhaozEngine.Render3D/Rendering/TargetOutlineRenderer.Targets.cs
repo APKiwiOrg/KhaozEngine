@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 
@@ -6,8 +7,11 @@ namespace KhaozEngine.Render3D.Rendering;
 
 internal sealed partial class TargetOutlineRenderer
 {
+    readonly Queue<IDisposable> _detachedTargets = new();
+
     void BindTargets(RenderResources resources)
     {
+        ReleaseDetachedTargets(_targetRetireQueue);
         if (_targets?.Generation == resources.Generation) return;
         var f = _gd.Factory;
         using var construction = new ResourceConstruction(releaseOnRollback:
@@ -59,15 +63,24 @@ internal sealed partial class TargetOutlineRenderer
         var coverageVisible = _coverageVisiblePipeline;
         _targets = candidate;
         (_coverageFullPipeline, _coverageVisiblePipeline) = coverage;
-        if (outgoing is null) return;
+        if (outgoing is not null)
+        {
+            foreach (var set in _compositeSets) _detachedTargets.Enqueue(set);
+            _compositeSets.Clear();
+            if (coverageVisible is not null) _detachedTargets.Enqueue(coverageVisible);
+            if (coverageFull is not null) _detachedTargets.Enqueue(coverageFull);
+            outgoing.EnqueueForRelease(_detachedTargets);
+        }
+        ReleaseDetachedTargets(retired);
+    }
 
-        var release = new ResourceRelease();
-        foreach (var set in _compositeSets) release.TryFree(set, retired);
-        _compositeSets.Clear();
-        release.TryFree(coverageVisible, retired);
-        release.TryFree(coverageFull, retired);
-        outgoing.Release(retired, ref release);
-        release.ThrowIfFailed();
+    void ReleaseDetachedTargets(GpuRetireQueue? retired)
+    {
+        while (_detachedTargets.TryPeek(out var resource))
+        {
+            ResourceRetirement.Free(resource, retired);
+            _detachedTargets.Dequeue();
+        }
     }
 
     sealed record MaskTargets(int Generation, IGpuTexture FullCoverage, IGpuTexture VisibleCoverage,
@@ -76,13 +89,13 @@ internal sealed partial class TargetOutlineRenderer
         IGpuFramebuffer VisibleFramebuffer, IGpuPipeline FullPipeline, IGpuPipeline VisiblePipeline,
         IGpuPipeline SkinnedFullPipeline, IGpuPipeline SkinnedVisiblePipeline, IGpuTexture PrivateDepth)
     {
-        internal void Release(GpuRetireQueue? retired, ref ResourceRelease release)
+        internal void EnqueueForRelease(Queue<IDisposable> detached)
         {
             foreach (IDisposable? resource in (ReadOnlySpan<IDisposable?>)
                 [SkinnedVisiblePipeline, SkinnedFullPipeline, VisiblePipeline, FullPipeline,
                     VisibleFramebuffer, FullFramebuffer, MsVisibleDepth, MsVisibleCoverage, MsFullCoverage,
                     PrivateDepth, VisibleDepth, VisibleCoverage, FullCoverage])
-                release.TryFree(resource, retired);
+                if (resource is not null) detached.Enqueue(resource);
         }
     }
 }

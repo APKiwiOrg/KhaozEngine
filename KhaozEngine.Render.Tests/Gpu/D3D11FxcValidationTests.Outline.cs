@@ -2,7 +2,9 @@ using System;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Vortice.D3DCompiler;
 using Vortice.Direct3D11.Shader;
@@ -19,6 +21,35 @@ public sealed partial class D3D11FxcValidationTests
             VerifyOutlineFxcLinkage(id, variant);
     }
 
+    public static TheoryData<string, string> BundledSkinnedOutlineVariants()
+    {
+        var cases = new TheoryData<string, string>();
+        var bundle = GpuShaderBundle.FromAssembly(typeof(Scene3D).Assembly);
+        foreach (var program in bundle.Programs.Where(program => IsSkinnedOutline(program.Id)))
+            cases.Add(program.Id, program.Variant);
+        return cases;
+    }
+
+    [OutlineFxcTheory, MemberData(nameof(BundledSkinnedOutlineVariants))]
+    public void Skinned_program_keeps_the_complete_seven_element_vertex_signature(string id, string variant)
+    {
+        if (OperatingSystem.IsWindows())
+            VerifySkinnedOutlineFxcVertexSignature(id, variant);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [SupportedOSPlatform("windows")]
+    static void VerifySkinnedOutlineFxcVertexSignature(string id, string variant)
+    {
+        var program = Render3DShaderBundle.Get(id, variant);
+        var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+        var reflected = D3D11Fxc.ReflectVertexInputs(compiled.VertexDxbc, program.Id);
+        Assert.Equal(Enumerable.Range(0, 7).Select(index => ("TEXCOORD", (uint)index)),
+            reflected.Select(input => (input.Name, input.Index)));
+    }
+
+    static bool IsSkinnedOutline(string id) => id is "outline.skinned-full" or "outline.skinned-visible";
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     [SupportedOSPlatform("windows")]
     static void VerifyOutlineFxcLinkage(string id, string variant)
@@ -29,8 +60,9 @@ public sealed partial class D3D11FxcValidationTests
         using var vertex = Compiler.Reflect<ID3D11ShaderReflection>(compiled.VertexDxbc);
         using var pixel = Compiler.Reflect<ID3D11ShaderReflection>(compiled.FragmentDxbc);
 
-        Assert.Equal(Enumerable.Range(0, route.VertexInputs), vertex.InputParameters.Select(Binding)
-            .Where(input => input.Item1 == "TEXCOORD").Select(input => input.Item2));
+        if (!IsSkinnedOutline(id))
+            Assert.Equal(Enumerable.Range(0, route.VertexInputs), vertex.InputParameters.Select(Binding)
+                .Where(input => input.Item1 == "TEXCOORD").Select(input => input.Item2));
         var pixelInputs = pixel.InputParameters.Select(Binding).ToArray();
         bool writesDepth = id.EndsWith("-visible", StringComparison.Ordinal);
         Assert.Equal(Enumerable.Range(0, route.FragmentVaryings), pixelInputs

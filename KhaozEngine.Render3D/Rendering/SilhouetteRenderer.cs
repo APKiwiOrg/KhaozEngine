@@ -46,7 +46,7 @@ namespace KhaozEngine.Render3D.Rendering
             var rollback = ConstructionRollback.ReleaseThrough(retired);
             using var construction = new ResourceConstruction(gd.WaitForIdle, rollback);
             _pipelines = construction.Own(new EffectModelPipelines(f, "outline.silhouette",
-                "outline.silhouette-motion", modelOutputs, out var shaders));
+                "outline.silhouette-motion", modelOutputs, out var shaders, releaseOnRollback: rollback));
             _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Draw", GpuResourceKind.UniformBuffer,
                     GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true))));

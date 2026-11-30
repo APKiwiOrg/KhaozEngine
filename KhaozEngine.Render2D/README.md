@@ -143,7 +143,8 @@ the decoder cannot read return `ImageDecodeStatus.Unsupported`. See
 incompatible native library reports
 `ImageDecodeStatus.BackendUnavailable` and structured `BackendFailure` details through `ImageDecodeException`
 for `Load`, `Decode` and report JPEG previews, or `ImageDecodeRefusal` for `DecodeBounded`.
-Composed loads keep the same `BackendFailure` record. See
+Composed loads keep the same `BackendFailure` record. The ordinary glTF material loaders rethrow the
+`ImageDecodeException` itself. See
 [strict decoder capacity](../KhaozEngine.Render3D/README.md#strict-decoder-capacity) for strict glTF and the
 [map adapter](../KhaozEngine.MapDoc.Render3D/README.md) for map materials, tiers and residency.
 

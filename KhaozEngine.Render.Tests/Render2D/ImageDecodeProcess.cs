@@ -52,6 +52,13 @@ internal static class ImageDecodeProcess
                     GltfDecodeAdmission.Measure(NativeRenderAssetFixtures.Glb(args[1]), new(new()))).Status);
                 break;
             case "composed-count": VerifyMapCounts(args[1]); break;
+            case "absent-map":
+                Assert.Contains(GltfLoader.LoadPartsWithMaterials(NativeRenderAssetFixtures.Glb(), "valid"),
+                    part => part.Maps.Albedo is not null);
+                var untextured = GltfLoader.LoadPartsWithMaterials(NativeRenderAssetFixtures.Glb(args[1]), args[1]);
+                Assert.NotEmpty(untextured);
+                Assert.All(untextured, part => Assert.Null(part.Maps.Albedo));
+                break;
             case "measure": Measure(args[1], args.Length > 2 && args[2] == "bounded"); break;
             default: PrintRaster(provider, args[1], args[0] == "bounded"); break;
         }
@@ -153,10 +160,14 @@ internal static class ImageDecodeProcess
 
     private static void VerifyStaleComposedLoads(NativeImageBackendFailure failure)
     {
+        byte[] glb = NativeRenderAssetFixtures.Glb();
         var strict = Assert.Throws<GltfDecodeRefusal>(() =>
-            GltfLoader.LoadPartsWithMaterialsStrict(NativeRenderAssetFixtures.Glb(), "stale-abi", new(new())));
+            GltfLoader.LoadPartsWithMaterialsStrict(glb, "stale-abi", new(new())));
         Assert.Equal(GltfDecodeStatus.BackendUnavailable, strict.Status);
         Assert.Equal(failure, strict.BackendFailure);
+        var ordinary = Assert.Throws<ImageDecodeException>(() => GltfLoader.LoadPartsWithMaterials(glb, "stale-abi"));
+        Assert.Equal(ImageDecodeStatus.BackendUnavailable, ordinary.Status);
+        Assert.Equal(failure, ordinary.BackendFailure);
 
         var closure = NativeRenderAssetFixtures.Create();
         var proofs = MapRenderExtentValidator.Validate(closure, ["prop-a"], new(new())).Proofs!;

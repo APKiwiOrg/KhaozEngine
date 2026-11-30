@@ -1639,6 +1639,14 @@ This applies even when optional post effects are disabled. See the [compiled sha
   Each byte overload requires a nonblank `identity`, with `ArgumentException` for empty or whitespace identities
   and `ArgumentNullException` for null. The strict overload can refuse invalid metadata earlier through
   `GltfDecodeRefusal` with `GltfDecodeStatus.Invalid`, before model reading.
+  The ordinary material-reading overloads (`LoadWithMaterial`, `LoadPartsWithMaterials` and their skinned and
+  flattened forms) load a texture whose image data is corrupt or unsupported as an absent map, and the part
+  renders without it. An unavailable or incompatible native image library is not image data. Those overloads
+  then throw `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and its `BackendFailure` record
+  (reason, runtime identifier, expected ABI and actual ABI), so a stale install never yields untextured
+  models. Loads joined to the same in-flight image decode receive the same exception, and the failure is not
+  remembered. The strict overload reports it as `GltfDecodeRefusal`, see
+  [strict decoder capacity](#strict-decoder-capacity).
   `GltfImportDataException` derives from `MalformedDataException` in Primitives. Catch the base to handle
   malformed data across engine families, or the concrete type to inspect `GltfImportRefusal`.
   Strict validation, missing triangles, missing skins and invalid skin joints carry `GltfImportRefusal` on

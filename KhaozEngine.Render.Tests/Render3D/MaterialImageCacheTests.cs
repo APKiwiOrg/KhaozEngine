@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -21,23 +22,38 @@ public sealed class MaterialImageCacheTests
         using var decode = new GatedDecode(failFirst: false);
         var cache = new MaterialImageCache(decode.Decode, _ => decode.Joined.Set());
 
-        (MaterialImageSource? first, MaterialImageSource? second) = await decode.TwoMisses(cache);
+        (Task<MaterialImageSource?> first, Task<MaterialImageSource?> second) = await decode.TwoMisses(cache);
 
-        Assert.NotNull(first);
-        Assert.Same(first, second);
+        Assert.NotNull(await first);
+        Assert.Same(await first, await second);
         Assert.Equal(1, decode.Calls);
     }
 
-    [Fact]
-    public async Task A_failed_decode_reaches_its_waiter_and_the_next_miss_decodes_again()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_decode_reaches_its_waiter_and_the_next_miss_decodes_again(bool backendUnavailable)
     {
-        using var decode = new GatedDecode(failFirst: true);
+        var failure = new NativeImageBackendFailure(NativeImageBackendStatus.AbiMismatch, "test-rid", 5, 4);
+        using var decode = new GatedDecode(failFirst: true, backendUnavailable
+            ? new ImageDecodeException(ImageDecodeStatus.BackendUnavailable, "stale", failure) : null);
         var cache = new MaterialImageCache(decode.Decode, _ => decode.Joined.Set());
 
-        (MaterialImageSource? first, MaterialImageSource? second) = await decode.TwoMisses(cache);
+        (Task<MaterialImageSource?> first, Task<MaterialImageSource?> second) = await decode.TwoMisses(cache);
 
-        Assert.Null(first);
-        Assert.Null(second);
+        foreach (Task<MaterialImageSource?> miss in new[] { first, second })
+        {
+            if (!backendUnavailable)
+            {
+                Assert.Null(await miss);
+                continue;
+            }
+
+            var refusal = await Assert.ThrowsAsync<ImageDecodeException>(() => miss);
+            Assert.Equal(ImageDecodeStatus.BackendUnavailable, refusal.Status);
+            Assert.Equal(failure, refusal.BackendFailure);
+        }
+
         Assert.Equal(1, decode.Calls);
 
         MaterialImageSource? retried = cache.Resolve(Identity, decode.Png);
@@ -48,9 +64,8 @@ public sealed class MaterialImageCacheTests
         Assert.Equal(2, decode.Calls);
     }
 
-    /// <summary>A decode seam whose first call parks until released, and which fails that call on request. Later
-    /// calls decode at once, which is what a cache that does not coordinate would make the second caller do.</summary>
-    sealed class GatedDecode(bool failFirst) : IDisposable
+    /// <summary>A decode seam whose first call parks until released, then fails or throws on request.</summary>
+    sealed class GatedDecode(bool failFirst, Exception? thrown = null) : IDisposable
     {
         readonly ManualResetEventSlim _entered = new();
         readonly ManualResetEventSlim _release = new();
@@ -65,12 +80,12 @@ public sealed class MaterialImageCacheTests
             if (Interlocked.Increment(ref _calls) > 1) return MaterialImageSource.TryCreate(identity, encoded);
             _entered.Set();
             _release.Wait();
+            if (thrown is not null) throw thrown;
             return failFirst ? null : MaterialImageSource.TryCreate(identity, encoded);
         }
 
-        /// <summary>Two loads of one identity: the first parks inside its decode, the second starts only then, and
-        /// the first is released only once the second has joined it or has finished without joining.</summary>
-        internal async Task<(MaterialImageSource? First, MaterialImageSource? Second)> TwoMisses(MaterialImageCache cache)
+        /// <summary>Two finished loads of one identity, the first released only once the second joined its decode.</summary>
+        internal async Task<(Task<MaterialImageSource?> First, Task<MaterialImageSource?> Second)> TwoMisses(MaterialImageCache cache)
         {
             Task<MaterialImageSource?> first = Task.Run(() => cache.Resolve(Identity, Png));
             Task<MaterialImageSource?>? second = null;
@@ -86,7 +101,8 @@ public sealed class MaterialImageCacheTests
             {
                 _release.Set();
             }
-            return (await first, await second!);
+            await ((Task)Task.WhenAll(first, second!)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            return (first, second!);
         }
 
         public void Dispose()

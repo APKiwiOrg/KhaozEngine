@@ -12573,7 +12573,9 @@ original exceptions, and strict validation keeps `GltfImportStateException` with
 Every byte overload requires a nonblank `identity`. Null throws `ArgumentNullException`, and empty or whitespace
 throws `ArgumentException`. The strict overload's metadata admission can refuse earlier with `GltfDecodeRefusal`
 and `GltfDecodeStatus.Invalid`. Its image decode refuses with `GltfDecodeStatus.BackendUnavailable` and the
-codec's `BackendFailure` record when the native image library is unavailable or incompatible.
+codec's `BackendFailure` record when the native image library is unavailable or incompatible. The ordinary
+material-reading overloads keep corrupt or unsupported image data as an absent map, and throw
+`ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and the same record for that library failure.
 `PropLoader` normalization uses `PropLoadRefusal.DeclaredHeightOutsideRange`, `NoMeasurableHeight` or
 `ScaleOutsideRange` with the declared or measured values and validation bounds. Empty material parts use
 `PropLoadArgumentException`, `PropLoadRefusal.MaterialPartsEmpty`, `PartCount` and `ParamName`.

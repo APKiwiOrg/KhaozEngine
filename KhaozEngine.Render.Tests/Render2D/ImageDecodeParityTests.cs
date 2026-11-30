@@ -95,6 +95,7 @@ public class ImageDecodeParityTests
     [InlineData("two-images", "budget-release")]
     [InlineData("map-material", "composed-count")]
     [InlineData("map-tiers", "composed-count")]
+    [InlineData("corrupt-image", "absent-map")]
     public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format, string scenario)
     {
         string managed = await ImageDecodeProcess.Run("managed", scenario, format);

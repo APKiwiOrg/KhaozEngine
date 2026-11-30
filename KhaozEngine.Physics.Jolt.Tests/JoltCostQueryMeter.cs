@@ -14,12 +14,14 @@ internal sealed class JoltCostQueryMeter(JoltPhysicsWorld world) : IPhysicsWorld
     internal QueryCounts Counts => new(_footprints, _sweeps, _penetrations, _rays);
     internal long AllocatedBytes { get; private set; }
     internal bool CompleteFootprints { get; private set; }
+    internal int DistinctProposalPaths { get; private set; }
 
     internal void Reset()
     {
         _footprints = _sweeps = _penetrations = _rays = 0;
         AllocatedBytes = 0;
         CompleteFootprints = true;
+        DistinctProposalPaths = 0;
     }
 
     public IPhysicsQueryLease AcquireQueryReadLease() => world.AcquireQueryReadLease();
@@ -28,6 +30,9 @@ internal sealed class JoltCostQueryMeter(JoltPhysicsWorld world) : IPhysicsWorld
         Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter = default)
     {
         _footprints++;
+        if (request.AxisProposal.Start.Position != request.FootProposal.Start.Position &&
+            request.AxisProposal.Probe.Radius != request.FootProposal.Probe.Radius)
+            DistinctProposalPaths++;
         using var measurement = Measure();
         var result = world.QuerySupportFootprint(lease, request, members, joins, filter);
         CompleteFootprints &= result.Status == CapsuleFeatureStatus.Complete && result.Witnesses > 0;

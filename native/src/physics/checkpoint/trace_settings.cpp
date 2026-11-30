@@ -291,7 +291,7 @@ khaoz_status World::read_trace_settings(uint8_t* dst, uint32_t cap, khaoz_counts
         fields.group("solverOrder").bits(indexed("body", i), body_order[i].second);
 
     trace_contact_cache(fields.group("contactCache"), physics_, live_bodies);
-    for (const auto& path : completed_.solve_order)
+    for (const auto& path : completed_.solved_contacts())
         fields.group("solveOrder").bits(path, 1);
 
     std::vector<const ConstraintEntry*> joints;

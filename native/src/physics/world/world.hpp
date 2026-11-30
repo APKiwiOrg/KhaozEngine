@@ -207,6 +207,7 @@ class World {
     void restore_tick(CheckpointReader& in);
     khaoz_token checkpoint_token(khaoz_token source) const noexcept;
 
+    khaoz_status apply_single_velocity(const khaoz_batch_view& batch, khaoz_operation_error& error);
     khaoz_status apply_single_target(const khaoz_batch_view& batch, khaoz_operation_error& error);
     void prepare_rigid_response();
     void finish_rigid_response();
@@ -231,6 +232,9 @@ class World {
         CostVector<khaoz_body_record> bodies;
         CostVector<khaoz_contact_record> contacts;
         CostVector<CostString> solve_order;
+        size_t solve_order_count = 0;
+
+        auto solved_contacts() const noexcept { return std::span(solve_order).first(solve_order_count); }
         CostLeafBounds leaves;
         CostVector<PlacedGeometry> leaf_placements;
     };
@@ -261,6 +265,14 @@ class World {
     uint32_t contact_capacity_;
     uint32_t worker_mode_;
     bool faulted_ = false;
+    struct SolveIsland {
+        std::pair<uint32_t, uint64_t> key;
+        size_t first;
+        size_t count;
+    };
+
+    CostVector<SolveContact> solve_rows_;
+    CostVector<SolveIsland> solve_islands_;
     Tick completed_;
     Tick pending_;
     uint64_t writer_ = 0;

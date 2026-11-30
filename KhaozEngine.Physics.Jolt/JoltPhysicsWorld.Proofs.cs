@@ -207,15 +207,29 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
         return PhysicsEvidenceStatus.Unavailable;
     }
 
+    internal int LastFootprintPolygonPeak => _footprintWorkspaces.LastPeakPolygons;
+    internal int RetainedFootprintPolygons => _footprintWorkspaces.RetainedPolygons;
+
+    internal int ReservedProofIndexLeaves => _proofEvidence.ReservedIndexLeaves;
+
+    internal PhysicsEvidenceStatus CollectLiveCandidatesForTests(IPhysicsQueryLease lease, in PhysicsAabb bounds,
+        QueryFilter filter, Span<int> candidates, out int required)
+    {
+        using var read = EnterProof(null, lease);
+        var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
+        return PhysicsCandidateIndex.Collect(snapshot, bounds, Selection(null, filter), candidates, out required);
+    }
+
     internal PhysicsEvidenceSnapshot? ReadProofSnapshot(IPhysicsQueryLease lease)
     {
         using var read = EnterProof(null, lease);
-        return _proofEvidence.ReadLive(_geometryGeneration);
+        return _proofEvidence.ReadLive(_geometryGeneration)?.Copy();
     }
 
     internal int[] ReadAuthoredBoundary(IPhysicsQueryLease lease, StaticHandle owner)
     {
-        var snapshot = ReadProofSnapshot(lease);
+        using var read = EnterProof(null, lease);
+        var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
         if (snapshot is null) return [];
         foreach (ref readonly var leaf in snapshot.Leaves)
         {

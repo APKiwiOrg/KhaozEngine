@@ -91,8 +91,10 @@ internal static partial class PhysicsProofQueries
         var status = PhysicsCandidateIndex.Collect(snapshot, bounds, statics, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return scratch.Refused(FeatureStatus(status));
         var retained = candidates[..count];
-        if (!ReconstructProposals(snapshot!, retained, request, bounds, scratch, geometry))
+        scratch.RepresentedWalk.Begin(snapshot!.Leaves, retained);
+        if (!ReconstructProposals(snapshot, retained, request, bounds, scratch, geometry))
             return scratch.Refused(CapsuleFeatureStatus.Unresolved);
+        if (!scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
         int work = count;
         var evaluated = CollectFootprint(snapshot!, retained, scratch, geometry, bounds, ref work);
         if (evaluated == CapsuleFeatureStatus.Complete && count > 0 && scratch.BeginBelowBandPass())
@@ -105,30 +107,51 @@ internal static partial class PhysicsProofQueries
     static CapsuleFeatureStatus CollectFootprint(PhysicsEvidenceSnapshot snapshot, ReadOnlySpan<int> candidates,
         SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry, PhysicsAabb bounds, ref int work)
     {
-        geometry.Reset();
         ReadOnlySpan<double> low = [bounds.Lower.X, bounds.Lower.Y, bounds.Lower.Z];
         ReadOnlySpan<double> high = [bounds.Upper.X, bounds.Upper.Y, bounds.Upper.Z];
-        foreach (int candidate in candidates)
+        for (int i = 0; i < candidates.Length; i++)
         {
-            ref readonly var leaf = ref snapshot.Leaves[candidate];
+            ref readonly var leaf = ref snapshot.Leaves[candidates[i]];
             if (scratch.WorkFailed) return CapsuleFeatureStatus.Unsupported;
-            scratch.Polygons.Clear();
-            scratch.Curves.Clear();
-            var captured = CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
-                low, high, 0, footprint: true, ref work);
+            int firstPolygon = scratch.PolygonPool.RentedCount;
+            int firstMember = scratch.MemberCount;
+            var captured = ReadFootprintSource(i, leaf, scratch, geometry, low, high, ref work);
             if (captured != CapsuleFeatureStatus.Complete) return captured;
             var collected = scratch.CollectSource(new(leaf.LogicalBodyId));
             if (collected != CapsuleFeatureStatus.Complete) return collected;
+            if (!scratch.RepresentedWalk.ReusesGeometry) scratch.KeepMemberPolygons(firstPolygon, firstMember);
         }
         return CapsuleFeatureStatus.Complete;
+    }
+
+    static CapsuleFeatureStatus ReadFootprintSource(int index, in AdmittedColliderLeaf leaf,
+        SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry,
+        ReadOnlySpan<double> low, ReadOnlySpan<double> high, ref int work)
+    {
+        scratch.Polygons.Clear();
+        scratch.Curves.Clear();
+        var walk = scratch.RepresentedWalk;
+        if (walk.ReusesGeometry && walk.TryRead(index, scratch.Polygons, scratch.Curves, ref work))
+            return work <= PhysicsCandidateIndex.MaximumWork ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.Unresolved;
+        using var source = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedSourceWalk);
+        geometry.Reset();
+        int before = work;
+        var status = CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
+            low, high, 0, footprint: true, ref work);
+        if (status == CapsuleFeatureStatus.Complete && walk.ReusesGeometry)
+            walk.Store(index, scratch.Polygons, scratch.Curves, work - before);
+        return status;
     }
 
     static CapsuleFeatureStatus CaptureSupport(in AdmittedColliderLeaf leaf, CapsuleFeatureCaptureScratch scratch,
         SupportPolygonPool pool, List<SupportPolygon> polygons, List<SupportCurvedLeaf> curves,
         ReadOnlySpan<double> low, ReadOnlySpan<double> high, double reach, bool footprint, ref int work)
     {
-        if (leaf.ErrorMetres != 0 || !PhysicsLeafGeometry.TryMap(leaf, out var map)) return CapsuleFeatureStatus.Unresolved;
         StaticHandle owner = new(leaf.LogicalBodyId);
+        if (footprint && leaf.SupportForm is { } form && !SupportReferenceEvaluation.Active)
+            return form.Collect(owner, pool, polygons, curves, low, high, ref work);
+        if (leaf.ErrorMetres != 0 || !PhysicsLeafGeometry.TryMap(leaf, out var map)) return CapsuleFeatureStatus.Unresolved;
+        using var capture = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedSupportCapture);
         if (PhysicsLeafGeometry.TryCurved(leaf.Represented, out var kind, out float radius, out float half))
             return radius <= 64f && half <= 64f
                 ? SupportCurvedGeometry.Leaf(kind, radius, half, leaf.Pose.Position, leaf.LeafId, map, curves, leaf.AuthoredFeatureIds.ToArray())

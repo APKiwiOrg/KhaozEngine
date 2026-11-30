@@ -13,6 +13,7 @@ internal sealed class JoltWorldGate
         internal int Writes;
         internal bool QueryLease;
         internal bool MutationLease;
+        internal IPhysicsBorrowedQueryLeaseState? TransientLease;
     }
 
     private readonly object _sync = new();
@@ -130,6 +131,7 @@ internal sealed class JoltWorldGate
 
     internal readonly struct Interval(JoltWorldGate gate, Holder holder, bool write, bool explicitLease) : IDisposable
     {
+        internal Holder ThreadHolder => holder;
         internal bool IsHeld => write ? holder.MutationLease : holder.QueryLease;
 
         public void Dispose()

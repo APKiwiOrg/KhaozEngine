@@ -33,6 +33,8 @@ internal partial class SupportFootprintProof
     }
     readonly SupportTangentKernel _contactKernel = new();
     internal readonly List<SupportPolygon> Polygons = [];
+    private RepresentedFootprintWalk? _representedWalk;
+    internal RepresentedFootprintWalk RepresentedWalk => _representedWalk ??= new();
     readonly SupportProposalVerdict[] _verdicts = new SupportProposalVerdict[2];
     readonly FeaturePoint[] _contactStarts = new FeaturePoint[2], _contactEnds = new FeaturePoint[2],
         _contactDirections = new FeaturePoint[2];
@@ -78,6 +80,7 @@ internal partial class SupportFootprintProof
 
     /// <summary>Lets CurvedWork verify that admission retained a member before injecting a refusal.</summary>
     internal int MemberCountForTests => _count;
+    internal int MemberCount => _count;
 
     /// <summary>Lets CurvedWork verify the below-band pass used by its late-refusal regression.</summary>
     internal bool BelowBandPassForTests => _belowBandPass;
@@ -101,13 +104,6 @@ internal partial class SupportFootprintProof
     }
 
     internal float ProposalContactBand => _request.ContactBand;
-
-    internal void RecycleProposalGeometry()
-    {
-        Polygons.Clear();
-        Curves.Clear();
-        PolygonPool.Reset();
-    }
 
     internal GeometrySign CurvedProposalHeight(in SupportCurvedLeaf leaf, int part,
         in SupportFootprintProposal proposal, out GeometryInterval height) =>
@@ -186,16 +182,22 @@ internal partial class SupportFootprintProof
     bool ContactHeight(SupportPolygon polygon, int index, bool sourceHeight = false)
     {
         SupportFootprintProposal proposal = index == 0 ? _request.AxisProposal : _request.FootProposal;
-        // The rectangle certificate reproduces the source-height evaluation only.
-        if (!sourceHeight || !SupportRectangleContact.TryLowest(polygon, proposal, out GeometrySign height,
-            out GeometryInterval bounds))
-            height = SupportFootprintProposalGeometry.Lowest(polygon, proposal, out bounds, sourceHeight);
+        if (!sourceHeight || !polygon.TryProposalHeight(index, out var height, out var bounds))
+            height = ProposalHeight(polygon, proposal, sourceHeight, out bounds);
         if (height == GeometrySign.Unresolved) return false;
         if (height != GeometrySign.Positive) return true;
         _contactLow[index] = _hasContactGeometry[index] ? Math.Max(_contactLow[index], bounds.Lower) : bounds.Lower;
         _contactHigh[index] = _hasContactGeometry[index] ? Math.Max(_contactHigh[index], bounds.Upper) : bounds.Upper;
         _hasContactGeometry[index] = true;
         return true;
+    }
+
+    internal static GeometrySign ProposalHeight(SupportPolygon polygon, in SupportFootprintProposal proposal,
+        bool sourceHeight, out GeometryInterval bounds)
+    {
+        using var height = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedProposalHeight);
+        return sourceHeight && SupportRectangleContact.TryLowest(polygon, proposal, out var sign, out bounds)
+            ? sign : SupportFootprintProposalGeometry.Lowest(polygon, proposal, out bounds, sourceHeight);
     }
 
     GeometrySign CurvedContactMember(StaticHandle owner, in SupportCurvedLeaf leaf, int part, int index)
@@ -221,6 +223,26 @@ internal partial class SupportFootprintProof
 
     bool RefineContact(in Member member, int index) => member.Polygon is { } polygon ?
         ContactHeight(polygon, index, sourceHeight: true) : CurvedContactHeight(member.Curved, member.Part, index);
+
+    internal void KeepMemberPolygons(int firstPolygon, int firstMember)
+    {
+        int count = 0;
+        for (int i = firstMember; i < _count; i++)
+            if (_members[i].Polygon is { } polygon)
+                _sourceMembers[count++] = polygon;
+        var retained = _sourceMembers.AsSpan(0, count);
+        PolygonPool.KeepFrom(firstPolygon, retained);
+        retained.Clear();
+    }
+
+    internal void TrimOversizedGeometry()
+    {
+        const int limit = SupportFootprintResult.MaximumElements;
+        if (PolygonPool.RetainedCount <= limit) return;
+        PolygonPool.Trim(limit);
+        Polygons.Clear();
+        if (Polygons.Capacity > limit) Polygons.Capacity = limit;
+    }
 
     internal CapsuleFeatureStatus CollectSource(StaticHandle owner)
     {

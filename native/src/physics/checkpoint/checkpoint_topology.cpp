@@ -334,8 +334,8 @@ void World::save_tick(CheckpointWriter& out) const {
     out.count(tick.contacts.size());
     for (const auto& row : tick.contacts)
         contact_record(out, row);
-    out.count(tick.solve_order.size());
-    for (const auto& name : tick.solve_order) {
+    out.count(tick.solved_contacts().size());
+    for (const auto& name : tick.solved_contacts()) {
         out.count(name.size());
         for (const auto byte : name)
             out(uint8_t(byte));
@@ -364,6 +364,7 @@ void World::restore_tick(CheckpointReader& in) {
     for (auto& row : tick.contacts)
         contact_record(in, row);
     const auto order_count = in.count(5);
+    tick.solve_order_count = order_count;
     tick.solve_order.reserve(order_count);
     for (uint32_t i = 0; i < order_count; ++i) {
         const auto name = in.blob();

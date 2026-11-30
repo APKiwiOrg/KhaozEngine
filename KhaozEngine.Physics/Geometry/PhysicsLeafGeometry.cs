@@ -63,6 +63,11 @@ internal static class PhysicsLeafGeometry
     internal static CapsuleFeatureStatus Polyhedron(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map,
         CapsuleFeatureCaptureScratch? scratch, out CapsuleFeaturePolyhedron? polyhedron)
     {
+        if (!SupportReferenceEvaluation.Active && leaf.SupportForm?.Solid is { } cached)
+        {
+            polyhedron = cached;
+            return CapsuleFeatureStatus.Complete;
+        }
         polyhedron = null;
         Vector3[] local;
         int[][] faces;

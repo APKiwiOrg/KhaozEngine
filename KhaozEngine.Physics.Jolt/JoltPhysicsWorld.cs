@@ -32,11 +32,23 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
     private bool _faulted;
     private long _geometryGeneration;
     private long _staticGeneration;
-    private TickEvidence _evidence = TickEvidence.Empty;
+    private TickEvidence _evidence;
+    private TickReadback _completedReadback = new();
+    private TickReadback _pendingReadback = new();
 
-    private sealed record TickEvidence(ulong Tick, khaoz_body_record[] Bodies, khaoz_contact_record[] Contacts)
+    private readonly record struct TickEvidence(ulong Tick, ReadOnlyMemory<khaoz_body_record> Bodies,
+        ReadOnlyMemory<khaoz_contact_record> Contacts);
+
+    private sealed class TickReadback
     {
-        internal static readonly TickEvidence Empty = new(0, [], []);
+        internal khaoz_body_record[] Bodies = [];
+        internal khaoz_contact_record[] Contacts = [];
+
+        internal void Reserve(int bodyCount, int contactCount)
+        {
+            if (Bodies.Length < bodyCount) Bodies = new khaoz_body_record[bodyCount];
+            if (Contacts.Length < contactCount) Contacts = new khaoz_contact_record[contactCount];
+        }
     }
 
     private JoltPhysicsWorld(NativeWorldHandle native, EvidenceReadInterceptor? evidenceReadInterceptor)
@@ -46,7 +58,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         _proofEvidence = new(this);
     }
 
-    internal IReadOnlyDictionary<int, khaoz_installed_shape> InstalledStatics => _statics;
+    internal Dictionary<int, khaoz_installed_shape> InstalledStatics => _statics;
 
     internal khaoz_geometry_manifest[] CopyShapeManifest(ulong shape)
     {
@@ -109,14 +121,14 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
     {
         using var read = _gate.EnterRead();
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _evidence.Bodies;
+        return _evidence.Bodies.ToArray();
     }
 
     internal ReadOnlyMemory<khaoz_contact_record> ReadCompletedContacts()
     {
         using var read = _gate.EnterRead();
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _evidence.Contacts;
+        return _evidence.Contacts.ToArray();
     }
 
     internal ReadOnlyMemory<khaoz_leaf_bounds> ReadCompletedLeafBounds()
@@ -159,8 +171,8 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         ulong completed = 0;
         try
         {
-            var bodies = CopyTick<khaoz_body_record>(pending, khaoz_record_kind.KHAOZ_RECORD_BODY);
-            var contacts = CopyTick<khaoz_contact_record>(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT);
+            var bodies = CopyTick(pending, khaoz_record_kind.KHAOZ_RECORD_BODY, ref _pendingReadback.Bodies);
+            var contacts = CopyTick(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT, ref _pendingReadback.Contacts);
 #if KHAOZ_MANAGED_COST_PROBES
             long proofStart = JoltCostScope.Mark();
             long priorCopies = JoltCostScope.CopyTicks;
@@ -170,6 +182,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
 #if KHAOZ_MANAGED_COST_PROBES
             JoltCostScope.Published(proofStart, priorCopies);
 #endif
+            _completedReadback.Reserve(bodies.Length, contacts.Length);
             var evidence = new TickEvidence(pending, bodies, contacts);
             if (!sessions.IsEmpty)
             {
@@ -189,6 +202,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
 #endif
             _proofEvidence.Published(generation, staged);
             _evidence = evidence;
+            (_completedReadback, _pendingReadback) = (_pendingReadback, _completedReadback);
             _geometryGeneration = generation;
 #if KHAOZ_MANAGED_COST_PROBES
             JoltCostScope.Published(proofStart, priorCopies);
@@ -226,7 +240,9 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         _statics.Clear();
         _dynamics.Clear();
         _constraints.Clear();
-        _evidence = TickEvidence.Empty;
+        _evidence = default;
+        _completedReadback.Bodies = _pendingReadback.Bodies = [];
+        _completedReadback.Contacts = _pendingReadback.Contacts = [];
         _proofEvidence.Clear();
     }
 }

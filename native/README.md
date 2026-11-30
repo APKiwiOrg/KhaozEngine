@@ -142,8 +142,9 @@ Jolt. Each tick applies commands, steps, runs the contact controller and ground 
 body and query results, and orders them by logical index. The receipt records the common input
 digest and observed work for each case. The warmed window excludes installation. Product CI
 compiles both cost projects and keeps its ordinary tests on Bepu.
-The Jolt allocation regression runs the same scene and controller through both recipes and measures
-caller-thread allocation inside the dependent queries.
+The physics smoke receipt records caller-thread allocation by tick phase for both backends.
+The Jolt regression runs the same replay and requires zero caller-thread allocation for the full
+warm tick in each recipe.
 
 Build the detached fallback host before running the cloth smoke or the cost receipt tests.
 The host uses the pinned reference checkout and fake GPU resources. Product projects retain
@@ -362,8 +363,11 @@ solver hull faces and authored mesh triangles. It also counts the expected entri
 generation. `KHAOZ_RECORD_LEAF_BOUNDS` addresses a pending or completed tick.
 `KHAOZ_RECORD_LIVE_LEAF_BOUNDS` takes a geometry generation in the tick argument and reads the live
 scene between steps, including installation and removal. The proof publisher checks the complete
-install manifest, shape tokens, generation and outward bounds before admitting this geometry to the engine's immutable candidate index. A step stages the proof
-snapshot from pending rows and swaps it inside the same writer interval as native tick publication.
+install manifest, shape tokens, generation and outward bounds before admitting this geometry to the candidate
+index. A step copies native records into reusable managed buffers and stages a separate proof snapshot.
+It publishes both inside the same writer interval as the native tick. Native pending and completed
+readbacks retain capacity across swaps, including the ordered contact trace. The snapshot is stable for the
+read interval, and completed body and contact reads return independent copies.
 An incomplete stage faults the pending tick and retains the last completed tick and generation.
 Every two-phase evidence copy checks its written and required counts before consuming the payload.
 Mismatches throw `PhysicsEvidencePublicationException` with the count diagnostics.
@@ -376,9 +380,20 @@ The owner and its selected views expose the shared certified sweep, capsule feat
 and support footprint proofs. Contact queries reconstruct signed samples from the installed leaves and
 their finite features. Ambiguous configurations and exhausted work limits refuse without publishing a
 prefix. Footprint proposals reconstruct the first contact from the selected represented features.
-Jolt footprint queries reuse proof and geometry scratch per world and querying thread. World disposal
-releases the retained scratch. Proposal start checks initialize the exact sweep workspace on first use
-of the general sweep route.
+The first authenticated publication for an installed static leaf captures its represented polyhedron
+and footprint geometry. Later snapshots reuse those forms while the placement is bit-identical.
+Removal retires the installed form, and rebase rebuilds it in the new frame. Each footprint request
+still evaluates the proposal start, path and endpoints against that geometry. The publisher prepares
+separate bounds trees for static and moving leaves. Bounded queries traverse overlapping bounds and
+restore installed leaf order. Unbounded evidence selection scans the leaves once in installed order.
+Disposal releases index storage for both publication buffers. The snapshot retains inadmissible leaves
+so selection refusals still apply outside the query bounds. Proposal and member evaluation share faces and heights
+within the footprint capacity. Dense queries recycle proposal scratch per source and retain only
+member polygons between source walks. The workspace drops surplus polygons before returning to the pool. Queries borrow proof scratch
+per world and querying thread. The direct contact controller's read token identifies a single
+acquisition. Evidence and disposal are tied to that acquisition even within one world generation.
+Validation authenticates the requested receiver and the acquisition. Caller-owned leases retain
+their separate identities.
 Ordinary cast tolerances do not supply proof evidence. An exact endpoint contact is part of
 the closed proposal path. Support and closest-feature proofs carry authored addresses as internal
 evidence alongside the public result IDs. Both backends map cooked hull faces, edges and vertices

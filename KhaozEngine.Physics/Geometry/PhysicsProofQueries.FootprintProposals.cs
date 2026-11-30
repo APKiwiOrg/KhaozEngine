@@ -10,28 +10,26 @@ internal static partial class PhysicsProofQueries
         in SupportFootprintRequest request, PhysicsAabb bounds, SupportFootprintProof scratch,
         CapsuleFeatureCaptureScratch geometry)
     {
+        using var walk = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedProposalWalk);
         var axis = new DownwardProposal(request.AxisProposal);
         var foot = new DownwardProposal(request.FootProposal);
         var sweepWork = new CapsuleSweepWork();
         int work = candidates.Length;
         ReadOnlySpan<double> low = [bounds.Lower.X, bounds.Lower.Y, bounds.Lower.Z];
         ReadOnlySpan<double> high = [bounds.Upper.X, bounds.Upper.Y, bounds.Upper.Z];
-        foreach (int candidate in candidates)
+        for (int i = 0; i < candidates.Length; i++)
         {
-            ref readonly var leaf = ref snapshot.Leaves[candidate];
+            ref readonly var leaf = ref snapshot.Leaves[candidates[i]];
             bool axisRelevant = axis.CanReach(leaf.Bounds);
             bool footRelevant = foot.CanReach(leaf.Bounds);
             if (!axisRelevant && !footRelevant) continue;
-            geometry.Reset();
-            scratch.RecycleProposalGeometry();
-            if (CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
-                low, high, 0, footprint: true, ref work) != CapsuleFeatureStatus.Complete)
+            if (!scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
+            if (ReadFootprintSource(i, leaf, scratch, geometry, low, high, ref work) != CapsuleFeatureStatus.Complete)
                 return false;
-            if ((axisRelevant && !axis.Collect(leaf, scratch, ref sweepWork)) ||
-                (footRelevant && !foot.Collect(leaf, scratch, ref sweepWork))) return false;
+            if ((axisRelevant && !axis.Collect(0, leaf, scratch, ref sweepWork)) ||
+                (footRelevant && !foot.Collect(1, leaf, scratch, ref sweepWork))) return false;
         }
 
-        scratch.RecycleProposalGeometry();
         return axis.Finish(0, scratch) && foot.Finish(1, scratch);
     }
 
@@ -67,7 +65,7 @@ internal static partial class PhysicsProofQueries
                 dx.Square().Add(dz.Square()).Lower <= _radiusSquared;
         }
 
-        internal bool Collect(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch, ref CapsuleSweepWork work)
+        internal bool Collect(int index, in AdmittedColliderLeaf leaf, SupportFootprintProof scratch, ref CapsuleSweepWork work)
         {
             bool identityBox = leaf.Represented is BoxShape && IdentityBox(leaf);
             bool needsInitialContact = false, exactLeafStart = false, earlierLeafContact = false;
@@ -76,8 +74,8 @@ internal static partial class PhysicsProofQueries
             if (_invalidStart) return true;
             foreach (var polygon in scratch.Polygons)
             {
-                if (!SupportRectangleContact.TryLowest(polygon, _proposal, out var sign, out var height))
-                    sign = SupportFootprintProposalGeometry.Lowest(polygon, _proposal, out height, sourceHeight: true);
+                var sign = SupportFootprintProof.ProposalHeight(polygon, _proposal, sourceHeight: true, out var height);
+                if (!SupportReferenceEvaluation.Active) polygon.RememberProposalHeight(index, sign, height);
                 if (!Include(sign, height, ref exactLeafStart, ref earlierLeafContact)) return false;
             }
             foreach (var curved in scratch.Curves)

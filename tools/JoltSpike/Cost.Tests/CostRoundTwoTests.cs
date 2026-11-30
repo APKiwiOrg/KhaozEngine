@@ -17,6 +17,19 @@ public sealed class CostRoundTwoTests
         Assert.Equal(JsonValueKind.Null, receipt.RootElement.GetProperty("clockFrequencyHz").ValueKind);
     }
 
+    [Theory]
+    [InlineData("tile")]
+    [InlineData("active-dynamics")]
+    public void WarmPhysicsTickDoesNotAllocateNativeBridgeStorage(string recipe)
+    {
+        using var receipt = JsonDocument.Parse(CostSmokeReceipts.Read("physics"));
+        var row = Assert.Single(receipt.RootElement.GetProperty("result").GetProperty("nativeWork").EnumerateArray(),
+            row => row.GetProperty("case").GetString() == recipe);
+        var counters = row.GetProperty("counters");
+        Assert.Equal(0ul, counters.GetProperty("bridgeAllocations").GetUInt64());
+        Assert.Equal(0ul, counters.GetProperty("bridgeBytes").GetUInt64());
+    }
+
     [Fact]
     public void ColdLedgerCountsRealNativeCooksAndExplainsBepuUnmanagedAttribution()
     {

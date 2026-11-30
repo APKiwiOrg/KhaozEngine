@@ -17,7 +17,8 @@ internal sealed record WorkObservation(string Case, string Backend, string Diges
 
 internal sealed record PhysicsCostSummary(WorkObservation[] Observations, PhysicsTickSample[] AttributionSamples,
     PhysicsColdCook[]? ColdWork = null, PhysicsFirstUse[]? FirstUse = null,
-    PhysicsNativeWork[]? NativeWork = null, PhysicsScoreSample[]? ScoringSamples = null)
+    PhysicsNativeWork[]? NativeWork = null, PhysicsScoreSample[]? ScoringSamples = null,
+    PhysicsCountSample[]? CountSamples = null)
 {
     internal bool Matched => Observations.Length != 0 && Observations.GroupBy(row => row.Case).All(pair =>
     {
@@ -37,7 +38,8 @@ internal readonly record struct PhysicsScoreSample(string Case, string Backend, 
 internal readonly record struct PhysicsTickSample(string Case, string Backend, int Tick, CostWindow Cost,
     long CommandsTicks, long StepAndBackendCopyTicks, long ControllerAndQueryTicks, long ResultCopyTicks, long OrderingTicks,
     JoltCostObservation? Native, UnmanagedAttribution Unmanaged);
-internal readonly record struct PhysicsPhases(long Commands, long Step, long Queries, long Copy, long Ordering);
+internal readonly record struct PhysicsCountSample(string Case, string Backend, int Tick, PhysicsTickPhases ManagedBytes,
+    PhysicsSupportWork SupportWork);
 
 internal static class PhysicsTickCost
 {
@@ -57,6 +59,7 @@ internal static class PhysicsTickCost
         using Process? process = pass == PhysicsCostPass.Attribution ? Process.GetCurrentProcess() : null;
         var observations = new List<WorkObservation>(width);
         var cook = new List<PhysicsColdCook>(width);
+        var countSamples = new List<PhysicsCountSample>(smoke ? width : 0);
         var nativeWork = new List<PhysicsNativeWork>(recipe.Cases.Length);
         var scoringSamples = new List<PhysicsScoreSample>(scoring ? width * count : 0);
         var attributionSamples = new List<PhysicsTickSample>(process is not null ? width * count : 0);
@@ -76,9 +79,10 @@ internal static class PhysicsTickCost
             }
             if (smoke)
             {
-                bepu.WarmTick(warm);
-                var work = jolt.AttributionTick(warm, null).Native!.Value;
-                nativeWork.Add(new(scenario, work));
+                countSamples.Add(bepu.CountTick(warm));
+                using var native = new JoltCostScope(true, false);
+                countSamples.Add(jolt.CountTick(warm));
+                nativeWork.Add(new(scenario, native.Finish()!.Value));
             }
             else
             {
@@ -102,7 +106,7 @@ internal static class PhysicsTickCost
             observations.Add(jolt.Observe());
         }
         var summary = new PhysicsCostSummary(observations.ToArray(), attributionSamples.ToArray(), cook.ToArray(),
-            firstUse, nativeWork.ToArray(), scoringSamples.ToArray());
+            firstUse, nativeWork.ToArray(), scoringSamples.ToArray(), countSamples.ToArray());
         if (!summary.Matched)
             throw new InvalidOperationException("Physics backends did not complete the matched workload.");
         return summary;
@@ -147,22 +151,19 @@ internal static class PhysicsTickCost
 
     private sealed class PhysicsCase : IDisposable
     {
-        private static readonly Comparison<BodyResult> ByLogicalIndex = (a, b) => a.Key.CompareTo(b.Key);
         private readonly IPhysicsWorld _world;
         private readonly PhysicsCostScene _scene;
-        private readonly BodyResult[] _results;
         private readonly PhysicsInputLedger _inputs = new();
         private readonly PhysicsCostTickInput[] _schedule;
         private readonly string _scenario;
         private readonly string _backend;
-        private int _commands, _steps, _queries, _copied, _ordered;
+        private PhysicsReplayTick _last;
 
         internal PhysicsCase(in PhysicsCostRecipe recipe, bool tile, string backend, string scenario, int ticks)
         {
             _backend = backend;
             _scenario = scenario;
             _scene = new(recipe, tile);
-            _results = new BodyResult[_scene.Bodies.Length];
             _world = CreateWorld(backend);
             _schedule = new PhysicsCostTickInput[ticks];
             for (int tick = 0; tick < ticks; tick++)
@@ -184,14 +185,14 @@ internal static class PhysicsTickCost
 
         internal void WarmTick(int tick)
         {
-            Execute(tick, false);
+            Execute(tick);
             Validate(tick);
         }
 
         internal PhysicsScoreSample ScoreTick(int tick)
         {
             long start = Stopwatch.GetTimestamp();
-            Execute(tick, false);
+            Execute(tick);
             long elapsed = Stopwatch.GetTimestamp() - start;
             Validate(tick);
             return new(_scenario, _backend, tick, elapsed);
@@ -203,7 +204,7 @@ internal static class PhysicsTickCost
             bool nativeBackend = _world is JoltPhysicsWorld;
             using var native = new JoltCostScope(nativeBackend, timed);
             var clock = timed ? CostClock.Start(process!) : default;
-            PhysicsPhases phases = Execute(tick, timed);
+            var phases = Execute(tick, timed ? PhysicsTickMeasure.Time : PhysicsTickMeasure.None);
             CostWindow window = timed ? clock.Finish(process!) : default;
             var counters = native.Finish();
             if (counters is { } cost)
@@ -214,59 +215,29 @@ internal static class PhysicsTickCost
                 phases.Ordering, counters, nativeBackend ? JoltUnmanaged : BepuUnmanaged);
         }
 
-        private PhysicsPhases Execute(int tick, bool measure)
+        internal PhysicsCountSample CountTick(int tick)
         {
-            PhysicsCostTickInput input = _schedule[tick];
-            long phase = measure ? Stopwatch.GetTimestamp() : 0;
-            _commands = _scene.ApplyCommands(_world, input);
-            long commands = Mark(measure, ref phase);
-            _world.Step(_scene.TickSeconds);
-            _steps = 1;
-            long step = Mark(measure, ref phase);
+            using var work = new JoltSupportWorkScope();
+            var bytes = Execute(tick, PhysicsTickMeasure.Bytes);
+            Validate(tick);
+            return new(_scenario, _backend, tick, bytes, work.Work);
+        }
 
-            _queries = _scene.AdvanceAgents(_world, input.Heading);
-            long queries = Mark(measure, ref phase);
-
-            for (int index = _scene.Bodies.Length - 1; index >= 0; index--)
-            {
-                var handle = _scene.Bodies[index];
-                Pose pose = _world.GetDynamicPose(handle);
-                _world.GetDynamicVelocity(handle, out Vector3 linear, out Vector3 angular);
-                _results[_scene.Bodies.Length - index - 1] = new(index, pose, linear, angular);
-            }
-            _copied = _results.Length + _queries;
-            long copy = Mark(measure, ref phase);
-            _results.AsSpan().Sort(ByLogicalIndex);
-            _ordered = _results.Length;
-            long ordering = Mark(measure, ref phase);
-
-            return new(commands, step, queries, copy, ordering);
+        private PhysicsTickPhases Execute(int tick, PhysicsTickMeasure measure = PhysicsTickMeasure.None)
+        {
+            _last = _scene.Replay(_world, _schedule[tick], measure);
+            return _last.Phases;
         }
 
         private void Validate(int tick)
         {
-            if (_queries != _scene.Agents.Length || Array.Exists(_scene.Agents, agent => !float.IsFinite(agent.Position.LengthSquared())) ||
-                (tick == 0 && _results[0].Pose.Position.Y >= _scene.Dynamics[0].Pose.Position.Y) ||
-                (_world is JoltPhysicsWorld jolt && jolt.CompletedTick != (ulong)tick + 1))
-                throw new InvalidOperationException("A scripted physics tick failed to advance bodies or find ground.");
-            for (int i = 0; i < _results.Length; i++)
-                if (_results[i].Key != i || !float.IsFinite(_results[i].Pose.Position.LengthSquared() +
-                    _results[i].Linear.LengthSquared() + _results[i].Angular.LengthSquared()))
-                    throw new InvalidOperationException("A scripted physics tick returned invalid ordered body results.");
+            _scene.Validate(_last, tick);
+            if (_world is JoltPhysicsWorld jolt && jolt.CompletedTick != (ulong)tick + 1)
+                throw new InvalidOperationException("A scripted physics tick did not publish the expected step.");
         }
 
         internal WorkObservation Observe() => new(_scenario, _backend, _inputs.Finish(),
-            _commands, _steps, _queries, _copied, _ordered);
-
-        private static long Mark(bool measure, ref long phase)
-        {
-            if (!measure)
-                return 0;
-            long next = Stopwatch.GetTimestamp();
-            long elapsed = next - phase;
-            phase = next;
-            return elapsed;
-        }
+            _last.Commands, 1, _last.Queries, _last.Copies, _last.Ordered);
 
         public void Dispose()
         {
@@ -274,6 +245,5 @@ internal static class PhysicsTickCost
             _world.Dispose();
         }
 
-        private readonly record struct BodyResult(int Key, Pose Pose, Vector3 Linear, Vector3 Angular);
     }
 }

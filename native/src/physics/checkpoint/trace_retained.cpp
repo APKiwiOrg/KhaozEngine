@@ -1,5 +1,7 @@
 #include "trace_fields.hpp"
 
+#include <charconv>
+
 #include <Jolt/Physics/Collision/Shape/CompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/DecoratedShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
@@ -26,11 +28,21 @@ class LiveContactFilter final : public JPH::StateRecorderFilter {
 
 } // namespace
 
-std::string shape_address(const BodyEntry& body, uint32_t packed) {
+void append_shape_address(CostString& address, const BodyEntry& body, uint32_t packed) {
     JPH::SubShapeID remainder;
     remainder.SetValue(packed);
     const JPH::Shape* shape = body.shape.solver.GetPtr();
-    std::string address;
+    const auto start = address.size();
+    const auto append = [&](std::string_view kind, uint32_t id) {
+        char digits[10];
+        const auto [end, error] = std::to_chars(digits, digits + sizeof digits, id);
+        if (error != std::errc{})
+            std::terminate();
+        address.append(kind);
+        address.push_back('[');
+        address.append(digits, end);
+        address.push_back(']');
+    };
     bool authored_compound = body.shape.geometry->leaves.size() > 1;
     for (;;) {
         switch (shape->GetType()) {
@@ -43,19 +55,26 @@ std::string shape_address(const BodyEntry& body, uint32_t packed) {
                 throw std::logic_error("Invalid compound address in the solver contact cache.");
             const auto index = compound.GetSubShapeIndexFromID(remainder, remainder);
             const auto& child = compound.GetSubShape(index);
-            address += indexed(authored_compound ? "leaf" : "part", child.mUserData);
+            append(authored_compound ? "leaf" : "part", child.mUserData);
             authored_compound = false;
             shape = child.mShape.GetPtr();
             continue;
         }
         case JPH::EShapeType::Mesh:
-            address += indexed("triangle", static_cast<const JPH::MeshShape&>(*shape).GetTriangleUserData(remainder));
+            append("triangle", static_cast<const JPH::MeshShape&>(*shape).GetTriangleUserData(remainder));
             break;
         default:
             break;
         }
-        return address.empty() ? "leaf[0]" : address;
+        if (address.size() == start)
+            address.append("leaf[0]");
+        return;
     }
+}
+std::string shape_address(const BodyEntry& body, uint32_t packed) {
+    CostString address;
+    append_shape_address(address, body, packed);
+    return std::string(address.data(), address.size());
 }
 
 namespace {

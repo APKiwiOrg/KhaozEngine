@@ -52,8 +52,8 @@ internal sealed partial class JoltPhysicsWorld
 
     private static TickEvidence TranslateEvidence(TickEvidence source, Vector3 delta)
     {
-        var bodies = (khaoz_body_record[])source.Bodies.Clone();
-        var contacts = (khaoz_contact_record[])source.Contacts.Clone();
+        var bodies = source.Bodies.ToArray();
+        var contacts = source.Contacts.ToArray();
         foreach (ref khaoz_body_record row in bodies.AsSpan())
             row.pose.position = Translate(row.pose.position, delta);
         foreach (ref khaoz_contact_record row in contacts.AsSpan())

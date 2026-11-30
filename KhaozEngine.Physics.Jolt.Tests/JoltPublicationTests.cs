@@ -87,6 +87,75 @@ public sealed class JoltPublicationTests
         Assert.True(snapshot.Leaves[0].Dynamic);
     }
 
+    [Fact]
+    public void CompletedBodyReadsRetainTheirTickWhenTheWorldStepsAgain()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddDynamic(new BoxShape(new(.25f)), Pose.At(Vector3.UnitY), new DynamicBodyDescription(1));
+        world.Step(Tick);
+        var retained = world.ReadCompletedBodies();
+        float firstHeight = retained.Span[0].pose.position.y;
+        world.Step(Tick);
+        world.Step(Tick);
+
+        Assert.True(world.ReadCompletedBodies().Span[0].pose.position.y < firstHeight);
+        Assert.Equal(firstHeight, retained.Span[0].pose.position.y);
+    }
+
+    [Fact]
+    public unsafe void CompletedContactReadsRetainTheirRowsThroughShorterAndRejectedTicks()
+    {
+        bool reject = false;
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default,
+            (bool shape, uint kind, void* payload, int status, ref khaoz_counts counts) =>
+            {
+                if (reject && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS &&
+                    payload is not null && status == 0)
+                    counts.written--;
+                return status;
+            });
+        world.AddStatic(new BoxShape(new(4, .5f, 4)), Pose.At(new(0, -.5f, 0)));
+        var box = new BoxShape(new(.25f));
+        var moving = new DynamicBodyDescription(1) { LinearVelocity = -Vector3.UnitY };
+        var left = world.AddDynamic(box, Pose.At(new(-1, .24f, 0)), moving);
+        var right = world.AddDynamic(box, Pose.At(new(1, .24f, 0)), moving);
+
+        world.Step(Tick);
+        var retained = world.ReadCompletedContacts();
+        var first = retained.ToArray();
+
+        world.RemoveDynamic(right);
+        world.SetDynamicVelocity(left, -Vector3.UnitY, Vector3.Zero);
+        world.Step(Tick);
+        ulong acceptedTick = world.CompletedTick;
+        var shorter = world.ReadCompletedContacts().ToArray();
+        Assert.NotEmpty(shorter);
+        Assert.True(first.Length > shorter.Length);
+        Assert.All(shorter, row => Assert.True(row.body_a == (ulong)left.Value || row.body_b == (ulong)left.Value));
+
+        reject = true;
+        Assert.Throws<PhysicsEvidencePublicationException>(() => world.Step(Tick));
+        Assert.Equal(acceptedTick, world.CompletedTick);
+        Assert.Equal(shorter, world.ReadCompletedContacts().ToArray());
+        Assert.Equal(first, retained.ToArray());
+    }
+
+    [Fact]
+    public unsafe void HeldMutationLeaseRefusesCurrentnessAfterRejectedPublication()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default,
+            (bool shape, uint kind, void* payload, int status, ref khaoz_counts counts) =>
+                LoseRecord("tick-written", shape, kind, payload, status, ref counts));
+        world.AddDynamic(new BoxShape(new(.25f)), Pose.At(Vector3.UnitY), new DynamicBodyDescription(1));
+        using var lease = world.AcquireStaticMutationLease();
+        Assert.Equal(world.StaticGeometryGeneration, lease.StaticGeometryGeneration);
+        Assert.Throws<PhysicsEvidencePublicationException>(() => world.Step(Tick));
+        var current = Assert.Throws<PhysicsWorldException>(lease.AssertCurrent);
+        var generation = Assert.Throws<PhysicsWorldException>(() => lease.StaticGeometryGeneration);
+        Assert.Equal(PhysicsWorldFailureReason.Faulted, current.Reason);
+        Assert.Equal(current.Reason, generation.Reason);
+    }
+
     [Theory]
     [InlineData("manifest")]
     [InlineData("triangle")]

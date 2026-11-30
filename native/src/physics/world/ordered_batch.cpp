@@ -69,6 +69,16 @@ bool decode_target(const khaoz_batch_view& view, const khaoz_operation& command,
     return decode_payload(view, command, target) && target.reserved == 0 && std::isfinite(target.target);
 }
 
+bool decode_velocity(const khaoz_batch_view& view, const khaoz_operation& command,
+                     khaoz_set_dynamic_velocity& velocity) {
+    return decode_payload(view, command, velocity) && finite(velocity.linear) && finite(velocity.angular);
+}
+
+void set_velocity(JPH::BodyInterface& bodies, JPH::BodyID id, const khaoz_set_dynamic_velocity& velocity) {
+    bodies.SetLinearAndAngularVelocity(id, to_vec(velocity.linear), to_vec(velocity.angular));
+    bodies.ActivateBody(id);
+}
+
 khaoz_status validate_target(const ConstraintEntry& entry, khaoz_operation_error& error) {
     error.logical_id = entry.logical_id;
     return entry.drive == KHAOZ_DRIVE_NONE ? KHAOZ_ERROR_INVALID_ARGUMENT : KHAOZ_OK;
@@ -183,7 +193,7 @@ struct BatchPreflight {
 
     khaoz_status change_velocity(const khaoz_operation& command) {
         khaoz_set_dynamic_velocity payload{};
-        if (!decode(command, payload) || !finite(payload.linear) || !finite(payload.angular))
+        if (!decode_velocity(view, command, payload))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         error.token = payload.body;
         khaoz_token token;
@@ -393,6 +403,35 @@ khaoz_status World::apply_single_target(const khaoz_batch_view& batch, khaoz_ope
     return KHAOZ_OK;
 }
 
+khaoz_status World::apply_single_velocity(const khaoz_batch_view& batch, khaoz_operation_error& error) {
+    error = {0, 0, 0, 0};
+    khaoz_set_dynamic_velocity velocity{};
+    if (!decode_velocity(batch, batch.operations[0], velocity))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    error.token = velocity.body;
+    const BodyEntry* entry = nullptr;
+    if (const auto status = bodies_.find(velocity.body, entry); status != KHAOZ_OK)
+        return status;
+    const auto* body = physics_.GetBodyLockInterfaceNoLock().TryGetBody(entry->id);
+    if (!body)
+        return KHAOZ_ERROR_INTERNAL;
+    error.logical_id = body->GetUserData();
+    if (body->IsStatic())
+        return KHAOZ_ERROR_WRONG_KIND;
+
+    try {
+        set_velocity(physics_.GetBodyInterfaceNoLock(), entry->id, velocity);
+    } catch (...) {
+        faulted_ = true;
+        throw;
+    }
+
+    ++generation_;
+    batch.results[0] = {};
+    error = {0, 0, UINT32_MAX, 0};
+    return KHAOZ_OK;
+}
+
 khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& error) {
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
@@ -409,8 +448,12 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
 
     const FpScope fp;
-    if (batch.operation_count == 1 && batch.operations[0].tag == KHAOZ_OP_SET_CONSTRAINT_TARGET)
-        return apply_single_target(batch, error);
+    if (batch.operation_count == 1) {
+        if (batch.operations[0].tag == KHAOZ_OP_SET_CONSTRAINT_TARGET)
+            return apply_single_target(batch, error);
+        if (batch.operations[0].tag == KHAOZ_OP_SET_DYNAMIC_VELOCITY)
+            return apply_single_velocity(batch, error);
+    }
 
     BatchPreflight preflight(batch, physics_, error, bodies_, logical_ids_, body_capacity_, constraints_);
     for (uint32_t index = 0; index < batch.operation_count; ++index) {
@@ -478,11 +521,8 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
                 error = {velocity->logical_id, command.body, index, 0};
                 const BodyEntry* body;
                 status = bodies_.find(command.body, body);
-                if (status == KHAOZ_OK) {
-                    preflight.bodies.SetLinearAndAngularVelocity(body->id, to_vec(command.linear),
-                                                                 to_vec(command.angular));
-                    preflight.bodies.ActivateBody(body->id);
-                }
+                if (status == KHAOZ_OK)
+                    set_velocity(preflight.bodies, body->id, command);
             } else if (const auto* material = std::get_if<ChangeMaterial>(&entry)) {
                 error = {material->logical_id, material->token, index, 0};
                 const BodyEntry* body;

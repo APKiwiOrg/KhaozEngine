@@ -2,9 +2,10 @@ using System;
 
 namespace KhaozEngine.Physics.Geometry;
 
-internal readonly struct AdmittedColliderLeaf(in InstalledColliderLeaf source, PhysicsShape represented)
+internal readonly struct AdmittedColliderLeaf(in InstalledColliderLeaf source, PhysicsShape represented,
+    int[]? ownedFeatureIds = null)
 {
-    readonly int[] _authoredFeatureIds = source.AuthoredFeatureIds.ToArray();
+    readonly int[] _authoredFeatureIds = ownedFeatureIds ?? source.AuthoredFeatureIds.ToArray();
 
     internal ColliderLeafKey Key { get; } = source.Key;
     internal Pose Pose { get; } = source.Pose;
@@ -19,6 +20,8 @@ internal readonly struct AdmittedColliderLeaf(in InstalledColliderLeaf source, P
     internal AuthoredHullAddresses? HullAddresses { get; } = source.HullAddresses;
     internal AuthoredMeshInventory? MeshInventory { get; } = source.MeshInventory;
     internal ReadOnlySpan<int> AuthoredFeatureIds => _authoredFeatureIds;
+    internal int[] OwnedFeatureIds => _authoredFeatureIds;
+    internal RepresentedSupportForm? SupportForm { get; init; }
     internal int LogicalBodyId => Key.LogicalBodyId;
     internal int LeafId => Key.LeafId;
     internal bool Dynamic => Key.Dynamic;

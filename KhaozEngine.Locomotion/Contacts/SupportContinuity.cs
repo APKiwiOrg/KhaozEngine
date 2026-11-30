@@ -207,13 +207,13 @@ internal static class SupportContinuity
             throw new InvalidOperationException("The continuity evidence belongs to another read interval.");
         // Both handles authenticate before any row is read.
         SupportContinuitySource from = arena.Resolve(first), to = arena.Resolve(second);
-        if (from.Result.QueryWorld is not IPhysicsSupportFootprint issuer ||
-            from.Result.Lease is not IPhysicsQueryLease lease)
+        var lease = from.Result.ReadInterval;
+        if (from.Result.QueryWorld is not IPhysicsSupportFootprint issuer || lease.IsEmpty)
             throw new InvalidOperationException("The support evidence has no issuer.");
         // The issuer authenticates its own result, then proves the other endpoint belongs to the same receiver,
         // lease, source, origin and generation.
-        issuer.AssertFootprintCurrent(from.Result, lease);
-        issuer.AssertFootprintCurrent(to.Result, lease);
+        lease.AssertFootprintCurrent(issuer, from.Result);
+        lease.AssertFootprintCurrent(issuer, to.Result);
         if (from.Query.Axis != startAxis || to.Query.Axis != axis || from.Query.FootRadius != to.Query.FootRadius ||
             from.Query.CosMaxSlope != cosMaxSlope || to.Query.CosMaxSlope != cosMaxSlope)
             return false;

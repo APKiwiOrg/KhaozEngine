@@ -108,6 +108,7 @@ bool World::capture_bodies() {
 
 bool World::capture_leaves(CostLeafBounds& records, uint64_t generation, CostVector<PlacedGeometry>* placements) const {
     records.clear();
+    records.reserve(logical_ids_.size());
     if (placements) {
         placements->clear();
         placements->reserve(logical_ids_.size());
@@ -189,6 +190,10 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
             abi::set_last_error("The step returned non-finite physics evidence.");
             return KHAOZ_ERROR_INTERNAL;
         }
+        completed_.bodies.reserve(pending_.bodies.size());
+        completed_.contacts.reserve(pending_.contacts.size());
+        completed_.leaves.reserve(pending_.leaves.size());
+        completed_.leaf_placements.reserve(pending_.leaf_placements.size());
         std::sort(pending_.contacts.begin(), pending_.contacts.end(),
                   [](const auto& a, const auto& b) { return contact_key(a) < contact_key(b); });
     } catch (...) {

@@ -54,16 +54,24 @@ StereoFrame voice_gains(const ClipData& clip, const khaoz_audio_play_desc& setti
         if (distance > std::numeric_limits<float>::epsilon()) {
             const Vec3 forward(listener.forward);
             const auto right = forward.cross(Vec3(listener.up));
-            lateral = offset.dot(right) / (distance * right.length());
-            front = offset.dot(forward) / (distance * forward.length());
-            if (front > 0) {
+            const auto up = right.cross(forward);
+            const auto safe_float_length = std::sqrt(std::numeric_limits<float>::max() / 2.0);
+            const auto scale = distance > safe_float_length ? distance : 1.0;
+            const auto x = static_cast<float>(offset.dot(right) / (right.length() * scale));
+            const auto y = static_cast<float>(offset.dot(up) / (up.length() * scale));
+            const auto z = static_cast<float>(offset.dot(forward) / (forward.length() * scale));
+            // OpenAL Soft projects the rounded vertical direction onto the horizontal plane.
+            // https://github.com/kcat/openal-soft/blob/1.23.1/alc/alu.cpp#L1089-L1101
+            const auto inverse_length = 1.0F / std::sqrt(x * x + y * y + z * z);
+            const auto vertical = static_cast<double>(std::clamp(y * inverse_length, -1.0F, 1.0F));
+            const auto horizontal = std::sqrt(1.0 - vertical * vertical);
+            auto azimuth = std::atan2(static_cast<double>(x), static_cast<double>(z));
+            if (z > 0) {
                 constexpr double side = std::numbers::pi / 2;
-                const auto azimuth = std::atan2(lateral, front);
-                const auto widened = std::clamp(1.5 * azimuth, -side, side);
-                const auto horizontal = std::hypot(lateral, front);
-                lateral = horizontal * std::sin(widened);
-                front = horizontal * std::cos(widened);
+                azimuth = std::clamp(1.5 * azimuth, -side, side);
             }
+            lateral = horizontal * std::sin(azimuth);
+            front = horizontal * std::cos(azimuth);
         }
     }
     // Default speaker stereo uses a directional common gain measured against the incumbent loopback.

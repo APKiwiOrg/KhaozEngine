@@ -57,7 +57,7 @@ struct Mixer::State {
 
     std::shared_ptr<MusicTrack> retire_music_locked() noexcept {
         if (music_request) {
-            music_request->store(true, std::memory_order_relaxed);
+            music_request->request();
             music_request.reset();
         }
         return std::move(music);
@@ -165,12 +165,12 @@ Mixer::~Mixer() = default;
 
 void Mixer::close() { state_->shutdown(); }
 
-khaoz_status Mixer::music_start(MusicSource source, float gain, khaoz_audio_asset_result& result) {
+khaoz_status Mixer::music_start(MusicSource source, float gain, khaoz_audio_asset_result& result, DecodeWake wake) {
     result = {};
     if (!valid_gain(gain)) {
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     }
-    const auto request = std::make_shared<DecodeCancellation>(false);
+    const auto request = std::make_shared<DecodeCancellation>(wake);
     std::shared_ptr<MusicTrack> released;
     {
         const std::lock_guard lock(state_->mutex);

@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <array>
+#include <condition_variable>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <mutex>
 #include <vector>
 
 namespace {
@@ -258,6 +261,9 @@ TEST_CASE("Mono SFX match the pinned OpenAL Soft stereo speaker captures" * doct
         SpeakerCapture{{0, 0, 8}, 0.050542232F, 0.050542232F},
         SpeakerCapture{{0, 8, 0}, 0.0625F, 0.0625F},
         SpeakerCapture{{4, 4, -4}, 0.019089794F, 0.113382846F},
+        SpeakerCapture{{-0.0011077302F, 8.0F, -0.0008499913F}, 0.0625F, 0.0625F},
+        SpeakerCapture{{-0.0011077302F, -8.0F, -0.0008499913F}, 0.0625F, 0.0625F},
+        SpeakerCapture{{-0.011077297F, 7.999987815F, -0.008499909F}, 0.062607631F, 0.062400263F},
         SpeakerCapture{{0, 0, -1}, 0.148915529F, 0.148915529F},
         SpeakerCapture{{0, 0, -4}, 0.099277027F, 0.099277027F},
         SpeakerCapture{{0, 0, -6}, 0.074457765F, 0.074457765F},
@@ -332,35 +338,31 @@ TEST_CASE("A failed music replacement stops the incumbent before returning its r
     CHECK(render(mixer).front() == 0);
 }
 
-enum class InterruptAction : uint8_t { replace, destroy };
-
-struct ScanProbe {
-    InterruptAction action = InterruptAction::replace;
-    bool armed = false;
-    bool interrupted = false;
-    bool past_interrupt = false;
+struct ReadObservation {
+    bool reached_damage = false;
+    bool read_past_damage = false;
     bool released = false;
-    khaoz_status control_result = KHAOZ_ERROR_INTERNAL;
 };
 
 class DamagedMp3Source final : public AudioSource {
     static constexpr size_t suffix_bytes = size_t{128} * 1024;
-    Mixer& mixer_;
-    ScanProbe& probe_;
+    ReadObservation& observation_;
     std::vector<char> prefix_;
+    std::function<void()> on_damage_;
     size_t offset_ = 0;
+    bool faulted_ = false;
 
   public:
-    DamagedMp3Source(Mixer& mixer, ScanProbe& probe, std::vector<char> prefix)
-        : mixer_(mixer), probe_(probe), prefix_(std::move(prefix)) {}
+    DamagedMp3Source(ReadObservation& observation, std::vector<char> prefix, std::function<void()> on_damage)
+        : observation_(observation), prefix_(std::move(prefix)), on_damage_(std::move(on_damage)) {}
 
-    ~DamagedMp3Source() override { probe_.released = true; }
+    ~DamagedMp3Source() override { observation_.released = true; }
 
     size_t read(void* destination, size_t size, size_t count) noexcept override {
         const auto length = prefix_.size() + suffix_bytes;
         const auto items = size == 0 ? 0 : std::min(count, (length - offset_) / size);
         const auto bytes = items * size;
-        if (bytes == 0) {
+        if (faulted_ || bytes == 0) {
             return 0;
         }
         std::memset(destination, 0, bytes);
@@ -368,17 +370,15 @@ class DamagedMp3Source final : public AudioSource {
         offset_ += bytes;
         if (start < prefix_.size()) {
             std::memcpy(destination, prefix_.data() + start, std::min(bytes, prefix_.size() - start));
-        } else if (probe_.interrupted) {
-            probe_.past_interrupt = true;
-        } else if (probe_.armed) {
-            probe_.interrupted = true;
-            if (probe_.action == InterruptAction::destroy) {
-                mixer_.close();
-                khaoz_audio_status snapshot{};
-                probe_.control_result = mixer_.update({}, snapshot);
-            } else {
-                khaoz_audio_asset_result result{};
-                probe_.control_result = mixer_.music_start(pcm(), 0.5F, result);
+        } else if (observation_.reached_damage) {
+            observation_.read_past_damage = true;
+        } else {
+            observation_.reached_damage = true;
+            try {
+                on_damage_();
+            } catch (...) {
+                faulted_ = true;
+                return 0;
             }
         }
         return items;
@@ -386,44 +386,125 @@ class DamagedMp3Source final : public AudioSource {
 
     bool seek(int64_t, SeekOrigin) noexcept override { return false; }
     int64_t tell() noexcept override { return static_cast<int64_t>(offset_); }
-    bool faulted() const noexcept override { return false; }
+    bool faulted() const noexcept override { return faulted_; }
 };
 
 TEST_CASE("Superseding an MP3 during resync abandons the damaged suffix" * doctest::test_suite("audio-mixer")) {
-    ScanProbe probe;
+    ReadObservation observation;
     Mixer mixer(WorkerMode::manual);
-    SUBCASE("replacement") { probe.action = InterruptAction::replace; }
-    SUBCASE("destroy") { probe.action = InterruptAction::destroy; }
-
     std::ifstream file("fixtures/mono.mp3", std::ios::binary);
     REQUIRE(file.is_open());
     std::vector<char> prefix{std::istreambuf_iterator<char>{file}, {}};
     REQUIRE_FALSE(prefix.empty());
-    auto opened = open_decoder("damaged.mp3", std::make_unique<DamagedMp3Source>(mixer, probe, std::move(prefix)));
+
+    khaoz_status replacement = KHAOZ_ERROR_INTERNAL;
+    auto opened = open_decoder("damaged.mp3", std::make_unique<DamagedMp3Source>(observation, std::move(prefix), [&] {
+                                   khaoz_audio_asset_result result{};
+                                   replacement = mixer.music_start(pcm(), 0.5F, result);
+                               }));
     khaoz_audio_asset_result result{};
     REQUIRE(mixer.music_start(std::move(opened), 1, result) == KHAOZ_OK);
 
-    probe.armed = true;
-    for (size_t block = 0; !probe.interrupted && block < 64; ++block) {
+    for (size_t block = 0; !observation.reached_damage && block < 64; ++block) {
         mixer.step_decode();
-        if (!probe.interrupted) {
+        if (!observation.reached_damage) {
             render(mixer);
         }
     }
-    REQUIRE(probe.interrupted);
-    CHECK_FALSE(probe.past_interrupt);
-    CHECK(probe.released);
-    if (probe.action == InterruptAction::replace) {
-        REQUIRE(probe.control_result == KHAOZ_OK);
-        REQUIRE(mixer.step_decode());
-        CHECK(render(mixer).back() == doctest::Approx(-0.25F));
-        CHECK(render(mixer).back() == doctest::Approx(-0.25F));
-        CHECK(status(mixer).music_state == KHAOZ_AUDIO_MUSIC_PLAYING);
-        mixer.close();
-    } else {
-        CHECK(probe.control_result == KHAOZ_ERROR_STALE_HANDLE);
+    REQUIRE(observation.reached_damage);
+    CHECK_FALSE(observation.read_past_damage);
+    CHECK(observation.released);
+    REQUIRE(replacement == KHAOZ_OK);
+    REQUIRE(mixer.step_decode());
+    CHECK(render(mixer).back() == doctest::Approx(-0.25F));
+    CHECK(render(mixer).back() == doctest::Approx(-0.25F));
+    CHECK(status(mixer).music_state == KHAOZ_AUDIO_MUSIC_PLAYING);
+}
+
+class Signal {
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    bool ready_ = false;
+
+  public:
+    void set() noexcept {
+        const std::lock_guard lock(mutex_);
+        ready_ = true;
+        changed_.notify_one();
     }
-    CHECK_FALSE(mixer.step_decode());
+
+    void wait() {
+        std::unique_lock lock(mutex_);
+        changed_.wait(lock, [this] { return ready_; });
+    }
+};
+
+struct BlockedMp3Read {
+    ReadObservation observation;
+    Signal entered;
+    Signal retired;
+
+    OpenResult open() {
+        // A silent 24 kHz MPEG-2 frame fits in the music ring before the sink consumes anything.
+        constexpr std::array<uint8_t, 4> header{0xff, 0xf3, 0x84, 0xc0};
+        std::vector<char> prefix(192);
+        std::memcpy(prefix.data(), header.data(), header.size());
+        return open_decoder("blocked.mp3", std::make_unique<DamagedMp3Source>(observation, std::move(prefix), [this] {
+                                entered.set();
+                                retired.wait();
+                            }));
+    }
+
+    DecodeWake wake() noexcept {
+        return {[](void* event) noexcept { static_cast<Signal*>(event)->set(); }, &retired};
+    }
+};
+
+class ReplacementPcm final : public Decoder {
+    Signal& buffered_;
+    size_t remaining_ = 2 * block_frames;
+
+  public:
+    explicit ReplacementPcm(Signal& buffered) : buffered_(buffered) {}
+
+    uint32_t channels() const noexcept override { return 1; }
+    uint32_t sample_rate() const noexcept override { return 48000; }
+
+    ReadResult read(std::span<int16_t> destination) override {
+        if (remaining_ == 0) {
+            // A worker has already queued the block beyond the synchronous prime before asking for EOF.
+            buffered_.set();
+            return {.end = true};
+        }
+        const auto count = std::min(remaining_, destination.size());
+        std::ranges::fill(destination.first(count), int16_t{8192});
+        remaining_ -= count;
+        return {static_cast<uint32_t>(count)};
+    }
+};
+
+TEST_CASE("Threaded teardown joins an MP3 read released by cancellation" * doctest::test_suite("audio-mixer-worker")) {
+    BlockedMp3Read replaced;
+    BlockedMp3Read destroyed;
+    Signal replacement_buffered;
+    auto mixer = std::make_unique<Mixer>(WorkerMode::threaded);
+    khaoz_audio_asset_result result{};
+
+    REQUIRE(mixer->music_start(replaced.open(), 1, result, replaced.wake()) == KHAOZ_OK);
+    replaced.entered.wait();
+    REQUIRE(mixer->music_stop() == KHAOZ_OK);
+    OpenResult replacement{std::make_unique<ReplacementPcm>(replacement_buffered)};
+    REQUIRE(mixer->music_start(std::move(replacement), 1, result) == KHAOZ_OK);
+    replacement_buffered.wait();
+
+    REQUIRE(mixer->music_start(destroyed.open(), 1, result, destroyed.wake()) == KHAOZ_OK);
+    destroyed.entered.wait();
+    mixer.reset();
+
+    CHECK(replaced.observation.released);
+    CHECK_FALSE(replaced.observation.read_past_damage);
+    CHECK(destroyed.observation.released);
+    CHECK_FALSE(destroyed.observation.read_past_damage);
 }
 
 TEST_CASE("Music pause, underrun and normal EOF preserve queued source PCM" * doctest::test_suite("audio-mixer")) {

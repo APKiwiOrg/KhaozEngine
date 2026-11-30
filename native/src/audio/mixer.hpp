@@ -21,7 +21,7 @@ class Mixer {
     Mixer& operator=(const Mixer&) = delete;
 
     void close();
-    khaoz_status music_start(MusicSource source, float gain, khaoz_audio_asset_result& result);
+    khaoz_status music_start(MusicSource source, float gain, khaoz_audio_asset_result& result, DecodeWake wake = {});
     khaoz_status music_stop();
     khaoz_status update(const khaoz_audio_update_desc& desc, khaoz_audio_status& status);
     khaoz_status clip_load(OpenResult opened, khaoz_audio_clip_result& result);

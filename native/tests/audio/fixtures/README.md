@@ -58,3 +58,8 @@ The listener faces negative Z with positive Y up. The distance model is inverse-
 clamped, with reference 2, rolloff 0.5 and maximum distance 6. Each row uses a new source and
 takes the last stereo frame after rendering 512 frames so the initial gain ramp has settled.
 The native test checks both channels with a tolerance of one millionth for float rounding.
+
+The speaker captures include elevations of 89.9 and 89.99 degrees to cover the incumbent's
+rounded vertical projection. The threaded teardown case feeds one synthetic silent 192-byte
+MPEG-2 Layer III frame at 24 kHz followed by a damaged suffix. Its 576 source frames let the
+real decode worker reach the held read without a sink draining the output ring.

@@ -147,8 +147,10 @@ the sink. Queued output carries only PCM and can drain after stop or unload.
 The worker mixes interleaved stereo float PCM at 48 kHz into an output ring of four blocks.
 Mono and stereo assets up to 384 kHz are linearly resampled. Stereo SFX preserve their original
 channel gains. Mono SFX match the incumbent default stereo speaker response, which widens the
-front azimuth toward the sides and gives front and rear different gain. Positional mono also
-uses the supplied clamped inverse-distance curve. The host passes effective gains, including its bus and fade policy, in the start and
+front azimuth toward the sides and gives front and rear different gain. The horizontal gain
+is derived from the rounded listener-space elevation, so very near either vertical pole
+the channels converge as they do in OpenAL Soft. Positional mono also uses the supplied
+clamped inverse-distance curve. The host passes effective gains, including its bus and fade policy, in the start and
 update controls. The internal single-consumer sink copies available frames, zero-fills any
 shortfall and publishes counters without acquiring the control lock.
 

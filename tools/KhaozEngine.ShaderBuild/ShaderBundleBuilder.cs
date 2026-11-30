@@ -76,15 +76,24 @@ public static class ShaderBundleBuilder
                 _ => throw new InvalidOperationException("Unknown manifest stage shape."),
             };
         }
-        catch (ShaderBuildException refusal) when (refusal.ProgramId is null)
+        catch (ShaderBuildException refusal) when (refusal.Variant is null)
         {
+            string context = refusal.ProgramId is null
+                ? $"Shader program '{program.Id}' variant '{variant.Name}'"
+                : $"Variant '{variant.Name}'";
             throw new ShaderBuildException(
                 refusal.Failure,
-                $"Shader program '{program.Id}' variant '{variant.Name}': {refusal.Message}",
+                $"{context}: {refusal.Message}",
                 refusal.AssetUrl,
                 refusal.OverrideVariable,
                 refusal)
-            { ProgramId = program.Id, Parameter = refusal.Parameter, EntryPoint = refusal.EntryPoint, Varying = refusal.Varying };
+            {
+                ProgramId = refusal.ProgramId ?? program.Id,
+                Variant = variant.Name,
+                Parameter = refusal.Parameter,
+                EntryPoint = refusal.EntryPoint,
+                Varying = refusal.Varying,
+            };
         }
     }
 

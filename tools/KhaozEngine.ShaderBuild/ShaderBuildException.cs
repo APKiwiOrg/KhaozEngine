@@ -45,6 +45,9 @@ public sealed class ShaderBuildException : Exception
     /// <summary>The manifest program the refusal concerns, when there is one.</summary>
     public string? ProgramId { get; init; }
 
+    /// <summary>The manifest variant the refusal concerns, empty for a program without variants.</summary>
+    public string? Variant { get; init; }
+
     /// <summary>The shader parameter the refusal concerns, when there is one.</summary>
     public string? Parameter { get; init; }
 

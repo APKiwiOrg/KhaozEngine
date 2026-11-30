@@ -148,15 +148,16 @@ public sealed class BundleBuildTests : IDisposable
         Directory.CreateDirectory(_folder);
         var manifest = Path.Combine(_folder, "programs.json");
         File.WriteAllText(manifest, """
-            { "programs": [{ "id": "storage-probe", "source": "probe.slang", "compute": "computeMain" }] }
+            { "programs": [{ "id": "storage-probe", "source": "probe.slang", "compute": "computeMain",
+              "variants": [{ "name": "probe-variant" }] }] }
             """);
 
         var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithStorage(structuredType));
-        Assert.Equal((ShaderBuildFailure.StructuredStorageUnsupported, "storage-probe", "Storage"),
-            (refusal.Failure, refusal.ProgramId, refusal.Parameter));
+        Assert.Equal((ShaderBuildFailure.StructuredStorageUnsupported, "storage-probe", "probe-variant", "Storage"),
+            (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.Parameter));
 
         using var stream = new MemoryStream(BuildWithStorage(byteAddressType));
-        var program = GpuShaderBundle.Load(stream, "storage-probe").GetCompute("storage-probe");
+        var program = GpuShaderBundle.Load(stream, "storage-probe").GetCompute("storage-probe", "probe-variant");
         Assert.Equal(kind, Assert.Single(program.Bindings, binding => binding.Name == "Storage").Kind);
 
         byte[] BuildWithStorage(string resourceType)

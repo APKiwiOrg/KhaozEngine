@@ -381,7 +381,8 @@ fields nested in structs or buffer containers and elements of descriptor arrays.
 carries `ProgramId` and `Parameter`, with a dotted member path such as `Data.Storage` for a nested field.
 For an array, `Parameter` names the declaration. Entry-point refusals also carry `EntryPoint`. An entry-point
 parameter that would occupy a resource binding, including a uniform packed into a constant buffer, is refused
-with `ResourcePlacementUnsupported`, `ProgramId`, `Parameter` and `EntryPoint`.
+with `ResourcePlacementUnsupported`, `ProgramId`, `Parameter` and `EntryPoint`. A refusal raised while building a
+variant also carries `Variant`, empty for a program without variants, because defines can select the declaration.
 
 The join matches globals by name. Each target must describe the same kind and shape and assign one slot
 in the table or file for that kind. Array textures occupy one slot. Descriptor arrays, nested global resources,

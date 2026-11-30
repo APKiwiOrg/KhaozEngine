@@ -104,6 +104,23 @@ probes, the DirectSound and WASAPI header probes, the Media Foundation camera pr
 Windows Sensors probe. The platform build delegates rendering and audio to the engine's backends
 and disables SDL camera and sensor subsystems.
 
+### Native audio output
+
+`khaoz_audio_create_default` starts the mixer and follows the default playback device.
+`khaoz_audio_update` reports device availability and the output backend along with playback state
+and PCM counters. `khaoz_audio_query_output` returns the backend and the generation of the last
+successful start in one snapshot. `khaoz_audio_create` continues to create a device-free context.
+The output prefers WASAPI on Windows, Core Audio on macOS and PulseAudio-compatible playback
+on Linux, falling back to the ALSA default PCM. The ALSA follower reopens only after device loss,
+including a disconnected PCM. The `default` PCM is a configuration alias with no default-change
+notification. Changes to it take effect after device loss or in a fresh process.
+
+The follower opens and closes output on its own thread. WASAPI, ALSA and PulseAudio stop before
+device uninitialization so a blocked backend loop wakes and its callback exits. A candidate receives
+silence until its start succeeds. It then consumes the retained PCM at 48 kHz interleaved float
+stereo, with miniaudio handling device-format conversion. The context retries a failed open
+while it lives. Destroy joins the follower and releases the device before destroying the mixer.
+
 ## ABI ownership
 
 `include/khaoz/khaoz_core.h` defines the library-wide ABI version, fixed-width status type, Cdecl

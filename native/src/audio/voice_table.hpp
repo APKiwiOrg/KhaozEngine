@@ -52,6 +52,7 @@ class VoiceTable {
     khaoz_status insert(ClipData&& clip, khaoz_audio_clip& token) noexcept;
     khaoz_status unload(khaoz_audio_clip token, khaoz_audio_reason& reason, ClipData& released) noexcept;
     khaoz_status play(const khaoz_audio_play_desc& desc, bool loop, khaoz_audio_playback& token) noexcept;
+    void stop_one_shots() noexcept { one_shots_.fill({}); }
     khaoz_status stop_loop(khaoz_audio_playback token, khaoz_audio_reason& reason) noexcept;
     khaoz_status update(khaoz_audio_playback token, const khaoz_audio_voice_desc& desc,
                         khaoz_audio_reason& reason) noexcept;

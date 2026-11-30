@@ -59,14 +59,15 @@ StereoFrame voice_gains(const ClipData& clip, const khaoz_audio_play_desc& setti
             const auto scale = distance > safe_float_length ? distance : 1.0;
             const auto x = static_cast<float>(offset.dot(right) / (right.length() * scale));
             const auto y = static_cast<float>(offset.dot(up) / (up.length() * scale));
-            const auto z = static_cast<float>(offset.dot(forward) / (forward.length() * scale));
-            // OpenAL Soft projects the rounded vertical direction onto the horizontal plane.
+            const Vec3 back(-forward.x, -forward.y, -forward.z);
+            const auto z = static_cast<float>(offset.dot(back) / (back.length() * scale));
+            // OpenAL Soft projects the rounded vertical direction and uses the signed listener-space azimuth.
             // https://github.com/kcat/openal-soft/blob/1.23.1/alc/alu.cpp#L1089-L1101
             const auto inverse_length = 1.0F / std::sqrt(x * x + y * y + z * z);
             const auto vertical = static_cast<double>(std::clamp(y * inverse_length, -1.0F, 1.0F));
             const auto horizontal = std::sqrt(1.0 - vertical * vertical);
-            auto azimuth = std::atan2(static_cast<double>(x), static_cast<double>(z));
-            if (z > 0) {
+            auto azimuth = std::atan2(static_cast<double>(x), -static_cast<double>(z));
+            if (z < 0) {
                 constexpr double side = std::numbers::pi / 2;
                 azimuth = std::clamp(1.5 * azimuth, -side, side);
             }

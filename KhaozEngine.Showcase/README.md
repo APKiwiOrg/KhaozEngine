@@ -14,7 +14,7 @@ It opens a GPU window, so it needs a display. Esc leaves a room.
 
 | Room | What it shows | Controls |
 |---|---|---|
-| 2D and GUI | A tabbed toolkit tour: widgets, sprites and text, input gestures, the clock, clipboard and audio, the immediate-mode `GuiSurface`, a screens and dialogs page with the modal Settings dialog, pause overlay, patch notes and toast stack, and a drag-and-drop page with two slot grids, a refused slot and a destroy bin. | Tab and Shift+Tab switch tabs |
+| 2D and GUI | A tabbed toolkit tour: widgets, sprites and text, input gestures, the clock, clipboard and audio, the immediate-mode `GuiSurface`, a screens and dialogs page with the modal Settings dialog, pause overlay, patch notes and toast stack, and a drag-and-drop page with two slot grids, a refused slot and a destroy bin. | Tab and Shift+Tab switch tabs. In Input and Audio, M toggles music, Z plays a blip and X plays a positional thud. |
 | Catcher | A small 2D mini-game. | On the room's hint bar |
 | Boot screen | The turn-key boot screen. | On the room's hint bar |
 | 3D world | A walkable streamed overworld: terrain streaming, a follow camera, the character controller and physics, a village of CC0 houses, a collidable staircase, an authored tree line for cascade testing, and a gradient-sky day and night cycle with cascaded shadows. Retro post effects (cel, outline, palette) toggle live. | WASD move, left or right drag orbits, scroll zooms, Shift runs, F2 collision overlay, T pauses day and night, N sky or starfield, O, C, R and P post effects |

@@ -203,6 +203,28 @@ internal partial struct khaoz_audio_update_desc
     public khaoz_audio_listener listener;
 }
 
+internal enum khaoz_audio_device_backend_code
+{
+    KHAOZ_AUDIO_DEVICE_DISABLED = 0,
+    KHAOZ_AUDIO_DEVICE_UNAVAILABLE = 1,
+    KHAOZ_AUDIO_DEVICE_WASAPI = 2,
+    KHAOZ_AUDIO_DEVICE_CORE_AUDIO = 3,
+    KHAOZ_AUDIO_DEVICE_PULSE_AUDIO = 4,
+    KHAOZ_AUDIO_DEVICE_ALSA = 5,
+}
+
+internal partial struct khaoz_audio_output_status
+{
+    [NativeTypeName("uint64_t")]
+    public ulong generation;
+
+    [NativeTypeName("khaoz_audio_device_backend")]
+    public uint backend;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
 internal partial struct khaoz_audio_status
 {
     [NativeTypeName("uint64_t")]
@@ -231,6 +253,9 @@ internal partial struct khaoz_audio_status
 
     [NativeTypeName("uint32_t")]
     public uint device_available;
+
+    [NativeTypeName("khaoz_audio_device_backend")]
+    public uint device_backend;
 }
 
 internal enum khaoz_audio_voice_flag
@@ -275,6 +300,10 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_audio_create_default([NativeTypeName("const khaoz_audio_context_desc *")] khaoz_audio_context_desc* desc, khaoz_audio_context* context);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_audio_destroy(khaoz_audio_context context);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -291,6 +320,10 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_audio_query_output(khaoz_audio_context context, khaoz_audio_output_status* status);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_audio_clip_load(khaoz_audio_context context, [NativeTypeName("const khaoz_audio_decoder_desc *")] khaoz_audio_decoder_desc* desc, khaoz_audio_clip_result* result);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -300,6 +333,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_audio_one_shot(khaoz_audio_context context, [NativeTypeName("const khaoz_audio_play_desc *")] khaoz_audio_play_desc* desc, [NativeTypeName("khaoz_audio_playback *")] ulong* playback);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_audio_one_shots_stop(khaoz_audio_context context);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

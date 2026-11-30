@@ -30,6 +30,7 @@ class AudioFile final : public AudioSource {
     explicit AudioFile(const char* path);
 
     khaoz_audio_decode_reason_code open_reason = KHAOZ_AUDIO_DECODE_NONE;
+    std::FILE* stream() const noexcept { return file_.get(); }
     bool faulted() const noexcept override { return fault_; }
 
     size_t read(void* destination, size_t size, size_t count = 1) noexcept override;

@@ -20,6 +20,12 @@ restore as relative player input. CMake compiles the patched copy only on macOS 
 patch context against the pinned source. Hosted macOS CI opts into the real cursor regression
 with `KE_NATIVE_COCOA_WARP_TESTS=1`.
 
+The miniaudio pin has an [ALSA build-tree patch](../src/audio/alsa-miniaudio.cmake). A disconnected
+PCM can report a poll error without ever becoming writable again. The patched wait returns a loss
+to the worker when ALSA reports the disconnected state, so the follower can reopen the device.
+Underruns keep their existing recovery path. CMake validates the patch context and compiles the
+copy on Linux.
+
 A component pins its newest stable release, unless that release's stable line carries later memory-safety or
 security fixes to retained files. It then pins the stable-line commit with those fixes, the version reads
 `<release>+git<yyyymmdd>` and the archive reference is that commit. Upstream documentation Markdown is not

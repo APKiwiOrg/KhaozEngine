@@ -27,20 +27,31 @@ if(NOT WIN32)
     target_link_libraries(khaoz_audio_vorbis PRIVATE m)
 endif()
 
-add_library(khaoz_audio_miniaudio STATIC miniaudio_decoders.cpp mp3_stream.cpp wav_chunks.cpp)
+set(miniaudio_source "${vendor}/miniaudio")
+set(miniaudio_alsa "${CMAKE_CURRENT_BINARY_DIR}/miniaudio-alsa")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR BUILD_TESTING)
+    include(alsa-miniaudio.cmake)
+    khaoz_miniaudio_alsa_wait("${miniaudio_source}/miniaudio.h" "${miniaudio_alsa}")
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(miniaudio_source "${miniaudio_alsa}")
+endif()
+
+add_library(khaoz_audio_miniaudio STATIC device.cpp miniaudio_decoders.cpp mp3_stream.cpp wav_chunks.cpp)
 target_link_libraries(khaoz_audio_miniaudio PRIVATE khaoz_native_warnings Threads::Threads ${CMAKE_DL_LIBS})
 target_include_directories(khaoz_audio_miniaudio PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_include_directories(khaoz_audio_miniaudio SYSTEM PRIVATE "${vendor}/miniaudio")
+target_include_directories(khaoz_audio_miniaudio SYSTEM PRIVATE "${miniaudio_source}")
 target_compile_definitions(khaoz_audio_miniaudio PRIVATE
     "$<$<PLATFORM_ID:Windows>:NOMINMAX>"
-    MA_NO_DEVICE_IO MA_NO_ENGINE MA_NO_NODE_GRAPH MA_NO_RESOURCE_MANAGER MA_NO_ENCODING MA_NO_FLAC
+    MA_ENABLE_ONLY_SPECIFIC_BACKENDS MA_ENABLE_WASAPI MA_ENABLE_COREAUDIO MA_ENABLE_PULSEAUDIO MA_ENABLE_ALSA
+    MA_NO_ENGINE MA_NO_NODE_GRAPH MA_NO_RESOURCE_MANAGER MA_NO_ENCODING MA_NO_FLAC MA_NO_GENERATION
     MA_DR_MP3_FLOAT_OUTPUT MA_DR_MP3_ONLY_MP3)
 foreach(codec khaoz_audio_ogg khaoz_audio_vorbis khaoz_audio_miniaudio)
     set_target_properties(${codec} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endforeach()
 
-target_sources(khaoz_native_objects PRIVATE audio_abi.cpp audio_file.cpp audio_tokens.cpp decoder.cpp
-    mixer.cpp mixer_abi.cpp music_track.cpp pcm_ring.cpp voice_table.cpp vorbis_decoder.cpp)
+target_sources(khaoz_native_objects PRIVATE audio_abi.cpp audio_file.cpp audio_tokens.cpp decoder.cpp device_abi.cpp
+    mixer.cpp mixer_abi.cpp music_track.cpp output_follower.cpp pcm_ring.cpp voice_table.cpp vorbis_decoder.cpp)
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_audio_miniaudio khaoz_audio_vorbis)
 target_link_libraries(khaoz_native PRIVATE khaoz_audio_miniaudio khaoz_audio_vorbis)
 

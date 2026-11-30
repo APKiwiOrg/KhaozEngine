@@ -155,6 +155,22 @@ typedef struct khaoz_audio_update_desc {
     khaoz_audio_listener listener;
 } khaoz_audio_update_desc;
 
+typedef uint32_t khaoz_audio_device_backend;
+enum khaoz_audio_device_backend_code {
+    KHAOZ_AUDIO_DEVICE_DISABLED = 0,
+    KHAOZ_AUDIO_DEVICE_UNAVAILABLE = 1,
+    KHAOZ_AUDIO_DEVICE_WASAPI = 2,
+    KHAOZ_AUDIO_DEVICE_CORE_AUDIO = 3,
+    KHAOZ_AUDIO_DEVICE_PULSE_AUDIO = 4,
+    KHAOZ_AUDIO_DEVICE_ALSA = 5
+};
+
+typedef struct khaoz_audio_output_status {
+    uint64_t generation;
+    khaoz_audio_device_backend backend;
+    uint32_t reserved;
+} khaoz_audio_output_status;
+
 typedef struct khaoz_audio_status {
     uint64_t frames_mixed;
     uint64_t sink_frames;
@@ -165,6 +181,7 @@ typedef struct khaoz_audio_status {
     uint32_t active_one_shots;
     uint32_t active_loops;
     uint32_t device_available;
+    khaoz_audio_device_backend device_backend;
 } khaoz_audio_status;
 
 enum khaoz_audio_voice_flag { KHAOZ_AUDIO_VOICE_GAIN = 1, KHAOZ_AUDIO_VOICE_POSITION = 2 };
@@ -180,15 +197,21 @@ typedef struct khaoz_audio_voice_desc {
 /* Destroy each successful context before unloading the library. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_create(const khaoz_audio_context_desc* desc,
                                                      khaoz_audio_context* context);
+/* Starts following the default output. Query update to distinguish an open output from device absence. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_create_default(const khaoz_audio_context_desc* desc,
+                                                             khaoz_audio_context* context);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_destroy(khaoz_audio_context context);
 /* Replaces the incumbent before opening the borrowed path and priming a bounded music block. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_music_start(khaoz_audio_context context,
                                                           const khaoz_audio_music_desc* desc,
                                                           khaoz_audio_asset_result* result);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_music_stop(khaoz_audio_context context);
-/* Pass a null descriptor for a status query. device_available is zero in a device-free context. */
+/* Pass a null descriptor for a status query. Output loss does not reset playback state or PCM counters. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_update(khaoz_audio_context context, const khaoz_audio_update_desc* desc,
                                                      khaoz_audio_status* status);
+/* The generation advances once per successful output start and stays current during device loss. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_query_output(khaoz_audio_context context,
+                                                           khaoz_audio_output_status* status);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_clip_load(khaoz_audio_context context,
                                                         const khaoz_audio_decoder_desc* desc,
                                                         khaoz_audio_clip_result* result);
@@ -197,6 +220,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_clip_unload(khaoz_audio_context co
                                                           khaoz_audio_reason* reason);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_one_shot(khaoz_audio_context context, const khaoz_audio_play_desc* desc,
                                                        khaoz_audio_playback* playback);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_one_shots_stop(khaoz_audio_context context);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_loop_start(khaoz_audio_context context, const khaoz_audio_play_desc* desc,
                                                          khaoz_audio_playback* playback);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_loop_stop(khaoz_audio_context context, khaoz_audio_playback playback,

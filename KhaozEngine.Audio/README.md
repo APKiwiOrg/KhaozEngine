@@ -73,6 +73,8 @@ Game-agnostic audio: streaming music, one-shot SFX, protected loops and 3D posit
 The internal native PCM decoder streams a resolved WAV, MP3 or Ogg Vorbis file through
 `KhaozEngine.Native`. Reads preserve the source sample rate and channel order. The native
 library uses miniaudio for 16-bit PCM WAV and MP3 and Xiph vorbisfile for Vorbis.
+It opens each file non-inheritable, so a child process started while the file is open never keeps it
+open after the decoder closes.
 MP3 decoding starts at a valid header at byte zero or after leading ID3v2 tags and walks forward
 by physical frame size. Starting at any other offset or resuming after a break requires four
 complete, consistent frames. Within a free-format run, only the padding slot varies the frame size.
@@ -87,9 +89,27 @@ Bytes after the final frame are trailer data. A partial MPEG frame is malformed.
 in bounded chunks, and a source I/O fault surfaces after any complete buffered frames.
 The WAV reader checks RIFF chunk boundaries throughout the file and reports truncated PCM during reads.
 
-The [native mixer core](../native/README.md#device-free-audio-mixer) uses the native decoder for music
-and SFX clips. Its modeled sink runs without an output device. `AudioSystem` uses its existing managed
-and OpenAL backends.
+## Native desktop provider
+
+Set `KE_AUDIO_PROVIDER=native` before constructing the first `AudioSystem` to opt into the
+[native mixer and output follower](../native/README.md#native-audio-output).
+The process keeps its initial provider selection. The default provider is OpenAL. Explicit
+`OpenAlMusicBackend` calls and caller-supplied backends use their own resources.
+
+The native provider uses one context for music and SFX. It looks for music in OGG, MP3, WAV order
+and for SFX in WAV, OGG, MP3 order. The first existing file is selected. Music starts only after
+a bounded decode produces PCM. A missing device at startup selects the silent backends. A native
+runtime refusal throws `NativeAudioException` with a `Reason`, `RuntimeIdentifier`,
+`ExpectedAbi` and, when available, `ActualAbi`. The silent route reports
+`NativeAudioFailureReason.DeviceUnavailable` through the startup diagnostic.
+
+After a successful open, the follower can replace a lost or changed default output while
+keeping admitted loops, gains, pause state and queued PCM. The audio system keeps accepting
+controls while the output is absent. A successful reopen is reported on the next `Update`, including
+switches between devices on the same backend. The ALSA fallback follows device loss only.
+ALSA's `default` PCM is a configuration alias with no default-change notification. Changes
+take effect after device loss or in a fresh process. Frames already handed to the OS can be
+lost during unplug.
 
 ## Refusals
 

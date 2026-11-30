@@ -295,6 +295,15 @@ khaoz_status Mixer::play(const khaoz_audio_play_desc& desc, bool loop, khaoz_aud
     return state_->closed ? KHAOZ_ERROR_STALE_HANDLE : state_->voices.play(desc, loop, playback);
 }
 
+khaoz_status Mixer::one_shots_stop() {
+    const std::lock_guard lock(state_->mutex);
+    if (state_->closed) {
+        return KHAOZ_ERROR_STALE_HANDLE;
+    }
+    state_->voices.stop_one_shots();
+    return KHAOZ_OK;
+}
+
 khaoz_status Mixer::loop_stop(khaoz_audio_playback playback, khaoz_audio_reason& reason) {
     reason = KHAOZ_AUDIO_REASON_NONE;
     const std::lock_guard lock(state_->mutex);

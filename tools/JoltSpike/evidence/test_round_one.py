@@ -12,8 +12,9 @@ from test_collect_ci import collector, HEAD
 RECIPE = "b" * 64
 MERGE = "c" * 40
 BASE = "d" * 40
+RUNNER = {"image": "ubuntu24", "image_version": "20261122.23.1", "arch": "x64"}
 PATH = ".github/workflows/m3-jolt-spike.yml"
-PR = {"number": 7, "head": {"sha": HEAD}, "base": {"sha": BASE}}
+PR = {"number": 7, "head": {"sha": HEAD}, "base": {"ref": "main", "sha": BASE}}
 RUN = {"id": 12, "head_sha": HEAD, "path": PATH, "event": "pull_request", "status": "completed",
        "conclusion": "success", "run_attempt": 2, "check_suite_id": 13, "pull_requests": [PR],
        "head_branch": "spike", "head_repository": {"id": 1}}
@@ -46,7 +47,7 @@ class OfflineActions(collector.Actions):
             manifest = {
                 "source": HEAD, "event_sha": MERGE, "pr_number": 7, "input_sha256": RECIPE,
                 "kind": "native", "rid": rid, "configuration": "Release", "run": 12, "attempt": 2,
-                "job": "native-build", "runner": f"host-{rid}", "arch": rid.split("-")[1],
+                "job": "native-build", "runner": f"host-{rid}", **RUNNER, "arch": rid.split("-")[1],
                 "files": {"native": self.assets[rid],
                           "library.sha256": collector.sha256(libraries.encode()),
                           "symbols.sha256": collector.sha256(symbols.encode())},
@@ -90,6 +91,8 @@ class OfflineActions(collector.Actions):
             return {"head_sha": MERGE, "pull_requests": [PR]}
         if path == f"git/commits/{MERGE}":
             return {"parents": [{"sha": BASE}, {"sha": HEAD}]}
+        if path == f"compare/{BASE}...main?per_page=1":
+            return {"status": "identical"}
         if path == "actions/runs/12":
             return self.run
         raise AssertionError(path)
@@ -167,13 +170,10 @@ class ReviewContracts(unittest.TestCase):
             with self.subTest(restore=invalid["RestoredTick"]), self.assertRaises(collector.EvidenceError):
                 collector.verify_trace(invalid, ticks, 32)
 
-    def test_missing_attribution_and_unmatched_cloth_do_not_qualify(self):
+    def test_missing_physics_attribution_does_not_qualify(self):
         with self.assertRaises(collector.EvidenceError) as caught:
             collector.physics_attribution({"attributionSamples": [], "coldWork": []}, 1)
         self.assertEqual(caught.exception.reason, "missing_attribution")
-        with self.assertRaises(collector.EvidenceError) as caught:
-            collector.cloth_score({"wholeWindowAvailable": False, "unavailablePhases": ["renderer"]}, 120)
-        self.assertEqual(caught.exception.reason, "missing_cost_window")
 
     def test_candidate_requires_jolt_mesh_and_root_subtraction_results(self):
         from candidate_inventory import EXPECTED
@@ -213,11 +213,11 @@ class ReviewContracts(unittest.TestCase):
             "bars": [{"bar": number, "status": "Hold", "reproduction": ""} for number in (1, 3, 4)],
             "runs": {
                 "12": {"campaign": None, "artifacts": {
-                    "candidate": {"artifact_id": 31, "run": 12, "attempt": 2, "sha256": RECIPE,
+                    "candidate": {"artifact_id": 31, "run": 12, "attempt": 2, "sha256": RECIPE, "runner": RUNNER,
                                   "managed_movement_receipts": ["fixtures/game.trx"]},
                 }},
                 "15": {"campaign": {"workload": "trace"}, "artifacts": {
-                    "feed": {"artifact_id": 42, "run": 15, "attempt": 2, "sha256": RECIPE},
+                    "feed": {"artifact_id": 42, "run": 15, "attempt": 2, "sha256": RECIPE, "runner": RUNNER},
                 }},
             },
         }

@@ -4,6 +4,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics.Jolt.Cost;
 
+[Collection(JoltCostProbeCollection.Name)]
 public sealed class CostRoundTwoTests
 {
     [Fact]
@@ -212,21 +213,19 @@ public sealed class CostRoundTwoTests
         Assert.Equal(JsonValueKind.Null, window.GetProperty("callerCpuNanoseconds").ValueKind);
         Assert.Equal(JsonValueKind.Null, window.GetProperty("callerManagedBytes").ValueKind);
         Assert.Equal(JsonValueKind.Null, window.GetProperty("processManagedBytes").ValueKind);
-        var spans = window.GetProperty("spans").EnumerateArray().ToArray();
+        var totals = frame.GetProperty("phaseTotals").EnumerateArray().ToArray();
         Assert.Equal(new[] { "contact", "draw", "material", "surface", "transport", "unattributed" },
-            spans.Select(span => span.GetProperty("phase").GetString()).Distinct().Order());
-        Assert.All(spans, span =>
-        {
-            Assert.Equal(JsonValueKind.Null, span.GetProperty("start").ValueKind);
-            Assert.Equal(JsonValueKind.Null, span.GetProperty("end").ValueKind);
-        });
+            totals.Where(total => total.GetProperty("switchCount").GetUInt64() > 0)
+                .Select(total => total.GetProperty("phase").GetString()).Order());
+        Assert.All(totals, total => Assert.Equal(JsonValueKind.Null, total.GetProperty("exclusiveWallTicks").ValueKind));
 
         var fallback = Assert.Single(receipt.RootElement.GetProperty("result").GetProperty("observations").EnumerateArray(),
             row => row.GetProperty("control").GetString() == "full-fallback" &&
                 row.GetProperty("posedWearers").GetInt32() == 32 && row.GetProperty("rateHz").GetInt32() == 60 &&
                 row.GetProperty("phase").GetString() == "steady");
-        var phases = fallback.GetProperty("window").GetProperty("spans").EnumerateArray()
-            .Select(span => span.GetProperty("phase").GetString()).Distinct().Order();
+        var phases = fallback.GetProperty("phaseTotals").EnumerateArray()
+            .Where(total => total.GetProperty("switchCount").GetUInt64() > 0)
+            .Select(total => total.GetProperty("phase").GetString()).Order();
         Assert.Equal(new[] { "contact", "draw", "material", "surface" }, phases);
     }
 

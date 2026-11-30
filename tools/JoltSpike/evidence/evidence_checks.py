@@ -225,12 +225,15 @@ def cloth_refused(row):
 
 
 def cloth_score(result, samples):
-    require(result["wholeWindowAvailable"] and not result["unavailablePhases"],
-            "missing_cost_window", " ".join(result["unavailablePhases"]) or "Full renderer preparation is absent")
+    require(result["pass"] == "scoring" and not result["fallbackHostProbes"],
+            "wrong_build", "Cloth CPU and allocation grading requires a probe-free scoring pass")
     require(tuple(result["wearerSearch"]) == WEARER_RUNGS, "missing_tests", "The timed wearer search is incomplete")
     measured = {cloth_key(row, "cohort", "wearers"): row["window"] for row in result["samples"]}
     require(len(measured) == len(result["samples"]), "wrong_fixture", "Cloth samples repeat a frame")
     observations = result["observations"]
+    require(all(row.get(field) is None for row in observations
+                for field in ("nativeWork", "phaseTotals", "attributionRefusal")),
+            "wrong_build", "The cloth scoring observations contain attribution")
     grid = Counter((row["rateHz"], row["control"], row["posedWearers"]) for row in observations)
     expected = {(rate, control, wearers): samples for rate in CLOTH_RATES
                 for wearers in WEARER_RUNGS for control in CLOTH_CONTROLS}

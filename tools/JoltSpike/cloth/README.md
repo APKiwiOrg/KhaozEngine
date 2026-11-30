@@ -67,6 +67,8 @@ sh tools/JoltSpike/cloth/export-reference.sh "$PWD" /tmp/khaozengine-m3-jolt-spi
 an archive with fake GPU resources. The cost tool loads that host from
 `KE_JOLT_FALLBACK_HOST` in an isolated assembly context. It uses the host's bound outfit,
 contact-fitted rest, material reconstruction and actual CPU draw descriptor writes. The copied motion fixture exposes its displayed lower-chain segments for the cost host.
+The hosted scoring pass builds the same fixture with `--fallback-host-scoring`, which omits
+the archived phase instrumentation.
 
 The mixed and full fallback cost cohorts use a two-support owner and layered peers at every
 wearer count. The mixed owner retains the paired proxy and detail on the stationary handoff.

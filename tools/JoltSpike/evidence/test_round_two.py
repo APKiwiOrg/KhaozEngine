@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 from test_collect_ci import collector, HEAD
-from test_round_one import OfflineActions, RECIPE, RUN, zip_bytes
+from test_round_one import OfflineActions, RECIPE, RUN, RUNNER, zip_bytes
 
 
 BASELINE_PATHS = (
@@ -98,7 +98,8 @@ def cloth_fixture(sizes, failed_baseline=False):
                     if not refused and not bad_base:
                         samples.append({"rateHz": rate, "cohort": control, "frame": frame, "phase": phase,
                                         "wearers": wearers, "window": window})
-    return {"wholeWindowAvailable": True, "unavailablePhases": [], "wearerSearch": list(sizes),
+    return {"pass": "scoring", "fallbackHostProbes": False,
+            "wholeWindowAvailable": True, "unavailablePhases": [], "wearerSearch": list(sizes),
             "observations": observations, "samples": samples}
 
 
@@ -165,7 +166,7 @@ class RoundTwoContracts(unittest.TestCase):
             manifest = {
                 "source": HEAD, "event_sha": "c" * 40, "pr_number": 7, "input_sha256": RECIPE,
                 "kind": "smoke", "rid": rid, "configuration": "Release", "run": 12, "attempt": 2,
-                "job": "native-smoke", "runner": f"host-{rid}", "arch": rid.split("-")[1],
+                "job": "native-smoke", "runner": f"host-{rid}", **RUNNER, "arch": rid.split("-")[1],
                 "package_sha256": RECIPE, "package_native_sha256": api.assets,
                 "files": {"native": api.assets[rid], "managed": collector.sha256(b"managed"),
                           "adapter": collector.sha256(b"adapter"), "result.json": collector.sha256(files["result.json"].encode())},
@@ -193,24 +194,29 @@ class RoundTwoContracts(unittest.TestCase):
         runner = {"run": "12", "attempt": "2", "job": "cost", "name": "host"}
         binary, database = b"library", b"database"
         native_hash = collector.sha256(binary)
-        audit = {"sha": HEAD, "rid": "linux-x64", "compileCommandsHash": collector.sha256(database),
-                 "artifactHash": native_hash, "runner": runner, "determinism": "on", "instrumented": True,
-                 "floatingPoint": "precise/no-contraction", "instructionSet": "SSE2"}
-        audit_bytes = json.dumps(audit).encode()
-        approval = {"request": {"sha": HEAD, "rid": "linux-x64", "artifactHash": native_hash, "runner": runner,
-                                "determinism": "on", "auditHash": collector.sha256(audit_bytes), "fixtureHash": digest,
-                                "workload": "cloth", "pass": "attribution", "count": "3"},
-                    "build": audit, "samples": 3}
-        files = {"attribution-audit.json": audit_bytes, "attribution-compile_commands.json": database,
-                 "attribution-libkhaoz_native.so": binary, "attribution-managed.dll": b"managed",
-                 "attribution-adapter.dll": b"adapter", "attribution-bepu.dll": b"bepu",
-                 "attribution-runtime.txt": b"runtime", "fallback-host.dll": b"reference",
-                 "attribution.json": json.dumps({"approval": approval, "binaryFlags": 55, "managedProbes": True,
-                                                  "host": {"rid": "linux-x64", "configuration": "Release"},
-                                                  "mode": "measure", "result": {}}).encode()}
+        files = {}
+        for mode in ("scoring", "attribution"):
+            probes = mode == "attribution"
+            audit = {"sha": HEAD, "rid": "linux-x64", "compileCommandsHash": collector.sha256(database),
+                     "artifactHash": native_hash, "runner": runner, "determinism": "on", "instrumented": probes,
+                     "floatingPoint": "precise/no-contraction", "instructionSet": "SSE2"}
+            audit_bytes = json.dumps(audit).encode()
+            approval = {"request": {"sha": HEAD, "rid": "linux-x64", "artifactHash": native_hash, "runner": runner,
+                                    "determinism": "on", "auditHash": collector.sha256(audit_bytes),
+                                    "fixtureHash": digest, "workload": "cloth", "pass": mode, "count": "3"},
+                        "build": audit, "samples": 3}
+            files.update({f"{mode}-audit.json": audit_bytes, f"{mode}-compile_commands.json": database,
+                          f"{mode}-libkhaoz_native.so": binary, f"{mode}-managed.dll": b"managed",
+                          f"{mode}-adapter.dll": b"adapter", f"{mode}-bepu.dll": b"bepu",
+                          f"{mode}-runtime.txt": b"runtime", f"{mode}-fallback-host.dll": b"reference",
+                          f"{mode}.json": json.dumps({"approval": approval, "binaryFlags": 23 + 32 * probes,
+                                                       "managedProbes": probes,
+                                                       "host": {"rid": "linux-x64", "configuration": "Release"},
+                                                       "mode": "measure",
+                                                       "result": {"pass": mode, "fallbackHostProbes": probes}}).encode()})
         manifest = {"source": HEAD, "event_sha": HEAD, "input_sha256": RECIPE, "kind": "cost-cloth",
                     "rid": "linux-x64", "configuration": "Release", "run": 12, "attempt": 2,
-                    "job": "cost", "runner": "host", "arch": "x64",
+                    "job": "cost", "runner": "host", **RUNNER,
                     "campaign": {**parse_ref(ref), "sha": HEAD, "ref": ref, "run": 12, "attempt": 2,
                                  "recipe_sha256": digest},
                     "files": {**{name: collector.sha256(data) for name, data in files.items()}, "recipe": digest}}
@@ -218,21 +224,27 @@ class RoundTwoContracts(unittest.TestCase):
                  "run_attempt": 2, "runner_name": "host", "conclusion": "success"},
                 {"id": 2, "name": "Scope", "head_sha": HEAD, "run_id": 12,
                  "run_attempt": 2, "runner_name": "scope", "conclusion": "success"}]
-        for tampered in (False, True):
-            with self.subTest(tampered=tampered):
+        for failure in (None, "tampered-recipe", "missing-scoring"):
+            with self.subTest(failure=failure):
                 api.rows.clear()
                 api.archives.clear()
-                api.add("cost-cloth-linux-x64-on", {**files, "identity.json": json.dumps(manifest),
-                        "recipe": b'{"cpuBudgetMilliseconds":3}' if tampered else recipe})
+                members = {**files, "identity.json": json.dumps(manifest), "recipe": recipe}
+                if failure == "tampered-recipe":
+                    members["recipe"] = b'{"cpuBudgetMilliseconds":3}'
+                if failure == "missing-scoring":
+                    del members["scoring.json"]
+                api.add("cost-cloth-linux-x64-on", members)
                 with patch.object(collector, "gh", api.archive):
                     evidence = api.artifacts(api.run, jobs)
                     evidence.recipe = digest
-                    if tampered:
+                    if failure:
                         with self.assertRaises(collector.EvidenceError) as caught:
                             collector.verify_cost(evidence, "cloth", "linux-x64", "on", digest)
-                        self.assertEqual(caught.exception.reason, "wrong_fixture")
+                        self.assertEqual(caught.exception.reason,
+                                         "wrong_fixture" if failure == "tampered-recipe" else "missing_tests")
                     else:
-                        self.assertIn("attribution", collector.verify_cost(evidence, "cloth", "linux-x64", "on", digest))
+                        self.assertEqual(set(collector.verify_cost(evidence, "cloth", "linux-x64", "on", digest)),
+                                         {"scoring", "attribution"})
 
     def test_superseded_spike_occupancy_adds_to_scored_union(self):
         from datetime import datetime, timedelta, timezone
@@ -369,10 +381,8 @@ class RoundTwoContracts(unittest.TestCase):
         approval = {"sha": HEAD, "recipe_sha256": {key: collector.sha256(data) for key, data in recipes.items()},
                     "campaigns": [{"workload": "cloth", "host": "linux-x64", "determinism": "on", "samples": 3, "windows": 1}]}
 
-        def metadata(*args):
-            address = args[-1]
-            return next(recipes[key] for key, path in collector.FIXTURES.items() if f"/contents/{path}?" in address)
-
-        with patch.object(collector, "gh", metadata), self.assertRaises(collector.EvidenceError) as caught:
+        by_path = {path: recipes[key] for key, path in collector.FIXTURES.items()}
+        with patch.object(collector, "recipe_blob", side_effect=lambda _, path: by_path[path]), \
+                self.assertRaises(collector.EvidenceError) as caught:
             collector.collect(Attempt(stale), 12, [13], approval)
         self.assertEqual(caught.exception.reason, "incomplete_run")

@@ -20,18 +20,12 @@ case "$WORKLOAD" in
     cloth)
         recipe=tools/JoltSpike/Cost/Fixtures/wearer-32.json
         git fetch --no-tags origin refs/heads/feature/equipment-fit-simulated-cloth-design
-        export KE_JOLT_FALLBACK_HOST="$RUNNER_TEMP/khaoz-pinned-cloth-host"
-        sh tools/JoltSpike/cloth/export-reference.sh "$PWD" "$KE_JOLT_FALLBACK_HOST" --fallback-host
         ;;
 esac
 
 cp "$recipe" "$out/recipe"
 recipe="$out/recipe"
 stamp=(--rid "$RID" --file "recipe=$out/recipe")
-if [ "$WORKLOAD" = cloth ]; then
-    cp "$KE_JOLT_FALLBACK_HOST/KhaozEngine.Render.Tests.dll" "$out/fallback-host.dll"
-    stamp+=(--file "fallback-host.dll=$out/fallback-host.dll")
-fi
 configure_and_build() {
     local build_dir=$1 probes=$2
     local configure=(cmake --preset "$preset" -S native -B "$build_dir" -DFETCHCONTENT_FULLY_DISCONNECTED=ON
@@ -53,10 +47,17 @@ configure_and_build() {
     fi
 }
 build_pass() {
-    local pass=$1 probes=on managed_probes=true
+    local pass=$1 probes=on managed_probes=true fallback_mode=--fallback-host
     if [ "$pass" = scoring ]; then
         probes=off
         managed_probes=false
+        fallback_mode=--fallback-host-scoring
+    fi
+    if [ "$WORKLOAD" = cloth ]; then
+        local fallback="$RUNNER_TEMP/fallback-$pass"
+        sh tools/JoltSpike/cloth/export-reference.sh "$PWD" "$fallback" "$fallback_mode"
+        cp "$fallback/KhaozEngine.Render.Tests.dll" "$out/$pass-fallback-host.dll"
+        stamp+=(--file "$pass-fallback-host.dll=$out/$pass-fallback-host.dll")
     fi
     local native_build="$RUNNER_TEMP/native-$pass"
     local stage="$RUNNER_TEMP/stage-$pass"
@@ -92,7 +93,8 @@ measure() {
     local pass=$1 receipt="$out/$1.json"
     local audit="$out/$pass-audit.json"
     local hash=(python -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())')
-    dotnet "$RUNNER_TEMP/managed-$pass/JoltSpike.Cost.dll" --mode measure --workload "$WORKLOAD" \
+    KE_JOLT_FALLBACK_HOST="$RUNNER_TEMP/fallback-$pass" \
+        dotnet "$RUNNER_TEMP/managed-$pass/JoltSpike.Cost.dll" --mode measure --workload "$WORKLOAD" \
         --fixture "$recipe" --pass "$pass" --approved-sha "$SPIKE_HEAD" --host "$RID" \
         --determinism "$VARIANT" --samples "$SAMPLES" --build-audit "$audit" \
         --audit-sha256 "$("${hash[@]}" "$audit")" --native-sha256 "$("${hash[@]}" "$out/$pass-$library")" \
@@ -100,14 +102,10 @@ measure() {
     stamp+=(--file "$pass.json=$receipt")
 }
 
-if [ "$WORKLOAD" = physics ]; then
-    build_pass scoring
-fi
+build_pass scoring
 build_pass attribution
 python tools/JoltSpike/evidence/receipt_io.py stamp "cost-$WORKLOAD" "$out/identity.json" "${stamp[@]}"
-if [ "$WORKLOAD" = physics ]; then
-    measure scoring
-fi
+measure scoring
 measure attribution
 if [ "$WORKLOAD" = physics ]; then
     dotnet "$RUNNER_TEMP/managed-attribution/JoltSpike.Cost.dll" --mode combine --fixture "$recipe" \

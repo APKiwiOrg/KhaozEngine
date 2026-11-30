@@ -5,6 +5,12 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics.Jolt.Cost;
 
+[CollectionDefinition(JoltCostProbeCollection.Name, DisableParallelization = true)]
+public sealed class JoltCostProbeCollection
+{
+    public const string Name = "Jolt cost probes";
+}
+
 internal static class CostSmokeReceipts
 {
     private static readonly Lazy<string> Physics = new(() => Run("physics", "physics-ticks.json"));

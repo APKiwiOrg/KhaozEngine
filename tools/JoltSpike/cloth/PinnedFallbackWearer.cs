@@ -10,6 +10,11 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class PinnedFallbackWearer : IDisposable
 {
     public const string Revision = "63200c391587f4ccf3fac5d69ad0a5bbffd0dab9";
+#if KHAOZ_PINNED_CLOTH_COST_PROBES
+    public const bool ProbesAvailable = true;
+#else
+    public const bool ProbesAvailable = false;
+#endif
     private readonly HangingPanelDrawRig? _cape;
     private readonly OutfitRig? _body;
     private readonly ModelVertex[] _posedBody;
@@ -28,17 +33,12 @@ public sealed class PinnedFallbackWearer : IDisposable
     public int LowerTailJoints => _cape?.CostLowerTailJoints ?? 0;
     public int Supports => _cape?.CostSupportCount ?? 0;
     public void CopySupports(Vector4[] ends) => _cape!.CopySupports(_pose.Wearer, ends);
-    public int Draw(ReadOnlyMemory<Vector3> detail, ReadOnlySpan<Vector3> nodes, Func<int, int> phases)
+    public int Draw(ReadOnlyMemory<Vector3> detail, ReadOnlySpan<Vector3> nodes, Func<int, int>? phases)
     {
-        PinnedClothCostProbe.Switch = phases;
-        try
-        {
-            return _cape!.DrawCostCape(_pose.Wearer, detail.Span, nodes);
-        }
-        finally
-        {
-            PinnedClothCostProbe.Switch = null;
-        }
+#if KHAOZ_PINNED_CLOTH_COST_PROBES
+        using var observer = PinnedClothCostProbe.Observe(phases);
+#endif
+        return _cape!.DrawCostCape(_pose.Wearer, detail.Span, nodes);
     }
 
     public (string, string, int, int, int, string?, int, int, int, bool) RequestLiveCloth() =>
@@ -55,28 +55,23 @@ public sealed class PinnedFallbackWearer : IDisposable
     }
 
     public bool Prepare(float dt, bool held, bool owner, bool handoff, Vector3[] proxy, Vector3[] vertices,
-        Func<int, int> phases, out int packed)
+        Func<int, int>? phases, out int packed)
     {
         var pose = _pose;
         packed = 0;
-        PinnedClothCostProbe.Switch = phases;
-        try
+#if KHAOZ_PINNED_CLOTH_COST_PROBES
+        using var observer = PinnedClothCostProbe.Observe(phases);
+        using (PinnedClothCostProbe.Enter(3))
+#endif
         {
-            using (PinnedClothCostProbe.Enter(3))
-            {
-                Matrix4x4 bodyModel = pose.Chest * pose.Wearer;
-                if (_cape is null)
-                    PackBody(_body!.Body, bodyModel, _posedBody);
-                else
-                    _cape.PackCostBody(bodyModel, _posedBody);
-            }
-            return _cape is not null && _cape.PrepareCostEndpoint(pose, dt,
-                held ? MotionLevel.Held : MotionLevel.Simulated, owner, handoff, proxy, vertices, out packed);
+            Matrix4x4 bodyModel = pose.Chest * pose.Wearer;
+            if (_cape is null)
+                PackBody(_body!.Body, bodyModel, _posedBody);
+            else
+                _cape.PackCostBody(bodyModel, _posedBody);
         }
-        finally
-        {
-            PinnedClothCostProbe.Switch = null;
-        }
+        return _cape is not null && _cape.PrepareCostEndpoint(pose, dt,
+            held ? MotionLevel.Held : MotionLevel.Simulated, owner, handoff, proxy, vertices, out packed);
     }
 
     internal static void PackBody(SkinnedGltfMesh mesh, in Matrix4x4 model, Span<ModelVertex> output)
@@ -121,10 +116,14 @@ internal sealed partial class HangingPanelDrawRig
     {
         packed = 0;
         WornMotion wearer = motion!;
+#if KHAOZ_PINNED_CLOTH_COST_PROBES
         using (PinnedClothCostProbe.Enter(0))
+#endif
             wearer.Step(rig.Skeleton, palette, pose.Wearer, dt, level, handoff ? clothRequest : null);
 
+#if KHAOZ_PINNED_CLOTH_COST_PROBES
         using (PinnedClothCostProbe.Enter(3))
+#endif
         {
             _ = Write(0, pose.Wearer);
 
@@ -211,7 +210,9 @@ internal sealed partial class HangingPanelDrawRig
 
     internal int DrawCostCape(in Matrix4x4 model, ReadOnlySpan<Vector3> world, ReadOnlySpan<Vector3> nodes = default)
     {
+#if KHAOZ_PINNED_CLOTH_COST_PROBES
         using var draw = PinnedClothCostProbe.Enter(3);
+#endif
         var descriptor = Write(garmentIndex, model);
         var mesh = garment.SourceMesh;
         upload ??= new ModelVertex[mesh.Vertices.Length];
@@ -219,7 +220,9 @@ internal sealed partial class HangingPanelDrawRig
         ReadOnlyMemory<ModelVertex> detail;
         if (world.IsEmpty)
         {
+#if KHAOZ_PINNED_CLOTH_COST_PROBES
             using var surface = PinnedClothCostProbe.Enter(2);
+#endif
             composed ??= new Matrix4x4[mesh.InverseBind.Length];
             for (int i = 0; i < composed.Length; i++)
                 composed[i] = SkinningMath.Compose(descriptor.BoneMatrices.Span[i], mesh.InverseBind[i]);
@@ -229,7 +232,9 @@ internal sealed partial class HangingPanelDrawRig
         }
         else
         {
+#if KHAOZ_PINNED_CLOTH_COST_PROBES
             using (PinnedClothCostProbe.Enter(2))
+#endif
             {
                 var surface = CostBinding.Surface;
                 var view = surface.Materials[0];

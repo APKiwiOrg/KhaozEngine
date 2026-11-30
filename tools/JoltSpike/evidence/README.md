@@ -65,21 +65,30 @@ and a `campaigns` array. Each entry has `workload`, `host` and `determinism` str
 The collector expects windows `w1` through `w2` for that entry. A bar holds for a missing,
 repeated or unapproved window. Each physics host, sample count and window requires both
 determinism variants. The executed recipe bytes travel with the measurements and traces. The
-three recipes are
+collector reads the committed blobs at `--head` from the checkout's Git object store. The three recipes are
 [physics-ticks.json](../Cost/Fixtures/physics-ticks.json),
 [wearer-32.json](../Cost/Fixtures/wearer-32.json) and
 [ordered-world.bin](../Trace/Fixtures/ordered-world.bin).
 
 ## Build configurations
 
-Physics builds probe-free scoring and instrumented attribution on the same runner.
-The determinism-off variant provides the flag comparison. Cloth uses the detached reference
-host for the two-support owner and 31 layered peers in the 32-wearer cost cohort. The untimed
-receipt keeps distinct layered frame-zero controls and 60 Hz reference endpoint refusal.
-Timed measurements cover the six wearer rungs. The scorer reports the highest passing rung,
-its next failing neighbor or the ceiling, and checks both baselines even on an excluded
-reference endpoint. Qualification also needs the
-full renderer preparation window and the closing-contact velocity and backstop friction fixes.
+Physics and cloth build probe-free scoring and instrumented attribution on the same runner.
+The physics determinism-off variant provides the flag comparison. Cloth builds a detached
+reference host for each pass with matching probe settings. Each cost receipt and build audit
+is hashed separately in the same campaign artifact.
+
+Cloth uses the two-support owner and 31 layered peers in the 32-wearer cohort. The untimed
+receipt keeps distinct layered frame-zero controls and the 60 Hz reference endpoint refusal.
+Both measured passes cover six wearer rungs at both rates. The scoring receipt records caller
+wall ticks, thread CPU and caller and process managed bytes. Only that receipt supplies the
+added CPU median, p95 and warm allocation grades. The scorer checks both baselines even on
+an excluded reference endpoint. The attribution receipt adds native work and fixed per-frame
+phase totals with exclusive wall ticks and switch counts. A trace refusal retains its frame
+and structured reason while subsequent observations continue.
+
+Qualification also needs the full renderer preparation window and the closing-contact velocity
+and backstop friction fixes. The cloth cost job allows 150 minutes for both builds and
+passes. The physics job allows 60 minutes.
 
 The trace campaign runs two uninterrupted trials and one restore at tick 32 for each worker mode
 on each RID. Each trace must cover the complete fixture tick count. Ordinary PRs run one packaged
@@ -88,6 +97,12 @@ installed-shape query suite against the same packaged library. The checked-in ca
 requires the expected unique case and theory names in every TRX. Strict cape grades cover both
 underlayers and submission modes on each RID. The macOS package smoke and strict cape step
 publish separate results on the same runner.
+
+PR artifacts identify the merge revision and the base from the run's event payload. The
+collector checks the merge parents and requires the recorded base to remain in main's
+history. For earlier receipts, the recorded merge revision supplies its first parent.
+The evidence table reports the image, version and architecture from the artifact's
+producer receipt, including artifacts held by a later validation check.
 
 Run the collector contracts offline with Python 3.11 or later.
 

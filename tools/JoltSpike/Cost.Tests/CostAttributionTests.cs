@@ -7,6 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics.Jolt.Cost;
 
+[Collection(JoltCostProbeCollection.Name)]
 public sealed class CostAttributionTests
 {
     [Theory]

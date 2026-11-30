@@ -12,7 +12,7 @@ import subprocess
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
-from receipt_io import FIXTURES, NATIVE_FILES, package_hashes, sha256, source_digest
+from receipt_io import FIXTURES, NATIVE_FILES, package_hashes, recipe_blob, sha256, source_digest
 
 
 from campaign import parse_ref
@@ -22,9 +22,11 @@ from evidence_checks import (
     physics_schedule, reference_endpoint_refusal, require, timing, trace_recipe_ticks, verify_trace,
 )
 from pr_attribution import (
-    CAMPAIGN_PATH, WORKFLOW_PATH, attribution, pr_entry, pr_identity, require_complete_jobs, select_pr_runs,
+    CAMPAIGN_PATH, WORKFLOW_PATH, attribution, pr_entry, require_complete_jobs, select_pr_runs,
     within_run_attribution, workflow_path,
 )
+
+RUNNER_FIELDS = ("image", "image_version", "arch")
 
 
 def packaged_sources(run, head, packages):
@@ -77,7 +79,9 @@ class Actions:
     def event_sha(self, run, number):
         selected = pr_entry(run, number)
         suite = self.get(f"check-suites/{run['check_suite_id']}")
-        require(pr_identity(pr_entry(suite, number)) == pr_identity(selected), "foreign_head",
+        tested = pr_entry(suite, number)
+        require(selected and tested and tested["head"]["sha"] == selected["head"]["sha"]
+                and tested["base"]["ref"] == selected["base"]["ref"], "foreign_head",
                 "The check suite belongs to a different PR source or base")
         return suite["head_sha"]
 
@@ -88,10 +92,13 @@ class Actions:
         require(manifest.get("pr_number") == number and actual != self.head and
                 (expected == self.head or expected == actual),
                 "foreign_head", "The receipt names a different PR or merge revision")
-        commit = self.get(f"git/commits/{actual}")
-        require([parent["sha"] for parent in commit["parents"]] ==
-                [pr_entry(run, number)["base"]["sha"], self.head],
-                "foreign_head", "The receipt's PR merge parents differ from the selected PR")
+        parents = [parent["sha"] for parent in self.get(f"git/commits/{actual}")["parents"]]
+        require(len(parents) == 2 and parents[1] == self.head and
+                parents[0] == manifest.get("pr_base_sha", parents[0]) and
+                pr_entry(run, number)["base"]["ref"] == "main",
+                "foreign_head", "The receipt's PR merge parents differ from the recorded event")
+        require(self.get(f"compare/{parents[0]}...main?per_page=1")["status"] in ("ahead", "identical"),
+                "foreign_head", "The recorded PR event base is outside current main history")
 
     def attribution(self, spike_run, smoke_jobs):
         return attribution(self, spike_run, smoke_jobs)
@@ -147,9 +154,15 @@ class RunArtifacts:
                 "wrong_build", f"{name} is missing a matching Release job or run attempt")
         if rid:
             require(manifest["arch"].lower() == rid.split("-")[1], "wrong_build", f"{name} architecture differs")
+        runner = {key: manifest.get(key) for key in RUNNER_FIELDS}
+        proof = self.proof[name]
+        require(all(isinstance(value, str) and value for value in runner.values())
+                and proof.setdefault("runner", runner) == runner,
+                "wrong_build", f"{name} lacks a consistent producer runner image, version or architecture")
+        proof.update(job_id=job["id"], job=job_name)
         require(re.fullmatch("[0-9a-f]{40}", manifest["event_sha"]), "foreign_head", f"{name} has no event SHA")
         if self.campaign is None:
-            identity = manifest.get("pr_number"), manifest["event_sha"]
+            identity = manifest.get("pr_number"), manifest["event_sha"], manifest.get("pr_base_sha")
             if self.pr_event is None:
                 self.api.validate_pr_event(self.run, manifest)
                 self.pr_event = identity
@@ -160,8 +173,7 @@ class RunArtifacts:
             require(manifest["event_sha"] == self.api.head and manifest.get("campaign") == expected,
                     "wrong_fixture", f"{name} differs from the approved campaign checkout, recipe or attempt")
         require(manifest["input_sha256"] == self.api.input_sha256, "wrong_fixture", f"{name} input digest differs")
-        self.proof[name].update(job_id=job["id"], job=job_name)
-        self.proof[name].setdefault("manifests", {})[path] = manifest
+        proof.setdefault("manifests", {})[path] = manifest
         return manifest
 
     def require_attempt(self):
@@ -285,7 +297,7 @@ def verify_package_run(evidence, package, smoke):
                     require(path.startswith(prefix) and sha256(archive.read(path.removeprefix(prefix))) == digest,
                             "bad_digest", f"{rid}: {path} SHA-256 differs")
             evidence.proof[f"symbols-{rid}"].update({
-                key: evidence.proof[rid][key] for key in ("job_id", "job", "manifests")
+                key: evidence.proof[rid][key] for key in ("job_id", "job", "runner", "manifests")
             })
             require(native.read("receipt/no-egress.txt").strip() and native.read("receipt/runtime.txt").strip(),
                     "missing_artifact", f"{rid}: missing offline or runtime proof")
@@ -461,10 +473,12 @@ def verify_cost(evidence, workload, rid, variant, recipe):
         manifest = evidence.manifest(name, archive, "identity.json", f"cost-{workload}", job, rid)
         samples = evidence.campaign["samples"]
         verify_executed_recipe(archive, manifest, "recipe", recipe, name)
-        if workload == "cloth":
-            verified_member(archive, manifest, "fallback-host.dll")
         observed = {}
-        for mode in ("scoring", "attribution") if workload == "physics" else ("attribution",):
+        for mode in ("scoring", "attribution"):
+            if workload == "cloth":
+                require(f"{mode}.json" in archive.namelist(), "missing_tests",
+                        f"{name}: the {mode} receipt is absent")
+                verified_member(archive, manifest, f"{mode}-fallback-host.dll")
             audit_bytes = verified_member(archive, manifest, f"{mode}-audit.json")
             audit = json.loads(audit_bytes)
             binary = verified_member(archive, manifest, f"{mode}-{NATIVE_FILES[rid]}")
@@ -493,7 +507,9 @@ def verify_cost(evidence, workload, rid, variant, recipe):
                     and receipt["host"]["configuration"] == "Release" and receipt["mode"] == "measure"
                     and request["fixtureHash"] == recipe and request["pass"] == mode
                     and request["workload"] == workload and request["count"] == str(samples)
-                    and receipt["approval"]["samples"] == samples,
+                    and receipt["approval"]["samples"] == samples
+                    and (workload != "cloth" or (receipt["result"]["pass"] == mode
+                         and receipt["result"]["fallbackHostProbes"] == (mode == "attribution"))),
                     "wrong_build", f"{name}: {mode} does not match its audited build or approved recipe")
             observed[mode] = receipt
         evidence.proof[name]["observed"] = {
@@ -575,17 +591,24 @@ def grade_cloth(campaigns, entries, recipes):
     for run, observed in variant_costs(campaigns, entries, "cloth", recipes):
         rid, variant = run.campaign["host"], run.campaign["determinism"]
         name = f"cost-cloth-{rid}-{variant}"
-        result = observed["attribution"]["result"]
-        require(result["ownerOutfit"] == "two-support" and result["otherWearersOutfit"] == "layered",
-                "wrong_fixture", "The cost campaign differs from the R39 cohort")
+        result = observed["scoring"]["result"]
+        attribution = observed["attribution"]["result"]
+        for receipt in (result, attribution):
+            require(receipt["ownerOutfit"] == "two-support" and receipt["otherWearersOutfit"] == "layered",
+                    "wrong_fixture", "The cost campaign differs from the R39 cohort")
         run.proof[name]["reference_endpoint_refusals"] = [
             row for row in result["observations"] if reference_endpoint_refusal(row)
+        ]
+        run.proof[name]["attribution_refusals"] = [
+            row for row in attribution["observations"] if row.get("attributionRefusal") is not None
         ]
         try:
             score = cloth_score(result, run.campaign["samples"])
             run.proof[name]["score"] = score
             ceiling = score["rungs"][str(score["searchCeiling"])]
             require(ceiling["status"] == "Pass", "cloth_budget", ceiling["firstFailure"])
+            require(result["wholeWindowAvailable"] and not result["unavailablePhases"],
+                    "missing_cost_window", " ".join(result["unavailablePhases"]) or "Full renderer preparation is absent")
         except EvidenceError as error:
             failures.append(error)
     if failures:
@@ -593,11 +616,7 @@ def grade_cloth(campaigns, entries, recipes):
 
 
 def collect(api, pr_id, campaign_ids, approval=None):
-    fixture_data = {
-        kind: gh("-H", "Accept: application/vnd.github.raw+json",
-                 f"{api.prefix}/contents/{path}?ref={api.head}")
-        for kind, path in FIXTURES.items()
-    }
+    fixture_data = {kind: recipe_blob(api.head, path) for kind, path in FIXTURES.items()}
     recipes = {kind: sha256(data) for kind, data in fixture_data.items()}
     expected_ticks = trace_recipe_ticks(fixture_data["trace"])
     warm = json.loads(fixture_data["physics"])["warmTicks"]
@@ -683,7 +702,7 @@ def markdown(receipt):
         return str(value).replace("|", "\\|").replace("\n", " ")
 
     headings = ("Bar", "Pass or hold", "Source SHA and input digest",
-                "Runner image/arch, run/job/attempt and artifact IDs and SHA-256",
+                "Runner image/version/arch, run/job/attempt and artifact IDs and SHA-256",
                 "Reproduction", "First failure or missing proof")
     rows = ["| " + " | ".join(headings) + " |", "| " + " | ".join("---" for _ in headings) + " |"]
     source = f"{receipt['push_sha']} / {receipt['input_sha256']}"
@@ -692,10 +711,9 @@ def markdown(receipt):
         evidence = []
         for run in receipt["runs"].values():
             for name, artifact in run["artifacts"].items():
-                if not belongs_to_bar(number, name, run):
+                if "runner" not in artifact or not belongs_to_bar(number, name, run):
                     continue
-                manifest = next(iter(artifact.get("manifests", {}).values()), {})
-                image = "/".join(manifest.get(key, "?") for key in ("image", "image_version", "arch"))
+                image = "/".join(artifact["runner"][key] for key in RUNNER_FIELDS)
                 identifier = artifact["artifact_id"]
                 url = f"https://github.com/{receipt['repository']}/actions/runs/{artifact['run']}/artifacts/{identifier}"
                 item = (f"{image}, {artifact['run']}/{artifact.get('job_id', '?')}/{artifact['attempt']}, "

@@ -166,13 +166,16 @@ surface on that frame alone. At 144 Hz the candidate publishes the certified end
 60 Hz the endpoint exceeds the visible material strain limit and the candidate retains its
 previous publication. Geometry comparisons and digests follow the caller interval.
 
-The caller clock runs from posed input through upload preparation. In probe builds Jolt's external
-profiler attributes identified soft-body collision and constraint scopes on the executing thread.
-Worker records sum phase counts and thread CPU independently of the caller wall partition.
-The combined contact and velocity function and the remainder of the vendor update stay unattributed. Count-only smoke reads no clocks.
+The caller clock runs from posed input through upload preparation. The separate probe-free
+scoring pass reads caller wall ticks, caller thread CPU and managed allocation. In the
+attribution pass, fixed counters accumulate exclusive caller wall ticks and phase switches.
+Jolt's external profiler attributes identified soft-body collision and constraint scopes on
+the executing thread. Worker records sum phase counts and thread CPU independently of the
+caller wall partition. The combined contact and velocity function and the remainder of the
+vendor update stay unattributed. Count-only smoke reads no clocks.
 GPU submission and T4 cost require a renderer.
 
-Physics measurement requires an approved hosted campaign branch at the exact source SHA. Configure cost
+Cost measurement requires an approved hosted campaign branch at the exact source SHA. Configure cost
 artifacts with `-DKHAOZ_COST_SOURCE_SHA=<detached-head>`. The build embeds the full digest of
 the compilation database that generated it. The audit checks the exact staged library,
 Release configuration, compiler database digest, FP, ISA, variant and runner identity.

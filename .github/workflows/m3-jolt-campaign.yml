@@ -95,7 +95,7 @@ jobs:
     if: github.event_name == 'push' && !github.event.deleted && (needs.campaign-inputs.outputs.workload == 'physics' || needs.campaign-inputs.outputs.workload == 'cloth')
     needs: campaign-inputs
     runs-on: ${{ needs.campaign-inputs.outputs.host == 'osx-arm64' && 'macos-26' || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ needs.campaign-inputs.outputs.workload == 'cloth' && 150 || 60 }}
     env:
       M3_CAMPAIGN: ${{ needs.campaign-inputs.outputs.record }}
       RID: ${{ needs.campaign-inputs.outputs.host }}

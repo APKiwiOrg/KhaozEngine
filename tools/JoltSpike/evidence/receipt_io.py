@@ -41,6 +41,10 @@ def source_digest(head):
     return sha256(subprocess.check_output(["git", "ls-tree", "-rz", head]))
 
 
+def recipe_blob(head, path):
+    return subprocess.check_output(["git", "cat-file", "blob", f"{head}:{path}"])
+
+
 def package_hashes(package):
     with ZipFile(package) as archive:
         expected = {rid: f"runtimes/{rid}/native/{name}" for rid, name in NATIVE_FILES.items()}
@@ -114,6 +118,7 @@ def stamp(args, head):
     else:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
         record["pr_number"] = event["number"]
+        record["pr_base_sha"] = event["pull_request"]["base"]["sha"]
     path = Path(args.output)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

@@ -11,7 +11,10 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Windowing;
 
-internal enum FullscreenReply { Decline, Accept, Timeout, Disconnect, EnterDuringResize, StallEntry, TimeoutExit, StallExit }
+internal enum FullscreenReply
+{
+    Decline, Accept, Timeout, Disconnect, EnterDuringResize, StallEntry, TimeoutExit, StallExit, RefuseBeforeSync,
+}
 
 internal static class PlatformReplayProcess
 {
@@ -55,6 +58,7 @@ internal static class PlatformReplayProcess
             case "fullscreen-cancelled": AppWindowDisposalTests.ReplayCancelledRequest(entering: true, confirmed: true); break;
             case "fullscreen-superseded-exit": AppWindowDisposalTests.ReplayCancelledRequest(entering: false, confirmed: false); break;
             case "fullscreen-cancelled-exit": AppWindowDisposalTests.ReplayCancelledRequest(entering: false, confirmed: true); break;
+            case "fullscreen-refused-repeat": AppWindowDisposalTests.ReplayRefusedFullscreenRepeat(); break;
             case "fullscreen-refused-display": AppWindowDisposalTests.ReplayRefusedDisplay(); break;
             case "fullscreen-reentry": AppWindowDisposalTests.ReplayReentrantControl(); break;
             case "fullscreen-engine": AppWindowDisposalTests.ReplayEngineFullscreen(); break;

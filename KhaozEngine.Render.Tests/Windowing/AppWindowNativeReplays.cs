@@ -377,6 +377,7 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("fullscreen-cancelled")]
     [InlineData("fullscreen-superseded-exit")]
     [InlineData("fullscreen-cancelled-exit")]
+    [InlineData("fullscreen-refused-repeat")]
     [InlineData("fullscreen-refused-display")]
     [InlineData("fullscreen-reentry")]
     [InlineData("fullscreen-stale-bounds")]

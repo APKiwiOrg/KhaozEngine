@@ -69,6 +69,30 @@ public sealed partial class AppWindowDisposalTests
         });
     }
 
+    internal static void ReplayRefusedFullscreenRepeat()
+    {
+        const string title = "refused fullscreen repeat";
+        using var window = CreateWindow(title);
+        EnableFullscreenControls();
+        window.Show();
+        Assert.Equal(1, SetDeferredFullscreenEntry(FullscreenReply.StallEntry));
+        Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
+
+        Assert.Equal(1, SetDeferredFullscreenEntry(FullscreenReply.RefuseBeforeSync));
+        var refusal = Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
+        Assert.Equal(WindowPlatformFailureReason.OperationFailed, refusal.Reason);
+
+        window.WindowMode = WindowMode.Windowed;
+        Assert.Equal(WindowMode.Windowed, window.CurrentDisplay.WindowMode);
+        DeferFullscreenEntry(true);
+        Fullscreen(Window(title), true);
+        window.Run(_ =>
+        {
+            Assert.Equal(WindowMode.Windowed, window.WindowMode);
+            window.Close();
+        });
+    }
+
     internal static void ReplayRefusedDisplay()
     {
         using var window = CreateWindow("refused display");

@@ -43,7 +43,8 @@ enum request_outcome {
     enter_on_resize,
     stall_entry,
     timeout_exit,
-    stall_exit
+    stall_exit,
+    refuse_before_sync
 };
 enum request_state { settled, pending, stalled };
 static enum request_outcome request_result;
@@ -63,6 +64,11 @@ static SDL_FullscreenResult defer_request(SDL_VideoDevice* device, SDL_Window* w
                                           SDL_FullscreenOp operation) {
     (void)device;
     (void)display;
+    if (operation == SDL_FULLSCREEN_OP_ENTER && request_result == refuse_before_sync) {
+        SDL_SetError("Fullscreen request refused");
+        return SDL_FULLSCREEN_FAILED;
+    }
+
     const SDL_PropertiesID properties = SDL_GetWindowProperties(window);
     const bool fullscreen = complete_delivered(window);
     const bool leaving = operation == SDL_FULLSCREEN_OP_LEAVE;

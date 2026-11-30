@@ -26,10 +26,6 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Fact]
-        public void Model()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelVert, ShaderSources.ModelFrag, "Model");
-
-        [Fact]
         public void Foliage()
             => ShaderValidation.ValidatePair(ShaderSources.FoliageVert, ShaderSources.ModelFrag, "Foliage");
 
@@ -112,40 +108,6 @@ namespace KhaozEngine.Tests.Gpu
         public void TemporalAccumulate()
             => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.TemporalAccumulateFrag,
                 "TemporalAccumulate");
-
-        [Fact]
-        public void ModelDissolve()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag, "ModelDissolve");
-
-        [Fact]
-        public void SkinnedModel()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag, "SkinnedModel");
-
-        [Fact]
-        public void SkinnedModelDissolve()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag, "SkinnedModelDissolve");
-
-        // The rigid temporal variant: ModelVert plus the motion block, a vertex-stage structured buffer and
-        // the motion slot at location 15.
-        [Fact]
-        public void ModelMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelMotionVert, ShaderSources.ModelMotionFrag, "ModelMotion");
-
-        [Fact]
-        public void SkinnedModelMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelMotionFrag, "SkinnedModelMotion");
-
-        [Fact]
-        public void SkinnedModelDissolveMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelDissolveMotionFrag, "SkinnedModelDissolveMotion");
-
-        [Fact]
-        public void ModelCpuSkinnedMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelMotionFrag, "ModelCpuSkinnedMotion");
-
-        [Fact]
-        public void ModelCpuSkinnedDissolveMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelDissolveMotionFrag, "ModelCpuSkinnedDissolveMotion");
 
         [Fact]
         public void FoliageMotion()

@@ -66,7 +66,7 @@ namespace KhaozEngine.Tests.Render3D
             string[] names = ShippedShaderPrograms.GraphicsPrograms().Where(IsMaterialProgram)
                 .Select(p => p.Name).ToArray();
             string[] families =
-                { "Model", "Foliage", "ModelDissolve", "SkinnedModel", "SkinnedModelDissolve", "Splat", "TileGround" };
+                { "Foliage", "Splat", "TileGround" };
             foreach (string family in families)
                 Assert.Contains(family, names);
         }

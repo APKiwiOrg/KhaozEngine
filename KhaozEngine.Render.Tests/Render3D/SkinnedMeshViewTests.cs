@@ -216,8 +216,6 @@ public sealed partial class SkinnedMeshViewTests
 
     static readonly (string Pass, string[] VertexSources)[] Passes =
     [
-        ("colour", [ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelMotionVert, ShaderSources.ModelVert,
-            ShaderSources.ModelMotionVert, ShaderSources.ModelCpuSkinnedMotionVert]),
         ("cascade", [ShaderSources.SkinnedShadowDepthVert, ShaderSources.SkinnedShadowDepthDissolveVert,
             ShaderSources.ShadowDepthVert, ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthCutoutVert]),
         ("point", [ShaderSources.PointShadowSkinnedVert, ShaderSources.PointShadowSkinnedDissolveVert,
@@ -227,7 +225,9 @@ public sealed partial class SkinnedMeshViewTests
 
     static string PassOf(IGpuPipeline? pipeline)
     {
-        string? vertex = (pipeline as FakePipeline)?.Request?.VertexGlsl;
+        var request = (pipeline as FakePipeline)?.Request;
+        if (request?.Program?.Id.StartsWith("model.", StringComparison.Ordinal) == true) return "colour";
+        string? vertex = request?.VertexGlsl;
         foreach ((string pass, string[] sources) in Passes)
             if (Array.IndexOf(sources, vertex) >= 0) return pass;
         return "unknown";

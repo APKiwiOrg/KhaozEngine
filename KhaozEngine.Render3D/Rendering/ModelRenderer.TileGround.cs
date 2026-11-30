@@ -165,15 +165,6 @@ namespace KhaozEngine.Render3D.Rendering
             });
         }
 
-        // SetOutputs retires both pipelines with the rest before BuildPipelines builds their replacements.
-        void RetireTileGroundPipelines()
-        {
-            _retired.Retire(_tileGroundPipeline);
-            if (_tileGroundReliefPipeline is not null) _retired.Retire(_tileGroundReliefPipeline);
-            if (_tileGroundReliefHexPipeline is not null) _retired.Retire(_tileGroundReliefHexPipeline);
-            _tileGroundReliefPipeline = _tileGroundReliefHexPipeline = null;
-        }
-
         /// <summary>Create a tile-ground material's PARAMS UBO holding <paramref name="paramsTail"/> alone, written
         /// once here and never re-uploaded: <see cref="TileGroundMaterialConfig.ParamsBytes"/> for a plain material,
         /// <see cref="TileGroundMaterialConfig.ReliefParamsBytes"/> for a relief one. The frame block is not in it any
@@ -254,20 +245,9 @@ namespace KhaozEngine.Render3D.Rendering
             cl.DrawIndexed((uint)indexCount, instanceCount, 0, 0, instanceStart);
         }
 
-        /// <summary>Free the tile-ground pipeline, both layouts, the shared frame set and the shader set. Called
-        /// from <see cref="Dispose"/>.</summary>
-        void DisposeTileGroundResources()
-        {
-            _tileGroundPipeline.Dispose();
-            _tileGroundReliefPipeline?.Dispose();
-            _tileGroundReliefHexPipeline?.Dispose();
-            _tileGroundFrameSet.Dispose();
-            _tileGroundFrameLayout.Dispose();
-            _tileGroundMaterialLayout.Dispose();
-            _tileGroundReliefMaterialLayout.Dispose();
-            _tileGroundShaders.Dispose();
-            _tileGroundReliefShaders?.Dispose();
-            _tileGroundReliefHexShaders?.Dispose();
-        }
+        void ReleaseTileGroundResources(ref ResourceRelease release) =>
+            release.FreeEach(_tileGroundFrameSet, _tileGroundFrameLayout, _tileGroundMaterialLayout,
+                _tileGroundReliefMaterialLayout, _tileGroundShaders, _tileGroundReliefShaders, _tileGroundReliefHexShaders);
+
     }
 }

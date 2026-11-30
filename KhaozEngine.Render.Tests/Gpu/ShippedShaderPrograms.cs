@@ -20,7 +20,6 @@ namespace KhaozEngine.Tests.Gpu
         static IEnumerable<ShippedGraphicsProgram> BaseGraphicsPrograms()
         {
             // Render3D model and terrain.
-            yield return new("Model", ShaderSources.ModelVert, ShaderSources.ModelFrag, 15);
             yield return new("Foliage", ShaderSources.FoliageVert, ShaderSources.ModelFrag, 15);
             yield return new("PreparedFoliage", ShaderSources.PreparedFoliage(ShaderSources.FoliageVert, 2), ShaderSources.ModelFrag, 15);
             yield return new("PreparedFoliageOpaque", ShaderSources.PreparedFoliage(ShaderSources.FoliageVert, 2), ShaderSources.FoliageOpaqueFrag, 10);
@@ -31,10 +30,6 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("PreparedFoliageDepthCutout", ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.FoliageDepthCutoutFrag);
             yield return new("PreparedFoliagePoint", ShaderSources.PreparedPointFoliageVert, ShaderSources.PointShadowRigidFrag);
             yield return new("FoliageOpaque", ShaderSources.FoliageVert, ShaderSources.FoliageOpaqueFrag, 10);
-            yield return new("ModelDissolve", ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag, 15);
-            yield return new("SkinnedModel", ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag, 7);
-            yield return new("SkinnedModelDissolve",
-                ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag, 7);
             // The terrain pass. One half of decision S5's regression evidence: its interpolant ORDERING is what
             // keeps the fragment-used outputs a gap-free prefix.
             yield return new("Splat", ShaderSources.SplatVert, ShaderSources.SplatFrag, 6);
@@ -48,13 +43,6 @@ namespace KhaozEngine.Tests.Gpu
 
             // Temporal variants (TEMPORAL-FOUNDATIONS-DESIGN section 3). Built only against a model target that carries
             // the motion attachment. VulkanShippedVertexLayoutTests builds one to capture them.
-            yield return new("ModelMotion", ShaderSources.ModelMotionVert, ShaderSources.ModelMotionFrag, 15);
-            yield return new("SkinnedModelMotion", ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelMotionFrag, 7);
-            yield return new("SkinnedModelDissolveMotion",
-                ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelDissolveMotionFrag, 7);
-            yield return new("ModelCpuSkinnedMotion", ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelMotionFrag, 15);
-            yield return new("ModelCpuSkinnedDissolveMotion",
-                ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelDissolveMotionFrag, 15);
             yield return new("FoliageMotion", ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, 15);
             yield return new("FoliageOpaqueMotion", ShaderSources.FoliageMotionVert, ShaderSources.FoliageOpaqueMotionFrag, 10);
             yield return new("SplatMotion", ShaderSources.SplatMotionVert, ShaderSources.SplatMotionFrag, 6);

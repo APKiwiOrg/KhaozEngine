@@ -14,7 +14,7 @@ public sealed class PointLightClusterShaderTests
     [InlineData("model.skinned")]
     public void CompiledPointLightRecordsAndClusterWordsMatchTheHostStrides(string id)
     {
-        var bundle = GpuShaderBundle.FromAssembly(typeof(PointLightClusterShaderTests).Assembly);
+        var bundle = Render3DShaderBundle.Source;
         var fragment = new LitModelPackingTests.SpirvPacking(bundle.Get(id).Fragment.Spirv.Span);
         fragment.AssertStorage(0, 1, ModelRenderer.PointLightRecordBytes,
             (uint)Marshal.OffsetOf<ModelRenderer.PointLightGpuData>(nameof(ModelRenderer.PointLightGpuData.PosRadius)),

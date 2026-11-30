@@ -24,12 +24,13 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/decal/programs.json` | `decal.ground` (default and `ambient-blob`) | `GroundDecalRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/model/programs.json` | `model.rigid`, `model.rigid-dissolve`, `model.skinned`, `model.skinned-dissolve` and the five motion programs below | `ModelRenderer`, `ModelMotionResources` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`. Graphics owners call
 `CreateShaders(bundle.Get(id, variant))`. The ocean producer calls `CreateComputeShader(bundle.GetCompute(id, variant))`
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
-transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals and effects.
+transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals, effects and lit models.
 The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
 with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
@@ -235,11 +236,23 @@ variant uses the decimal attachment slots, which gives each output a matching sh
 | Visibility and ambient diffuse | `visibility3-ambient4` | `visibility4-ambient5` |
 
 `CompiledModelOutputShaders` calls the owner's chosen default factory for the empty variant, so the effect
-owners keep their eager ordinary set and lazy motion set. It loads other keys from `Render3DShaderBundle.Source`
+and model owners keep their eager ordinary sets and lazy motion sets. It loads other keys from `Render3DShaderBundle.Source`
 and caches successful sets by program ID and variant. A lookup or creation refusal leaves the key available
 for retry. The selector can retire ambient variants through the GPU retirement queue while keeping the
 other cached sets available. The table describes the selector's key space. Each program manifest lists the
-variants its pass uses. Opaque GLSL owners still use `ModelVisibilityShaders`.
+variants its pass uses. Ground, foliage and pulled coverage still use `ModelVisibilityShaders`.
+
+The model manifest uses `model.rigid-motion`, `model.cpu-skinned-motion`,
+`model.cpu-skinned-dissolve-motion`, `model.skinned-motion` and `model.skinned-dissolve-motion`. CPU-skinned
+draws use the rigid owners on ordinary framebuffers. Rigid temporal draws read a per-instance previous-transform
+slot. CPU-skinned temporal draws read previous world positions per vertex, and GPU-skinned temporal draws read
+the previous world matrix and bone palette at set 3. The motion clips use unjittered transforms. Rasterization
+uses the same jittered projection as ordinary model draws.
+
+The opaque model rebuild publishes device-ready pipelines, then retires their predecessors through the GPU
+completion queue. A refusal releases the candidate and preserves the live outputs and motion resources.
+The model fragment's ambient attachment stores albedo times indirect diffuse times fog transmission with
+coverage alpha one. Its visibility attachment stores the same sampled key-shadow visibility used for lighting.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
@@ -262,9 +275,11 @@ because it requires no pipeline binding.
 | `khaoz.aoGeometry` | `AoParameters` defines the AO frame block. Shared functions choose the full-resolution guide texel, reconstruct its view-space position and normal, and resolve its coverage. |
 | `khaoz.atmosphere` | `AtmosphereParameters` mirrors the host's 384-byte uniform block. Geometry and transmittance integration need only that value. Single scattering takes the transmittance texture, and sky scattering takes both LUTs. Sky lookup and fog accept the caller's sky-view texture and sampler. `shadeAtmosphereFog` returns RGB and the transmission for the caller's other outputs. |
 | `khaoz.billboard` | Shares the vertex shape, transform and fog blend parameters between the display and textured billboard entries. |
+| `khaoz.dissolve` | Shares the world-space mask, complement test and edge width across model programs. |
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
 | `khaoz.effectQuad` | Shares the instanced frame block and polynomial noise between particle and distortion entries. The hash avoids backend-dependent sine rounding. |
 | `khaoz.fullscreen` | `fullscreenTriangle` generates UV at `TEXCOORD0` before `SV_Position`. `instancedQuadUv` generates the six quad corners in draw order. Both use the backend-specific vertex index. |
+| `khaoz.motion` | Defines the motion frame block, previous-clip and bone transforms, and UV motion encoding. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |
 

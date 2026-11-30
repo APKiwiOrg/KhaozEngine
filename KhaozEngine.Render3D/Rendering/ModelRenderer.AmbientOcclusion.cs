@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 
@@ -7,52 +9,89 @@ internal sealed partial class ModelRenderer
 {
     internal bool AmbientOutputActive { get; private set; }
 
-    // Keep the working opaque graph until the replacement pipelines, including foliage, are usable.
-    // An AA layout change can replace motion resources as part of the same transaction.
-    internal void ReplaceAmbientOutput(in GpuOutputDescription outputs, bool enabled)
+    readonly Dictionary<ModelShaderOutputs, CompiledModelOutputShaders> _modelOutputShaders = new();
+
+    internal void ReplaceAmbientOutput(in GpuOutputDescription outputs, bool enabled) =>
+        ReplaceModelOutputs(outputs, enabled, strictCoverage: true);
+
+    void ReplaceModelOutputs(in GpuOutputDescription outputs, bool ambient, bool strictCoverage)
     {
         var old = new OpaqueOutputState(this);
+        var key = ModelShaderOutputs.From(outputs);
+        bool keepModelShaders = _modelOutputShaders.ContainsKey(key);
+        Action rollbackVisibility = _visibilityShaders.CaptureRollback();
+        Action rollbackCoverageVisibility = _coverageVisibility.CaptureRollback();
         ModelMotionResources? oldMotion = _motion;
-        if (!MotionMath.IsTemporal(outputs)) _motion = null;
-        new OpaqueOutputState().Restore(this);
+        Action? rollbackMotionShaders = oldMotion?.CaptureShaderRollback();
+        if (!key.Motion) _motion = null;
+        default(OpaqueOutputState).Restore(this);
+
         try
         {
-            _coverageReady = old.CoverageReady;
-            _coverageRebuildPending = old.CoveragePending;
-            BuildPipelines(_gd.Factory, outputs, failOnCoverageRefusal: true);
-            if (enabled || old.Foliage is not null) EnsureFoliagePipeline();
-            if (enabled || old.OpaqueFoliage is not null) OpaqueFoliagePipeline();
-            if (enabled || old.PreparedFoliage is not null) EnsurePreparedFoliagePipeline();
-            if (enabled || old.PreparedOpaqueFoliage is not null) EnsurePreparedFoliagePipeline(opaqueMaterial: true);
-            if (enabled)
+            BuildPipelines(_gd.Factory, outputs);
+            if (ambient || old.Foliage is not null) EnsureFoliagePipeline();
+            if (ambient || old.OpaqueFoliage is not null) OpaqueFoliagePipeline();
+            if (ambient || old.PreparedFoliage is not null) EnsurePreparedFoliagePipeline();
+            if (ambient || old.PreparedOpaqueFoliage is not null) EnsurePreparedFoliagePipeline(opaqueMaterial: true);
+            if (ambient)
             {
                 if (_tileGroundReliefPipeline is null) BuildTileGroundReliefPipeline(_gd.Factory, hex: false);
                 if (_tileGroundReliefHexPipeline is null) BuildTileGroundReliefPipeline(_gd.Factory, hex: true);
             }
-
             new OpaqueOutputState(this).EnsureDeviceReady();
+
+            // A normal rebuild can retire the optional coverage owner on refusal once every required route is ready.
+            _coverageReady = old.CoverageReady;
+            _coverageRebuildPending = old.CoveragePending;
+            BuildCoveragePipelines(_gd.Factory, outputs, strictCoverage);
+            if (strictCoverage) EnsureCoverageDeviceReady();
         }
         catch
         {
-            new OpaqueOutputState(this).Retire(_retired);
-            if (!ReferenceEquals(_motion, oldMotion)) _retired.Retire(_motion);
+            var failed = new OpaqueOutputState(this);
+            ModelMotionResources? failedMotion = _motion;
             _motion = oldMotion;
             old.Restore(this);
-            if (enabled) ReleaseAmbientShaders();
+
+            ResourceConstruction.TryRelease(() => failed.Release());
+            if (!ReferenceEquals(failedMotion, oldMotion) && failedMotion is not null)
+                ResourceConstruction.TryRelease(failedMotion.Dispose);
+            if (rollbackMotionShaders is not null) ResourceConstruction.TryRelease(rollbackMotionShaders);
+            ResourceConstruction.TryRelease(rollbackVisibility);
+            ResourceConstruction.TryRelease(rollbackCoverageVisibility);
+            if (!keepModelShaders && _modelOutputShaders.Remove(key, out var failedShaders))
+                ResourceConstruction.TryRelease(failedShaders.Dispose);
             throw;
         }
-        old.Retire(_retired);
+        AmbientOutputActive = ambient;
+        old.Release(_retired);
         if (!ReferenceEquals(_motion, oldMotion)) _retired.Retire(oldMotion);
-        AmbientOutputActive = enabled;
-        if (!enabled)
+        if (!ambient)
         {
-            if (ShadowVisibilityTargets.HasVisibility(outputs)) ReleaseAmbientShaders();
+            if (key.VisibilitySlot >= 0) ReleaseAmbientShaders();
             else ReleaseOutputShaders();
         }
     }
 
+    CompiledModelOutputShaders ModelOutputShaders(in GpuOutputDescription outputs)
+    {
+        var key = ModelShaderOutputs.From(outputs);
+        if (!_modelOutputShaders.TryGetValue(key, out var shaders))
+        {
+            shaders = new CompiledModelOutputShaders(_gd.Factory, Render3DShaderBundle.Source);
+            _modelOutputShaders.Add(key, shaders);
+        }
+        return shaders;
+    }
+
     void ReleaseAmbientShaders()
     {
+        foreach (var (key, shaders) in _modelOutputShaders)
+        {
+            if (key.AmbientSlot < 0) continue;
+            shaders.ReleaseAmbientVariants(_retired);
+            _modelOutputShaders.Remove(key);
+        }
         _visibilityShaders.ReleaseAmbientVariants(_retired);
         _coverageVisibility.ReleaseAmbientVariants(_retired);
     }
@@ -61,6 +100,24 @@ internal sealed partial class ModelRenderer
     {
         _visibilityShaders.Release(_retired);
         _coverageVisibility.Release(_retired);
+        foreach (var shaders in _modelOutputShaders.Values) shaders.Release(_retired);
+        _modelOutputShaders.Clear();
+    }
+
+    void ReleaseOpaquePipelines(ref ResourceRelease release)
+    {
+        var outputs = new OpaqueOutputState(this);
+        outputs.Release(null, ref release);
+        ReleaseFoliageResources(ref release);
+        ReleaseSplatResources(ref release);
+        ReleaseTileGroundResources(ref release);
+        foreach (var pipeline in _coverageCascadePipelines) release.TryFree(pipeline);
+        foreach (var shaders in _coverageCascadeShaders) release.TryFree(shaders);
+        release.FreeEach(_motion, _coverageMotionShaders, _coverageDissolveMotionShaders, _coverageShaders,
+            _coverageDissolveShaders, _coveragePull, _coverageCascadeSet, _coverageCascadeUniform, _coverageCascadeLayout);
+        _visibilityShaders.Release(null, ref release);
+        _coverageVisibility.Release(null, ref release);
+        foreach (var shaders in _modelOutputShaders.Values) shaders.Release(null, ref release);
     }
 
     internal void EnsureCoverageDeviceReady()
@@ -116,24 +173,29 @@ internal sealed partial class ModelRenderer
 
         internal void EnsureDeviceReady()
         {
-            _rigid?.EnsureDeviceReady(); _dissolve?.EnsureDeviceReady(); _cpuSkinnedMotion?.EnsureDeviceReady();
-            _skinned?.EnsureDeviceReady(); _skinnedDissolve?.EnsureDeviceReady(); _splat?.EnsureDeviceReady();
+            _splat?.EnsureDeviceReady();
             _tile?.EnsureDeviceReady(); _tileRelief?.EnsureDeviceReady(); _tileHex?.EnsureDeviceReady();
-            _coverage?.EnsureDeviceReady(); _coverageDissolve?.EnsureDeviceReady();
-            _coverageMotion?.EnsureDeviceReady(); _coverageDissolveMotion?.EnsureDeviceReady();
             Foliage?.EnsureDeviceReady(); OpaqueFoliage?.EnsureDeviceReady();
             PreparedFoliage?.EnsureDeviceReady(); PreparedOpaqueFoliage?.EnsureDeviceReady();
         }
 
-        internal void Retire(GpuRetireQueue retired)
+        internal void Release(GpuRetireQueue? retired = null)
         {
-            retired.Retire(_rigid, _dissolve, _cpuSkinnedMotion);
-            retired.Retire(_skinned, _skinnedDissolve, _splat);
-            retired.Retire(_tile, _tileRelief, _tileHex);
-            retired.Retire(_coverage, _coverageDissolve, _coverageMotion);
-            retired.Retire(_coverageDissolveMotion, Foliage, OpaqueFoliage);
-            retired.Retire(PreparedFoliage, PreparedOpaqueFoliage, _preparedFoliageShaders);
-            retired.Retire(_preparedOpaqueFoliageShaders);
+            var release = new ResourceRelease();
+            Release(retired, ref release);
+            release.ThrowIfFailed();
         }
+
+        internal void Release(GpuRetireQueue? retired, ref ResourceRelease release)
+        {
+            foreach (var child in Resources())
+                release.TryFree(child, retired);
+        }
+
+        ReadOnlySpan<IDisposable?> Resources() =>
+            new IDisposable?[] { _rigid, _dissolve, _cpuSkinnedMotion, _skinned, _skinnedDissolve, _splat,
+                _tile, _tileRelief, _tileHex, _coverage, _coverageDissolve, _coverageMotion, _coverageDissolveMotion,
+                Foliage, OpaqueFoliage, PreparedFoliage, PreparedOpaqueFoliage, _preparedFoliageShaders,
+                _preparedOpaqueFoliageShaders };
     }
 }

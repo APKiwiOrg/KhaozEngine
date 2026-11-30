@@ -18,7 +18,7 @@ public sealed partial class LitModelPackingTests
     [InlineData("model.skinned", 1, 7, 12)]
     public void CompiledBlocksMatchTheHostPacking(string id, int materialSet, int waterBinding, int materialBinding)
     {
-        var program = Bundle().Get(id);
+        var program = Render3DShaderBundle.Get(id);
         var fragment = new SpirvPacking(program.Fragment.Spirv.Span);
         var vertex = new SpirvPacking(program.Vertex.Spirv.Span);
         uint header = ModelRenderer.HeaderBytes, array = ModelRenderer.LightArrayBytes;

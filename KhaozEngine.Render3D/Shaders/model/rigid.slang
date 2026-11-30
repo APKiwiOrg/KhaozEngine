@@ -1,8 +1,10 @@
 import khaoz.atmosphere;
+import khaoz.dissolve;
 import khaoz.interiorcut;
 import khaoz.litpacking;
 import khaoz.lighting;
 import khaoz.material;
+import khaoz.motion;
 import khaoz.shadowvisibility;
 
 [[vk::binding(0, 0)]] ConstantBuffer<LitFrame> U;
@@ -29,6 +31,13 @@ import khaoz.shadowvisibility;
 [[vk::binding(21, 0)]] SamplerState EmissiveSamp;
 [[vk::binding(22, 0)]] ConstantBuffer<LitMaterialParameters> MaterialParams;
 
+#ifdef KHAOZ_MOTION
+[[vk::binding(0, 1)]] ConstantBuffer<MotionFrameParameters> MotionFrame;
+#ifndef KHAOZ_CPU_SKINNED
+[[vk::binding(1, 1)]] StructuredBuffer<float4x4> PreviousInstanceTransforms;
+#endif
+#endif
+
 struct VertexInput
 {
     [[vk::location(0)]] float3 position : TEXCOORD0;
@@ -46,6 +55,11 @@ struct VertexInput
     [[vk::location(12)]] float dynamicMask : TEXCOORD12;
     [[vk::location(13)]] float2 dissolve : TEXCOORD13;
     [[vk::location(14)]] float dissolveComplement : TEXCOORD14;
+#ifdef KHAOZ_CPU_SKINNED
+    [[vk::location(15)]] float3 previousPosition : TEXCOORD15;
+#elif defined(KHAOZ_MOTION)
+    [[vk::location(15)]] float motionSlot : TEXCOORD15;
+#endif
 };
 
 struct ModelVaryings
@@ -61,14 +75,40 @@ struct ModelVaryings
     [[vk::location(8)]] float dynamicMask : TEXCOORD8;
     [[vk::location(9)]] float2 dissolve : TEXCOORD9;
     [[vk::location(10)]] float dissolveComplement : TEXCOORD10;
+#ifdef KHAOZ_MOTION
+    [[vk::location(11)]] float4 currentClip : TEXCOORD11;
+    [[vk::location(12)]] float4 previousClip : TEXCOORD12;
+#endif
     float4 position : SV_Position;
 };
+
+#ifndef KHAOZ_VISIBILITY_SLOT
+#define KHAOZ_VISIBILITY_SLOT -1
+#endif
+#ifndef KHAOZ_AMBIENT_SLOT
+#define KHAOZ_AMBIENT_SLOT -1
+#endif
 
 struct ModelTargets
 {
     float4 colour : SV_Target0;
     float4 normal : SV_Target1;
     float4 depth : SV_Target2;
+#ifdef KHAOZ_MOTION
+    float4 motion : SV_Target3;
+#endif
+#if KHAOZ_VISIBILITY_SLOT == 3
+    float visibility : SV_Target3;
+#elif KHAOZ_VISIBILITY_SLOT == 4
+    float visibility : SV_Target4;
+#endif
+#if KHAOZ_AMBIENT_SLOT == 3
+    float4 ambient : SV_Target3;
+#elif KHAOZ_AMBIENT_SLOT == 4
+    float4 ambient : SV_Target4;
+#elif KHAOZ_AMBIENT_SLOT == 5
+    float4 ambient : SV_Target5;
+#endif
 };
 
 [shader("vertex")]
@@ -92,24 +132,18 @@ ModelVaryings vertexMain(VertexInput input)
     output.dynamicMask = input.dynamicMask;
     output.dissolve = input.dissolve;
     output.dissolveComplement = input.dissolveComplement;
+#ifdef KHAOZ_MOTION
+    output.currentClip = mul(MotionFrame.CurViewProj, world);
+#ifdef KHAOZ_CPU_SKINNED
+    float4 previousWorld = float4(input.previousPosition, 1.0);
+#else
+    int slot = int(input.motionSlot);
+    float4x4 previousModel = slot < 0 ? model : PreviousInstanceTransforms[max(slot, 0)];
+    float4 previousWorld = mul(previousModel, float4(input.position, 1.0));
+#endif
+    output.previousClip = previousMotionClip(MotionFrame, output.currentClip, previousWorld);
+#endif
     return output;
-}
-
-float dhash(float3 p)
-{
-    return frac(sin(dot(p, float3(12.9898, 78.233, 37.719))) * 43758.5453);
-}
-float dnoise(float3 p)
-{
-    float3 i = floor(p);
-    float3 f = frac(p);
-    f = f * f * (3.0 - 2.0 * f);
-    float n000 = dhash(i + float3(0, 0, 0)), n100 = dhash(i + float3(1, 0, 0));
-    float n010 = dhash(i + float3(0, 1, 0)), n110 = dhash(i + float3(1, 1, 0));
-    float n001 = dhash(i + float3(0, 0, 1)), n101 = dhash(i + float3(1, 0, 1));
-    float n011 = dhash(i + float3(0, 1, 1)), n111 = dhash(i + float3(1, 1, 1));
-    return lerp(lerp(lerp(n000, n100, f.x), lerp(n010, n110, f.x), f.y),
-               lerp(lerp(n001, n101, f.x), lerp(n011, n111, f.x), f.y), f.z);
 }
 
 [shader("fragment")]
@@ -119,24 +153,31 @@ ModelTargets fragmentMain(ModelVaryings input)
     LitMaterialSample material = sampleLitMaterial(input.uv, materialGradScale(U), Albedo, Samp, NormalMap,
         NormalSamp, RoughnessMap, RoughnessSamp, EmissiveMap, EmissiveSamp);
     if (input.specParams.z > 0.0 && material.albedo.a < input.specParams.z) discard;
+#ifndef KHAOZ_DISSOLVE
     if (input.specParams.w > 0.5 && interiorCut(InteriorCut, U.InteriorCutWindow, U.InteriorCutHeights, input.worldPos))
         discard;
+#endif
 
     LitSurface surface = lightModelSurface(U, material, input.worldPos, input.position.xy, normal, input.tangent,
         input.colour.rgb, input.tint.rgb, input.specParams, PointLights, PointLightClusters, WaterVolumes,
         CausticMap, CausticSampler, ShadowMap, PointShadowMap, PointShadowTransientMap, ShadowSamp);
     float3 lit = surface.lit;
+#ifdef KHAOZ_DISSOLVE
+    float threshold = saturate(input.dissolve.x);
+    float mask = dissolveMask(input.worldPos + U.RenderOrigin.xyz);
+    if (!survivesDissolve(mask, threshold, input.dissolveComplement)) discard;
+    lit += input.emissive.rgb * dissolveEdge(mask, threshold, input.dissolve.y) * step(0.001, threshold);
+#else
     if (input.dissolve.x > 0.0 || input.dissolveComplement > 0.5)
     {
-        float threshold = clamp(input.dissolve.x, 0.0, 1.0);
-        float edgeWidth = max(input.dissolve.y, 1e-3);
-        float mask = dnoise((input.worldPos + U.RenderOrigin.xyz) * 6.0);
-        bool keep = input.dissolveComplement > 0.5 ? mask < threshold : mask >= threshold;
-        if (!keep) discard;
-        lit += input.emissive.rgb * (1.0 - smoothstep(threshold, threshold + edgeWidth, mask));
+        float threshold = saturate(input.dissolve.x);
+        float mask = dissolveMask(input.worldPos + U.RenderOrigin.xyz);
+        if (!survivesDissolve(mask, threshold, input.dissolveComplement)) discard;
+        lit += input.emissive.rgb * dissolveEdge(mask, threshold, input.dissolve.y);
     }
     else
         lit += input.emissive.rgb;
+#endif
     lit += material.emissive * MaterialParams.MaterialEmissive.rgb;
     float3 transmission;
     lit = atmosphereFogKeyShadowed(U, Atmo, SkyView, SkySampler, ShadowMap, ShadowSamp,
@@ -144,7 +185,22 @@ ModelTargets fragmentMain(ModelVaryings input)
 
     ModelTargets output;
     output.colour = float4(lit, 1.0);
+#ifdef KHAOZ_DISSOLVE
+    // Keep the shared interior-cut binding live on the dissolve route without cutting these fragments.
+    uint cutWidth, cutHeight;
+    InteriorCut.GetDimensions(cutWidth, cutHeight);
+    output.colour.a += float(cutWidth) * 1e-30;
+#endif
     output.normal = float4(normal * 0.5 + 0.5, 1.0 - clamp(input.dynamicMask, 0.0, 1.0));
     output.depth = float4(input.position.zzz, 1.0);
+#ifdef KHAOZ_MOTION
+    output.motion = modelMotion(input.currentClip, input.previousClip);
+#endif
+#if KHAOZ_VISIBILITY_SLOT > 0
+    output.visibility = surface.keyVisibility;
+#endif
+#if KHAOZ_AMBIENT_SLOT > 0
+    output.ambient = float4(surface.indirectDiffuse * transmission, 1.0);
+#endif
     return output;
 }

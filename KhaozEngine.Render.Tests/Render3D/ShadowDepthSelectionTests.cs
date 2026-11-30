@@ -412,7 +412,7 @@ namespace KhaozEngine.Tests.Render3D
                 Assert.Equal(0, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
                 Assert.False(Bound(binds, ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag));
                 // The colour pass still dissolves it.
-                Assert.True(Bound(binds, ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag));
+                Assert.Contains(binds, p => p.ProgramId == "model.skinned-dissolve");
             }
         }
     }

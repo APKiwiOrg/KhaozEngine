@@ -57,7 +57,7 @@ public sealed class CoverageDeferredCompilationTests
         Assert.NotEmpty(refused);
         Assert.All(refused, program => Assert.False(program.NativeConsumed));
         Assert.Contains(fixture.Commands.PipelineBinds.OfType<FakePipeline>(), pipeline => pipeline.Request is { } r
-            && (r.VertexGlsl == ShaderSources.SkinnedModelVert || r.VertexGlsl == ShaderSources.SkinnedModelMotionVert));
+            && r.Program?.Id is "model.skinned" or "model.skinned-motion");
         fixture.Submit();
         Assert.Equal(history, fixture.History);
         fixture.Device.FailDeferredCompilation = null;
@@ -90,8 +90,9 @@ public sealed class CoverageDeferredCompilationTests
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, fixture.Scene.EffectiveAmbientOcclusion);
     }
 
-    static int Pipelines(CoveragePublicationFixture fixture, string vertex)
-        => fixture.Device.Resources.Pipelines.Count(pipeline => pipeline.Request?.VertexGlsl == vertex);
+    static int Pipelines(CoveragePublicationFixture fixture, string programOrVertex)
+        => fixture.Device.Resources.Pipelines.Count(pipeline => pipeline.Request is { } request &&
+            (request.Program?.Id ?? request.VertexGlsl) == programOrVertex);
 
     static int LinePipelines(CoveragePublicationFixture fixture)
         => fixture.Device.Resources.Pipelines.Count(pipeline => pipeline.Request?.ProgramId == "effects.line");
@@ -105,10 +106,10 @@ public sealed class CoverageDeferredCompilationTests
         using var fixture = new CoveragePublicationFixture(deferred: true);
         fixture.Begin(); fixture.Queue(outlines: true); fixture.Record(); fixture.Submit();
         Assert.NotEmpty(fixture.Evidence);
-        int skinned = Pipelines(fixture, ShaderSources.SkinnedModelMotionVert), lines = LinePipelines(fixture);
+        int skinned = Pipelines(fixture, "model.skinned-motion"), lines = LinePipelines(fixture);
         (int Skinned, int Lines)? atJoin = null;
         fixture.Device.BeforeDeferredGraphicsJoin = () =>
-            atJoin ??= (Pipelines(fixture, ShaderSources.SkinnedModelMotionVert), LinePipelines(fixture));
+            atJoin ??= (Pipelines(fixture, "model.skinned-motion"), LinePipelines(fixture));
         if (!late) fixture.Scene.ForceTemporalForTests = true;
         fixture.Begin(); fixture.Queue(outlines: true);
         fixture.Record(false, late ? () => fixture.Scene.ForceTemporalForTests = true : null);

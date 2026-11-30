@@ -141,10 +141,11 @@ public sealed class SkinnedDrawFlagTests
         Assert.Equal(rigidClassification, skinnedClassification);
 
         using RecordingGpuCommandList commands = Record(rig);
-        string mainFragment = gpuSkinning
-            ? dissolving ? ShaderSources.SkinnedModelDissolveFrag : ShaderSources.SkinnedModelFrag
-            : dissolving ? ShaderSources.ModelDissolveFrag : ShaderSources.ModelFrag;
-        RecordingGpuCommandList.DrawBindings main = Assert.Single(commands.Bindings, b => Fragment(b) == mainFragment);
+        string mainProgram = gpuSkinning
+            ? dissolving ? "model.skinned-dissolve" : "model.skinned"
+            : dissolving ? "model.rigid-dissolve" : "model.rigid";
+        RecordingGpuCommandList.DrawBindings main = Assert.Single(commands.Bindings,
+            b => (b.Pipeline as FakePipeline)?.Request?.Program?.Id == mainProgram);
         Assert.Equal(1, scene.DrawnSkinnedInstances);
         if (gpuSkinning)
         {
@@ -227,7 +228,7 @@ public sealed class SkinnedDrawFlagTests
         using RecordingGpuCommandList commands = Record(rig);
         Assert.Equal(0, scene.DrawnSkinnedInstances);
         Assert.Equal(0, scene.CulledSkinnedInstances);
-        Assert.Equal(0, commands.Bindings.Count(b => IsMainFragment(Fragment(b))));
+        Assert.Equal(0, commands.Bindings.Count(b => IsMainDraw(b)));
         Assert.Equal(scene.LastShadowPassDiagnostics.CascadeCount, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
         Assert.True(scene.LastShadowPassDiagnostics.SkinnedDrawCalls > 0);
         Assert.Equal(6, scene.LastShadowPassDiagnostics.PointDynamicSkinnedDrawCalls);
@@ -277,7 +278,7 @@ public sealed class SkinnedDrawFlagTests
         Assert.Equal(0, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
         Assert.Equal(staticLight ? 6 : 0, scene.LastShadowPassDiagnostics.PointStaticTransientSkinnedDrawCalls);
         Assert.Equal(staticLight ? 0 : 6, scene.LastShadowPassDiagnostics.PointDynamicSkinnedDrawCalls);
-        Assert.DoesNotContain(commands.Bindings, b => IsMainFragment(Fragment(b)));
+        Assert.DoesNotContain(commands.Bindings, b => IsMainDraw(b));
         RecordingGpuCommandList.DrawBindings[] faces = commands.Bindings
             .Where(b => Fragment(b) == (gpuSkinning ? ShaderSources.PointShadowSkinnedDissolveFrag
                 : ShaderSources.PointShadowRigidDissolveFrag)).ToArray();
@@ -317,11 +318,8 @@ public sealed class SkinnedDrawFlagTests
     static string Fragment(RecordingGpuCommandList.DrawBindings draw)
         => Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value.FragmentGlsl;
 
-    static bool IsMainFragment(string fragment) => fragment == ShaderSources.ModelFrag
-        || fragment == ShaderSources.ModelDissolveFrag || fragment == ShaderSources.SkinnedModelFrag
-        || fragment == ShaderSources.SkinnedModelDissolveFrag || fragment == ShaderSources.ModelMotionFrag
-        || fragment == ShaderSources.ModelDissolveMotionFrag || fragment == ShaderSources.SkinnedModelMotionFrag
-        || fragment == ShaderSources.SkinnedModelDissolveMotionFrag;
+    static bool IsMainDraw(RecordingGpuCommandList.DrawBindings draw) =>
+        (draw.Pipeline as FakePipeline)?.Request?.Program?.Id.StartsWith("model.", StringComparison.Ordinal) == true;
 
     static ReadOnlySpan<byte> UniformBytes(RecordingGpuCommandList commands,
         RecordingGpuCommandList.DrawBindings draw, uint set)

@@ -224,157 +224,165 @@ namespace KhaozEngine.Render3D.Rendering
         internal ModelRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, int shadowMapResolution,
             int shadowCascadeCount)
             : this(gd, modelOutputs, shadowMapResolution, shadowCascadeCount,
-                GpuRetireQueue.CreateFrameCounted(gd, GpuRetireQueue.DefaultFrameDelay))
+                GpuRetireQueue.CreateFrameCounted(gd, GpuRetireQueue.DefaultFrameDelay), null,
+                MaxMaterialAnisotropy, ownsRetired: true)
         {
-            _ownsRetired = true;
         }
 
         public ModelRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, int shadowMapResolution,
             int shadowCascadeCount, GpuRetireQueue retired)
-            : this(gd, modelOutputs, shadowMapResolution, shadowCascadeCount, retired, CreateLitAtmosphere(gd))
+            : this(gd, modelOutputs, shadowMapResolution, shadowCascadeCount, retired, null, MaxMaterialAnisotropy, ownsRetired: false)
         {
-            _ownsAtmosphere = true;
         }
 
         public ModelRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, int shadowMapResolution,
             int shadowCascadeCount, GpuRetireQueue retired, AtmosphereBindings atmosphere,
             int materialAnisotropy = MaxMaterialAnisotropy)
+            : this(gd, modelOutputs, shadowMapResolution, shadowCascadeCount, retired, atmosphere, materialAnisotropy,
+                ownsRetired: false)
         {
-            _gd = LitReceiverRequirements.RequireSupportedDevice(gd);
-            InteriorResources = new InteriorCutResources(gd);
-            _interiorTexture = InteriorResources.Texture;
-            _atmosphere = atmosphere;
+        }
+
+        ModelRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, int shadowMapResolution, int shadowCascadeCount,
+            GpuRetireQueue retired, AtmosphereBindings? atmosphere, int materialAnisotropy, bool ownsRetired)
+        {
             _retired = retired;
-            var factory = gd.Factory;
+            _ownsRetired = ownsRetired;
+            _ownsAtmosphere = atmosphere is null;
+            try
+            {
+                _gd = LitReceiverRequirements.RequireSupportedDevice(gd);
+                _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
+                InteriorResources = new InteriorCutResources(gd);
+                _interiorTexture = InteriorResources.Texture;
+                var factory = gd.Factory;
 
-            // The frame's GPU-skinned bone palettes, built BEFORE the shadow map because the depth pass binds the
-            // same buffer this pass does (#407) and takes it as a constructor dependency. Owned here, disposed here.
-            _bonePalette = new SkinnedBonePalette(gd);
+                // The frame's GPU-skinned bone palettes, built BEFORE the shadow map because the depth pass binds the
+                // same buffer this pass does (#407) and takes it as a constructor dependency. Owned here, disposed here.
+                _bonePalette = new SkinnedBonePalette(gd);
 
-            // The cascade atlas is allocated up front at a fixed per-cascade resolution x cascade count so its texture
-            // handle stays stable and can be bound into every material set below. The shader gates on ShadowParams.y
-            // (strength), so an inactive frame never taps it (byte-stable with ShadowMode.Off).
-            _shadowMap = new ShadowMapRenderer(gd, shadowMapResolution, shadowCascadeCount, _bonePalette, retired);
+                // The cascade atlas is allocated up front at a fixed per-cascade resolution x cascade count so its texture
+                // handle stays stable and can be bound into every material set below. The shader gates on ShadowParams.y
+                // (strength), so an inactive frame never taps it (byte-stable with ShadowMode.Off).
+                _shadowMap = new ShadowMapRenderer(gd, shadowMapResolution, shadowCascadeCount, _bonePalette, retired);
 
-            _ubo = factory.CreateBuffer(new GpuBufferDescription(UboBytes, GpuBufferUsage.UniformBuffer)); // header + 2 vec4[16] point-light arrays + shadow tail
-            CreatePointLightBuffer(factory);
-            CreatePointLightClusters(factory);
-            CreateWaterVolumes(factory);
-            CreateCausticPlaceholder(factory);
+                _ubo = factory.CreateBuffer(new GpuBufferDescription(UboBytes, GpuBufferUsage.UniformBuffer)); // header + 2 vec4[16] point-light arrays + shadow tail
+                CreatePointLightBuffer(factory);
+                CreatePointLightClusters(factory);
+                CreateWaterVolumes(factory);
+                CreateCausticPlaceholder(factory);
 
-            _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AppendModelMaterialTail(AppendWaterVolumeLayout(AppendInteriorCutLayout(AtmosphereBindings.AppendLayout(
-                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("PointLights", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("PointLightClusters", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Albedo", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("NormalMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("RoughnessMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Sampler", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("ShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("ShadowSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("PointShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("PointShadowTransientMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment)))))));
+                _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AppendModelMaterialTail(AppendWaterVolumeLayout(AppendInteriorCutLayout(AtmosphereBindings.AppendLayout(
+                    new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("PointLights", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("PointLightClusters", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("Albedo", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("NormalMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("RoughnessMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("Sampler", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("ShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("ShadowSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("PointShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("PointShadowTransientMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment)))))));
 
-            // Use the device's built-in linear sampler (wrap-addressed) - the SAME one Render2D samples its
-            // textures (incl. a 1x1 white) through, which verifies correctly on D3D11/WARP. A custom
-            // CreateSampler here (MinLinearMagLinearMipLinear, maxLod=uint.MaxValue) instead sampled the 1x1 white
-            // default as < 1.0 on D3D11 - uniformly darkening untextured meshes (the golden net caught it on the
-            // green box) while Metal clamped fine. Built-in sampler is non-owning, so it is NOT disposed here.
-            _sampler = gd.LinearSampler;
-            // Real material maps sample through their own anisotropic sampler, defaults keep this one per slot
-            // (ModelRenderer.MaterialSampling.cs).
-            CreateMaterialSampling(factory, materialAnisotropy);
+                // Use the device's built-in linear sampler (wrap-addressed) - the SAME one Render2D samples its
+                // textures (incl. a 1x1 white) through, which verifies correctly on D3D11/WARP. A custom
+                // CreateSampler here (MinLinearMagLinearMipLinear, maxLod=uint.MaxValue) instead sampled the 1x1 white
+                // default as < 1.0 on D3D11 - uniformly darkening untextured meshes (the golden net caught it on the
+                // green box) while Metal clamped fine. Built-in sampler is non-owning, so it is NOT disposed here.
+                _sampler = gd.LinearSampler;
+                // Real material maps sample through their own anisotropic sampler, defaults keep this one per slot
+                // (ModelRenderer.MaterialSampling.cs).
+                CreateMaterialSampling(factory, materialAnisotropy);
 
-            // 1x1 white default texture: an untextured mesh samples (1,1,1), so albedo == vColor*vTint and every
-            // existing scene renders pixel-identical (the safety invariant).
-            _white = factory.CreateTexture(GpuTextureDescription.Texture2D(
-                1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
-            gd.UpdateTexture(_white, new byte[] { 255, 255, 255, 255 }, 0, 0, 1, 1);
+                // 1x1 white default texture: an untextured mesh samples (1,1,1), so albedo == vColor*vTint and every
+                // existing scene renders pixel-identical (the safety invariant).
+                _white = factory.CreateTexture(GpuTextureDescription.Texture2D(
+                    1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
+                gd.UpdateTexture(_white, new byte[] { 255, 255, 255, 255 }, 0, 0, 1, 1);
 
-            // No-map defaults. Flat normal (0,0,1 in tangent space) and zero roughness reproduce today's
-            // geometric-normal lighting and per-instance specular exactly, so untextured meshes are unchanged.
-            _flatNormal = factory.CreateTexture(GpuTextureDescription.Texture2D(
-                1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
-            gd.UpdateTexture(_flatNormal, DefaultMaps.FlatNormalTexel(), 0, 0, 1, 1);
-            _defaultRough = factory.CreateTexture(GpuTextureDescription.Texture2D(
-                1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
-            gd.UpdateTexture(_defaultRough, DefaultMaps.ZeroRoughnessTexel(), 0, 0, 1, 1);
+                // No-map defaults. Flat normal (0,0,1 in tangent space) and zero roughness reproduce today's
+                // geometric-normal lighting and per-instance specular exactly, so untextured meshes are unchanged.
+                _flatNormal = factory.CreateTexture(GpuTextureDescription.Texture2D(
+                    1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
+                gd.UpdateTexture(_flatNormal, DefaultMaps.FlatNormalTexel(), 0, 0, 1, 1);
+                _defaultRough = factory.CreateTexture(GpuTextureDescription.Texture2D(
+                    1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
+                gd.UpdateTexture(_defaultRough, DefaultMaps.ZeroRoughnessTexel(), 0, 0, 1, 1);
 
-            CreatePointShadowDefault(factory);   // white defaults for both point-shadow atlas bindings
+                CreatePointShadowDefault(factory);   // white defaults for both point-shadow atlas bindings
 
-            _defaultSet = CreateModelMaterialSet(_layout, new ModelMaterialSlots(null, null, null, null, _zeroMaterialParams));
+                _defaultSet = CreateModelMaterialSet(_layout, new ModelMaterialSlots(null, null, null, null, _zeroMaterialParams));
 
-            _shaders = factory.CreateShadersFromSpirv(ShaderSources.ModelVert, ShaderSources.ModelFrag);
-            _dissolveShaders = factory.CreateShadersFromSpirv(ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag);
+                _shaders = factory.CreateShaders(Render3DShaderBundle.Get("model.rigid"));
+                _dissolveShaders = factory.CreateShaders(Render3DShaderBundle.Get("model.rigid-dissolve"));
 
-            // GPU-skinning layouts/shaders/default set. Set 0 declares the shared frame block FIRST, read by both
-            // stages, then both point-light buffers for the fragment, then the per-draw VBlock at its dynamic
-            // offset. The two uniform buffers retain their established relative order. That order was
-            // REQUIRED when this split landed: MslBindingOrder.CheckPrefix wanted every stage's buffer usage to be
-            // a prefix of the layout, so a buffer only ONE stage reads could only come after one both stages read.
-            // #604 deleted that check with the rest of the one-uniform-buffer rule, so the order is now a shape
-            // kept rather than a constraint. Set 1 is the per-mesh material maps + shadow map, fragment only. The default frag
-            // (set 1) set uses white/flat/rough defaults + the shadow map, so an untextured skinned mesh is lit
-            // exactly like the CPU path's _defaultSet.
-            _skinnedMainLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AppendWaterVolumeLayout(AtmosphereBindings.AppendLayout(
-                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("PointLights", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("PointLightClusters", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("VBlock", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)))));
-            _skinnedFragLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AppendModelMaterialTail(
-                new GpuResourceLayoutElement("Albedo", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("NormalMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("RoughnessMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Sampler", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("ShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("ShadowSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("PointShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("PointShadowTransientMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment))));
-            _skinnedShaders = factory.CreateShadersFromSpirv(ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag);
-            _skinnedDissolveShaders = factory.CreateShadersFromSpirv(ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag);
-            _skinnedDefaultFragSet = CreateModelMaterialSet(_skinnedFragLayout,
-                new ModelMaterialSlots(null, null, null, null, _zeroMaterialParams));
+                // GPU-skinning layouts/shaders/default set. Set 0 declares the shared frame block FIRST, read by both
+                // stages, then both point-light buffers for the fragment, then the per-draw VBlock at its dynamic
+                // offset. The two uniform buffers retain their established relative order. That order was
+                // REQUIRED when this split landed: MslBindingOrder.CheckPrefix wanted every stage's buffer usage to be
+                // a prefix of the layout, so a buffer only ONE stage reads could only come after one both stages read.
+                // #604 deleted that check with the rest of the one-uniform-buffer rule, so the order is now a shape
+                // kept rather than a constraint. Set 1 is the per-mesh material maps + shadow map, fragment only. The default frag
+                // (set 1) set uses white/flat/rough defaults + the shadow map, so an untextured skinned mesh is lit
+                // exactly like the CPU path's _defaultSet.
+                _skinnedMainLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AppendWaterVolumeLayout(AtmosphereBindings.AppendLayout(
+                    new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("PointLights", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("PointLightClusters", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("VBlock", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)))));
+                _skinnedFragLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AppendModelMaterialTail(
+                    new GpuResourceLayoutElement("Albedo", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("NormalMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("RoughnessMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("Sampler", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("ShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("ShadowSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("PointShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                    new GpuResourceLayoutElement("PointShadowTransientMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment))));
+                _skinnedShaders = factory.CreateShaders(Render3DShaderBundle.Get("model.skinned"));
+                _skinnedDissolveShaders = factory.CreateShaders(Render3DShaderBundle.Get("model.skinned-dissolve"));
+                _skinnedDefaultFragSet = CreateModelMaterialSet(_skinnedFragLayout,
+                    new ModelMaterialSlots(null, null, null, null, _zeroMaterialParams));
 
-            // Tileable detail textures REPEAT across the world, so wrap addressing; anisotropic for grazing ground
-            // (CreateSampler falls back to trilinear when the backend lacks anisotropy). 16x anisotropy + a +1 mip
-            // LOD bias tame the shimmer/"fuzz" a high-frequency noisy albedo (e.g. grass) throws off at distance and
-            // grazing angles: aniso covers the directional grazing case, the bias nudges distant ground to a blurrier
-            // mip so the noise stops aliasing frame-to-frame. (Bias is a D3D11/Vulkan feature; Metal ignores it.)
-            _terrainSampler = factory.CreateSampler(new GpuSamplerDescription(
-                GpuSamplerFilter.Anisotropic, GpuSamplerAddress.Wrap, GpuSamplerAddress.Wrap, GpuSamplerAddress.Wrap, maximumAnisotropy: 16, mipLodBias: 1));
+                // Tileable detail textures REPEAT across the world, so wrap addressing; anisotropic for grazing ground
+                // (CreateSampler falls back to trilinear when the backend lacks anisotropy). 16x anisotropy + a +1 mip
+                // LOD bias tame the shimmer/"fuzz" a high-frequency noisy albedo (e.g. grass) throws off at distance and
+                // grazing angles: aniso covers the directional grazing case, the bias nudges distant ground to a blurrier
+                // mip so the noise stops aliasing frame-to-frame. (Bias is a D3D11/Vulkan feature; Metal ignores it.)
+                _terrainSampler = factory.CreateSampler(new GpuSamplerDescription(
+                    GpuSamplerFilter.Anisotropic, GpuSamplerAddress.Wrap, GpuSamplerAddress.Wrap, GpuSamplerAddress.Wrap, maximumAnisotropy: 16, mipLodBias: 1));
 
-            // The two ground passes' layouts + shaders, each in its own partial and each splitting its uniforms
-            // across two sets the same way: the shared frame block at set 0, the material's own params beside its
-            // textures at set 1 (ModelRenderer.Splat.cs for #604, ModelRenderer.TileGround.cs for #727).
-            CreateSplatResources(factory);
-            CreateTileGroundResources(factory);
+                // The two ground passes' layouts + shaders, each in its own partial and each splitting its uniforms
+                // across two sets the same way: the shared frame block at set 0, the material's own params beside its
+                // textures at set 1 (ModelRenderer.Splat.cs for #604, ModelRenderer.TileGround.cs for #727).
+                CreateSplatResources(factory);
+                CreateTileGroundResources(factory);
 
-            // Build the model + splat + tile-ground pipelines from the MRT outputs (rebuilt by SetOutputs when MSAA changes).
-            BuildPipelines(factory, modelOutputs);
+                // Build the model + splat + tile-ground pipelines from the MRT outputs (rebuilt by SetOutputs when MSAA changes).
+                BuildPipelines(factory, modelOutputs);
+                new OpaqueOutputState(this).EnsureDeviceReady();
+                AmbientOutputActive = AmbientDiffuseTarget.IsAttached(modelOutputs);
+            }
+            catch
+            {
+                if (_gd is not null) ResourceConstruction.TryRelease(gd.WaitForIdle);
+                ResourceConstruction.TryRelease(Dispose);
+                throw;
+            }
         }
 
-        /// <summary>Rebuild the model + splat pipelines for a new MRT output description (e.g. it became multisampled
-        /// for MSAA - a pipeline's sample count must match its framebuffer). Layouts / shaders / sampler / material
-        /// sets are ALL kept (material sets bind to <see cref="_layout"/>, not the pipeline), so loaded meshes'
-        /// materials survive the rebuild.</summary>
-        public void SetOutputs(GpuOutputDescription modelOutputs)
-        {
-            if (AmbientOutputActive) ReleaseAmbientShaders();
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) ReleaseOutputShaders();
-            _retired.Retire(_pipeline); _retired.Retire(_splatPipeline); _retired.Retire(_dissolvePipeline); RetireTileGroundPipelines();
-            _retired.Retire(_skinnedPipeline); _retired.Retire(_skinnedDissolvePipeline);
-            _retired.Retire(_cpuSkinnedMotionPipeline); _cpuSkinnedMotionPipeline = null;
-            BuildPipelines(_gd.Factory, modelOutputs);
-            AmbientOutputActive = AmbientDiffuseTarget.IsAttached(modelOutputs);
-        }
+        /// <summary>Rebuild pipelines for a new model framebuffer while retaining the previous graph until publication.</summary>
+        public void SetOutputs(GpuOutputDescription modelOutputs) =>
+            ReplaceModelOutputs(modelOutputs, AmbientDiffuseTarget.IsAttached(modelOutputs), strictCoverage: false);
 
-        void BuildPipelines(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, bool failOnCoverageRefusal = false)
+        void BuildPipelines(IGpuResourceFactory factory, GpuOutputDescription modelOutputs)
         {
-            // First: the foliage rebuild just below builds its temporal variant against these resources.
             bool temporal = MotionMath.IsTemporal(modelOutputs);
-            EnsureMotionResources(temporal);
+            if (temporal) _motion ??= new ModelMotionResources(_gd, _retired);
             SetFoliageOutputs(modelOutputs);
-            BuildCoveragePipelines(factory, modelOutputs, failOnCoverageRefusal);
+            _coverageOutputs = modelOutputs;
+            CompiledModelOutputShaders shaders = ModelOutputShaders(modelOutputs);
             // Slot 0: per-vertex geometry (locations 0..4).
             var vertexLayout = new GpuVertexLayoutDescription(
                 new GpuVertexElement("Position", GpuVertexElementFormat.Float3),
@@ -413,40 +421,17 @@ namespace KhaozEngine.Render3D.Rendering
                     new GpuVertexElement("IDissolveComplement", GpuVertexElementFormat.Float1),
                 });
 
-            if (temporal) _pipeline = CreateRigidMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout);
-            else _pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
-            {
-                BlendFactor = Vector4.Zero,
-                BlendAttachments = ModelTargetBlends.Opaque(modelOutputs),
-                DepthStencil = GpuDepthStencilState.DepthOnlyLessEqual,
-                Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
-                Topology = GpuPrimitiveTopology.TriangleList,
-                ResourceLayouts = new[] { _layout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.ModelVert, ShaderSources.ModelFrag, preserve: false, out IGpuShaderSet rigidVisibilityShaders)
-                    ? rigidVisibilityShaders : _shaders,
-                VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout, instanceLayout },
-                Outputs = modelOutputs,
-            });
-
-            // CharDissolve variant. Under the base target it is identical to _pipeline except the fragment shader
-            // (noise alpha-clip + edge). Under a temporal target it is the CPU-skinned dissolve variant, because only
-            // CPU-skinned draws bind it and they carry last frame's positions per vertex, not a rigid motion slot.
-            if (temporal) _dissolvePipeline = CreateCpuSkinnedMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, dissolve: true);
-            else _dissolvePipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
-            {
-                BlendFactor = Vector4.Zero,
-                BlendAttachments = ModelTargetBlends.Opaque(modelOutputs),
-                DepthStencil = GpuDepthStencilState.DepthOnlyLessEqual,
-                Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
-                Topology = GpuPrimitiveTopology.TriangleList,
-                ResourceLayouts = new[] { _layout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag, preserve: false, out IGpuShaderSet dissolveVisibilityShaders)
-                    ? dissolveVisibilityShaders : _dissolveShaders,
-                VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout, instanceLayout },
-                Outputs = modelOutputs,
-            });
+            _pipeline = temporal
+                ? CreateRigidMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders)
+                : shaders.Select(modelOutputs, "model.rigid", "model.rigid-motion", () => _shaders, () => RequireMotion().RigidShaders,
+                    set => ReadyModelPipeline(factory, modelOutputs, set, [_layout], [vertexLayout, instanceLayout]));
+            _dissolvePipeline = temporal
+                ? CreateCpuSkinnedMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders, dissolve: true)
+                : shaders.Select(modelOutputs, "model.rigid-dissolve", "model.cpu-skinned-dissolve-motion",
+                    () => _dissolveShaders, () => RequireMotion().CpuSkinnedDissolveShaders,
+                    set => ReadyModelPipeline(factory, modelOutputs, set, [_layout], [vertexLayout, instanceLayout]));
             _cpuSkinnedMotionPipeline = temporal
-                ? CreateCpuSkinnedMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, dissolve: false)
+                ? CreateCpuSkinnedMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders, dissolve: false)
                 : null;
 
             BuildSplatPipeline(factory, modelOutputs, vertexLayout, instanceLayout);
@@ -464,34 +449,8 @@ namespace KhaozEngine.Render3D.Rendering
                 new GpuVertexElement("BoneIndices", GpuVertexElementFormat.Float4),
                 new GpuVertexElement("BoneWeights", GpuVertexElementFormat.Float4),
                 new GpuVertexElement("Tangent", GpuVertexElementFormat.Float4));
-            if (temporal) _skinnedPipeline = CreateSkinnedMotionPipeline(factory, modelOutputs, skinnedVertexLayout, dissolve: false);
-            else _skinnedPipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
-            {
-                BlendFactor = Vector4.Zero,
-                BlendAttachments = ModelTargetBlends.Opaque(modelOutputs),
-                DepthStencil = GpuDepthStencilState.DepthOnlyLessEqual,
-                Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
-                Topology = GpuPrimitiveTopology.TriangleList,
-                ResourceLayouts = new[] { _skinnedMainLayout, _skinnedFragLayout, _bonePalette.Layout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag, preserve: false, out IGpuShaderSet skinnedVisibilityShaders)
-                    ? skinnedVisibilityShaders : _skinnedShaders,
-                VertexLayouts = new List<GpuVertexLayoutDescription> { skinnedVertexLayout },
-                Outputs = modelOutputs,
-            });
-            if (temporal) _skinnedDissolvePipeline = CreateSkinnedMotionPipeline(factory, modelOutputs, skinnedVertexLayout, dissolve: true);
-            else _skinnedDissolvePipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
-            {
-                BlendFactor = Vector4.Zero,
-                BlendAttachments = ModelTargetBlends.Opaque(modelOutputs),
-                DepthStencil = GpuDepthStencilState.DepthOnlyLessEqual,
-                Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
-                Topology = GpuPrimitiveTopology.TriangleList,
-                ResourceLayouts = new[] { _skinnedMainLayout, _skinnedFragLayout, _bonePalette.Layout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag, preserve: false, out IGpuShaderSet skinnedDissolveVisibilityShaders)
-                    ? skinnedDissolveVisibilityShaders : _skinnedDissolveShaders,
-                VertexLayouts = new List<GpuVertexLayoutDescription> { skinnedVertexLayout },
-                Outputs = modelOutputs,
-            });
+            _skinnedPipeline = CreateSkinnedPipeline(factory, modelOutputs, skinnedVertexLayout, shaders, dissolve: false);
+            _skinnedDissolvePipeline = CreateSkinnedPipeline(factory, modelOutputs, skinnedVertexLayout, shaders, dissolve: true);
         }
 
         /// <summary>
@@ -620,36 +579,20 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            if (_ownsRetired) _retired.Dispose();
-            DisposeFoliageResources();
-            DisposeCoveragePulling();
-            DisposeMotionResources();
-            _shadowMap.Dispose();
-            _pipeline.Dispose(); _defaultSet.Dispose(); _layout.Dispose();
-            _white.Dispose(); _flatNormal.Dispose(); _defaultRough.Dispose(); // _sampler is the device built-in (non-owning); do not dispose it.
-            _pointShadowDefault.Dispose();   // the point atlas itself is the scene's, never this renderer's
-            _pointShadowTransientDefault.Dispose();
-            _shaders.Dispose(); _visibilityShaders.Dispose();
-            _dissolvePipeline.Dispose(); _dissolveShaders.Dispose();
-            DisposeSplatResources();
-            DisposeTileGroundResources();
-            _terrainSampler.Dispose();  // shared by both ground passes' sets, so it is freed after them
-            _skinnedPipeline.Dispose(); _skinnedDissolvePipeline.Dispose();
-            _skinnedShaders.Dispose(); _skinnedDissolveShaders.Dispose();
-            _skinnedDefaultFragSet.Dispose(); _skinnedMainLayout.Dispose(); _skinnedFragLayout.Dispose();
-            DisposeMaterialSampling();   // after every set that names the sampler or the zero block
-            _skinnedMainUbo?.Dispose(); _skinnedMainSet?.Dispose();
-            _bonePalette.Dispose();   // after _shadowMap, which binds the same set
-            _pointLightClusterBuffer.Dispose();
-            _waterVolumeBuffer.Dispose();
-            DisposeCausticPlaceholder();
-            _pointLightBuffer.Dispose();
-            _ubo.Dispose();
-            _instanceBuffer?.Dispose();
-            _skinnedVertexBuffer?.Dispose();
-            _skinnedInstanceBuffer?.Dispose();
-            InteriorResources.Dispose();
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            var release = new ResourceRelease();
+            if (_ownsRetired) release.TryFree(_retired);
+            ReleaseOpaquePipelines(ref release);
+            release.TryFree(_shadowMap);
+            release.FreeEach(_defaultSet, _layout, _white, _flatNormal, _defaultRough,
+                _pointShadowDefault, _pointShadowTransientDefault, _shaders, _dissolveShaders,
+                _terrainSampler, _skinnedShaders, _skinnedDissolveShaders, _skinnedDefaultFragSet,
+                _skinnedMainSet, _skinnedMainLayout, _skinnedFragLayout, _skinnedMainUbo, _bonePalette,
+                _pointLightClusterBuffer, _waterVolumeBuffer, _causticSampler, _causticPlaceholder,
+                _pointLightBuffer, _ubo, _instanceBuffer, _skinnedVertexBuffer, _skinnedInstanceBuffer,
+                InteriorResources);
+            ReleaseMaterialSampling(ref release);
+            if (_ownsAtmosphere) release.TryFree(_atmosphere);
+            release.ThrowIfFailed();
         }
     }
 }

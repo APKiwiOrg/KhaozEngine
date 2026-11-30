@@ -61,8 +61,8 @@ internal sealed class InteriorCutCommandCounters
     static string? Pass(FakeGraphicsPipelineRequest request)
     {
         string vertex = request.VertexGlsl, fragment = request.FragmentGlsl;
-        if (vertex == ShaderSources.ModelVert) return "colour";
-        if (vertex == ShaderSources.ModelMotionVert) return "temporal";
+        if (request.Program?.Id is "model.rigid" or "model.rigid-dissolve") return "colour";
+        if (request.Program?.Id == "model.rigid-motion") return "temporal";
         if (vertex == ShaderSources.ShadowDepthVert || vertex == ShaderSources.ShadowDepthDissolveVert
             || vertex == ShaderSources.ShadowDepthCutoutVert) return "cascade";
         if (vertex == ShaderSources.PointShadowRigidVert || vertex == ShaderSources.PointShadowRigidDissolveVert

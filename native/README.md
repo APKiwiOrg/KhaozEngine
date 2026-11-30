@@ -257,8 +257,9 @@ These jobs contribute to `CI passed`.
 
 The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest
 in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
-snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. Its isolated
-configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
+snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
+caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
+The isolated configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the
 native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

@@ -21,8 +21,6 @@ KhaozEngine.Render3D/Internal/ShaderSources*.cs text eol=lf
 KhaozEngine.Render3D/Internal/TemporalResolveUniforms.cs text eol=lf
 KhaozEngine.Render3D/Internal/TemporalDetailMath.Glsl.cs text eol=lf
 KhaozEngine.Render3D/Internal/CascadeShadowSelectionSource.cs text eol=lf
-KhaozEngine.Render3D/Internal/WaterColumnShaderSource.cs text eol=lf
-KhaozEngine.Render3D/Internal/WaterColumnShadowSource.cs text eol=lf
 KhaozEngine.Render3D/Internal/WaterRefractionShaderSource.cs text eol=lf
 # Test literals that are frozen copies of those sources, or snippets compared with, spliced into or hashed with
 # them, take the same pin. Otherwise a Windows checkout compares CRLF test text against LF shipped text.

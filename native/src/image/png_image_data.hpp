@@ -8,7 +8,8 @@ namespace khaoz::image {
 
 inline uint32_t png_image_data_size(std::span<const uint8_t> chunks) noexcept {
     const auto read_word = [](std::span<const uint8_t> field) {
-        return (uint32_t{field[0]} << 24) | (uint32_t{field[1]} << 16) | (uint32_t{field[2]} << 8) | field[3];
+        return (uint32_t{field[0]} << 24U) | (uint32_t{field[1]} << 16U) | (uint32_t{field[2]} << 8U) |
+               uint32_t{field[3]};
     };
     constexpr uint32_t idat = 0x49444154;
     constexpr uint32_t iend = 0x49454e44;
@@ -26,7 +27,7 @@ inline uint32_t png_image_data_size(std::span<const uint8_t> chunks) noexcept {
             return total;
         }
         if (type == idat) {
-            if (length > (1u << 30) || length > max_data_bytes - total) {
+            if (length > (1U << 30U) || length > max_data_bytes - total) {
                 return 0;
             }
             total += length;

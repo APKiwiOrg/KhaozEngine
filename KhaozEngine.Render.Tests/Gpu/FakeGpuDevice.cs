@@ -129,6 +129,7 @@ namespace KhaozEngine.Tests.Gpu
         internal Func<GpuResourceLayoutDescription, Exception?>? ResourceLayoutCreationFailure { get; set; }
         internal Func<string, Exception?>? FragmentShaderCreationFailure { get; set; }
         internal Func<GpuPipelineDescription, Exception?>? PipelineCreationFailure { get; set; }
+        internal Func<GpuPipelineDescription, Exception?>? PipelineReadinessFailure { get; set; }
         internal Func<GpuResourceSetDescription, Exception?>? ResourceSetCreationFailure { get; set; }
         internal Func<IGpuTexture[], Exception?>? FramebufferCreationFailure { get; set; }
         internal int ThrowOnFramebufferCreate { get; set; }
@@ -310,7 +311,7 @@ namespace KhaozEngine.Tests.Gpu
             GraphicsPipelines.Add(request);
             if (ThrowOnPipelineCreate == GraphicsPipelines.Count)
                 throw new InvalidOperationException("planned pipeline creation failure");
-            var pipeline = new FakePipeline(request);
+            var pipeline = new FakePipeline(request, PipelineReadinessFailure);
             Pipelines.Add(pipeline);
             return pipeline;
         }
@@ -507,8 +508,9 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>Whether the owner freed this program.</summary>
         internal bool Disposed { get; private set; }
 
+        internal Action? OnDispose { get; set; }
         internal int DisposeCount { get; private set; }
-        public void Dispose() { DisposeCount++; Disposed = true; }
+        public void Dispose() { OnDispose?.Invoke(); DisposeCount++; Disposed = true; }
     }
 
     internal readonly record struct FakeShaderRequest(string VertexGlsl, string FragmentGlsl, GpuShaderProgram? Program = null)
@@ -526,7 +528,14 @@ namespace KhaozEngine.Tests.Gpu
     }
     internal sealed class FakePipeline : IGpuPipeline
     {
-        internal FakePipeline(FakeGraphicsPipelineRequest? request = null) => Request = request;
+        readonly Func<GpuPipelineDescription, Exception?>? _readinessFailure;
+
+        internal FakePipeline(FakeGraphicsPipelineRequest? request = null,
+            Func<GpuPipelineDescription, Exception?>? readinessFailure = null)
+        {
+            Request = request;
+            _readinessFailure = readinessFailure;
+        }
 
         /// <summary>The request that built this pipeline, so a test reading which pipelines a pass BOUND can tell
         /// them apart by their shader sources. Null for a pipeline a test made directly.</summary>
@@ -534,7 +543,21 @@ namespace KhaozEngine.Tests.Gpu
 
         internal int DisposeCount { get; private set; }
         internal bool Disposed => DisposeCount != 0;
-        public void Dispose() => DisposeCount++;
+        internal bool DeviceReady { get; private set; }
+        internal Action? OnDispose { get; set; }
+
+        public void EnsureDeviceReady()
+        {
+            if (Request is { } request && _readinessFailure?.Invoke(request.Description) is { } failure)
+                throw failure;
+            DeviceReady = true;
+        }
+
+        public void Dispose()
+        {
+            OnDispose?.Invoke();
+            DisposeCount++;
+        }
     }
 
     /// <summary>Drops every recorded command. The terminal sink <c>CommandTallyGpuCommandList</c> forwards

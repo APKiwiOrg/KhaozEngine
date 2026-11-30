@@ -22,10 +22,6 @@ public sealed class MotionShaderTextTests
         ["ModelDissolveMotionFrag"] = (ShaderSources.ModelDissolveMotionFrag, ShaderSources.ModelDissolveFrag, ""),
         ["SplatMotionFrag"] = (ShaderSources.SplatMotionFrag, ShaderSources.SplatFrag, ""),
         ["TileGroundMotionFrag"] = (ShaderSources.TileGroundMotionFrag, ShaderSources.TileGroundFrag, ""),
-        ["TexturedBillboardMotionFrag"] = (ShaderSources.TexturedBillboardMotionFrag, ShaderSources.TexturedBillboardFrag, ""),
-        ["BeamMotionFrag"] = (ShaderSources.BeamMotionFrag, ShaderSources.BeamFrag, ""),
-        ["TrailMotionFrag"] = (ShaderSources.TrailMotionFrag, ShaderSources.TrailFrag, ""),
-        ["OverlayUnlitMotionFrag"] = (ShaderSources.OverlayUnlitMotionFrag, ShaderSources.OverlayUnlitFrag, ""),
         ["SilhouetteMotionFrag"] = (ShaderSources.SilhouetteMotionFrag, ShaderSources.SilhouetteFrag, ""),
     };
 

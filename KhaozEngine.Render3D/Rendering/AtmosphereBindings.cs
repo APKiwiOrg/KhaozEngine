@@ -17,6 +17,10 @@ internal sealed class AtmosphereBindings : IDisposable
     internal IGpuBuffer Uniforms { get; }
     internal IGpuTexture SkyView { get; }
     internal IGpuSampler SkySampler { get; }
+    bool _uniformsReleased;
+    bool _skyViewReleased;
+    bool _skySamplerReleased;
+
     /// <summary>Enabled flag in the most recently recorded UBO. Disabled effects share their alpha matrix lane.</summary>
     internal bool Enabled { get; set; }
 
@@ -29,13 +33,15 @@ internal sealed class AtmosphereBindings : IDisposable
     internal AtmosphereBindings(IGpuDevice gd)
     {
         var f = gd.Factory;
-        Uniforms = f.CreateBuffer(new GpuBufferDescription(AtmosphereRenderer.UboBytes, GpuBufferUsage.UniformBuffer));
+        using var construction = new ResourceConstruction(gd.WaitForIdle);
+        Uniforms = construction.Own(f.CreateBuffer(new GpuBufferDescription(AtmosphereRenderer.UboBytes, GpuBufferUsage.UniformBuffer)));
         AtmosphereRenderer.AtmosphereUbo disabled = default;
         gd.UpdateBuffer(Uniforms, 0, in disabled);
-        SkyView = f.CreateTexture(GpuTextureDescription.Texture2D(192, 108, GpuPixelFormat.R16G16B16A16Float,
-            GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-        SkySampler = f.CreateSampler(new GpuSamplerDescription(GpuSamplerFilter.MinLinearMagLinearMipLinear,
-            GpuSamplerAddress.Wrap, GpuSamplerAddress.Clamp));
+        SkyView = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(192, 108, GpuPixelFormat.R16G16B16A16Float,
+            GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
+        SkySampler = construction.Own(f.CreateSampler(new GpuSamplerDescription(GpuSamplerFilter.MinLinearMagLinearMipLinear,
+            GpuSamplerAddress.Wrap, GpuSamplerAddress.Clamp)));
+        construction.Commit();
     }
 
     internal static GpuResourceLayoutElement[] AppendLayout(params GpuResourceLayoutElement[] existing)
@@ -60,8 +66,10 @@ internal sealed class AtmosphereBindings : IDisposable
 
     public void Dispose()
     {
-        SkySampler.Dispose();
-        SkyView.Dispose();
-        Uniforms.Dispose();
+        var release = new ResourceRelease();
+        if (!_skySamplerReleased) _skySamplerReleased = release.TryFree(SkySampler);
+        if (!_skyViewReleased) _skyViewReleased = release.TryFree(SkyView);
+        if (!_uniformsReleased) _uniformsReleased = release.TryFree(Uniforms);
+        release.ThrowIfFailed();
     }
 }

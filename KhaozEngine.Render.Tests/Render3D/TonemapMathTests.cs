@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 
@@ -138,21 +137,12 @@ namespace KhaozEngine.Tests.Render3D
             }
         }
 
-        [Theory]
-        [InlineData("glsl")]
-        [InlineData("slang")]
-        public void Shader_uniformly_fits_the_luminance_mapped_vector_before_blending(string copy)
+        [Fact]
+        public void Shader_uniformly_fits_the_luminance_mapped_vector_before_blending()
             => Assert.Contains(
                 "huePreserving /= max(1.0, max(huePreserving.r, max(huePreserving.g, huePreserving.b)));",
-                Source(copy),
+                SourceSweep.Render3DSource("Shaders/khaoz/tonemap.slang"),
                 StringComparison.Ordinal);
-
-        static string Source(string copy) => copy switch
-        {
-            "glsl" => ShaderSources.TonemapCommonGlsl,
-            "slang" => File.ReadAllText(Path.Combine(SourceSweep.Render3DRoot(), "Shaders/khaoz/tonemap.slang")),
-            _ => throw new ArgumentOutOfRangeException(nameof(copy)),
-        };
 
         [Fact]
         public void Factor1_OutputLuma_EqualsOperatorOfInputLuma()

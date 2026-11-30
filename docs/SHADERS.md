@@ -21,12 +21,15 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.background` | `SkyRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/sky/programs.json` | `sky.starfield` | `StarfieldRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/ao/programs.json` | `ao.horizon`, `ao.composite` | `OpaqueAmbientOcclusion` |
+| `KhaozEngine.Render3D` | `Shaders/decal/programs.json` | `decal.ground` (default and `ambient-blob`) | `GroundDecalRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
+| `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`. Graphics owners call
 `CreateShaders(bundle.Get(id, variant))`. The ocean producer calls `CreateComputeShader(bundle.GetCompute(id, variant))`
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
-transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds and opaque ambient occlusion.
+transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals and effects.
 The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
 with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
@@ -43,10 +46,9 @@ the outlines as transparent content. Both programs preserve the alpha of each so
 The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
 with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
-The Effects shaders use `TonemapCommonGlsl` for display-space overlays. Render3D's remaining GLSL fullscreen
-stage, `ShaderSources.FullscreenVert`, serves target outlines and the temporal resolve and its supporting
-passes. GLSL graphics programs go through `CreateShadersFromSpirv`. The GLSL coverage carry kernels use
-`CreateComputeShaderFromSpirv`.
+Render3D's remaining GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves target outlines and the
+temporal resolve and its supporting passes. GLSL graphics programs go through `CreateShadersFromSpirv`.
+The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Atmosphere and backgrounds
 
@@ -59,10 +61,10 @@ The remaining GLSL atmosphere helpers serve consumers such as water and the fogg
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
 Both derive their coordinates from pixel position and write alpha 1. The sky selects the palette gradient
-or the physical directional LUT lookup. In physical mode it selects discs from uniform data so the
-one-pixel feather derivatives run before the planet-limb test discards radiance. The starfield hashes a
-fixed grid of screen-space cells. Both renderers load their programs at construction and reuse the shader
-sets when the output pipeline is rebuilt.
+or the physical directional LUT lookup and solar disc in `khaoz.atmosphere`. In physical mode it selects
+discs from uniform data so the one-pixel feather derivatives run before the planet-limb test discards
+radiance. The starfield hashes a fixed grid of screen-space cells. Both renderers load their programs at
+construction and reuse the shader sets when the output pipeline is rebuilt.
 
 ### Opaque ambient occlusion
 
@@ -73,6 +75,41 @@ binding 3 to match the runtime layout even though integer loads bypass it. The 1
 binding 4 stores the inverse jittered projection, view matrix, projection scale and AO parameters in that
 order. The composite also binds the half-resolution loss texture at binding 5.
 The [render pipeline](RENDER-PIPELINE.md#opaque-ambient-occlusion) describes the attachments, blend and scheduling.
+
+### Ground decals
+
+`decal.ground` expands each instance into a bounded quad using the target-safe index helper in
+`khaoz.fullscreen`. The fragment reconstructs world position from top-left pixel centres and mip-zero
+depth. Its layout binds depth, point sampler, the 96-byte dynamic frame block and normals at set 0,
+bindings 0 through 3, followed by the atmosphere buffer, sky-view texture and sampler at bindings 4
+through 6. The main and early blob passes bind separate frame slots so the early pass can skip the normal
+gate before MSAA normals resolve.
+
+The default writes colour at attachment 0 for ground decals and for early blob shadows on the ordinary
+framebuffer. When AO is active, the early blob pass uses `ambient-blob` on a separate framebuffer with
+colour and ambient diffuse. It writes the decal's alpha at attachment 1 with zero RGB, so the second
+blend attenuates indirect diffuse by the same factor as the colour blend while keeping its coverage
+alpha. This pass uses its own two-target layout and selects the variant directly.
+
+### Effects and overlays
+
+Line, fill and depth-line renderers share the default `effects.line` program and keep their own depth
+tests and topology. The display billboard and modern particle pass use the defaults of `effects.billboard`
+and `effects.particle`. The default `effects.distortion` writes the offset field for `post.distortionApply`.
+
+Textured billboards, beams, trails and overlay meshes use the [model output selector](#model-framebuffer-outputs).
+Each ordinary program has a default and `visibility3` variant. Each `-motion` program has a default and
+`visibility4` variant. `model-preserve.slang` gives all four families the same fragment output shape. The
+fragment writes colour and emits zero for the geometric normal, device depth, motion and lit visibility
+outputs present in that shape. Their destination-preserving blends keep the opaque guides intact for
+outlines and temporal resolve. These draws use the ordinary model framebuffer after AO composition, so
+they require only its motion and visibility variants.
+
+Billboards after post use `khaoz.tonemap` to map haze into display space before combining it with the
+billboard's source colour. Particles use premultiplied fog and scale haze by coverage and the
+non-additive fraction. Textured billboards, beams and trails use the shared linear fog composition.
+Effect and decal owners follow the [construction rule](RENDER-PIPELINE.md#render-resource-creation-failures)
+when loading shaders and replacing pipelines.
 
 ### Ocean FFT
 
@@ -129,15 +166,21 @@ A project lists its programs in a `programs.json` beside its sources:
 - Graphics programs may set `vertexPreciseMath`, which defaults to false. Compute programs use default
   math. [Precise vertex math](#precise-vertex-math) describes the graphics option.
 - `variants` is optional. Without it a program has one variant, the empty name. With it each variant has a
-  unique name, empty or an identifier, and optional `defines`, a map of identifier to string value that the
-  build step passes to slangc as `-D NAME=value` for every stage and target of that variant. A runtime caller
-  picks one with `bundle.Get(id, variant)` for graphics or `bundle.GetCompute(id, variant)` for compute. The
-  empty name is the default.
+  unique name and optional `defines`, a map of identifier to string value that the build step passes to
+  slangc as `-D NAME=value` for every stage and target of that variant. A nonempty name must match
+  `[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*` in full. Names are compared ordinally. A runtime caller
+  picks one with `bundle.Get(id, variant)` for graphics or `bundle.GetCompute(id, variant)`. The empty
+  name is the default.
 
 A root manifest can list `include`, `programs`, or both:
 
 ```json
-{ "include": ["ao/programs.json", "ocean/programs.json", "post/programs.json", "sky/programs.json"] }
+{
+  "include": [
+    "ao/programs.json", "decal/programs.json", "effects/programs.json",
+    "ocean/programs.json", "post/programs.json", "sky/programs.json"
+  ]
+}
 ```
 
 Each include uses `/` and points to a `programs.json` one folder below the root manifest. The family folder
@@ -175,7 +218,34 @@ on a compute entry, or any `computePreciseMath` field is invalid.
   built-in through a `__target_switch` (see `KhaozEngine.Gpu/Shaders/scaledCopy.slang`). On SPIR-V slangc lowers
   `SV_VertexID` to `VertexIndex` minus `BaseVertex`, which declares the `DrawParameters` capability the engine's
   Vulkan device does not enable, so Vulkan validation refuses the module.
-  `khaoz.fullscreen` force-inlines the triangle function so the imported call does not retain that capability.
+  `khaoz.fullscreen` force-inlines its triangle and instanced quad functions so imported calls retain no
+  `DrawParameters` capability.
+
+### Model framebuffer outputs
+
+`ModelShaderOutputs` derives the program and variant choices from the framebuffer shape. Motion selects
+the motion program ID. Visibility follows motion when present, and ambient diffuse comes last. The
+variant uses the decimal attachment slots, which gives each output a matching shader signature.
+
+| Outputs after colour, normal and depth | Ordinary program variant | Motion program variant |
+|---|---|---|
+| No visibility or ambient diffuse | Default (`""`) | Default (`""`) |
+| Visibility | `visibility3` | `visibility4` |
+| Ambient diffuse | `ambient3` | `ambient4` |
+| Visibility and ambient diffuse | `visibility3-ambient4` | `visibility4-ambient5` |
+
+`CompiledModelOutputShaders` calls the owner's chosen default factory for the empty variant, so the effect
+owners keep their eager ordinary set and lazy motion set. It loads other keys from `Render3DShaderBundle.Source`
+and caches successful sets by program ID and variant. A lookup or creation refusal leaves the key available
+for retry. The selector can retire ambient variants through the GPU retirement queue while keeping the
+other cached sets available. The table describes the selector's key space. Each program manifest lists the
+variants its pass uses. Opaque GLSL owners still use `ModelVisibilityShaders`.
+
+Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
+define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
+matching literal `SV_TargetN`. Visibility is a `float` at 3 or 4. Ambient diffuse is a `float4` at the
+last colour attachment, 3, 4 or 5. For a preserving pass, emit zero for each preserved output and assign it
+the destination-preserving blend attachment.
 
 ### Shared modules
 
@@ -191,8 +261,10 @@ because it requires no pipeline binding.
 |---|---|
 | `khaoz.aoGeometry` | `AoParameters` defines the AO frame block. Shared functions choose the full-resolution guide texel, reconstruct its view-space position and normal, and resolve its coverage. |
 | `khaoz.atmosphere` | `AtmosphereParameters` mirrors the host's 384-byte uniform block. Geometry and transmittance integration need only that value. Single scattering takes the transmittance texture, and sky scattering takes both LUTs. Sky lookup and fog accept the caller's sky-view texture and sampler. `shadeAtmosphereFog` returns RGB and the transmission for the caller's other outputs. |
+| `khaoz.billboard` | Shares the vertex shape, transform and fog blend parameters between the display and textured billboard entries. |
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
-| `khaoz.fullscreen` | `fullscreenTriangle` generates the shared `FullscreenVaryings` from the vertex index. UV is at `TEXCOORD0` before `SV_Position`, and the triangle uses the backend-specific vertex-index path described above. |
+| `khaoz.effectQuad` | Shares the instanced frame block and polynomial noise between particle and distortion entries. The hash avoids backend-dependent sine rounding. |
+| `khaoz.fullscreen` | `fullscreenTriangle` generates UV at `TEXCOORD0` before `SV_Position`. `instancedQuadUv` generates the six quad corners in draw order. Both use the backend-specific vertex index. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |
 

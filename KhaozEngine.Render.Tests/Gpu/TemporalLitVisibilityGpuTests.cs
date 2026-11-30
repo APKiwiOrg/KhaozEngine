@@ -1,5 +1,8 @@
 using System;
 using System.Linq;
+using System.Numerics;
+using KhaozEngine.Gpu;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
@@ -103,6 +106,105 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
                 output.WriteLine($"writer {writer} preserved opaque R8 at {samples} samples");
             }
         }
+    }
+
+    [GpuTheory]
+    [InlineData(false, 0)]
+    [InlineData(false, 1)]
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    [InlineData(true, 0)]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    [InlineData(true, 3)]
+    public void CompiledEffectsPreservePrefilledAttachmentsWhileChangingColor(bool motion, int writer)
+    {
+        Identity();
+        stage.Configure(motion);
+        const byte visibilitySeed = 64;
+        var motionSeed = new Vector2(MotionMath.Sentinel, -.375f);
+        Color Prefill(IGpuFramebuffer framebuffer, uint slot, Color original)
+        {
+            if (!ShadowVisibilityTargets.HasVisibility(framebuffer.Outputs)) return original;
+            if (slot == ShadowVisibilityTargets.Attachment(motion))
+                return new Color(visibilitySeed / 255f, 0, 0, 0);
+            if (motion && slot == MotionMath.Attachment)
+                return new Color(motionSeed.X, motionSeed.Y, 0, 0);
+            return original;
+        }
+
+        var bare = stage.Capture(_ => { }, mapColorClear: Prefill);
+        Assert.Equal(LitVisibilityGpuScene.W * LitVisibilityGpuScene.H, bare.Visibility.Length);
+        Assert.All(bare.Visibility, value => Assert.Equal(visibilitySeed, value));
+        if (motion) AssertMotion();
+
+        var over = stage.Capture(s => s.Preserver(writer), begin: false, mapColorClear: Prefill);
+        Assert.False(bare.Color.SequenceEqual(over.Color));
+        Assert.Equal(bare.Visibility, over.Visibility);
+        if (motion) AssertMotion();
+
+        void AssertMotion()
+        {
+            var motionPixels = stage.Scene.ReadMotionTargetForTests().Motion;
+            Assert.Equal(bare.Visibility.Length, motionPixels.Length);
+            Assert.All(motionPixels, value => Assert.Equal(motionSeed, value));
+        }
+    }
+
+    [GpuTheory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    public void PreserverColorMatchesWithOrdinaryAndMotionOutputs(int writer, bool visibility)
+    {
+        using var limited = visibility ? null : new LitVisibilityGpuScene(4);
+        var fixture = limited ?? stage;
+        output.WriteLine($"{fixture.Device.Backend} {fixture.Device.Capabilities.DeviceName}");
+
+        float[] CaptureModelColor(bool motion, bool draw)
+        {
+            fixture.Configure(motion);
+            fixture.Scene.Post.Hdr.Enabled = true;
+            if (motion)
+            {
+                fixture.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+                fixture.Scene.Post.Temporal.Upscale = TemporalUpscale.Native;
+            }
+
+            IGpuFramebuffer? modelTarget = null;
+            Color ObserveModelClear(IGpuFramebuffer framebuffer, uint slot, Color original)
+            {
+                if (slot == 2) modelTarget = framebuffer;
+                return original;
+            }
+
+            fixture.Capture(s => { if (draw) s.Preserver(writer); }, mapColorClear: ObserveModelClear);
+            if (motion) fixture.Capture(_ => { }, begin: false, mapColorClear: ObserveModelClear);
+            Assert.Equal(Vector2.Zero, fixture.Scene.CurrentFrameView.JitterPixels);
+            Assert.Equal(motion, fixture.Scene.MotionResourcesForTests is not null);
+            Assert.NotNull(modelTarget);
+            GpuPixelFormat[] expected =
+            [
+                GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R32Float,
+                .. motion ? new[] { GpuPixelFormat.R16G16Float } : Array.Empty<GpuPixelFormat>(),
+                .. visibility ? new[] { GpuPixelFormat.R8UNorm } : Array.Empty<GpuPixelFormat>(),
+            ];
+            Assert.Equal(expected, modelTarget.Outputs.Colour);
+            return TemporalTextureIo.Read(fixture.Device, fixture.Scene.ColorTargetsForTests.ColorTex);
+        }
+
+        float[] empty = CaptureModelColor(motion: false, draw: false);
+        float[] ordinary = CaptureModelColor(motion: false, draw: true);
+        var ordinaryProjection = fixture.Scene.CurrentFrameView.JitteredViewProjection;
+        float[] motion = CaptureModelColor(motion: true, draw: true);
+        Assert.Equal(ordinaryProjection, fixture.Scene.CurrentFrameView.JitteredViewProjection);
+        Assert.False(empty.SequenceEqual(ordinary));
+        Assert.Equal(ordinary, motion);
     }
 
     [GpuFact]

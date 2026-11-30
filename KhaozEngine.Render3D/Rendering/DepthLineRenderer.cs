@@ -24,6 +24,7 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceSet _set;
         readonly IGpuShaderSet _shaders;
         IGpuPipeline _pipeline;                // rebuilt by SetOutputs when the target sample count (MSAA) changes
+        List<IDisposable>? _failedRetirements;
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
@@ -31,22 +32,29 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             var factory = gd.Factory;
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _shaders = construction.Own(factory.CreateShaders(Render3DShaderBundle.Get("effects.line")));
 
-            _ubo = factory.CreateBuffer(new GpuBufferDescription(64, GpuBufferUsage.UniformBuffer)); // mat4 ViewProj
-            _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
-                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex)));
-            _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _ubo));
-            _shaders = factory.CreateShadersFromSpirv(ShaderSources.LineVert, ShaderSources.LineFrag);
+            _ubo = construction.Own(factory.CreateBuffer(new GpuBufferDescription(64, GpuBufferUsage.UniformBuffer))); // mat4 ViewProj
+            _layout = construction.Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(
+                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex))));
+            _set = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _ubo)));
 
-            _pipeline = BuildPipeline(factory, targetOutput);
+            _pipeline = construction.Own(BuildPipeline(factory, targetOutput));
+            construction.Commit();
         }
 
-        /// <summary>Rebuild the pipeline for a new target output description (e.g. multisampled for MSAA - a
-        /// pipeline's sample count must match its framebuffer). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Replace the pipeline for a new framebuffer output.</summary>
         public void SetOutputs(GpuOutputDescription targetOutput, GpuRetireQueue? retired = null)
         {
-            ResourceRetirement.Free(_pipeline, retired);
-            _pipeline = BuildPipeline(_gd.Factory, targetOutput);
+            using var construction = new ResourceConstruction();
+            var replacement = construction.Own(BuildPipeline(_gd.Factory, targetOutput));
+            construction.Commit();
+            var outgoing = _pipeline;
+            _pipeline = replacement;
+            var release = new ResourceRelease();
+            release.FreeOrKeep(outgoing, retired, ref _failedRetirements);
+            release.ThrowIfFailed();
         }
 
         IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription targetOutput)
@@ -101,12 +109,11 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _pipeline.Dispose();
-            _shaders.Dispose();
-            _set.Dispose();
-            _layout.Dispose();
-            _ubo.Dispose();
-            _vb?.Dispose();
+            var release = new ResourceRelease();
+            release.TryFree(_pipeline);
+            release.Retry(_failedRetirements);
+            release.FreeEach(_shaders, _set, _layout, _ubo, _vb);
+            release.ThrowIfFailed();
         }
     }
 }

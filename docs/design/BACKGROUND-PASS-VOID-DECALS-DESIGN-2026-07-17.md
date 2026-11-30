@@ -235,7 +235,7 @@ Instance packing appends the void instances after the base ones, so base bytes n
 Fragment shader branches on `Extra.y`:
 
 - `Extra.y <= 0.5`: today's exact path (reconstruct world from `DepthTex` + `InvViewProj`, Y-band gate).
-- `Extra.y > 0.5`: unproject `gl_FragCoord` at two NDC depths to get the camera ray (correct for both
+- `Extra.y > 0.5`: unproject the pixel centre at two NDC depths to get the camera ray (correct for both
   the ortho iso camera and the perspective follow camera), intersect with `y = Center.Y`, discard when
   `|dir.y| < eps` (parallel) or `t < 0` (plane behind the eye). Skip the Y-band gate: the plane *is*
   the decal's plane by construction. Apply `VoidDim` to the final alpha. Everything downstream (SDF,

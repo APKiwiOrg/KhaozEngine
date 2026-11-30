@@ -254,10 +254,3 @@ rendering bug that no unit test catches, so it was proven three independent ways
 3. **GPU goldens on real Metal.** `KE_GPU_TESTS=1` turns 250 otherwise-skipped tests on. All 250 ran
    and passed. Worth noting for future work here: a plain `dotnet test` SKIPS every GPU golden, so a
    shader change that only ever saw the default suite has not been visually verified at all.
-
-### Residual case
-
-`DecalFrag` alone is 449 lines and is one indivisible const, so `ShaderSources.Decal.cs` is ~500 and a
-future decal feature could push that single file toward the cap with no further split available.
-That is the one place in this family where an exemption might genuinely be the right answer later.
-It is not the right answer for a 2624-line grab bag today.

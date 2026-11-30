@@ -15,7 +15,12 @@ public static class ShaderBundleBuilder
 
     internal static byte[] Build(
         string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
-        Action<string> removeWorkFolder)
+        string? cacheDirectory)
+        => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder, cacheDirectory);
+
+    internal static byte[] Build(
+        string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
+        Action<string> removeWorkFolder, string? cacheDirectory = null)
     {
         var manifest = ShaderManifest.Load(manifestPath);
         var degree = ShaderVariantCompiler.GetDegree(environment);
@@ -23,10 +28,14 @@ public static class ShaderBundleBuilder
         var work = Path.Combine(Path.GetTempPath(), $"khaozengine-shaderbuild-{Guid.NewGuid():N}");
         try
         {
-            var compiler = new SlangCompiler(slangc, Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, work, diagnostics);
+            var sources = new StagedSlangSources(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, work);
+            using var cache = SlangStageCache.Open(cacheDirectory, sources, slangcVersion, slangc);
+            var compiler = new SlangCompiler(slangc, sources, work, diagnostics, cache);
             var programs = ShaderVariantCompiler.Compile(manifest, degree, diagnostics,
                 (program, variant, buffered) => BuildVariant(compiler, validator, program, variant, buffered));
-            return BundleWriter.Write(slangcVersion, programs);
+            var bundle = BundleWriter.Write(slangcVersion, programs);
+            cache?.Prune();
+            return bundle;
         }
         finally
         {
@@ -98,9 +107,7 @@ public static class ShaderBundleBuilder
         SlangCompiler compiler, string? validator, string source, string entryPoint, string stage, ManifestVariant variant,
         bool preciseMath, TextWriter diagnostics)
     {
-        var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant.Defines, preciseMath, diagnostics);
-        if (validator is not null)
-            SpirvValidator.Validate(validator, spirv.OutputPath);
+        var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant.Defines, preciseMath, diagnostics, validator);
         var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant.Defines, preciseMath, diagnostics);
         var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant.Defines, preciseMath, diagnostics);
         if (stage is "vertex" or "fragment")

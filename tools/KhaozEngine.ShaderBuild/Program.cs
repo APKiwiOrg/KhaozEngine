@@ -7,7 +7,7 @@ namespace KhaozEngine.ShaderBuild;
 internal static class Program
 {
     private const string Usage =
-        "usage: KhaozEngine.ShaderBuild --manifest <programs.json> --out <bundle.json> --pins <slangc.pins.json> [--slangc <path>]";
+        "usage: KhaozEngine.ShaderBuild --manifest <programs.json> --out <bundle.json> --pins <slangc.pins.json> [--slangc <path>] [--cache-dir <path>]";
 
     private static int Main(string[] args) => Run(args, Console.Out, Console.Error);
 
@@ -30,8 +30,9 @@ internal static class Program
                 pins,
                 options.GetValueOrDefault("--slangc") ?? Environment.GetEnvironmentVariable(SlangcResolver.OverrideVariable),
                 SlangcResolver.DefaultCacheRoot());
-            var bytes = ShaderBundleBuilder.Build(manifest, slangc, pins.Version, Environment.GetEnvironmentVariable, error);
-            WriteReplacing(bundle, bytes);
+            var bytes = ShaderBundleBuilder.Build(manifest, slangc, pins.Version, Environment.GetEnvironmentVariable, error,
+                options.GetValueOrDefault("--cache-dir"));
+            AtomicFile.WriteReplacing(bundle, bytes);
             output.WriteLine($"Wrote {bundle}");
             return 0;
         }
@@ -53,26 +54,8 @@ internal static class Program
             return null;
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (var i = 0; i < args.Length; i += 2)
-            if (args[i] is not ("--manifest" or "--out" or "--pins" or "--slangc") || !options.TryAdd(args[i], args[i + 1]))
+            if (args[i] is not ("--manifest" or "--out" or "--pins" or "--slangc" or "--cache-dir") || !options.TryAdd(args[i], args[i + 1]))
                 return null;
         return options;
-    }
-
-    // A rename means a reader, MSBuild's up-to-date check included, never sees a half-written bundle.
-    private static void WriteReplacing(string path, byte[] bytes)
-    {
-        var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        Directory.CreateDirectory(folder);
-        var temporary = Path.Combine(folder, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
-        try
-        {
-            File.WriteAllBytes(temporary, bytes);
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary))
-                File.Delete(temporary);
-        }
     }
 }

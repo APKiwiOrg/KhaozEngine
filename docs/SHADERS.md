@@ -364,7 +364,7 @@ which does nothing for a project without the property. With it, the project gain
   assembly never references the tool and its package never lists it as a dependency.
   [DEPENDENCY-SEAMS.md](DEPENDENCY-SEAMS.md#shader-build-tool-a-build-only-edge) records the edge.
 - The `KhaozBuildShaders` target, which runs `dotnet exec KhaozEngine.ShaderBuild.dll --manifest <manifest>
-  --out <bundle> --pins build/slangc.pins.json` before the resource and compile steps.
+  --out <bundle> --pins build/slangc.pins.json --cache-dir <intermediate cache>` before the resource and compile steps.
 - The bundle at `$(IntermediateOutputPath)khaoz.shaders.json`, embedded with the logical name
   `<AssemblyName>.khaoz.shaders.json`, which is the name `GpuShaderBundle.FromAssembly` reads.
 
@@ -380,7 +380,25 @@ lists determine bundle membership.
 
 A tool rebuild rebuilds every bundle, and a tool change runs full Product CI. The tool writes the bundle
 through a rename, so MSBuild never sees a half-written output. Design-time builds skip the target, and
-`dotnet clean` removes the bundle and the input list.
+`dotnet clean` removes the bundle, the input list and the stage cache.
+
+When the target reruns, `$(IntermediateOutputPath)khaoz.shader-stages` holds the code, reflection and
+diagnostics from individual entry point and target compiles. The key includes the cache format, the shader tool
+assembly identity, the pinned slangc version, the compiler path, the host, the manifest root, the staged source
+paths, the compiler arguments and whether the SPIR-V output was validated. Temporary output paths are excluded
+and the temporary include root is represented by its fixed role as the staging directory. Tracking source paths
+also invalidates entries when a newly added file can change how Slang resolves an import.
+
+slangc emits each compile's dependencies through `-depfile`.
+A hit requires the same SHA-256 for each recorded, LF-normalized dependency and a matching hash for the entry
+itself. The tool recompiles missing or damaged entries and replaces them through a rename. It reruns SPIR-V
+validation when enabled, and runs the entry point, reflection agreement and Direct3D 11 linkage checks on cached
+outputs too. After assembling a bundle successfully, the tool prunes unused entries.
+[Slang dependency file writer](https://github.com/shader-slang/slang/blob/v2026.23/source/slang/slang-emit-dependency-file.cpp)
+
+The tool compiles a stage afresh if slangc reports a dependency outside the staged tree or diagnostics that
+refer to the temporary work folder. If another build owns the cache directory, the current build compiles
+directly. A direct invocation without `--cache-dir` compiles all stages.
 
 ### Compiling
 
@@ -392,7 +410,8 @@ A value of `1` builds serially. An invalid value produces the `InvalidParallelis
 
 The tool collects completed variants and their diagnostics in manifest order. The bundle writer keeps its
 canonical program and variant order. If several variants fail, the tool reports the first refusal in manifest
-order. Each compile runs slangc once per entry point and target, with each argument passed separately:
+order. Each stage that needs compilation runs slangc once per entry point and target, with each argument
+passed separately:
 
 - every call: `-I <staged root>` for imports, plus
   `-matrix-layout-column-major -line-directive-mode none -diagnostic-format vs -diagnostic-color never`.
@@ -414,11 +433,14 @@ in the table cover stage compiles. Each build that ran the tool also made one sl
 dotnet msbuild KhaozEngine.Render3D/KhaozEngine.Render3D.csproj -p:Configuration=Release -p:BuildProjectReferences=false -t:KhaozBuildShaders -v:n -clp:PerformanceSummary
 ```
 
-| Input state | Serial baseline | Parallel |
-| --- | ---: | ---: |
-| Bundle removed | 85.320 s / 282 | 33.234 s / 282 |
-| One ambient occlusion input touched | 130.823 s / 282 | 37.298 s / 282 |
-| Unchanged | 2 ms / 0 | 1 ms / 0 |
+The cold cache run started with an empty stage cache. The shared host's one-minute load average ranged from
+10.56 to 36.21 across the runs.
+
+| Input state | Serial baseline | Parallel | Parallel with stage cache |
+| --- | ---: | ---: | ---: |
+| Bundle removed | 85.320 s / 282 | 33.234 s / 282 | 76.523 s / 282 |
+| One ambient occlusion input touched | 130.823 s / 282 | 37.298 s / 282 | 14.989 s / 0 |
+| Unchanged | 2 ms / 0 | 1 ms / 0 | 1 ms / 0 |
 
 ### Failures
 

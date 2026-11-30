@@ -194,7 +194,8 @@ class NativeHandoffTests(unittest.TestCase):
             for extra in ("ref/net10.0/Unlisted.dll", "/LiB/net10.0/Unlisted.dll", "%6cib/net10.0/Unlisted.dll",
                           "RUNTIMES/linux-x64/native/Unlisted.so", "/runtimes/linux-x64/native/Unlisted.so",
                           "./lib/net10.0/Unlisted.dll", "extra/../lib/net10.0/Unlisted.dll",
-                          "extra//Unlisted.dll", "extra\\Unlisted.dll"):
+                          "extra//Unlisted.dll", "extra\\Unlisted.dll",
+                          "lib./net10.0/Unlisted.dll", "extra/Unlisted.dll. "):
                 with self.subTest(extra=extra), self.assertRaises(ValueError):
                     write_package(extra)
                     check(package, root, "1.2.3")

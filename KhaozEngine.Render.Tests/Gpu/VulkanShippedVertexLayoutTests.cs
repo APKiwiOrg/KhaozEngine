@@ -11,6 +11,7 @@ using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
+using KhaozEngine.Tests.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -109,6 +110,41 @@ namespace KhaozEngine.Tests.Gpu
                 problems.Add($"{missing}: no actual renderer pipeline was captured.");
 
             Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+        }
+
+        [Fact]
+        public void ShippedModelVertexInputsMatchActualRendererRequests()
+        {
+            using var device = new FakeGpuDevice();
+            var factory = (FakeGpuResourceFactory)device.Factory;
+            foreach (bool motion in new[] { false, true })
+            foreach (bool visibility in new[] { false, true })
+            foreach (bool ambient in new[] { false, true })
+            {
+                var colors = TemporalVisibilityLayoutTests.Layout(motion, visibility).Colour;
+                if (ambient) colors = [.. colors, GpuPixelFormat.R16G16B16A16Float];
+                using var model = new ModelRenderer(device, new(GpuPixelFormat.D32FloatS8UInt, colors), 64, 1);
+            }
+
+            var captured = factory.GraphicsPipelines.Where(request =>
+                request.Program?.Id.StartsWith("model.", StringComparison.Ordinal) == true)
+                .ToDictionary(request => (request.Program!.Id, request.Program.Variant));
+            var bundle = GpuShaderBundle.FromAssembly(typeof(ModelRenderer).Assembly);
+            var programs = bundle.Programs.Where(program => program.Id.StartsWith("model.", StringComparison.Ordinal)).ToArray();
+            Assert.Equal(programs.Select(program => (program.Id, program.Variant)).Order(), captured.Keys.Order());
+            foreach (var program in programs)
+            {
+                var pipeline = captured[(program.Id, program.Variant)].Description;
+                VulkanVertexInput.Build(pipeline.VertexLayouts, out VulkanVertexAttribute[] attributes);
+                var expected = new LitModelPackingTests.SpirvPacking(program.Vertex.Spirv.Span).VertexInputs()
+                    .OrderBy(input => input.Location).ToArray();
+                var actual = attributes.Select(attribute => (attribute.Location, attribute.Format));
+                Assert.Equal(expected, actual);
+                if (program.Id == "model.rigid-motion")
+                    Assert.Contains((15u, GpuVertexElementFormat.Float1), expected);
+                if (program.Id is "model.cpu-skinned-motion" or "model.cpu-skinned-dissolve-motion")
+                    Assert.Contains((15u, GpuVertexElementFormat.Float3), expected);
+            }
         }
 
         [Fact]

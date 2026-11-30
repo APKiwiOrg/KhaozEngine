@@ -90,6 +90,56 @@ public sealed class CoverageDeferredCompilationTests
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, fixture.Scene.EffectiveAmbientOcclusion);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StrictAoRefusalLeavesCoverageUsableAndRetryJoinsOnlyWorkingShaders(bool refuseDisposal)
+    {
+        using var fixture = new CoveragePublicationFixture(deferred: true, maxColorAttachments: 8);
+        fixture.Begin(); fixture.Queue(); fixture.Record(); fixture.Submit();
+        Assert.Contains(fixture.Evidence, entry => entry.Pass == "main");
+        var renderer = fixture.Scene.ModelForTests;
+        var outputs = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt,
+            [.. ModelTargets.Temporal.Colour, GpuPixelFormat.R16G16B16A16Float]);
+        var device = fixture.Device;
+        string ambientMotion = AmbientDiffuseTarget.Fragment(ShaderSources.SkinnedModelMotionFrag, 4);
+        device.FailDeferredCompilation = (vertex, fragment) => vertex == ShaderSources.CoverageModelMotionVert
+            && (fragment == ambientMotion || !refuseDisposal && fragment == ShaderSources.SkinnedModelMotionFrag);
+        CoverageDeferredShaderSet? failedCleanup = null;
+        if (refuseDisposal)
+        {
+            device.BeforeDeferredGraphicsJoin = () =>
+            {
+                failedCleanup = Assert.Single(device.DeferredPrograms.OfType<CoverageDeferredShaderSet>(), shader => shader.Fails);
+                failedCleanup.RefuseNextDisposal = true;
+                device.BeforeDeferredGraphicsJoin = null;
+            };
+        }
+
+        Assert.Throws<ShaderValidationException>(() => renderer.ReplaceAmbientOutput(outputs, enabled: true));
+        if (refuseDisposal)
+        {
+            Assert.NotNull(failedCleanup);
+            Assert.False(failedCleanup.RefuseNextDisposal);
+            Assert.False(failedCleanup.Disposed);
+        }
+        Assert.False(renderer.AmbientOutputActive);
+        Assert.Null(renderer.Motion);
+        fixture.Begin(); fixture.Queue(); fixture.Record(); fixture.Submit();
+        Assert.Contains(fixture.Evidence, entry => entry.Pass == "main");
+
+        device.FailDeferredCompilation = null;
+        renderer.ReplaceAmbientOutput(outputs, enabled: true);
+        renderer.CompleteCoverageOutputRebuild();
+        Assert.False(renderer.CoverageRefused);
+        Assert.True(renderer.AmbientOutputActive);
+        fixture.Scene.ForceTemporalForTests = true;
+        fixture.Scene.Post.AmbientOcclusion.Enabled = true;
+        fixture.Begin(); fixture.Queue(); fixture.Record(); fixture.Submit();
+        Assert.Equal(AmbientOcclusionStatus.Active, fixture.Scene.EffectiveAmbientOcclusion);
+        Assert.Contains(fixture.Evidence, entry => entry.Pass == "motion");
+    }
+
     static int Pipelines(CoveragePublicationFixture fixture, string programOrVertex)
         => fixture.Device.Resources.Pipelines.Count(pipeline => pipeline.Request is { } request &&
             (request.Program?.Id ?? request.VertexGlsl) == programOrVertex);

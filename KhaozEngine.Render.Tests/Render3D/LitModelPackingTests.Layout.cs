@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -160,6 +161,27 @@ public sealed partial class LitModelPackingTests
             var decorations = Of(MemberDecorate).Where(words => words[0] == block && words[1] == member).ToArray();
             Assert.Contains(decorations, words => words[2] == RowMajor);
             Assert.Equal(16u, decorations.Single(words => words[2] == MatrixStride)[3]);
+        }
+
+        internal IEnumerable<(uint Location, GpuVertexElementFormat Format)> VertexInputs()
+        {
+            const uint input = 1, location = 30, typeFloat = 22, typeVector = 23;
+            foreach (var variable in Of(Variable).Where(words => words[2] == input))
+            {
+                if (Decoration(variable[1], location) is not uint slot) continue;
+                uint type = Of(TypePointer).Single(words => words[0] == variable[0])[2];
+                var vector = Of(typeVector).SingleOrDefault(words => words[0] == type);
+                uint scalar = vector is null ? type : vector[1];
+                Assert.Contains(Of(typeFloat), words => words[0] == scalar && words[1] == 32);
+                yield return (slot, (vector?[2] ?? 1u) switch
+                {
+                    1 => GpuVertexElementFormat.Float1,
+                    2 => GpuVertexElementFormat.Float2,
+                    3 => GpuVertexElementFormat.Float3,
+                    4 => GpuVertexElementFormat.Float4,
+                    _ => throw new InvalidOperationException("Unexpected bundled vertex input width."),
+                });
+            }
         }
 
         uint[] Block(int set, int binding)

@@ -10,6 +10,7 @@ internal sealed partial class ModelRenderer
     internal bool AmbientOutputActive { get; private set; }
 
     readonly Dictionary<ModelShaderOutputs, CompiledModelOutputShaders> _modelOutputShaders = new();
+    List<IDisposable>? _failedOutputReleases;
 
     internal void ReplaceAmbientOutput(in GpuOutputDescription outputs, bool enabled) =>
         ReplaceModelOutputs(outputs, enabled, strictCoverage: true);
@@ -19,10 +20,11 @@ internal sealed partial class ModelRenderer
         var old = new OpaqueOutputState(this);
         var key = ModelShaderOutputs.From(outputs);
         bool keepModelShaders = _modelOutputShaders.ContainsKey(key);
-        Action rollbackVisibility = _visibilityShaders.CaptureRollback();
-        Action rollbackCoverageVisibility = _coverageVisibility.CaptureRollback();
+        var rollbackVisibility = _visibilityShaders.CaptureRollback();
+        var rollbackCoverageVisibility = _coverageVisibility.CaptureRollback();
+        var rollbackLegacyDefaults = CaptureLegacyDefaultRollback();
         ModelMotionResources? oldMotion = _motion;
-        Action? rollbackMotionShaders = oldMotion?.CaptureShaderRollback();
+        var rollbackMotionShaders = oldMotion?.CaptureShaderRollback();
         if (!key.Motion) _motion = null;
         default(OpaqueOutputState).Restore(this);
 
@@ -53,14 +55,19 @@ internal sealed partial class ModelRenderer
             _motion = oldMotion;
             old.Restore(this);
 
-            ResourceConstruction.TryRelease(() => failed.Release());
+            // A failed native shader can retain its compilation refusal even when disposal also fails.
+            var detached = new List<IDisposable>();
+            rollbackVisibility(detached);
+            rollbackCoverageVisibility(detached);
+            rollbackLegacyDefaults(detached);
+            rollbackMotionShaders?.Invoke(detached);
             if (!ReferenceEquals(failedMotion, oldMotion) && failedMotion is not null)
-                ResourceConstruction.TryRelease(failedMotion.Dispose);
-            if (rollbackMotionShaders is not null) ResourceConstruction.TryRelease(rollbackMotionShaders);
-            ResourceConstruction.TryRelease(rollbackVisibility);
-            ResourceConstruction.TryRelease(rollbackCoverageVisibility);
+                detached.Add(failedMotion);
             if (!keepModelShaders && _modelOutputShaders.Remove(key, out var failedShaders))
-                ResourceConstruction.TryRelease(failedShaders.Dispose);
+                detached.Add(failedShaders);
+
+            ResourceConstruction.TryRelease(() => failed.Release());
+            ResourceConstruction.TryRelease(() => ReleaseFailedOutputs(detached));
             throw;
         }
         AmbientOutputActive = ambient;
@@ -73,12 +80,34 @@ internal sealed partial class ModelRenderer
         }
     }
 
+    Action<List<IDisposable>> CaptureLegacyDefaultRollback()
+    {
+        var (coverageMotion, coverageDissolve) = (_coverageMotionShaders, _coverageDissolveMotionShaders);
+        var (foliage, opaqueFoliage, opaqueFoliageMotion) = (_foliageShaders, _foliageOpaqueShaders, _foliageOpaqueMotionShaders);
+        return detached =>
+        {
+            ResourceConstruction.RestoreShaderSelection(ref _coverageMotionShaders, coverageMotion, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _coverageDissolveMotionShaders, coverageDissolve, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _foliageShaders, foliage, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueShaders, opaqueFoliage, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueMotionShaders, opaqueFoliageMotion, detached);
+        };
+    }
+
+    void ReleaseFailedOutputs(List<IDisposable> detached)
+    {
+        var release = new ResourceRelease();
+        foreach (var resource in detached)
+            release.FreeOrKeep(resource, null, ref _failedOutputReleases);
+        release.ThrowIfFailed();
+    }
+
     CompiledModelOutputShaders ModelOutputShaders(in GpuOutputDescription outputs)
     {
         var key = ModelShaderOutputs.From(outputs);
         if (!_modelOutputShaders.TryGetValue(key, out var shaders))
         {
-            shaders = new CompiledModelOutputShaders(_gd.Factory, Render3DShaderBundle.Source);
+            shaders = new CompiledModelOutputShaders(_gd.Factory, _modelPrograms);
             _modelOutputShaders.Add(key, shaders);
         }
         return shaders;
@@ -108,6 +137,7 @@ internal sealed partial class ModelRenderer
     {
         var outputs = new OpaqueOutputState(this);
         outputs.Release(null, ref release);
+        release.Retry(_failedOutputReleases);
         ReleaseFoliageResources(ref release);
         ReleaseSplatResources(ref release);
         ReleaseTileGroundResources(ref release);

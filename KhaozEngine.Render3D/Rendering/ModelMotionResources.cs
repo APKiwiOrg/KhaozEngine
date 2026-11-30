@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
@@ -26,6 +27,7 @@ internal sealed class ModelMotionResources : IDisposable
     const uint InitialPrevious = 64;
 
     readonly IGpuDevice _gd;
+    readonly IGpuShaderProgramSource _modelPrograms;
     readonly GpuRetireQueue _retired;
     readonly IGpuBuffer _frame;
     IGpuBuffer _previous;
@@ -40,9 +42,10 @@ internal sealed class ModelMotionResources : IDisposable
     IGpuShaderSet? _foliage;
     IGpuShaderSet? _splat, _tileGround, _tileGroundRelief, _tileGroundReliefHex;
 
-    internal ModelMotionResources(IGpuDevice gd, GpuRetireQueue retired)
+    internal ModelMotionResources(IGpuDevice gd, GpuRetireQueue retired, IGpuShaderProgramSource modelPrograms)
     {
         _gd = gd;
+        _modelPrograms = modelPrograms;
         _retired = retired;
         IGpuResourceFactory f = gd.Factory;
         using var construction = new ResourceConstruction();
@@ -84,26 +87,26 @@ internal sealed class ModelMotionResources : IDisposable
 
     /// <summary>ModelMotionVert with ModelMotionFrag.</summary>
     internal IGpuShaderSet RigidShaders =>
-        _rigid ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("model.rigid-motion"));
+        _rigid ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.rigid-motion"));
 
     /// <summary>Last frame's world and palette of each GPU-skinned caster, and set 3 of the skinned variant.</summary>
     internal SkinnedMotionPalette SkinnedPalette { get; }
 
     /// <summary>SkinnedModelMotionVert with SkinnedModelMotionFrag.</summary>
-    internal IGpuShaderSet SkinnedShaders => _skinned ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("model.skinned-motion"));
+    internal IGpuShaderSet SkinnedShaders => _skinned ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.skinned-motion"));
 
     /// <summary>SkinnedModelMotionVert with SkinnedModelDissolveMotionFrag.</summary>
-    internal IGpuShaderSet SkinnedDissolveShaders => _skinnedDissolve ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("model.skinned-dissolve-motion"));
+    internal IGpuShaderSet SkinnedDissolveShaders => _skinnedDissolve ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.skinned-dissolve-motion"));
 
     /// <summary>This frame's CPU-skinned last-frame positions. Uploaded before any CPU-skinned draw binds them.</summary>
     internal IGpuBuffer CpuPrevious => _cpuPrevious ?? throw new InvalidOperationException(
         "No CPU-skinned previous positions were uploaded this frame.");
 
     /// <summary>ModelCpuSkinnedMotionVert with ModelMotionFrag.</summary>
-    internal IGpuShaderSet CpuSkinnedShaders => _cpuSkinned ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("model.cpu-skinned-motion"));
+    internal IGpuShaderSet CpuSkinnedShaders => _cpuSkinned ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.cpu-skinned-motion"));
 
     /// <summary>ModelCpuSkinnedMotionVert with ModelDissolveMotionFrag.</summary>
-    internal IGpuShaderSet CpuSkinnedDissolveShaders => _cpuSkinnedDissolve ??= _gd.Factory.CreateShaders(Render3DShaderBundle.Get("model.cpu-skinned-dissolve-motion"));
+    internal IGpuShaderSet CpuSkinnedDissolveShaders => _cpuSkinnedDissolve ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.cpu-skinned-dissolve-motion"));
 
     /// <summary>FoliageMotionVert with ModelMotionFrag.</summary>
     internal IGpuShaderSet FoliageShaders => _foliage ??= _gd.Factory.CreateShadersFromSpirv(
@@ -175,26 +178,23 @@ internal sealed class ModelMotionResources : IDisposable
         return positions.Length * 12L;
     }
 
-    internal Action CaptureShaderRollback()
+    internal Action<List<IDisposable>> CaptureShaderRollback()
     {
-        bool rigid = _rigid is not null, skinned = _skinned is not null, skinnedDissolve = _skinnedDissolve is not null;
-        bool cpu = _cpuSkinned is not null, cpuDissolve = _cpuSkinnedDissolve is not null, foliage = _foliage is not null;
-        bool splat = _splat is not null, tile = _tileGround is not null, relief = _tileGroundRelief is not null;
-        bool hex = _tileGroundReliefHex is not null;
-        return () =>
+        var (rigid, skinned, skinnedDissolve) = (_rigid, _skinned, _skinnedDissolve);
+        var (cpu, cpuDissolve, foliage) = (_cpuSkinned, _cpuSkinnedDissolve, _foliage);
+        var (splat, tile, relief, hex) = (_splat, _tileGround, _tileGroundRelief, _tileGroundReliefHex);
+        return detached =>
         {
-            var release = new ResourceRelease();
-            if (!rigid) release.Free(ref _rigid);
-            if (!skinned) release.Free(ref _skinned);
-            if (!skinnedDissolve) release.Free(ref _skinnedDissolve);
-            if (!cpu) release.Free(ref _cpuSkinned);
-            if (!cpuDissolve) release.Free(ref _cpuSkinnedDissolve);
-            if (!foliage) release.Free(ref _foliage);
-            if (!splat) release.Free(ref _splat);
-            if (!tile) release.Free(ref _tileGround);
-            if (!relief) release.Free(ref _tileGroundRelief);
-            if (!hex) release.Free(ref _tileGroundReliefHex);
-            release.ThrowIfFailed();
+            ResourceConstruction.RestoreShaderSelection(ref _rigid, rigid, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _skinned, skinned, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _skinnedDissolve, skinnedDissolve, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _cpuSkinned, cpu, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _cpuSkinnedDissolve, cpuDissolve, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _foliage, foliage, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _splat, splat, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _tileGround, tile, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _tileGroundRelief, relief, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _tileGroundReliefHex, hex, detached);
         };
     }
 

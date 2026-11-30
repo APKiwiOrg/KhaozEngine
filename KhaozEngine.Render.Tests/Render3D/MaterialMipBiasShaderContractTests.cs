@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
@@ -77,6 +78,60 @@ namespace KhaozEngine.Tests.Render3D
             List<string> problems = ShippedShaderPrograms.GraphicsPrograms().Where(IsMaterialProgram)
                 .SelectMany(Problems).ToList();
             Assert.True(problems.Count == 0, string.Join("\n", problems));
+        }
+
+        public static TheoryData<string, string> CompiledModelKeys()
+        {
+            var bundle = GpuShaderBundle.FromAssembly(typeof(Render3DShaderBundle).Assembly);
+            var keys = new TheoryData<string, string>();
+            foreach (var program in bundle.Programs.Where(p => p.Id.StartsWith("model.", StringComparison.Ordinal)))
+                keys.Add(program.Id, program.Variant);
+            return keys;
+        }
+
+        [Theory, MemberData(nameof(CompiledModelKeys))]
+        public void EveryCompiledModelTakesTheScaledGradients(string id, string variant)
+        {
+            string hlsl = Render3DShaderBundle.Get(id, variant).Fragment.Hlsl;
+            var problems = CompiledProblems(hlsl);
+            Assert.True(problems.Count == 0, $"{id}/{variant}: {string.Join(", ", problems)}");
+        }
+
+        [Theory]
+        [InlineData("ddx(uv) * gradientScale", "ddx(uv)")]
+        [InlineData("ddy(uv) * gradientScale", "ddy(uv)")]
+        [InlineData("materialGradScale(), Albedo", "1.0f, Albedo")]
+        [InlineData("materialSample(normal, normalSampler, uv, gradientScale)",
+            "normal.Sample(normalSampler, uv)")]
+        public void TheCompiledGuardRejectsABypassedBias(string original, string replacement)
+        {
+            string hlsl = WithoutCompilerSuffixes(Render3DShaderBundle.Get("model.rigid-motion", "visibility4").Fragment.Hlsl);
+            Assert.Contains(original, hlsl, StringComparison.Ordinal);
+            Assert.NotEmpty(CompiledProblems(hlsl.Replace(original, replacement, StringComparison.Ordinal)));
+        }
+
+        static string WithoutCompilerSuffixes(string hlsl) => Regex.Replace(hlsl, @"(?<=\w)_\d+\b", "");
+
+        static List<string> CompiledProblems(string hlsl)
+        {
+            hlsl = WithoutCompilerSuffixes(hlsl);
+            var problems = new List<string>();
+            if (!Regex.IsMatch(hlsl, @"float materialGradScale\(\)\s*\{\s*return 1\.0f \+ U\.Params\.w;"))
+                problems.Add("gradient scale does not read the frame bias");
+            if (!Regex.IsMatch(hlsl, @"return map\.SampleGrad\(samplerState, uv, ddx\(uv\) \* gradientScale, ddy\(uv\) \* gradientScale\);"))
+                problems.Add("the material sample does not scale both derivatives");
+            if (!Regex.IsMatch(hlsl, @"= sampleLitMaterial\([^,]+, materialGradScale\(\), Albedo, Samp, NormalMap, NormalSamp, RoughnessMap, RoughnessSamp, EmissiveMap, EmissiveSamp\);"))
+                problems.Add("the fragment does not pass the bias and all four maps to its material sampler");
+
+            foreach (string map in new[] { "albedo", "normal", "roughness", "emissive" })
+            {
+                string sampler = map == "albedo" ? "albedoSampler" : map + "Sampler";
+                if (!hlsl.Contains($"materialSample({map}, {sampler}, uv, gradientScale)", StringComparison.Ordinal))
+                    problems.Add($"{map} omits the scaled sample");
+            }
+            if (Regex.IsMatch(hlsl, @"\b(?:Albedo|NormalMap|RoughnessMap|EmissiveMap|albedo|normal|roughness|emissive)\.Sample\w*\("))
+                problems.Add("a material map samples around the shared gradient path");
+            return problems;
         }
 
         [Fact]

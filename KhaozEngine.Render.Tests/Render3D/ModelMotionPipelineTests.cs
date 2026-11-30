@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using System.Text.Json.Nodes;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
@@ -288,6 +290,82 @@ public sealed class ModelMotionPipelineTests
         Assert.False(model.AmbientOutputActive);
         model.BindPass(commands);
         Assert.Equal("model.rigid", Assert.IsType<FakePipeline>(bound).Request!.Value.ProgramId);
+    }
+
+    [Fact]
+    public void ARequiredVariantMissingLateKeepsTheBoundGraphUntilTheKeyIsAvailable()
+    {
+        const string missingId = "model.skinned-dissolve";
+        const string missingVariant = "ambient3";
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        var source = new MissingVariantSource(missingId, missingVariant);
+        var liveOutputs = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt,
+            [.. ModelTargets.Temporal.Colour, GpuPixelFormat.R8UNorm, GpuPixelFormat.R16G16B16A16Float]);
+        var candidateOutputs = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt,
+            [.. ModelTargets.Base.Colour, GpuPixelFormat.R16G16B16A16Float]);
+        using var model = new ModelRenderer(device, liveOutputs, 64, 1, source);
+        FakePipeline[] live = BoundModelPipelines(model);
+        var motion = model.Motion;
+
+        var refusal = Assert.Throws<ShaderValidationException>(() => model.SetOutputs(candidateOutputs));
+        Assert.Equal(ShaderValidationRefusal.BundleVariantUnknown, refusal.Reason);
+        Assert.Equal(missingId, refusal.Label);
+        Assert.Equal(live, BoundModelPipelines(model));
+        Assert.Same(motion, model.Motion);
+        Assert.All(live, pipeline =>
+        {
+            Assert.False(pipeline.Disposed);
+            Assert.False(Assert.IsType<FakeShaderSet>(pipeline.Request!.Value.Description.ShaderSet).Disposed);
+        });
+        var earlier = Assert.Single(factory.Pipelines, pipeline => pipeline.Request?.ProgramId == "model.skinned/ambient3");
+        Assert.True(earlier.Disposed);
+        Assert.True(Assert.IsType<FakeShaderSet>(earlier.Request!.Value.Description.ShaderSet).Disposed);
+
+        source.RestoreVariant = true;
+        model.SetOutputs(candidateOutputs);
+        Assert.Null(model.Motion);
+        Assert.All(BoundModelPipelines(model), pipeline =>
+        {
+            Assert.Equal("ambient3", pipeline.Request!.Value.Program!.Variant);
+            Assert.True(pipeline.DeviceReady);
+        });
+        Assert.Contains(BoundModelPipelines(model), pipeline => pipeline.Request?.ProgramId == missingId + "/" + missingVariant);
+    }
+
+    static FakePipeline[] BoundModelPipelines(ModelRenderer model)
+    {
+        var pipelines = new List<FakePipeline>();
+        using var commands = new NullGpuCommandList { PipelineBinding = pipeline => pipelines.Add(Assert.IsType<FakePipeline>(pipeline)) };
+        model.BindPass(commands);
+        model.BindDissolvePass(commands);
+        model.BindCpuSkinnedPass(commands);
+        model.BindSkinnedPass(commands);
+        model.BindSkinnedDissolvePass(commands);
+        return pipelines.ToArray();
+    }
+
+    sealed class MissingVariantSource(string id, string variant) : IGpuShaderProgramSource
+    {
+        readonly GpuShaderBundle _withoutVariant = RemoveVariant(id, variant);
+        internal bool RestoreVariant { get; set; }
+
+        public GpuShaderProgram Get(string programId, string variant = "") =>
+            (RestoreVariant ? Render3DShaderBundle.Source : _withoutVariant).Get(programId, variant);
+
+        static GpuShaderBundle RemoveVariant(string id, string variant)
+        {
+            var assembly = typeof(Render3DShaderBundle).Assembly;
+            using var stream = assembly.GetManifestResourceStream("KhaozEngine.Render3D.khaoz.shaders.json");
+            var root = JsonNode.Parse(Assert.IsAssignableFrom<Stream>(stream))!;
+            var programs = root["programs"]!.AsArray();
+            programs.Remove(Assert.Single(programs, row =>
+                row?["id"]?.GetValue<string>() == id && row?["variant"]?.GetValue<string>() == variant));
+            using var filtered = new MemoryStream();
+            using (var writer = new System.Text.Json.Utf8JsonWriter(filtered)) root.WriteTo(writer);
+            filtered.Position = 0;
+            return GpuShaderBundle.Load(filtered, "model fixture with one missing variant");
+        }
     }
 
     [Fact]

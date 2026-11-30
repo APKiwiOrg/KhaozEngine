@@ -53,7 +53,8 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
     [InlineData(2, true)]
     public void ModelAmbientOutputCarriesOnlyTheFogTransmittedIndirectLight(int family, bool motion)
     {
-        using var stage = new LitVisibilityGpuScene();
+        byte[] albedo = [128, 64, 192, 255];
+        using var stage = new LitVisibilityGpuScene(albedo);
         output.WriteLine($"{stage.Device.Backend} {stage.Device.Capabilities.DeviceName}");
         stage.Configure(motion);
         var scene = stage.Scene;
@@ -93,7 +94,10 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
             camera.Translation.Y, world.Y);
         Assert.InRange(transmission.X, .05f, .95f);
         Color ambientLight = scene.Post.AmbientColor;
-        var expected = new Vector3(ambientLight.R, ambientLight.G, ambientLight.B) * transmission;
+        var linearAlbedo = new Vector3(albedo[0], albedo[1], albedo[2]) / 255f;
+        var unweighted = new Vector3(ambientLight.R, ambientLight.G, ambientLight.B) * transmission;
+        var expected = linearAlbedo * unweighted;
+        Assert.True(Vector3.Distance(expected, unweighted) > .02f);
         Assert.InRange(MathF.Abs(ambient[4 * center] - expected.X), 0f, .002f);
         Assert.InRange(MathF.Abs(ambient[4 * center + 1] - expected.Y), 0f, .002f);
         Assert.InRange(MathF.Abs(ambient[4 * center + 2] - expected.Z), 0f, .002f);

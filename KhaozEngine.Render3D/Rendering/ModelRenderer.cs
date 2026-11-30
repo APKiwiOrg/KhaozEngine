@@ -141,6 +141,7 @@ namespace KhaozEngine.Render3D.Rendering
             public const uint SizeInBytes = 128;
         }
 
+        readonly IGpuShaderProgramSource _modelPrograms;
         readonly IGpuDevice _gd;
         readonly ModelVisibilityShaders _visibilityShaders = new(releaseOnFallback: false);
         readonly AtmosphereBindings _atmosphere;
@@ -222,10 +223,10 @@ namespace KhaozEngine.Render3D.Rendering
         readonly bool _ownsRetired;
 
         internal ModelRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, int shadowMapResolution,
-            int shadowCascadeCount)
+            int shadowCascadeCount, IGpuShaderProgramSource? modelPrograms = null)
             : this(gd, modelOutputs, shadowMapResolution, shadowCascadeCount,
                 GpuRetireQueue.CreateFrameCounted(gd, GpuRetireQueue.DefaultFrameDelay), null,
-                MaxMaterialAnisotropy, ownsRetired: true)
+                MaxMaterialAnisotropy, ownsRetired: true, modelPrograms: modelPrograms)
         {
         }
 
@@ -244,7 +245,8 @@ namespace KhaozEngine.Render3D.Rendering
         }
 
         ModelRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, int shadowMapResolution, int shadowCascadeCount,
-            GpuRetireQueue retired, AtmosphereBindings? atmosphere, int materialAnisotropy, bool ownsRetired)
+            GpuRetireQueue retired, AtmosphereBindings? atmosphere, int materialAnisotropy, bool ownsRetired,
+            IGpuShaderProgramSource? modelPrograms = null)
         {
             _retired = retired;
             _ownsRetired = ownsRetired;
@@ -252,6 +254,7 @@ namespace KhaozEngine.Render3D.Rendering
             try
             {
                 _gd = LitReceiverRequirements.RequireSupportedDevice(gd);
+                _modelPrograms = modelPrograms ?? Render3DShaderBundle.Source;
                 _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
                 InteriorResources = new InteriorCutResources(gd);
                 _interiorTexture = InteriorResources.Texture;
@@ -314,8 +317,8 @@ namespace KhaozEngine.Render3D.Rendering
 
                 _defaultSet = CreateModelMaterialSet(_layout, new ModelMaterialSlots(null, null, null, null, _zeroMaterialParams));
 
-                _shaders = factory.CreateShaders(Render3DShaderBundle.Get("model.rigid"));
-                _dissolveShaders = factory.CreateShaders(Render3DShaderBundle.Get("model.rigid-dissolve"));
+                _shaders = factory.CreateShaders(_modelPrograms.Get("model.rigid"));
+                _dissolveShaders = factory.CreateShaders(_modelPrograms.Get("model.rigid-dissolve"));
 
                 // GPU-skinning layouts/shaders/default set. Set 0 declares the shared frame block FIRST, read by both
                 // stages, then both point-light buffers for the fragment, then the per-draw VBlock at its dynamic
@@ -340,8 +343,8 @@ namespace KhaozEngine.Render3D.Rendering
                     new GpuResourceLayoutElement("ShadowSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
                     new GpuResourceLayoutElement("PointShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                     new GpuResourceLayoutElement("PointShadowTransientMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment))));
-                _skinnedShaders = factory.CreateShaders(Render3DShaderBundle.Get("model.skinned"));
-                _skinnedDissolveShaders = factory.CreateShaders(Render3DShaderBundle.Get("model.skinned-dissolve"));
+                _skinnedShaders = factory.CreateShaders(_modelPrograms.Get("model.skinned"));
+                _skinnedDissolveShaders = factory.CreateShaders(_modelPrograms.Get("model.skinned-dissolve"));
                 _skinnedDefaultFragSet = CreateModelMaterialSet(_skinnedFragLayout,
                     new ModelMaterialSlots(null, null, null, null, _zeroMaterialParams));
 
@@ -379,7 +382,7 @@ namespace KhaozEngine.Render3D.Rendering
         void BuildPipelines(IGpuResourceFactory factory, GpuOutputDescription modelOutputs)
         {
             bool temporal = MotionMath.IsTemporal(modelOutputs);
-            if (temporal) _motion ??= new ModelMotionResources(_gd, _retired);
+            if (temporal) _motion ??= new ModelMotionResources(_gd, _retired, _modelPrograms);
             SetFoliageOutputs(modelOutputs);
             _coverageOutputs = modelOutputs;
             CompiledModelOutputShaders shaders = ModelOutputShaders(modelOutputs);

@@ -33,6 +33,15 @@ internal sealed class ResourceConstruction(Action? drain = null) : IDisposable
             if (TryRelease(_owned[i].Dispose)) _owned.RemoveAt(i);
     }
 
+    internal static void RestoreShaderSelection(ref IGpuShaderSet? selected, IGpuShaderSet? retained,
+        List<IDisposable> detached)
+    {
+        var candidate = selected;
+        selected = retained;
+        if (candidate is not null && !ReferenceEquals(candidate, retained))
+            detached.Add(candidate);
+    }
+
     internal static bool TryRelease(Action release)
     {
         try

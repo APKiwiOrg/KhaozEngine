@@ -247,6 +247,111 @@ class NativeHandoffTests(unittest.TestCase):
             self.assertEqual(publish["overrides"], {})
             self.assertEqual(json.loads((root / "launch.json").read_text())["overrides"], {})
 
+    def test_lavapipe_refuses_a_bad_package_hash_before_install(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result, _ = self.lavapipe(root, bad_hash=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse((root / "install.json").exists())
+            self.assertEqual(list((root / "lavapipe-debs").glob("*.deb")), [])
+
+    def test_lavapipe_cache_hit_uses_no_downloads(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result, expected = self.lavapipe(root, warm=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((root / "downloads").exists())
+            self.assertEqual(json.loads((root / "install.json").read_text()), expected)
+
+    def test_lavapipe_installs_exactly_the_verified_package_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result, expected = self.lavapipe(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads((root / "install.json").read_text()), expected)
+            self.assertEqual((root / "github-env").read_text().splitlines(),
+                             [f"VK_DRIVER_FILES={root / 'lvp_icd.json'}", f"VK_LAYER_PATH={root}"])
+
+    def test_lavapipe_keeps_the_matching_installed_loader(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result, expected = self.lavapipe(root, warm=True, loader_matches=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads((root / "install.json").read_text()), expected)
+
+    def test_native_gpu_workflow_restores_the_manifest_keyed_cache_before_install(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        gpu = workflow.split("\n  native-gpu-linux-x64:\n", 1)[1]
+        before, install, after = gpu.partition("      - name: Install pinned driver and validation layer")
+        self.assertTrue(install)
+        self.assertIn("path: ${{ runner.temp }}/lavapipe-debs", before)
+        self.assertIn("hashFiles('native/scripts/lavapipe-packages.txt')", before)
+        self.assertIn("run: sh native/scripts/ci-install-lavapipe.sh", after)
+
+    @staticmethod
+    def lavapipe(root, *, warm=False, bad_hash=False, loader_matches=False):
+        rows = [line.split() for line in (SCRIPTS / "lavapipe-packages.txt").read_text().splitlines()
+                if line and not line.startswith("#")]
+        cache = root / "lavapipe-debs"
+        cache.mkdir()
+        expected = []
+        for package, version, digest, url in rows:
+            deb = cache / url.rsplit("/", 1)[1]
+            if warm:
+                deb.write_text(url)
+            if not loader_matches or package != "libvulkan1":
+                expected.append(str(deb))
+        for name in ("lvp_icd.json", "VkLayer_khronos_validation.json"):
+            (root / name).touch()
+        (root / "packages.json").write_text(json.dumps(rows))
+        stub = """
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(os.environ["RUNNER_TEMP"])
+tool = Path(sys.argv[0]).name
+args = sys.argv[1:]
+rows = json.loads((root / "packages.json").read_text())
+by_url = {row[3]: row[2] for row in rows}
+if tool == "sudo":
+    sys.exit(subprocess.call(args))
+if tool == "curl":
+    url = args[-1]
+    assert url in by_url and "--retry-all-errors" in args
+    Path(args[args.index("--output") + 1]).write_text(url)
+    with (root / "downloads").open("a") as log:
+        print(url, file=log)
+elif tool == "sha256sum":
+    url = Path(args[0]).read_text()
+    print(("0" * 64 if os.environ["BAD_HASH"] == "1" else by_url[url]) + "  " + args[0])
+elif tool == "dpkg-query":
+    if os.environ["LOADER_MATCHES"] != "1":
+        sys.exit(1)
+    version = next(row[1] for row in rows if row[0] == "libvulkan1")
+    print("installed " + version, end="")
+elif tool == "apt-get":
+    assert "-S" not in args and not any(arg.startswith(("--snapshot", "APT::Snapshot", "Dir::Etc::")) for arg in args)
+    if "install" in args:
+        local = [arg for arg in args[args.index("install") + 1:] if not arg.startswith("-")]
+        assert all(Path(deb).is_file() for deb in local)
+        (root / "install.json").write_text(json.dumps(local))
+elif tool == "dpkg":
+    print(root / ("lvp_icd.json" if args[-1] == "mesa-vulkan-drivers" else "VkLayer_khronos_validation.json"))
+"""
+        for name in ("curl", "sha256sum", "sudo", "dpkg-query", "apt-get", "dpkg"):
+            path = root / name
+            path.write_text(f"#!{sys.executable}\n" + stub)
+            path.chmod(0o700)
+        environment = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(root),
+                       "GITHUB_ENV": str(root / "github-env"), "BAD_HASH": str(int(bad_hash)),
+                       "LOADER_MATCHES": str(int(loader_matches))}
+        result = subprocess.run(["sh", str(SCRIPTS / "ci-install-lavapipe.sh")], env=environment,
+                                text=True, capture_output=True)
+        return result, expected
+
     @staticmethod
     def smoke(root, cache):
         dotnet = root / "dotnet"

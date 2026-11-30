@@ -584,6 +584,10 @@ jobs:
           pattern: native-gpu-*
           merge-multiple: true
           path: ${{ runner.temp }}/gpu-artifacts
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lavapipe-debs
+          key: lavapipe-noble-amd64-${{ hashFiles('native/scripts/lavapipe-packages.txt') }}
       - name: Install pinned driver and validation layer
         run: sh native/scripts/ci-install-lavapipe.sh
       - name: 'Test: native GPU CTest'

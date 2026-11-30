@@ -84,7 +84,10 @@ refuse owner-thread re-entry with `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` 
 returns. This keeps the window and SDL runtime alive while a host callback runs.
 Visible fullscreen requests and deferred requests at show use SDL's synchronization result.
 `KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED` means synchronization failed and the request may still
-complete. A settled windowed refusal clears SDL's requested display mode.
+complete. The window then reports `KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED` until a later
+synchronization succeeds, which shows the backend drained or cancelled that request. X11 keeps the flag,
+because SDL's X11 synchronization drops a request once it times out and a later success says nothing
+about it. A settled windowed refusal clears SDL's requested display mode.
 
 Clipboard calls use SDL text transport on the UI owner thread. Clipboard reads return the number of UTF-8
 bytes including NUL and copy nothing if the caller's buffer is too small. A fresh SDL error accompanying

@@ -468,9 +468,14 @@ request made during fullscreen applied to that geometry. Borderless exits cover 
 SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
 or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous
 mode and border apply and SDL releases the requested display mode. If synchronization fails, the window
-reports the observed mode and keeps track of the outstanding transition. Assigning another mode supersedes
-that request. SDL supplies no request ID on fullscreen events. While a request is unresolved, the next
-edge in its direction completes it and the window applies the latest assignment.
+reports the observed mode and keeps track of the outstanding transition. Assigning the mode the window
+already reports cancels that request. A cancellation the backend has not confirmed is not an error,
+because the assigned mode is in effect. SDL supplies no request ID on fullscreen events. Until a
+synchronization confirms that the backend drained or cancelled the request, the next edge in its
+direction completes it and the window applies the latest assignment. After that confirmation the next
+fullscreen change belongs to the OS, so a green-button entry stays `ExclusiveFullscreen`. SDL's X11
+synchronization drops a request once it times out and never confirms, so on X11 the first
+window-manager change in a cancelled request's direction is reverted once.
 Geometry restoration checks the fullscreen flag after each border, size or position operation because
 SDL can deliver a fullscreen event inside any of them. An interrupted restore keeps each unapplied axis
 for the next windowed interval. A host callback that tries to dispose a window during a native platform

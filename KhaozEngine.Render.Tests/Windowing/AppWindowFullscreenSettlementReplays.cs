@@ -28,27 +28,43 @@ public sealed partial class AppWindowDisposalTests
         });
     }
 
-    internal static void ReplaySupersededEntry()
+    internal static void ReplayCancelledRequest(bool entering, bool confirmed)
     {
-        using var window = CreateWindow("superseded entry");
+        using var window = CreateWindow("cancelled request");
         EnableFullscreenControls();
         window.Show();
-        Assert.Equal(1, SetDeferredFullscreenEntry(FullscreenReply.Timeout));
-        Assert.Throws<NativeWindowException>(() => window.WindowMode = WindowMode.ExclusiveFullscreen);
-        window.WindowMode = WindowMode.Windowed;
-        uint id = Window("superseded entry");
-        Fullscreen(id, true);
-        bool compensated = false;
+        var requested = entering ? WindowMode.ExclusiveFullscreen : WindowMode.Windowed;
+        var held = entering ? WindowMode.Windowed : WindowMode.ExclusiveFullscreen;
+        if (!entering)
+        {
+            DeferFullscreenEntry(true);
+            window.WindowMode = WindowMode.ExclusiveFullscreen;
+        }
+        var reply = (entering, confirmed) switch
+        {
+            (true, true) => FullscreenReply.Timeout,
+            (true, false) => FullscreenReply.StallEntry,
+            (false, true) => FullscreenReply.TimeoutExit,
+            (false, false) => FullscreenReply.StallExit,
+        };
+        Assert.Equal(1, SetDeferredFullscreenEntry(reply));
+        Assert.Throws<NativeWindowException>(() => window.WindowMode = requested);
+        window.WindowMode = held;
+        Assert.Equal(held, window.CurrentDisplay.WindowMode);
+        DeferFullscreenEntry(true);
+        uint id = Window("cancelled request");
+        Fullscreen(id, entering);
+        bool lateCompletion = !confirmed;
         window.Run(_ =>
         {
-            if (!compensated)
+            if (lateCompletion)
             {
-                Assert.Equal(WindowMode.Windowed, window.CurrentDisplay.WindowMode);
-                Fullscreen(id, true);
-                compensated = true;
+                Assert.Equal(held, window.CurrentDisplay.WindowMode);
+                Fullscreen(id, entering);
+                lateCompletion = false;
                 return;
             }
-            Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+            Assert.Equal(requested, window.WindowMode);
             window.Close();
         });
     }

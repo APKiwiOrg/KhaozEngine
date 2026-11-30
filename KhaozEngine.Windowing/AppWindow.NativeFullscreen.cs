@@ -23,25 +23,31 @@ public sealed partial class AppWindow
         ObserveNativeFullscreen();
         bool entering = mode == WindowMode.ExclusiveFullscreen;
         bool changesMode = entering != (_windowMode == WindowMode.ExclusiveFullscreen);
-        bool supersedes = _nativeOutstandingFullscreen is { } outstanding && outstanding != entering;
-        if (changesMode || supersedes)
+        bool cancels = !changesMode && _nativeOutstandingFullscreen.HasValue;
+        if (changesMode || cancels)
         {
             if (entering && changesMode) _nativeModeBeforeFullscreen = _windowMode;
-            // SDL can acknowledge a cancellation before the original configure arrives.
-            bool? late = changesMode ? null : _nativeOutstandingFullscreen;
             khaoz_platform_result result;
             int status = khaoz_platform_window_set_fullscreen(NativeWindow, entering ? 1u : 0u, &result);
+            bool unresolved = IsUnresolvedFullscreen(result);
+            if (changesMode && unresolved) _nativeOutstandingFullscreen = entering;
             try
             {
-                CheckNative(status, result, entering ? "enter fullscreen" : "leave fullscreen");
+                // The assigned mode already holds, so an unconfirmed cancellation only keeps the compensation.
+                if (!(cancels && unresolved))
+                    CheckNative(status, result, entering ? "enter fullscreen" : "leave fullscreen");
             }
             catch (NativeWindowException)
             {
-                _nativeOutstandingFullscreen = late ?? UnresolvedDirection(entering, result);
                 ReconcileNativeRequest(mode);
                 throw;
             }
-            _nativeOutstandingFullscreen = late;
+            if (cancels)
+            {
+                ReconcileNativeRequest(mode);
+                return;
+            }
+            _nativeOutstandingFullscreen = null;
         }
         if (entering) _windowMode = WindowMode.ExclusiveFullscreen;
         else FinishNativeExit(mode);
@@ -67,19 +73,22 @@ public sealed partial class AppWindow
                     khaoz_platform_result cancel;
                     CheckNative(khaoz_platform_window_set_fullscreen(NativeWindow, 0, &cancel), cancel, "cancel hidden fullscreen");
                 }
-                _nativeOutstandingFullscreen = UnresolvedDirection(true, result);
+                if (IsUnresolvedFullscreen(result)) _nativeOutstandingFullscreen = true;
                 ReconcileNativeRequest(WindowMode.ExclusiveFullscreen);
             }
             else ObserveNativeFullscreen();
         }
     }
 
-    static bool? UnresolvedDirection(bool direction, khaoz_platform_result result) =>
-        result.reason == (uint)KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED ? direction : null;
+    static bool IsUnresolvedFullscreen(khaoz_platform_result result) =>
+        result.reason == (uint)KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED;
 
     void ReconcileNativeRequest(WindowMode target)
     {
         _nativeMetrics = ReadNativeMetrics();
+        // SDL events carry no request ID, so only backend settlement retires a request that produced no edge.
+        if (!HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED))
+            _nativeOutstandingFullscreen = null;
         bool fullscreen = HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_VISIBLE) &&
             HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FULLSCREEN);
         if (_nativeOutstandingFullscreen == fullscreen)

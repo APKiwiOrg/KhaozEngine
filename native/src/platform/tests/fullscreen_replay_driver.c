@@ -33,24 +33,49 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_enable_fullscreen_controls(void) {
 }
 
 static const char pending_entry[] = "khaoz.fixture.pending_entry";
+static const char pending_exit[] = "khaoz.fixture.pending_exit";
 static const char enter_at_resize[] = "khaoz.fixture.enter_at_resize";
-enum entry_outcome { decline, accept_entry, timeout, disconnect, enter_on_resize };
-static enum entry_outcome entry_result;
+enum request_outcome {
+    decline,
+    accept_entry,
+    timeout,
+    disconnect,
+    enter_on_resize,
+    stall_entry,
+    timeout_exit,
+    stall_exit
+};
+enum request_state { settled, pending, stalled };
+static enum request_outcome request_result;
 
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_bordered(SDL_WindowID id) {
     return (SDL_GetWindowFlags(SDL_GetWindowFromID(id)) & SDL_WINDOW_BORDERLESS) == 0;
 }
 
-static SDL_FullscreenResult defer_entry(SDL_VideoDevice* device, SDL_Window* window, SDL_VideoDisplay* display,
-                                        SDL_FullscreenOp operation) {
+// The window reaching a request's state completes it, however late.
+static bool complete_delivered(SDL_Window* window) {
+    const bool fullscreen = (window->flags & SDL_WINDOW_FULLSCREEN) != 0;
+    SDL_ClearProperty(SDL_GetWindowProperties(window), fullscreen ? pending_entry : pending_exit);
+    return fullscreen;
+}
+
+static SDL_FullscreenResult defer_request(SDL_VideoDevice* device, SDL_Window* window, SDL_VideoDisplay* display,
+                                          SDL_FullscreenOp operation) {
     (void)device;
     (void)display;
-    if (operation == SDL_FULLSCREEN_OP_LEAVE) {
-        SDL_ClearProperty(SDL_GetWindowProperties(window), pending_entry);
+    const SDL_PropertiesID properties = SDL_GetWindowProperties(window);
+    const bool fullscreen = complete_delivered(window);
+    const bool leaving = operation == SDL_FULLSCREEN_OP_LEAVE;
+    const char* opposite = leaving ? pending_entry : pending_exit;
+    // A stalled request outlives its cancellation.
+    if (SDL_GetNumberProperty(properties, opposite, settled) != stalled)
+        SDL_ClearProperty(properties, opposite);
+    if (fullscreen != leaving || (leaving && request_result != timeout_exit && request_result != stall_exit))
         return SDL_FULLSCREEN_SUCCEEDED;
-    }
 
-    SDL_SetBooleanProperty(SDL_GetWindowProperties(window), pending_entry, true);
+    const enum request_outcome stall = leaving ? stall_exit : stall_entry;
+    SDL_SetNumberProperty(properties, leaving ? pending_exit : pending_entry,
+                          request_result == stall ? stalled : pending);
     return SDL_FULLSCREEN_PENDING;
 }
 
@@ -75,17 +100,28 @@ static void finish_entry_during_resize(SDL_VideoDevice* device, SDL_Window* wind
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_ENTER_FULLSCREEN, 0, 0);
 }
 
-static bool settle_entry(SDL_VideoDevice* device, SDL_Window* window) {
+static bool settle_request(SDL_VideoDevice* device, SDL_Window* window) {
     const SDL_PropertiesID properties = SDL_GetWindowProperties(window);
-    if (!SDL_GetBooleanProperty(properties, pending_entry, false))
+    complete_delivered(window);
+    const Sint64 exit_state = SDL_GetNumberProperty(properties, pending_exit, settled);
+    const Sint64 entry_state = SDL_GetNumberProperty(properties, pending_entry, settled);
+    if (exit_state == stalled || entry_state == stalled)
+        return SDL_SetError("Fullscreen request stalled");
+    if (exit_state != settled)
+        return SDL_SetError("Window synchronization timed out");
+    if (entry_state == settled)
         return true;
-    SDL_ClearProperty(properties, pending_entry);
     if (during_sync != NULL) {
         const control_callback callback = during_sync;
         during_sync = NULL;
         callback();
     }
-    if (entry_result == enter_on_resize) {
+    // A timed-out request stays in flight until a cancellation drains it or the window delivers it.
+    if (request_result == timeout || request_result == disconnect)
+        return SDL_SetError("%s",
+                            request_result == timeout ? "Window synchronization timed out" : "Display disconnected");
+    SDL_ClearProperty(properties, pending_entry);
+    if (request_result == enter_on_resize) {
         SDL_SetBooleanProperty(properties, enter_at_resize, true);
         if (device->SetWindowSize != finish_entry_during_resize) {
             original_resize = device->SetWindowSize;
@@ -93,10 +129,7 @@ static bool settle_entry(SDL_VideoDevice* device, SDL_Window* window) {
         }
         return SDL_SetError("Unresolved fullscreen entry");
     }
-    if (entry_result == timeout || entry_result == disconnect)
-        return SDL_SetError("%s",
-                            entry_result == timeout ? "Window synchronization timed out" : "Display disconnected");
-    if (entry_result == accept_entry)
+    if (request_result == accept_entry)
         return SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_ENTER_FULLSCREEN, 0, 0);
     return true;
 }
@@ -107,8 +140,8 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_defer_fullscreen_entry(int outcome)
         return 0;
 
     SDL_VideoDevice* device = SDL_GetVideoDevice();
-    entry_result = (enum entry_outcome)outcome;
-    device->SetWindowFullscreen = defer_entry;
-    device->SyncWindow = settle_entry;
+    request_result = (enum request_outcome)outcome;
+    device->SetWindowFullscreen = defer_request;
+    device->SyncWindow = settle_request;
     return 1;
 }

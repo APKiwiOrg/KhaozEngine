@@ -8,3 +8,4 @@ platform.WindowAbiOverflowResynchronizes
 platform.WindowAbiControllerReconnect
 platform.WindowAbiClipboardCapacity
 platform.WindowAbiClipboardReadFailure
+platform.FullscreenSettlementEvidence

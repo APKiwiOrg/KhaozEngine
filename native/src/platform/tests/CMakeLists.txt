@@ -9,7 +9,7 @@ khaoz_add_doctest(platform.UnavailableVideoDriver 1 --test-suite=platform --test
 
 foreach(case IN ITEMS WindowAbiLifecycle WindowAbiOffscreenHandles WindowAbiOrderedRetainedBatch WindowAbiFocusRepeatCapture
                       WindowAbiOverflowResynchronizes WindowAbiControllerReconnect WindowAbiClipboardCapacity
-                      WindowAbiClipboardReadFailure)
+                      WindowAbiClipboardReadFailure FullscreenSettlementEvidence)
     khaoz_add_doctest(platform.${case} 1 --test-suite=platform --test-case=${case})
 endforeach()
 

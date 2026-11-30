@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <ostream>
@@ -515,6 +516,17 @@ TEST_CASE("WindowAbiClipboardReadFailure") {
     CHECK(result.reason == KHAOZ_PLATFORM_REASON_OPERATION_FAILED);
     CHECK(bytes == 0);
     CHECK(clipboard == '!');
+}
+
+TEST_CASE("FullscreenSettlementEvidence") {
+    using khaoz::platform::fullscreen_unsettled_after_sync;
+    for (const std::string_view driver : {"cocoa", "wayland", "windows", "offscreen", "x11"}) {
+        CAPTURE(driver);
+        CHECK(fullscreen_unsettled_after_sync(false, false, driver));
+        CHECK(fullscreen_unsettled_after_sync(true, false, driver));
+        CHECK_FALSE(fullscreen_unsettled_after_sync(false, true, driver));
+        CHECK(fullscreen_unsettled_after_sync(true, true, driver) == (driver == "x11"));
+    }
 }
 
 TEST_CASE("WindowAbiDesktopDriver") {

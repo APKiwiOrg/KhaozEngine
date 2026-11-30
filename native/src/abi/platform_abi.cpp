@@ -77,16 +77,15 @@ khaoz_status owner_window_operation(khaoz_platform_window* handle, khaoz_platfor
             return stale(detail);
         // OwnerCall keeps callbacks out of the ABI until SDL releases its borrow.
         lock.unlock();
-        return std::forward<F>(apply)(window->native, detail);
+        return std::forward<F>(apply)(*window, detail);
     });
 }
 
 template <class F>
 khaoz_status window_control(khaoz_platform_window* handle, khaoz_platform_result* result, F&& apply) {
-    return owner_window_operation(handle, result,
-                                  [&](SDL_Window* native, khaoz_platform_result& detail) -> khaoz_status {
-                                      return std::forward<F>(apply)(native) ? KHAOZ_OK : sdl_failure(detail);
-                                  });
+    return owner_window_operation(handle, result, [&](Window& window, khaoz_platform_result& detail) -> khaoz_status {
+        return std::forward<F>(apply)(window.native) ? KHAOZ_OK : sdl_failure(detail);
+    });
 }
 
 template <class F>
@@ -175,8 +174,8 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_native_handles(khaoz_platform_wind
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_show(khaoz_platform_window* window, uint32_t activate,
                                                    khaoz_platform_result* result) {
-    return owner_window_operation(window, result, [=](SDL_Window* native, khaoz_platform_result& detail) {
-        return khaoz::platform::show_window(native, activate != 0, detail);
+    return owner_window_operation(window, result, [=](Window& live, khaoz_platform_result& detail) {
+        return khaoz::platform::show_window(live, activate != 0, detail);
     });
 }
 
@@ -191,12 +190,11 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_set_position(khaoz_platform_window
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_size(khaoz_platform_window* window, int32_t width, int32_t height,
                                                        khaoz_platform_result* result) {
-    return owner_window_operation(window, result,
-                                  [=](SDL_Window* native, khaoz_platform_result& detail) -> khaoz_status {
-                                      if (width <= 0 || height <= 0)
-                                          return invalid("Window dimensions must be positive");
-                                      return SDL_SetWindowSize(native, width, height) ? KHAOZ_OK : sdl_failure(detail);
-                                  });
+    return owner_window_operation(window, result, [=](Window& live, khaoz_platform_result& detail) -> khaoz_status {
+        if (width <= 0 || height <= 0)
+            return invalid("Window dimensions must be positive");
+        return SDL_SetWindowSize(live.native, width, height) ? KHAOZ_OK : sdl_failure(detail);
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_title(khaoz_platform_window* window, const char* title,
@@ -228,8 +226,8 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_set_bordered(khaoz_platform_window
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_fullscreen(khaoz_platform_window* window, uint32_t fullscreen,
                                                              khaoz_platform_result* result) {
-    return owner_window_operation(window, result, [=](SDL_Window* native, khaoz_platform_result& detail) {
-        return khaoz::platform::set_fullscreen(native, fullscreen != 0, detail);
+    return owner_window_operation(window, result, [=](Window& live, khaoz_platform_result& detail) {
+        return khaoz::platform::set_fullscreen(live, fullscreen != 0, detail);
     });
 }
 

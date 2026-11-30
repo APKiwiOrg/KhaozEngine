@@ -82,7 +82,8 @@ uses it to reconcile OS changes, including after input loss. Visible mode reques
 when the driver defers a transition, so geometry can be restored after a leave completes.
 
 Clipboard calls use SDL text transport on the UI owner thread. Clipboard reads return the number of UTF-8
-bytes including NUL and copy nothing if the caller's buffer is too small. Win32 window icons and class icons
+bytes including NUL and copy nothing if the caller's buffer is too small. A fresh SDL error accompanying
+an empty read returns an operation failure. Win32 window icons and class icons
 use individually selected large and small images. The shared class owns independent icon handles so they
 remain valid if the window that set them closes. X11 applies a single size through SDL.
 

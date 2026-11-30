@@ -368,9 +368,10 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("fullscreen-windowed")]
     [InlineData("fullscreen-borderless")]
     [InlineData("fullscreen-engine")]
+    [InlineData("fullscreen-stale-bounds")]
     public Task Native_fullscreen_reports_actual_mode_and_restores_geometry(string scenario) => Run(scenario);
 
-    internal static void ReplayNativeFullscreen(WindowMode previous)
+    internal static void ReplayNativeFullscreen(WindowMode previous, bool resizeBeforeEntry = false)
     {
         using var window = CreateWindow("fullscreen replay");
         EnableFullscreenControls();
@@ -387,13 +388,22 @@ public sealed partial class AppWindowDisposalTests
             {
                 case 0:
                     Assert.Equal(previous, window.CurrentDisplay.WindowMode);
+                    if (resizeBeforeEntry)
+                    {
+                        window.Resize(103, 79);
+                        window.MoveTo(43, 59);
+                        original = window.CurrentDisplay;
+                    }
                     Fullscreen(id, true);
                     break;
                 case 1:
                     Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
                     Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
-                    window.Resize(103, 79);
-                    window.MoveTo(43, 59);
+                    if (!resizeBeforeEntry)
+                    {
+                        window.Resize(103, 79);
+                        window.MoveTo(43, 59);
+                    }
                     Assert.Equal((original.Width, original.Height), (window.WindowWidth, window.WindowHeight));
                     Fullscreen(id, false);
                     break;

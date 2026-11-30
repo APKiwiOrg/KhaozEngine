@@ -188,20 +188,24 @@ public sealed partial class AppWindow
         CheckNative(khaoz_platform_window_set_position(NativeWindow, x, y, &result), result, "move window");
     }
 
-    unsafe void RealizeNativePlan(WindowModePlan plan)
+    void RealizeNativePlan(WindowModePlan plan)
     {
         bool fullscreen = plan.State == WindowStateTarget.Fullscreen;
         bool wasFullscreen = _windowMode == WindowMode.ExclusiveFullscreen;
-        khaoz_platform_result result;
         if (wasFullscreen && !fullscreen)
             RequestNativeFullscreen(false);
-        bool bordered = plan.Border != WindowBorderTarget.Hidden;
-        CheckNative(khaoz_platform_window_set_bordered(NativeWindow, bordered ? 1u : 0u, &result),
-            result, "set window border");
+        SetNativeWindowBorder(plan.Border != WindowBorderTarget.Hidden);
         if (fullscreen && !wasFullscreen)
             RequestNativeFullscreen(true);
         if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
         if (plan.SetPosition) SetWindowPosition(plan.X, plan.Y);
+    }
+
+    unsafe void SetNativeWindowBorder(bool bordered)
+    {
+        khaoz_platform_result result;
+        CheckNative(khaoz_platform_window_set_bordered(NativeWindow, bordered ? 1u : 0u, &result),
+            result, "set window border");
     }
 
     unsafe khaoz_platform_display ReadNativeDisplay(uint id)

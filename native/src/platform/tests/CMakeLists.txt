@@ -1,15 +1,21 @@
-target_sources(khaoz_native_tests PRIVATE test_sdl.cpp test_platform_replay.cpp)
+target_sources(khaoz_native_tests PRIVATE test_sdl.cpp test_platform_replay.cpp clipboard_replay_driver.c)
+target_include_directories(khaoz_native_tests SYSTEM PRIVATE
+    "${sdl_source}/src" "${sdl_build}/include-config-$<LOWER_CASE:$<CONFIG>>/build_config")
+set_source_files_properties(clipboard_replay_driver.c TARGET_DIRECTORY khaoz_native_tests PROPERTIES
+    COMPILE_DEFINITIONS "SDL_dynapi_h_;SDL_DYNAMIC_API=0;SDL_DECLSPEC=")
 target_link_libraries(khaoz_native_tests PRIVATE SDL3::SDL3-static)
 khaoz_add_doctest(platform.OffscreenWindow 1 --test-suite=platform --test-case=OffscreenWindow)
 khaoz_add_doctest(platform.UnavailableVideoDriver 1 --test-suite=platform --test-case=UnavailableVideoDriver)
 
 foreach(case IN ITEMS WindowAbiLifecycle WindowAbiOffscreenHandles WindowAbiOrderedRetainedBatch WindowAbiFocusRepeatCapture
-                      WindowAbiOverflowResynchronizes WindowAbiControllerReconnect WindowAbiClipboardCapacity)
+                      WindowAbiOverflowResynchronizes WindowAbiControllerReconnect WindowAbiClipboardCapacity
+                      WindowAbiClipboardReadFailure)
     khaoz_add_doctest(platform.${case} 1 --test-suite=platform --test-case=${case})
 endforeach()
 
 if(APPLE)
     target_sources(khaoz_native_tests PRIVATE test_platform_cocoa.mm)
+    khaoz_add_doctest(platform.CocoaGestureNormalization 1 --test-suite=platform --test-case=CocoaGestureNormalization)
     target_compile_options(khaoz_native_tests PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
     enable_language(OBJC)
     add_executable(khaoz_native_cocoa_deferred_warp test_cocoa_deferred_warp.m)

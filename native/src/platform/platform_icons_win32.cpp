@@ -4,7 +4,9 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <algorithm>
 #include <bit>
+#include <cstddef>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -12,15 +14,10 @@
 namespace khaoz::platform {
 namespace {
 
-struct DeleteBitmap {
-    void operator()(HBITMAP bitmap) const { DeleteObject(bitmap); }
-};
-
 struct DeleteIcon {
     void operator()(HICON icon) const { DestroyIcon(icon); }
 };
 
-using Bitmap = std::unique_ptr<std::remove_pointer_t<HBITMAP>, DeleteBitmap>;
 using Icon = std::unique_ptr<std::remove_pointer_t<HICON>, DeleteIcon>;
 
 HWND handle(SDL_Window* window) {
@@ -28,52 +25,70 @@ HWND handle(SDL_Window* window) {
         SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
 }
 
-Icon make_icon(const khaoz_platform_icon_image& image) {
-    BITMAPINFO bitmap{};
-    bitmap.bmiHeader.biSize = sizeof(bitmap.bmiHeader);
-    bitmap.bmiHeader.biWidth = image.width;
-    bitmap.bmiHeader.biHeight = -image.height;
-    bitmap.bmiHeader.biPlanes = 1;
-    bitmap.bmiHeader.biBitCount = 32;
-    bitmap.bmiHeader.biCompression = BI_RGB;
+struct IconPair {
+    Icon window;
+    Icon window_class;
+    DWORD error{};
+};
 
-    void* target = nullptr;
-    const Bitmap color(CreateDIBSection(nullptr, &bitmap, DIB_RGB_COLORS, &target, nullptr, 0));
-    if (color == nullptr)
-        return {};
+IconPair make_icons(const khaoz_platform_icon_image& image) {
+    BITMAPINFOHEADER header{};
+    header.biSize = static_cast<DWORD>(sizeof(header));
+    header.biWidth = image.width;
+    header.biHeight = 2 * image.height;
+    header.biPlanes = 1;
+    header.biBitCount = 32;
+    header.biCompression = BI_RGB;
+    header.biSizeImage = image.byte_count;
 
     const auto width = static_cast<size_t>(image.width);
     const auto height = static_cast<size_t>(image.height);
-    const auto mask_pitch = ((width + 15) / 16) * 2;
-    std::vector<uint8_t> mask_pixels(mask_pitch * height);
-    auto pixels = std::span(static_cast<uint8_t*>(target), image.byte_count);
+    const size_t mask_stride = ((width + 31) / 32) * 4;
+    const size_t size = sizeof(header) + image.byte_count + mask_stride * height;
+    // The resource takes a DWORD-aligned header, bottom-up BGRA pixels and a padded one-bit mask.
+    std::vector<DWORD> resource(size / sizeof(DWORD));
+    auto bytes = std::as_writable_bytes(std::span(resource));
+    std::ranges::copy(std::as_bytes(std::span(&header, 1)), bytes.begin());
+    auto pixels = bytes.subspan(sizeof(header), image.byte_count);
+    auto mask = bytes.subspan(sizeof(header) + image.byte_count);
     const auto rgba = std::span(image.rgba, image.byte_count);
-    for (size_t i = 0; i < pixels.size(); i += 4) {
-        pixels[i] = rgba[i + 2];
-        pixels[i + 1] = rgba[i + 1];
-        pixels[i + 2] = rgba[i];
-        pixels[i + 3] = rgba[i + 3];
-        if (rgba[i + 3] == 0) {
-            const size_t pixel = i / 4;
-            const size_t x = pixel % width;
-            mask_pixels[(pixel / width) * mask_pitch + x / 8] |= static_cast<uint8_t>(0x80u >> (x % 8));
+    for (size_t row = 0; row < height; ++row) {
+        for (size_t column = 0; column < width; ++column) {
+            const size_t src = ((height - row - 1) * width + column) * 4;
+            const size_t dst = (row * width + column) * 4;
+            pixels[dst] = static_cast<std::byte>(rgba[src + 2]);
+            pixels[dst + 1] = static_cast<std::byte>(rgba[src + 1]);
+            pixels[dst + 2] = static_cast<std::byte>(rgba[src]);
+            pixels[dst + 3] = static_cast<std::byte>(rgba[src + 3]);
+            if (rgba[src + 3] == 0)
+                mask[row * mask_stride + column / 8] |= static_cast<std::byte>(0x80u >> (column % 8));
         }
     }
-    const Bitmap mask(CreateBitmap(image.width, image.height, 1, 1, mask_pixels.data()));
-    if (mask == nullptr)
-        return {};
 
-    ICONINFO info{};
-    info.fIcon = TRUE;
-    info.hbmMask = mask.get();
-    info.hbmColor = color.get();
-    return Icon(CreateIconIndirect(&info));
+    const auto create = [&] {
+        return Icon(CreateIconFromResourceEx(std::bit_cast<PBYTE>(resource.data()), static_cast<DWORD>(size), TRUE,
+                                             0x00030000, image.width, image.height, LR_DEFAULTCOLOR));
+    };
+    Icon window = create();
+    if (window == nullptr)
+        return {{}, {}, GetLastError()};
+    Icon window_class = create();
+    const DWORD error = window_class == nullptr ? GetLastError() : ERROR_SUCCESS;
+    return {std::move(window), std::move(window_class), error};
 }
 
-bool set_class_icon(HWND hwnd, int index, ULONG_PTR value, ULONG_PTR& previous) {
+struct ClassIconUpdate {
+    ULONG_PTR previous;
+    DWORD error;
+    bool applied;
+};
+
+ClassIconUpdate set_class_icon(HWND hwnd, int index, ULONG_PTR value) {
     SetLastError(ERROR_SUCCESS);
-    previous = SetClassLongPtrW(hwnd, index, static_cast<LONG_PTR>(value));
-    return previous != 0 || GetLastError() == ERROR_SUCCESS;
+    const auto previous = SetClassLongPtrW(hwnd, index, static_cast<LONG_PTR>(value));
+    const auto error = GetLastError();
+    // An empty previous class slot also returns zero. Check the installed value directly.
+    return {previous, error, GetClassLongPtrW(hwnd, index) == value};
 }
 
 // The class is shared by SDL windows. Independent copies keep its icons valid if the source window closes.
@@ -83,37 +98,34 @@ struct ClassIcons {
     ULONG_PTR original_large{};
     ULONG_PTR original_small{};
 
-    bool apply(HWND hwnd, HICON window_large, HICON window_small) {
-        Icon next_large(CopyIcon(window_large));
-        Icon next_small(CopyIcon(window_small));
-        ULONG_PTR previous_large = 0;
-        ULONG_PTR previous_small = 0;
-        if (next_large == nullptr || next_small == nullptr ||
-            !set_class_icon(hwnd, GCLP_HICON, std::bit_cast<ULONG_PTR>(next_large.get()), previous_large))
-            return false;
-        if (!set_class_icon(hwnd, GCLP_HICONSM, std::bit_cast<ULONG_PTR>(next_small.get()), previous_small)) {
-            if (!set_class_icon(hwnd, GCLP_HICON, previous_large, previous_small)) {
+    bool apply(HWND hwnd, Icon next_large, Icon next_small) {
+        const auto big = set_class_icon(hwnd, GCLP_HICON, std::bit_cast<ULONG_PTR>(next_large.get()));
+        if (!big.applied)
+            return SDL_SetError("SetClassLongPtrW failed for the large icon (Win32 error %lu)", big.error);
+
+        const auto little = set_class_icon(hwnd, GCLP_HICONSM, std::bit_cast<ULONG_PTR>(next_small.get()));
+        if (!little.applied) {
+            if (!set_class_icon(hwnd, GCLP_HICON, big.previous).applied) {
                 if (large == nullptr)
-                    original_large = previous_large;
+                    original_large = big.previous;
                 large = std::move(next_large);
             }
-            return false;
+            return SDL_SetError("SetClassLongPtrW failed for the small icon (Win32 error %lu)", little.error);
         }
         if (large == nullptr)
-            original_large = previous_large;
+            original_large = big.previous;
         if (small == nullptr)
-            original_small = previous_small;
+            original_small = little.previous;
         large = std::move(next_large);
         small = std::move(next_small);
         return true;
     }
 
     void restore(HWND hwnd) const {
-        ULONG_PTR unused = 0;
         if (large != nullptr && GetClassLongPtrW(hwnd, GCLP_HICON) == std::bit_cast<ULONG_PTR>(large.get()))
-            set_class_icon(hwnd, GCLP_HICON, original_large, unused);
+            set_class_icon(hwnd, GCLP_HICON, original_large);
         if (small != nullptr && GetClassLongPtrW(hwnd, GCLP_HICONSM) == std::bit_cast<ULONG_PTR>(small.get()))
-            set_class_icon(hwnd, GCLP_HICONSM, original_small, unused);
+            set_class_icon(hwnd, GCLP_HICONSM, original_small);
     }
 };
 
@@ -126,17 +138,21 @@ bool WindowIcons::apply(SDL_Window* window, std::span<const khaoz_platform_icon_
     if (hwnd == nullptr)
         return true;
     const UINT dpi = GetDpiForWindow(hwnd);
-    auto large =
-        make_icon(closest_icon(images, GetSystemMetricsForDpi(SM_CXICON, dpi), GetSystemMetricsForDpi(SM_CYICON, dpi)));
-    auto small = make_icon(
+    auto large = make_icons(
+        closest_icon(images, GetSystemMetricsForDpi(SM_CXICON, dpi), GetSystemMetricsForDpi(SM_CYICON, dpi)));
+    if (large.window_class == nullptr)
+        return SDL_SetError("CreateIconFromResourceEx failed for the large icon (Win32 error %lu)", large.error);
+    auto small = make_icons(
         closest_icon(images, GetSystemMetricsForDpi(SM_CXSMICON, dpi), GetSystemMetricsForDpi(SM_CYSMICON, dpi)));
-    if (large == nullptr || small == nullptr || !class_icons.apply(hwnd, large.get(), small.get()))
-        return SDL_SetError("Could not install Win32 window and class icons");
+    if (small.window_class == nullptr)
+        return SDL_SetError("CreateIconFromResourceEx failed for the small icon (Win32 error %lu)", small.error);
+    if (!class_icons.apply(hwnd, std::move(large.window_class), std::move(small.window_class)))
+        return false;
 
-    SendMessageW(hwnd, WM_SETICON, ICON_BIG, std::bit_cast<LPARAM>(large.get()));
-    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, std::bit_cast<LPARAM>(small.get()));
-    const Icon old_large(static_cast<HICON>(std::exchange(large_, large.release())));
-    const Icon old_small(static_cast<HICON>(std::exchange(small_, small.release())));
+    SendMessageW(hwnd, WM_SETICON, ICON_BIG, std::bit_cast<LPARAM>(large.window.get()));
+    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, std::bit_cast<LPARAM>(small.window.get()));
+    const Icon old_large(static_cast<HICON>(std::exchange(large_, large.window.release())));
+    const Icon old_small(static_cast<HICON>(std::exchange(small_, small.window.release())));
     return true;
 }
 

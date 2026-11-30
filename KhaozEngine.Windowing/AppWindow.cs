@@ -183,6 +183,8 @@ namespace KhaozEngine.Windowing
         {
             if (width <= 0 || height <= 0) return;
             _windowedSize = new Vector2D<int>(width, height);
+            if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
+                _nativeRestoreSizeOnExit = true;
             if (_windowMode == WindowMode.Windowed)
                 SetWindowSize(_windowedSize.X, _windowedSize.Y);
         }
@@ -198,6 +200,8 @@ namespace KhaozEngine.Windowing
         public void MoveTo(int x, int y)
         {
             _windowedPos = new Vector2D<int>(x, y);
+            if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
+                _nativeRestorePositionOnExit = true;
             if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y);
         }
 
@@ -302,7 +306,7 @@ namespace KhaozEngine.Windowing
 
             RealizePlan(plan);
             if (UsesNativeWindow && mode == WindowMode.ExclusiveFullscreen && _windowMode != mode)
-                _nativeModeBeforeFullscreen = _windowMode;
+                RememberNativeFullscreenReturn();
             _windowMode = mode;
         }
 

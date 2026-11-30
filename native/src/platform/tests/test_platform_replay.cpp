@@ -1,5 +1,6 @@
 #include "khaoz/khaoz_platform.h"
 #include "platform/platform_state.hpp"
+#include "platform_replay.hpp"
 
 #include <SDL3/SDL.h>
 #include <doctest/doctest.h>
@@ -20,76 +21,22 @@
 #endif
 
 // The dummy driver supports relative mode but does not assign keyboard focus.
+extern "C" void ke_test_inject_clipboard_read_fault();
 extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
 extern "C" bool SDL_GetRelativeMouseMode();
 extern "C" void SDL_SendMouseMotion(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouse_id, bool relative, float x,
                                     float y);
 
 namespace {
+using khaoz::platform::test::Batch;
+using khaoz::platform::test::pump;
+using khaoz::platform::test::select_driver;
+using khaoz::platform::test::Window;
+
 static_assert(sizeof(khaoz_platform_event) == 60);
 static_assert(sizeof(khaoz_platform_gamepad) == 32);
 static_assert(sizeof(khaoz_platform_metrics) == 48);
 static_assert(sizeof(khaoz_platform_poll_result) == 72);
-
-struct Window {
-    khaoz_platform_window* handle{};
-
-    ~Window() {
-        if (handle != nullptr) {
-            khaoz_platform_result result{};
-            khaoz_platform_window_destroy(handle, &result);
-        }
-    }
-
-    void create(const char* title) {
-        const khaoz_platform_window_settings settings{sizeof(settings), KHAOZ_PLATFORM_RECORD_VERSION, title, 64, 48};
-        khaoz_platform_result result{};
-        REQUIRE(khaoz_platform_window_create(&settings, &handle, &result) == KHAOZ_OK);
-        REQUIRE(handle != nullptr);
-    }
-
-    SDL_WindowID route(std::string_view title) const {
-        int count = 0;
-        const std::unique_ptr<SDL_Window*, decltype(&SDL_free)> windows(SDL_GetWindows(&count), SDL_free);
-        REQUIRE(windows != nullptr);
-        for (int i = 0; i < count; ++i) {
-            SDL_Window* window = windows.get()[i];
-            if (title == SDL_GetWindowTitle(window))
-                return SDL_GetWindowID(window);
-        }
-        FAIL("Missing replay window");
-        return 0;
-    }
-};
-
-template <size_t EventCapacity = 32> struct Batch {
-    std::array<khaoz_platform_event, EventCapacity> events{};
-    std::array<khaoz_platform_gamepad, 16> gamepads{};
-    std::array<char, 96> text{};
-    khaoz_platform_poll_result result{};
-
-    khaoz_status poll(const Window& window, uint64_t id = 0) {
-        const khaoz_platform_poll_request request{sizeof(request),
-                                                  KHAOZ_PLATFORM_RECORD_VERSION,
-                                                  id,
-                                                  events.data(),
-                                                  gamepads.data(),
-                                                  text.data(),
-                                                  static_cast<uint32_t>(events.size()),
-                                                  static_cast<uint32_t>(gamepads.size()),
-                                                  static_cast<uint32_t>(text.size())};
-        return khaoz_platform_window_poll(window.handle, &request, &result);
-    }
-};
-
-void select_driver(const char* name = "offscreen") {
-    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, name, SDL_HINT_OVERRIDE));
-}
-
-void pump() {
-    khaoz_platform_result result{};
-    REQUIRE(khaoz_platform_pump(&result) == KHAOZ_OK);
-}
 
 void focus(SDL_WindowID window, bool focused) {
     SDL_Event event{};
@@ -550,6 +497,26 @@ TEST_CASE("WindowAbiClipboardCapacity") {
     CHECK(buffer.back() == '\0');
 }
 
+TEST_CASE("WindowAbiClipboardReadFailure") {
+    select_driver();
+    Window window;
+    window.create("clipboard read");
+    khaoz_platform_result result{};
+    uint32_t bytes = 0;
+    char clipboard = '!';
+    SDL_SetError("Unrelated prior error");
+    REQUIRE(khaoz_platform_window_clipboard_read(window.handle, &clipboard, 1, &bytes, &result) == KHAOZ_OK);
+    CHECK(bytes == 1);
+    CHECK(clipboard == '\0');
+
+    clipboard = '!';
+    ke_test_inject_clipboard_read_fault();
+    CHECK(khaoz_platform_window_clipboard_read(window.handle, &clipboard, 1, &bytes, &result) == KHAOZ_ERROR_FAULTED);
+    CHECK(result.reason == KHAOZ_PLATFORM_REASON_OPERATION_FAILED);
+    CHECK(bytes == 0);
+    CHECK(clipboard == '!');
+}
+
 TEST_CASE("WindowAbiDesktopDriver") {
     const char* driver = SDL_getenv("KE_NATIVE_DESKTOP_TEST_DRIVER");
     REQUIRE(driver != nullptr);
@@ -667,7 +634,12 @@ TEST_CASE("WindowAbiWin32IconPair") {
         khaoz_platform_icon_image{large.data(), width, height, static_cast<uint32_t>(large.size())}};
     const khaoz_platform_icon_set set{sizeof(set), KHAOZ_PLATFORM_RECORD_VERSION, images.data(), 2};
     khaoz_platform_result result{};
-    REQUIRE(khaoz_platform_window_set_icon(target.handle, &set, &result) == KHAOZ_OK);
+    const auto status = khaoz_platform_window_set_icon(target.handle, &set, &result);
+    if (status != KHAOZ_OK) {
+        std::array<char, 256> diagnostic{};
+        khaoz_last_error_message(diagnostic.data(), static_cast<uint32_t>(diagnostic.size()));
+        FAIL("Win32 icon refusal " << result.reason << ": " << diagnostic.data());
+    }
 
     const auto icon_size = [](ULONG_PTR icon) {
         ICONINFO info{};

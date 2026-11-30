@@ -221,8 +221,9 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_clipboard_read(khaoz_platform_wind
     return with_window(window, result, [&](Runtime&, Window&, khaoz_platform_result& detail) -> khaoz_status {
         if (required == nullptr || (capacity != 0 && text == nullptr))
             return invalid("A clipboard count and writable buffer are required");
+        SDL_ClearError();
         const std::unique_ptr<char, decltype(&SDL_free)> contents(SDL_GetClipboardText(), SDL_free);
-        if (contents == nullptr)
+        if (contents == nullptr || (*contents == '\0' && *SDL_GetError() != '\0'))
             return sdl_failure(detail);
         const auto bytes = std::string_view(contents.get()).size();
         if (bytes >= std::numeric_limits<uint32_t>::max())

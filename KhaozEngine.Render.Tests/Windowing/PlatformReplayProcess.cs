@@ -39,6 +39,7 @@ internal static class PlatformReplayProcess
             case "gamepad": GamepadStateTests.ReplayNativeReconnect(); break;
             case "fullscreen-windowed": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed); break;
             case "fullscreen-borderless": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.BorderlessFullscreen); break;
+            case "fullscreen-stale-bounds": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, resizeBeforeEntry: true); break;
             case "fullscreen-engine": AppWindowDisposalTests.ReplayEngineFullscreen(); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;

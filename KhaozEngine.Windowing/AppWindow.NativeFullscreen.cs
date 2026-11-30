@@ -9,6 +9,8 @@ public sealed partial class AppWindow
 {
     WindowMode _nativeModeBeforeFullscreen;
     bool _nativeFullscreenObserved;
+    bool _nativeRestoreSizeOnExit;
+    bool _nativeRestorePositionOnExit;
 
     unsafe void RequestNativeFullscreen(bool fullscreen)
     {
@@ -18,7 +20,14 @@ public sealed partial class AppWindow
         _nativeFullscreenObserved = HasNativeFlag(ReadNativeMetrics(), KHAOZ_PLATFORM_WINDOW_FULLSCREEN);
     }
 
-    void ObserveNativeFullscreen(in khaoz_platform_metrics previous)
+    void RememberNativeFullscreenReturn()
+    {
+        _nativeModeBeforeFullscreen = _windowMode;
+        _nativeRestoreSizeOnExit = false;
+        _nativeRestorePositionOnExit = false;
+    }
+
+    void ObserveNativeFullscreen()
     {
         // SDL clears fullscreen on unmap and reapplies it when the window returns.
         if (_nativeClosed || _minimized || !HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_VISIBLE)) return;
@@ -29,20 +38,29 @@ public sealed partial class AppWindow
 
         if (fullscreen)
         {
-            _nativeModeBeforeFullscreen = _windowMode;
-            if (_windowMode == WindowMode.Windowed && HasNativeFlag(previous, KHAOZ_PLATFORM_WINDOW_VISIBLE) &&
-                previous.bounds.width > 0 && previous.bounds.height > 0)
-            {
-                _windowedSize = new Vector2D<int>(previous.bounds.width, previous.bounds.height);
-                _windowedPos = new Vector2D<int>(previous.bounds.x, previous.bounds.y);
-            }
+            RememberNativeFullscreenReturn();
             _windowMode = WindowMode.ExclusiveFullscreen;
+            return;
         }
+
+        _windowMode = _nativeModeBeforeFullscreen;
+        if (_windowMode == WindowMode.Windowed) RestoreNativeWindowedGeometry();
+        else ApplyWindowMode(_windowMode);
+        _nativeMetrics = ReadNativeMetrics();
+    }
+
+    void RestoreNativeWindowedGeometry()
+    {
+        SetNativeWindowBorder(true);
+        // SDL restores compositor-owned bounds on exit. Only explicit fullscreen edits override them.
+        var bounds = _nativeMetrics.bounds;
+        if (_nativeRestoreSizeOnExit) SetWindowSize(_windowedSize.X, _windowedSize.Y);
+        else if (bounds.width > 0 && bounds.height > 0)
+            _windowedSize = new Vector2D<int>(bounds.width, bounds.height);
+
+        if (_nativeRestorePositionOnExit && _windowedPos is { } requested)
+            SetWindowPosition(requested.X, requested.Y);
         else
-        {
-            _windowMode = _nativeModeBeforeFullscreen;
-            ApplyWindowMode(_windowMode);
-            _nativeMetrics = ReadNativeMetrics();
-        }
+            _windowedPos = new Vector2D<int>(bounds.x, bounds.y);
     }
 }

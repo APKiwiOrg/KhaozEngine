@@ -90,7 +90,6 @@ public sealed partial class AppWindow
             status = PollNativeInput(batch.batch_id, out batch);
         }
 
-        var previousMetrics = _nativeMetrics;
         _nativeMetrics = batch.metrics;
         _minimized = HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_MINIMIZED);
         _nativeClosed |= HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_CLOSE_REQUESTED);
@@ -99,7 +98,7 @@ public sealed partial class AppWindow
 
         if (overflow)
         {
-            ObserveNativeFullscreen(previousMetrics);
+            ObserveNativeFullscreen();
             _nativePadCount = null;
             ResetNativeInput(HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FOCUSED));
             bool captured = HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_CAPTURED);
@@ -109,7 +108,7 @@ public sealed partial class AppWindow
         }
 
         CheckNative(status, batch.result, "read window input");
-        ObserveNativeFullscreen(previousMetrics);
+        ObserveNativeFullscreen();
         var text = _nativeText.AsSpan(0, checked((int)batch.text_bytes));
         foreach (ref readonly var e in _nativeEvents.AsSpan(0, checked((int)batch.event_count)))
             RecordNativeEvent(e, text);

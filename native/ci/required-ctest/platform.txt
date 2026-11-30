@@ -7,3 +7,4 @@ platform.WindowAbiFocusRepeatCapture
 platform.WindowAbiOverflowResynchronizes
 platform.WindowAbiControllerReconnect
 platform.WindowAbiClipboardCapacity
+platform.WindowAbiClipboardReadFailure

@@ -486,11 +486,12 @@ passed separately:
 The bundle is the same bytes on macOS, Linux and Windows for the same commit and pin, which the bundle hash test
 proves on every CI host.
 
-Four clean Render3D runs on 2026-11-30 used the same Release shader tool, four parallel jobs, the digest-verified
-slangc 2026.23 archive and required SPIR-V validation on a shared Apple M2 Max. Each run wrote a new bundle.
-Runs 1 and 3 supplied an empty directory with `--cache-dir`, and runs 2 and 4 omitted the argument. The
-numbers are wall times from `/usr/bin/time -p` around the shader tool invocation, with the load average
-recorded immediately before each invocation.
+The historical measurements for #1965 used the Render3D manifest at `0eb7c9206`. Four clean runs on
+2026-11-30 used the same Release shader tool, four
+parallel jobs, the digest-verified slangc 2026.23 archive and required SPIR-V validation on a shared Apple M2
+Max. Each run wrote a new bundle. Runs 1 and 3 supplied an empty directory with `--cache-dir`, and runs 2
+and 4 omitted the argument. The numbers are wall times from `/usr/bin/time -p` around the shader tool
+invocation, with the load average recorded immediately before each invocation. [#1965](https://github.com/APKiwiOrg/KhaozEngine/pull/1965)
 
 ```sh
 KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet exec tools/KhaozEngine.ShaderBuild/bin/Release/net10.0/KhaozEngine.ShaderBuild.dll --manifest KhaozEngine.Render3D/Shaders/programs.json --out <bundle> --pins build/slangc.pins.json
@@ -505,6 +506,10 @@ KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet exec
 
 Both cache runs populated 282 entries, and all four bundles matched the pinned SHA-256. Total process CPU time
 was between 53.75 s and 55.29 s across all four runs. The wall times reflect changing host contention.
+
+When MSBuild reruns the target, a stage cache hit skips slangc. The tool still validates cached SPIR-V when
+validation is enabled and assembles the bundle from the stage outputs. An unchanged build skips the target.
+The expanded manifest's build cost is tracked in [#1980](https://github.com/APKiwiOrg/KhaozEngine/issues/1980).
 
 ### Failures
 

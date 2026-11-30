@@ -12,9 +12,6 @@ internal sealed partial class ModelRenderer
     IGpuBuffer _waterVolumeBuffer = null!;
     internal WaterVolumeClusterDiagnostics WaterVolumeDiagnostics { get; private set; }
 
-    static AtmosphereBindings CreateLitAtmosphere(IGpuDevice device)
-        => new(LitReceiverRequirements.RequireSupportedDevice(device));
-
     void CreateWaterVolumes(IGpuResourceFactory factory)
     {
         _waterVolumeClusters = new WaterVolumeClusterBuilder();

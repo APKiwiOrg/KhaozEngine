@@ -45,6 +45,72 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
     }
 
     [GpuTheory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public void ModelAmbientOutputCarriesOnlyTheFogTransmittedIndirectLight(int family, bool motion)
+    {
+        byte[] albedo = [128, 64, 192, 255];
+        using var stage = new LitVisibilityGpuScene(albedo);
+        output.WriteLine($"{stage.Device.Backend} {stage.Device.Capabilities.DeviceName}");
+        stage.Configure(motion);
+        var scene = stage.Scene;
+        scene.Post.Hdr.Enabled = true;
+        scene.Post.IndirectDiffuse = IndirectDiffuseMode.Uniform;
+        scene.Post.Atmosphere.Enabled = true;
+        scene.Post.Atmosphere.AerialDistanceScale = 100f;
+        scene.Post.Atmosphere.HazeDensityPerKm = .25f;
+        scene.Post.AmbientOcclusion.Enabled = false;
+        scene.Post.AmbientOcclusion.Strength = .000001f;
+
+        void Draw(LitVisibilityGpuScene gpu) { gpu.Receiver(family); gpu.Caster(); }
+
+        var ordinary = stage.Capture(Draw);
+        Nontrivial(ordinary.Visibility);
+        var ordinaryDepth = TemporalTextureIo.Read(stage.Device, scene.ResolvedDepthTarget);
+        Assert.Null(scene.AmbientDiffuseTargetForTests);
+
+        scene.Post.AmbientOcclusion.Enabled = true;
+        var jitter = scene.CurrentFrameView.JitterPixels;
+        var combined = stage.Capture(_ => { }, begin: false);
+        Assert.Equal(jitter, scene.CurrentFrameView.JitterPixels);
+        Assert.Equal(AmbientOcclusionStatus.Active, scene.EffectiveAmbientOcclusion);
+        Assert.Equal(ordinary.Visibility, combined.Visibility);
+        Assert.Equal(ordinaryDepth, TemporalTextureIo.Read(stage.Device, scene.ResolvedDepthTarget));
+        Assert.Equal(ordinary.Color, combined.Color);
+        var target = Assert.IsAssignableFrom<IGpuTexture>(scene.AmbientDiffuseTargetForTests);
+        float[] ambient = TemporalTextureIo.Read(stage.Device, target);
+
+        int center = (LitVisibilityGpuScene.H / 2) * LitVisibilityGpuScene.W + LitVisibilityGpuScene.W / 2;
+        Assert.True(Matrix4x4.Invert(scene.CurrentFrameView.View, out var camera));
+        Assert.True(Matrix4x4.Invert(scene.CurrentFrameView.JitteredViewProjection, out var inverse));
+        Vector4 position = Vector4.Transform(new Vector4(1f / LitVisibilityGpuScene.W,
+            -1f / LitVisibilityGpuScene.H, ordinaryDepth[center], 1f), inverse);
+        var world = new Vector3(position.X, position.Y, position.Z) / position.W;
+        var transmission = AtmosphereFog.Transmittance(scene.Post.Atmosphere, (world - camera.Translation).Length(),
+            camera.Translation.Y, world.Y);
+        Assert.InRange(transmission.X, .05f, .95f);
+        Color ambientLight = scene.Post.AmbientColor;
+        var linearAlbedo = new Vector3(albedo[0], albedo[1], albedo[2]) / 255f;
+        var unweighted = new Vector3(ambientLight.R, ambientLight.G, ambientLight.B) * transmission;
+        var expected = linearAlbedo * unweighted;
+        Assert.True(Vector3.Distance(expected, unweighted) > .02f);
+        Assert.InRange(MathF.Abs(ambient[4 * center] - expected.X), 0f, .002f);
+        Assert.InRange(MathF.Abs(ambient[4 * center + 1] - expected.Y), 0f, .002f);
+        Assert.InRange(MathF.Abs(ambient[4 * center + 2] - expected.Z), 0f, .002f);
+        Assert.Equal(1f, ambient[4 * center + 3]);
+
+        Assert.Contains(Enumerable.Range(0, combined.Visibility.Length),
+            i => combined.Visibility[i] < 100 && ambient[4 * i + 3] == 1f);
+        var discarded = stage.Capture(gpu => gpu.Receiver(family, cutout: true));
+        Assert.All(discarded.Visibility, visibility => Assert.Equal(255, visibility));
+        Assert.All(TemporalTextureIo.Read(stage.Device, target), value => Assert.Equal(0f, value));
+    }
+
+    [GpuTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void BackgroundDisabledShadowsAndStrengthHaveTheSpecifiedVisibility(bool motion)

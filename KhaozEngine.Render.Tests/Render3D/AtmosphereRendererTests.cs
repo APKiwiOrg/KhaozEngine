@@ -38,8 +38,9 @@ public sealed class AtmosphereRendererTests
             Assert.Contains("fragmentRelative.y + Atmo.Origin.y", source);
             Assert.Contains("Atmo.Camera.y + Atmo.Origin.y", source);
         }
-        Assert.DoesNotContain("atmosphereFog(", ShaderSources.ShadowDepthFrag);
-        Assert.DoesNotContain("atmosphereFog(", ShaderSources.ShadowDepthDissolveFrag);
+        foreach (var (id, variant, _) in VulkanShaderBindingTableTests.ShadowPrograms)
+            Assert.DoesNotContain(Render3DShaderBundle.Get(id, variant).Bindings, binding =>
+                binding.Name.StartsWith("Atmo", StringComparison.Ordinal));
     }
 
     [Theory]

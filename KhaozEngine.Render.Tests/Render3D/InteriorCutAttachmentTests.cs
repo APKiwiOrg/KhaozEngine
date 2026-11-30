@@ -52,9 +52,9 @@ public sealed class InteriorCutAttachmentTests
         commands.End();
         Assert.Equal(2, scene.DrawnSkinnedInstances);
 
+        string modelProgram = gpuSkinning ? "model.skinned" : "model.rigid";
         RecordingGpuCommandList.DrawBindings[] main = commands.Bindings.Where(draw =>
-            Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value.FragmentGlsl
-                == (gpuSkinning ? ShaderSources.SkinnedModelFrag : ShaderSources.ModelFrag)).ToArray();
+            Assert.IsType<FakePipeline>(draw.Pipeline).Request?.Program?.Id == modelProgram).ToArray();
         if (gpuSkinning)
         {
             Assert.Equal(2, main.Length);

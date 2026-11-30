@@ -1,0 +1,19 @@
+{
+  "programs": [
+    {"id": "shadow.cascade", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.cascade-cutout", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_DISSOLVE": "1", "KHAOZ_CUTOUT": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.cascade-cutout-inverted", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_DISSOLVE": "1", "KHAOZ_CUTOUT": "1", "KHAOZ_INVERTED": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.cascade-dissolve", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_DISSOLVE": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.cascade-dissolve-inverted", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_DISSOLVE": "1", "KHAOZ_INVERTED": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.cascade-skinned", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_SKINNED": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.cascade-skinned-dissolve", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_SKINNED": "1", "KHAOZ_DISSOLVE": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.cascade-skinned-dissolve-inverted", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_SKINNED": "1", "KHAOZ_DISSOLVE": "1", "KHAOZ_INVERTED": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.point", "source": "point.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.point-clear", "source": "pointClear.slang", "vertex": "vertexMain", "fragment": "fragmentMain"},
+    {"id": "shadow.point-dissolve", "source": "point.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_DISSOLVE": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.point-dissolve-inverted", "source": "point.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_DISSOLVE": "1", "KHAOZ_INVERTED": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.point-skinned", "source": "point.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_SKINNED": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.point-skinned-dissolve", "source": "point.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_SKINNED": "1", "KHAOZ_DISSOLVE": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]},
+    {"id": "shadow.point-skinned-dissolve-inverted", "source": "point.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "variants": [{"name": "", "defines": {"KHAOZ_SKINNED": "1", "KHAOZ_DISSOLVE": "1", "KHAOZ_INVERTED": "1", "KHAOZ_PRESCALED_DISSOLVE": "1"}}]}
+  ]
+}

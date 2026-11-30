@@ -9,13 +9,15 @@ fade band (#44) and the AoI presentation fade (#37) build their policy on this p
 skinned path already has its dissolve (CharDissolve + the DrawSkinned dissolve overload) and is not
 touched by this work.
 
+The rigid route now uses `model.rigid` and its motion counterpart. Both keep the per-instance fade
+inside the ordinary pipeline so solid and fading instances can share a draw. The skinned dissolve
+routes select their own programs. [Lit models](../SHADERS.md#lit-models)
+
 ## Problem
 
-The rigid/instanced path (props, dungeon kit, every plain `Scene3D.Draw`) has no per-instance fade
-or dissolve. Tint alpha is plumbed to the shader and dropped (`ModelFrag` writes `oColor =
-vec4(lit, 1.0)`, ShaderSources.cs:302). #44 and #37 both anticipate a per-instance fade value
-threaded through `InstanceData` reusing the dissolve alpha-clip so instancing and draw order stay
-untouched.
+The original rigid/instanced path discarded tint alpha and wrote full coverage. The prop distance
+band and AoI presentation fade both needed a per-instance value that could run through the existing
+instancing and draw order.
 
 ## Decisions
 
@@ -27,12 +29,9 @@ untouched.
    rejected: a missed construction site renders everything invisible, and the `IsDynamic` addition
    (#235) set the zero-default precedent.
 
-2. **Fold the discard term into `ModelFrag`, do not reuse `ModelDissolveFrag`.** The CharDissolve
-   fragment deliberately drops base `Material.Emissive` in favour of the edge colour, which would
-   silently kill emissive materials on faded props. Instead `ModelFrag` gains the noise-threshold
-   discard plus edge-emissive term gated to be inert when the dissolve field is 0. One pipeline,
-   always bound: the rigid main-pass loop (Scene3D.cs:2010-2032) keeps zero per-run pipeline
-   switches, preserving the single-instanced-draw-per-mesh property #44 depends on.
+2. **Keep the discard in the ordinary rigid fragment.** A zero threshold with complement disabled
+   keeps ordinary emission. A fading instance uses the noise threshold and emissive edge in the
+   same pipeline, preserving the single-instanced-draw-per-mesh property the fade band depends on.
 
 3. **New trailing `InstanceData` fields, not `SpecParams.z/w`.** In the normal pipeline
    `SpecParams.z` is the MASK alpha-cutout threshold (set per mesh-run by `ApplyAlphaCutoffs`), so

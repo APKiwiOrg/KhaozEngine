@@ -25,16 +25,6 @@ internal sealed partial class ModelRenderer
         "The model renderer has no motion resources: it was built against a target without the motion attachment, so "
         + "temporal rendering is off for this frame.");
 
-    /// <summary>Create the temporal resources on the first build against a temporal target and retire them when the
-    /// target loses its motion attachment.</summary>
-    void EnsureMotionResources(bool temporal)
-    {
-        if (temporal) { _motion ??= new ModelMotionResources(_gd, _retired); return; }
-        if (_motion is null) return;
-        _retired.Retire(_motion);
-        _motion = null;
-    }
-
     /// <summary>The state every opaque model-pass variant shares with its base pipeline. Only the program, the layouts
     /// and the vertex streams differ between paths.</summary>
     static IGpuPipeline OpaqueMotionPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
@@ -53,47 +43,56 @@ internal sealed partial class ModelRenderer
             Outputs = outputs,
         });
 
-    /// <summary>The rigid instanced variant: the model material set at set 0, the motion set at set 1, and the motion
-    /// slots at vertex buffer slot 2.</summary>
+    static IGpuPipeline ReadyModelPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
+        IGpuShaderSet shaders, IGpuResourceLayout[] layouts, List<GpuVertexLayoutDescription> vertexLayouts,
+        ModelOutputRollback rollback)
+    {
+        using var construction = new ResourceConstruction(releaseOnRollback: rollback.ReleasePipeline);
+        var pipeline = construction.Own(OpaqueMotionPipeline(factory, outputs, shaders, layouts, vertexLayouts));
+        construction.Commit();
+        return pipeline;
+    }
+
     IGpuPipeline CreateRigidMotionPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
-        GpuVertexLayoutDescription vertexLayout, GpuVertexLayoutDescription instanceLayout)
+        GpuVertexLayoutDescription vertexLayout, GpuVertexLayoutDescription instanceLayout,
+        CompiledModelOutputShaders shaders, ModelOutputRollback rollback)
     {
         ModelMotionResources motion = RequireMotion();
-        return OpaqueMotionPipeline(factory, outputs, _visibilityShaders.TrySelect(factory, outputs, ShaderSources.ModelMotionVert, ShaderSources.ModelMotionFrag, preserve: false, out IGpuShaderSet visibilityShaders)
-            ? visibilityShaders : motion.RigidShaders, new[] { _layout, motion.RigidLayout },
-            new List<GpuVertexLayoutDescription> { vertexLayout, instanceLayout, ModelMotionResources.SlotLayout });
+        return shaders.Select(outputs, "model.rigid", "model.rigid-motion", () => _shaders, () => motion.RigidShaders,
+            set => ReadyModelPipeline(factory, outputs, set, [_layout, motion.RigidLayout],
+                [vertexLayout, instanceLayout, ModelMotionResources.SlotLayout], rollback), rollback.ReleaseDependency);
     }
 
-    /// <summary>The GPU-skinned variant: the base pipeline's sets 0 to 2 and, at set 3, the motion block with this
-    /// caster's last frame.</summary>
-    IGpuPipeline CreateSkinnedMotionPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
-        GpuVertexLayoutDescription skinnedVertexLayout, bool dissolve)
+    IGpuPipeline CreateSkinnedPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
+        GpuVertexLayoutDescription vertexLayout, CompiledModelOutputShaders shaders, ModelOutputRollback rollback,
+        bool dissolve)
     {
-        ModelMotionResources motion = RequireMotion();
-        return OpaqueMotionPipeline(factory, outputs, _visibilityShaders.TrySelect(factory, outputs, ShaderSources.SkinnedModelMotionVert,
-                dissolve ? ShaderSources.SkinnedModelDissolveMotionFrag : ShaderSources.SkinnedModelMotionFrag, preserve: false, out IGpuShaderSet visibilityShaders)
-            ? visibilityShaders : dissolve ? motion.SkinnedDissolveShaders : motion.SkinnedShaders,
-            new[] { _skinnedMainLayout, _skinnedFragLayout, _bonePalette.Layout, motion.SkinnedPalette.Layout },
-            new List<GpuVertexLayoutDescription> { skinnedVertexLayout });
+        ModelMotionResources? motion = _motion;
+        IGpuResourceLayout[] layouts = motion is null
+            ? [_skinnedMainLayout, _skinnedFragLayout, _bonePalette.Layout]
+            : [_skinnedMainLayout, _skinnedFragLayout, _bonePalette.Layout, motion.SkinnedPalette.Layout];
+        return shaders.Select(outputs, dissolve ? "model.skinned-dissolve" : "model.skinned",
+            dissolve ? "model.skinned-dissolve-motion" : "model.skinned-motion",
+            () => dissolve ? _skinnedDissolveShaders : _skinnedShaders,
+            () => dissolve ? motion!.SkinnedDissolveShaders : motion!.SkinnedShaders,
+            set => ReadyModelPipeline(factory, outputs, set, layouts, [vertexLayout], rollback),
+            rollback.ReleaseDependency);
     }
 
-    // The CPU-skinned non-dissolving variant. The base pass draws CPU-skinned meshes through the rigid pipeline, which a
-    // temporal target cannot, because the rigid variant reads a per-instance slot stream where these need per-vertex
-    // positions. Null while the target has no motion attachment.
     IGpuPipeline? _cpuSkinnedMotionPipeline;
 
-    /// <summary>A CPU-skinned variant: the model material set at set 0, the motion block at set 1, and last frame's
-    /// positions at vertex buffer slot 2.</summary>
     IGpuPipeline CreateCpuSkinnedMotionPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
-        GpuVertexLayoutDescription vertexLayout, GpuVertexLayoutDescription instanceLayout, bool dissolve)
+        GpuVertexLayoutDescription vertexLayout, GpuVertexLayoutDescription instanceLayout,
+        CompiledModelOutputShaders shaders, ModelOutputRollback rollback, bool dissolve)
     {
         ModelMotionResources motion = RequireMotion();
-        return OpaqueMotionPipeline(factory, outputs,
-            _visibilityShaders.TrySelect(factory, outputs, ShaderSources.ModelCpuSkinnedMotionVert,
-                dissolve ? ShaderSources.ModelDissolveMotionFrag : ShaderSources.ModelMotionFrag, preserve: false, out IGpuShaderSet visibilityShaders)
-                ? visibilityShaders : dissolve ? motion.CpuSkinnedDissolveShaders : motion.CpuSkinnedShaders,
-            new[] { _layout, motion.FrameLayout },
-            new List<GpuVertexLayoutDescription> { vertexLayout, instanceLayout, ModelMotionResources.CpuPreviousLayout });
+        return shaders.Select(outputs, dissolve ? "model.rigid-dissolve" : "model.rigid",
+            dissolve ? "model.cpu-skinned-dissolve-motion" : "model.cpu-skinned-motion",
+            () => dissolve ? _dissolveShaders : _shaders,
+            () => dissolve ? motion.CpuSkinnedDissolveShaders : motion.CpuSkinnedShaders,
+            set => ReadyModelPipeline(factory, outputs, set, [_layout, motion.FrameLayout],
+                [vertexLayout, instanceLayout, ModelMotionResources.CpuPreviousLayout], rollback),
+            rollback.ReleaseDependency);
     }
 
     /// <summary>Bind the pipeline non-dissolving CPU-skinned draws use: the rigid pipeline, as CPU skinning always has,
@@ -124,11 +123,4 @@ internal sealed partial class ModelRenderer
     internal long UploadRigidMotion(IGpuCommandList cl, ReadOnlySpan<float> slots, ReadOnlySpan<Matrix4x4> previous)
         => RequireMotion().UploadRigid(cl, slots, previous);
 
-    void DisposeMotionResources()
-    {
-        _cpuSkinnedMotionPipeline?.Dispose();
-        _cpuSkinnedMotionPipeline = null;
-        _motion?.Dispose();
-        _motion = null;
-    }
 }

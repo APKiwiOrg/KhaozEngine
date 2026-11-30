@@ -5,7 +5,7 @@ using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Render3D.Internal;
 
-internal sealed class ResourceConstruction(Action? drain = null) : IDisposable
+internal sealed class ResourceConstruction(Action? drain = null, Action<IDisposable>? releaseOnRollback = null) : IDisposable
 {
     readonly List<IDisposable> _owned = [];
 
@@ -30,7 +30,20 @@ internal sealed class ResourceConstruction(Action? drain = null) : IDisposable
         // Vulkan records texture setup and device uploads before submission.
         if (drain is not null) TryRelease(drain);
         for (int i = _owned.Count - 1; i >= 0; i--)
-            if (TryRelease(_owned[i].Dispose)) _owned.RemoveAt(i);
+        {
+            var resource = _owned[i];
+            if (TryRelease(releaseOnRollback is { } release ? () => release(resource) : resource.Dispose))
+                _owned.RemoveAt(i);
+        }
+    }
+
+    internal static void RestoreShaderSelection(ref IGpuShaderSet? selected, IGpuShaderSet? retained,
+        List<IDisposable> detached)
+    {
+        var candidate = selected;
+        selected = retained;
+        if (candidate is not null && !ReferenceEquals(candidate, retained))
+            detached.Add(candidate);
     }
 
     internal static bool TryRelease(Action release)

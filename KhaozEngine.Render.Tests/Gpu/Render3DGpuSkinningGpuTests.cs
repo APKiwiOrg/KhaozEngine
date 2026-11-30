@@ -285,7 +285,7 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         // ---- Shadow parity: a floor + a skinned caster under the shadow-map tier, flag-off vs flag-on. The GPU
-        //      shadow depth mirror (SkinnedShadowDepthVert, its own combined slot) must land the same shadow, so the
+        //      shadow depth pass (shadow.cascade-skinned) must land the same shadow, so the
         //      full frames match and both show clearly-dark (shadowed) floor pixels. ----
         [GpuFact]
         public void ShadowParity_FlagOnVsOff()

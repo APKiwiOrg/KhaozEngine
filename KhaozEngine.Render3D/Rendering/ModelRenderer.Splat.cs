@@ -133,15 +133,8 @@ namespace KhaozEngine.Render3D.Rendering
             cl.DrawIndexed((uint)indexCount, instanceCount, 0, 0, instanceStart);
         }
 
-        /// <summary>Free the splat pipeline, both layouts, the shared frame set and the shader set. Called from
-        /// <see cref="Dispose"/>.</summary>
-        void DisposeSplatResources()
-        {
-            _splatPipeline.Dispose();
-            _splatFrameSet.Dispose();
-            _splatFrameLayout.Dispose();
-            _splatMaterialLayout.Dispose();
-            _splatShaders.Dispose();
-        }
+        void ReleaseSplatResources(ref ResourceRelease release) =>
+            release.FreeEach(_splatFrameSet, _splatFrameLayout, _splatMaterialLayout, _splatShaders);
+
     }
 }

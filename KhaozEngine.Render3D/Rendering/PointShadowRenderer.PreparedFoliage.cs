@@ -36,6 +36,6 @@ internal sealed partial class PointShadowRenderer
             });
         }
     }
-    void DisposePreparedFoliage()
-    { _preparedFoliagePipeline?.Dispose(); _preparedFoliageShaders?.Dispose(); }
+    void ReleasePreparedFoliage(ref ResourceRelease release) =>
+        release.FreeEach(_preparedFoliagePipeline, _preparedFoliageShaders);
 }

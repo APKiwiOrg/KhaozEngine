@@ -16,7 +16,17 @@ internal abstract class CoverageDeferredCompilation(IDisposable inner, bool fail
         if (failure is not null) throw failure;
     }
     internal void Bind() { Join(); NativeConsumed = true; }
-    public void Dispose() { Disposed = true; inner.Dispose(); }
+    internal bool RefuseNextDisposal { get; set; }
+    public void Dispose()
+    {
+        if (RefuseNextDisposal)
+        {
+            RefuseNextDisposal = false;
+            throw new InvalidOperationException("Synthetic deferred coverage cleanup refusal.");
+        }
+        Disposed = true;
+        inner.Dispose();
+    }
 }
 
 internal sealed class CoverageDeferredShaderSet(IGpuShaderSet inner, bool fail, Action? beforeJoin)

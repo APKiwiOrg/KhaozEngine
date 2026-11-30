@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering;
 
@@ -223,7 +224,7 @@ internal sealed partial class ModelRenderer
         }
         catch
         {
-            foreach (IGpuResourceSet set in replacements.Values) set.Dispose();
+            foreach (IGpuResourceSet set in replacements.Values) ResourceConstruction.TryRelease(set.Dispose);
             _pointShadowBindFailureBase = wantedBase;
             _pointShadowBindFailureTransient = wantedTransient;
             _pointShadowBindFailed = true;

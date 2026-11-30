@@ -305,7 +305,7 @@ so report bytes are identical to encoding the same metrics as a map.
 
 Shader identities hash the exact UTF-8 bytes of the GLSL sources, including composed programs and shared
 fragments, and the raw embedded bundle bytes for SpriteBatch (`bundle.KhaozEngine.Render2D`) and Render3D
-(`bundle.KhaozEngine.Render3D`), including the effect and decal programs. This ties authorizations to the
+(`bundle.KhaozEngine.Render3D`), including the model and shadow programs. This ties authorizations to the
 shader inputs the measurement uses. Multiline C# literals retain their source file's checkout line endings
 when compiled.
 GLSL providers and temporal uniform declarations use `text eol=lf` in `.gitattributes`, alongside embedded

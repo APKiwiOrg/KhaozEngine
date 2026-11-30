@@ -15,9 +15,11 @@ public sealed class LitVisibilityGpuScene : IDisposable
     GpuDeviceContext? _gpu;
     IGpuDevice? _device;
     readonly int? _maxAttachments;
+    readonly byte[]? _receiverAlbedo;
 
     public LitVisibilityGpuScene() { }
     internal LitVisibilityGpuScene(int maxAttachments) => _maxAttachments = maxAttachments;
+    internal LitVisibilityGpuScene(byte[] receiverAlbedo) => _receiverAlbedo = receiverAlbedo;
     Scene3D? _scene;
     IGpuTexture? _color;
     IGpuFramebuffer? _target;
@@ -45,7 +47,8 @@ public sealed class LitVisibilityGpuScene : IDisposable
         // Keep the certificate and visibility checks on the Display resolve.
         _scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
         GltfMesh plane = MeshPrimitives.Plane(12f, 12f);
-        _plane = _scene.LoadMesh(plane);
+        var receiverMaps = _receiverAlbedo is null ? default : new Scene3D.SurfaceMaps(_scene.LoadTexture(_receiverAlbedo, 1, 1));
+        _plane = _receiverAlbedo is null ? _scene.LoadMesh(plane) : _scene.LoadMesh(plane, receiverMaps);
         _box = _scene.LoadMesh(MeshPrimitives.Box(1f));
         _handoffFloor = _scene.LoadMesh(MeshPrimitives.Tile(160f, .1f));
         _handoffBox = _scene.LoadMesh(MeshPrimitives.Box(1.6f));
@@ -62,7 +65,7 @@ public sealed class LitVisibilityGpuScene : IDisposable
             BoneWeights = new Vector4(1, 0, 0, 0),
         }).ToArray();
         var skinMesh = new SkinnedGltfMesh(vertices, plane.Indices32, [Matrix4x4.Identity], [Matrix4x4.Identity]);
-        _skin = _scene.LoadSkinnedMesh(skinMesh);
+        _skin = _receiverAlbedo is null ? _scene.LoadSkinnedMesh(skinMesh) : _scene.LoadSkinnedMesh(skinMesh, receiverMaps);
         _skinCutout = _scene.LoadSkinnedMesh(skinMesh, new Scene3D.SurfaceMaps(clear, alphaCutoff: .5f));
         var splat = _scene.LoadSplatMaterial(4, 4, GroundLayerImages.FlatSplatLayers(4));
         var tile = _scene.LoadTileGroundMaterial(4, 4, GroundLayerImages.FlatGroundLayers(4));

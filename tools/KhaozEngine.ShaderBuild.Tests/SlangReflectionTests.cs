@@ -44,6 +44,18 @@ public sealed class SlangReflectionTests
             bindings);
     }
 
+    [Fact]
+    public void Byte_address_input_uses_the_existing_read_only_storage_binding()
+    {
+        const string type = """{ "kind": "resource", "baseShape": "byteAddressBuffer" }""";
+        var binding = Assert.Single(SlangReflection.Join(
+            Reflection("RawInput", """{ "kind": "descriptorTableSlot", "space": 1, "index": 0 }""", type),
+            Reflection("RawInput", """{ "kind": "constantBuffer", "index": 6 }""", type),
+            Reflection("RawInput", """{ "kind": "shaderResource", "index": 13 }""", type)));
+
+        Assert.Equal(new BundleBinding("RawInput", 1, 0, BundleResourceKind.StructuredBufferReadOnly, 6, 13), binding);
+    }
+
     [Theory]
     [InlineData(BufferType, "constantBuffer", "constantBuffer", true)]
     [InlineData(StructuredType, "constantBuffer", "shaderResource", true)]
@@ -106,7 +118,7 @@ public sealed class SlangReflectionTests
 
     [Theory]
     [InlineData("Source", """{ "kind": "resource", "baseShape": "textureBuffer" }""")]
-    [InlineData("Input", """{ "kind": "resource", "baseShape": "byteAddressBuffer" }""")]
+    [InlineData("Input", """{ "kind": "resource", "baseShape": "byteAddressBuffer", "access": "readWrite" }""")]
     [InlineData("Output", """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "append" }""")]
     [InlineData("Output", """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "consume" }""")]
     [InlineData("Image", """{ "kind": "resource", "baseShape": "texture2D", "array": true, "multisample": true, "access": "write" }""")]

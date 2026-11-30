@@ -106,18 +106,17 @@ namespace KhaozEngine.Render3D
         {
             PointShadowAtlas? atlas = PointShadowAtlas.TryCreate(_gd, faceResolution, rows);
             if (atlas is null) return null;
+            using var construction = new ResourceConstruction(_gd.WaitForIdle);
+            construction.Own(atlas);
             try
             {
-                return new PointShadowReplacement(atlas,
-                    new PointShadowRenderer(_gd, _model.SkinnedBonePaletteLayout));
+                var renderer = construction.Own(new PointShadowRenderer(_gd, _model.SkinnedBonePaletteLayout));
+                var replacement = new PointShadowReplacement(atlas, renderer);
+                construction.Commit();
+                return replacement;
             }
             catch
             {
-                // The atlas allocation is not the only thing a device can refuse: the pass behind it is four
-                // shader sets and seven pipelines. This method answers null rather than throwing, so a refusal
-                // here frees the atlas that was built for a pass that does not exist and leaves the previous
-                // atlas and renderer live, the way a refused cascade layout does.
-                atlas.Dispose();
                 return null;
             }
         }
@@ -349,12 +348,13 @@ namespace KhaozEngine.Render3D
             internal PointShadowRenderer Renderer { get; }
             internal PointShadowAtlas? TransientAtlas { get; set; }
 
-            /// <summary>Give the whole attempt back, for a caller that decided not to commit it.</summary>
-            internal void Dispose()
+            /// <summary>Release a point atlas candidate after receiver binding refuses it.</summary>
+            internal void Discard(Action drain)
             {
-                Renderer.Dispose();
-                TransientAtlas?.Dispose();
-                Atlas.Dispose();
+                using var rollback = new ResourceConstruction(drain);
+                rollback.Own(Atlas);
+                if (TransientAtlas is not null) rollback.Own(TransientAtlas);
+                rollback.Own(Renderer);
             }
         }
     }

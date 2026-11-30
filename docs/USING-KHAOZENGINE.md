@@ -22096,10 +22096,10 @@ And an element the emitted shader does not reference in a stage is NOT bound for
 indices: `GpuResourceLayoutElement`'s `Stages` is what you declared and the emission is what the compiler did,
 and this backend binds on the second.
 
-**The shader path takes the same GLSL 450 every other backend takes.** Sources become an `MTLLibrary`
-and an `MTLFunction` per stage, and compute shaders report their declared thread-group sizes. The engine
-assigns each resource an index from its declared `(set, binding)` through `MslIndexRemap`, then installs
-that mapping in SPIRV-Cross. The native backend binds against the same authored indices.
+The backend loads bundled MSL directly and cross-compiles GLSL through SPIRV-Cross. Both paths create an
+`MTLLibrary` and an `MTLFunction` per stage, and compute shaders report their declared thread-group sizes.
+Bundled programs use their reflected Metal indices. The GLSL path assigns indices from `(set, binding)`
+through `MslIndexRemap` and installs the mapping in SPIRV-Cross.
 
 Texture sampling can be conditional and can occur in a different order from resource declarations.
 `MetalConditionalTextureOrderGpuTests` proves this on the native device by reading a higher binding first
@@ -22671,9 +22671,8 @@ dynamic buffer today, which is why the divergence is safe to have.
 
 ### Shaders on the native Direct3D 11 backend (17.32.0)
 
-GLSL 450 stays the single source. That backend cross-compiles it to HLSL with the same SPIRV-Cross every other
-backend uses, then calls FXC itself to `vs_5_0` / `ps_5_0` / `cs_5_0`. Nothing about how you write or hand over
-a shader changes. Three things reach you.
+The backend reads bundled HLSL directly and uses SPIRV-Cross to emit HLSL for GLSL programs.
+FXC compiles both paths to `vs_5_0`, `ps_5_0` or `cs_5_0`.
 
 **Validate your own shaders through FXC too, not only through `ShaderValidation`.**
 `ShaderValidation.ValidatePair` cross-compiles to HLSL and MSL and stops there: it has never
@@ -27207,9 +27206,9 @@ overload `AssertComplete(IEnumerable<string> keys, rm, cultures...)` takes an ex
 
 `SpriteBatch` and `GpuScaledCopy` use Slang programs, as do the post passes in `Render3DSurface`,
 `Render3DPreview` and `Render3DSnapshot`. The same Render3D bundle supplies the atmosphere LUTs, sky,
-starfield, opaque ambient occlusion, effects, overlays, ground decals and ocean FFT compute variants. The
-engine embeds the bundles in their owning assemblies. Custom renderers and factory decorators can use the
-same API without a shader tool.
+starfield, opaque ambient occlusion, effects, overlays, ground decals, lit model and motion variants, cascade
+and point shadows, and ocean FFT compute variants. The engine embeds the bundles in their owning assemblies.
+Custom renderers and factory decorators can use the same API without a shader tool.
 
 ```csharp
 var bundle = GpuShaderBundle.FromAssembly(typeof(SpriteBatch).Assembly);

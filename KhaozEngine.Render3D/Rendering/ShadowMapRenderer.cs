@@ -41,18 +41,10 @@ namespace KhaozEngine.Render3D.Rendering
         // One 256-byte-aligned dynamic slot per cascade in the rigid depth light UBO (each slot holds one mat4).
         const uint CascadeSlotBytes = 256;
 
-        // GPU-skinning shadow mirror: the skinned depth vertex reads { mat4 LightMvp } at set 0 (see
-        // ShaderSources.SkinnedShadowDepthVert), one 256-byte-aligned slot per (caster,cascade) selected by a per-draw
-        // dynamic offset, plus the SHARED per-caster bone palette at set 1. The palette used to be packed into every
-        // one of these slots, so a caster's whole palette was re-uploaded once per cascade for one changed matrix.
-        // #407 pulled it into SkinnedBonePalette, which the model pass owns and both passes bind: the slot is the
-        // matrix alone now, 8448 bytes down to 256, and the palette goes up once a frame instead of once per cascade.
+        // The palette is shared with the model pass so each caster's bones upload once per frame.
         internal static readonly uint SkinnedDepthSlotBytes = Align256(64);   // one mat4 -> 256
         static uint Align256(uint n) => (n + 255u) & ~255u;
 
-        // A DISSOLVING GPU-skinned caster's slot carries more of the same 256 bytes (issue #387), read only by
-        // SkinnedShadowDepthDissolveVert: { LightMvp; Model; RenderOrigin; DissolveParams }. An opaque caster's slot
-        // is still written as the matrix alone, so its packing is unchanged.
         internal const int SkinnedDissolveModelOffset = 64;
         internal const int SkinnedDissolveOriginOffset = 128;
         internal const int SkinnedDissolveParamsOffset = 144;
@@ -93,8 +85,6 @@ namespace KhaozEngine.Render3D.Rendering
 
         // GPU-skinning depth pipeline (mirrors _pipeline for skinned casters) + its light-matrix grow-with-retire buffer.
         readonly IGpuShaderSet _skinnedShaders;
-        // Its dissolve-aware sibling (issue #387): same layouts, same slot buffer, the SkinnedShadowDepthDissolveVert
-        // vertex and its uncut skinned-only fragment. Bound only for a skinned caster that is dissolving.
         readonly IGpuShaderSet _skinnedDissolveShaders;
         readonly IGpuShaderSet _skinnedDissolveInvertedShaders;
         readonly IGpuResourceLayout _skinnedLayout;   // set 0: { LightMvp } dynamic UBO, vertex only
@@ -137,61 +127,43 @@ namespace KhaozEngine.Render3D.Rendering
             _bonePalette = bonePalette;
             var f = gd.Factory;
 
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.ShadowDepthVert, ShaderSources.ShadowDepthFrag);
-            // The per-cascade light matrix is bound via a dynamic offset (one 256-byte slot per cascade), so one buffer
-            // carries all cascades and a cascade is picked per draw without interleaved buffer updates mid-pass.
-            _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
-            _lightUbo = f.CreateBuffer(new GpuBufferDescription((uint)MaxCascades * CascadeSlotBytes, GpuBufferUsage.UniformBuffer));
-            _set = f.CreateResourceSet(new GpuResourceSetDescription(_layout, new GpuBufferRange(_lightUbo, 0, 64)));
+            using var construction = new ResourceConstruction();
+            _shaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.cascade")));
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true))));
+            _lightUbo = construction.Own(f.CreateBuffer(new GpuBufferDescription((uint)MaxCascades * CascadeSlotBytes, GpuBufferUsage.UniformBuffer)));
+            _set = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(_layout, new GpuBufferRange(_lightUbo, 0, 64))));
 
-            // Dissolve depth shaders + their window over the same buffer. The window is the WHOLE 256-byte slot (not
-            // 64) so both stages can read the full frame, including the interior tail, in a D3D11-friendly window.
-            _dissolveShaders = f.CreateShadersFromSpirv(ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag);
-            _dissolveInvertedShaders = f.CreateShadersFromSpirv(ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveInvertedFrag);
-            _interiorFrameLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            _dissolveShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.cascade-dissolve")));
+            _dissolveInvertedShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.cascade-dissolve-inverted")));
+            _interiorFrameLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer,
-                    GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true)));
-            _interiorCutLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                    GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true))));
+            _interiorCutLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("InteriorCut", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
-            _interiorCutBinding = new InteriorCutBinding(gd, _interiorCutLayout);
-            _dissolveSet = f.CreateResourceSet(new GpuResourceSetDescription(_interiorFrameLayout, new GpuBufferRange(_lightUbo, 0, CascadeSlotBytes)));
+                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
+            _interiorCutBinding = construction.Own(new InteriorCutBinding(gd, _interiorCutLayout));
+            _dissolveSet = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(_interiorFrameLayout, new GpuBufferRange(_lightUbo, 0, CascadeSlotBytes))));
 
-            // Cutout depth shaders + the per-mesh albedo layout their fragment samples at set 1.
-            _cutoutShaders = f.CreateShadersFromSpirv(ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutFrag);
-            _cutoutInvertedShaders = f.CreateShadersFromSpirv(ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutInvertedFrag);
-            _cutoutMaterialLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            _cutoutShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.cascade-cutout")));
+            _cutoutInvertedShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.cascade-cutout-inverted")));
+            _cutoutMaterialLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Albedo", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
+                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
 
-            // GPU-skinning depth shaders/layout (the fragment is the shared ShadowDepthFrag). Set 0 = { LightMvp }
-            // dynamic UBO, vertex only, and set 1 = the shared per-caster palette. Built per shadow layout.
-            _skinnedShaders = f.CreateShadersFromSpirv(ShaderSources.SkinnedShadowDepthVert, ShaderSources.ShadowDepthFrag);
-            _skinnedDissolveShaders = f.CreateShadersFromSpirv(ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag);
-            _skinnedDissolveInvertedShaders = f.CreateShadersFromSpirv(ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveInvertedFrag);
-            _skinnedLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                new GpuResourceLayoutElement("VBlock", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
+            _skinnedShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.cascade-skinned")));
+            _skinnedDissolveShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.cascade-skinned-dissolve")));
+            _skinnedDissolveInvertedShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.cascade-skinned-dissolve-inverted")));
+            _skinnedLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                new GpuResourceLayoutElement("VBlock", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true))));
 
-            // Clamp addressing so a PCF tap off a column edge reads the border (never wraps). The receiver additionally
-            // clamps each tap inside the selected cascade's column, so a tap never bleeds into a neighbour cascade.
-            //
-            // POINT filtering, deliberately (issue #391). This atlas is a MANUAL-compare depth map: the receiver
-            // fetches a stored depth and compares it itself (pcfCascade in ShaderSources.ShadowVisibility), so filtering
-            // belongs AFTER the compare, never before. A linear pre-filter averages stored DEPTHS, which is not a
-            // meaningful operation on this map: the clear value is 1.0 = "no caster", so a tap next to a gap blends
-            // a sentinel into a depth and lands wherever the numbers fall rather than where the geometry is. The
-            // flip point is around h / (2 * cascadeRadius) of admixture for a caster h above its receiver, a few
-            // percent in the far cascades, so which way a mixed tap resolves is set by the backend's filtering
-            // support rather than by the scene. It was harmless while every caster was solid (only silhouette texels
-            // mix) and became load-bearing once 17.10.0 started dithering depth, which punches gaps through the
-            // whole footprint. pcfCascade bilinearly weights sixteen COMPARISON results, which is the correct order,
-            // so the 3x3 kernel keeps giving a soft edge with point taps.
-            _sampler = f.CreateSampler(new GpuSamplerDescription(
+            // PCF averages depth comparisons. Filtering the stored depths would mix casters with the clear value.
+            _sampler = construction.Own(f.CreateSampler(new GpuSamplerDescription(
                 GpuSamplerFilter.MinPointMagPointMipPoint,
-                GpuSamplerAddress.Clamp, GpuSamplerAddress.Clamp, GpuSamplerAddress.Clamp));
+                GpuSamplerAddress.Clamp, GpuSamplerAddress.Clamp, GpuSamplerAddress.Clamp)));
 
-            _graph = BuildReplacement(resolution, cascadeCount);
+            _graph = construction.Own(BuildReplacement(resolution, cascadeCount));
+            construction.Commit();
         }
 
         internal bool MatchesLayout(int resolution, int cascadeCount) =>
@@ -204,51 +176,27 @@ namespace KhaozEngine.Render3D.Rendering
             uint w = (uint)(res * count);   // atlas width = one column per cascade
             uint h = (uint)res;
             var f = _gd.Factory;
-            IGpuTexture? atlas = null;
-            IGpuTexture? depthStencil = null;
-            IGpuFramebuffer? framebuffer = null;
-            IGpuPipeline? pipeline = null;
-            IGpuPipeline? dissolvePipeline = null;
-            IGpuPipeline? dissolveInvertedPipeline = null;
-            IGpuPipeline? cutoutPipeline = null;
-            IGpuPipeline? cutoutInvertedPipeline = null;
-            IGpuPipeline? skinnedPipeline = null;
-            IGpuPipeline? skinnedDissolvePipeline = null;
-            IGpuPipeline? skinnedDissolveInvertedPipeline = null;
-            try
-            {
-                atlas = f.CreateTexture(GpuTextureDescription.Texture2D(
-                    w, h, GpuPixelFormat.R32Float, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-                depthStencil = f.CreateTexture(GpuTextureDescription.Texture2D(
-                    w, h, GpuPixelFormat.D32FloatS8UInt, GpuTextureUsage.DepthStencil));
-                framebuffer = f.CreateFramebuffer(depthStencil, atlas);
-                pipeline = BuildPipeline(f, framebuffer.Outputs);
-                dissolvePipeline = BuildPipeline(f, framebuffer.Outputs, dissolve: true);
-                dissolveInvertedPipeline = BuildPipeline(f, framebuffer.Outputs, dissolve: true, invertedDissolve: true);
-                cutoutPipeline = BuildPipeline(f, framebuffer.Outputs, dissolve: true, cutout: true);
-                cutoutInvertedPipeline = BuildPipeline(f, framebuffer.Outputs, dissolve: true, invertedDissolve: true, cutout: true);
-                skinnedPipeline = BuildSkinnedPipeline(f, framebuffer.Outputs);
-                skinnedDissolvePipeline = BuildSkinnedPipeline(f, framebuffer.Outputs, dissolve: true);
-                skinnedDissolveInvertedPipeline = BuildSkinnedPipeline(f, framebuffer.Outputs, dissolve: true, invertedDissolve: true);
-                return new ShadowLayoutReplacement(res, count, atlas, depthStencil, framebuffer, pipeline,
-                    dissolvePipeline, dissolveInvertedPipeline, cutoutPipeline, cutoutInvertedPipeline,
-                    skinnedPipeline, skinnedDissolvePipeline, skinnedDissolveInvertedPipeline);
-            }
-            catch
-            {
-                skinnedDissolveInvertedPipeline?.Dispose();
-                skinnedDissolvePipeline?.Dispose();
-                skinnedPipeline?.Dispose();
-                cutoutInvertedPipeline?.Dispose();
-                cutoutPipeline?.Dispose();
-                dissolveInvertedPipeline?.Dispose();
-                dissolvePipeline?.Dispose();
-                pipeline?.Dispose();
-                framebuffer?.Dispose();
-                atlas?.Dispose();
-                depthStencil?.Dispose();
-                throw;
-            }
+            using var construction = new ResourceConstruction(_gd.WaitForIdle);
+            var atlas = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(
+                w, h, GpuPixelFormat.R32Float, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
+            var depthStencil = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(
+                w, h, GpuPixelFormat.D32FloatS8UInt, GpuTextureUsage.DepthStencil)));
+            var framebuffer = construction.Own(f.CreateFramebuffer(depthStencil, atlas));
+            var outputs = framebuffer.Outputs;
+            var pipeline = construction.Own(BuildPipeline(f, outputs));
+            var dissolve = construction.Own(BuildPipeline(f, outputs, dissolve: true));
+            var dissolveInverted = construction.Own(BuildPipeline(f, outputs, dissolve: true, invertedDissolve: true));
+            var cutout = construction.Own(BuildPipeline(f, outputs, dissolve: true, cutout: true));
+            var cutoutInverted = construction.Own(BuildPipeline(
+                f, outputs, dissolve: true, invertedDissolve: true, cutout: true));
+            var skinned = construction.Own(BuildSkinnedPipeline(f, outputs));
+            var skinnedDissolve = construction.Own(BuildSkinnedPipeline(f, outputs, dissolve: true));
+            var skinnedDissolveInverted = construction.Own(BuildSkinnedPipeline(
+                f, outputs, dissolve: true, invertedDissolve: true));
+            var replacement = new ShadowLayoutReplacement(res, count, atlas, depthStencil, framebuffer, pipeline,
+                dissolve, dissolveInverted, cutout, cutoutInverted, skinned, skinnedDissolve, skinnedDissolveInverted);
+            construction.Commit();
+            return replacement;
         }
 
         internal ShadowLayoutReplacement CommitReplacement(ShadowLayoutReplacement replacement)
@@ -261,13 +209,6 @@ namespace KhaozEngine.Render3D.Rendering
         static int NormalizeResolution(int resolution) => Math.Max(MinResolution, resolution);
         static int NormalizeCascadeCount(int cascadeCount) => Math.Clamp(cascadeCount, 1, MaxCascades);
 
-        // GPU-skinning depth pipeline: the rest-pose SkinnedVertex stream (locations 0..6) at slot 0, the
-        // { LightMvp } dynamic UBO at set 0 and the shared per-caster palette at set 1. Front-face cull (the same second-depth trick as the rigid
-        // depth pass), scissor test on (per-column clip). Rebuilt with _pipeline whenever the layout reallocates.
-        // depthClipEnabled stays TRUE here for the same reason as the rigid pipeline below: the NEAR plane is handled
-        // in the vertex (SkinnedShadowDepthVert's pancake) and the far plane should still clip, which the flag cannot
-        // express because it turns off both planes together. <paramref name="dissolve"/> picks the issue #387
-        // dissolve-aware shader set, and nothing else differs.
         IGpuPipeline BuildSkinnedPipeline(IGpuResourceFactory f, GpuOutputDescription outputs, bool dissolve = false,
             bool invertedDissolve = false)
         {
@@ -344,25 +285,8 @@ namespace KhaozEngine.Render3D.Rendering
                 BlendFactor = Vector4.Zero,
                 BlendAttachments = new[] { GpuBlendAttachment.OverrideBlend },
                 DepthStencil = GpuDepthStencilState.DepthOnlyLessEqual,
-                // Cull FRONT faces (draw back faces) so the stored depth is the caster's FAR side. This is the classic
-                // second-depth trick that lets the constant/slope bias defeat self-shadow acne on the lit front faces
-                // without peter-panning. Falls back gracefully for open/non-manifold meshes (they simply store their
-                // single face). Scissor test on so each cascade's column-transformed geometry is clipped to its atlas
-                // column (no bleed into a neighbour).
-                //
-                // depthClip stays ON, deliberately (issue #394). It is the FAR plane it now guards: nothing past the
-                // light far plane is down-light of every receiver in the cascade, so clipping it is free. The NEAR
-                // plane is handled in the vertex instead (the pancake in ShaderSources.ShadowDepthVert and its
-                // siblings), and that split is the reason the flag is not the tool here: it turns off BOTH clip
-                // planes at once, so flipping it would give up the free far-plane clip to buy a near-plane clamp the
-                // vertex already provides. The flag itself is honoured everywhere now, including on both Metal paths
-                // (issue #598, 17.39.0), which it was not when this pass was written.
-                //
-                // The CUTOUT pipelines cull nothing. A MASK caster is usually a single-plane card that the colour pass
-                // draws two-sided (ModelRenderer's pipeline culls None). Culling here would erase the whole card from
-                // the atlas whenever its culled side points at the sun, which with this pass's clockwise front face
-                // is a card turned with its glTF back face to the light. A zero-thickness card has no far side for
-                // the second-depth trick to find anyway.
+                // Back faces give solid meshes second-depth bias. Cutout cards are two-sided.
+                // The vertex clamps the near plane, so hardware clipping can still reject casters beyond the far plane.
                 Rasterizer = new GpuRasterizerState(cutout ? GpuFaceCull.None : GpuFaceCull.Front, GpuPolygonFill.Solid,
                     GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: true),
                 Topology = GpuPrimitiveTopology.TriangleList,
@@ -533,10 +457,7 @@ namespace KhaozEngine.Render3D.Rendering
                 _skinnedLayout, new GpuBufferRange(_skinnedUbo, 0, SkinnedDepthSlotBytes)));
         }
 
-        /// <summary>Pack one skinned caster's depth slot for one cascade: <c>LightMvp = model * cascadeDepthMat</c>
-        /// folded per draw, and nothing else. <paramref name="cascadeDepthMat"/> is the cascade's GPU-clip-corrected
-        /// AND column-transformed matrix. The caster's bones are NOT written here any more: they go up once a frame
-        /// through the shared palette (#407), which is why this slot is 64 bytes of payload rather than 8256.</summary>
+        /// <summary>Pack the folded light matrix into the caster's cascade slot.</summary>
         public void PackSkinnedShadowSlot(uint slot, in Matrix4x4 model, in Matrix4x4 cascadeDepthMat)
         {
             Matrix4x4 lightMvp = model * cascadeDepthMat;   // System.Numerics order: p * model * cascadeDepthMat
@@ -545,12 +466,7 @@ namespace KhaozEngine.Render3D.Rendering
                 in lightMvp);
         }
 
-        /// <summary>Pack one DISSOLVING skinned caster's depth slot for one cascade (issue #387): the same folded
-        /// <c>LightMvp</c> as the overload above, then the render-relative <paramref name="model"/>, this frame's
-        /// <paramref name="renderOrigin"/> and <c>(noiseScale, dissolveThreshold, dissolveComplement)</c>, which is the block
-        /// <see cref="ShaderSources.SkinnedShadowDepthDissolveVert"/> reads (160 of the slot's 256 bytes).
-        /// <paramref name="noiseScale"/> is this cascade's dissolve noise scale, the one the rigid dissolve depth
-        /// pass reads from the light UBO for the same cascade.</summary>
+        /// <summary>Pack the cascade matrix, model transform and world-anchored dissolve data for one skinned draw.</summary>
         public void PackSkinnedShadowSlot(uint slot, in Matrix4x4 model, in Matrix4x4 cascadeDepthMat,
             Vector3 renderOrigin, float noiseScale, float dissolveThreshold, float dissolveComplement = 0f)
         {
@@ -604,30 +520,11 @@ namespace KhaozEngine.Render3D.Rendering
             cl.DrawIndexed((uint)indexCount, 1, 0, 0, 0);
         }
 
-        public void Dispose()
-        {
-            _graph.Dispose();
-            _set.Dispose();
-            _dissolveSet.Dispose();
-            _interiorCutBinding.Dispose();
-            _interiorCutLayout.Dispose();
-            _interiorFrameLayout.Dispose();
-            _dissolveShaders.Dispose();
-            _dissolveInvertedShaders.Dispose();
-            _cutoutShaders.Dispose();
-            _cutoutInvertedShaders.Dispose();
-            _cutoutMaterialLayout.Dispose();
-            _lightUbo.Dispose();
-            _layout.Dispose();
-            _shaders.Dispose();
-            _sampler.Dispose();
-            _skinnedShaders.Dispose();
-            _skinnedDissolveShaders.Dispose();
-            _skinnedDissolveInvertedShaders.Dispose();
-            _skinnedLayout.Dispose();
-            _skinnedUbo?.Dispose();
-            _skinnedSet?.Dispose();
-        }
+        public void Dispose() => ResourceRelease.DisposeAll(
+            _graph, _skinnedSet, _skinnedUbo, _sampler, _skinnedLayout, _skinnedDissolveInvertedShaders,
+            _skinnedDissolveShaders, _skinnedShaders, _cutoutMaterialLayout, _cutoutInvertedShaders,
+            _cutoutShaders, _dissolveSet, _interiorCutBinding, _interiorCutLayout, _interiorFrameLayout,
+            _dissolveInvertedShaders, _dissolveShaders, _set, _lightUbo, _layout, _shaders);
 
         internal sealed class ShadowLayoutReplacement : IDisposable
         {
@@ -666,20 +563,9 @@ namespace KhaozEngine.Render3D.Rendering
             internal IGpuPipeline SkinnedDissolvePipeline { get; }
             internal IGpuPipeline SkinnedDissolveInvertedPipeline { get; }
 
-            public void Dispose()
-            {
-                SkinnedDissolveInvertedPipeline.Dispose();
-                SkinnedDissolvePipeline.Dispose();
-                SkinnedPipeline.Dispose();
-                CutoutInvertedPipeline.Dispose();
-                CutoutPipeline.Dispose();
-                DissolveInvertedPipeline.Dispose();
-                DissolvePipeline.Dispose();
-                Pipeline.Dispose();
-                Framebuffer.Dispose();
-                ShadowTexture.Dispose();
-                DepthStencil.Dispose();
-            }
+            public void Dispose() => ResourceRelease.DisposeAll(
+                SkinnedDissolveInvertedPipeline, SkinnedDissolvePipeline, SkinnedPipeline, CutoutInvertedPipeline,
+                CutoutPipeline, DissolveInvertedPipeline, DissolvePipeline, Pipeline, Framebuffer, ShadowTexture, DepthStencil);
         }
     }
 }

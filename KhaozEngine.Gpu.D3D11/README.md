@@ -1185,6 +1185,7 @@ precisely how both incidents got past it. They are Windows-only (FXC is `d3dcomp
 `D3D11FxcRejected` carries `Label`, `Profile`, the native `HResult` and `Diagnostic`.
 `D3D11UserSemanticHole` carries `Label`, `Semantic`, `FirstMissingIndex` when there is a hole, and the
 read-only `RepairSourcePaths` snapshot pointing to `ShaderSources.Shadow.cs` and `ShaderSources.Terrain.cs`.
+For bundled shadow stages, the live signatures come from the [Slang shadow entries](../docs/SHADERS.md#shadow-casters).
 
 **`KE_D3D11_DEBUG` compiles shaders with debug information and no optimization**, so a RenderDoc or PIX capture's
 disassembly maps back to the emitted HLSL. The flags are part of the cache key, so a debug session and an

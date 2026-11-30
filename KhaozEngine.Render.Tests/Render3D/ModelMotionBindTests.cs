@@ -20,15 +20,6 @@ public sealed class ModelMotionBindTests
     // The model-pass sources these facts can meet, by name, so a failure reads as a program name and not as GLSL.
     static readonly Dictionary<string, string> Names = new(StringComparer.Ordinal)
     {
-        [ShaderSources.ModelVert] = nameof(ShaderSources.ModelVert),
-        [ShaderSources.ModelFrag] = nameof(ShaderSources.ModelFrag),
-        [ShaderSources.ModelDissolveFrag] = nameof(ShaderSources.ModelDissolveFrag),
-        [ShaderSources.ModelMotionVert] = nameof(ShaderSources.ModelMotionVert),
-        [ShaderSources.ModelMotionFrag] = nameof(ShaderSources.ModelMotionFrag),
-        [ShaderSources.ModelCpuSkinnedMotionVert] = nameof(ShaderSources.ModelCpuSkinnedMotionVert),
-        [ShaderSources.ModelDissolveMotionFrag] = nameof(ShaderSources.ModelDissolveMotionFrag),
-        [ShaderSources.SkinnedModelMotionVert] = nameof(ShaderSources.SkinnedModelMotionVert),
-        [ShaderSources.SkinnedModelMotionFrag] = nameof(ShaderSources.SkinnedModelMotionFrag),
         [ShaderSources.SplatVert] = nameof(ShaderSources.SplatVert),
         [ShaderSources.SplatFrag] = nameof(ShaderSources.SplatFrag),
         [ShaderSources.SplatMotionVert] = nameof(ShaderSources.SplatMotionVert),
@@ -43,8 +34,8 @@ public sealed class ModelMotionBindTests
     static string Program(IGpuPipeline? pipeline)
     {
         FakeGraphicsPipelineRequest request = Assert.IsType<FakePipeline>(pipeline).Request!.Value;
-        return Names.GetValueOrDefault(request.VertexGlsl, "another vertex") + " + "
-            + Names.GetValueOrDefault(request.FragmentGlsl, "another fragment");
+        return request.ProgramId ?? (Names.GetValueOrDefault(request.VertexGlsl, "another vertex") + " + "
+            + Names.GetValueOrDefault(request.FragmentGlsl, "another fragment"));
     }
 
     // The CPU-skinned pass in the order Scene3D records it: the non-dissolving pipeline and a draw, then the dissolve
@@ -74,8 +65,8 @@ public sealed class ModelMotionBindTests
         IReadOnlyList<RecordingGpuCommandList.DrawBindings> draws = RecordCpuSkinnedPass(device, model);
 
         Assert.Equal(2, draws.Count);
-        Assert.Equal("ModelVert + ModelFrag", Program(draws[0].Pipeline));
-        Assert.Equal("ModelVert + ModelDissolveFrag", Program(draws[1].Pipeline));
+        Assert.Equal("model.rigid", Program(draws[0].Pipeline));
+        Assert.Equal("model.rigid-dissolve", Program(draws[1].Pipeline));
         Assert.All(draws, draw =>
         {
             Assert.Equal(new uint[] { 0 }, draw.Sets.Keys.Order().ToArray());
@@ -95,8 +86,8 @@ public sealed class ModelMotionBindTests
         IReadOnlyList<RecordingGpuCommandList.DrawBindings> draws = RecordCpuSkinnedPass(device, model);
 
         Assert.Equal(2, draws.Count);
-        Assert.Equal("ModelCpuSkinnedMotionVert + ModelMotionFrag", Program(draws[0].Pipeline));
-        Assert.Equal("ModelCpuSkinnedMotionVert + ModelDissolveMotionFrag", Program(draws[1].Pipeline));
+        Assert.Equal("model.cpu-skinned-motion", Program(draws[0].Pipeline));
+        Assert.Equal("model.cpu-skinned-dissolve-motion", Program(draws[1].Pipeline));
         Assert.All(draws, draw =>
         {
             Assert.Equal(new uint[] { 0, 1 }, draw.Sets.Keys.Order().ToArray());
@@ -127,7 +118,7 @@ public sealed class ModelMotionBindTests
         model.DrawGpuSkinned(cl, vb, ib, 3, GpuIndexFormat.UInt16, slot: 1, paletteSlot: 2, null);
 
         RecordingGpuCommandList.DrawBindings draw = Assert.Single(cl.Bindings);
-        Assert.Equal("SkinnedModelMotionVert + SkinnedModelMotionFrag", Program(draw.Pipeline));
+        Assert.Equal("model.skinned-motion", Program(draw.Pipeline));
         Assert.Same(motion.SkinnedPalette.Set, draw.Sets[3].Set);
         Assert.Equal(SkinnedMotionPalette.OffsetFor(2), draw.Sets[3].DynamicOffset);
         Assert.Equal(2u * 8448u, draw.Sets[3].DynamicOffset);

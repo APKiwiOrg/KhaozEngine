@@ -56,9 +56,27 @@ internal sealed class ModelVisibilityShaders(bool releaseOnFallback = true) : ID
             foreach (var key in remove) _sets.Remove(key);
     }
 
+    internal Action<List<IDisposable>> CaptureRollback()
+    {
+        var retained = new HashSet<IGpuShaderSet>(_sets.Values, ReferenceEqualityComparer.Instance);
+        return detached =>
+        {
+            foreach (var (key, shaders) in _sets)
+            {
+                if (retained.Contains(shaders)) continue;
+                _sets.Remove(key);
+                detached.Add(shaders);
+            }
+        };
+    }
+
     internal void Release(GpuRetireQueue? retired)
     {
-        foreach (IGpuShaderSet shaders in _sets.Values) ResourceRetirement.Free(shaders, retired);
-        _sets.Clear();
+        var release = new ResourceRelease();
+        Release(retired, ref release);
+        release.ThrowIfFailed();
     }
+
+    internal void Release(GpuRetireQueue? retired, ref ResourceRelease release) =>
+        release.FreeEntries(_sets, static shaders => shaders, retired);
 }

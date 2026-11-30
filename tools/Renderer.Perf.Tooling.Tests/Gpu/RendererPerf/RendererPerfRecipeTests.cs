@@ -158,7 +158,7 @@ public sealed class RendererPerfRecipeTests
             Assert.Equal(0, rig.Scene.CulledSkinnedInstances);
             Assert.Equal(32, commands.IndexedDraws.Count(draw =>
                 draw.Pipeline is FakePipeline { Request: { } request }
-                && request.VertexGlsl == ShaderSources.SkinnedModelMotionVert));
+                && request.Program?.Id == "model.skinned-motion"));
             Assert.Equal(0, rig.Scene.LastShadowPassDiagnostics.PointStaticRebuilds);
             Assert.Equal(1, rig.Scene.LastShadowPassDiagnostics.PointDynamicRenders);
             Assert.Equal(1, rig.Scene.LastShadowPassDiagnostics.PointTransientRowsRendered);

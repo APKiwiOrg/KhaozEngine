@@ -587,7 +587,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.native == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       DOMAINS: ${{ needs.scope.outputs.native-domains }}
       CLANG: clang-18

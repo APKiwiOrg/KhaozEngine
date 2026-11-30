@@ -334,7 +334,8 @@ in containers with networking disabled. The sanitizer uses a pinned Ubuntu base 
 snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
 caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
 A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,
-so apt retries each fetch up to ten times and the lint job allows an hour for a cold build.
+so apt retries each fetch up to ten times. A cold build has taken 59 minutes on a hosted runner, so the lint
+job allows 90 minutes for the build and the lint run after it.
 The isolated configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the

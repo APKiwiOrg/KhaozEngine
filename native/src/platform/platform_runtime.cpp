@@ -115,6 +115,12 @@ khaoz_status Runtime::create(const khaoz_platform_window_settings& settings, kha
     QuitSdl rollback{first};
     if (first) {
         SDL_SetMainReady();
+#ifdef __APPLE__
+        if (!SDL_SetHintWithPriority(SDL_HINT_MAC_PRESS_AND_HOLD, "0", SDL_HINT_OVERRIDE) ||
+            !SDL_SetHintWithPriority(SDL_HINT_MAC_SCROLL_MOMENTUM, "1", SDL_HINT_OVERRIDE))
+            return sdl_failure(result);
+        configure_cocoa_input_preferences();
+#endif
         if (!SDL_Init(SDL_INIT_VIDEO))
             return refuse(result, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_PLATFORM_REASON_NO_VIDEO_DRIVER, SDL_GetError());
         if (SDL_GetPrimaryDisplay() == 0)

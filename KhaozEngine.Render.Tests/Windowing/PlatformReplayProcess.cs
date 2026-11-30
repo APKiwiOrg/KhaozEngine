@@ -37,6 +37,9 @@ internal static class PlatformReplayProcess
             case "capture": InputAccumulatorPointsTests.ReplayNativeCapture(); break;
             case "capture-unsupported": InputAccumulatorPointsTests.ReplayNativeCaptureUnavailable(); break;
             case "gamepad": GamepadStateTests.ReplayNativeReconnect(); break;
+            case "fullscreen-windowed": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed); break;
+            case "fullscreen-borderless": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.BorderlessFullscreen); break;
+            case "fullscreen-engine": AppWindowDisposalTests.ReplayEngineFullscreen(); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
@@ -89,6 +92,9 @@ internal static class PlatformReplayProcess
     }
 
     internal static void Minimized(uint window, bool minimized) => Assert.Equal(1, SetMinimized(window, minimized ? 1 : 0));
+    internal static void EnableFullscreenControls() => Assert.Equal(1, SetupFullscreenControls());
+    internal static void Fullscreen(uint window, bool fullscreen) =>
+        Assert.Equal(1, SetFullscreen(window, fullscreen ? 1 : 0));
     internal static void Focus(uint window) => Assert.Equal(1, SetFocus(window));
     internal static void KeyDown(uint window, ScanCode code, bool repeat = false) =>
         Assert.Equal(1, PostKey(new KeySample(window, code, repeat)));
@@ -170,6 +176,12 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_focus", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFocus(uint window);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_enable_fullscreen_controls", CallingConvention = CallingConvention.Cdecl)]
+    static extern int SetupFullscreenControls();
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_fullscreen", CallingConvention = CallingConvention.Cdecl)]
+    static extern int SetFullscreen(uint window, int fullscreen);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_minimized", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetMinimized(uint window, int minimized);

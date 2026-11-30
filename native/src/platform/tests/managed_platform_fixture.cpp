@@ -89,6 +89,14 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_focus(SDL_WindowID id) {
     return SDL_SetKeyboardFocus(id == 0 ? nullptr : SDL_GetWindowFromID(id)) ? 1 : 0;
 }
 
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_fullscreen(SDL_WindowID id, int fullscreen) {
+    return SDL_SendWindowEvent(SDL_GetWindowFromID(id),
+                               fullscreen != 0 ? SDL_EVENT_WINDOW_ENTER_FULLSCREEN : SDL_EVENT_WINDOW_LEAVE_FULLSCREEN,
+                               0, 0)
+               ? 1
+               : 0;
+}
+
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_minimized(SDL_WindowID id, int minimized) {
     return SDL_SendWindowEvent(SDL_GetWindowFromID(id),
                                minimized != 0 ? SDL_EVENT_WINDOW_MINIMIZED : SDL_EVENT_WINDOW_RESTORED, 0, 0)

@@ -378,6 +378,10 @@ jobs:
             (cd "$build/source/native" && ctest --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
             KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/tests/khaoz_native_tests" \
               --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiDesktopDriver
+            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/tests/khaoz_native_tests" \
+              --khaoz-expect-cases=1 --test-suite=platform --test-case=CocoaInputPreferences
+            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa KE_NATIVE_COCOA_EXISTING_APP=1 "$build/tests/khaoz_native_tests" \
+              --khaoz-expect-cases=1 --test-suite=platform --test-case=CocoaInputPreferences
             otool -L "$build/src/platform/tests/khaoz_native_sdl_dependency_probe"
             ninja -C "$build" -t commands khaoz_native_sdl_dependency_probe | tail -1
           fi

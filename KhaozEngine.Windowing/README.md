@@ -447,7 +447,7 @@ Windows that cannot supply native presentation handles throw `NativeWindowHandle
 One blocking `Run` pumps SDL once per iteration and takes a separate input snapshot for each
 live window. Only the active window runs frame callbacks. The candidate feeds the same
 `InputState` and input filter as the stock provider. Committed Unicode stays available on
-empty frames. Relative capture keeps the cursor at its original hit-test position and zeros
+empty frames. On macOS, held keys repeat and AppKit delivers scroll momentum. Relative capture keeps the cursor at its original hit-test position and zeros
 motion on both capture transitions. A later cursor restore still updates the hit-test position,
 and movement uses SDL's reported deltas. If the driver refuses to enable relative mode, the pointer
 stays uncaptured until a new capture request. A focus loss releases keys, buttons and capture
@@ -461,7 +461,10 @@ sample. Rumble is a no-op.
 
 `Scaled` fits the hidden native window before creating presentation. A standalone
 `PrimaryScreenSize()` query returns `(0, 0)` until the owner thread has a live window.
-Wayland leaves placement to the compositor. While minimized or at zero drawable extent,
+Wayland leaves placement to the compositor. An OS fullscreen entry, including the macOS green button,
+reports `ExclusiveFullscreen` in `WindowMode` and `CurrentDisplay`. Leaving restores the previous
+windowed or borderless mode and its geometry. A fullscreen transition the engine requested is acknowledged
+once. While minimized or at zero drawable extent,
 the loop services events and update callbacks. On return it applies the newest valid drawable
 size before rendering or presenting. The native provider registers SDL text clipboard transport when its
 window is ready. The newest registration handles reads and writes, and disposal clears it only when that

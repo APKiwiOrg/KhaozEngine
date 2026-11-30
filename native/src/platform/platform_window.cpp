@@ -52,6 +52,8 @@ khaoz_platform_metrics Window::metrics() {
         result.flags |= KHAOZ_PLATFORM_WINDOW_MINIMIZED;
     if ((flags & SDL_WINDOW_HIDDEN) == 0)
         result.flags |= KHAOZ_PLATFORM_WINDOW_VISIBLE;
+    if ((flags & SDL_WINDOW_FULLSCREEN) != 0)
+        result.flags |= KHAOZ_PLATFORM_WINDOW_FULLSCREEN;
     if (captured_)
         result.flags |= KHAOZ_PLATFORM_WINDOW_CAPTURED;
     result.flags |= KHAOZ_PLATFORM_WINDOW_TEXT_AVAILABLE;
@@ -69,15 +71,25 @@ bool show_window(SDL_Window* window, bool activate) {
 }
 
 bool set_fullscreen(SDL_Window* window, bool enabled) {
-    if (!enabled)
-        return SDL_SetWindowFullscreen(window, false) && SDL_SetWindowFullscreenMode(window, nullptr);
-    const auto id = SDL_GetDisplayForWindow(window);
-    const auto* desktop = SDL_GetDesktopDisplayMode(id);
-    if (desktop == nullptr)
+    if (enabled) {
+        const auto id = SDL_GetDisplayForWindow(window);
+        const auto* desktop = SDL_GetDesktopDisplayMode(id);
+        SDL_DisplayMode mode{};
+        if (desktop == nullptr ||
+            !SDL_GetClosestFullscreenDisplayMode(id, desktop->w, desktop->h, desktop->refresh_rate, true, &mode) ||
+            !SDL_SetWindowFullscreenMode(window, &mode))
+            return false;
+    }
+    if (!SDL_SetWindowFullscreen(window, enabled))
         return false;
-    SDL_DisplayMode mode{};
-    return SDL_GetClosestFullscreenDisplayMode(id, desktop->w, desktop->h, desktop->refresh_rate, true, &mode) &&
-           SDL_SetWindowFullscreenMode(window, &mode) && SDL_SetWindowFullscreen(window, true);
+
+    const auto flags = SDL_GetWindowFlags(window);
+    // SDL applies hidden requests on show. A visible leave must complete before the host restores geometry.
+    if ((flags & SDL_WINDOW_HIDDEN) == 0 && ((flags & SDL_WINDOW_FULLSCREEN) != 0) != enabled) {
+        if (!SDL_SyncWindow(window) || ((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0) != enabled)
+            return SDL_SetError("The window did not complete its fullscreen transition");
+    }
+    return enabled || SDL_SetWindowFullscreenMode(window, nullptr);
 }
 
 khaoz_status displays(uint32_t* ids, uint32_t capacity, uint32_t& required, khaoz_platform_result& result) {

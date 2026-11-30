@@ -364,6 +364,86 @@ public partial class GamepadStateTests
 
 public sealed partial class AppWindowDisposalTests
 {
+    [NativeTheory]
+    [InlineData("fullscreen-windowed")]
+    [InlineData("fullscreen-borderless")]
+    [InlineData("fullscreen-engine")]
+    public Task Native_fullscreen_reports_actual_mode_and_restores_geometry(string scenario) => Run(scenario);
+
+    internal static void ReplayNativeFullscreen(WindowMode previous)
+    {
+        using var window = CreateWindow("fullscreen replay");
+        EnableFullscreenControls();
+        window.Show();
+        window.Resize(91, 67);
+        window.MoveTo(31, 47);
+        window.WindowMode = previous;
+        var original = window.CurrentDisplay;
+        uint id = Window("fullscreen replay");
+        int step = 0;
+        window.Run(_ =>
+        {
+            switch (step++)
+            {
+                case 0:
+                    Assert.Equal(previous, window.CurrentDisplay.WindowMode);
+                    Fullscreen(id, true);
+                    break;
+                case 1:
+                    Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+                    Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
+                    window.Resize(103, 79);
+                    window.MoveTo(43, 59);
+                    Assert.Equal((original.Width, original.Height), (window.WindowWidth, window.WindowHeight));
+                    Fullscreen(id, false);
+                    break;
+                case 2:
+                    Assert.Equal(previous, window.CurrentDisplay.WindowMode);
+                    var restored = window.CurrentDisplay;
+                    Assert.Equal(previous == WindowMode.Windowed ? (43, 59, 103, 79)
+                        : (original.X, original.Y, original.Width, original.Height),
+                        (restored.X, restored.Y, restored.Width, restored.Height));
+                    window.WindowMode = WindowMode.Windowed;
+                    Assert.Equal((43, 59, 103, 79), (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+                    window.Close();
+                    break;
+                default: throw new InvalidOperationException("Unexpected fullscreen replay frame.");
+            }
+        });
+        Assert.Equal(3, step);
+    }
+
+    internal static void ReplayEngineFullscreen()
+    {
+        using var window = CreateWindow("engine fullscreen replay");
+        EnableFullscreenControls();
+        window.Show();
+        int step = 0;
+        window.Run(_ =>
+        {
+            switch (step++)
+            {
+                case 0:
+                    window.WindowMode = WindowMode.ExclusiveFullscreen;
+                    break;
+                case 1:
+                    Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
+                    window.Resize(103, 79);
+                    window.WindowMode = WindowMode.Windowed;
+                    window.WindowMode = WindowMode.ExclusiveFullscreen;
+                    window.WindowMode = WindowMode.Windowed;
+                    break;
+                case 2:
+                    Assert.Equal(WindowMode.Windowed, window.CurrentDisplay.WindowMode);
+                    Assert.Equal((103, 79), (window.WindowWidth, window.WindowHeight));
+                    window.Close();
+                    break;
+                default: throw new InvalidOperationException("Unexpected fullscreen replay frame.");
+            }
+        });
+        Assert.Equal(3, step);
+    }
+
     [NativeFact]
     public Task Native_clipboard_registration_belongs_to_the_latest_live_owner() => Run("clipboard");
 

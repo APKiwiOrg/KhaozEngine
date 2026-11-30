@@ -74,7 +74,7 @@ public sealed partial class AppWindow
     void RegisterNativeWindow((float Fraction, float MaxScale)? fit)
     {
         (s_nativeWindows ??= new List<AppWindow>()).Add(this);
-        var metrics = ReadNativeMetrics();
+        var metrics = _nativeMetrics = ReadNativeMetrics();
         _accumulator.OnFocusChanged(HasNativeFlag(metrics, khaoz_platform_window_flag.KHAOZ_PLATFORM_WINDOW_FOCUSED));
         _accumulator.EnableTextInput();
         _accumulator.EnablePointerGestures();
@@ -194,12 +194,12 @@ public sealed partial class AppWindow
         bool wasFullscreen = _windowMode == WindowMode.ExclusiveFullscreen;
         khaoz_platform_result result;
         if (wasFullscreen && !fullscreen)
-            CheckNative(khaoz_platform_window_set_fullscreen(NativeWindow, 0, &result), result, "leave fullscreen");
+            RequestNativeFullscreen(false);
         bool bordered = plan.Border != WindowBorderTarget.Hidden;
         CheckNative(khaoz_platform_window_set_bordered(NativeWindow, bordered ? 1u : 0u, &result),
             result, "set window border");
         if (fullscreen && !wasFullscreen)
-            CheckNative(khaoz_platform_window_set_fullscreen(NativeWindow, 1, &result), result, "enter fullscreen");
+            RequestNativeFullscreen(true);
         if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
         if (plan.SetPosition) SetWindowPosition(plan.X, plan.Y);
     }

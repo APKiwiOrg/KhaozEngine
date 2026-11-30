@@ -159,14 +159,7 @@ namespace KhaozEngine.Windowing
             }
         }
 
-        /// <summary>
-        /// How the window occupies the display (<see cref="Windowing.WindowMode.Windowed"/> /
-        /// <see cref="Windowing.WindowMode.BorderlessFullscreen"/> /
-        /// <see cref="Windowing.WindowMode.ExclusiveFullscreen"/>). Settable at runtime: the setter drives the Silk
-        /// window's state / border / geometry (policy computed by <see cref="WindowModePlanner"/>) and the swapchain
-        /// follows the new framebuffer size via the existing <c>FramebufferResize</c> hook. The HiDPI framebuffer
-        /// semantics are unchanged (the swapchain is always sized to the physical drawable, not the logical size).
-        /// </summary>
+        /// <summary>Gets or sets the active display mode, including OS fullscreen transitions under the SDL provider.</summary>
         public WindowMode WindowMode
         {
             get => _windowMode;
@@ -308,6 +301,8 @@ namespace KhaozEngine.Windowing
                 SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
 
             RealizePlan(plan);
+            if (UsesNativeWindow && mode == WindowMode.ExclusiveFullscreen && _windowMode != mode)
+                _nativeModeBeforeFullscreen = _windowMode;
             _windowMode = mode;
         }
 

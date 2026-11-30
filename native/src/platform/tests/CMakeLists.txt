@@ -9,6 +9,8 @@ foreach(case IN ITEMS WindowAbiLifecycle WindowAbiOffscreenHandles WindowAbiOrde
 endforeach()
 
 if(APPLE)
+    target_sources(khaoz_native_tests PRIVATE test_platform_cocoa.mm)
+    target_compile_options(khaoz_native_tests PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
     enable_language(OBJC)
     add_executable(khaoz_native_cocoa_deferred_warp test_cocoa_deferred_warp.m)
     target_compile_options(khaoz_native_cocoa_deferred_warp PRIVATE -fobjc-arc)
@@ -23,9 +25,13 @@ add_executable(khaoz_native_sdl_dependency_probe sdl_dependency_probe.c)
 target_link_libraries(khaoz_native_sdl_dependency_probe PRIVATE SDL3::SDL3-static khaoz_native_warnings)
 
 # Replay the shipping objects with one SDL instance shared by the ABI and fixture entry points.
-add_library(khaoz_native_platform_fixture SHARED managed_platform_fixture.cpp)
+add_library(khaoz_native_platform_fixture SHARED managed_platform_fixture.cpp fullscreen_replay_driver.c)
 target_link_libraries(khaoz_native_platform_fixture PRIVATE khaoz_native_objects SDL3::SDL3-static khaoz_native_warnings)
 target_include_directories(khaoz_native_platform_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_include_directories(khaoz_native_platform_fixture SYSTEM PRIVATE
+    "${sdl_source}/src" "${sdl_build}/include-config-$<LOWER_CASE:$<CONFIG>>/build_config")
+set_source_files_properties(fullscreen_replay_driver.c PROPERTIES
+    COMPILE_DEFINITIONS "SDL_dynapi_h_;SDL_DYNAMIC_API=0;SDL_DECLSPEC=")
 target_compile_definitions(khaoz_native_platform_fixture PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
 set_target_properties(khaoz_native_platform_fixture PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"

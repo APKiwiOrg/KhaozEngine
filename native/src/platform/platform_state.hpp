@@ -137,6 +137,9 @@ class Runtime {
 Runtime& runtime();
 
 khaoz_status native_handles(SDL_Window* window, khaoz_platform_native_handles& handles);
+#ifdef __APPLE__
+void configure_cocoa_input_preferences();
+#endif
 bool show_window(SDL_Window* window, bool activate);
 bool set_fullscreen(SDL_Window* window, bool enabled);
 khaoz_status displays(uint32_t* ids, uint32_t capacity, uint32_t& required, khaoz_platform_result& result);

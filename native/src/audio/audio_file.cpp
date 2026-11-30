@@ -8,12 +8,16 @@
 #include <windows.h>
 
 #include <string>
+#else
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace khaoz::audio {
 
 void AudioFile::Close::operator()(std::FILE* file) const noexcept { std::fclose(file); }
 
+// Opened non-inheritable, because a child process started meanwhile would otherwise keep the asset open after close.
 AudioFile::AudioFile(const char* path) {
 #ifdef _WIN32
     const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, nullptr, 0);
@@ -27,10 +31,20 @@ AudioFile::AudioFile(const char* path) {
         return;
     }
     std::FILE* file = nullptr;
-    const int error = _wfopen_s(&file, wide.c_str(), L"rb");
+    const int error = _wfopen_s(&file, wide.c_str(), L"rbN");
 #else
-    auto* const file = std::fopen(path, "rb");
-    const int error = file == nullptr ? errno : 0;
+    std::FILE* file = nullptr;
+    int error = 0;
+    const int descriptor = ::open(path, O_RDONLY | O_CLOEXEC);
+    if (descriptor < 0) {
+        error = errno;
+    } else {
+        file = ::fdopen(descriptor, "rb");
+        if (file == nullptr) {
+            error = errno;
+            ::close(descriptor);
+        }
+    }
 #endif
     file_.reset(file);
     if (!file_) {

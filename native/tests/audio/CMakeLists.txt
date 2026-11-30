@@ -7,7 +7,7 @@ khaoz_add_doctest(audio.OutputFollower 4 --test-suite=audio-output)
 khaoz_add_doctest(audio.OutputFollowerWorker 1 --test-suite=audio-output-worker)
 set_tests_properties(audio.OutputFollowerWorker PROPERTIES TIMEOUT 30)
 khaoz_add_doctest(audio.Mp3Stream 2 --test-suite=audio-mp3)
-khaoz_add_doctest(audio.Streaming 1 --test-suite=audio-streaming)
+khaoz_add_doctest(audio.Streaming 2 --test-suite=audio-streaming)
 
 add_executable(khaoz_native_audio_decoder audio_decoder.cpp)
 target_link_libraries(khaoz_native_audio_decoder PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings)

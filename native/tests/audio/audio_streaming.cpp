@@ -3,9 +3,25 @@
 #include "audio/audio_file.hpp"
 #include "audio/decoder.hpp"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <io.h>
+#else
+#include <fcntl.h>
+#endif
+
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -73,6 +89,32 @@ TEST_CASE("Opening and reading one frame leaves the long PCM payload unread" * d
     CHECK_FALSE(read.end);
     CHECK(output.front() == 0x1234);
     CHECK(consumed < static_cast<size_t>(LongWaveSource::length / 2));
+}
+
+// https://github.com/APKiwiOrg/KhaozEngine/issues/1982
+TEST_CASE("An opened audio file is not inherited by child processes" * doctest::test_suite("audio-streaming")) {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("khaoz-audio-inherit-" + std::to_string(std::random_device{}()) + ".bin");
+    std::ofstream(path, std::ios::binary) << "RIFF";
+    std::string utf8;
+    for (const char8_t unit : path.u8string()) {
+        utf8.push_back(static_cast<char>(unit));
+    }
+    {
+        khaoz::audio::AudioFile file(utf8.c_str());
+        REQUIRE(file.open_reason == KHAOZ_AUDIO_DECODE_NONE);
+        REQUIRE(file.stream() != nullptr);
+#ifdef _WIN32
+        DWORD flags = 0;
+        REQUIRE(GetHandleInformation(std::bit_cast<HANDLE>(_get_osfhandle(_fileno(file.stream()))), &flags) != 0);
+        CHECK((flags & static_cast<DWORD>(HANDLE_FLAG_INHERIT)) == 0U);
+#else
+        const int flags = fcntl(fileno(file.stream()), F_GETFD);
+        REQUIRE(flags >= 0);
+        CHECK((static_cast<unsigned>(flags) & static_cast<unsigned>(FD_CLOEXEC)) != 0U);
+#endif
+    }
+    std::filesystem::remove(path);
 }
 
 } // namespace

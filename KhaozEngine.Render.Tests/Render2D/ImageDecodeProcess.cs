@@ -26,6 +26,7 @@ internal static class ImageDecodeProcess
             case "stale-abi": VerifyStaleAbi(provider); break;
             case "startup-icon": VerifyStartupIcon(); break;
             case "header-refusal": VerifyHeaderRefusal(); break;
+            case "flat-hdr-refusal": VerifyManagedFlatHdrRefusal(args[1]); break;
             case "bounded-refusal": VerifyBudgetRefusal(VisualImageFixtures.Encode(args[1])); break;
             case "measure": Measure(args[1], args.Length > 2 && args[2] == "bounded"); break;
             default: PrintRaster(provider, args[1], args[0] == "bounded"); break;
@@ -120,6 +121,16 @@ internal static class ImageDecodeProcess
         var row = Assert.Single(demand.For("MaxPeakBytes"), e => CapacityDemandProbe.Read<bool>(e, "Refused"));
         Assert.Equal("ImageRgba.MaxPeakBytes.1", CapacityDemandProbe.Read<string>(row, "Site"));
         Assert.Equal((decimal)required, CapacityDemandProbe.Read<decimal>(row, "Requested"));
+    }
+
+    private static void VerifyManagedFlatHdrRefusal(string format)
+    {
+        ImageRgba rle = ImageRgba.Decode(VisualImageFixtures.Encode("hdr"));
+        Assert.Equal(8, rle.Width);
+        Assert.Equal(2, rle.Height);
+        Assert.Equal(255, rle.AlphaAt(0, 1));
+        var refusal = Assert.Throws<ImageDecodeException>(() => ImageRgba.Decode(VisualImageFixtures.Encode(format)));
+        Assert.Equal(ImageDecodeStatus.Unsupported, refusal.Status);
     }
 
     private static void Measure(string format, bool bounded)

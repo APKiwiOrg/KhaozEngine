@@ -1,4 +1,5 @@
 {
+  "stb": ["build/src/image/stb-png/stb_image.h"],
   "miniaudio": ["build/src/audio/miniaudio-alsa/miniaudio.h"],
   "sdl3/hidapi-license": ["third_party/sdl3/src/hidapi/"],
   "sdl3/hidapi-authors": ["third_party/sdl3/src/hidapi/"],

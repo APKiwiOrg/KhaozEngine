@@ -217,6 +217,7 @@ and publishes pixels only on success. Bounded decode charges live allocations, i
 headers, both blocks during realloc and the used part of the caller's RGBA destination. The result
 reports the measured native and combined byte peaks, plus the attempted peak on budget refusal.
 The domain uses memory input and has no dependency on video or graphics initialization.
+PNG decode allocates the exact concatenated IDAT byte count before copying the chunks.
 Top-down BI_RGB and BI_BITFIELDS BMPs use budgeted scratch storage to reverse their rows before
 decode. For 32-bit BI_RGB, the native path preserves the fourth byte as alpha whenever any pixel
 has a nonzero alpha byte. An entirely zero alpha channel becomes opaque, matching StbImageSharp.

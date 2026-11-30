@@ -21,6 +21,9 @@ internal static class RuntimeImageCodec
         if (IsNative)
             return NativeVisualImageCodec.Decode(encoded, admitted, maxPeakBytes, maxPixels);
 
+        if (ManagedRadianceHdr.HasFlatScanlines(encoded))
+            throw new ImageDecodeException(ImageDecodeStatus.Unsupported, "The managed image codec does not support flat Radiance HDR scanlines.");
+
         ImageResult image = ImageResult.FromMemory(encoded.ToArray(), ColorComponents.RedGreenBlueAlpha);
         return new ImageRgba(image.Data, image.Width, image.Height);
     }

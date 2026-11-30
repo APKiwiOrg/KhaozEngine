@@ -54,15 +54,20 @@ public class ImageDecodeParityTests
     [NativeFact]
     public async Task NativeFlatHdrConvertsEveryScanlineWithOpaqueAlpha()
     {
-        string managed = await ImageDecodeProcess.Run("managed", "decode", "hdr-flat");
         string native = await ImageDecodeProcess.Run("native", "decode", "hdr-flat");
-        Assert.StartsWith("3x2:/wAA/wD/AP8AAP//", managed);
         Assert.Equal("3x2:/xUV/xX/Ff8VFf//KxsH/yxQdP88PDz/", native);
     }
+
+    [Theory]
+    [InlineData("hdr-flat")]
+    [InlineData("hdr-flat-wide")]
+    public Task ManagedDecoderRefusesFlatHdr(string format) =>
+        ImageDecodeProcess.Run("managed", "flat-hdr-refusal", format);
 
     [NativeTheory]
     [InlineData("jpeg")]
     [InlineData("png")]
+    [InlineData("png-realloc")]
     public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format)
     {
         string managed = await ImageDecodeProcess.Run("managed", "bounded", format);
@@ -133,13 +138,14 @@ public class ImageDecodeParityTests
     }
 
     [NativeFact]
-    public async Task DeclaredPngBudgetRefusesReallocOverlapAndHigherBudgetSucceeds()
+    public void PngBudgetRefusalKeepsTheDestinationUntouched()
     {
         byte[] png = VisualImageFixtures.Encode("png-realloc");
         ImageDecodeInfo info = ImageDecodeAdmission.Probe(png);
-        long allowance = ImageDecodeAdmission.Demand(info);
         int count = info.Width * info.Height;
         var pixels = new byte[count * 4];
+        var measured = NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height);
+        long allowance = checked((long)measured.CombinedBytes - 1);
         byte[] untouched = Filled(pixels);
         var failure = Assert.Throws<ImageDecodeException>(() =>
             NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height, allowance, count));
@@ -150,11 +156,11 @@ public class ImageDecodeParityTests
         var peak = NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height, required, count);
         Assert.Equal((ulong)required, peak.CombinedBytes);
         Assert.Equal(VisualImageFixtures.Sample(), pixels);
-
-        string managed = await ImageDecodeProcess.Run("managed", "bounded", "png-realloc");
-        Assert.Equal($"{info.Width}x{info.Height}:{Convert.ToBase64String(pixels)}", managed);
-        await ImageDecodeProcess.Run("native", "bounded-refusal", "png-realloc");
     }
+
+    [NativeFact]
+    public Task NativeBudgetRefusalPublishesEvaluatedDemand() =>
+        ImageDecodeProcess.Run("native", "bounded-refusal", "jpeg-tiny");
 
     [NativeFact]
     public Task BoundedHeaderRejectionDoesNotEnterTheNativePixelPath() =>

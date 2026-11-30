@@ -23,6 +23,7 @@ internal static class VisualImageFixtures
         "png" => Png.Encode(Sample(), Width, Height),
         "png-realloc" => PngWithSplitImageData(),
         "jpeg" => JpegWriter.Encode(Raster(96, 80), 96, 80, 90),
+        "jpeg-tiny" => JpegWriter.Encode(Sample(), Width, Height, 90),
         "bmp" => Bmp(),
         "bmp-top-down" => Bmp(topDown: true),
         "bmp-top-down-bitfields" => Bmp(topDown: true, depth: 32, bitfields: true),
@@ -33,6 +34,7 @@ internal static class VisualImageFixtures
         "gif" => Gif(),
         "hdr" => RleHdr(),
         "hdr-flat" => FlatHdr(),
+        "hdr-flat-wide" => WideFlatHdr(),
         "psd" => Psd(),
         "tga" => Tga(),
         _ => throw new ArgumentOutOfRangeException(nameof(format)),
@@ -178,6 +180,12 @@ internal static class VisualImageFixtures
         .. "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 3\n"u8,
         128, 0, 0, 129, 0, 128, 0, 129, 0, 0, 128, 129,
         80, 28, 1, 124, 10, 40, 90, 127, 10, 10, 10, 128,
+    ];
+
+    private static byte[] WideFlatHdr() =>
+    [
+        .. "#?RGBE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 8\n"u8,
+        .. new byte[8 * 2 * 4],
     ];
 
     private static byte[] Gif()

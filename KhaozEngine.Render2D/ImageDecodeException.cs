@@ -7,7 +7,7 @@ public enum NativeImageBackendStatus { UnsupportedRid, LoadFailed, MissingExport
 public readonly record struct NativeImageBackendFailure(
     NativeImageBackendStatus Status, string RuntimeIdentifier, uint ExpectedAbi, uint? ActualAbi);
 
-/// <summary>An image decode refusal from the selected native codec.</summary>
+/// <summary>An image decode refusal from the selected codec.</summary>
 public sealed class ImageDecodeException : InvalidOperationException
 {
     internal ImageDecodeException(ImageDecodeStatus status, string detail,

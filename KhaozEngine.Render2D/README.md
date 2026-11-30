@@ -118,15 +118,19 @@ The graphics backend stays behind `KhaozEngine.Gpu`. Windowing and input come fr
 
 `ImageRgba.Load` and `Decode` read JPEG, PNG, BMP, TGA, PSD, GIF and HDR into tightly packed, top-left,
 straight RGBA8. StbImageSharp is the default on all managed hosts. To qualify the native stb_image provider
-on a supported desktop RID, set `KE_RUNTIME_IMAGE_CODEC=native` before the first decode. Selection is shared
-by texture, material, startup icon and [report preview](../KhaozEngine.BugReports.Client/README.md#report-previews)
-paths, including decodes before window or graphics initialization.
-The native and managed codecs can produce different RGBA bytes for flat RGBE HDR images.
+on a supported desktop RID, set `KE_RUNTIME_IMAGE_CODEC=native` before the first decode. Set it to
+`managed` to select StbImageSharp explicitly. Selection is shared by texture, material, startup icon
+and [report preview](../KhaozEngine.BugReports.Client/README.md#report-previews) paths, including decodes
+before window or graphics initialization.
+The native codec decodes flat and run-length encoded Radiance RGBE. The managed codec decodes
+run-length encoded Radiance RGBE and reports `ImageDecodeException` with
+`ImageDecodeStatus.Unsupported` for flat scanlines.
 
 `DecodeBounded` admits PNG and JPEG by header dimensions, pixel count and peak allowance before pixel
 decode. The native codec also checks live workspace allocations against that allowance, including any
-overlapping allocations during growth and the caller's RGBA destination. Some inputs need a higher allowance
-with the native codec. A selected native codec with an unavailable or incompatible library reports
+overlapping allocations during growth and the caller's RGBA destination. The native codec sizes split PNG
+image data from the encoded chunks before allocating it. Some inputs, including small JPEGs, need a
+higher allowance with the native codec. A selected native codec with an unavailable or incompatible library reports
 `ImageDecodeStatus.BackendUnavailable` and structured `BackendFailure` details through `ImageDecodeException`
 for `Load`, `Decode` and report JPEG previews, or `ImageDecodeRefusal` for `DecodeBounded`.
 

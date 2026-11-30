@@ -8,6 +8,10 @@ canonical home of the PNG encoder the headless snapshot harness (`KhaozEngine.Sn
 Render2D's clipboard-copy path use, plus the grid-compare core the golden-image tests and the
 snapshot-diff tool share.
 
+For visual texture, icon and material decoding to RGBA8, see
+[Render2D visual image decoding](../KhaozEngine.Render2D/README.md#visual-image-decoding).
+Imaging's PNG readers, writers and JPEG thumbnail decoder run with the BCL alone.
+
 ## PngWriter
 
 - `PngWriter.Encode(rgba, width, height)` - encodes a top-to-bottom row-major RGBA8 buffer

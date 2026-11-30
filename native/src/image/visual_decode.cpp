@@ -2,6 +2,7 @@
 
 #include "abi/last_error.hpp"
 #include "bmp_compatibility.hpp"
+#include "png_image_data.hpp"
 #include "visual_decode_memory.hpp"
 
 #include <limits>

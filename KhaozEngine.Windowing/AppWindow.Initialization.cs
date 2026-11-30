@@ -10,6 +10,8 @@ namespace KhaozEngine.Windowing;
 
 public sealed partial class AppWindow
 {
+    IDisposable? _clipboardRegistration;
+
     /// <summary>Creates a hidden window with the requested graphics backend, presentation, frame cap and launch focus.</summary>
     public AppWindow(string title, int width, int height, PresentMode presentMode, FrameCap frameCap,
         GpuBackendKind? backendPreference = null, bool focusOnLaunch = true)
@@ -94,10 +96,13 @@ public sealed partial class AppWindow
     {
         nint glfwWindow = SilkWindow.Native?.Glfw ?? 0;
         if (glfwWindow == 0) return;
-        Clipboard.RegisterTextProvider(
+        RegisterClipboardProvider(
             () => GlfwClipboard.ReadText(glfwWindow),
             text => GlfwClipboard.WriteText(glfwWindow, text));
     }
+
+    internal void RegisterClipboardProvider(Func<string?> read, Func<string, bool> write)
+        => _clipboardRegistration = Clipboard.RegisterScopedTextProvider(read, write);
 
     internal static AppWindow CreateNativeReplayWindow(string title, Func<GpuDeviceContext> headlessDevice)
     {

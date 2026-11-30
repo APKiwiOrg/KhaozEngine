@@ -45,7 +45,14 @@ namespace KhaozEngine.Tests.Gpu
         public GpuBackendKind Backend { get; }
         public GpuCapabilities Capabilities { get; }
         public IGpuResourceFactory Factory => _factory;
-        public IGpuFramebuffer? SwapchainFramebuffer => null;
+        public IGpuFramebuffer? SwapchainFramebuffer
+        {
+            get
+            {
+                OnAcquireSwapchainFramebuffer?.Invoke();
+                return null;
+            }
+        }
         public IGpuSampler PointSampler { get; }
         public IGpuSampler LinearSampler { get; }
         public bool SyncToVerticalBlank { get; set; }
@@ -101,6 +108,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Unmap(IGpuBuffer staging) { }
 
         internal Action<uint, uint>? OnResizeSwapchain { get; init; }
+        internal Action? OnAcquireSwapchainFramebuffer { get; init; }
         public void ResizeSwapchain(uint w, uint h) => OnResizeSwapchain?.Invoke(w, h);
         public void Present() { }
         public void Dispose() { }

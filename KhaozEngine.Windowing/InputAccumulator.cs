@@ -201,7 +201,11 @@ namespace KhaozEngine.Windowing
             {
                 captureChanged |= native.Reset;
                 if (captureChanged) delta = pointsDelta = Vector2.Zero;
-                else if (pointerCaptured && _cursorSampled) delta = pointsDelta = native.RelativePoints;
+                else if (_cursorSampled)
+                {
+                    pointsDelta = native.RelativePoints;
+                    delta = pointerCaptured ? native.RelativePoints : native.RelativePixels;
+                }
             }
             Vector2 position = pointerCaptured ? motion?.AnchorPixels ?? _captureAnchor : live;
             if (!_focused || pointerCaptured || captureChanged) _gestures.Clear();
@@ -235,7 +239,8 @@ namespace KhaozEngine.Windowing
             return input;
         }
 
-        internal readonly record struct PointerMotion(Vector2 RelativePoints, Vector2? AnchorPixels, bool Reset);
+        internal readonly record struct PointerMotion(
+            Vector2 RelativePoints, Vector2 RelativePixels, Vector2? AnchorPixels, bool Reset);
 
         // Framebuffer pixels per window point, with a default or non-positive component read as 1 so a delta
         // never divides by zero.

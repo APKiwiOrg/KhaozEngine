@@ -17,8 +17,9 @@ public sealed partial class AppWindow
     khaoz_platform_gamepad[] _nativePads = [];
     byte[] _nativeText = [];
     khaoz_platform_metrics _nativeMetrics;
-    int _nativePadCount;
+    int? _nativePadCount;
     Vector2 _nativeRelativePoints;
+    Vector2 _nativeRelativePixels;
     Vector2? _nativeAnchorPixels;
     bool _nativeResetMotion;
     readonly NativeGamepadReader _nativeGamepads = new();
@@ -97,6 +98,7 @@ public sealed partial class AppWindow
 
         if (overflow)
         {
+            _nativePadCount = null;
             ResetNativeInput(HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FOCUSED));
             bool captured = HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_CAPTURED);
             if (!captured || !_pointerCaptured) _nativeAnchorPixels = null;
@@ -173,7 +175,9 @@ public sealed partial class AppWindow
                 RecordNativeText(text.Slice(checked((int)e.text_offset), checked((int)e.text_bytes)));
                 break;
             case KHAOZ_PLATFORM_EVENT_MOUSE_MOVE:
-                if (_pointerCaptured) _nativeRelativePoints += new Vector2(e.dx, e.dy);
+                Vector2 relative = new(e.dx, e.dy);
+                _nativeRelativePoints += relative;
+                _nativeRelativePixels += relative * EventScale(e);
                 break;
             case KHAOZ_PLATFORM_EVENT_CAPTURE:
                 _pointerCaptured = e.code != 0;
@@ -203,7 +207,10 @@ public sealed partial class AppWindow
     }
 
     static Vector2 EventPosition(in khaoz_platform_event e) =>
-        new Vector2(e.x, e.y) * PointerMotionScale.Normalize(new Vector2(e.pixel_scale_x, e.pixel_scale_y));
+        new Vector2(e.x, e.y) * EventScale(e);
+
+    static Vector2 EventScale(in khaoz_platform_event e) =>
+        PointerMotionScale.Normalize(new Vector2(e.pixel_scale_x, e.pixel_scale_y));
 
     static bool CommandDown(in khaoz_platform_event e) =>
         (e.modifiers & (uint)(khaoz_platform_modifier.KHAOZ_PLATFORM_MOD_CONTROL |
@@ -234,11 +241,13 @@ public sealed partial class AppWindow
             m.bounds.width > 0 ? (float)m.drawable_width / m.bounds.width : 1f,
             m.bounds.height > 0 ? (float)m.drawable_height / m.bounds.height : 1f));
         Vector2 position = new Vector2(m.pointer_x, m.pointer_y) * scale;
-        var motion = new InputAccumulator.PointerMotion(_nativeRelativePoints, _nativeAnchorPixels, _nativeResetMotion);
-        var pads = _nativeGamepads.Read(_nativePads.AsSpan(0, _nativePadCount));
+        var motion = new InputAccumulator.PointerMotion(
+            _nativeRelativePoints, _nativeRelativePixels, _nativeAnchorPixels, _nativeResetMotion);
+        var pads = _nativePadCount is int count ? _nativeGamepads.Read(_nativePads.AsSpan(0, count)) : null;
         NativeInput = _accumulator.SnapshotWithPointerMotion(position, HasNativeFlag(m, KHAOZ_PLATFORM_WINDOW_POINTER_VALID),
             m.drawable_width, m.drawable_height, pads, _pointerCaptured, scale, motion);
         _nativeRelativePoints = Vector2.Zero;
+        _nativeRelativePixels = Vector2.Zero;
         _nativeResetMotion = false;
     }
 }

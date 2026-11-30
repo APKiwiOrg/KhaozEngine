@@ -6,8 +6,8 @@ Windowing and input foundation for KhaozEngine.
   frame loop. By default `Run(onFrame)` clears and presents around your callback. Each `Frame` gives `Dt`, an engine-native
   `InputState`, framebuffer size, and the GPU command list to draw into. `AppWindow.Scaled(...)` fits a
   design-sized window to the display.
-- The stock Silk.NET (GLFW) provider wires a text provider into `KhaozEngine.Platform.Clipboard` and unregisters it
-  before window teardown. The clipboard seam remains usable without a windowing dependency.
+- The stock Silk.NET (GLFW) provider wires a text provider into `KhaozEngine.Platform.Clipboard` and releases
+  its registration before window teardown. Only the current window's registration can clear the provider.
 - `GpuBackends` (18.0.0) - the one call that puts a graphics backend in the process, and the reason a repinned
   game needs no startup line of its own. `KhaozEngine.Gpu` builds no device since 18.0.0 and cannot reference a
   backend package without a dependency cycle, so something above that seam has to close it, and this package is
@@ -444,15 +444,19 @@ the SDL3 candidate for the process. It requires the platform domain in `KhaozEng
 The stock Silk.NET and GLFW path does not load the native runtime for windowing. On macOS,
 create and run the native window on the process main thread. On all desktop platforms, keep
 window operations and disposal on the UI owner thread.
+Windows that cannot supply native presentation handles throw `NativeWindowHandleException`, a
+`NotSupportedException` with reason `NoNativeHandles`.
 
 One blocking `Run` pumps SDL once per iteration and takes a separate input snapshot for each
 live window. Only the active window runs frame callbacks. The candidate feeds the same
 `InputState` and input filter as the stock provider. Committed Unicode stays available on
 empty frames. Relative capture keeps the cursor at its original hit-test position and zeros
-motion on both capture transitions. If the driver refuses to enable relative mode, the pointer
+motion on both capture transitions. A later cursor restore still updates the hit-test position,
+and movement uses SDL's reported deltas. If the driver refuses to enable relative mode, the pointer
 stays uncaptured until a new capture request. A focus loss releases keys, buttons and capture
 before refocus. Wheel events populate both legacy scroll axes and an event-time wheel gesture sample.
-Gamepad edges follow the connected controller instance, and rumble is a no-op.
+Gamepad edges follow the connected controller instance. A refused input batch exposes no gamepad
+sample. Rumble is a no-op.
 
 `Scaled` fits the hidden native window before creating presentation. A standalone
 `PrimaryScreenSize()` query returns `(0, 0)` until the owner thread has a live window.

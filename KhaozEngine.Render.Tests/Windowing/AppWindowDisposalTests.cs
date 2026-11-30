@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using KhaozEngine.Gpu;
+using KhaozEngine.Platform;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Windowing;
 using KhaozEngine.Windowing.Rumble;
@@ -14,6 +15,40 @@ namespace KhaozEngine.Tests.Windowing;
 [Collection("NativeDeviceLifecycle")]
 public sealed partial class AppWindowDisposalTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Disposing_a_window_that_does_not_own_the_clipboard_keeps_the_live_windows_provider(bool previouslyRegistered)
+    {
+        try
+        {
+            using (var live = HeadlessSilkWindow())
+            {
+                using (var closing = HeadlessSilkWindow())
+                {
+                    if (previouslyRegistered) closing.RegisterClipboardProvider(() => "older window", _ => true);
+                    live.RegisterClipboardProvider(() => "live window", _ => true);
+                }
+                Assert.Equal((true, "live window"), ClipboardInterop.ReadRegisteredText());
+            }
+            Assert.False(ClipboardInterop.ReadRegisteredText().Produced);
+        }
+        finally
+        {
+            Clipboard.ClearTextProvider();
+        }
+    }
+
+    static AppWindow HeadlessSilkWindow()
+    {
+        var device = new FakeGpuDevice();
+        var context = new GpuDeviceContext(device, null, null,
+            new GpuBackendSelection(device.Backend, GpuBackendSource.OsProbe, null), ownsDevice: true);
+        return AppWindow.CreateForTests(new Frame(), context, device.Factory.CreateCommandList(),
+            NoopRumble.Instance, DisposalProxy.Create<IInputContext>(() => { }),
+            DisposalProxy.Create<IWindow>(() => { }));
+    }
+
     [Theory]
     [InlineData("release", false)]
     [InlineData("release", true)]

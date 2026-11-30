@@ -132,7 +132,7 @@ public sealed partial class AppWindow
             khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_WIN32 => GpuWindowKind.Win32,
             khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_X11 => GpuWindowKind.X11,
             khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_WAYLAND => GpuWindowKind.Wayland,
-            _ => throw new NativeWindowException(WindowPlatformFailureReason.NoNativeHandles,
+            _ => throw new NativeWindowHandleException(
                 "The window did not return a recognized presentation handle."),
         };
         return new GpuWindowHandle(_nativeWindowKind, (nint)handles.window, (nint)handles.display);
@@ -279,7 +279,10 @@ public sealed partial class AppWindow
         {
             khaoz_last_error_message(bytes, (uint)buffer.Length);
             var detail = Marshal.PtrToStringUTF8((nint)bytes);
-            throw new NativeWindowException(reason, $"Could not {operation}. {detail}");
+            var message = $"Could not {operation}. {detail}";
+            if (reason == WindowPlatformFailureReason.NoNativeHandles)
+                throw new NativeWindowHandleException(message);
+            throw new NativeWindowException(reason, message);
         }
     }
 }

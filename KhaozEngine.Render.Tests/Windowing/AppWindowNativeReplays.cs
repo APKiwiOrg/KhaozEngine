@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -80,6 +81,9 @@ public partial class InputAccumulatorTests
         KeyDown(first, ScanCode.A);
         PlatformReplayProcess.Pointer(first, 12, 16, button: true);
         Wheel(first, 40);
+        uint pad = AttachPad();
+        Assert.NotEqual(0u, pad);
+        SetPad(pad, true, short.MinValue);
         int step = 0;
 
         window.Run(frame =>
@@ -90,6 +94,9 @@ public partial class InputAccumulatorTests
                 case 0:
                     Assert.True(input.IsDown(Key.A));
                     Assert.True(input.IsDown(MouseButton.Left));
+                    var heldPad = Assert.Single(input.Gamepads);
+                    Assert.True(heldPad.IsDown(GamepadButton.A));
+                    Assert.Equal(new Vector2(0, -1), heldPad.LeftStick);
                     Assert.Equal(10f, input.HorizontalScrollDelta);
                     Assert.Equal(-30f, input.ScrollDelta);
                     Assert.Equal(40, input.Gestures.Samples.Count);
@@ -104,6 +111,7 @@ public partial class InputAccumulatorTests
                     Assert.Equal(0f, consumed.ScrollDelta);
                     Assert.Equal(0f, consumed.HorizontalScrollDelta);
                     Assert.Equal(0f, secondary.NativeInput.ScrollDelta);
+                    DetachPad(pad);
                     Wheel(first, 1025);
                     Wheel(second);
                     Assert.Equal(0f, secondary.NativeInput.ScrollDelta);
@@ -114,6 +122,8 @@ public partial class InputAccumulatorTests
                     Assert.True(input.WasReleased(MouseButton.Left));
                     Assert.Empty(input.KeysDown);
                     Assert.Empty(input.MouseDown);
+                    Assert.Empty(input.Gamepads);
+                    Assert.Empty(secondary.NativeInput.Gamepads);
                     Assert.Equal(0f, input.ScrollDelta);
                     Assert.Empty(input.Gestures.Samples);
                     Assert.Equal(-0.75f, secondary.NativeInput.ScrollDelta);
@@ -221,12 +231,24 @@ public sealed partial class InputAccumulatorPointsTests
                     Assert.False(input.PointerCaptured);
                     Assert.True(input.WindowFocused);
                     Assert.Equal("\u00e9\U0001f33f", input.TextInput);
+                    PlatformReplayProcess.Pointer(id, anchor.X, anchor.Y);
+                    break;
+                case 5:
+                    Assert.Equal(anchor, input.MousePosition);
+                    Assert.Equal(Vector2.Zero, input.MouseDelta);
+                    Assert.Equal(Vector2.Zero, input.MouseDeltaPoints);
+                    PlatformReplayProcess.Pointer(id, anchor.X + 4, anchor.Y - 2, 4, -2);
+                    break;
+                case 6:
+                    Assert.Equal(anchor + new Vector2(4, -2), input.MousePosition);
+                    Assert.Equal(new Vector2(4, -2), input.MouseDelta);
+                    Assert.Equal(new Vector2(4, -2), input.MouseDeltaPoints);
                     window.Close();
                     break;
                 default: throw new InvalidOperationException("Unexpected replay frame.");
             }
         });
-        Assert.Equal(5, step);
+        Assert.Equal(7, step);
     }
 }
 
@@ -325,9 +347,15 @@ public sealed partial class AppWindowDisposalTests
 
     internal static void ReplayNativeDrawable()
     {
-        (uint Width, uint Height)? resized = null;
+        var resizeHistory = new List<(uint Width, uint Height)>();
+        (uint Width, uint Height)[]? firstDrawableSizes = null;
         using var window = CreateWindow("drawable replay",
-            new FakeGpuDevice { OnResizeSwapchain = (width, height) => resized = (width, height) });
+            new FakeGpuDevice
+            {
+                OnResizeSwapchain = (width, height) => resizeHistory.Add((width, height)),
+                OnAcquireSwapchainFramebuffer = () => firstDrawableSizes ??= resizeHistory.ToArray(),
+            });
+        window.RendererInitializesSwapchain = false;
         window.Show();
         uint id = Window("drawable replay");
         Focus(id);
@@ -340,7 +368,7 @@ public sealed partial class AppWindowDisposalTests
                 case 0:
                     Assert.True(frame.RenderSuppressed);
                     Assert.Equal((0, 0), (frame.Width, frame.Height));
-                    Assert.Null(resized);
+                    Assert.Empty(resizeHistory);
                     window.Resize(72, 54);
                     window.Resize(96, 72);
                     KeyDown(id, ScanCode.C);
@@ -348,13 +376,13 @@ public sealed partial class AppWindowDisposalTests
                 case 1:
                     Assert.True(frame.RenderSuppressed);
                     Assert.True(frame.Input.WasPressed(Key.C));
-                    Assert.Null(resized);
+                    Assert.Empty(resizeHistory);
                     Minimized(id, false);
                     break;
                 case 2:
                     Assert.False(frame.RenderSuppressed);
                     Assert.Equal((96, 72), (frame.Width, frame.Height));
-                    Assert.Equal((96u, 72u), resized);
+                    Assert.Equal(new[] { (96u, 72u) }, firstDrawableSizes);
                     window.Close();
                     break;
                 default: throw new InvalidOperationException("Unexpected replay frame.");
@@ -365,8 +393,9 @@ public sealed partial class AppWindowDisposalTests
 
     internal static void ReplayNativeHandleRefusal()
     {
-        var error = Assert.Throws<NativeWindowException>(() => new AppWindow("offscreen", 64, 48));
-        Assert.Equal(WindowPlatformFailureReason.NoNativeHandles, error.Reason);
+        var unsupported = Assert.ThrowsAny<NotSupportedException>(() => new AppWindow("offscreen", 64, 48));
+        Assert.Equal(WindowPlatformFailureReason.NoNativeHandles,
+            Assert.IsType<NativeWindowHandleException>(unsupported).Reason);
         Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
     }
 }

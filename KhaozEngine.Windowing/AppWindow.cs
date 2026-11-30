@@ -688,10 +688,7 @@ namespace KhaozEngine.Windowing
             ExceptionDispatchInfo? error = null;
             try { _nativeGestures?.Dispose(); }
             catch (Exception failure) { error ??= ExceptionDispatchInfo.Capture(failure); }
-            // Unregister the GLFW clipboard provider before GLFW is torn down so a later Clipboard call can
-            // never dereference this window's freed GLFW handle.
-            if (!UsesNativeWindow)
-                try { Clipboard.ClearTextProvider(); } catch { }
+            System.Threading.Interlocked.Exchange(ref _clipboardRegistration, null)?.Dispose();
             try { _rumble?.StopAll(); } catch { } // leave no motor buzzing after teardown
             try { _input?.Dispose(); } catch { }
             try { _frame.DisposeSubmission(); }

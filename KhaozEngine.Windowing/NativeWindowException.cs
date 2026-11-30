@@ -21,3 +21,11 @@ public sealed class NativeWindowException : InvalidOperationException
     internal NativeWindowException(WindowPlatformFailureReason reason, string message, Exception? inner = null)
         : base(message, inner) => Reason = reason;
 }
+
+/// <summary>The selected window cannot provide native presentation handles.</summary>
+public sealed class NativeWindowHandleException : NotSupportedException
+{
+    public WindowPlatformFailureReason Reason => WindowPlatformFailureReason.NoNativeHandles;
+
+    internal NativeWindowHandleException(string message) : base(message) { }
+}

@@ -125,6 +125,55 @@ class NativeCiTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             CHECK_RESULTS(results("ctest", invalid), suite, domains, native)
 
+    def test_sanitized_driver_step_keeps_leaks_on_and_requires_every_driver_case(self):
+        cases = [line for line in (SCRIPTS.parent / "ci/required-ctest/gpu.txt").read_text().splitlines()
+                 if line.startswith(("gpu.Device.", "gpu.Wait."))]
+        with tempfile.TemporaryDirectory() as directory:
+            temp = Path(directory)
+            fixture = temp / "ctest-fixture.py"
+            fixture.write_text("""
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+def options(variable):
+    return dict(option.split("=", 1) for option in os.environ[variable].split(":"))
+
+labels = sys.argv[sys.argv.index("-L") + 1]
+assert re.fullmatch(labels, "gpu-driver")
+assert not re.fullmatch(labels, "gpu-abi")
+assert os.environ["KE_VULKAN_DEVICE"] == "llvmpipe"
+assert options("ASAN_OPTIONS")["detect_leaks"] == "1"
+assert options("ASAN_OPTIONS")["abort_on_error"] == "1"
+assert options("UBSAN_OPTIONS")["halt_on_error"] == "1"
+leak_options = options("LSAN_OPTIONS")
+assert int(leak_options["exitcode"]) != 0
+suppressions = Path(leak_options["suppressions"]).read_text().splitlines()
+modules = {line.strip() for line in suppressions if line.strip() and not line.lstrip().startswith("#")}
+assert modules <= {"leak:libvulkan_lvp.so", "leak:libLLVM.so.20.1",
+                   "leak:libvulkan.so.1", "leak:libVkLayer_khronos_validation.so"}
+
+suite = ET.Element("testsuite")
+for case in json.loads(os.environ["NATIVE_DRIVER_CASES"]):
+    ET.SubElement(suite, "testcase", name=case, status="run")
+ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
+""")
+            ctest = temp / "ctest"
+            ctest.write_text('#!/bin/sh\nexec "$NATIVE_TEST_PYTHON" "$NATIVE_CTEST_FIXTURE" "$@"\n')
+            ctest.chmod(0o700)
+            env = {**os.environ, "PATH": f"{temp}{os.pathsep}{os.environ['PATH']}",
+                   "NATIVE_TEST_PYTHON": sys.executable, "NATIVE_CTEST_FIXTURE": str(fixture),
+                   "ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "halt_on_error=0"}
+            command = ["sh", str(SCRIPTS / "test-sanitized-gpu-driver.sh"), str(temp), str(temp / "driver.xml")]
+            for reported, expected in ((cases, 0), (cases[:-1], 1)):
+                with self.subTest(expected=expected):
+                    result = subprocess.run(command, env={**env, "NATIVE_DRIVER_CASES": json.dumps(reported)},
+                                            capture_output=True, text=True)
+                    self.assertEqual(expected, result.returncode, result.stderr)
+
     def test_gpu_manifest_rejects_an_empty_abi_or_driver_group(self):
         abi = "gpu.Abi.DescriptorSize"
         driver = "gpu.Device.BufferTransfer"

@@ -204,6 +204,13 @@ errors through device teardown. The lavapipe result gate requires both named pas
 and the corresponding Vulkan evidence in their TRX outputs. Product CI repeats the candidate run
 against the dedicated ASan and UBSan library and retains all three TRX results.
 
+The sanitized `gpu-driver` CTest roster runs on the pinned lavapipe driver with ASan, UBSan and
+LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only
+Mesa, LLVM, loader and validation-layer module suppressions. ASan and UBSan stay fatal in the
+managed golden. Candidate allocation stacks there include managed runtime frames, so suppressing
+those frames could mask native leaks. The golden's Vulkan validation checks for leaked Vulkan
+objects at destruction. Host-memory paths reached only through the managed host have no leak check.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -45,13 +46,19 @@ public sealed partial class CandidateTests
     {
         using var device = Open();
         var options = new GpuShaderCompileOptions(true);
-        GpuShaderRequest request = ObserveShaderRequest(() => Assert.Throws<VulkanFeatureException>(() =>
+        GpuShaderRequest request = ObserveShaderRequest(() =>
         {
-            if (compute)
-                device.Factory.CreateComputeShaderFromSpirv("compute source", options);
-            else
-                device.Factory.CreateShadersFromSpirv("vertex source", "fragment source", options);
-        }));
+            var error = Assert.Throws<VulkanFeatureException>(() =>
+            {
+                if (compute)
+                    device.Factory.CreateComputeShaderFromSpirv("compute source", options);
+                else
+                    device.Factory.CreateShadersFromSpirv("vertex source", "fragment source", options);
+            });
+            Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, error.Reason);
+            Assert.Equal(compute ? nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv)
+                : nameof(IGpuResourceFactory.CreateShadersFromSpirv), error.FeatureName);
+        });
         Assert.Equal(GpuBackendKind.VulkanNative, request.Backend);
         Assert.Equal(GpuShaderRequestRoute.LegacyGlsl, request.Route);
         Assert.Equal(options, request.Options);
@@ -69,6 +76,9 @@ public sealed partial class CandidateTests
         {
             var error = Assert.Throws<GpuCompiledShaderUnsupportedException>(() => device.Factory.CreateComputeShader(program));
             Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, error.Reason);
+            Assert.Equal(program.Id, error.ProgramId);
+            Assert.Equal(program.Variant, error.Variant);
+            Assert.Equal(typeof(CppGpuFactory), error.FactoryType);
         });
         Assert.Equal(GpuShaderRequestRoute.Bundled, request.Route);
         Assert.Equal(program.Id, request.ProgramId);

@@ -21812,9 +21812,10 @@ bind**, so a storage texture a dispatch wrote and a later draw samples needs no 
 rule already says (both in one list, the texture created `Storage | Sampled`). **Compute rule 2 is satisfied by
 one global memory barrier**, emitted before the first dispatch or draw that binds a storage buffer an earlier
 dispatch in the same recording wrote, with an open rendering scope ended first when that command is a draw. A
-read-only binding of a buffer no dispatch wrote costs nothing. **Since 17.40.0 the Linux default IS `GpuBackendKind.VulkanNative`**, and since 18.0.0 it is the only Vulkan
-implementation the engine has. The umbrellas carry the package and `AppWindow` registers it, so a Linux head
-boots on it with no call of its own. `KE_GRAPHICS_BACKEND=vulkan` names the retired incumbent and resolves here
+read-only binding of a buffer no dispatch wrote costs nothing. **Since 17.40.0 the Linux default is `GpuBackendKind.VulkanNative`.** Public registration uses the managed
+Vulkan provider. The umbrellas carry the package and `AppWindow` registers it, so a Linux head boots on it
+with no call of its own. The separate opt-in C++ candidate has a Product CI textured-scene gate.
+See the [native package README](../native/README.md#gpu-domain). `KE_GRAPHICS_BACKEND=vulkan` names the retired incumbent and resolves here
 with a WARN.
 
 **The `vulkan-native` CI leg exists now and is blocking**, verifying the shared `vulkan` goldens on lavapipe with

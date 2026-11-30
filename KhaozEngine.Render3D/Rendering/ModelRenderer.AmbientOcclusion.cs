@@ -24,12 +24,13 @@ internal sealed partial class ModelRenderer
         var rollbackLegacyDefaults = CaptureLegacyDefaultRollback();
         ModelMotionResources? oldMotion = _motion;
         var rollbackMotionShaders = oldMotion?.CaptureShaderRollback();
+        var rollback = new ModelOutputRollback(_retired);
         if (!key.Motion) _motion = null;
         default(OpaqueOutputState).Restore(this);
 
         try
         {
-            BuildPipelines(_gd.Factory, outputs);
+            BuildPipelines(_gd.Factory, outputs, rollback);
             if (ambient || old.Foliage is not null) EnsureFoliagePipeline();
             if (ambient || old.OpaqueFoliage is not null) OpaqueFoliagePipeline();
             if (ambient || old.PreparedFoliage is not null) EnsurePreparedFoliagePipeline();
@@ -65,8 +66,8 @@ internal sealed partial class ModelRenderer
             if (!keepModelShaders && _modelOutputShaders.Remove(key, out var failedShaders))
                 detached.Add(failedShaders);
 
-            ResourceConstruction.TryRelease(() => failed.Release());
-            ResourceConstruction.TryRelease(() => ReleaseFailedOutputs(detached));
+            failed.ReleaseAfterRefusal(rollback);
+            foreach (var resource in detached) rollback.ReleaseDependency(resource);
             throw;
         }
         AmbientOutputActive = ambient;
@@ -91,12 +92,6 @@ internal sealed partial class ModelRenderer
             ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueShaders, opaqueFoliage, detached);
             ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueMotionShaders, opaqueFoliageMotion, detached);
         };
-    }
-
-    void ReleaseFailedOutputs(List<IDisposable> detached)
-    {
-        foreach (var resource in detached)
-            if (!ResourceConstruction.TryRelease(resource.Dispose)) _retired.Retire(resource);
     }
 
     CompiledModelOutputShaders ModelOutputShaders(in GpuOutputDescription outputs)
@@ -205,7 +200,7 @@ internal sealed partial class ModelRenderer
             PreparedFoliage?.EnsureDeviceReady(); PreparedOpaqueFoliage?.EnsureDeviceReady();
         }
 
-        internal void Release(GpuRetireQueue? retired = null)
+        internal void Release(GpuRetireQueue retired)
         {
             var release = new ResourceRelease();
             Release(retired, ref release);
@@ -214,14 +209,41 @@ internal sealed partial class ModelRenderer
 
         internal void Release(GpuRetireQueue? retired, ref ResourceRelease release)
         {
-            foreach (var child in Resources())
-                release.TryFree(child, retired);
+            foreach (var pipeline in Pipelines())
+                release.TryFree(pipeline, retired);
+            release.TryFree(_preparedFoliageShaders, retired);
+            release.TryFree(_preparedOpaqueFoliageShaders, retired);
         }
 
-        ReadOnlySpan<IDisposable?> Resources() =>
-            new IDisposable?[] { _rigid, _dissolve, _cpuSkinnedMotion, _skinned, _skinnedDissolve, _splat,
+        internal void ReleaseAfterRefusal(ModelOutputRollback rollback)
+        {
+            foreach (var pipeline in Pipelines())
+                if (pipeline is not null) rollback.ReleasePipeline(pipeline);
+            rollback.ReleaseDependency(_preparedFoliageShaders);
+            rollback.ReleaseDependency(_preparedOpaqueFoliageShaders);
+        }
+
+        ReadOnlySpan<IGpuPipeline?> Pipelines() =>
+            new IGpuPipeline?[] { _rigid, _dissolve, _cpuSkinnedMotion, _skinned, _skinnedDissolve, _splat,
                 _tile, _tileRelief, _tileHex, _coverage, _coverageDissolve, _coverageMotion, _coverageDissolveMotion,
-                Foliage, OpaqueFoliage, PreparedFoliage, PreparedOpaqueFoliage, _preparedFoliageShaders,
-                _preparedOpaqueFoliageShaders };
+                Foliage, OpaqueFoliage, PreparedFoliage, PreparedOpaqueFoliage };
+    }
+
+    sealed class ModelOutputRollback(GpuRetireQueue retired)
+    {
+        internal bool HasDeferredPipeline { get; private set; }
+
+        internal void ReleasePipeline(IDisposable pipeline)
+        {
+            if (ResourceConstruction.TryRelease(pipeline.Dispose)) return;
+            retired.Retire(pipeline);
+            HasDeferredPipeline = true;
+        }
+
+        internal void ReleaseDependency(IDisposable? resource)
+        {
+            if (resource is not null && (HasDeferredPipeline || !ResourceConstruction.TryRelease(resource.Dispose)))
+                retired.Retire(resource);
+        }
     }
 }

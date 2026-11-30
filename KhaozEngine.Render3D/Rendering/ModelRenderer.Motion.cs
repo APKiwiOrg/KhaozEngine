@@ -44,9 +44,10 @@ internal sealed partial class ModelRenderer
         });
 
     static IGpuPipeline ReadyModelPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
-        IGpuShaderSet shaders, IGpuResourceLayout[] layouts, List<GpuVertexLayoutDescription> vertexLayouts)
+        IGpuShaderSet shaders, IGpuResourceLayout[] layouts, List<GpuVertexLayoutDescription> vertexLayouts,
+        ModelOutputRollback rollback)
     {
-        using var construction = new ResourceConstruction();
+        using var construction = new ResourceConstruction(releaseOnRollback: rollback.ReleasePipeline);
         var pipeline = construction.Own(OpaqueMotionPipeline(factory, outputs, shaders, layouts, vertexLayouts));
         construction.Commit();
         return pipeline;
@@ -54,16 +55,17 @@ internal sealed partial class ModelRenderer
 
     IGpuPipeline CreateRigidMotionPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
         GpuVertexLayoutDescription vertexLayout, GpuVertexLayoutDescription instanceLayout,
-        CompiledModelOutputShaders shaders)
+        CompiledModelOutputShaders shaders, ModelOutputRollback rollback)
     {
         ModelMotionResources motion = RequireMotion();
         return shaders.Select(outputs, "model.rigid", "model.rigid-motion", () => _shaders, () => motion.RigidShaders,
             set => ReadyModelPipeline(factory, outputs, set, [_layout, motion.RigidLayout],
-                [vertexLayout, instanceLayout, ModelMotionResources.SlotLayout]));
+                [vertexLayout, instanceLayout, ModelMotionResources.SlotLayout], rollback), rollback.ReleaseDependency);
     }
 
     IGpuPipeline CreateSkinnedPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
-        GpuVertexLayoutDescription vertexLayout, CompiledModelOutputShaders shaders, bool dissolve)
+        GpuVertexLayoutDescription vertexLayout, CompiledModelOutputShaders shaders, ModelOutputRollback rollback,
+        bool dissolve)
     {
         ModelMotionResources? motion = _motion;
         IGpuResourceLayout[] layouts = motion is null
@@ -73,14 +75,15 @@ internal sealed partial class ModelRenderer
             dissolve ? "model.skinned-dissolve-motion" : "model.skinned-motion",
             () => dissolve ? _skinnedDissolveShaders : _skinnedShaders,
             () => dissolve ? motion!.SkinnedDissolveShaders : motion!.SkinnedShaders,
-            set => ReadyModelPipeline(factory, outputs, set, layouts, [vertexLayout]));
+            set => ReadyModelPipeline(factory, outputs, set, layouts, [vertexLayout], rollback),
+            rollback.ReleaseDependency);
     }
 
     IGpuPipeline? _cpuSkinnedMotionPipeline;
 
     IGpuPipeline CreateCpuSkinnedMotionPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
         GpuVertexLayoutDescription vertexLayout, GpuVertexLayoutDescription instanceLayout,
-        CompiledModelOutputShaders shaders, bool dissolve)
+        CompiledModelOutputShaders shaders, ModelOutputRollback rollback, bool dissolve)
     {
         ModelMotionResources motion = RequireMotion();
         return shaders.Select(outputs, dissolve ? "model.rigid-dissolve" : "model.rigid",
@@ -88,7 +91,8 @@ internal sealed partial class ModelRenderer
             () => dissolve ? _dissolveShaders : _shaders,
             () => dissolve ? motion.CpuSkinnedDissolveShaders : motion.CpuSkinnedShaders,
             set => ReadyModelPipeline(factory, outputs, set, [_layout, motion.FrameLayout],
-                [vertexLayout, instanceLayout, ModelMotionResources.CpuPreviousLayout]));
+                [vertexLayout, instanceLayout, ModelMotionResources.CpuPreviousLayout], rollback),
+            rollback.ReleaseDependency);
     }
 
     /// <summary>Bind the pipeline non-dissolving CPU-skinned draws use: the rigid pipeline, as CPU skinning always has,

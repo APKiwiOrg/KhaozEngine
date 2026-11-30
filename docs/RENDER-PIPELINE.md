@@ -681,17 +681,20 @@ allocating its colour pair or binding the Fine resolve and update passes. See th
 [Fine colour store](design/TEMPORAL-RESOLVE.md#fine-colour-store) for the retry conditions. Each quality
 feature defines which request changes allow a retry.
 
-Effect, decal and model rebuilds keep the working pipelines until every replacement handle is device-ready.
-Direct3D 11 can defer native creation, so readiness is checked before publishing the complete set and
-queuing the outgoing resources for GPU-safe retirement. AO also prepares its extended graphics pipelines
-and blob pipeline before publishing the AO framebuffer. A refused replacement leaves the working set
-available for the next draw or a retry. During scene construction, post shader preflight runs before the
+Effect and decal replacements and required model pipelines reach device readiness before publication.
+Direct3D 11 can defer native creation, so this check keeps a usable set bound until its replacements are
+ready. An ordinary model rebuild defers joining compilation for optional pulled coverage, whose owner
+can retire if that join is refused. An AO replacement requires coverage readiness before publication.
+AO also prepares its extended graphics pipelines and blob pipeline before publishing the AO framebuffer.
+A refused required replacement leaves the working set available for the next draw or a retry. During
+scene construction, post shader preflight runs before the
 late effect owners and the shadow atlas settings commit after they succeed, so a refused construction
 leaves the caller's settings editable.
 
 If a model rebuild fails, it restores the live output and motion state and detaches newly selected shader
-sets. A detached set whose immediate release fails goes to the shared GPU retirement queue, so the next
-attempt can select a fresh set. Switching away from ambient diffuse retires its cached variants. A
+sets. A candidate pipeline whose immediate release fails goes to the shared GPU retirement queue ahead
+of the detached resources it references. A detached set whose own release fails also goes to the queue,
+so the next attempt can select a fresh set. Switching away from ambient diffuse retires its cached variants. A
 visibility-only output retains the non-ambient sets it can still use.
 
 Cascade and point atlas replacements prepare the pass and receiver bindings before committing the new

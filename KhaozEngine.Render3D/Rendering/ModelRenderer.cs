@@ -251,6 +251,7 @@ namespace KhaozEngine.Render3D.Rendering
             _retired = retired;
             _ownsRetired = ownsRetired;
             _ownsAtmosphere = atmosphere is null;
+            var rollback = new ModelOutputRollback(retired);
             try
             {
                 _gd = LitReceiverRequirements.RequireSupportedDevice(gd);
@@ -363,14 +364,15 @@ namespace KhaozEngine.Render3D.Rendering
                 CreateTileGroundResources(factory);
 
                 // Build the model + splat + tile-ground pipelines from the MRT outputs (rebuilt by SetOutputs when MSAA changes).
-                BuildPipelines(factory, modelOutputs);
+                BuildPipelines(factory, modelOutputs, rollback);
                 new OpaqueOutputState(this).EnsureDeviceReady();
                 AmbientOutputActive = AmbientDiffuseTarget.IsAttached(modelOutputs);
             }
             catch
             {
                 if (_gd is not null) ResourceConstruction.TryRelease(gd.WaitForIdle);
-                ResourceConstruction.TryRelease(Dispose);
+                if (rollback.HasDeferredPipeline && !_ownsRetired) retired.Retire(this);
+                else ResourceConstruction.TryRelease(Dispose);
                 throw;
             }
         }
@@ -379,7 +381,7 @@ namespace KhaozEngine.Render3D.Rendering
         public void SetOutputs(GpuOutputDescription modelOutputs) =>
             ReplaceModelOutputs(modelOutputs, AmbientDiffuseTarget.IsAttached(modelOutputs), strictCoverage: false);
 
-        void BuildPipelines(IGpuResourceFactory factory, GpuOutputDescription modelOutputs)
+        void BuildPipelines(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, ModelOutputRollback rollback)
         {
             bool temporal = MotionMath.IsTemporal(modelOutputs);
             if (temporal) _motion ??= new ModelMotionResources(_gd, _retired, _modelPrograms);
@@ -425,16 +427,18 @@ namespace KhaozEngine.Render3D.Rendering
                 });
 
             _pipeline = temporal
-                ? CreateRigidMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders)
+                ? CreateRigidMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders, rollback)
                 : shaders.Select(modelOutputs, "model.rigid", "model.rigid-motion", () => _shaders, () => RequireMotion().RigidShaders,
-                    set => ReadyModelPipeline(factory, modelOutputs, set, [_layout], [vertexLayout, instanceLayout]));
+                    set => ReadyModelPipeline(factory, modelOutputs, set, [_layout], [vertexLayout, instanceLayout], rollback),
+                    rollback.ReleaseDependency);
             _dissolvePipeline = temporal
-                ? CreateCpuSkinnedMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders, dissolve: true)
+                ? CreateCpuSkinnedMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders, rollback, dissolve: true)
                 : shaders.Select(modelOutputs, "model.rigid-dissolve", "model.cpu-skinned-dissolve-motion",
                     () => _dissolveShaders, () => RequireMotion().CpuSkinnedDissolveShaders,
-                    set => ReadyModelPipeline(factory, modelOutputs, set, [_layout], [vertexLayout, instanceLayout]));
+                    set => ReadyModelPipeline(factory, modelOutputs, set, [_layout], [vertexLayout, instanceLayout], rollback),
+                    rollback.ReleaseDependency);
             _cpuSkinnedMotionPipeline = temporal
-                ? CreateCpuSkinnedMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders, dissolve: false)
+                ? CreateCpuSkinnedMotionPipeline(factory, modelOutputs, vertexLayout, instanceLayout, shaders, rollback, dissolve: false)
                 : null;
 
             BuildSplatPipeline(factory, modelOutputs, vertexLayout, instanceLayout);
@@ -452,8 +456,8 @@ namespace KhaozEngine.Render3D.Rendering
                 new GpuVertexElement("BoneIndices", GpuVertexElementFormat.Float4),
                 new GpuVertexElement("BoneWeights", GpuVertexElementFormat.Float4),
                 new GpuVertexElement("Tangent", GpuVertexElementFormat.Float4));
-            _skinnedPipeline = CreateSkinnedPipeline(factory, modelOutputs, skinnedVertexLayout, shaders, dissolve: false);
-            _skinnedDissolvePipeline = CreateSkinnedPipeline(factory, modelOutputs, skinnedVertexLayout, shaders, dissolve: true);
+            _skinnedPipeline = CreateSkinnedPipeline(factory, modelOutputs, skinnedVertexLayout, shaders, rollback, dissolve: false);
+            _skinnedDissolvePipeline = CreateSkinnedPipeline(factory, modelOutputs, skinnedVertexLayout, shaders, rollback, dissolve: true);
         }
 
         /// <summary>

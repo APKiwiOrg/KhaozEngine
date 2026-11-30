@@ -6,6 +6,9 @@
 
 #include <array>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace khaoz::audio {
 namespace {
@@ -41,7 +44,8 @@ class DesktopOutput final : public OutputDevice {
     ma_context context_{};
     ma_device device_;
     std::optional<ma_device_id> endpoint_;
-    std::optional<std::string> alsa_route_;
+    std::string alsa_route_{};
+    bool alsa_route_known_ = false;
     std::atomic<bool> interrupted_{false};
     bool context_open_ = false;
     bool device_open_ = false;
@@ -65,7 +69,10 @@ class DesktopOutput final : public OutputDevice {
         }
 
         if (backend == ma_backend_alsa) {
-            alsa_route_ = read_alsa_route(context_);
+            if (auto route = read_alsa_route(context_)) {
+                alsa_route_ = std::move(*route);
+                alsa_route_known_ = true;
+            }
         } else {
             endpoint_ = default_playback(context_);
             if (!endpoint_) {
@@ -110,7 +117,8 @@ class DesktopOutput final : public OutputDevice {
             return true;
         }
         if (context_.backend == ma_backend_alsa) {
-            return alsa_route_changed(alsa_route_, read_alsa_route(context_));
+            const auto opened = alsa_route_known_ ? std::optional<std::string_view>{alsa_route_} : std::nullopt;
+            return alsa_route_changed(opened, read_alsa_route(context_));
         }
         const auto latest = default_playback(context_);
         return !latest || !endpoint_ || ma_device_id_equal(&*latest, &*endpoint_) == MA_FALSE;
@@ -133,7 +141,8 @@ class DesktopOutput final : public OutputDevice {
             context_open_ = false;
         }
         endpoint_.reset();
-        alsa_route_.reset();
+        alsa_route_.clear();
+        alsa_route_known_ = false;
     }
 };
 

@@ -4,6 +4,7 @@ The render arm of [KhaozEngine.Terrain](../KhaozEngine.Terrain): meshes chunks o
 renders the PBR splat-material layer, over the headless streaming core that now lives in `KhaozEngine.Terrain`
 itself (`TerrainStreamer`, `IChunkSink`, `ChunkBuildScheduler`, and friends - see that package's README).
 Kept separate from the render-free field so a server/sim never drags in `Render3D`. In the `Game3D` umbrella.
+The scene draws those materials with the bundled [terrain splat programs](../docs/SHADERS.md#lit-ground).
 
 ## Types
 

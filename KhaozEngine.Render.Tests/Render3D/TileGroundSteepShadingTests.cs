@@ -1,6 +1,6 @@
+using System.Text.RegularExpressions;
 using System;
 using System.Numerics;
-using System.Text.RegularExpressions;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -160,66 +160,23 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void The_glsl_block_declares_the_arrays_in_packing_order()
+        public void TheCompiledProjectionRenormalisesTheWeightsAfterDroppingFaintTaps()
         {
-            string frag = ShaderSources.TileGroundFrag;
-            int tint = frag.IndexOf("vec4 TintTiling[" + TileGroundMaterialConfig.MaxMaterials + "];", StringComparison.Ordinal);
-            int misc = frag.IndexOf("vec4 Misc;", StringComparison.Ordinal);
-            int triplanar = frag.IndexOf("vec4 Triplanar;", StringComparison.Ordinal);
-            int steep = frag.IndexOf("vec4 SteepBand[" + TileGroundMaterialConfig.MaxMaterials + "];", StringComparison.Ordinal);
-
-            Assert.True(tint >= 0 && misc > tint && triplanar > misc && steep > triplanar,
-                "TileGroundParams must declare TintTiling, Misc, Triplanar, SteepBand in that order, the order " +
-                "TileGroundMaterialConfig.BuildParams packs them.");
-            Assert.DoesNotContain("SteepBand", ShaderSources.TileGroundVert);
+            string hlsl = Render3DShaderBundle.Get("ground.tile").Fragment.Hlsl;
+            Assert.Matches(@"(\w+) = \1 / \(\1\.x \+ \1\.y \+ \1\.z\);", hlsl);
+            Assert.Matches(@"if\(.* <= 0\.001\d*f\)\s*\{\s*blend_\w+\[", hlsl);
         }
 
         [Fact]
-        public void The_material_tap_samples_with_explicit_gradients_only()
+        public void TheCompiledCompanionSamplesOneClampedLayer()
         {
-            // The taps run under data-dependent branches (the weight skip, the triplanar and companion branches),
-            // where an implicit texture() takes undefined derivatives. Every side tap is a swizzle of the hoisted
-            // dWx/dWy instead.
-            Match body = Regex.Match(ShaderSources.TileGroundFrag,
-                @"vec3 sampleMaterial\(.*?\n\}", RegexOptions.Singleline);
-            Assert.True(body.Success, "TileGroundFrag lost sampleMaterial.");
-            Assert.DoesNotContain("texture(", body.Value);
-            Assert.DoesNotContain("dFdx", body.Value);
-            Assert.Contains("sampleSlot(", body.Value);
-            Assert.Contains("vec2(wpAbs.z, -wpAbs.y)", body.Value);
-            Assert.Contains("vec2(wpAbs.x, -wpAbs.y)", body.Value);
-            Assert.Contains("vec3 dWx = dFdx(vWorldPos)", ShaderSources.TileGroundFrag);
-        }
-
-        [Fact]
-        public void Faint_projections_are_dropped_and_the_rest_renormalised_once_in_main()
-        {
-            // Skipping a faint tap inside sampleMaterial without renormalising darkened the ground just past the
-            // start and stepped when the tap switched on. The cut and the one renormalisation live in main, and the
-            // tap samples every positive weight, while a fragment below the start still takes the top tap alone.
-            string frag = ShaderSources.TileGroundFrag;
-            Assert.Contains("if (tw.x <= 0.001) { tw.x = 0.0; }", frag);
-            Assert.Contains("if (tw.y <= 0.001) { tw.y = 0.0; }", frag);
-            Assert.Contains("if (tw.z <= 0.001) { tw.z = 0.0; }", frag);
-            Assert.Contains("tw /= tw.x + tw.y + tw.z;", frag);
-
-            Match body = Regex.Match(frag, @"vec3 sampleMaterial\(.*?\n\}", RegexOptions.Singleline);
-            Assert.True(body.Success, "TileGroundFrag lost sampleMaterial.");
-            Assert.DoesNotContain("0.001", body.Value);
-            Assert.Contains("if (!tri) {", body.Value);
-            Assert.Contains("if (tw.y > 0.0)", body.Value);
-            Assert.Contains("if (tw.x > 0.0)", body.Value);
-            Assert.Contains("if (tw.z > 0.0)", body.Value);
-        }
-
-        [Fact]
-        public void The_companion_is_one_hop_and_clamped_to_the_real_layers()
-        {
-            string frag = ShaderSources.TileGroundFrag;
-            Assert.Contains("vec4 sb = SteepBand[sl];", frag);
-            Assert.Contains("sampleMaterial(clamp(int(sb.x - 0.5), 0, maxSlot)", frag);
-            Assert.Contains("float s = 1.0 - smoothstep(sb.y, sb.z, ny);", frag);
-            Assert.Contains("float triFade = 1.0 - smoothstep(Triplanar.y, Triplanar.x, ny);", frag);
+            string hlsl = Render3DShaderBundle.Get("ground.tile").Fragment.Hlsl;
+            var companion = Regex.Match(hlsl, @"float3 sampleTileWithCompanion_\d+\([^)]*\)\s*\{(?<body>[\s\S]*?)\n\}");
+            Assert.True(companion.Success);
+            string body = companion.Groups["body"].Value;
+            Assert.Matches(@"smoothstep\(\w+\.y, \w+\.z, \w+\)", body);
+            Assert.Matches(@"sampleTileMaterial_\d+\(clamp\(int\(\w+ - 0\.5f\), int\(0\), maxSlot_\d+\)", body);
+            Assert.DoesNotContain("sampleTileWithCompanion", body);
         }
     }
 }

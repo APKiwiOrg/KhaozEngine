@@ -30,7 +30,7 @@ public sealed class AtmosphereRendererTests
         {
             (ShaderSources.ModelFrag, 11), (ShaderSources.ModelDissolveFrag, 11),
             (ShaderSources.SkinnedModelFrag, 4), (ShaderSources.SkinnedModelDissolveFrag, 4),
-            (ShaderSources.SplatFrag, 3), (ShaderSources.TileGroundFrag, 3), (ShaderSources.FoliageOpaqueFrag, 7),
+            (ShaderSources.FoliageOpaqueFrag, 7),
         })
         {
             Assert.Contains($"layout(std140, set=0, binding={prefix}) uniform Atmosphere", source);
@@ -49,8 +49,6 @@ public sealed class AtmosphereRendererTests
     [InlineData("Foliage", 11)]
     [InlineData("SkinnedModel", 4)]
     [InlineData("SkinnedModelDissolve", 4)]
-    [InlineData("Splat", 3)]
-    [InlineData("TileGround", 3)]
     [InlineData("Water", 7)]
     public void ConsumerReflection_PinsSharedSlots(string program, int prefix)
     {
@@ -61,8 +59,6 @@ public sealed class AtmosphereRendererTests
             "Foliage" => (ShaderSources.FoliageVert, ShaderSources.ModelFrag),
             "SkinnedModel" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag),
             "SkinnedModelDissolve" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag),
-            "Splat" => (ShaderSources.SplatVert, ShaderSources.SplatFrag),
-            "TileGround" => (ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag),
             "Water" => (ShaderSources.WaterVert, ShaderSources.WaterFrag),
             _ => throw new ArgumentOutOfRangeException(nameof(program)),
         };
@@ -71,7 +67,7 @@ public sealed class AtmosphereRendererTests
         var pair = SpirvCrossCompile.VertexFragmentToMsl(vertexBytes, fragmentBytes, program);
         var elements = pair.Reflection.ResourceLayouts[0].Elements;
         bool waterReceiver = program is "Model" or "ModelDissolve" or "Foliage" or "SkinnedModel"
-            or "SkinnedModelDissolve" or "Splat" or "TileGround";
+            or "SkinnedModelDissolve";
         // The rigid model layout ends with the five-element material tail (#1776), after the water bindings.
         int materialTail = prefix == 11 ? 5 : 0;
         Assert.Equal(prefix + 3 + (program == "Water" ? 7 : prefix == 11 ? 1 : 0)
@@ -132,12 +128,13 @@ public sealed class AtmosphereRendererTests
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
         using var sceneBindings = new AtmosphereBindings(device);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         var bindings = borrowed ? sceneBindings : null;
         var output = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
         using (var billboards = new BillboardRenderer(device, output, bindings))
-        using (var trails = new TrailRenderer(device, ModelTargets.Base, bindings))
-        using (var beams = new BeamRenderer(device, ModelTargets.Base, bindings))
-        using (var textured = new TexturedBillboardRenderer(device, ModelTargets.Base, bindings))
+        using (var trails = new TrailRenderer(device, ModelTargets.Base, retired, bindings))
+        using (var beams = new BeamRenderer(device, ModelTargets.Base, retired, bindings))
+        using (var textured = new TexturedBillboardRenderer(device, ModelTargets.Base, retired, bindings))
         {
             using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));

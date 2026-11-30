@@ -115,8 +115,9 @@ so nothing in the upload path moves.
   quarter cuts. It never reaches into neighbouring tiles: a vertex carries one overlay slot, so a tile beside two
   different overlays could not carry both, and the underlay tiles' meshes, coarse cells and raycast surfaces stay
   untouched by overlay authoring. The material's `feather.breakup` and its height map make the inward edge read
-  naturally instead: the relief program wanders the edge by world-space noise and lets the higher surface win
-  along it (`TileGroundRelief` in the Render3D README). Adjacent same-material overlays and uncovered same-material ground count as continuations.
+  naturally instead. The [bundled relief programs](../docs/SHADERS.md#lit-ground) vary the edge by world-space
+  noise and let the higher surface win along it. Adjacent same-material overlays and uncovered same-material
+  ground count as continuations.
   Mark the whole intended connected transition to avoid an abrupt change back to a hard edge.
   Feathered full overlays expose their underlay to the corner-material vote. The four underlay slots retain
   their normal weights, scaled by the inverse overlay coverage, and `Tangent.w` names the overlay slot plus

@@ -24,8 +24,9 @@ public sealed class InteriorCutHighlightTests
         var factory = (FakeGpuResourceFactory)device.Factory;
         using var outline = new TargetOutlineRenderer(device,
             new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         using var silhouette = new SilhouetteRenderer(device, new GpuOutputDescription(null,
-            GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R16G16B16A16Float));
+            GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R16G16B16A16Float), retired);
         using var first = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
         using var second = factory.CreateTexture(GpuTextureDescription.Texture2D(2, 2,
@@ -51,8 +52,9 @@ public sealed class InteriorCutHighlightTests
         using var device = new FakeGpuDevice();
         using var outline = new TargetOutlineRenderer(device,
             new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         using var silhouette = new SilhouetteRenderer(device, new GpuOutputDescription(null,
-            GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R16G16B16A16Float));
+            GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R16G16B16A16Float), retired);
         using var vertices = device.Factory.CreateBuffer(new GpuBufferDescription(1024, GpuBufferUsage.VertexBuffer));
         using var indices = device.Factory.CreateBuffer(new GpuBufferDescription(64, GpuBufferUsage.IndexBuffer));
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
@@ -98,7 +100,7 @@ public sealed class InteriorCutHighlightTests
     }
 
     [Fact]
-    public void SkinnedOutlineStringsAndLayoutStayUncut()
+    public void PulledCoverageKeepsTheUncutMaskFragments()
     {
         string[] hashes = ["15d621e885b974b81bf3a1c0aae39072d7d7ced5385c8fc1f8e90d913ae5d7d7",
             "f9d5eca8d61be1ac33e3e3896e6c9dcea192e41f8fec23230f84b32e6abd3200"];
@@ -108,21 +110,7 @@ public sealed class InteriorCutHighlightTests
             string fragment = fragments[i];
             Assert.DoesNotContain("interiorCut", fragment);
             Assert.Equal(hashes[i], Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(fragment.ReplaceLineEndings("\n")))));
-            var pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.TargetOutlineSkinnedMaskVert, fragment);
-            Assert.Equal(3, pair.Reflection.ResourceLayouts.Length);
-            Assert.Equal(GpuResourceKind.UniformBuffer, Assert.Single(pair.Reflection.ResourceLayouts[2].Elements).Kind);
         }
-        foreach (string fragment in new[] { ShaderSources.TargetOutlineRigidFullMaskFrag, ShaderSources.TargetOutlineRigidVisibleMaskFrag })
-        {
-            Assert.Contains(ShaderSources.InteriorCutGlsl, fragment);
-            Assert.Contains("if (Params.w > 0.5 && interiorCut(vWorldPos)) discard;", fragment);
-            var pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.TargetOutlineMaskVert, fragment);
-            Assert.Equal(new[] { GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler },
-                pair.Reflection.ResourceLayouts[2].Elements.Select(element => element.Kind));
-        }
-        Assert.Contains("if (Params.y > 0.5 && interiorCut(vWorldPos)) discard;", ShaderSources.SilhouetteFrag);
-        Assert.Contains("if (Params.y > 0.5 && interiorCut(vWorldPos)) discard;", ShaderSources.SilhouetteMotionFrag);
-        Assert.Contains("vWorldPos = world.xyz;", ShaderSources.SilhouetteVert);
     }
 
     static T Read<T>(byte[] image, int offset) where T : unmanaged => MemoryMarshal.Read<T>(image.AsSpan(offset));

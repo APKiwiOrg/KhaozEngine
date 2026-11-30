@@ -29,7 +29,6 @@ public sealed class IndirectFrameTailTests
     [
         ShaderSources.ModelFrag, ShaderSources.ModelDissolveFrag,
         ShaderSources.SkinnedModelFrag, ShaderSources.SkinnedModelDissolveFrag,
-        ShaderSources.SplatFrag, ShaderSources.TileGroundFrag,
     ];
 
     internal static void VerifyLitFragmentTail()
@@ -46,8 +45,7 @@ public sealed class IndirectFrameTailTests
     {
         foreach (string fragment in LitFragments)
         {
-            string normal = fragment == ShaderSources.TileGroundFrag ? "Ngeo" : "N";
-            Assert.Contains($"indirectDiffuse({normal}, vWorldPos) + diffuse", fragment);
+            Assert.Contains("indirectDiffuse(N, vWorldPos) + diffuse", fragment);
             Assert.DoesNotContain("Ambient.rgb + diffuse", fragment);
         }
     }

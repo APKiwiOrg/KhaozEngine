@@ -8,7 +8,9 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
 
 Custom GPU factories and decorators used by `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
 must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled graphics
-programs, including lit models and shadow casters. This applies even when optional post effects are disabled.
+programs. Initial scene construction loads lit models, splat and plain tile ground, shadow casters, the
+silhouette hull, and the rigid and skinned target outline masks and composite. Relief tile ground and its
+hex variant load on demand.
 See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
 The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3D passes, including effects,
 overlays, ground decals and AO blob shadows.
@@ -306,8 +308,8 @@ overlays, ground decals and AO blob shadows.
     companion's own companion is never followed. `TileGroundMaterialConfig.BuildParams` refuses a companion that
     names its own layer, names a slot outside the set, carries a band that does not rise strictly inside
     (0, 90) degrees, or carries one whose two ends pack to the same cosine. `Scene3D.LoadTileGroundMaterial` packs
-    the params before it creates any GPU resource, so a refused set leaks nothing. Every derivative stays hoisted into uniform control flow and every side tap is a
-    `textureGrad`.
+    the params before it creates any GPU resource, so a refused set leaks nothing. World-position
+    derivatives are taken before the material branches, and each projection samples with explicit gradients.
     Repeated active corner or overlay roles reuse the complete sample for their clamped slot ID, including its
     steep companion. Each role keeps its original weight threshold and ordered weighted addition. Equal-slot
     weights are never combined, so the optimization preserves rounding and output pixels.
@@ -315,9 +317,8 @@ overlays, ground decals and AO blob shadows.
     and hex-tiling, on `TileGroundLayerImage`: `SurfaceRgba` with `NormalMapped` and `RoughnessMapped`,
     `HeightMapped`, `HeightBlendSharpness`, `FeatherBreakup` and `AntiTiling`. Load them with
     `LoadTileGroundMaterial(width, height, layers, surfaceWidth, surfaceHeight, baseSpecStrength, sampler)`.
-    - **Nothing changes for a set that uses none of it.** `TileGroundRelief.UsesRelief` is false, the set loads
-      exactly as before and its meshes draw through the unchanged plain program, so a consumer that ships no maps
-      keeps today's shader, pixels and cost. Its shader hash rows did not move when the relief programs landed.
+    - **Sets with only plain layers.** `TileGroundRelief.UsesRelief` is false. These sets use the plain material
+      layout and draw through `ground.tile` or `ground.tile-motion`.
     - **A mesh draws with the cheapest program its slots need.** A relief set also keeps a plain-program resource
       set, and `LoadMesh(mesh, material)` reads every slot the mesh names in its five lanes (map-less lanes
       included, read the way the fragment reads them) and picks the plain program when it names no relief layer,

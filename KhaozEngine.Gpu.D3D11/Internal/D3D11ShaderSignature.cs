@@ -30,43 +30,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         public override string ToString() => Name + Index.ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>
-    /// DECISION S5, THE ENFORCED HALF. A compiled vertex shader's <c>TEXCOORD</c> input indices must run
-    /// contiguously from 0, and this is the pure rule that says so, with the two production incidents behind it.
-    ///
-    /// <para>
-    /// WHAT GOES WRONG. SPIRV-Cross drops a vertex input the vertex stage does not READ, and it names each
-    /// surviving input <c>TEXCOORD&lt;location&gt;</c> from the SPIR-V location decoration, so dropping the middle
-    /// of a declared range leaves a hole in the emitted signature. FXC and WARP miscompile a holed input
-    /// signature, and neither says so. It happened twice, both times on Direct3D 11 only, both times tolerated by
-    /// Metal and Vulkan:
-    /// </para>
-    /// <list type="bullet">
-    /// <item><description><c>ShaderSources.Shadow.cs</c>: the shadow depth vertex reads only Position and
-    /// IModel0 to 3, so locations 1 to 4 and 9 to 11 were dropped, leaving <c>TEXCOORD0</c> then
-    /// <c>TEXCOORD5</c> to <c>8</c>. Building that pipeline at scene construction corrupted WARP so the MAIN
-    /// model and splat passes rendered no colour at all, with silhouette, normal and depth intact.</description>
-    /// </item>
-    /// <item><description><c>ShaderSources.Terrain.cs</c>: the interpolant twin. A fragment-unused interpolant
-    /// sat below the live block, was dropped, and the highest live interpolant then read garbage, blowing the
-    /// terrain to flat white.</description></item>
-    /// </list>
-    /// <para>
-    /// BOTH WORKAROUNDS STAY. The native backend uses the SAME SPIRV-Cross and the SAME FXC, so it inherits the
-    /// gap intolerance unchanged. The fix in a shader is always
-    /// one of two shapes: a negligible-but-live SINK that reads every declared input so none is dropped (the
-    /// shadow vertices), or ORDERING the interpolants so the used ones form a gap-free prefix (the terrain
-    /// vertex). They come out with SPIRV-Cross, not before.
-    /// </para>
-    /// <para>
-    /// WHY A PURE FUNCTION OVER A SEMANTIC LIST rather than something that reflects a shader itself. It runs at
-    /// two sites: the shader path checks every module it compiles, and pipeline creation checks the vertex
-    /// bytecode the input layout is validated against, so a shader set that came from the disk cache and never
-    /// passed through a compiler in this process is checked too. Both sites are Windows-only and reflect through
-    /// <see cref="D3D11Fxc"/>. Keeping the RULE separate from the reflection is what lets the rule be tested
-    /// headlessly on every platform, which matters because the rule is the part with the interesting cases.
-    /// </para>
-    /// </summary>
+    /// <summary>Rejects gaps in user vertex semantics that FXC and WARP can miscompile.</summary>
     internal static class D3D11ShaderSignature
     {
         /// <summary>The semantic SPIRV-Cross emits for a user vertex input.</summary>
@@ -87,19 +51,14 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             if (problem is null) return;
 
             throw new ShaderValidationException(ShaderValidationRefusal.D3D11UserSemanticHole,
-                $"{label}: the compiled vertex input signature is {problem}. FXC and WARP miscompile a holed "
-                + $"{UserSemantic} sequence SILENTLY, and it has cost this engine two production incidents (the "
-                + "shadow depth pass corrupted WARP so the main passes rendered no colour, and the terrain blew "
-                + "to flat white). SPIRV-Cross drops a vertex input the vertex stage never reads, so the fix is "
-                + "in the GLSL: read every declared input with a negligible live weight (the sink in "
-                + "ShaderSources.Shadow.cs), or order the interpolants so the used ones form a gap-free prefix "
-                + "(the note in ShaderSources.Terrain.cs). Do not renumber the engine-side vertex layout to "
-                + "match the hole: the hole is what miscompiles.")
+                $"{label}: the compiled vertex input signature is {problem}. FXC and WARP can miscompile gaps. "
+                + "Use live reads to keep intermediate inputs in the signature, as in ShaderSources.Shadow.cs "
+                + "and Shaders/ground/splat.slang. Keep the engine vertex layout aligned with the mesh streams.")
             {
                 Label = label,
                 Semantic = UserSemantic,
                 FirstMissingIndex = FirstMissingIndex(signature),
-                RepairSourcePaths = Array.AsReadOnly(new[] { "ShaderSources.Shadow.cs", "ShaderSources.Terrain.cs" }),
+                RepairSourcePaths = Array.AsReadOnly(new[] { "ShaderSources.Shadow.cs", "Shaders/ground/splat.slang" }),
             };
         }
 

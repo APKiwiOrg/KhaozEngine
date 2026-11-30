@@ -20,18 +20,12 @@ public static partial class ShippedShaderPrograms
         foreach (ShippedGraphicsProgram program in BaseGraphicsPrograms())
         {
             bool lit = program.Name is "Foliage" or "PreparedFoliage" or "PreparedFoliageMotion" or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion"
-                or "Splat" or "TileGround" or "TileGroundRelief" or "TileGroundReliefHex"
-
-                or "FoliageOpaque" or "FoliageOpaqueMotion" or "FoliageMotion" or "SplatMotion" or "TileGroundMotion"
-                or "TileGroundReliefMotion" or "TileGroundReliefHexMotion";
-            bool preserve = program.Name == "SilhouetteMotion";
-            if (!lit && !preserve) continue;
+                or "FoliageOpaque" or "FoliageOpaqueMotion" or "FoliageMotion";
+            if (!lit) continue;
             yield return new(program.Name + "Visibility", program.VertexGlsl,
                 ShadowVisibilityTargets.Fragment(program.FragmentGlsl,
-                    program.Name.Contains("Motion", StringComparison.Ordinal), preserve), program.WaterVolumeBinding);
+                    program.Name.Contains("Motion", StringComparison.Ordinal)), program.WaterVolumeBinding);
         }
-        yield return new("SilhouetteVisibility", ShaderSources.SilhouetteVert,
-            ShadowVisibilityTargets.Fragment(ShaderSources.SilhouetteFrag, false, preserve: true));
         foreach (ShippedGraphicsProgram program in TemporalDetailPrograms()) yield return program;
     }
 }

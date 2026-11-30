@@ -46,12 +46,14 @@ namespace KhaozEngine.Render3D.Rendering
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
-        public BeamRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, AtmosphereBindings? atmosphere = null)
+        public BeamRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired,
+            AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
             var factory = gd.Factory;
-            using var construction = new ResourceConstruction(gd.WaitForIdle);
-            _pipelines = construction.Own(new EffectModelPipelines(factory, "effects.beam", "effects.beam-motion", modelOutputs, out var shaders));
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+            _pipelines = new EffectModelPipelines(factory, "effects.beam", "effects.beam-motion",
+                modelOutputs, construction, out var shaders);
 
             _ownsAtmosphere = atmosphere is null;
             _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
@@ -61,7 +63,7 @@ namespace KhaozEngine.Render3D.Rendering
                 new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment)))));
             _set = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo))));
 
-            _pipelines.Initialize(shaders, selected => BuildPipeline(factory, modelOutputs, selected));
+            _pipelines.Initialize(shaders, construction, selected => BuildPipeline(factory, modelOutputs, selected));
             construction.Commit();
         }
 

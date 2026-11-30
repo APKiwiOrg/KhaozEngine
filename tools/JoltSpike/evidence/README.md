@@ -77,8 +77,9 @@ The physics determinism-off variant provides the flag comparison. Cloth builds a
 reference host for each pass with matching probe settings. The scoring build checks the
 compiled adapter, cost tool and fallback DLLs for attribution members. The receipt attests
 each managed cloth probe configuration. The job stamps and uploads the scoring artifact
-before building or running attribution. The collector can retain verified scoring evidence
-if attribution stops. Qualification requires both artifacts.
+before building or running attribution. The collector authenticates all approved cost
+runs before grading. The receipt keeps the verified artifacts and reports a failure
+with its run. Qualification requires both passes for each approved run.
 
 Cloth uses the two-support owner and 31 layered peers in the 32-wearer cohort. The untimed
 receipt keeps distinct layered frame-zero controls and the 60 Hz reference endpoint refusal.
@@ -88,7 +89,10 @@ added CPU median, p95 and warm allocation grades. The scorer checks both baselin
 an excluded reference endpoint. The attribution receipt adds native work and fixed per-frame
 phase totals with exclusive wall ticks and switch counts. A trace refusal retains its frame
 and structured reason while subsequent observations continue. The collector matches attribution
-frame identities and counts to scoring and checks that its samples cover every accepted observation.
+frame identities and counts to scoring and checks that its samples cover every accepted
+observation. Each accepted attribution frame needs a measured caller window, six measured
+phase totals and native work counters. Body-only and full-fallback frames record zero native
+work. Worker CPU fields can be null when no worker measurement is available.
 
 Qualification also needs the full renderer preparation window and the closing-contact velocity
 and backstop friction fixes. The cloth cost job allows 150 minutes for both builds and

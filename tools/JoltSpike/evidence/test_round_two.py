@@ -103,6 +103,52 @@ def cloth_fixture(sizes, failed_baseline=False):
             "observations": observations, "samples": samples}
 
 
+def cloth_cost_archives(rid, run_id, recipe):
+    from campaign import parse_ref
+
+    ref = f"refs/heads/m3-campaign/cloth/{rid}/on/3/w1"
+    isa = "NEON" if rid == "osx-arm64" else "SSE2"
+    flags = 27 if rid == "osx-arm64" else 23
+    digest = collector.sha256(recipe)
+    runner = {"run": str(run_id), "attempt": "2", "job": "cost", "name": "host"}
+    binary, database = b"library", b"database"
+    native_hash = collector.sha256(binary)
+    files = {}
+    for mode in ("scoring", "attribution"):
+        probes = mode == "attribution"
+        audit = {"sha": HEAD, "rid": rid, "compileCommandsHash": collector.sha256(database),
+                 "artifactHash": native_hash, "runner": runner, "determinism": "on", "instrumented": probes,
+                 "floatingPoint": "precise/no-contraction", "instructionSet": isa}
+        audit_bytes = json.dumps(audit).encode()
+        approval = {"request": {"sha": HEAD, "rid": rid, "artifactHash": native_hash, "runner": runner,
+                                "determinism": "on", "auditHash": collector.sha256(audit_bytes),
+                                "fixtureHash": digest, "workload": "cloth", "pass": mode, "count": "3"},
+                    "build": audit, "samples": 3}
+        files.update({f"{mode}-audit.json": audit_bytes, f"{mode}-compile_commands.json": database,
+                      f"{mode}-{collector.NATIVE_FILES[rid]}": binary, f"{mode}-managed.dll": b"managed",
+                      f"{mode}-adapter.dll": b"adapter", f"{mode}-bepu.dll": b"bepu",
+                      f"{mode}-runtime.txt": b"runtime", f"{mode}-fallback-host.dll": b"reference",
+                      f"{mode}.json": json.dumps({"approval": approval, "binaryFlags": flags + 32 * probes,
+                                                   "managedProbes": probes,
+                                                   "host": {"rid": rid, "configuration": "Release"},
+                                                   "mode": "measure",
+                                                   "result": {"pass": mode, "fallbackHostProbes": probes,
+                                                              "clothProbes": {"adapter": probes, "costTool": probes}}}).encode()})
+    manifest = {"source": HEAD, "event_sha": HEAD, "input_sha256": RECIPE, "kind": "cost-cloth",
+                "rid": rid, "configuration": "Release", "run": run_id, "attempt": 2,
+                "job": "cost", "runner": "host", **RUNNER, "arch": rid.split("-")[1],
+                "campaign": {**parse_ref(ref), "sha": HEAD, "ref": ref, "run": run_id, "attempt": 2,
+                             "recipe_sha256": digest}}
+    archives = {}
+    for mode in ("scoring", "attribution"):
+        members = {key: value for key, value in files.items() if key.startswith(mode)}
+        members["recipe"] = recipe
+        hashes = {key: collector.sha256(value) for key, value in members.items()}
+        members["identity.json"] = json.dumps({**manifest, "files": hashes})
+        archives[mode] = members
+    return archives
+
+
 class RoundTwoContracts(unittest.TestCase):
     def test_duplicate_bepu_row_cannot_replace_world_anchor_rebase(self):
         control = CandidateArchive(False)
@@ -181,45 +227,13 @@ class RoundTwoContracts(unittest.TestCase):
             self.assertEqual(evidence.proof["smoke-osx-arm64"]["smoke_step_exit"], 0)
 
     def test_executed_campaign_recipe_is_verified_against_approval(self):
-        from campaign import parse_ref
-
         api = OfflineActions()
         api.rows.clear()
         api.archives.clear()
-        ref = "refs/heads/m3-campaign/cloth/linux-x64/on/3/w1"
-        api.run.update(event="push", head_branch=ref.removeprefix("refs/heads/"),
+        api.run.update(event="push", head_branch="m3-campaign/cloth/linux-x64/on/3/w1",
                        path=".github/workflows/m3-jolt-campaign.yml")
         recipe = b'{"cpuBudgetMilliseconds":2}'
         digest = collector.sha256(recipe)
-        runner = {"run": "12", "attempt": "2", "job": "cost", "name": "host"}
-        binary, database = b"library", b"database"
-        native_hash = collector.sha256(binary)
-        files = {}
-        for mode in ("scoring", "attribution"):
-            probes = mode == "attribution"
-            audit = {"sha": HEAD, "rid": "linux-x64", "compileCommandsHash": collector.sha256(database),
-                     "artifactHash": native_hash, "runner": runner, "determinism": "on", "instrumented": probes,
-                     "floatingPoint": "precise/no-contraction", "instructionSet": "SSE2"}
-            audit_bytes = json.dumps(audit).encode()
-            approval = {"request": {"sha": HEAD, "rid": "linux-x64", "artifactHash": native_hash, "runner": runner,
-                                    "determinism": "on", "auditHash": collector.sha256(audit_bytes),
-                                    "fixtureHash": digest, "workload": "cloth", "pass": mode, "count": "3"},
-                        "build": audit, "samples": 3}
-            files.update({f"{mode}-audit.json": audit_bytes, f"{mode}-compile_commands.json": database,
-                          f"{mode}-libkhaoz_native.so": binary, f"{mode}-managed.dll": b"managed",
-                          f"{mode}-adapter.dll": b"adapter", f"{mode}-bepu.dll": b"bepu",
-                          f"{mode}-runtime.txt": b"runtime", f"{mode}-fallback-host.dll": b"reference",
-                          f"{mode}.json": json.dumps({"approval": approval, "binaryFlags": 23 + 32 * probes,
-                                                       "managedProbes": probes,
-                                                       "host": {"rid": "linux-x64", "configuration": "Release"},
-                                                       "mode": "measure",
-                                                       "result": {"pass": mode, "fallbackHostProbes": probes,
-                                                                  "clothProbes": {"adapter": probes, "costTool": probes}}}).encode()})
-        manifest = {"source": HEAD, "event_sha": HEAD, "input_sha256": RECIPE, "kind": "cost-cloth",
-                    "rid": "linux-x64", "configuration": "Release", "run": 12, "attempt": 2,
-                    "job": "cost", "runner": "host", **RUNNER,
-                    "campaign": {**parse_ref(ref), "sha": HEAD, "ref": ref, "run": 12, "attempt": 2,
-                                 "recipe_sha256": digest}}
         jobs = [{"id": 1, "name": "Test: cost-cloth-linux-x64-on", "head_sha": HEAD, "run_id": 12,
                  "run_attempt": 2, "runner_name": "host", "conclusion": "success"},
                 {"id": 2, "name": "Scope", "head_sha": HEAD, "run_id": 12,
@@ -230,12 +244,8 @@ class RoundTwoContracts(unittest.TestCase):
             with self.subTest(failure=failure):
                 api.rows.clear()
                 api.archives.clear()
-                scoring = {key: value for key, value in files.items() if key.startswith("scoring")}
-                attribution = {key: value for key, value in files.items() if key.startswith("attribution")}
-                for artifact, members in ((f"{name}-scoring", scoring), (name, attribution)):
-                    members["recipe"] = recipe
-                    hashes = {key: collector.sha256(value) for key, value in members.items()}
-                    members["identity.json"] = json.dumps({**manifest, "files": hashes})
+                archives = cloth_cost_archives("linux-x64", 12, recipe)
+                scoring, attribution = archives["scoring"], archives["attribution"]
                 if failure == "tampered-recipe":
                     scoring["recipe"] = b'{"cpuBudgetMilliseconds":3}'
                 if failure == "missing-scoring":
@@ -255,6 +265,9 @@ class RoundTwoContracts(unittest.TestCase):
                         if failure == "missing-attribution":
                             observed = evidence.proof[f"{name}-scoring"]["observed"]
                             self.assertEqual(observed["scoring"]["approval"]["request"]["pass"], "scoring")
+                        else:
+                            observed = evidence.proof[name]["observed"]
+                            self.assertEqual(observed["attribution"]["approval"]["request"]["pass"], "attribution")
                     else:
                         self.assertEqual(set(collector.verify_cost(evidence, "cloth", "linux-x64", "on", digest)),
                                          {"scoring", "attribution"})
@@ -343,9 +356,8 @@ class RoundTwoContracts(unittest.TestCase):
                                                 "observations": observations, "coldWork": cold, "firstUse": [
                                                     {"backend": backend, "cost": body} for backend in ("Bepu", "Jolt")]}},
                 }))
-        with patch.object(collector, "variant_costs", return_value=approved):
-            deltas = {}
-            collector.grade_physics([], [], {}, 120, deltas)
+        deltas = {}
+        collector.grade_physics(approved, 120, deltas)
         self.assertEqual(set(deltas), {
             "linux-x64/tile/1/w1", "linux-x64/tile/2/w1",
             "linux-x64/active-dynamics/1/w1", "linux-x64/active-dynamics/2/w1",

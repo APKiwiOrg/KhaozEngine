@@ -20,7 +20,7 @@ from receipt_io import (
 
 from campaign import parse_ref
 from candidate_inventory import SUITES, trx_rows, verify_inventory
-from cost_evidence import verify_cost
+from cost_evidence import COST_PROOF_ERRORS, cost_proof_error, verify_cost
 from evidence_checks import (
     EvidenceError, approval_entries, approved_runs, cloth_attribution, cloth_controls, cloth_score, physics_attribution,
     physics_schedule, reference_endpoint_refusal, require, timing, trace_recipe_ticks, verify_trace,
@@ -116,6 +116,7 @@ class RunArtifacts:
         for artifact in artifacts:
             self.artifacts[artifact["name"]].append(artifact)
         self.proof = {}
+        self.cost_failure = None
         self.package = None
         self.pr_event = None
         self.campaign = parse_ref("refs/heads/" + run["head_branch"]) if run["event"] == "push" else None
@@ -458,21 +459,30 @@ def verify_traces(evidence, recipe, expected_ticks, reference=None):
     return reference
 
 
-def variant_costs(campaigns, entries, workload, recipes):
+def collect_cost_passes(campaigns, entries, workload, recipes):
     variants = ("on", "off") if workload == "physics" else ("on",)
     selected = approved_runs(workload, entries, campaigns)
     require({(run.campaign["host"], run.campaign["determinism"]) for run in selected} ==
             {(rid, variant) for rid in COST_HOSTS for variant in variants},
             "missing_campaign", f"{workload}: approval must cover both hosts and required determinism variants")
+    passes, failures = [], []
     for run in selected:
         rid, variant = run.campaign["host"], run.campaign["determinism"]
-        yield run, verify_cost(run, workload, rid, variant, recipes[workload])
+        try:
+            passes.append((run, verify_cost(run, workload, rid, variant, recipes[workload])))
+        except COST_PROOF_ERRORS as error:
+            failure = cost_proof_error(error)
+            run.cost_failure = {"reason": failure.reason, "detail": str(failure)}
+            failures.append(failure)
+    if failures:
+        raise failures[0]
+    return passes
 
 
-def grade_physics(campaigns, entries, recipes, warm, deltas):
+def grade_physics(passes, warm, deltas):
     matched = defaultdict(dict)
     failures = []
-    for run, observed in variant_costs(campaigns, entries, "physics", recipes):
+    for run, observed in passes:
         campaign = run.campaign
         rid, variant, window = campaign["host"], campaign["determinism"], campaign["window"]
         name = f"cost-physics-{rid}-{variant}"
@@ -517,9 +527,9 @@ def grade_physics(campaigns, entries, recipes, warm, deltas):
     require(not failures, "cost_bar", failures[0] if failures else "")
 
 
-def grade_cloth(campaigns, entries, recipes):
+def grade_cloth(passes):
     failures = []
-    for run, observed in variant_costs(campaigns, entries, "cloth", recipes):
+    for run, observed in passes:
         rid, variant = run.campaign["host"], run.campaign["determinism"]
         name = f"cost-cloth-{rid}-{variant}"
         result = observed["scoring"]["result"]
@@ -542,6 +552,7 @@ def grade_cloth(campaigns, entries, recipes):
             require(result["wholeWindowAvailable"] and not result["unavailablePhases"],
                     "missing_cost_window", " ".join(result["unavailablePhases"]) or "Full renderer preparation is absent")
         except EvidenceError as error:
+            run.cost_failure = {"reason": error.reason, "detail": str(error)}
             failures.append(error)
     if failures:
         raise failures[0]
@@ -564,8 +575,20 @@ def collect(api, pr_id, campaign_ids, approval=None):
 
     primary = load(pr_id, "pull_request")
     campaigns = [load(run_id, "push") for run_id in campaign_ids]
+    costs = {}
+    for workload in ("physics", "cloth"):
+        try:
+            costs[workload] = collect_cost_passes(campaigns, entries, workload, recipes)
+        except EvidenceError as error:
+            costs[workload] = error
     rows = []
     details = {}
+
+    def verified_costs(workload):
+        passes = costs[workload]
+        if isinstance(passes, EvidenceError):
+            raise passes
+        return passes
 
     def bar(number, reproduce, *checks):
         record = {"bar": number, "status": "Pass", "reproduction": reproduce}
@@ -605,13 +628,13 @@ def collect(api, pr_id, campaign_ids, approval=None):
 
     bar(1, "tools/JoltSpike/evidence/test-candidate.sh", packaged_candidate)
     bar(2, "Approved physics campaign refs and tools/JoltSpike/evidence/run-cost.sh",
-        lambda: grade_physics(campaigns, entries, recipes, warm, details.setdefault("flag_on_minus_off_ns", {})))
+        lambda: grade_physics(verified_costs("physics"), warm, details.setdefault("flag_on_minus_off_ns", {})))
     bar(3, "Approved trace campaign refs and tools/JoltSpike/evidence/run-trace.sh", traces)
     bar(4, "Offline build, native package and clean RID smoke jobs in m3-jolt-spike.yml", packages, attribution)
     bar(5, "Native lint and native ASan/UBSan jobs in m3-jolt-spike.yml", lambda: verify_guards(primary))
     bar(6, "Strict cape qualification and approved cloth campaign refs",
         lambda: verify_cloth(primary, validate_feed(primary)), lambda: verify_cloth_control(primary),
-        lambda: grade_cloth(campaigns, entries, recipes), cloth_blockers)
+        lambda: grade_cloth(verified_costs("cloth")), cloth_blockers)
 
     runs = {}
     for run in [primary, *campaigns]:
@@ -619,6 +642,8 @@ def collect(api, pr_id, campaign_ids, approval=None):
             "url": run.run["html_url"], "event": run.run["event"], "attempt": run.run["run_attempt"],
             "conclusion": run.run["conclusion"], "artifacts": run.proof, "campaign": run.campaign,
         }
+        if run.cost_failure is not None:
+            runs[str(run.run["id"])]["cost_failure"] = run.cost_failure
     pr_heads = set(details.get("pr_attribution", {}).get("check_suite_heads", []))
     pr_heads.update(manifest["event_sha"] for artifact in primary.proof.values()
                     for manifest in artifact.get("manifests", {}).values())

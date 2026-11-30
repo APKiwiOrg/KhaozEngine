@@ -1,9 +1,18 @@
 """Verify the independent receipts for scoring and attribution in one cost job."""
 
 import json
+from subprocess import CalledProcessError
+from zipfile import BadZipFile
 
-from evidence_checks import require
+from evidence_checks import EvidenceError, require
 from receipt_io import NATIVE_FILES, RUNNER_FIELDS, sha256, verified_member, verify_executed_recipe
+
+
+COST_PROOF_ERRORS = (KeyError, OSError, TypeError, ValueError, BadZipFile, CalledProcessError)
+
+
+def cost_proof_error(error):
+    return error if isinstance(error, EvidenceError) else EvidenceError("missing_proof", str(error))
 
 
 def verify_cost(evidence, workload, rid, variant, recipe):
@@ -11,6 +20,13 @@ def verify_cost(evidence, workload, rid, variant, recipe):
     job = f"Test: {name}"
     samples = evidence.campaign["samples"]
     observed = {}
+    failures = []
+
+    def attempt(check, *args):
+        try:
+            return check(*args)
+        except COST_PROOF_ERRORS as error:
+            failures.append(cost_proof_error(error))
 
     def verify_manifest(artifact, archive):
         manifest = evidence.manifest(artifact, archive, "identity.json", f"cost-{workload}", job, rid)
@@ -62,25 +78,34 @@ def verify_cost(evidence, workload, rid, variant, recipe):
             for key, value in receipt["result"].items()
         }}
 
+    def read_archive(artifact, modes):
+        with evidence.open(artifact) as archive:
+            manifest = verify_manifest(artifact, archive)
+            for mode in modes:
+                attempt(read_pass, artifact, archive, manifest, mode)
+            if workload == "physics" and artifact == name and len(observed) == 2:
+                verify_combined(archive, manifest)
+            return manifest
+
+    def verify_combined(archive, manifest):
+        combined = json.loads(verified_member(archive, manifest, "combined.json"))
+        require(all(combined[key] == value for key, value in observed.items())
+                and combined["scoreEligible"] == (variant == "on"),
+                "wrong_build", f"{name}: the combined receipt does not match both passes")
+
+    def read_attribution(modes):
+        require(evidence.artifact_name(name) in evidence.artifacts, "missing_attribution",
+                f"{name}: the attribution artifact is absent")
+        return read_archive(name, modes)
+
     scoring_name = f"{name}-scoring"
-    if workload == "cloth" or evidence.artifact_name(scoring_name) in evidence.artifacts:
-        with evidence.open(scoring_name) as archive:
-            scoring_manifest = verify_manifest(scoring_name, archive)
-            read_pass(scoring_name, archive, scoring_manifest, "scoring")
-    require(evidence.artifact_name(name) in evidence.artifacts, "missing_attribution",
-            f"{name}: the attribution artifact is absent")
-    with evidence.open(name) as archive:
-        manifest = verify_manifest(name, archive)
-        if "scoring" not in observed:
-            read_pass(name, archive, manifest, "scoring")
-        else:
-            require(all(scoring_manifest[key] == manifest[key] for key in RUNNER_FIELDS),
-                    "wrong_build", f"{name}: the passes report different runner images")
-        read_pass(name, archive, manifest, "attribution")
-        if workload == "physics":
-            combined = json.loads(verified_member(archive, manifest, "combined.json"))
-            require(all(combined[key] == value for key, value in observed.items())
-                    and combined["scoreEligible"] == (variant == "on"),
-                    "wrong_build", f"{name}: the combined receipt does not match both passes")
+    split = workload == "cloth" or evidence.artifact_name(scoring_name) in evidence.artifacts
+    scoring = attempt(read_archive, scoring_name, ("scoring",)) if split else None
+    attribution = attempt(read_attribution, ("attribution",) if split else ("scoring", "attribution"))
+    if failures:
+        raise failures[0]
+    if split:
+        require(all(scoring[key] == attribution[key] for key in RUNNER_FIELDS),
+                "wrong_build", f"{name}: the passes report different runner images")
     evidence.success(job)
     return observed

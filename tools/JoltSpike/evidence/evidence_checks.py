@@ -215,6 +215,9 @@ CLOTH_CONTROLS = ("body-only", "full-fallback", "mixed")
 CLOTH_PHASES = ("steady", "handoff", "replacement")
 CLOTH_ATTRIBUTION_PHASES = ("material", "contact", "surface", "draw", "transport", "unattributed")
 CLOTH_CPU = ("callerCpuNanoseconds", "callerManagedBytes", "processManagedBytes")
+CLOTH_NATIVE_SCOPES = ("nativeClothMaterialScopes", "nativeClothContactScopes")
+VENDOR_CLOTH_SCOPES = ("collisionScopes", "solveScopes", "workerCollisionScopes", "workerSolveScopes")
+VENDOR_CLOTH_CPU = ("workerCollisionCpuNanoseconds", "workerSolveCpuNanoseconds", "unattributedWorkerCpuNanoseconds")
 
 
 def cloth_key(row, cohort, wearers):
@@ -223,6 +226,10 @@ def cloth_key(row, cohort, wearers):
 
 def cloth_refused(row):
     return row["refusal"] is not None or (row["replacementProof"] or {}).get("status", "None") != "None"
+
+
+def cloth_sample_accepted(row):
+    return not cloth_refused(row) and row.get("attributionRefusal") is None
 
 
 def cloth_observations(result, samples, reason):
@@ -238,12 +245,36 @@ def cloth_observations(result, samples, reason):
 
 
 def cloth_samples(result, observations, reason):
-    measured = {cloth_key(row, "cohort", "wearers"): (row.get("fixedSteps"), row["window"])
+    measured = {cloth_key(row, "cohort", "wearers"): (row.get("fixedSteps"), row.get("window"))
                 for row in result["samples"]}
     require(len(measured) == len(result["samples"]), reason, "Cloth samples repeat a frame")
     accepted = {key: (row.get("fixedSteps"), row["window"]) for key, row in observations.items()
-                if not cloth_refused(row) and row.get("attributionRefusal") is None}
+                if cloth_sample_accepted(row)}
     require(measured == accepted, reason, "Cloth samples differ from accepted observations")
+
+
+def cloth_metrics(row, fields, optional=()):
+    def measured(value):
+        return type(value) is int and value >= 0
+
+    return (isinstance(row, dict) and all(measured(row.get(key)) for key in fields)
+            and all(key in row and (row[key] is None or measured(row[key])) for key in optional))
+
+
+def verify_cloth_payload(row):
+    window = row.get("window")
+    require(cloth_metrics(window, ("start", "end", *CLOTH_CPU)) and window["end"] >= window["start"],
+            "missing_attribution", "An accepted cloth frame lacks its measured window")
+    phases = row.get("phaseTotals")
+    require(isinstance(phases, list) and len(phases) == len(CLOTH_ATTRIBUTION_PHASES)
+            and all(cloth_metrics(total, ("exclusiveWallTicks", "switchCount"))
+                    and isinstance(total.get("phase"), str) for total in phases)
+            and {total["phase"] for total in phases} == set(CLOTH_ATTRIBUTION_PHASES),
+            "missing_attribution", "An accepted cloth frame lacks the six measured phase totals")
+    native = row.get("nativeWork")
+    require(cloth_metrics(native, NATIVE + CLOTH_NATIVE_SCOPES, ("workerCpuNanoseconds",))
+            and cloth_metrics(native.get("vendorClothPhases"), VENDOR_CLOTH_SCOPES, VENDOR_CLOTH_CPU),
+            "missing_attribution", "An accepted cloth frame lacks its native work counters")
 
 
 def cloth_attribution(scoring, attribution, samples):
@@ -256,6 +287,8 @@ def cloth_attribution(scoring, attribution, samples):
         require(refusal is None or (isinstance(refusal, dict) and refusal.get("reason") == "SwitchCountOverflow"
                                    and refusal.get("phase") in CLOTH_ATTRIBUTION_PHASES),
                 "missing_attribution", "A cloth trace refusal lacks its reason or phase")
+        if cloth_sample_accepted(row):
+            verify_cloth_payload(row)
     cloth_samples(attribution, other, "missing_attribution")
 
 

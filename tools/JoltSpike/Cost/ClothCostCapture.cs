@@ -69,7 +69,10 @@ internal ref struct ClothCostCapture
         var phases = _trace?.Finish();
         ClothTraceRefusal? refusal = phases?.Refusal is { } error
             ? new(error.Reason.ToString(), error.Phase) : null;
-        return new(window, phases?.Totals, refusal, _work.Finish());
+        JoltCostObservation? work = _work.Finish();
+        if (_trace is not null && work is null)
+            work = default(JoltCostObservation);
+        return new(window, phases?.Totals, refusal, work);
 #else
         return new(window, null, null, null);
 #endif

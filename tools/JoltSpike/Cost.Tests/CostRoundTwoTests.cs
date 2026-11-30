@@ -232,6 +232,10 @@ public sealed class CostRoundTwoTests
             .Where(total => total.GetProperty("switchCount").GetUInt64() > 0)
             .Select(total => total.GetProperty("phase").GetString()).Order();
         Assert.Equal(new[] { "contact", "draw", "material", "surface" }, phases);
+        var fallbackWork = fallback.GetProperty("nativeWork");
+        Assert.Equal(0ul, fallbackWork.GetProperty("updates").GetUInt64());
+        Assert.Equal(0ul, fallbackWork.GetProperty("joltAllocations").GetUInt64());
+        Assert.Equal(JsonValueKind.Null, fallbackWork.GetProperty("workerCpuNanoseconds").ValueKind);
     }
 
 }

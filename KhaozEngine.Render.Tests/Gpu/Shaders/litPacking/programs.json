@@ -1,0 +1,5 @@
+{
+  "programs": [
+    { "id": "litPacking.readback", "source": "readback.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

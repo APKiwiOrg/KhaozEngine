@@ -201,15 +201,8 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
         /// too and the sink cannot be removed anywhere without a red test.
         /// </summary>
         [Theory]
-        [InlineData("ShadowDepth")]
         [InlineData("FoliageDepth")]
         [InlineData("FoliageDepthCutout")]
-        [InlineData("ShadowDepthDissolve")]
-        [InlineData("ShadowDepthDissolveInverted")]
-        [InlineData("SkinnedShadowDepth")]
-        [InlineData("ShadowDepthCutout")]
-        [InlineData("ShadowDepthCutoutInverted")]
-        [InlineData("SkinnedShadowDepthDissolve")]
         public void TheShadowVertexSink_KeepsTheEmittedInputSignatureGapFree(string programName)
         {
             ShippedGraphicsProgram program = Program(programName);
@@ -233,9 +226,6 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
         /// must be gap-free from 0 and match a vertex output at the same index, as on the terrain pair below.
         /// </summary>
         [Theory]
-        [InlineData("ShadowDepthCutout")]
-        [InlineData("ShadowDepthCutoutInverted")]
-        [InlineData("SkinnedShadowDepthDissolve")]
         [InlineData("FoliageDepth")]
         [InlineData("FoliageDepthCutout")]
         public void TheShadowDepthFragments_ReadAGapFreeInterpolantPrefix(string programName)
@@ -340,9 +330,6 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
         [Theory]
         [InlineData("TargetOutlineSkinnedFull")]
         [InlineData("TargetOutlineSkinnedVisible")]
-        [InlineData("PointShadowSkinned")]
-        [InlineData("PointShadowSkinnedDissolve")]
-        [InlineData("PointShadowSkinnedDissolveInverted")]
         public void Skinned_program_keeps_the_complete_seven_element_vertex_signature(string programName)
         {
             ShippedGraphicsProgram program = Program(programName);

@@ -162,19 +162,28 @@ public sealed class PointShadowPassGpuTests(PointShadowPassScene fixture) : ICla
     }
 
     [GpuFact]
-    public void RenderingARowTwiceClearsWhatTheLastPassWroteIntoIt()
+    public void RedrawingARowClearsBothPlanesAndPreservesTheOtherRow()
     {
+        const int slot = PointShadowPassScene.Slot;
         Vector3 light = PointShadowPassScene.LightPos;
-        fixture.RenderCube(light + Vector3.UnitX * CubeDistance, light, Radius);
-        // The same light with the cube moved onto another axis: the +X cell must go back to cleared rather than
-        // keep the last pass's distance, which is the whole job of the per-row clear quad.
-        PointShadowPassScene.Atlas atlas = fixture.RenderCube(light + Vector3.UnitZ * CubeDistance, light, Radius);
+        Vector3 other = light + Vector3.UnitY * 20f;
+        Vector2 At(int face, int row) => PointShadowMath.AtlasUv(face, row, PointShadowPassScene.Rows, new(.5f));
 
-        Assert.Equal(1f, atlas.At(PointShadowMath.AtlasUv(
-            0, PointShadowPassScene.Slot, atlas.Rows, new Vector2(0.5f, 0.5f))), 3);
-        float lit = atlas.At(PointShadowMath.AtlasUv(
-            4, PointShadowPassScene.Slot, atlas.Rows, new Vector2(0.5f, 0.5f)));
-        Assert.True(MathF.Abs(lit - Expected) <= 0.05f, $"the +Z cell holds {lit}, expected {Expected}");
+        var before = fixture.RenderTwoLights((slot, light, light + Vector3.UnitX * CubeDistance),
+            (0, other, other + Vector3.UnitZ * CubeDistance), Radius);
+        Assert.InRange(before.At(At(0, slot)), Expected - .05f, Expected + .05f);
+        Assert.InRange(before.At(At(4, 0)), Expected - .05f, Expected + .05f);
+
+        const float farther = CubeDistance + 2f;
+        var atlas = fixture.RenderCube(light + Vector3.UnitX * farther, light, Radius);
+        float expectedFar = (farther - .5f) / Radius;
+        Assert.InRange(atlas.At(At(0, slot)), expectedFar - .05f, expectedFar + .05f);
+        Assert.Equal(before.At(At(4, 0)), atlas.At(At(4, 0)));
+
+        atlas = fixture.RenderCube(light + Vector3.UnitZ * CubeDistance, light, Radius);
+        Assert.Equal(1f, atlas.At(At(0, slot)), 3);
+        Assert.InRange(atlas.At(At(4, slot)), Expected - .05f, Expected + .05f);
+        Assert.Equal(before.At(At(4, 0)), atlas.At(At(4, 0)));
     }
 
     /// <summary>
@@ -278,10 +287,12 @@ public sealed class PointShadowPassScene : IDisposable
         Vector3 exclusionMin = default, Vector3 exclusionMax = default)
     {
         Scene3D scene = Scene;
+        IGpuTexture? previousAtlas = scene.PointShadowTexture;
         scene.Post.Quality.Shadows.Mode = ShadowMode.Off;   // the key light is not what this class measures
         scene.Camera.Frame(lightPos, lightPos + new Vector3(8f, 6f, 8f));
         _preview!.Capture(s => s.Draw(_cube, Matrix4x4.CreateTranslation(cubeCentre), Color.White));
         Assert.True(scene.EnsurePointShadowAtlas(FaceResolution, Rows));
+        if (previousAtlas is not null) Assert.Same(previousAtlas, scene.PointShadowTexture);
         int draws = scene.DebugRenderPointShadowSlot(Slot, lightPos, radius, 0f, exclusionMin, exclusionMax);
         float[] texels = scene.DebugReadPointShadowAtlas(out int w, out int h);
         return new Atlas(texels, w, h, Rows, draws);
@@ -332,6 +343,9 @@ public sealed class PointShadowPassScene : IDisposable
             if (_preview != null) return _preview.Scene;
             _gpu = GpuDeviceContext.CreateHeadless();
             _preview = new Render3DPreview(_gpu.GpuDevice, Width, Height);
+            // The frame boundary preserves the atlas between direct row draws when its settings match.
+            _preview.Scene.Post.Quality.Shadows.PointShadows.FaceResolution = FaceResolution;
+            _preview.Scene.Post.Quality.Shadows.PointShadows.MaxShadowedLights = Rows;
             _preview.Scene.Post.Starfield = false;
             _preview.Scene.Post.TransparentBackground = false;
             _preview.Scene.EffectTimeSeconds = 0f;

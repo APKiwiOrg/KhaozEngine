@@ -141,10 +141,11 @@ public sealed class SkinnedDrawFlagTests
         Assert.Equal(rigidClassification, skinnedClassification);
 
         using RecordingGpuCommandList commands = Record(rig);
-        string mainFragment = gpuSkinning
-            ? dissolving ? ShaderSources.SkinnedModelDissolveFrag : ShaderSources.SkinnedModelFrag
-            : dissolving ? ShaderSources.ModelDissolveFrag : ShaderSources.ModelFrag;
-        RecordingGpuCommandList.DrawBindings main = Assert.Single(commands.Bindings, b => Fragment(b) == mainFragment);
+        string mainProgram = gpuSkinning
+            ? dissolving ? "model.skinned-dissolve" : "model.skinned"
+            : dissolving ? "model.rigid-dissolve" : "model.rigid";
+        RecordingGpuCommandList.DrawBindings main = Assert.Single(commands.Bindings,
+            b => (b.Pipeline as FakePipeline)?.Request?.Program?.Id == mainProgram);
         Assert.Equal(1, scene.DrawnSkinnedInstances);
         if (gpuSkinning)
         {
@@ -166,10 +167,8 @@ public sealed class SkinnedDrawFlagTests
             scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
         Assert.Equal(casting ? 6 : 0, scene.LastShadowPassDiagnostics.PointDynamicSkinnedDrawCalls);
         if (!casting) return;
-        string cascadeFragment = !dissolving ? ShaderSources.ShadowDepthFrag
-            : gpuSkinning ? inverted ? ShaderSources.SkinnedShadowDepthDissolveInvertedFrag : ShaderSources.SkinnedShadowDepthDissolveFrag
-            : inverted ? ShaderSources.ShadowDepthDissolveInvertedFrag : ShaderSources.ShadowDepthDissolveFrag;
-        RecordingGpuCommandList.DrawBindings[] cascades = commands.Bindings.Where(b => Fragment(b) == cascadeFragment).ToArray();
+        string cascadeProgram = ShadowProgram("cascade", gpuSkinning, dissolving, inverted);
+        RecordingGpuCommandList.DrawBindings[] cascades = commands.Bindings.Where(b => ProgramId(b) == cascadeProgram).ToArray();
         Assert.Equal(scene.LastShadowPassDiagnostics.CascadeCount, cascades.Length);
         foreach (RecordingGpuCommandList.DrawBindings cascade in cascades)
         {
@@ -182,10 +181,8 @@ public sealed class SkinnedDrawFlagTests
             }
             else if (!gpuSkinning) Assert.Equal(complement, CpuInstance(commands, cascade).DissolveComplement);
         }
-        string pointFragment = !dissolving ? ShaderSources.PointShadowRigidFrag
-            : gpuSkinning ? inverted ? ShaderSources.PointShadowSkinnedDissolveInvertedFrag : ShaderSources.PointShadowSkinnedDissolveFrag
-            : inverted ? ShaderSources.PointShadowRigidDissolveInvertedFrag : ShaderSources.PointShadowRigidDissolveFrag;
-        RecordingGpuCommandList.DrawBindings[] faces = commands.Bindings.Where(b => Fragment(b) == pointFragment).ToArray();
+        string pointProgram = ShadowProgram("point", gpuSkinning, dissolving, inverted);
+        RecordingGpuCommandList.DrawBindings[] faces = commands.Bindings.Where(b => ProgramId(b) == pointProgram).ToArray();
         Assert.Equal(6, faces.Length);
         foreach (RecordingGpuCommandList.DrawBindings face in faces)
         {
@@ -227,7 +224,7 @@ public sealed class SkinnedDrawFlagTests
         using RecordingGpuCommandList commands = Record(rig);
         Assert.Equal(0, scene.DrawnSkinnedInstances);
         Assert.Equal(0, scene.CulledSkinnedInstances);
-        Assert.Equal(0, commands.Bindings.Count(b => IsMainFragment(Fragment(b))));
+        Assert.Equal(0, commands.Bindings.Count(b => IsMainDraw(b)));
         Assert.Equal(scene.LastShadowPassDiagnostics.CascadeCount, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
         Assert.True(scene.LastShadowPassDiagnostics.SkinnedDrawCalls > 0);
         Assert.Equal(6, scene.LastShadowPassDiagnostics.PointDynamicSkinnedDrawCalls);
@@ -277,10 +274,9 @@ public sealed class SkinnedDrawFlagTests
         Assert.Equal(0, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
         Assert.Equal(staticLight ? 6 : 0, scene.LastShadowPassDiagnostics.PointStaticTransientSkinnedDrawCalls);
         Assert.Equal(staticLight ? 0 : 6, scene.LastShadowPassDiagnostics.PointDynamicSkinnedDrawCalls);
-        Assert.DoesNotContain(commands.Bindings, b => IsMainFragment(Fragment(b)));
+        Assert.DoesNotContain(commands.Bindings, b => IsMainDraw(b));
         RecordingGpuCommandList.DrawBindings[] faces = commands.Bindings
-            .Where(b => Fragment(b) == (gpuSkinning ? ShaderSources.PointShadowSkinnedDissolveFrag
-                : ShaderSources.PointShadowRigidDissolveFrag)).ToArray();
+            .Where(b => ProgramId(b) == ShadowProgram("point", gpuSkinning, dissolving: true, inverted: false)).ToArray();
         Assert.Equal(6, faces.Length);
         foreach (RecordingGpuCommandList.DrawBindings face in faces)
         {
@@ -314,14 +310,14 @@ public sealed class SkinnedDrawFlagTests
         return commands;
     }
 
-    static string Fragment(RecordingGpuCommandList.DrawBindings draw)
-        => Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value.FragmentGlsl;
+    static string ShadowProgram(string family, bool gpuSkinning, bool dissolving, bool inverted) =>
+        $"shadow.{family}{(gpuSkinning ? "-skinned" : "")}{(dissolving ? inverted ? "-dissolve-inverted" : "-dissolve" : "")}";
 
-    static bool IsMainFragment(string fragment) => fragment == ShaderSources.ModelFrag
-        || fragment == ShaderSources.ModelDissolveFrag || fragment == ShaderSources.SkinnedModelFrag
-        || fragment == ShaderSources.SkinnedModelDissolveFrag || fragment == ShaderSources.ModelMotionFrag
-        || fragment == ShaderSources.ModelDissolveMotionFrag || fragment == ShaderSources.SkinnedModelMotionFrag
-        || fragment == ShaderSources.SkinnedModelDissolveMotionFrag;
+    static string? ProgramId(RecordingGpuCommandList.DrawBindings draw)
+        => Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value.Program?.Id;
+
+    static bool IsMainDraw(RecordingGpuCommandList.DrawBindings draw) =>
+        (draw.Pipeline as FakePipeline)?.Request?.Program?.Id.StartsWith("model.", StringComparison.Ordinal) == true;
 
     static ReadOnlySpan<byte> UniformBytes(RecordingGpuCommandList commands,
         RecordingGpuCommandList.DrawBindings draw, uint set)

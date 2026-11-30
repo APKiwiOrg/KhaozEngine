@@ -82,7 +82,7 @@ internal sealed class RigidPointShadowRig : IDisposable
         .ToArray();
 
     static bool IsRigidPointPipeline(IGpuPipeline? pipeline) => pipeline is FakePipeline { Request: { } request }
-        && request.FragmentGlsl.Contains("LightPosRadius") && request.VertexGlsl.Contains("IModel0");
+        && request.Program?.Id is "shadow.point" or "shadow.point-dissolve" or "shadow.point-dissolve-inverted";
 
     internal void Warm()
     {

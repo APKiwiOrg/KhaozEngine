@@ -8,7 +8,7 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
 
 Custom GPU factories and decorators used by `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
 must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled graphics
-programs. This applies even when optional post effects are disabled.
+programs, including lit models and shadow casters. This applies even when optional post effects are disabled.
 See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
 The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3D passes, including effects,
 overlays, ground decals and AO blob shadows.
@@ -160,6 +160,8 @@ overlays, ground decals and AO blob shadows.
   `GameApp3D` uses the window frame's existing owner automatically, so coverage can be queued from
   `OnDraw3D`. Shared retirement defers when completion capacity is full, with the
   [queue's drain bound](../KhaozEngine.Gpu/README.md), rather than terminating the host frame.
+  Model and shadow replacements check device readiness and keep the working draw path on refusal.
+  [Render resource creation failures](../docs/RENDER-PIPELINE.md#render-resource-creation-failures)
 - Shared material textures: `Scene3D.LoadSurfaceMaps` uploads each present glTF material map, or takes a
   reference to the texture already resident for its `DecodedImage.Identity` (`file:` absolute path for an external
   image, `sha256:` of the encoded bytes for an embedded one), so one image is one texture per scene however many

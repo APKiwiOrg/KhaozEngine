@@ -62,16 +62,6 @@ namespace KhaozEngine.Render3D.Rendering
         // they are retired rather than disposed inline, exactly as the instance buffer is.
         readonly List<IDisposable> _retired = new();
 
-        /// <summary>
-        /// Build the pass: seven shader sets, three owned layouts, seven pipelines and the first slot rings.
-        /// <para>
-        /// EVERY ONE OF THOSE CAN BE REFUSED BY A BACKEND, and a refusal halfway through must not leave the
-        /// earlier ones behind: the caller's contract is that a failed reconfigure keeps its PREVIOUS atlas
-        /// drawing, so anything this constructor had already built is freed here before the throw carries on.
-        /// Same shape as <c>ShadowMapRenderer.BuildReplacement</c>, which disposes its own partial graph and
-        /// rethrows for <c>ModelRenderer.ReplaceShadowLayout</c> to answer false on.
-        /// </para>
-        /// </summary>
         public PointShadowRenderer(IGpuDevice gd, IGpuResourceLayout paletteLayout)
         {
             ArgumentNullException.ThrowIfNull(gd);
@@ -79,57 +69,33 @@ namespace KhaozEngine.Render3D.Rendering
             _gd = gd;
             _paletteLayout = paletteLayout;
             IGpuResourceFactory f = gd.Factory;
-            var built = new List<IDisposable>();
-            try
-            {
-                _shaders = Built(built, f.CreateShadersFromSpirv(
-                    ShaderSources.PointShadowRigidVert, ShaderSources.PointShadowRigidFrag));
-                _dissolveShaders = Built(built, f.CreateShadersFromSpirv(
-                    ShaderSources.PointShadowRigidDissolveVert, ShaderSources.PointShadowRigidDissolveFrag));
-                _dissolveInvertedShaders = Built(built, f.CreateShadersFromSpirv(
-                    ShaderSources.PointShadowRigidDissolveVert, ShaderSources.PointShadowRigidDissolveInvertedFrag));
-                _clearShaders = Built(built, f.CreateShadersFromSpirv(
-                    ShaderSources.PointShadowClearVert, ShaderSources.PointShadowClearFrag));
+            using var construction = new ResourceConstruction();
+            _shaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.point")));
+            _dissolveShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.point-dissolve")));
+            _dissolveInvertedShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.point-dissolve-inverted")));
+            _clearShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("shadow.point-clear")));
 
-                // The face layout is shared by all seven pipelines. Both stages read it: the vertex takes the matrix and the
-                // fragment takes the light position and radius it divides the distance by.
-                _layout = Built(built, f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                    new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer,
-                        GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true))));
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer,
+                    GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true))));
 
-                _interiorCutLayout = Built(built, f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                    new GpuResourceLayoutElement("InteriorCut", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                    new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
-                _interiorCutBinding = Built(built, new InteriorCutBinding(gd, _interiorCutLayout));
+            _interiorCutLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                new GpuResourceLayoutElement("InteriorCut", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
+            _interiorCutBinding = construction.Own(new InteriorCutBinding(gd, _interiorCutLayout));
 
-                GpuOutputDescription outputs = new(GpuPixelFormat.D32FloatS8UInt, GpuPixelFormat.R32Float);
-                _pipeline = Built(built, BuildCasterPipeline(f, outputs, _shaders, dissolve: false));
-                _dissolvePipeline = Built(built, BuildCasterPipeline(f, outputs, _dissolveShaders, dissolve: true));
-                _dissolveInvertedPipeline = Built(built,
-                    BuildCasterPipeline(f, outputs, _dissolveInvertedShaders, dissolve: true));
-                _clearPipeline = Built(built, BuildClearPipeline(f, outputs));
-                InitializeSkinnedResources(f, outputs, built);
+            GpuOutputDescription outputs = new(GpuPixelFormat.D32FloatS8UInt, GpuPixelFormat.R32Float);
+            _pipeline = construction.Own(BuildCasterPipeline(f, outputs, _shaders, dissolve: false));
+            _dissolvePipeline = construction.Own(BuildCasterPipeline(f, outputs, _dissolveShaders, dissolve: true));
+            _dissolveInvertedPipeline = construction.Own(BuildCasterPipeline(f, outputs, _dissolveInvertedShaders, dissolve: true));
+            _clearPipeline = construction.Own(BuildClearPipeline(f, outputs));
+            InitializeSkinnedResources(f, outputs, construction);
 
-                // One light's worth of slots up front, so the window set exists before the first pack and ClearRow
-                // can bind it at offset 0 whether or not anything has been packed yet.
-                (_faceUbo, _set, _faceSlots) = AllocateSlots(PointShadowMath.FaceCount);
-                Built(built, _faceUbo);
-                Built(built, _set);
-                _faceImage = new byte[checked((int)(_faceSlots * FaceSlotBytes))];
-            }
-            catch
-            {
-                for (int i = built.Count - 1; i >= 0; i--) built[i].Dispose();
-                throw;
-            }
-        }
-
-        // Remember one freshly created resource so a refusal later in the constructor can free it. Newest first on
-        // the way out, which is the order the ordinary Dispose below frees them in.
-        static T Built<T>(List<IDisposable> built, T resource) where T : IDisposable
-        {
-            built.Add(resource);
-            return resource;
+            (_faceUbo, _set, _faceSlots) = AllocateSlots(PointShadowMath.FaceCount);
+            construction.Own(_faceUbo);
+            construction.Own(_set);
+            _faceImage = new byte[checked((int)(_faceSlots * FaceSlotBytes))];
+            construction.Commit();
         }
 
         /// <summary>Ensure the slot ring holds <paramref name="slotsThisFrame"/> lights' worth of faces, growing
@@ -278,7 +244,7 @@ namespace KhaozEngine.Render3D.Rendering
             }
             catch
             {
-                buffer.Dispose();
+                ResourceConstruction.TryRelease(buffer.Dispose);
                 throw;
             }
         }
@@ -354,24 +320,15 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            DisposeCoverage();
-            DisposePreparedFoliage();
-            DisposeSkinnedResources();
-            _clearPipeline.Dispose();
-            _dissolveInvertedPipeline.Dispose();
-            _dissolvePipeline.Dispose();
-            _pipeline.Dispose();
-            _interiorCutBinding.Dispose();
-            _interiorCutLayout.Dispose();
-            _set.Dispose();
-            _faceUbo.Dispose();
-            _layout.Dispose();
-            _clearShaders.Dispose();
-            _dissolveInvertedShaders.Dispose();
-            _dissolveShaders.Dispose();
-            _shaders.Dispose();
-            foreach (IDisposable r in _retired) r.Dispose();
-            _retired.Clear();
+            var release = new ResourceRelease();
+            ReleaseCoverage(ref release);
+            ReleasePreparedFoliage(ref release);
+            ReleaseSkinnedResources(ref release);
+            release.FreeEach(_clearPipeline, _dissolveInvertedPipeline, _dissolvePipeline, _pipeline,
+                _interiorCutBinding, _interiorCutLayout, _set, _faceUbo, _layout, _clearShaders,
+                _dissolveInvertedShaders, _dissolveShaders, _shaders);
+            release.Retry(_retired);
+            release.ThrowIfFailed();
         }
     }
 }

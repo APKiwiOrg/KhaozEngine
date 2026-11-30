@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
@@ -26,6 +27,7 @@ internal sealed class ModelMotionResources : IDisposable
     const uint InitialPrevious = 64;
 
     readonly IGpuDevice _gd;
+    readonly IGpuShaderProgramSource _modelPrograms;
     readonly GpuRetireQueue _retired;
     readonly IGpuBuffer _frame;
     IGpuBuffer _previous;
@@ -40,23 +42,26 @@ internal sealed class ModelMotionResources : IDisposable
     IGpuShaderSet? _foliage;
     IGpuShaderSet? _splat, _tileGround, _tileGroundRelief, _tileGroundReliefHex;
 
-    internal ModelMotionResources(IGpuDevice gd, GpuRetireQueue retired)
+    internal ModelMotionResources(IGpuDevice gd, GpuRetireQueue retired, IGpuShaderProgramSource modelPrograms)
     {
         _gd = gd;
+        _modelPrograms = modelPrograms;
         _retired = retired;
         IGpuResourceFactory f = gd.Factory;
-        _frame = f.CreateBuffer(new GpuBufferDescription(MotionFrameUbo.SizeInBytes, GpuBufferUsage.UniformBuffer));
-        FrameLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-            new GpuResourceLayoutElement("MotionFrame", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex)));
-        FrameSet = f.CreateResourceSet(new GpuResourceSetDescription(FrameLayout, _frame));
-        RigidLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+        using var construction = new ResourceConstruction();
+        _frame = construction.Own(f.CreateBuffer(new GpuBufferDescription(MotionFrameUbo.SizeInBytes, GpuBufferUsage.UniformBuffer)));
+        FrameLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            new GpuResourceLayoutElement("MotionFrame", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex))));
+        FrameSet = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(FrameLayout, _frame)));
+        RigidLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("MotionFrame", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex),
             new GpuResourceLayoutElement("PreviousInstanceTransforms", GpuResourceKind.StructuredBufferReadOnly,
-                GpuShaderStages.Vertex)));
+                GpuShaderStages.Vertex))));
         _previousCapacity = InitialPrevious;
-        _previous = CreatePrevious(_previousCapacity);
-        RigidSet = f.CreateResourceSet(new GpuResourceSetDescription(RigidLayout, _frame, _previous));
-        SkinnedPalette = new SkinnedMotionPalette(gd, _frame, retired);
+        _previous = construction.Own(CreatePrevious(_previousCapacity));
+        RigidSet = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(RigidLayout, _frame, _previous)));
+        SkinnedPalette = construction.Own(new SkinnedMotionPalette(gd, _frame, retired));
+        construction.Commit();
     }
 
     /// <summary>The frame's <c>MotionFrame</c> block, 144 bytes, uploaded whole once per temporal frame.</summary>
@@ -82,30 +87,26 @@ internal sealed class ModelMotionResources : IDisposable
 
     /// <summary>ModelMotionVert with ModelMotionFrag.</summary>
     internal IGpuShaderSet RigidShaders =>
-        _rigid ??= _gd.Factory.CreateShadersFromSpirv(ShaderSources.ModelMotionVert, ShaderSources.ModelMotionFrag);
+        _rigid ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.rigid-motion"));
 
     /// <summary>Last frame's world and palette of each GPU-skinned caster, and set 3 of the skinned variant.</summary>
     internal SkinnedMotionPalette SkinnedPalette { get; }
 
     /// <summary>SkinnedModelMotionVert with SkinnedModelMotionFrag.</summary>
-    internal IGpuShaderSet SkinnedShaders => _skinned ??= _gd.Factory.CreateShadersFromSpirv(
-        ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelMotionFrag);
+    internal IGpuShaderSet SkinnedShaders => _skinned ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.skinned-motion"));
 
     /// <summary>SkinnedModelMotionVert with SkinnedModelDissolveMotionFrag.</summary>
-    internal IGpuShaderSet SkinnedDissolveShaders => _skinnedDissolve ??= _gd.Factory.CreateShadersFromSpirv(
-        ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelDissolveMotionFrag);
+    internal IGpuShaderSet SkinnedDissolveShaders => _skinnedDissolve ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.skinned-dissolve-motion"));
 
     /// <summary>This frame's CPU-skinned last-frame positions. Uploaded before any CPU-skinned draw binds them.</summary>
     internal IGpuBuffer CpuPrevious => _cpuPrevious ?? throw new InvalidOperationException(
         "No CPU-skinned previous positions were uploaded this frame.");
 
     /// <summary>ModelCpuSkinnedMotionVert with ModelMotionFrag.</summary>
-    internal IGpuShaderSet CpuSkinnedShaders => _cpuSkinned ??= _gd.Factory.CreateShadersFromSpirv(
-        ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelMotionFrag);
+    internal IGpuShaderSet CpuSkinnedShaders => _cpuSkinned ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.cpu-skinned-motion"));
 
     /// <summary>ModelCpuSkinnedMotionVert with ModelDissolveMotionFrag.</summary>
-    internal IGpuShaderSet CpuSkinnedDissolveShaders => _cpuSkinnedDissolve ??= _gd.Factory.CreateShadersFromSpirv(
-        ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelDissolveMotionFrag);
+    internal IGpuShaderSet CpuSkinnedDissolveShaders => _cpuSkinnedDissolve ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.cpu-skinned-dissolve-motion"));
 
     /// <summary>FoliageMotionVert with ModelMotionFrag.</summary>
     internal IGpuShaderSet FoliageShaders => _foliage ??= _gd.Factory.CreateShadersFromSpirv(
@@ -177,26 +178,27 @@ internal sealed class ModelMotionResources : IDisposable
         return positions.Length * 12L;
     }
 
-    public void Dispose()
+    internal Action<List<IDisposable>> CaptureShaderRollback()
     {
-        RigidSet.Dispose();
-        RigidLayout.Dispose();
-        _previous.Dispose();
-        _slots?.Dispose();
-        SkinnedPalette.Dispose();
-        _skinned?.Dispose();
-        _skinnedDissolve?.Dispose();
-        FrameSet.Dispose();
-        FrameLayout.Dispose();
-        _cpuPrevious?.Dispose();
-        _cpuSkinned?.Dispose();
-        _cpuSkinnedDissolve?.Dispose();
-        _foliage?.Dispose();
-        _splat?.Dispose();
-        _tileGround?.Dispose();
-        _tileGroundRelief?.Dispose();
-        _tileGroundReliefHex?.Dispose();
-        _frame.Dispose();
-        _rigid?.Dispose();
+        var (rigid, skinned, skinnedDissolve) = (_rigid, _skinned, _skinnedDissolve);
+        var (cpu, cpuDissolve, foliage) = (_cpuSkinned, _cpuSkinnedDissolve, _foliage);
+        var (splat, tile, relief, hex) = (_splat, _tileGround, _tileGroundRelief, _tileGroundReliefHex);
+        return detached =>
+        {
+            ResourceConstruction.RestoreShaderSelection(ref _rigid, rigid, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _skinned, skinned, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _skinnedDissolve, skinnedDissolve, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _cpuSkinned, cpu, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _cpuSkinnedDissolve, cpuDissolve, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _foliage, foliage, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _splat, splat, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _tileGround, tile, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _tileGroundRelief, relief, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _tileGroundReliefHex, hex, detached);
+        };
     }
+
+    public void Dispose() => ResourceRelease.DisposeAll(RigidSet, RigidLayout, _previous, _slots,
+        SkinnedPalette, FrameSet, FrameLayout, _cpuPrevious, _frame, _rigid, _skinned, _skinnedDissolve,
+        _cpuSkinned, _cpuSkinnedDissolve, _foliage, _splat, _tileGround, _tileGroundRelief, _tileGroundReliefHex);
 }

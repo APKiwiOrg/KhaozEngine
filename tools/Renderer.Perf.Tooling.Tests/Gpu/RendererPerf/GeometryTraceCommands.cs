@@ -18,7 +18,7 @@ internal sealed class GeometryTraceCommands(IGpuCommandList inner) : IGpuCommand
     internal RenderPassKey? Owner;
     internal bool Capture = true;
     internal Exception? Failure;
-    internal string? FailureVertex;
+    internal string? FailureProgram;
     int Id(object value)
     {
         if (!_ids.TryGetValue(value, out int id)) { id = _ids.Count + 1; _ids.Add(value, id); }
@@ -33,7 +33,7 @@ internal sealed class GeometryTraceCommands(IGpuCommandList inner) : IGpuCommand
     void Note(string op, object? a = null, object? b = null, ulong x = 0, ulong y = 0, ulong z = 0, ulong w = 0, ulong data = 0)
     {
         if (Failure is { } failure && op.StartsWith("draw", StringComparison.Ordinal)
-            && (FailureVertex is null || _pipeline is FakePipeline { Request: { } request } && request.VertexGlsl == FailureVertex)) throw failure;
+            && (FailureProgram is null || _pipeline is FakePipeline { Request: { } request } && request.Program?.Id == FailureProgram)) throw failure;
         if (Capture) Events.Add(new(op, a is null ? 0 : Id(a), b is null ? 0 : Id(b), x, y, z, w, data, _pipeline, Owner));
     }
     static ulong Hash(ReadOnlySpan<byte> bytes)

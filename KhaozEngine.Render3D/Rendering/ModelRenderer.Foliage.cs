@@ -191,18 +191,10 @@ internal sealed partial class ModelRenderer
         cl.DrawIndexed((uint)indexCount, count, 0, 0, start);
     }
 
-    void DisposeFoliageResources()
+    void ReleaseFoliageResources(ref ResourceRelease release)
     {
-        DisposePreparedFoliage();
-        _foliageOpaquePipeline?.Dispose();
-        _foliageOpaqueSet?.Dispose();
-        _foliageOpaqueLayout?.Dispose();
-        _foliageOpaqueShaders?.Dispose();
-        _foliageOpaqueMotionShaders?.Dispose();
-        _foliagePipeline?.Dispose();
-        _foliageShaders?.Dispose();
-        _foliageSet?.Dispose();
-        _foliageUbo?.Dispose();
-        _foliageLayout?.Dispose();
+        release.FreeEach(_foliageOpaqueSet, _foliageSet, _foliageUbo, _foliageOpaqueLayout, _foliageLayout,
+            _preparedAnchorLayout, _foliageShaders, _foliageOpaqueShaders, _foliageOpaqueMotionShaders);
     }
+
 }

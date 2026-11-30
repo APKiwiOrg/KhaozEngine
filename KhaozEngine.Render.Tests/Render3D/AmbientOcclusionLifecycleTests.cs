@@ -51,6 +51,7 @@ public sealed class AmbientOcclusionLifecycleTests
     }
 
     [Theory]
+    [InlineData("model.skinned-dissolve", "ambient3", null, true, false)]
     [InlineData("ao.composite", "", null, false, false)]
     [InlineData("decal.ground", "ambient-blob", null, false, false)]
     [InlineData("ao.composite", "", "ao.horizon", false, false)]
@@ -100,7 +101,7 @@ public sealed class AmbientOcclusionLifecycleTests
         if (refuseLogging) Assert.True(clock.TimestampRefused);
         if (refuseReadiness)
             Assert.True(Assert.Single(factory.Pipelines.Skip(pipelines),
-                pipeline => pipeline.Request?.ProgramId == "decal.ground/ambient-blob").Disposed);
+                pipeline => pipeline.Request?.Program is { } program && program.Id == id && program.Variant == variant).Disposed);
         Assert.Equal(0, rig.Scene.AmbientOcclusionTextureBytes);
         Assert.NotEmpty(factory.Textures.Skip(textures));
         Assert.NotEmpty(factory.Buffers.Skip(buffers));
@@ -115,7 +116,11 @@ public sealed class AmbientOcclusionLifecycleTests
         });
         Assert.All(factory.Buffers.Skip(buffers), buffer => Assert.True(buffer.Disposed));
         Assert.All(factory.Framebuffers.Skip(framebuffers), fb => Assert.True(fb.Disposed));
-        Assert.All(factory.ShaderSets.Skip(shaders), shader => Assert.True(shader.Disposed));
+        var candidateShaders = factory.ShaderSets.Skip(shaders).ToArray();
+        FakeShaderSet? retiredBlob = id.StartsWith("model.", StringComparison.Ordinal)
+            ? Assert.Single(candidateShaders, shader => shader.Program is { Id: "decal.ground", Variant: "ambient-blob" })
+            : null;
+        Assert.All(candidateShaders, shader => Assert.Equal(!ReferenceEquals(shader, retiredBlob), shader.Disposed));
         var aoPipelines = factory.Pipelines.Skip(pipelines).Where(p =>
             p.Request?.ProgramId is "ao.horizon" or "ao.composite").ToArray();
         Assert.Contains(aoPipelines, pipeline => pipeline.Request?.ProgramId == "ao.horizon");
@@ -140,6 +145,7 @@ public sealed class AmbientOcclusionLifecycleTests
         rig.Frame();
         Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
         Assert.Null(rig.Scene.AmbientOcclusionFailure);
+        if (retiredBlob is not null) Assert.True(retiredBlob.Disposed);
     }
 
     sealed class RefusalClock : IClock
@@ -265,7 +271,8 @@ public sealed class AmbientOcclusionLifecycleTests
         var failure = new InvalidOperationException("Pipeline creation refused.");
         rig.Factory.PipelineCreationFailure = description =>
             description.ShaderSet is FakeShaderSet shader &&
-            shader.VertexGlsl == (foliage ? ShaderSources.FoliageVert : ShaderSources.ModelVert) ? failure : null;
+            (foliage ? shader.VertexGlsl == ShaderSources.FoliageVert : shader.Program?.Id == "model.rigid")
+                ? failure : null;
         rig.Scene.Post.AmbientOcclusion.Enabled = false;
         rig.Scene.Begin();
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
@@ -289,7 +296,7 @@ public sealed class AmbientOcclusionLifecycleTests
 
         var failure = new InvalidOperationException("Pipeline creation refused.");
         rig.Factory.PipelineCreationFailure = description =>
-            description.ShaderSet is FakeShaderSet shader && shader.VertexGlsl == ShaderSources.ModelVert ? failure : null;
+            description.ShaderSet is FakeShaderSet { Program.Id: "model.rigid" } ? failure : null;
         rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
         rig.Scene.Begin();
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
@@ -301,8 +308,7 @@ public sealed class AmbientOcclusionLifecycleTests
         commands.PipelineBinding = pipeline =>
         {
             if (pipeline is FakePipeline { Request: { } request } &&
-                request.FragmentGlsl.Contains("oAmbientDiffuse", StringComparison.Ordinal) &&
-                request.VertexGlsl == ShaderSources.ModelVert)
+                request.ProgramId == "model.rigid/ambient3")
                 opaqueOutputs = request.Description.Outputs.Colour.Length;
         };
         rig.Frame(commands: commands);

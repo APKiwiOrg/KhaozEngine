@@ -47,10 +47,10 @@ public sealed class WaterVolumeLayoutTests
     }
 
     [Theory]
-    [InlineData("Model", 15)]
-    [InlineData("ModelDissolve", 15)]
-    [InlineData("SkinnedModel", 7)]
-    [InlineData("SkinnedModelDissolve", 7)]
+    [InlineData("model.rigid", 15)]
+    [InlineData("model.rigid-dissolve", 15)]
+    [InlineData("model.skinned", 7)]
+    [InlineData("model.skinned-dissolve", 7)]
     [InlineData("Splat", 6)]
     [InlineData("TileGround", 6)]
     public void LitLayoutsAppendWaterWithoutMovingExistingBindings(string programName, int binding)
@@ -59,8 +59,10 @@ public sealed class WaterVolumeLayoutTests
         using ModelRenderer renderer = NewRenderer(device);
         renderer.EnsureSkinnedMainCapacity(1);
         var factory = (FakeGpuResourceFactory)device.Factory;
-        ShippedGraphicsProgram program = ShippedShaderPrograms.GraphicsPrograms().Single(p => p.Name == programName);
-        var pipeline = factory.GraphicsPipelines.First(p => p.FragmentGlsl == program.FragmentGlsl);
+        string? legacyFragment = ShippedShaderPrograms.GraphicsPrograms()
+            .SingleOrDefault(p => p.Name == programName).FragmentGlsl;
+        var pipeline = factory.GraphicsPipelines.First(p => p.ProgramId == programName ||
+            (legacyFragment is not null && p.FragmentGlsl == legacyFragment));
         var layout = Assert.IsType<FakeResourceLayout>(pipeline.Description.ResourceLayouts[0]);
         GpuResourceLayoutElement[] elements = layout.Description.Elements;
         Assert.Equal(binding + 3 + MaterialTailAfter(binding), elements.Length);
@@ -90,9 +92,8 @@ public sealed class WaterVolumeLayoutTests
             .Where(p => p.WaterVolumeBinding.HasValue).ToArray();
         string[] litPrograms =
         [
-            "Model", "Foliage", "FoliageOpaque", "FoliageOpaqueMotion", "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion", "PreparedFoliage", "PreparedFoliageMotion", "ModelDissolve", "SkinnedModel",
-            "SkinnedModelDissolve", "Splat", "TileGround", "TileGroundRelief", "TileGroundReliefHex", "ModelMotion",
-            "SkinnedModelMotion", "SkinnedModelDissolveMotion", "ModelCpuSkinnedMotion", "ModelCpuSkinnedDissolveMotion",
+            "Foliage", "FoliageOpaque", "FoliageOpaqueMotion", "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion",
+            "PreparedFoliage", "PreparedFoliageMotion", "Splat", "TileGround", "TileGroundRelief", "TileGroundReliefHex",
             "FoliageMotion", "SplatMotion", "TileGroundMotion", "TileGroundReliefMotion", "TileGroundReliefHexMotion"
         ];
         Assert.Equal(litPrograms.SelectMany(name => new[] { name, name + "Visibility" }).Order(StringComparer.Ordinal),
@@ -113,11 +114,25 @@ public sealed class WaterVolumeLayoutTests
                 10 => ("t6", "t7", "s2"),
                 _ => ("t3", "t4", "s1"),
             };
-            Assert.Contains($"register({water})", compiled.FragmentSource, StringComparison.Ordinal);
-            // The optimizer strips resource names, so the type and register identify each one.
-            Assert.Matches($@"Texture2D<float4> \S+ : register\({map}\);", compiled.FragmentSource);
-            Assert.Matches($@"SamplerState \S+ : register\({sampler}\);", compiled.FragmentSource);
+            AssertWaterRegisters(compiled.FragmentSource, water, map, sampler);
         }
+
+        var bundle = GpuShaderBundle.FromAssembly(typeof(ModelRenderer).Assembly);
+        var models = bundle.Programs.Where(program => program.Id.StartsWith("model.", StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(models);
+        foreach (var program in models)
+        {
+            bool skinned = program.Id.StartsWith("model.skinned", StringComparison.Ordinal);
+            if (skinned) AssertWaterRegisters(program.Fragment.Hlsl, "t3", "t4", "s1");
+            else AssertWaterRegisters(program.Fragment.Hlsl, "t10", "t11", "s3");
+        }
+    }
+
+    static void AssertWaterRegisters(string fragment, string water, string map, string sampler)
+    {
+        Assert.Contains($"register({water})", fragment, StringComparison.Ordinal);
+        Assert.Matches($@"Texture2D<float4\s*> \S+ : register\({map}\);", fragment);
+        Assert.Matches($@"SamplerState \S+ : register\({sampler}\);", fragment);
     }
 
     [Fact]

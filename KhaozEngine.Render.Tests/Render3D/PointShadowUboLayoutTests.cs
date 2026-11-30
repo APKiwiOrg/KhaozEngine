@@ -63,6 +63,16 @@ public sealed class PointShadowUboLayoutTests
         Assert.Equal(uniforms.Heights, MemoryMarshal.Read<Vector4>(face.AsSpan(160)));
         Assert.All(cascade.AsSpan(128, 128).ToArray(), value => Assert.Equal(0, value));
         Assert.All(face.AsSpan(176, 80).ToArray(), value => Assert.Equal(0, value));
+        var cascadeBlock = new LitModelPackingTests.SpirvPacking(
+            Render3DShaderBundle.Get("shadow.cascade-dissolve").Fragment.Spirv.Span);
+        cascadeBlock.AssertNamedBlock(0, 0,
+            [("LightViewProj", 0), ("RenderOrigin", 64), ("DissolveParams", 80),
+             ("InteriorCutWindow", 96), ("InteriorCutHeights", 112)]);
+        var pointBlock = new LitModelPackingTests.SpirvPacking(
+            Render3DShaderBundle.Get("shadow.point-dissolve").Fragment.Spirv.Span);
+        pointBlock.AssertNamedBlock(0, 0,
+            [("LightVp", 0), ("LightPosRadius", 64), ("Noise", 80), ("Near", 96),
+             ("ExclusionMin", 112), ("ExclusionMax", 128), ("InteriorCutWindow", 144), ("InteriorCutHeights", 160)]);
         Assert.Equal(256u, PointShadowRenderer.FaceSlotBytes);
     }
 

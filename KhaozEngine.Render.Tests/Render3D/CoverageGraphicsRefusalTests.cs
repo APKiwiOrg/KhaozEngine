@@ -55,7 +55,7 @@ public sealed class CoverageGraphicsRefusalTests
             f.Begin(); f.Queue(); f.Record(); f.Submit();
             Assert.Empty(f.Evidence); Assert.Null(f.History.SurfaceToken);
             Assert.Contains(f.Commands.PipelineBinds.OfType<FakePipeline>(), p => p.Request is { } r
-                && (r.VertexGlsl == ShaderSources.SkinnedModelVert || r.VertexGlsl == ShaderSources.SkinnedModelMotionVert));
+                && r.Program?.Id is "model.skinned" or "model.skinned-motion");
         }
         f.Scene.Dispose();
         Assert.NotEmpty(f.Device.Layouts);
@@ -85,7 +85,7 @@ public sealed class CoverageGraphicsRefusalTests
             f.Begin(); f.Queue(); f.Record(); f.Submit();
             Assert.Empty(f.Evidence);
             Assert.Contains(f.Commands.PipelineBinds.OfType<FakePipeline>(), p => p.Request is { } r
-                && (r.VertexGlsl == ShaderSources.SkinnedModelVert || r.VertexGlsl == ShaderSources.SkinnedModelMotionVert));
+                && r.Program?.Id is "model.skinned" or "model.skinned-motion");
         }
         f.Scene.Dispose();
         Assert.All(f.Device.Layouts, l => Assert.True(l.Disposed));

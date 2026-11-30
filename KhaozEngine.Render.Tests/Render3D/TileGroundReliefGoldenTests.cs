@@ -229,7 +229,7 @@ public sealed class TileGroundReliefGoldenTests(ITestOutputHelper output)
         byte[] textured = Gradient(16);
         for (int p = 0; p < textured.Length; p += 4) textured[p] = highRed;
         GltfMesh quad = Quad(-2f, 2f, Even(), Even(), 0f, 1f, 0f);
-        float[] CaptureAmbient(TileGroundAntiTiling? relief)
+        (float[] Pixels, (long Index, Vector2 Jitter) Phase) CaptureAmbient(TileGroundAntiTiling? relief)
         {
             var material = scene.LoadTileGroundMaterial(16, 16,
             [
@@ -238,19 +238,23 @@ public sealed class TileGroundReliefGoldenTests(ITestOutputHelper output)
                 new() { AlbedoRgba = Solid(16, 30, 30, 220, 255), TilesPerMetre = 1f },
             ], baseSpecStrength: 0f);
             var mesh = scene.LoadMesh(quad, material);
+            // A camera cut clears history. The frame index still selects the jitter phase.
+            scene.ResetCaptureFrameIndexForTests();
             stage.Capture(gpu => gpu.Scene.Draw(mesh, Matrix4x4.Identity));
             Assert.Equal(AmbientOcclusionStatus.Active, scene.EffectiveAmbientOcclusion);
             Assert.NotNull(scene.ResolvedVisibilityTarget);
             Assert.NotNull(scene.MotionTargetForTests);
             var target = Assert.IsAssignableFrom<IGpuTexture>(scene.AmbientDiffuseTargetForTests);
-            return TemporalTextureIo.Read(stage.Device, target);
+            var view = scene.CurrentFrameView;
+            return (TemporalTextureIo.Read(stage.Device, target), (view.FrameIndex, view.JitterPixels));
         }
 
         int[] patch = (from y in Enumerable.Range(LitVisibilityGpuScene.H / 2 - 20, 40)
                        from x in Enumerable.Range(LitVisibilityGpuScene.W / 2 - 20, 40)
                        select 4 * (y * LitVisibilityGpuScene.W + x)).ToArray();
-        float[] plain = CaptureAmbient(null);
-        float[] sampled = CaptureAmbient(tiling);
+        var (plain, plainPhase) = CaptureAmbient(null);
+        var (sampled, sampledPhase) = CaptureAmbient(tiling);
+        Assert.Equal(plainPhase, sampledPhase);
         Assert.All(patch, p =>
         {
             Assert.Equal(1f, plain[p + 3]);
@@ -263,9 +267,10 @@ public sealed class TileGroundReliefGoldenTests(ITestOutputHelper output)
             $"Mean red was {sampledRed:F3}, the plain blend {plainRed:F3}, and the high layer {redAtFullWeight:F3}.");
         if (tiling == TileGroundAntiTiling.Rotate)
         {
-            float[] nonHex = CaptureAmbient(TileGroundAntiTiling.None);
+            var (nonHex, nonHexPhase) = CaptureAmbient(TileGroundAntiTiling.None);
+            Assert.Equal(sampledPhase, nonHexPhase);
             float greenDifference = patch.Average(p => MathF.Abs(sampled[p + 1] - nonHex[p + 1]));
-            Assert.True(greenDifference > 2f / 255f, $"Hex rotation changed green by {greenDifference:F3}.");
+            Assert.True(greenDifference > 2f / 255f, $"Hex rotation changed green by {greenDifference:F6}.");
         }
     }
 

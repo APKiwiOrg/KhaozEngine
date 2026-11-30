@@ -13,6 +13,7 @@ public enum ShaderBuildFailure
     ManifestInvalid,
     MetalIndexInStreamRange,
     ToolTimedOut,
+    InvalidParallelism,
 }
 
 /// <summary>A shader build refusal carrying its reason and the identifiers a person needs to fix it.</summary>
@@ -36,7 +37,7 @@ public sealed class ShaderBuildException : Exception
     /// <summary>The pinned toolchain download the refusal concerns, when there is one.</summary>
     public Uri? AssetUrl { get; }
 
-    /// <summary>The environment variable that supplies a local toolchain instead, when that is the way out.</summary>
+    /// <summary>The environment variable that can resolve the refusal, when applicable.</summary>
     public string? OverrideVariable { get; }
 
     /// <summary>The manifest program the refusal concerns, when there is one.</summary>

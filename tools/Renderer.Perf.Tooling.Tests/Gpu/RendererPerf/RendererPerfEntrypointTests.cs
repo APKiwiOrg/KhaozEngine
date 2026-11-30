@@ -65,13 +65,15 @@ public sealed class RendererPerfEntrypointTests
         }
     }
 
-    [Fact]
-    public void Changed_work_is_refused_before_native_creation()
+    [Theory]
+    [InlineData("S3", "crowd")]
+    [InlineData("S4", "effects-ui")]
+    public void Changed_work_is_refused_before_native_creation(string scene, string name)
     {
         var manifest = RendererPerfManifest.Parse(System.Text.Encoding.UTF8.GetBytes(RendererPerfProtocolTests.ManifestJson().ToJsonString()));
         manifest = manifest with
         {
-            Recipes = [Identity("S3", "crowd")],
+            Recipes = [Identity(scene, name)],
             Controls = [.. manifest.Controls.Select(c => c with { WorkSha256 = RendererPerfControls.Definition(c.Id).WorkSha256 })]
         };
         RendererPerfExecutable.ValidateWork(manifest);

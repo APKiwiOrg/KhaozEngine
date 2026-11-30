@@ -1,0 +1,15 @@
+# SHA-256 of each KhaozEngine.Render3D/decal program, variant, stage and payload.
+# Every CI host compares against this file.
+# Regenerate only with scripts/update-shader-bundle-hashes.sh, after the goldens pass.
+decal.ground|vertex|spirv 81921b999a6da5b7d851003580220b3eb9a7bbeb99717547ba45d0fdf1269eec
+decal.ground|vertex|msl 43f64a27d0d0c9f18433d74f2adb1ca3178b064f7e0c2f315fb45bf06129cc11
+decal.ground|vertex|hlsl 3401982fb9f8b5bbdb0da2a07aa328ca8ddb1c6b62c7bdf1586f24225766e578
+decal.ground|fragment|spirv a24b327ecf8c8f7d46f63485f8aaab1fc3fe4a379e58f3a2cb7103946ebf88c0
+decal.ground|fragment|msl 3bde1c67cd6cfd406923941be64a31d70ca11914a8c1822ea275e3be5d6b6304
+decal.ground|fragment|hlsl ef6a81d36549a66b36399e4a934ec369f4f40a91b2d1b8b88f1d8fee113b3730
+decal.ground:ambient-blob|vertex|spirv 81921b999a6da5b7d851003580220b3eb9a7bbeb99717547ba45d0fdf1269eec
+decal.ground:ambient-blob|vertex|msl 43f64a27d0d0c9f18433d74f2adb1ca3178b064f7e0c2f315fb45bf06129cc11
+decal.ground:ambient-blob|vertex|hlsl 3401982fb9f8b5bbdb0da2a07aa328ca8ddb1c6b62c7bdf1586f24225766e578
+decal.ground:ambient-blob|fragment|spirv 0cd78a034b9490a216eb0a164afc63e720eb6576b3c281c2a802f05248719aac
+decal.ground:ambient-blob|fragment|msl 2c017e06a0eb0f92f911b966beb73cf9e25ed6e1452521a0d66d485f3edbe88d
+decal.ground:ambient-blob|fragment|hlsl c978bf9fb0e1a48c2546c8d95bb0bb294f13e4178f2559ab13af0d0bd11a06a5

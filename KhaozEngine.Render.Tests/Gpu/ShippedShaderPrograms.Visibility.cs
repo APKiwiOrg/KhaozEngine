@@ -26,8 +26,7 @@ public static partial class ShippedShaderPrograms
                 or "SkinnedModelDissolveMotion" or "ModelCpuSkinnedMotion" or "ModelCpuSkinnedDissolveMotion"
                 or "FoliageOpaque" or "FoliageOpaqueMotion" or "FoliageMotion" or "SplatMotion" or "TileGroundMotion"
                 or "TileGroundReliefMotion" or "TileGroundReliefHexMotion";
-            bool preserve = program.Name is "TexturedBillboard" or "Beam" or "Trail" or "OverlayMesh"
-                or "TexturedBillboardMotion" or "BeamMotion" or "TrailMotion" or "OverlayMeshMotion" or "SilhouetteMotion";
+            bool preserve = program.Name == "SilhouetteMotion";
             if (!lit && !preserve) continue;
             yield return new(program.Name + "Visibility", program.VertexGlsl,
                 ShadowVisibilityTargets.Fragment(program.FragmentGlsl,

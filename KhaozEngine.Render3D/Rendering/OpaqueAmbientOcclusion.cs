@@ -24,6 +24,7 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
 
     internal IGpuFramebuffer ModelFramebuffer { get; }
     internal IGpuFramebuffer BlobFramebuffer { get; }
+    internal IGpuTexture DiffuseTexture { get; }
     internal long TextureBytes { get; }
 
     internal readonly struct Uniforms(Matrix4x4 inverseProjection, Matrix4x4 view, Vector4 projectionScale, Vector4 parameters)
@@ -42,7 +43,7 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
         TextureBytes = (long)w * h * 8 + (long)halfW * halfH;
         try
         {
-            var diffuse = Own(MakeTarget(w, h, AmbientDiffuseTarget.Format));
+            var diffuse = DiffuseTexture = Own(MakeTarget(w, h, AmbientDiffuseTarget.Format));
             ModelFramebuffer = Own(targets.CreateModelFramebuffer(targets.ColorTex, targets.NormalTex, targets.DepthColorTex, diffuse));
             BlobFramebuffer = Own(factory.CreateFramebuffer(targets.DepthStencil, targets.ColorTex, diffuse));
             var occlusion = Own(MakeTarget(halfW, halfH, HorizonFormat));
@@ -66,7 +67,7 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
         }
         catch
         {
-            Dispose();
+            ResourceConstruction.TryRelease(Dispose);
             throw;
         }
 
@@ -107,7 +108,9 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
 
     public void Dispose()
     {
-        for (int i = _owned.Count - 1; i >= 0; --i) _owned[i].Dispose();
-        _owned.Clear();
+        var release = new ResourceRelease();
+        for (int i = _owned.Count - 1; i >= 0; i--)
+            if (release.TryFree(_owned[i])) _owned.RemoveAt(i);
+        release.ThrowIfFailed();
     }
 }

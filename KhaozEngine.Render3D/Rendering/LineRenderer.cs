@@ -31,7 +31,7 @@ namespace KhaozEngine.Render3D.Rendering
                 new GpuVertexElement("Color", GpuVertexElementFormat.Float4));
 
             _overlay = new OverlayRenderer<LineVertex>(gd, targetOutput,
-                ShaderSources.LineVert, ShaderSources.LineFrag,
+                Render3DShaderBundle.Get("effects.line"),
                 vertexLayout, LineVertex.SizeInBytes, GpuPrimitiveTopology.LineList,
                 GpuBlendAttachment.AlphaBlend);
         }

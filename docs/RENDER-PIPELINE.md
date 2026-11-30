@@ -76,8 +76,9 @@ flowchart LR
 **Shaders are authored once and every backend gets its own form from that one source.** The owning assemblies
 embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
 The Render3D bundle supplies graphics programs for post processing, physical atmosphere LUTs,
-sky, starfield and opaque ambient occlusion. `OceanFftProducer` uses its compiled compute variants for the
-row and column passes. The column pass writes the map that the water draw samples on the same list.
+sky, starfield, opaque ambient occlusion, ground decals and effects. `OceanFftProducer` uses compiled
+compute variants for the row and column passes. The column pass writes the map that the water draw
+samples on the same list.
 The remaining Render3D GLSL lives in the `ShaderSources` partials and cross-compiles at load.
 
 ```mermaid
@@ -208,9 +209,9 @@ base pipeline and allocate no AO targets. The feature bypasses MSAA, the legacy 
 and devices with no spare colour attachment. The UNorm chain can clip direct and ambient light
 together before composition, so it cannot recover a reliable indirect-only reduction. The MSAA
 path does not expose per-sample opaque guides for the same subtraction. If AO resource or pipeline
-preparation fails, the scene releases the candidate, keeps the ordinary opaque output and reports
-`ResourceUnavailable` with `AmbientOcclusionFailure`. It retries when the requested layout changes
-or AO is turned off and back on.
+preparation fails, the scene keeps the ordinary opaque output and reports `ResourceUnavailable` with the
+original `AmbientOcclusionFailure`. It retries when the requested layout changes or AO is turned off and
+back on. Candidate cleanup and published retirement follow the [resource rules](#render-resource-creation-failures).
 
 The optional display colour grade uses two bilinear reads into a 256 by 128 RGBA16F atlas plus
 interpolation between blue slices. This is a trilinear lookup in the 32 cubed RGB lattice.
@@ -673,15 +674,29 @@ shimmer from frame to frame. The bands a river shows sit short of focus, where t
 - An optional quality tier or reconfiguration with a correct image available tries its own creation at
   one boundary. A refusal releases the candidate resources, keeps the working path and reports the failure.
 - A refused request stays latched until the request changes, so a steady frame never retries it.
-- The consumer can read the refusal, and the scene logs it once.
+- The consumer can read the refusal, and the scene attempts to log it once.
 
 The cascade shadow layout, point shadow atlas, material anisotropy sampler, fine temporal history,
-opaque AO and display colour grading follow this rule. AO validates its extended graphics pipelines
-before publication. If a covered mesh's first-use AO variant fails, its ordinary coverage path retries
-before the scene classifies the device. Fine can fall back while allocating its colour pair or binding
-the Fine resolve and update passes. See the
+opaque AO and display colour grading follow this rule. If a covered mesh's first-use AO variant fails,
+its ordinary coverage path retries before the scene classifies the device. Fine can fall back while
+allocating its colour pair or binding the Fine resolve and update passes. See the
 [Fine colour store](design/TEMPORAL-RESOLVE.md#fine-colour-store) for the retry conditions. Each quality
 feature defines which request changes allow a retry.
+
+Effect and decal rebuilds keep the working pipelines until every replacement handle is device-ready.
+Direct3D 11 can defer native creation, so readiness is checked before publishing the complete set and
+queuing the outgoing resources for GPU-safe retirement. AO also prepares its extended graphics pipelines
+and blob pipeline before publishing the AO framebuffer. A refused replacement leaves the working set
+available for the next draw or a retry. During scene construction, post shader preflight runs before the
+late effect owners and the shadow atlas settings commit after they succeed, so a refused construction
+leaves the caller's settings editable.
+
+Failed constructors and unpublished candidates attempt each owned release. Cleanup reports secondary
+failures when possible and suppresses their propagation so the original refusal reaches the caller or
+the optional AO fallback. The AO refusal stays available on the scene and the ordinary frame continues
+if reporting fails. Published effect, decal, atmosphere and AO teardown attempts every owned child and
+rethrows the first release failure with its original stack. If a standalone pipeline replacement
+cannot dispose an outgoing handle, the renderer keeps ownership for a later disposal attempt.
 
 ## Where to look in the code
 

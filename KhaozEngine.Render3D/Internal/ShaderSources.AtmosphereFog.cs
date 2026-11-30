@@ -180,18 +180,4 @@ vec3 atmosphereFogPremultiplied(vec3 rgb, float coverage, vec3 fragmentRelative,
     return rgb * transmission + coverage * (1.0 - additivity) * haze * (vec3(1.0) - transmission);
 }
 ";
-
-    // Only post-tonemap overlays include this chunk, after TonemapCommonGlsl.
-    internal const string AtmosphereDisplayFogGlsl = @"
-// Mirrors AtmosphereFog.ComposeDisplay. Only haze is mapped into display space.
-vec3 atmosphereFogDisplay(vec3 rgb, vec3 fragmentRelative, bool additive, bool enabled) {
-    if (!enabled) return rgb;
-    vec3 transmission = atmosphereTransmittance(fragmentRelative);
-    if (additive) return rgb * transmission;
-    if (all(equal(transmission, vec3(1.0)))) return rgb;
-    vec3 haze = atmosphereFogColour(fragmentRelative);
-    vec3 displayHaze = Atmo.Tone.x > 0.5 ? tonemapColour(haze, Atmo.Tone.yzw) : clamp(haze, 0.0, 1.0);
-    return rgb * transmission + displayHaze * (vec3(1.0) - transmission);
-}
-";
 }

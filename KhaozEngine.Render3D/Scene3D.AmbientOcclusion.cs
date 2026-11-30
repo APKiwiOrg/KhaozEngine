@@ -69,7 +69,7 @@ public sealed partial class Scene3D
         }
         catch (Exception failure)
         {
-            candidate?.Dispose();
+            if (candidate is not null) ResourceConstruction.TryRelease(candidate.Dispose);
             RefuseAmbientOcclusion(failure);
         }
     }
@@ -80,7 +80,14 @@ public sealed partial class Scene3D
         _failedAoLayout = AmbientOcclusionLayout();
         AmbientOcclusionFailure = failure;
         EffectiveAmbientOcclusion = AmbientOcclusionStatus.ResourceUnavailable;
-        Log.For<Scene3D>().Error($"Could not prepare ambient occlusion. {failure.Message}");
+        try
+        {
+            Log.For<Scene3D>().Error($"Could not prepare ambient occlusion. {failure.Message}");
+        }
+        catch
+        {
+            // A caller-supplied clock can throw while reporting the refusal.
+        }
     }
 
     void RestoreOrdinaryOpaqueOutput()

@@ -28,16 +28,12 @@ public sealed class TemporalVisibilityLayoutTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void EveryLitAndPreservingPipelineNamesTheVisibilitySlot(bool motion)
+    public void LegacyLitAndSilhouettePipelinesNameTheVisibilitySlot(bool motion)
     {
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
         GpuOutputDescription outputs = Layout(motion, true);
         using var model = new ModelRenderer(device, outputs, 64, 1);
-        using var billboards = new TexturedBillboardRenderer(device, outputs);
-        using var beams = new BeamRenderer(device, outputs);
-        using var trails = new TrailRenderer(device, outputs);
-        using var overlays = new OverlayMeshRenderer(device, outputs);
         using var silhouettes = new SilhouetteRenderer(device, outputs);
         using IGpuCommandList commands = factory.CreateCommandList();
         model.UploadFoliageUniforms(commands, [default]);

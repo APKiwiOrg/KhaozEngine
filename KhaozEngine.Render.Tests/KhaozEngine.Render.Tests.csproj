@@ -28,6 +28,9 @@
     <RenderShaderFixture Include="../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/families/khaoz/resourceProbe.slang">
       <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
+    <RenderShaderFixture Include="../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/modelOutputs/outputs.slang">
+      <FixturePath>modelOutputs/%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
   </ItemGroup>
   <Target Name="StageRenderShaderFixtures" BeforeTargets="_KhaozRecordShaderInputs"
           Condition="'$(DesignTimeBuild)' != 'true'">

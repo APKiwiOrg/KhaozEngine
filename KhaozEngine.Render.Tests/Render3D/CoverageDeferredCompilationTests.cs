@@ -93,6 +93,9 @@ public sealed class CoverageDeferredCompilationTests
     static int Pipelines(CoveragePublicationFixture fixture, string vertex)
         => fixture.Device.Resources.Pipelines.Count(pipeline => pipeline.Request?.VertexGlsl == vertex);
 
+    static int LinePipelines(CoveragePublicationFixture fixture)
+        => fixture.Device.Resources.Pipelines.Count(pipeline => pipeline.Request?.ProgramId == "effects.line");
+
     // The join waits for the whole family, so joining mid-rebuild would hold back every renderer still to queue.
     [Theory]
     [InlineData(false)]
@@ -102,10 +105,10 @@ public sealed class CoverageDeferredCompilationTests
         using var fixture = new CoveragePublicationFixture(deferred: true);
         fixture.Begin(); fixture.Queue(outlines: true); fixture.Record(); fixture.Submit();
         Assert.NotEmpty(fixture.Evidence);
-        int skinned = Pipelines(fixture, ShaderSources.SkinnedModelMotionVert), lines = Pipelines(fixture, ShaderSources.LineVert);
+        int skinned = Pipelines(fixture, ShaderSources.SkinnedModelMotionVert), lines = LinePipelines(fixture);
         (int Skinned, int Lines)? atJoin = null;
         fixture.Device.BeforeDeferredGraphicsJoin = () =>
-            atJoin ??= (Pipelines(fixture, ShaderSources.SkinnedModelMotionVert), Pipelines(fixture, ShaderSources.LineVert));
+            atJoin ??= (Pipelines(fixture, ShaderSources.SkinnedModelMotionVert), LinePipelines(fixture));
         if (!late) fixture.Scene.ForceTemporalForTests = true;
         fixture.Begin(); fixture.Queue(outlines: true);
         fixture.Record(false, late ? () => fixture.Scene.ForceTemporalForTests = true : null);

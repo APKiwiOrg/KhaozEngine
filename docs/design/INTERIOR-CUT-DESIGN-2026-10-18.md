@@ -209,9 +209,8 @@ A texel whose top is not above its floor is empty. A zero texel is empty, so a c
 default both cut nothing.
 
 The field is read with `texelFetch`. Filtering would blend a span with an empty neighbour into a height that
-belongs to neither, so the read is unfiltered by construction. The engine's shaders write a fetch as
-`texelFetch(sampler2D(Tex, Samp), coord, 0)` (`ShaderSources.Decal.cs`), and each pass pairs the texture with a
-sampler it already binds or one bound beside the texture.
+belongs to neither, so the read is unfiltered by construction. GLSL passes use
+`texelFetch(sampler2D(Tex, Samp), coord, 0)` with a sampler already bound by the pass or one bound beside the texture.
 
 ### Cell size
 

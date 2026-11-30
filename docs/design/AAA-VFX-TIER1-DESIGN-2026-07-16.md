@@ -22,8 +22,8 @@ All three have shipped, so the AAA VFX program's Tier 1 is complete. Tiers 2 and
 - Every color-bearing target in the pipeline is `R8G8B8A8UNorm`: `ColorTex`, `MsColor`, `PingA`,
   `PingB`, `BloomA`, `BloomB` (`RenderResources.cs`). The hardware clamp at that format boundary is
   the engine's ONLY systematic clip of over-1.0 values.
-- No shader clamps its final rgb except `DecalFrag` (deliberate energy-lane bound, with a comment
-  anticipating float targets). Model/splat/sky/water/particle/beam/trail all emit unclamped floats.
+- In the original LDR path, the ground decal fragment alone clamped its final RGB to bound the
+  energy lane. Model, splat, sky, water, particle, beam and trail shaders emitted unclamped floats.
 - `Color` is unclamped float storage with documented-unclamped scale/lerp operators, and every CPU
   upload path (`ToVector4`, UBO/vertex writes) passes values above 1.0 through untouched.
 - Light intensity (`AddLight`, `PointColorIntensity.w`) multiplies through unclamped.
@@ -76,8 +76,8 @@ precedent) as debugging and stylistic escapes.
 - **D-H6 Formats.** HDR mode: ColorTex/MsColor/PingA/PingB/BloomA/BloomB become
   `R16G16B16A16Float` (new `GpuPixelFormat` member). NormalTex (encoded normals) and DepthColorTex
   (R32Float linear depth) unchanged. The swapchain and everything post-blit stays LDR.
-- **D-H7 Decal ceiling.** `DecalFrag`'s final-rgb clamp upper bound becomes a uniform (1.0 in LDR,
-  float16-max in HDR) so telegraph energy lanes can exceed 1.0 and bloom. LDR stays bit-identical.
+- **D-H7 Decal ceiling.** The bundled `decal.ground` fragment reads the final RGB ceiling from a
+  uniform (1.0 in LDR, float16-max in HDR) so telegraph energy lanes can exceed 1.0 and bloom.
 - **Bloom knobs unchanged.** `BloomSettings` keeps its fields and defaults. In HDR mode
   threshold/knee operate on pre-tonemap luma (can exceed 1), and the docs recommend a threshold at
   or above 1.0 there so only genuinely hot content halos. Bloom stays opt-in, so no silent
@@ -122,8 +122,8 @@ Authored-atlas playback in the modern particle pass: a sprite can name a flipboo
 cells packed into one texture) and a continuous frame position, and the fragment shader samples that frame
 instead of a procedural shape, with optional motion-vector frame interpolation. This is the offline-simmed
 half of the effect vocabulary (EmberGen-class smoke, fire, and explosion sheets) sitting beside the
-procedural shapes, not replacing them. Builds on the 10.126.0 procedural pass and rides the same one-UBO,
-sorted, premultiplied, bloom-feeding stream.
+procedural shapes, not replacing them. Flipbooks use the same sorted, premultiplied draw stream as
+procedural sprites, so both contribute to bloom.
 
 ### D-F1: Flipbook is presentation (look-level)
 
@@ -254,9 +254,9 @@ whether any sprite is queued is only known after the queues fill between `Begin`
 
 Distortion sprites are a SIBLING queue (`Scene3D.DrawDistortion(in DistortionSprite)` /
 `DrawDistortions(ReadOnlySpan<DistortionSprite>)`, cleared each `Begin`), not particle-pass entries, because
-they write signed offsets, not colour. The `DistortionRenderer` reuses the particle pass's proven recipes: the
-`gl_VertexIndex` quad expansion, the camera-facing / flat-ground orientation basis, the `texelFetch` depth
-occlusion with the background-marker skip, and `SoftFadeScale`. It obeys the same one-UBO contract: a single
+they write signed offsets, not colour. `effects.distortion` shares the target-safe `instancedQuadUv` expansion,
+camera-facing and flat-ground orientation, and `SoftFadeScale` with the particle pass. It reads the resolved
+depth with an integer mip-zero load and skips the background marker. It uses a single
 set-0 frame uniform (clip-corrected ViewProj, raw InvViewProj, camera basis + eye + effect time, the
 soft-fade / quality / marker params, plus the half-to-full texel ratio in `Params.w`), with every per-sprite
 value on an instanced vertex-attribute stream (three contiguous vec4s) and the depth texture + point sampler
@@ -264,7 +264,7 @@ at bindings 1 and 2. It is ONE instanced draw with a plain additive blend `(One,
 sum, order-independently. The pipeline runs with NO depth test (the half-res target has no depth attachment):
 occlusion is a fragment-side offset fade (reconstruct scene distance, fade the offset toward zero over the
 soft-fade world units) rather than a discard, so edges stay soft. The depth texel coords scale from the
-half-res `gl_FragCoord` up to full-res via the ratio in `Params.w`.
+offset target's pixel position up to full resolution via the ratio in `Params.w`.
 
 ### D-S4: Three shapes
 

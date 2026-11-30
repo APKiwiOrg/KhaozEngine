@@ -6659,9 +6659,9 @@ are reported by `scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. S
     sorted transparent batches. Time is driven by the same
     `Scene3D.EffectTimeSeconds` clock the beam pulse/scroll uses, so freezing it (`EffectTimeSeconds = 0`) gives a
     fully deterministic frame for tests/goldens despite the animated per-pixel wave math.
-  - **Shore fade**: on an unbound plane, samples the resolved scene linear depth (the same `gl_FragCoord` +
-    raw-inverse-view-projection reconstruction the ground-decal pass uses) to recover the first opaque surface under
-    each water pixel. A plane bound to an optical field reads its own bed depth instead. Either way the pass softens
+  - **Shore fade**: on an unbound plane, samples resolved scene depth at the pixel centre and uses the raw inverse
+    view projection, as ground decals do, to recover the first opaque surface under each water pixel. A plane bound
+    to an optical field reads its own bed depth instead. Either way the pass softens
     alpha to 0 as that depth approaches zero over `ShoreFadeDistance` world units, so the waterline
     reads as a soft transition instead of a hard clip. A flat, deep lakebed reads fully opaque in open water; a
     shallow shelf near the shore fades progressively.
@@ -8681,9 +8681,8 @@ Flipbook = new ParticleFlipbook(atlas, Columns: 8, Rows: 8, Loop: true, FlipV: t
 **Distant sheets do not bleed between cells.** The fragment shader picks its own sampling LOD and caps it at the
 coarsest mip level where a cell still holds 4 texels on its shorter side. Past that point a bilinear tap at a cell
 edge reaches into the neighbouring frame, which reads as a distant sprite shimmering between cells (worst on a
-static icon, hidden by an animating sheet). The cap comes from the packed grid and `textureSize`, so it needs
-nothing from the caller: load the atlas however you like and adopt this by version bump. `TextureMipPolicy.AtlasGrid`
-computes the same cap on the upload side if you would rather not allocate the levels at all.
+static icon, hidden by an animating sheet). The shader derives the cap from the packed grid and the texture
+dimensions. `TextureMipPolicy.AtlasGrid` computes the same cap on upload to avoid allocating unused levels.
 
 `FlipV` mirrors each cell vertically, `FlipU` mirrors it horizontally, and both together are a 180 degree rotation.
 They flip only the coordinate WITHIN a cell, never which cell the frame index selects, so playback order is
@@ -27210,8 +27209,9 @@ overload `AssertComplete(IEnumerable<string> keys, rm, cultures...)` takes an ex
 
 `SpriteBatch` and `GpuScaledCopy` use Slang programs, as do the post passes in `Render3DSurface`,
 `Render3DPreview` and `Render3DSnapshot`. The same Render3D bundle supplies the atmosphere LUTs, sky,
-starfield, opaque ambient occlusion and ocean FFT compute variants. The engine embeds the bundles in
-their owning assemblies. Custom renderers and factory decorators can use the same API without a shader tool.
+starfield, opaque ambient occlusion, effects, overlays, ground decals and ocean FFT compute variants. The
+engine embeds the bundles in their owning assemblies. Custom renderers and factory decorators can use the
+same API without a shader tool.
 
 ```csharp
 var bundle = GpuShaderBundle.FromAssembly(typeof(SpriteBatch).Assembly);

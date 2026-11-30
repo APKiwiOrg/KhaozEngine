@@ -42,46 +42,39 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuBuffer _ubo;              // mat4 ViewProj + vec4 Time (80 bytes)
         readonly IGpuResourceLayout _layout;   // UBO (vertex + fragment)
         readonly IGpuResourceSet _set;
-        readonly IGpuShaderSet _shaders;
-        readonly ModelVisibilityShaders _visibilityShaders = new();
-        IGpuShaderSet? _motionShaders;   // BeamMotionFrag, built only for a temporal model target
-        IGpuPipeline _pipeline;                // rebuilt by SetOutputs when the MRT sample count (MSAA) changes
+        readonly EffectModelPipelines _pipelines;
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
         public BeamRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
-            _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
             var factory = gd.Factory;
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _pipelines = construction.Own(new EffectModelPipelines(factory, "effects.beam", "effects.beam-motion", modelOutputs, out var shaders));
 
-            _ubo = factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer)); // mat4 + vec4
-            _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
-                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment))));
-            _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo)));
-            _shaders = factory.CreateShadersFromSpirv(ShaderSources.BeamVert, ShaderSources.BeamFrag);
+            _ownsAtmosphere = atmosphere is null;
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
 
-            _pipeline = BuildPipeline(factory, modelOutputs);
+            _ubo = construction.Own(factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer))); // mat4 + vec4
+            _layout = construction.Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
+                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment)))));
+            _set = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo))));
+
+            _pipelines.Initialize(shaders, selected => BuildPipeline(factory, modelOutputs, selected));
+            construction.Commit();
         }
 
-        /// <summary>Rebuild the pipeline for a new model-MRT output description (e.g. multisampled for MSAA - a
-        /// pipeline's sample count must match its framebuffer). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Rebuild the pipeline for a new model-MRT output description.</summary>
         public void SetOutputs(GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null)
         {
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _visibilityShaders.Release(retired);
-            ResourceRetirement.Free(_pipeline, retired);
-            _pipeline = BuildPipeline(_gd.Factory, modelOutputs);
-            if (MotionMath.IsTemporal(modelOutputs)) return;
-            // The old pipeline and its temporal program share the completion boundary.
-            ResourceRetirement.Free(_motionShaders, retired);
-            _motionShaders = null;
+            _pipelines.Rebuild(modelOutputs, retired, shaders => BuildPipeline(_gd.Factory, modelOutputs, shaders));
         }
 
         /// <summary>Whether the temporal program is held. For tests.</summary>
-        internal bool HoldsMotionShadersForTests => _motionShaders is not null;
+        internal bool HoldsMotionShadersForTests => _pipelines.HoldsMotionShaders;
 
-        IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs)
+        IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, IGpuShaderSet shaders)
         {
             var vertexLayout = new GpuVertexLayoutDescription(
                 new GpuVertexElement("Position", GpuVertexElementFormat.Float3),
@@ -105,11 +98,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { _layout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.BeamVert,
-                    MotionMath.IsTemporal(modelOutputs) ? ShaderSources.BeamMotionFrag : ShaderSources.BeamFrag, preserve: true, out IGpuShaderSet visibilityShaders)
-                    ? visibilityShaders : MotionMath.IsTemporal(modelOutputs)
-                        ? _motionShaders ??= factory.CreateShadersFromSpirv(ShaderSources.BeamVert, ShaderSources.BeamMotionFrag)
-                        : _shaders,
+                ShaderSet = shaders,
                 VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout },
                 Outputs = modelOutputs,
             });
@@ -136,7 +125,7 @@ namespace KhaozEngine.Render3D.Rendering
             cl.UpdateBuffer(_vb!, 0, verts);
 
             cl.SetFramebuffer(target);
-            cl.SetPipeline(_pipeline);
+            cl.SetPipeline(_pipelines.Primary);
             cl.SetGraphicsResourceSet(0, _set);
             cl.SetVertexBuffer(0, _vb!);
             cl.Draw((uint)verts.Length, 1, 0, 0);
@@ -152,14 +141,7 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _pipeline.Dispose();
-            _shaders.Dispose(); _visibilityShaders.Dispose();
-            _motionShaders?.Dispose();
-            _set.Dispose();
-            _layout.Dispose();
-            _ubo.Dispose();
-            _vb?.Dispose();
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            ResourceRelease.DisposeAll(_pipelines, _set, _layout, _ubo, _vb, _ownsAtmosphere ? _atmosphere : null);
         }
     }
 }

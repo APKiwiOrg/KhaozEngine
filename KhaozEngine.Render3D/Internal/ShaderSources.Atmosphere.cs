@@ -32,13 +32,6 @@ internal static partial class ShaderSources
 ";
 
     // Consumer prefixes differ, while the block instance and resource names stay binding-agnostic.
-    internal const string AtmosphereBindingsAt1Glsl = @"
-layout(std140, set=0, binding=1) uniform Atmosphere {
-" + AtmosphereBlockGlsl + @"
-layout(set=0, binding=2) uniform texture2D AtmoSkyView;
-layout(set=0, binding=3) uniform sampler AtmoSkySampler;
-";
-
     internal const string AtmosphereBindingsAt3Glsl = @"
 layout(std140, set=0, binding=3) uniform Atmosphere {
 " + AtmosphereBlockGlsl + @"
@@ -51,13 +44,6 @@ layout(std140, set=0, binding=4) uniform Atmosphere {
 " + AtmosphereBlockGlsl + @"
 layout(set=0, binding=5) uniform texture2D AtmoSkyView;
 layout(set=0, binding=6) uniform sampler AtmoSkySampler;
-";
-
-    internal const string AtmosphereBindingsAt6Glsl = @"
-layout(std140, set=0, binding=6) uniform Atmosphere {
-" + AtmosphereBlockGlsl + @"
-layout(set=0, binding=7) uniform texture2D AtmoSkyView;
-layout(set=0, binding=8) uniform sampler AtmoSkySampler;
 ";
 
     internal const string AtmosphereBindingsAt7Glsl = @"

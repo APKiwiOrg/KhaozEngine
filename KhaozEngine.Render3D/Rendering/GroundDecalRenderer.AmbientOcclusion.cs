@@ -11,28 +11,16 @@ internal sealed partial class GroundDecalRenderer
     internal void EnsureAmbientBlobPipeline(in GpuOutputDescription outputs)
     {
         if (_ambientBlobPipeline is not null) return;
-        // Early blob shadows alpha blend over opaque ground before characters. Attenuate the stored
-        // indirect contribution by the same factor so AO remains a subtraction of the surviving light.
-        string fragment = ShaderText.After(ShaderSources.DecalFrag, "layout(location=0) out vec4 oColor;",
-            "\nlayout(location=1) out vec4 oAmbient;");
-        fragment = ShaderText.BeforeEndOfMain(fragment, "    oAmbient = vec4(0.0, 0.0, 0.0, oColor.a);\n");
-        var shaders = _gd.Factory.CreateShadersFromSpirv(ShaderSources.DecalVert, fragment);
-        IGpuPipeline? pipeline = null;
-        try
-        {
-            GpuBlendAttachment attenuate = new(true, GpuBlendFactor.Zero, GpuBlendFactor.InverseSourceAlpha,
-                GpuBlendFunction.Add, GpuBlendFactor.Zero, GpuBlendFactor.One, GpuBlendFunction.Add);
-            pipeline = Pipe(_gd.Factory, outputs, GpuBlendAttachment.AlphaBlend, GpuComparison.Greater, shaders, attenuate);
-            pipeline.EnsureDeviceReady();
-            _ambientBlobShaders = shaders;
-            _ambientBlobPipeline = pipeline;
-        }
-        catch
-        {
-            pipeline?.Dispose();
-            shaders.Dispose();
-            throw;
-        }
+        using var construction = new ResourceConstruction();
+        var factory = _gd.Factory;
+        var shaders = construction.Own(factory.CreateShaders(Render3DShaderBundle.Get("decal.ground", "ambient-blob")));
+        // AO subtracts the surviving indirect light, so match the colour blend while preserving ambient coverage.
+        GpuBlendAttachment attenuate = new(true, GpuBlendFactor.Zero, GpuBlendFactor.InverseSourceAlpha,
+            GpuBlendFunction.Add, GpuBlendFactor.Zero, GpuBlendFactor.One, GpuBlendFunction.Add);
+        var pipeline = construction.Own(Pipe(factory, outputs, GpuBlendAttachment.AlphaBlend, GpuComparison.Greater, shaders, attenuate));
+        construction.Commit();
+        _ambientBlobShaders = shaders;
+        _ambientBlobPipeline = pipeline;
     }
 
     internal void ReleaseAmbientBlobPipeline()

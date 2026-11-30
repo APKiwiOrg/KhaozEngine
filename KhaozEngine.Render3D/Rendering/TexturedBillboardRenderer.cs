@@ -16,8 +16,6 @@ namespace KhaozEngine.Render3D.Rendering
     /// </summary>
     internal sealed class TexturedBillboardRenderer : IDisposable
     {
-        const int AlphaPipeline = 0;
-        const int AdditivePipeline = 1;
 
         readonly AtmosphereBindings _atmosphere;
         readonly bool _ownsAtmosphere;
@@ -27,78 +25,61 @@ namespace KhaozEngine.Render3D.Rendering
         internal const uint FrameSlotBytes = 256;
         readonly IGpuResourceLayout _layout;   // UBO(vert) + texture(frag) + sampler(frag)
         readonly IGpuSampler _sampler;         // device built-in linear sampler (non-owning)
-        readonly IGpuShaderSet _shaders;
-        readonly ModelVisibilityShaders _visibilityShaders = new();
-        IGpuShaderSet? _motionShaders;   // TexturedBillboardMotionFrag, built only for a temporal model target
-        IGpuPipeline[] _pipelines;             // [0] alpha, [1] additive; rebuilt by SetOutputs on MSAA change
+        readonly EffectModelPipelines _pipelines;
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
         public TexturedBillboardRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
-            _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
             var factory = gd.Factory;
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _pipelines = construction.Own(new EffectModelPipelines(factory, "effects.textured-billboard", "effects.textured-billboard-motion", modelOutputs, out var shaders));
 
-            _ubo = factory.CreateBuffer(new GpuBufferDescription(2 * FrameSlotBytes, GpuBufferUsage.UniformBuffer));
+            _ownsAtmosphere = atmosphere is null;
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
+
+            _ubo = construction.Own(factory.CreateBuffer(new GpuBufferDescription(2 * FrameSlotBytes, GpuBufferUsage.UniformBuffer)));
             var uniforms = new AtmosphereBindings.FogBlendUniforms { ViewProj = Matrix4x4.Identity, FogBlend = Vector4.Zero };
             gd.UpdateBuffer(_ubo, 0, in uniforms);
             uniforms.FogBlend = Vector4.UnitX;
             gd.UpdateBuffer(_ubo, FrameSlotBytes, in uniforms);
 
-            _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
+            _layout = construction.Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
                 new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true),
                 new GpuResourceLayoutElement("Tex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
+                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)))));
 
             // The same built-in linear sampler the model pass / Render2D use (verified on D3D11/WARP). Non-owning.
             _sampler = gd.LinearSampler;
 
-            _shaders = factory.CreateShadersFromSpirv(ShaderSources.BillboardVert, ShaderSources.TexturedBillboardFrag);
-
-            _pipelines = BuildPipelines(factory, modelOutputs);
+            _pipelines.Initialize(shaders,
+                selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.AlphaBlend),
+                selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.Additive));
+            construction.Commit();
         }
 
-        /// <summary>Rebuild the pipelines for a new model-MRT output description (e.g. it became multisampled for
-        /// MSAA - a pipeline's sample count must match its framebuffer). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Rebuild the pipelines for a new model-MRT output description.</summary>
         public void SetOutputs(GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null)
         {
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _visibilityShaders.Release(retired);
-            foreach (var p in _pipelines) ResourceRetirement.Free(p, retired);
-            _pipelines = BuildPipelines(_gd.Factory, modelOutputs);
-            if (MotionMath.IsTemporal(modelOutputs)) return;
-            // The old pipelines and their temporal program share the completion boundary.
-            ResourceRetirement.Free(_motionShaders, retired);
-            _motionShaders = null;
+            var factory = _gd.Factory;
+            _pipelines.Rebuild(modelOutputs, retired,
+                shaders => BuildPipeline(factory, modelOutputs, shaders, GpuBlendAttachment.AlphaBlend),
+                shaders => BuildPipeline(factory, modelOutputs, shaders, GpuBlendAttachment.Additive));
         }
 
         /// <summary>Whether the temporal program is held. For tests.</summary>
-        internal bool HoldsMotionShadersForTests => _motionShaders is not null;
+        internal bool HoldsMotionShadersForTests => _pipelines.HoldsMotionShaders;
 
-        IGpuPipeline[] BuildPipelines(IGpuResourceFactory factory, GpuOutputDescription modelOutputs)
+        IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, IGpuShaderSet shaders, GpuBlendAttachment colour)
         {
             var vertexLayout = new GpuVertexLayoutDescription(
                 new GpuVertexElement("Position", GpuVertexElementFormat.Float3),
                 new GpuVertexElement("Uv", GpuVertexElementFormat.Float2),
                 new GpuVertexElement("Color", GpuVertexElementFormat.Float4));
 
-            // The model FB has 3 colour attachments, and a 4th (motion) while temporal rendering is active. Colour
-            // blends, and every other attachment keeps its destination, so the edge pass reads the meshes' normal and
-            // depth and the resolve reads their motion.
-            var alphaBlends = ModelTargetBlends.Transparent(GpuBlendAttachment.AlphaBlend, modelOutputs);
-            var addBlends = ModelTargetBlends.Transparent(GpuBlendAttachment.Additive, modelOutputs);
-
-            return new[]
-            {
-                CreatePipeline(factory, modelOutputs, vertexLayout, alphaBlends),
-                CreatePipeline(factory, modelOutputs, vertexLayout, addBlends),
-            };
-        }
-
-        IGpuPipeline CreatePipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs,
-            GpuVertexLayoutDescription vertexLayout, GpuBlendAttachment[] blends) =>
-            factory.CreateGraphicsPipeline(new GpuPipelineDescription
+            var blends = ModelTargetBlends.Transparent(colour, modelOutputs);
+            return factory.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,
                 BlendAttachments = blends,
@@ -108,14 +89,11 @@ namespace KhaozEngine.Render3D.Rendering
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { _layout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.BillboardVert,
-                    MotionMath.IsTemporal(modelOutputs) ? ShaderSources.TexturedBillboardMotionFrag : ShaderSources.TexturedBillboardFrag, preserve: true, out IGpuShaderSet visibilityShaders)
-                    ? visibilityShaders : MotionMath.IsTemporal(modelOutputs)
-                        ? _motionShaders ??= factory.CreateShadersFromSpirv(ShaderSources.BillboardVert, ShaderSources.TexturedBillboardMotionFrag)
-                        : _shaders,
+                ShaderSet = shaders,
                 VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout },
                 Outputs = modelOutputs,
             });
+        }
 
         /// <summary>Build a per-texture resource set (the shared ViewProj UBO + <paramref name="albedo"/> + sampler).
         /// Owned by the caller (Scene3D caches one per texture and disposes them).</summary>
@@ -147,7 +125,7 @@ namespace KhaozEngine.Render3D.Rendering
             cl.UpdateBuffer(_vb!, 0, verts);
 
             cl.SetFramebuffer(target);
-            cl.SetPipeline(_pipelines[additive ? AdditivePipeline : AlphaPipeline]);
+            cl.SetPipeline(additive ? _pipelines.Secondary : _pipelines.Primary);
             cl.SetGraphicsResourceSet(0, textureSet, additive && _atmosphere.Enabled ? FrameSlotBytes : 0u);
             cl.SetVertexBuffer(0, _vb!);
             cl.Draw((uint)verts.Length, 1, 0, 0);
@@ -163,14 +141,7 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            foreach (var p in _pipelines) p.Dispose();
-            _shaders.Dispose(); _visibilityShaders.Dispose();
-            _motionShaders?.Dispose();
-            _layout.Dispose();
-            _ubo.Dispose();
-            _vb?.Dispose();
-            // _sampler is the device built-in (non-owning); do not dispose it.
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            ResourceRelease.DisposeAll(_pipelines, _layout, _ubo, _vb, _ownsAtmosphere ? _atmosphere : null);
         }
     }
 }

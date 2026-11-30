@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -19,6 +20,27 @@ namespace KhaozEngine.Tests.Render3D;
 /// </summary>
 public sealed class PointShadowAtlasFailureTests
 {
+    [Fact]
+    public void RefusedDepthImageDrainsThePendingColourSetup()
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        bool setupPending = true;
+        bool? setupPendingAtRelease = null;
+        device.OnWaitForIdle = () => setupPending = false;
+        factory.TextureCreationFailure = description =>
+        {
+            if (description.Format != GpuPixelFormat.D32FloatS8UInt) return null;
+            var colour = Assert.Single(factory.Textures);
+            colour.OnDispose = () => setupPendingAtRelease = setupPending;
+            return new InvalidOperationException("refused depth image");
+        };
+
+        Assert.Null(PointShadowAtlas.TryCreate(device, 64, 2));
+        Assert.False(setupPendingAtRelease);
+        Assert.True(Assert.Single(factory.Textures).Disposed);
+    }
+
     [Fact]
     public void A_refused_pass_keeps_the_previous_atlas_and_answers_false()
     {

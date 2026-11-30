@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -18,7 +19,7 @@ public sealed partial class LitModelPackingTests
     [InlineData("model.skinned", 1, 7, 12)]
     public void CompiledBlocksMatchTheHostPacking(string id, int materialSet, int waterBinding, int materialBinding)
     {
-        var program = Bundle().Get(id);
+        var program = Render3DShaderBundle.Get(id);
         var fragment = new SpirvPacking(program.Fragment.Spirv.Span);
         var vertex = new SpirvPacking(program.Vertex.Spirv.Span);
         uint header = ModelRenderer.HeaderBytes, array = ModelRenderer.LightArrayBytes;
@@ -63,7 +64,7 @@ public sealed partial class LitModelPackingTests
 
         fragment.AssertBlock(materialSet, materialBinding, (uint)Marshal.OffsetOf<ModelRenderer.MaterialParamsUbo>(
             nameof(ModelRenderer.MaterialParamsUbo.Emissive)));
-        fragment.AssertStorage(0, waterBinding, 16);
+        fragment.AssertWordStorage(0, waterBinding);
 
         if (materialSet == 1)
         {
@@ -128,14 +129,14 @@ public sealed partial class LitModelPackingTests
             return block;
         }
 
-        internal void AssertStorage(int set, int binding, uint stride, params uint[] elementOffsets)
+        internal void AssertWordStorage(int set, int binding)
         {
+            const uint typeInt = 21;
             uint[] block = Block(set, binding);
             AssertOffsets(block, [0]);
             var array = Of(TypeRuntimeArray).Single(type => type[0] == block[1]);
-            Assert.Equal(stride, Decoration(array[0], ArrayStride));
-            if (elementOffsets.Length != 0)
-                AssertOffsets(Of(TypeStruct).Single(type => type[0] == array[1]), elementOffsets);
+            Assert.Equal((uint)sizeof(uint), Decoration(array[0], ArrayStride));
+            Assert.Contains(Of(typeInt), type => type[0] == array[1] && type[1] == 32 && type[2] == 0);
         }
 
         internal void AssertArray(uint[] block, uint member, uint count, uint stride, bool matrix = false)
@@ -160,6 +161,27 @@ public sealed partial class LitModelPackingTests
             var decorations = Of(MemberDecorate).Where(words => words[0] == block && words[1] == member).ToArray();
             Assert.Contains(decorations, words => words[2] == RowMajor);
             Assert.Equal(16u, decorations.Single(words => words[2] == MatrixStride)[3]);
+        }
+
+        internal IEnumerable<(uint Location, GpuVertexElementFormat Format)> VertexInputs()
+        {
+            const uint input = 1, location = 30, typeFloat = 22, typeVector = 23;
+            foreach (var variable in Of(Variable).Where(words => words[2] == input))
+            {
+                if (Decoration(variable[1], location) is not uint slot) continue;
+                uint type = Of(TypePointer).Single(words => words[0] == variable[0])[2];
+                var vector = Of(typeVector).SingleOrDefault(words => words[0] == type);
+                uint scalar = vector is null ? type : vector[1];
+                Assert.Contains(Of(typeFloat), words => words[0] == scalar && words[1] == 32);
+                yield return (slot, (vector?[2] ?? 1u) switch
+                {
+                    1 => GpuVertexElementFormat.Float1,
+                    2 => GpuVertexElementFormat.Float2,
+                    3 => GpuVertexElementFormat.Float3,
+                    4 => GpuVertexElementFormat.Float4,
+                    _ => throw new InvalidOperationException("Unexpected bundled vertex input width."),
+                });
+            }
         }
 
         uint[] Block(int set, int binding)

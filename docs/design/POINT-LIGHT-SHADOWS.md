@@ -35,8 +35,9 @@ Omnidirectional maps add local occlusion for placed lanterns and moving effect l
    with major axis magnitude `ma`, the in-face coordinates `(sc, tc)` are: +X `(-d.z, -d.y)`, -X `(d.z, -d.y)`,
    +Y `(d.x, d.z)`, -Y `(d.x, -d.z)`, +Z `(d.x, -d.y)`, -Z `(-d.x, -d.y)`, and `u = (sc / ma + 1) / 2`,
    `v = (tc / ma + 1) / 2`. Cell `(face f, slot s)` occupies pixels `x = f * res .. (f + 1) * res` and
-   `y = s * res .. (s + 1) * res`. `PointShadowMath.FaceAndUv` is the one C# definition, the GLSL mirrors it
-   verbatim, and a GPU test renders a box on each axis and reads the atlas back to pin the two together.
+   `y = s * res .. (s + 1) * res`. `PointShadowMath.FaceAndUv` defines the C# mapping.
+   The model receiver mirrors it in `khaoz.lighting`, and the remaining GLSL receivers use the same mapping.
+   A GPU test renders a box on each axis and reads the atlas back to check the convention.
 4. **Two modes on one call.** `AddLight(pos, colour, radius, intensity, LightShadow shadow)`.
    `LightShadow.None` is the default and renders byte-identically to today. `LightShadow.Static(key)` is
    rendered once into a cached slot and re-rendered only when the light moves, its radius changes, or the

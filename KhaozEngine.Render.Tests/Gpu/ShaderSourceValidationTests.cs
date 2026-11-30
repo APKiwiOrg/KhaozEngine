@@ -19,17 +19,6 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Fact]
-        public void InteriorShadowPairs()
-        {
-            foreach (var (vertex, fragment, _) in KhaozEngine.Tests.Render3D.InteriorCutShadowTests.RigidPairs())
-                ShaderValidation.ValidatePair(vertex, fragment, "InteriorShadow");
-        }
-
-        [Fact]
-        public void Model()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelVert, ShaderSources.ModelFrag, "Model");
-
-        [Fact]
         public void Foliage()
             => ShaderValidation.ValidatePair(ShaderSources.FoliageVert, ShaderSources.ModelFrag, "Foliage");
 
@@ -54,17 +43,6 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void TileGroundReliefHex()
             => ShaderValidation.ValidatePair(ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefHexFrag, "TileGroundReliefHex");
-
-        [Fact]
-        public void ShadowDepth()
-            => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthVert, ShaderSources.ShadowDepthFrag, "ShadowDepth");
-
-        // The dissolve-aware depth pair (issue #287). Worth its own fact for the HLSL cross-compile specifically:
-        // it declares the model pass's full 0..13 vertex-input set and sinks every unread one, which is what keeps
-        // FXC/WARP from miscompiling a holed signature (see the ShaderSources.Shadow.cs note).
-        [Fact]
-        public void ShadowDepthDissolve()
-            => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag, "ShadowDepthDissolve");
 
         [Fact]
         public void LegacyAtmosphereSolarClippingMirrorsCpuHorizonCosine()
@@ -114,40 +92,6 @@ namespace KhaozEngine.Tests.Gpu
                 "TemporalAccumulate");
 
         [Fact]
-        public void ModelDissolve()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag, "ModelDissolve");
-
-        [Fact]
-        public void SkinnedModel()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag, "SkinnedModel");
-
-        [Fact]
-        public void SkinnedModelDissolve()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag, "SkinnedModelDissolve");
-
-        // The rigid temporal variant: ModelVert plus the motion block, a vertex-stage structured buffer and
-        // the motion slot at location 15.
-        [Fact]
-        public void ModelMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelMotionVert, ShaderSources.ModelMotionFrag, "ModelMotion");
-
-        [Fact]
-        public void SkinnedModelMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelMotionFrag, "SkinnedModelMotion");
-
-        [Fact]
-        public void SkinnedModelDissolveMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelDissolveMotionFrag, "SkinnedModelDissolveMotion");
-
-        [Fact]
-        public void ModelCpuSkinnedMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelMotionFrag, "ModelCpuSkinnedMotion");
-
-        [Fact]
-        public void ModelCpuSkinnedDissolveMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelDissolveMotionFrag, "ModelCpuSkinnedDissolveMotion");
-
-        [Fact]
         public void FoliageMotion()
             => ShaderValidation.ValidatePair(ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, "FoliageMotion");
 
@@ -170,25 +114,6 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void SilhouetteMotion()
             => ShaderValidation.ValidatePair(ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag, "SilhouetteMotion");
-
-        [Fact]
-        public void SkinnedShadowDepth()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedShadowDepthVert, ShaderSources.ShadowDepthFrag, "SkinnedShadowDepth");
-
-        // The dissolve-aware skinned depth vertex (issue #387), paired with its uncut skinned fragment.
-        [Fact]
-        public void SkinnedShadowDepthDissolve()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag, "SkinnedShadowDepthDissolve");
-
-        // The alpha-cutout depth pair and its inverted-dither sibling (issue #15): the only depth fragments that
-        // sample a texture, at set 1.
-        [Fact]
-        public void ShadowDepthCutout()
-            => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutFrag, "ShadowDepthCutout");
-
-        [Fact]
-        public void ShadowDepthCutoutInverted()
-            => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutInvertedFrag, "ShadowDepthCutoutInverted");
 
         [Fact]
         public void BrokenSourceThrows()

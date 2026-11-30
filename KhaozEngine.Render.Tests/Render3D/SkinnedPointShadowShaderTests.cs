@@ -12,17 +12,14 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class SkinnedPointShadowShaderTests
 {
     [Fact]
-    public void PointSkinnedVertexUsesIndependentFaceCasterAndPaletteIndices()
+    public void PointSkinnedVertexReadsThePackedCasterHeader()
     {
-        string source = ShaderSources.PointShadowSkinnedDissolveVert;
-        Assert.Contains("layout(set=0, binding=0) uniform U", source, StringComparison.Ordinal);
-        Assert.Contains("layout(set=1, binding=0) uniform Caster", source, StringComparison.Ordinal);
-        Assert.Contains("layout(set=2, binding=0) uniform Palette", source, StringComparison.Ordinal);
-        Assert.Contains("layout(location=4) in vec4 BoneIndices;", source, StringComparison.Ordinal);
-        Assert.Contains("layout(location=5) in vec4 BoneWeights;", source, StringComparison.Ordinal);
-        Assert.Contains("layout(location=6) in vec4 Tangent;", source, StringComparison.Ordinal);
-        Assert.Contains("world.x += sink * 1e-30;", source, StringComparison.Ordinal);
-        Assert.Contains("vNoisePos = (world.xyz + Noise.yzw) * Noise.x;", source, StringComparison.Ordinal);
+        var vertex = new LitModelPackingTests.SpirvPacking(
+            Render3DShaderBundle.Get("shadow.point-skinned-dissolve").Vertex.Spirv.Span);
+        var caster = vertex.AssertNamedBlock(1, 0, [("Model", 0), ("Dissolve", 64)]);
+        vertex.AssertMatrix(caster[0], 0);
+        var palette = vertex.AssertNamedBlock(2, 0, [("Bones", 0)]);
+        vertex.AssertArray(palette, 0, SkinningMath.MaxBonesPerDraw, 64, matrix: true);
     }
 
     [Fact]

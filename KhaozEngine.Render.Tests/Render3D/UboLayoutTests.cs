@@ -282,15 +282,17 @@ namespace KhaozEngine.Tests.Render3D
             // palette at a different SLOT (2 in the model pair, 1 in the depth pipeline), which is legal precisely
             // because a set layout carries no set number of its own.
             Assert.Contains("layout(set=2, binding=0) uniform Palette {", ShaderSources.SkinnedModelVert);
-            Assert.Contains("layout(set=1, binding=0) uniform Palette {", ShaderSources.SkinnedShadowDepthVert);
             Assert.DoesNotContain("Palette", ShaderSources.SkinnedModelFrag);
             Assert.DoesNotContain("Palette", ShaderSources.SkinnedModelDissolveFrag);
-            Assert.DoesNotContain("Palette", ShaderSources.ShadowDepthFrag);
+            var cascade = Render3DShaderBundle.Get("shadow.cascade-skinned");
+            Assert.DoesNotContain("Palette", cascade.Fragment.Hlsl, StringComparison.Ordinal);
+            var depthVertex = new LitModelPackingTests.SpirvPacking(cascade.Vertex.Spirv.Span);
+            var paletteBlock = depthVertex.AssertNamedBlock(1, 0, [("Bones", 0)]);
+            depthVertex.AssertArray(paletteBlock, 0, SkinningMath.MaxBonesPerDraw, 64, matrix: true);
 
             // Both vertex stages declare the SAME window, which is what makes one buffer and one set serve both.
             string palette = "mat4 bones[" + SkinningMath.MaxBonesPerDraw + "];";
             Assert.Contains(palette, ShaderSources.SkinnedModelVert);
-            Assert.Contains(palette, ShaderSources.SkinnedShadowDepthVert);
             Assert.Equal((uint)SkinningMath.MaxBonesPerDraw * 64, SkinnedBonePalette.SlotBytes);
         }
 
@@ -303,7 +305,10 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(ModelRenderer.SkinnedHeaderMats * 64, ModelRenderer.SkinnedHeaderBytes);
             Assert.Equal(256u, ModelRenderer.SkinnedMainSlotBytes);          // 128 -> 256
             Assert.Equal(256u, ShadowMapRenderer.SkinnedDepthSlotBytes);     // 64 -> 256
-            Assert.DoesNotContain("bones[", ShaderSources.SkinnedShadowDepthVert.Split("uniform Palette")[0]);
+            var vertex = new LitModelPackingTests.SpirvPacking(
+                Render3DShaderBundle.Get("shadow.cascade-skinned").Vertex.Spirv.Span);
+            var block = vertex.AssertNamedBlock(0, 0, [("LightMvp", 0)]);
+            vertex.AssertMatrix(block[0], 0);
         }
 
         // ---- Post-process UBOs (PixelPostProcess) ----

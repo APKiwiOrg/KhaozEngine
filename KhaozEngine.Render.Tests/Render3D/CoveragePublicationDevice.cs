@@ -24,9 +24,10 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
     internal readonly List<CoverageDeferredCompilation> DeferredPrograms = [];
     internal readonly List<FakeResourceLayout> Layouts = [];
     internal FakeGpuResourceFactory Resources => (FakeGpuResourceFactory)inner.Factory;
-    internal CoveragePublicationDevice(bool compute = true, bool completion = true)
+    internal CoveragePublicationDevice(bool compute = true, bool completion = true, int maxColorAttachments = 4)
         => inner = new(capabilityOverride: new GpuCapabilities(false, true, "coverage-publication",
-            supportsCompute: compute, supportsCompletionFences: completion, supportsShadowMaps: true, maxMsaaSampleCount: 4));
+            supportsCompute: compute, supportsCompletionFences: completion, supportsShadowMaps: true, maxMsaaSampleCount: 4)
+            { MaxColorAttachments = maxColorAttachments });
     public GpuBackendKind Backend => inner.Backend;
     public GpuCapabilities Capabilities => inner.Capabilities;
     public IGpuResourceFactory Factory => this;

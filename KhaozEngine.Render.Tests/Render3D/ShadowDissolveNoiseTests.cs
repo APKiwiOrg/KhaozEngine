@@ -1,8 +1,12 @@
 using System;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -103,6 +107,28 @@ namespace KhaozEngine.Tests.Render3D
             // The GLSL sources splice BaseScaleGlsl in as text, so the two spellings of the one number can drift.
             Assert.Equal(ShadowDissolveNoise.BaseScale,
                 float.Parse(ShadowDissolveNoise.BaseScaleGlsl, CultureInfo.InvariantCulture), 5);
+        }
+
+        [Fact]
+        public void CascadeDissolveBindsEachPackedNoiseScaleAtItsOwnDynamicOffset()
+        {
+            using var device = new FakeGpuDevice();
+            using var renderer = new ModelRenderer(device,
+                new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), 256, 2);
+            using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { CapturePayloads = true, CommandTrace = [] };
+            var shadow = renderer.ShadowMap;
+            shadow.SetInteriorCut(renderer.InteriorResources.Texture, default);
+            commands.Begin();
+            shadow.BeginDepthPass(commands, [Matrix4x4.Identity, Matrix4x4.Identity], 2, new Vector3(1, 2, 3), [2.5f]);
+            shadow.BeginCascadeRigidDissolve(commands, 1);
+            commands.End();
+
+            var slot = Assert.Single(commands.CommandTrace!, command => command.Kind == "bind" && command.Slot == 0
+                && command.Pipeline is FakePipeline { Request: { Program.Id: "shadow.cascade-dissolve" } });
+            Assert.Equal(256u, slot.Value);
+            var image = Assert.Single(commands.Uploads).Data!;
+            Assert.Equal(2.5f, MemoryMarshal.Read<float>(image.AsSpan(80)));
+            Assert.Equal(ShadowDissolveNoise.BaseScale, MemoryMarshal.Read<float>(image.AsSpan(256 + 80)));
         }
 
         [Fact]

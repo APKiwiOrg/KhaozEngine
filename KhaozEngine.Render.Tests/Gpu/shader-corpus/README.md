@@ -9,7 +9,7 @@ different toolchains in separate processes.
 
 `corpus.txt` covers the current GLSL shaders, including the water draws. Slang payloads use the
 [bundle hash tables](../shader-bundle-hashes) by assembly and family, including the Render3D
-effects and decal families. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes) describes the checks
+effects, decal, model, shadow and water families. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes) describes the checks
 and update procedure.
 
 The comparison had to happen this way. Section 2.3 result 4 of

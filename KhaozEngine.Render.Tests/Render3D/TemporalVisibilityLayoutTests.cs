@@ -28,7 +28,7 @@ public sealed class TemporalVisibilityLayoutTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void LegacyLitAndSilhouettePipelinesNameTheVisibilitySlot(bool motion)
+    public void LitAndSilhouettePipelinesNameTheVisibilitySlot(bool motion)
     {
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
@@ -41,8 +41,16 @@ public sealed class TemporalVisibilityLayoutTests
         Assert.NotEmpty(pipelines);
         Assert.All(pipelines, p =>
         {
-            Assert.Contains($"layout(location={(motion ? 4 : 3)}) out float oKeyVisibility;", p.FragmentGlsl);
+            int slot = motion ? 4 : 3;
             Assert.Equal(outputs.Colour.Length, p.Description.BlendAttachments.Length);
+            if (p.Program is { } program)
+            {
+                Assert.Equal($"visibility{slot}", program.Variant);
+                Assert.Matches($@"float \w+ : SV_Target{slot};", program.Fragment.Hlsl);
+                Assert.False(p.Description.BlendAttachments[^1].BlendEnabled);
+                return;
+            }
+            Assert.Contains($"layout(location={slot}) out float oKeyVisibility;", p.FragmentGlsl);
             if (p.FragmentGlsl.Contains("float keyShadow =", StringComparison.Ordinal))
                 Assert.Contains("oKeyVisibility = keyShadow;", p.FragmentGlsl);
             else
@@ -87,7 +95,13 @@ public sealed class TemporalVisibilityLayoutTests
         Assert.All(((FakeGpuResourceFactory)device.Factory).GraphicsPipelines, p =>
         {
             Assert.True(p.Description.Outputs.Colour.Length <= 4);
-            Assert.DoesNotContain("oKeyVisibility", p.FragmentGlsl);
+            if (p.Program is { } program)
+            {
+                Assert.Empty(program.Variant);
+                Assert.DoesNotContain("SV_Target4", program.Fragment.Hlsl);
+            }
+            else
+                Assert.DoesNotContain("oKeyVisibility", p.FragmentGlsl);
         });
     }
 

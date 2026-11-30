@@ -108,9 +108,7 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <summary>
-        /// The catalog and the table agree on WHICH programs exist, asserted separately from the hashes so a
-        /// forgotten row reads as "the catalog and the table disagree" rather than as a shader regression. The
-        /// count is stated so a silently emptied catalog cannot pass by agreeing with an emptied table.
+        /// The legacy catalog contains unique shader pairs with complete GLSL stages.
         /// </summary>
         [Fact]
         public void TheCatalogCoversEveryShippedProgram()
@@ -118,7 +116,6 @@ namespace KhaozEngine.Tests.Gpu
             var graphics = ShippedShaderPrograms.GraphicsPrograms().ToArray();
 
             Assert.NotEmpty(graphics);
-
             Assert.Equal(graphics.Length, graphics.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count());
             Assert.All(graphics, p =>
             {

@@ -24,12 +24,16 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/decal/programs.json` | `decal.ground` (default and `ambient-blob`) | `GroundDecalRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/model/programs.json` | [Lit model and motion programs](#lit-models) | `ModelRenderer`, `ModelMotionResources` |
+| `KhaozEngine.Render3D` | `Shaders/shadow/programs.json` | [Cascade and point shadow programs](#shadow-casters) | `ShadowMapRenderer`, `PointShadowRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/water/programs.json` | [Water surface](#water-surface) and [caustic programs](#water-caustics) | `WaterRenderer`, `WaterCausticRenderer` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`. Graphics owners call
 `CreateShaders(bundle.Get(id, variant))`. The ocean producer calls `CreateComputeShader(bundle.GetCompute(id, variant))`
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
-transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals and effects.
+transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals,
+effects, lit models, shadow casters, water surfaces and caustics.
 The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
 with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
@@ -56,7 +60,7 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The GLSL atmosphere helpers serve the fogged opaque passes that still use GLSL.
+The GLSL atmosphere helpers serve the remaining GLSL receivers, including ground, foliage and pulled coverage.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -110,6 +114,52 @@ billboard's source colour. Particles use premultiplied fog and scale haze by cov
 non-additive fraction. Textured billboards, beams and trails use the shared linear fog composition.
 Effect and decal owners follow the [construction rule](RENDER-PIPELINE.md#render-resource-creation-failures)
 when loading shaders and replacing pipelines.
+
+### Lit models
+
+`model.rigid`, `model.rigid-dissolve`, `model.skinned` and `model.skinned-dissolve` use the existing
+frame, material and instance data. The rigid layout binds those resources at set 0. The skinned layout
+uses set 0 for frame and draw data, set 1 for material resources and set 2 for the current bone palette.
+Ordinary CPU skinning uses the rigid programs with vertices already deformed on the CPU. `khaoz.material` takes the
+material samples before cutout or dissolve discards so texture gradients stay defined. `khaoz.dissolve`
+anchors the mask in world coordinates, applies the complement for crossfades and supplies the emissive
+edge weight. The ordinary rigid program also applies the opted-in interior cut after sampling.
+
+The motion programs are `model.rigid-motion`, `model.cpu-skinned-motion`,
+`model.cpu-skinned-dissolve-motion`, `model.skinned-motion` and `model.skinned-dissolve-motion`.
+Rigid motion reads keyed previous instance transforms at set 1, binding 1. CPU-skinned motion reads
+previous world positions from a vertex stream. GPU-skinned motion reads the previous world matrix and
+palette at set 3. The motion clips use unjittered transforms, and rasterization uses the same jittered
+projection as ordinary model draws.
+
+All model programs use the [framebuffer output variants](#model-framebuffer-outputs). The visibility
+attachment records the same key-shadow sample used for lighting. The ambient diffuse attachment stores
+albedo times indirect diffuse times fog transmission, with coverage alpha one, so AO subtracts only
+the indirect contribution.
+
+### Shadow casters
+
+The cascade programs cover rigid solid, dissolve and cutout, and skinned solid and dissolve. The point
+programs cover rigid and skinned solid and dissolve, plus the atlas row clear. Every dissolve route has
+an inverted counterpart. Each id in `Shaders/shadow/programs.json` uses the empty variant. The cascade
+sets load when the model renderer constructs its directional atlas. The point sets load when the point
+pass is first created. Both follow the [atlas construction rule](RENDER-PIPELINE.md#render-resource-creation-failures).
+
+Cascade casters write light-space depth to R32F. The vertex clamps raster depth at the near plane and the
+fragment clamps the interpolated, unclamped depth before storing it. Raster clipping still rejects geometry
+past the far plane. Solid casters write back-face depth for the receiver bias, and cutout cards write both faces.
+The atlas uses point samples because the receiver filters depth comparisons.
+
+Point casters write normalized linear distance to R32F and use perspective depth to resolve the closest surface.
+The near radius and exclusion box remove the light fixture's own geometry. `shadow.point-clear` uses the
+target-safe fullscreen triangle in `khaoz.fullscreen` to write far depth and distance under the row scissor.
+
+The dissolve programs share the model noise function. They scale the world-anchored noise coordinate in the
+vertex with the cascade or face slot's scale. The inverted programs keep the other half of the noise mask
+during an HLOD transition. Rigid dissolve binds the interior-cut texture and sampler at set 1. Cascade cutout
+binds albedo at set 1 and interior cut at set 2. Skinned casters use the model palette at set 1 for cascades
+and set 2 for point shadows, with point casters reading their per-draw transform from set 1. Foliage and pulled
+coverage keep their GLSL programs and existing set numbers.
 
 ### Ocean FFT
 
@@ -217,7 +267,8 @@ A root manifest can list `include`, `programs`, or both:
 {
   "include": [
     "ao/programs.json", "decal/programs.json", "effects/programs.json",
-    "ocean/programs.json", "post/programs.json", "sky/programs.json"
+    "model/programs.json", "ocean/programs.json", "post/programs.json",
+    "shadow/programs.json", "sky/programs.json"
   ]
 }
 ```
@@ -273,12 +324,11 @@ variant uses the decimal attachment slots, which gives each output a matching sh
 | Ambient diffuse | `ambient3` | `ambient4` |
 | Visibility and ambient diffuse | `visibility3-ambient4` | `visibility4-ambient5` |
 
-`CompiledModelOutputShaders` calls the owner's chosen default factory for the empty variant, so the effect
-owners keep their eager ordinary set and lazy motion set. It loads other keys from `Render3DShaderBundle.Source`
-and caches successful sets by program ID and variant. A lookup or creation refusal leaves the key available
-for retry. The selector can retire ambient variants through the GPU retirement queue while keeping the
-other cached sets available. The table describes the selector's key space. Each program manifest lists the
-variants its pass uses. Opaque GLSL owners still use `ModelVisibilityShaders`.
+`CompiledModelOutputShaders` calls the owner's default factory for the empty variant so model and effect
+owners can load ordinary defaults at construction and defer motion sets until needed. It loads other keys
+from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
+[construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Each manifest lists
+the variants its programs use. Ground, foliage and pulled coverage still use `ModelVisibilityShaders`.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
@@ -301,11 +351,20 @@ because it requires no pipeline binding.
 | `khaoz.aoGeometry` | `AoParameters` defines the AO frame block. Shared functions choose the full-resolution guide texel, reconstruct its view-space position and normal, and resolve its coverage. |
 | `khaoz.atmosphere` | `AtmosphereParameters` mirrors the host's 384-byte uniform block. Geometry and transmittance integration need only that value. Single scattering takes the transmittance texture, and sky scattering takes both LUTs. Sky lookup and fog accept the caller's sky-view texture and sampler. `shadeAtmosphereFog` returns RGB and the transmission for the caller's other outputs. |
 | `khaoz.billboard` | Shares the vertex shape, transform and fog blend parameters between the display and textured billboard entries. |
+| `khaoz.dissolve` | Shares the world-space mask, complement test and edge weight between model and shadow programs. |
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
 | `khaoz.effectQuad` | Shares the instanced frame block and polynomial noise between particle and distortion entries. The hash avoids backend-dependent sine rounding. |
 | `khaoz.fullscreen` | `fullscreenTriangle` generates UV at `TEXCOORD0` before `SV_Position`. `instancedQuadUv` generates the six quad corners in draw order. Both use the backend-specific vertex index. |
+| `khaoz.interiorcut` | Loads the cut interval at the render-relative cell with an integer texture load. |
+| `khaoz.lighting` | Decodes point lights and clusters, evaluates direct lighting and selects indirect diffuse. |
+| `khaoz.litpacking` | Declares the shared lit frame and material data and provides explicit packed lane selection. |
+| `khaoz.material` | Samples model maps and combines direct light, indirect diffuse and shadow visibility. |
+| `khaoz.motion` | Defines the motion frame block, previous-clip and bone transforms, and UV motion encoding. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
+| `khaoz.shadowcaster` | Shares caster vertex inputs, skinning and dissolve tests. |
+| `khaoz.shadowvisibility` | Evaluates shadow visibility and shadowed atmosphere fog. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |
+| `khaoz.watervolumes` | Decodes water volume records and evaluates underwater key lighting and caustics. |
 
 Each post entry file defines its vertex wrapper alongside the fragment entry.
 
@@ -346,7 +405,7 @@ reflecting the emitted code. Each binding names its Slang parameter and carries:
 | Slang resource | Kind | Metal table | HLSL file |
 |---|---|---|---|
 | `ConstantBuffer<T>` | `UniformBuffer` | Buffer | `b` |
-| `StructuredBuffer<T>` | `StructuredBufferReadOnly` | Buffer | `t` |
+| `ByteAddressBuffer` or `StructuredBuffer<T>` | `StructuredBufferReadOnly` | Buffer | `t` |
 | `RWStructuredBuffer<T>` | `StructuredBufferReadWrite` | Buffer | `u` |
 | Read-only 1D, 2D, 3D or cube texture, including array and multisample forms | `TextureReadOnly` | Texture | `t` |
 | `WTexture*` or `RWTexture*`, non-multisampled 1D, 2D or 3D, including 1D and 2D array forms | `TextureReadWrite` | Texture | `u` |
@@ -354,7 +413,7 @@ reflecting the emitted code. Each binding names its Slang parameter and carries:
 
 The build step joins slangc's SPIR-V, Metal and HLSL reflection by parameter name. Each target must
 describe the same kind and shape and assign one slot in the table or file for that kind. Array textures
-occupy one slot. Descriptor arrays, texel buffers, byte-address buffers, append or consume buffers, other
+occupy one slot. Descriptor arrays, texel buffers, read-write byte-address buffers, append or consume buffers, other
 resource shapes and missing or conflicting slots are refused with `ManifestInvalid` naming the parameter.
 The vertex and fragment stages of a program must reflect the same table.
 
@@ -467,11 +526,12 @@ passed separately:
 The bundle is the same bytes on macOS, Linux and Windows for the same commit and pin, which the bundle hash test
 proves on every CI host.
 
-Four clean Render3D runs on 2026-11-30 used the same Release shader tool, four parallel jobs, the digest-verified
-slangc 2026.23 archive and required SPIR-V validation on a shared Apple M2 Max. Each run wrote a new bundle.
-Runs 1 and 3 supplied an empty directory with `--cache-dir`, and runs 2 and 4 omitted the argument. The
-numbers are wall times from `/usr/bin/time -p` around the shader tool invocation, with the load average
-recorded immediately before each invocation.
+The historical measurements for #1965 used the Render3D manifest at `0eb7c9206`. Four clean runs on
+2026-11-30 used the same Release shader tool, four
+parallel jobs, the digest-verified slangc 2026.23 archive and required SPIR-V validation on a shared Apple M2
+Max. Each run wrote a new bundle. Runs 1 and 3 supplied an empty directory with `--cache-dir`, and runs 2
+and 4 omitted the argument. The numbers are wall times from `/usr/bin/time -p` around the shader tool
+invocation, with the load average recorded immediately before each invocation. [#1965](https://github.com/APKiwiOrg/KhaozEngine/pull/1965)
 
 ```sh
 KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet exec tools/KhaozEngine.ShaderBuild/bin/Release/net10.0/KhaozEngine.ShaderBuild.dll --manifest KhaozEngine.Render3D/Shaders/programs.json --out <bundle> --pins build/slangc.pins.json
@@ -486,6 +546,10 @@ KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet exec
 
 Both cache runs populated 282 entries, and all four bundles matched the pinned SHA-256. Total process CPU time
 was between 53.75 s and 55.29 s across all four runs. The wall times reflect changing host contention.
+
+When MSBuild reruns the target, a stage cache hit skips slangc. The tool still validates cached SPIR-V when
+validation is enabled and assembles the bundle from the stage outputs. An unchanged build skips the target.
+The expanded manifest's build cost is tracked in [#1980](https://github.com/APKiwiOrg/KhaozEngine/issues/1980).
 
 ### Failures
 
@@ -610,6 +674,15 @@ position gives throws `ShaderValidationException` with reason `D3D11RegisterMism
 match the layouts one to one, the rule gives each binding its rank in set then binding order among the
 bindings of its register file. Read-only textures and structured buffers share `t`, and writable textures and
 structured buffers share `u`.
+
+Declare Slang storage as `ByteAddressBuffer` for read-only access or `RWByteAddressBuffer` for read-write
+access because Direct3D 11 binds raw views. The lit model and packing entries decode values at explicit byte offsets into the existing host
+records. The builder records these reads as `StructuredBufferReadOnly` to preserve the logical layout kind.
+Use `pickPackedLane` for a runtime lane within a loaded vector, as in the point-light cluster header and slot
+tables and the water-volume words. FXC rejects runtime component indexing of a vector read from storage.
+The [ocean storage migration](https://github.com/APKiwiOrg/KhaozEngine/issues/1964) tracks the remaining
+structured storage declarations in the FFT compute programs.
+
 slangc numbers each register file in declaration order, so a program declares each file's parameters in set
 then binding order. Parameters from different files may interleave freely. The test fixture
 [`tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang`](../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang)

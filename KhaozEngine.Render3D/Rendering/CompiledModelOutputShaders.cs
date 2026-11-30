@@ -14,7 +14,8 @@ internal sealed class CompiledModelOutputShaders(IGpuResourceFactory factory, IG
         => Select(outputs, ordinaryId, motionId, ordinary, motion, static shaders => shaders);
 
     internal TResult Select<TResult>(in GpuOutputDescription outputs, string ordinaryId, string motionId,
-        Func<IGpuShaderSet> ordinary, Func<IGpuShaderSet> motion, Func<IGpuShaderSet, TResult> build)
+        Func<IGpuShaderSet> ordinary, Func<IGpuShaderSet> motion, Func<IGpuShaderSet, TResult> build,
+        Action<IDisposable>? releaseOnRollback = null)
     {
         var output = ModelShaderOutputs.From(outputs);
         if (output.Variant.Length == 0)
@@ -25,7 +26,7 @@ internal sealed class CompiledModelOutputShaders(IGpuResourceFactory factory, IG
         if (_sets.TryGetValue(key, out var existing))
             return build(existing.Shaders);
 
-        using var construction = new ResourceConstruction();
+        using var construction = new ResourceConstruction(releaseOnRollback: releaseOnRollback);
         var shaders = construction.Own(factory.CreateShaders(source.Get(id, output.Variant)));
         TResult candidate = build(shaders);
         _sets.Add(key, (shaders, output.AmbientSlot >= 0));

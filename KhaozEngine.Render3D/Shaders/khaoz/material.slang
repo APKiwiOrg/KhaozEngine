@@ -44,8 +44,8 @@ public LitMaterialSample sampleLitMaterial(float2 uv, float gradientScale,
 
 public LitSurface lightModelSurface(LitFrame frame, LitMaterialSample material, float3 worldPos, float2 pixel,
     float3 geometricNormal, float4 tangent, float3 vertexColour, float3 tint, float4 specParams,
-    StructuredBuffer<PointLightRecord> pointLights, StructuredBuffer<uint4> pointLightClusters,
-    StructuredBuffer<uint4> waterVolumes, Texture2D<float4> causticMap, SamplerState causticSampler,
+    ByteAddressBuffer pointLights, ByteAddressBuffer pointLightClusters,
+    ByteAddressBuffer waterVolumes, Texture2D<float4> causticMap, SamplerState causticSampler,
     Texture2D<float4> shadowAtlas, Texture2D<float4> pointAtlas, Texture2D<float4> transientAtlas, SamplerState shadowSampler)
 {
     float3 normal = geometricNormal;

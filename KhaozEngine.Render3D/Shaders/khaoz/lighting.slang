@@ -10,16 +10,26 @@ public struct PointLightRecord
     public float4 ShadowParams;
 };
 
-public void readPointLightClusterHeader(StructuredBuffer<uint4> clusters, uint index, out uint count, out uint offset)
+public PointLightRecord readPointLightRecord(ByteAddressBuffer lights, uint index)
 {
-    uint header = pickPackedLane(clusters[index >> 2u], index & 3u);
+    uint address = index * 48u;
+    PointLightRecord light;
+    light.PosRadius = asfloat(lights.Load4(address));
+    light.ColorIntensity = asfloat(lights.Load4(address + 16u));
+    light.ShadowParams = asfloat(lights.Load4(address + 32u));
+    return light;
+}
+
+public void readPointLightClusterHeader(ByteAddressBuffer clusters, uint index, out uint count, out uint offset)
+{
+    uint header = pickPackedLane(clusters.Load4((index >> 2u) * 16u), index & 3u);
     count = header & 255u;
     offset = header >> 8u;
 }
 
-public int clusteredPointLightIndex(StructuredBuffer<uint4> clusters, uint slot)
+public int clusteredPointLightIndex(ByteAddressBuffer clusters, uint slot)
 {
-    return asint(pickPackedLane(clusters[864u + (slot >> 2u)], slot & 3u));
+    return asint(pickPackedLane(clusters.Load4((864u + (slot >> 2u)) * 16u), slot & 3u));
 }
 
 public float3 indirectDiffuse(LitFrame frame, float3 N)
@@ -260,7 +270,7 @@ float samplePointShadowCombined(LitFrame frame, Texture2D<float4> baseAtlas, Tex
 }
 
 public void computeLighting(LitFrame frame, UnderwaterKey underwater, bool clusterValid, uint clusterIndex,
-    StructuredBuffer<PointLightRecord> pointLights, StructuredBuffer<uint4> pointLightClusters,
+    ByteAddressBuffer pointLights, ByteAddressBuffer pointLightClusters,
     Texture2D<float4> pointAtlas, Texture2D<float4> pointTransientAtlas, SamplerState pointSamp,
                      float3 N, float3 worldPos, float specStrength, float specExp, float keyShadow,
                      out float3 diffuse, out float3 specColor) {
@@ -292,7 +302,7 @@ public void computeLighting(LitFrame frame, UnderwaterKey underwater, bool clust
         if (!fullPointLightFallback)
             lightIndex = clusteredPointLightIndex(pointLightClusters, clusterOffset + uint(candidate));
         if (lightIndex < 0 || lightIndex >= npl) continue;
-        PointLightRecord pointLight = pointLights[lightIndex];
+        PointLightRecord pointLight = readPointLightRecord(pointLights, uint(lightIndex));
         float3 toL = pointLight.PosRadius.xyz - worldPos;
         float radius = pointLight.PosRadius.w;
         float distSquared = dot(toL, toL);

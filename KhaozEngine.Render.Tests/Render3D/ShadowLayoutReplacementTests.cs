@@ -56,13 +56,20 @@ public sealed class ShadowLayoutReplacementTests
         IReadOnlyList<RecordedSet> oldSets = rig.SamplingSets;
         int texturesBefore = rig.Factory.TextureCreates;
         int setsBefore = rig.Factory.ResourceSetCreates;
-        int waits = rig.Device.WaitForIdleCalls;
+        int pipelinesBefore = rig.Factory.Pipelines.Count;
+        bool setupPending = true;
+        bool? setupPendingAtRelease = null;
+        rig.Device.OnWaitForIdle = () => setupPending = false;
+        rig.Factory.BeforeRefusingResourceSet = () =>
+            rig.Factory.Textures[texturesBefore].OnDispose = () => setupPendingAtRelease = setupPending;
         rig.Factory.FailResourceSetCreateAfter(successfulCreates: 3);
 
         bool replaced = rig.Replace(resolution: 3072, cascades: 4);
 
         Assert.False(replaced);
-        Assert.Equal(waits, rig.Device.WaitForIdleCalls);
+        Assert.False(setupPendingAtRelease);
+        Assert.NotEmpty(rig.Factory.Pipelines.Skip(pipelinesBefore));
+        Assert.All(rig.Factory.Pipelines.Skip(pipelinesBefore), pipeline => Assert.True(pipeline.Disposed));
         Assert.Same(oldAtlas, rig.AtlasHandle);
         Assert.False(((FakeTexture)oldAtlas).Disposed);
         Assert.Equal(2048, rig.Settings.ShadowMapResolution);
@@ -199,7 +206,8 @@ public sealed class ShadowLayoutReplacementTests
         public void Submit(IGpuCommandList cl) => _inner.Submit(cl);
         public void Submit(IGpuCommandList cl, IGpuFence fence) => _inner.Submit(cl, fence);
         public void Submit(IGpuCommandList cl, ReadOnlySpan<IGpuFence> completions) => _inner.Submit(cl, completions);
-        public void WaitForIdle() { WaitForIdleCalls++; _inner.WaitForIdle(); }
+        internal Action? OnWaitForIdle { get; set; }
+        public void WaitForIdle() { WaitForIdleCalls++; _inner.WaitForIdle(); OnWaitForIdle?.Invoke(); }
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged => _inner.UpdateBuffer(b, offsetBytes, data);
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, T[] data) where T : unmanaged => _inner.UpdateBuffer(b, offsetBytes, data);
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged => _inner.UpdateBuffer(b, offsetBytes, in data);
@@ -223,6 +231,8 @@ public sealed class ShadowLayoutReplacementTests
 
         internal RecordingGpuResourceFactory(IGpuResourceFactory inner) => _inner = inner;
         internal List<FakeTexture> Textures => ((FakeGpuResourceFactory)_inner).Textures;
+        internal List<FakePipeline> Pipelines => ((FakeGpuResourceFactory)_inner).Pipelines;
+        internal Action? BeforeRefusingResourceSet { get; set; }
         internal IReadOnlyList<RecordedSet> Sets => _sets;
         internal int TextureCreates => Textures.Count;
         internal int ResourceSetCreates => _sets.Count;
@@ -253,7 +263,10 @@ public sealed class ShadowLayoutReplacementTests
         {
             _resourceSetCreateAttempts++;
             if (_resourceSetCreateAttempts == _failResourceSetCreateAttempt)
+            {
+                BeforeRefusingResourceSet?.Invoke();
                 throw new InvalidOperationException("injected resource-set allocation failure");
+            }
 
             IGpuResourceSet set = _inner.CreateResourceSet(in d);
             _sets.Add(new RecordedSet(set, d.Resources.ToArray()));

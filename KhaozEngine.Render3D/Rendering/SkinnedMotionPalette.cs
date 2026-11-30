@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering;
 
@@ -82,10 +83,5 @@ internal sealed class SkinnedMotionPalette : IDisposable
         return _image.Length;
     }
 
-    public void Dispose()
-    {
-        _set?.Dispose();
-        _buffer?.Dispose();
-        Layout.Dispose();
-    }
+    public void Dispose() => ResourceRelease.DisposeAll(_set, _buffer, Layout);
 }

@@ -33,9 +33,6 @@
     </RenderShaderFixture>
   </ItemGroup>
   <ItemGroup>
-    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/model/programs.json;../KhaozEngine.Render3D/Shaders/model/rigid.slang;../KhaozEngine.Render3D/Shaders/model/skinned.slang">
-      <FixturePath>model/%(Filename)%(Extension)</FixturePath>
-    </RenderShaderFixture>
     <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/interiorcut.slang;../KhaozEngine.Render3D/Shaders/khaoz/lighting.slang;../KhaozEngine.Render3D/Shaders/khaoz/litpacking.slang;../KhaozEngine.Render3D/Shaders/khaoz/material.slang;../KhaozEngine.Render3D/Shaders/khaoz/shadowvisibility.slang;../KhaozEngine.Render3D/Shaders/khaoz/watervolumes.slang">
       <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>

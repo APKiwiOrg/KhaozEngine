@@ -23,12 +23,6 @@ internal sealed partial class ModelRenderer
         _causticMap = _causticPlaceholder;
     }
 
-    void DisposeCausticPlaceholder()
-    {
-        _causticSampler.Dispose();
-        _causticPlaceholder.Dispose();
-    }
-
     /// <summary>Replace every set that captured the map, or none of them when one fails to build. The caller owns
     /// the map. A frame in flight may still read the sets naming the previous map, so they go through the retire
     /// queue rather than a drain, which would stall the frame that first meets caustic water and each layer growth.

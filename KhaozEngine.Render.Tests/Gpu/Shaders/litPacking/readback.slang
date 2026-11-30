@@ -4,12 +4,12 @@ import khaoz.lighting;
 import khaoz.watervolumes;
 
 [[vk::binding(0, 0)]] ConstantBuffer<LitFrame> Frame;
-[[vk::binding(1, 0)]] StructuredBuffer<PointLightRecord> PointLights;
-[[vk::binding(2, 0)]] StructuredBuffer<uint4> PointLightClusters;
+[[vk::binding(1, 0)]] ByteAddressBuffer PointLights;
+[[vk::binding(2, 0)]] ByteAddressBuffer PointLightClusters;
 [[vk::binding(3, 0)]] ConstantBuffer<LitSkinnedDraw> DrawBlock;
 [[vk::binding(4, 0)]] Texture2D<float4> MarkerImage;
 [[vk::binding(5, 0)]] SamplerState MarkerSampler;
-[[vk::binding(6, 0)]] StructuredBuffer<uint4> WaterVolumes;
+[[vk::binding(6, 0)]] ByteAddressBuffer WaterVolumes;
 [[vk::binding(7, 0)]] ConstantBuffer<LitMaterialParameters> Material;
 [[vk::binding(0, 1)]] ConstantBuffer<LitBonePalette> Palette;
 [[vk::binding(1, 1)]] ConstantBuffer<LitPreviousBonePalette> PreviousPalette;
@@ -80,12 +80,12 @@ float4 fragmentMain(ProbeVaryings input) : SV_Target0
     if (pixel == 22) return input.bone126;
     if (pixel == 23) return input.bone127;
     if (pixel == 24) return Material.MaterialEmissive;
-    if (pixel == 25) return PointLights[0].PosRadius;
-    if (pixel == 26) return PointLights[0].ColorIntensity;
-    if (pixel == 27) return PointLights[0].ShadowParams;
-    if (pixel == 28) return PointLights[1].PosRadius;
-    if (pixel == 29) return PointLights[1].ColorIntensity;
-    if (pixel == 30) return PointLights[1].ShadowParams;
+    if (pixel == 25) return readPointLightRecord(PointLights, 0u).PosRadius;
+    if (pixel == 26) return readPointLightRecord(PointLights, 0u).ColorIntensity;
+    if (pixel == 27) return readPointLightRecord(PointLights, 0u).ShadowParams;
+    if (pixel == 28) return readPointLightRecord(PointLights, 1u).PosRadius;
+    if (pixel == 29) return readPointLightRecord(PointLights, 1u).ColorIntensity;
+    if (pixel == 30) return readPointLightRecord(PointLights, 1u).ShadowParams;
     if (pixel == 31)
     {
         uint count, offset;

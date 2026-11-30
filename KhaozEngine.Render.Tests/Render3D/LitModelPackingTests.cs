@@ -17,7 +17,7 @@ public sealed partial class LitModelPackingTests
     [InlineData("model.skinned")]
     public void CompiledOrdinaryProgramMatchesTheRendererLayoutsAndRegisters(string id)
     {
-        GpuShaderProgram program = Bundle().Get(id);
+        GpuShaderProgram program = Render3DShaderBundle.Get(id);
         var request = OrdinaryPipeline(id);
         var layouts = request.ResourceLayouts.Select(layout => ((FakeResourceLayout)layout).Description).ToArray();
         GpuShaderBindingCheck.RequireMatches(program, layouts);
@@ -34,7 +34,7 @@ public sealed partial class LitModelPackingTests
     [InlineData("model.skinned")]
     public void CompiledOrdinaryStagesLinkWithTheRendererVertexAndResourceLayouts(string id)
     {
-        var program = Bundle().Get(id);
+        var program = Render3DShaderBundle.Get(id);
         var request = OrdinaryPipeline(id);
         using var gpu = GpuDeviceContext.CreateHeadless();
         var factory = gpu.GpuDevice.Factory;
@@ -47,6 +47,7 @@ public sealed partial class LitModelPackingTests
             request.ResourceLayouts = layouts;
             request.ShaderSet = shaders;
             using var pipeline = factory.CreateGraphicsPipeline(request);
+            pipeline.EnsureDeviceReady();
             gpu.GpuDevice.WaitForIdle();
         }
         finally
@@ -61,8 +62,6 @@ public sealed partial class LitModelPackingTests
         using var device = new FakeGpuDevice();
         using var model = new ModelRenderer(device, TemporalVisibilityLayoutTests.Layout(false, false), 64, 1);
         var factory = (FakeGpuResourceFactory)device.Factory;
-        bool skinned = id == "model.skinned";
-        string legacy = skinned ? ShaderSources.SkinnedModelFrag : ShaderSources.ModelFrag;
-        return Assert.Single(factory.GraphicsPipelines, p => p.Program?.Id == id || p.FragmentGlsl == legacy).Description;
+        return Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == id).Description;
     }
 }

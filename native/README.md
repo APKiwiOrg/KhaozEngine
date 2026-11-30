@@ -45,7 +45,8 @@ video, events, joystick and gamepad support with HIDAPI, including offscreen and
 drivers. It retains Vulkan surface and macOS Metal view support for the engine's render backends.
 The SDL audio, render, GPU, camera, dialog, tray, haptic, sensor, process and storage backends are
 disabled. SDL's dynamic API is disabled. The platform registers its headless CTest cases through
-`khaoz_native_tests`. A separate C executable isolates SDL for runtime dependency inspection.
+`khaoz_native_tests`. Hosted macOS CI runs the regression check for SDL's deferred Cocoa warp with
+`KE_NATIVE_COCOA_WARP_TESTS=1`. A separate C executable isolates SDL for runtime dependency inspection.
 
 The [platform ABI](include/khaoz/khaoz_platform.h) creates hidden windows and starts video and
 gamepads at the first creation. Windows share one UI owner thread, which is the process main

@@ -16,6 +16,7 @@ public sealed class CompiledSceneShaderTraceTests
     const string VertexGlsl = "#version 450\nvoid main() { gl_Position = vec4(0.0); }";
     const string FragmentGlsl = "#version 450\nlayout(location=0) out vec4 color; void main() { color = vec4(1.0); }";
     const string ComputeGlsl = "#version 450\nlayout(local_size_x=1) in; void main() {}";
+    const string UnshippedVariant = "trace-unshipped";
 
     static GpuShaderBundle Render3DBundle => GpuShaderBundle.FromAssembly(ShippedShaderBundles.For("KhaozEngine.Render3D"));
 
@@ -51,6 +52,103 @@ public sealed class CompiledSceneShaderTraceTests
         Assert.Equal(expected, request.Stages.ToArray());
         Assert.All(request.Stages, stage => Assert.Equal(GpuDiagnosticStatus.Available, stage.Payload.Status));
     }
+
+    [Fact]
+    public void A_successful_bundled_factory_call_notifies_the_observer_once()
+    {
+        var fixture = new VulkanResourceFixture();
+        var program = Render3DBundle.Get("post.blit");
+        var trace = new CompiledSceneShaderTrace(GpuBackendKind.VulkanNative);
+
+        trace.Run(() =>
+        {
+            using IGpuShaderSet shaders = fixture.Factory.CreateShaders(program);
+        });
+
+        Assert.Equal(program.Id, Assert.Single(trace.Requests).ProgramId);
+    }
+
+    [Fact]
+    public void Bundled_graphics_request_rejects_a_substituted_stage_for_a_shipped_key()
+    {
+        const GpuBackendKind backend = GpuBackendKind.VulkanNative;
+        var bundle = Render3DBundle;
+        var shipped = bundle.Get("post.blit");
+        var fragment = bundle.Get("post.edge").Fragment;
+        var substituted = new GpuShaderProgram(shipped.Id, shipped.Variant, shipped.VertexPreciseMath,
+            shipped.Vertex, fragment, shipped.Bindings);
+
+        var request = AssertBundledRefusal(backend, backend, CompiledSceneShaderRefusal.EmbeddedPayloadMismatch,
+            factory => factory.CreateShaders(substituted));
+
+        Assert.Equal((shipped.Id, shipped.Variant), (request.ProgramId, request.Variant));
+        Assert.Equal(new[] { TargetStage(backend, GpuShaderStages.Vertex, shipped.Vertex),
+            TargetStage(backend, GpuShaderStages.Fragment, fragment) }, request.Stages.ToArray());
+    }
+
+    [Fact]
+    public void Bundled_compute_request_rejects_a_substituted_stage_for_a_shipped_key()
+    {
+        const GpuBackendKind backend = GpuBackendKind.VulkanNative;
+        var bundle = Render3DBundle;
+        var shipped = bundle.GetCompute("ocean.row", "n32");
+        var code = bundle.GetCompute("ocean.column", "n32").Compute;
+        var substituted = new GpuComputeProgram(shipped.Id, shipped.Variant, code, shipped.Bindings,
+            shipped.ThreadGroupSizeX, shipped.ThreadGroupSizeY, shipped.ThreadGroupSizeZ);
+
+        var request = AssertBundledRefusal(backend, backend, CompiledSceneShaderRefusal.EmbeddedPayloadMismatch,
+            factory => factory.CreateComputeShader(substituted));
+
+        Assert.Equal((shipped.Id, shipped.Variant), (request.ProgramId, request.Variant));
+        Assert.Equal(TargetStage(backend, GpuShaderStages.Compute, code), Assert.Single(request.Stages));
+    }
+
+    [Fact]
+    public void Bundled_graphics_request_rejects_an_unshipped_variant_with_an_authentic_payload()
+    {
+        const GpuBackendKind backend = GpuBackendKind.VulkanNative;
+        var shipped = Render3DBundle.Get("post.blit");
+        var unshipped = new GpuShaderProgram(shipped.Id, UnshippedVariant, shipped.VertexPreciseMath,
+            shipped.Vertex, shipped.Fragment, shipped.Bindings);
+
+        var request = AssertBundledRefusal(backend, backend, CompiledSceneShaderRefusal.EmbeddedPayloadMismatch,
+            factory => factory.CreateShaders(unshipped));
+
+        Assert.Equal((shipped.Id, UnshippedVariant), (request.ProgramId, request.Variant));
+        Assert.Equal(new[] { TargetStage(backend, GpuShaderStages.Vertex, shipped.Vertex),
+            TargetStage(backend, GpuShaderStages.Fragment, shipped.Fragment) }, request.Stages.ToArray());
+    }
+
+    [Fact]
+    public void Bundled_compute_request_rejects_an_unshipped_variant_with_an_authentic_payload()
+    {
+        const GpuBackendKind backend = GpuBackendKind.VulkanNative;
+        var shipped = Render3DBundle.GetCompute("ocean.row", "n32");
+        var unshipped = new GpuComputeProgram(shipped.Id, UnshippedVariant, shipped.Compute, shipped.Bindings,
+            shipped.ThreadGroupSizeX, shipped.ThreadGroupSizeY, shipped.ThreadGroupSizeZ);
+
+        var request = AssertBundledRefusal(backend, backend, CompiledSceneShaderRefusal.EmbeddedPayloadMismatch,
+            factory => factory.CreateComputeShader(unshipped));
+
+        Assert.Equal((shipped.Id, UnshippedVariant), (request.ProgramId, request.Variant));
+        Assert.Equal(TargetStage(backend, GpuShaderStages.Compute, shipped.Compute), Assert.Single(request.Stages));
+    }
+
+    [Fact]
+    public void Authentic_bundled_request_is_refused_on_a_backend_other_than_the_pin()
+    {
+        const GpuBackendKind backend = GpuBackendKind.Direct3D11Native;
+        var shipped = Render3DBundle.GetCompute("ocean.row", "n32");
+
+        var request = AssertBundledRefusal(backend, GpuBackendKind.VulkanNative, CompiledSceneShaderRefusal.UnexpectedBackend,
+            factory => factory.CreateComputeShader(shipped));
+
+        Assert.Equal((shipped.Id, shipped.Variant), (request.ProgramId, request.Variant));
+        Assert.Equal(TargetStage(backend, GpuShaderStages.Compute, shipped.Compute), Assert.Single(request.Stages));
+    }
+
+    [Fact]
+    public void The_refusal_reason_enum_is_public() => Assert.True(typeof(CompiledSceneShaderRefusal).IsPublic);
 
     [Theory]
     [InlineData(GpuBackendKind.VulkanNative, false, false)]
@@ -124,6 +222,24 @@ public sealed class CompiledSceneShaderTraceTests
 
     static GpuShaderRequestStage RawStage(GpuShaderStages stage, string text)
         => new(stage, "main", GpuDiagnosticIdentityEncoding.Text(text, "glsl.utf8/1"));
+
+    static GpuShaderRequest AssertBundledRefusal(GpuBackendKind backend, GpuBackendKind pinnedBackend,
+        CompiledSceneShaderRefusal reason, Action<IGpuResourceFactory> create)
+    {
+        var factory = FactoryWithoutDevice(backend);
+        var trace = new CompiledSceneShaderTrace(pinnedBackend);
+        var refusal = Assert.Throws<CompiledSceneShaderRefusalException>(() =>
+            trace.Run(() => create(factory), beforeBackend: _ => throw new BackendWorkStoppedException()));
+
+        var request = Assert.Single(trace.Requests);
+        Assert.Equal(reason, refusal.Reason);
+        Assert.Equal(pinnedBackend, refusal.ExpectedBackend);
+        Assert.Equal(request, refusal.Request);
+        Assert.Equal(backend, request.Backend);
+        Assert.Equal(GpuShaderRequestRoute.Bundled, request.Route);
+        Assert.Equal(default, request.Options);
+        return request;
+    }
 
     static GpuShaderRequestStage TargetStage(GpuBackendKind backend, GpuShaderStages stage, GpuShaderStageCode code)
         => backend switch

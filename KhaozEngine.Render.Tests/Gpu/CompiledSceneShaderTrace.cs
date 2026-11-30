@@ -77,7 +77,7 @@ internal sealed class CompiledSceneShaderTrace(GpuBackendKind expectedBackend)
     }
 }
 
-internal enum CompiledSceneShaderRefusal
+public enum CompiledSceneShaderRefusal
 {
     UnexpectedBackend,
     LegacyGlsl,

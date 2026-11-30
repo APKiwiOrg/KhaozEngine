@@ -524,7 +524,7 @@ namespace KhaozEngine.Tests.Render3D
         // ---- Mirror drift -------------------------------------------------------------------------------------
 
         [Fact]
-        public void BothShaderStagesCarryTheSameSamplingFrameHelpersAndLiterals()
+        public void LegacyGlsl_BothShaderStagesCarryTheSameSamplingFrameHelpersAndLiterals()
         {
             // The GPU has the only copy that ships, so a mirror that drifts from it is worse than no mirror: every
             // test above would keep passing while the surface did something else. Guard the helper names and the

@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.Render3D
     public class WaterSwellShadingTests
     {
         [Fact]
-        public void BothStagesCarryTheOneSwellBlockAndItsMirroredConstants()
+        public void LegacyGlsl_BothStagesCarryTheOneSwellBlockAndItsMirroredConstants()
         {
             string decay = GerstnerWaves.LambdaDecay.ToString("0.0##", CultureInfo.InvariantCulture);
             foreach ((string name, string source) in new[]
@@ -35,7 +35,7 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void TheFragmentEvaluatesTheSwellNormalAtTheStillWaterPosition()
+        public void LegacyGlsl_TheFragmentEvaluatesTheSwellNormalAtTheStillWaterPosition()
         {
             // At vRefXz, the interpolated still-water position, and not at the displaced one: the trochoidal pinch
             // moves a point by metres, and a normal evaluated there belongs to a different part of the wave.

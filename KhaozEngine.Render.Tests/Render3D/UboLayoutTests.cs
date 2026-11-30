@@ -651,7 +651,7 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void WaterFrag_DeclaresAllMembers()
+        public void LegacyGlsl_WaterFrag_DeclaresAllMembers()
         {
             // Assert every member of the Water block is present (in the fragment that reads it), so a
             // rename/reorder on the shader side that silently changes the layout trips here. Other half:
@@ -670,7 +670,7 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void WaterVert_DeclaresSameBlockAsWaterFrag()
+        public void LegacyGlsl_WaterVert_DeclaresSameBlockAsWaterFrag()
         {
             // The vertex stage only READS ViewProj, but the block must be declared identically in both stages
             // (same one-UBO-per-set buffer) or the two stages disagree on the layout the driver builds.
@@ -688,7 +688,7 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void WaterClipmapVert_DeclaresSameBlockAsWaterFrag()
+        public void LegacyGlsl_WaterClipmapVert_DeclaresSameBlockAsWaterFrag()
         {
             // The clipmap grid runs its own vertex shader against the SAME resource set and the same dynamic-offset
             // buffer, so its block declaration has to match too - a drift here would reinterpret one plane's bytes

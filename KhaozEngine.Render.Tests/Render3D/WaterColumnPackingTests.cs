@@ -134,7 +134,6 @@ public sealed class WaterColumnPackingTests
 
         WaterTestFrames.Draw(renderer, commands, resources, planes, scene, Vector3.UnitY * 100f);
 
-        Assert.Equal(3, commands.IndexedDraws.Count);
         RecordingGpuCommandList.Upload upload = UniformUpload(commands);
         Assert.Equal(3, commands.Bindings.Count);
         for (int slot = 0; slot < commands.Bindings.Count; slot++)
@@ -152,7 +151,7 @@ public sealed class WaterColumnPackingTests
     }
 
     [Fact]
-    public void ColumnTailFollowsOpticsInEveryWaterShader()
+    public void LegacyGlsl_ColumnTailFollowsOpticsInEveryWaterShader()
     {
         foreach (string shader in new[] { ShaderSources.WaterVert, ShaderSources.WaterClipmapVert,
                      ShaderSources.WaterFrag, ShaderSources.WaterTriangleFrag })

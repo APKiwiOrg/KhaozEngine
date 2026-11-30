@@ -24,7 +24,7 @@ internal sealed partial class WaterRenderer
     sealed class DomainGpu(IGpuBuffer buffer, bool ownsBuffer = true)
     {
         internal readonly IGpuBuffer Buffer = buffer;
-        internal readonly bool OwnsBuffer = ownsBuffer;
+        internal bool OwnsBuffer = ownsBuffer;
         internal IGpuResourceSet? Set;
         internal int Generation;
     }
@@ -149,9 +149,15 @@ internal sealed partial class WaterRenderer
     }
     void DisposeBounded(ref ResourceRelease release)
     {
-        foreach (var domain in _boundedDomains.Values)
-            release.FreeEach(domain.Set, domain.OwnsBuffer ? domain.Buffer : null);
-        _boundedDomains.Clear();
-        release.FreeEach(_boundedTransforms, _boundedPipe, _boundedShaders, _boundedLayout);
+        foreach (var (mesh, domain) in _boundedDomains)
+        {
+            release.Free(ref domain.Set);
+            if (domain.OwnsBuffer && release.TryFree(domain.Buffer)) domain.OwnsBuffer = false;
+            if (domain.Set is null && !domain.OwnsBuffer) _boundedDomains.Remove(mesh);
+        }
+        release.Free(ref _boundedTransforms);
+        release.Free(ref _boundedPipe);
+        release.Free(ref _boundedShaders);
+        release.Free(ref _boundedLayout);
     }
 }

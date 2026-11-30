@@ -9,6 +9,12 @@ internal struct ResourceRelease
 {
     ExceptionDispatchInfo? _firstFailure;
 
+    internal void Run(Action action)
+    {
+        try { action(); }
+        catch (Exception failure) { _firstFailure ??= ExceptionDispatchInfo.Capture(failure); }
+    }
+
     internal bool TryFree(IDisposable? resource, GpuRetireQueue? retired = null)
     {
         try

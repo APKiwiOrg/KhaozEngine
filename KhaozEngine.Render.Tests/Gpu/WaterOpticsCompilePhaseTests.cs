@@ -27,7 +27,7 @@ public sealed class WaterOpticsCompilePhaseTests(ITestOutputHelper output)
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     [WaterCompileProofFact]
-    public void ProductionWaterPair_RecordsCompilerPhases()
+    public void LegacyGlslWaterPair_RecordsCompilerPhases()
     {
         // A required run must fail off Windows, never pass through an early return or a platform skip.
         Assert.True(OperatingSystem.IsWindows(), "The required Water compile proof needs Windows FXC.");

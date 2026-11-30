@@ -10,7 +10,7 @@ internal sealed class OceanSpirvMetadata
 {
     const uint TypeFloat = 22, TypeVector = 23, TypeImage = 25, TypeArray = 28, TypeRuntimeArray = 29;
     const uint TypeStruct = 30, TypePointer = 32;
-    const uint Constant = 43, Variable = 59, Decorate = 71, MemberDecorate = 72;
+    const uint Constant = 43, Variable = 59, Load = 61, Decorate = 71, MemberDecorate = 72;
     const uint ImageRead = 98, ImageWrite = 99, ControlBarrier = 224, MemoryBarrier = 225;
     const uint Uniform = 2, Workgroup = 4, StorageBuffer = 12;
     const uint Block = 2, BufferBlock = 3, ArrayStride = 6, Binding = 33, Offset = 35;
@@ -94,6 +94,14 @@ internal sealed class OceanSpirvMetadata
         uint type = PointeeType(variable[0]);
         uint[] image = Assert.Single(Of(TypeImage), words => words[0] == type);
         Assert.Equal((Dim2D, arrayed ? 1u : 0u, Sampled), (image[2], image[4], image[6]));
+    }
+
+    internal void AssertTexelFetch(uint binding)
+    {
+        const uint ImageFetch = 95;
+        uint id = Assert.Single(Of(Decorate), words => words[1] == Binding && words[2] == binding)[0];
+        var images = Of(Load).Where(words => words[2] == id).Select(words => words[1]).ToHashSet();
+        Assert.Contains(Of(ImageFetch), words => images.Contains(words[2]));
     }
 
     int VectorBytes(uint id)

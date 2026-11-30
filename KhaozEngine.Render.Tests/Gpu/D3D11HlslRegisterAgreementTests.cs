@@ -46,7 +46,7 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(false, true)]
         [InlineData(true, false)]
         [InlineData(true, true)]
-        public void WaterOptics_AppendsAfterAtmosphereWithoutMovingExistingRegisters(bool triangle, bool clipmap)
+        public void LegacyGlsl_WaterOptics_AppendsAfterAtmosphereWithoutMovingExistingRegisters(bool triangle, bool clipmap)
         {
             var source = triangle ? KhaozEngine.Render3D.Internal.ShaderSources.WaterTriangleFrag
                 : KhaozEngine.Render3D.Internal.ShaderSources.WaterFrag;

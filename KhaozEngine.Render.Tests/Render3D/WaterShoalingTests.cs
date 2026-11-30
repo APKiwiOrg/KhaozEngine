@@ -321,7 +321,7 @@ namespace KhaozEngine.Tests.Render3D
         /// a surface that shades differently from the geometry it was displaced by.
         /// </summary>
         [Fact]
-        public void BothStagesCarryTheMirroredShoreConstantsAndHelpers()
+        public void LegacyGlsl_BothStagesCarryTheMirroredShoreConstantsAndHelpers()
         {
             foreach (string source in new[]
                 { ShaderSources.WaterFrag, ShaderSources.WaterVert, ShaderSources.WaterClipmapVert })
@@ -354,7 +354,7 @@ namespace KhaozEngine.Tests.Render3D
         /// are cheap to catch.
         /// </summary>
         [Fact]
-        public void TheBathymetryBindingLeadsTheOceanInBothDeclarationAndFirstUse()
+        public void LegacyGlsl_TheBathymetryBindingLeadsTheOceanInBothDeclarationAndFirstUse()
         {
             foreach (string source in new[]
                 { ShaderSources.WaterFrag, ShaderSources.WaterVert, ShaderSources.WaterClipmapVert })

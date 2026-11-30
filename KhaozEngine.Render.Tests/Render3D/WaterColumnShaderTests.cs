@@ -20,7 +20,7 @@ public sealed class WaterColumnShaderTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void BothOpticsAndVertexVariantsCompileWithLiveColourBindings(bool triangle, bool clipmap)
+    public void LegacyGlslPairsCompileWithLiveColourBindings(bool triangle, bool clipmap)
     {
         string fragment = triangle ? ShaderSources.WaterTriangleFrag : ShaderSources.WaterFrag;
         string vertex = clipmap ? ShaderSources.WaterClipmapVert : ShaderSources.WaterVert;
@@ -47,6 +47,22 @@ public sealed class WaterColumnShaderTests
         // The far reconstruction supplies a finite path. Its numerical cap must not replace a real bed depth.
         Assert.DoesNotContain("return limit;", WaterColumnShaderSource.Glsl, StringComparison.Ordinal);
         Assert.Contains("return max(bedDepth, 0.0);", WaterColumnShaderSource.Glsl, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("water.surface")]
+    [InlineData("water.clipmap")]
+    public void BundledColumnReadsTheModelShadowPrefixAndCopiedColour(string id)
+    {
+        var fragment = Render3DShaderBundle.Get(id).Fragment.Spirv.Span;
+        uint tail = ModelRenderer.ShadowTailOffset;
+        BackgroundUboLayoutTests.VerifyUniformBlock(fragment, 14, (int)ModelRenderer.RenderOriginOffset,
+            new("LitPrefix", 0, tail, tail / 16),
+            new("ColumnShadowMat", tail, 64u * ModelRenderer.MaxCascades, ModelRenderer.MaxCascades, 4),
+            new("ColumnShadowParams", tail + (uint)Marshal.OffsetOf<ModelRenderer.ShadowUbo>(nameof(ModelRenderer.ShadowUbo.Params)), 16),
+            new("ColumnShadowParams2", tail + (uint)Marshal.OffsetOf<ModelRenderer.ShadowUbo>(nameof(ModelRenderer.ShadowUbo.Params2)), 16),
+            new("ColumnShadowNormalOffsets", tail + (uint)Marshal.OffsetOf<ModelRenderer.ShadowUbo>(nameof(ModelRenderer.ShadowUbo.NormalOffsets)), 16));
+        new OceanSpirvMetadata(fragment).AssertTexelFetch(15);
     }
 
     [Fact]

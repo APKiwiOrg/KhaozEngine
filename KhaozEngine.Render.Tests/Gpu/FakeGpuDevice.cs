@@ -357,11 +357,13 @@ namespace KhaozEngine.Tests.Gpu
         internal int DisposeCalls { get; private set; }
 
         internal bool StrictDisposal { get; init; }
+        internal Action? OnDispose { get; set; }
 
         public void Dispose()
         {
             if (StrictDisposal && Disposed)
                 throw new ObjectDisposedException(nameof(FakeBuffer), "The buffer was already destroyed.");
+            OnDispose?.Invoke();
             DisposeCalls++;
         }
     }

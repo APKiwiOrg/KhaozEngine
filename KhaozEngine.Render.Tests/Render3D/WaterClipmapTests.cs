@@ -614,7 +614,7 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void TheTwoVertexSourcesDifferOnlyInTheirGridInputs()
+        public void LegacyGlsl_TheTwoVertexSourcesDifferOnlyInTheirGridInputs()
         {
             string plain = ShaderSources.WaterVert, clip = ShaderSources.WaterClipmapVert;
             // The camera-focused source pins the band limit off and the tap count at one, both as compile-time

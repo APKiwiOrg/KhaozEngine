@@ -1,5 +1,7 @@
 module "khaoz.waterwaves";
 
+import khaoz.waterparameters;
+
 public static const float KE_GRAVITY = 9.81;
 public static const float KE_LAMBDA_DECAY = 0.685;
 public static const float KE_TWO_PI = 6.28318531;
@@ -7,14 +9,13 @@ public static const float KE_SEED_STRIDE = 1.61803399;
 public static const int   KE_MAX_SWELL = 8;
 
 public float gerstnerLambdaSum(float wavelength, int n)
-
 {
     return wavelength * (1.0 - pow(KE_LAMBDA_DECAY, float(n))) / (1.0 - KE_LAMBDA_DECAY);
 }
 
 void gerstnerComponent(int i, int n, float lambdaSum, float4 swellParams, float4 swellShape, out float2 d, out float k, out float a, out float omega,
                        out float q, out float ph)
-                       {
+{
     float fi = n > 1 ? float(i) / float(n - 1) : 0.5;
     float fan = fi * 2.0 - 1.0;
     fan *= 0.55 + 0.45 * abs(fan);
@@ -29,7 +30,6 @@ void gerstnerComponent(int i, int n, float lambdaSum, float4 swellParams, float4
 }
 
 public void gerstnerEvaluate(float2 aXz, float time, float4 swellParams, float4 swellShape, out float3 offset, out float3 normal, out float fold)
-
 {
     offset = float3(0.0);
     normal = float3(0.0, 1.0, 0.0);
@@ -76,7 +76,6 @@ public static const float KE_PHASE_STRIDE = 4.74311;
 public static const float KE_LEGACY_SLOPE_VARIANCE = 2.72317;
 
 float2 domainWarp(float2 xz, float scrollTime, float waveScale, float warpStrength)
-
 {
     if (warpStrength <= 0.0) return xz;
     float scale = max(waveScale, 1e-4);
@@ -88,7 +87,6 @@ float2 domainWarp(float2 xz, float scrollTime, float waveScale, float warpStreng
 }
 
 public float detailScaleFor(float camDist, float fadeDistance, float distantScale)
-
 {
     if (fadeDistance <= 0.0) return 1.0;
     float s = smoothstep(0.0, fadeDistance, camDist);
@@ -96,7 +94,6 @@ public float detailScaleFor(float camDist, float fadeDistance, float distantScal
 }
 
 public float rippleResolve(float wavelength, float footprint, float samples)
-
 {
     if (footprint <= 0.0 || samples <= 0.0) return 1.0;
     float need = footprint * samples;
@@ -146,9 +143,58 @@ public float3 waterSlope(float2 xz, float time, float waveScale, float waveSpeed
 }
 
 public float3 slopeToNormal(float dhdx, float dhdz, float normalStrength)
-
 {
     float3 n = float3(-dhdx * normalStrength, 1.0, -dhdz * normalStrength);
     float len = length(n);
     return len > 1e-8 ? n / len : float3(0.0, 1.0, 0.0);
+}
+
+static const float KE_FOLD_FLOOR = 0.73;
+static const float KE_FOLD_SAMPLES = 80.0;
+
+public float3 waterProceduralNormal(WaterParameters water, float2 refXz, float2 worldXz,
+    float camDist, float footprint, float stillFootprint, out float lostSlopeVariance, out float crestFold)
+{
+    float time = water.WaveParams.w;
+    float waveScale = water.WaveParams.x;
+    float waveSpeed = water.WaveParams.y;
+    float normalStrength = water.WaveParams.z;
+    float warpStrength = water.DetailParams.x;
+    float detail = detailScaleFor(camDist, water.DetailParams.y, water.DetailParams.z);
+    float footprintSamples = water.FootprintParams.x;
+    float3 nSwell, swellOffset;
+    float swellFold;
+    gerstnerEvaluate(refXz, time, water.SwellParams, water.SwellShape, swellOffset, nSwell, swellFold);
+
+    float3 slope = waterSlope(worldXz, time, waveScale, waveSpeed, warpStrength, detail,
+                            footprint, footprintSamples, water.RippleSpectrum);
+    float3 ripple = slopeToNormal(slope.x, slope.y, normalStrength);
+
+    float swellAtten = 1.0;
+    float swellLostVar = 0.0;
+    float foldAtten = 1.0;
+    float swAmp = water.SwellParams.x, swLambda = water.SwellParams.y;
+    if (swAmp > 0.0 && swLambda > 0.0)
+    {
+        int sn = clamp(int(water.SwellShape.z + 0.5), 1, KE_MAX_SWELL);
+        float lambdaSum = gerstnerLambdaSum(swLambda, sn);
+        float swSlopeAmp = KE_TWO_PI * swAmp / max(lambdaSum, 1e-6);
+        float keepSum = 0.0, foldKeepSum = 0.0;
+        for (int i = 0; i < KE_MAX_SWELL; i++)
+        {
+            if (i >= sn) break;
+            float componentLambda = swLambda * pow(KE_LAMBDA_DECAY, float(i));
+            keepSum += rippleResolve(componentLambda, footprint, footprintSamples);
+            foldKeepSum += rippleResolve(componentLambda, stillFootprint, KE_FOLD_SAMPLES);
+        }
+        swellAtten = keepSum / float(sn);
+        swellLostVar = float(sn) * swSlopeAmp * swSlopeAmp * 0.5 * (1.0 - swellAtten * swellAtten);
+        foldAtten = KE_FOLD_FLOOR + (1.0 - KE_FOLD_FLOOR) * (foldKeepSum / float(sn));
+    }
+    crestFold = swellFold * foldAtten;
+
+    float3 nSum = float3(nSwell.x * swellAtten + ripple.x, nSwell.y, nSwell.z * swellAtten + ripple.z);
+    float nLen = length(nSum);
+    lostSlopeVariance = slope.z * normalStrength * normalStrength + swellLostVar;
+    return nLen > 1e-8 ? nSum / nLen : float3(0.0, 1.0, 0.0);
 }

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
@@ -28,6 +29,31 @@ public sealed class WaterPipelineEmissionTests
         Assert.DoesNotContain("asuint(", program.Fragment.Hlsl);
         Assert.DoesNotContain("as_type<uint>", program.Fragment.Msl);
         Assert.Contains("register(t4)", program.Fragment.Hlsl);
+        SaveBundledEvidence(program, xors, shifts);
+    }
+
+    [Theory]
+    [InlineData("water.surface")]
+    [InlineData("water.clipmap")]
+    public void BundledColumnUsesFourStrataWithDistinctSurfaceAndEntryShadowTests(string id)
+    {
+        string hlsl = Render3DShaderBundle.Get(id).Fragment.Hlsl;
+        string transport = Function(hlsl, "float3 waterColumnComposite_");
+        Assert.Matches(@"\bif\s*\(\s*\w+\s*<\s*4L?\s*\)", transport);
+        string[] modes = Regex.Matches(transport, @"waterColumnVisibility_\w*\([^;]+,\s*(true|false)\);")
+            .Select(match => match.Groups[1].Value).ToArray();
+        Assert.Equal(["true", "false"], modes);
+        Assert.Contains("waterSunTravel_", transport);
+        Assert.DoesNotContain("shadeAtmosphereFog_", transport);
+        foreach (string legacyTint in new[] { "DeepColor", "ShallowColor", "Absorption", "DetailParams", "ShoreGlint" })
+            Assert.DoesNotContain(legacyTint, transport, StringComparison.Ordinal);
+
+        string projection = Function(hlsl, "bool waterColumnProject_");
+        Assert.Contains("ColumnShadowNormalOffsets_", projection);
+        Assert.Matches(@"\b(\w+)\s*<\s*0\.0f[\s\S]*\b\1\s*>\s*1\.0f", projection);
+        string comparison = Function(hlsl, "float waterColumnCompare_");
+        Assert.Contains("pcfCascade_", comparison);
+        Assert.Contains(".SampleLevel(", comparison);
     }
 
     [Theory]
@@ -104,6 +130,37 @@ public sealed class WaterPipelineEmissionTests
             offset += words * 4;
         }
         return (xors, shifts);
+    }
+
+    static void SaveBundledEvidence(GpuShaderProgram program, int xors, int shifts)
+    {
+        string? directory = Environment.GetEnvironmentVariable("KE_WATER_EMISSION_EVIDENCE_DIR");
+        if (string.IsNullOrWhiteSpace(directory)) return;
+
+        Directory.CreateDirectory(directory);
+        var hashes = new Dictionary<string, string>();
+        foreach ((string stage, GpuShaderStageCode code) in new[] { ("vert", program.Vertex), ("frag", program.Fragment) })
+        {
+            Save(stage + ".spv", code.Spirv.ToArray());
+            Save(stage + ".hlsl", Encoding.UTF8.GetBytes(code.Hlsl));
+            Save(stage + ".msl", Encoding.UTF8.GetBytes(code.Msl));
+        }
+        File.WriteAllText(Path.Combine(directory, program.Id + ".isolation.json"), JsonSerializer.Serialize(new
+        {
+            program.Id,
+            program.Variant,
+            Bytes = program.Fragment.Spirv.Length,
+            Xors = xors,
+            Shifts = shifts,
+            program.Bindings,
+            Hashes = hashes,
+        }, new JsonSerializerOptions { WriteIndented = true }));
+
+        void Save(string suffix, byte[] bytes)
+        {
+            File.WriteAllBytes(Path.Combine(directory, program.Id + "." + suffix), bytes);
+            hashes.Add(suffix, Hash(bytes));
+        }
     }
 
     static void AssertTriangleModeIsolation(string fragment)

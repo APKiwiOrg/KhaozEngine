@@ -18,7 +18,7 @@ namespace KhaozEngine.Tests.Render3D
         const int SwellComponents = 4;
 
         [Fact]
-        public void TheFragmentThresholdsTheAttenuatedPerPixelFold()
+        public void LegacyGlsl_TheFragmentThresholdsTheAttenuatedPerPixelFold()
         {
             string frag = ShaderSources.WaterFrag;
             Assert.Contains("gerstnerEvaluate(vRefXz, time, swellOffset, nSwell, swellFold);", frag);

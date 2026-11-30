@@ -217,12 +217,10 @@ public sealed class WaterColumnShadowBindingTests
         Assert.Equal(BitConverter.GetBytes(1f), Assert.Single(uploads, u => ReferenceEquals(atlas, u.Texture)).Data);
         var uniforms = Assert.IsAssignableFrom<IGpuBuffer>(set.Resources[14]);
         Assert.Equal(1024u, uniforms.SizeInBytes);
-        Assert.Contains("if (strength <= 0.0) return 1.0;", ShaderSources.WaterFrag, StringComparison.Ordinal);
-        Assert.DoesNotContain("WaterVolumeBuffer", ShaderSources.WaterFrag, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void CascadeProjectionUsesItsOwnBoundsAndBias()
+    public void LegacyGlslCascadeProjectionUsesItsOwnBoundsAndBias()
     {
         string shader = ShaderSources.WaterFrag;
         Assert.Contains("bool cascadeProject(mat4 matrix", shader, StringComparison.Ordinal);

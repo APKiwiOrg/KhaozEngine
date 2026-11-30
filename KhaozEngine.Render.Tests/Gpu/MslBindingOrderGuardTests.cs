@@ -25,7 +25,7 @@ namespace KhaozEngine.Tests.Gpu
         /// </para>
         /// </summary>
         [Fact]
-        public void TheWaterFragmentWithItsSceneDepthReadLifted_IsAcceptedBecauseTheIndexIsAuthored()
+        public void LegacyGlsl_TheWaterFragmentWithItsSceneDepthReadLifted_IsAcceptedBecauseTheIndexIsAuthored()
         {
             const string depthRead = "    ivec2 sz = textureSize(sampler2D(DepthTex, Samp), 0);\n";
             const string oceanBlock = "    vec2 oceanSlope = vec2(0.0);\n";
@@ -66,7 +66,7 @@ namespace KhaozEngine.Tests.Gpu
         /// </para>
         /// </summary>
         [Fact]
-        public void TheWaterVertexThatStopsReadingTheBathymetry_IsAcceptedBecauseThePrefixCheckRetired()
+        public void LegacyGlsl_TheWaterVertexThatStopsReadingTheBathymetry_IsAcceptedBecauseThePrefixCheckRetired()
         {
             const string tap = "textureLod(sampler2D(BathyTex, BathySamp), buv, 0.0).r : KE_BATHY_DEEP;";
             const string dropped = "KE_BATHY_DEEP : KE_BATHY_DEEP;";

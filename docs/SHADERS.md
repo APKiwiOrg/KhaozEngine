@@ -159,6 +159,10 @@ The model frame and atmosphere may be borrowed. A standalone water renderer bind
 frame buffer for neutral shadows. If pipeline creation or device readiness fails, output replacement
 preserves all current pipelines for retry.
 
+The entry binds the textures and hands them to the shared water modules for sky reflection, waves,
+shore foam and surface lighting. A refused neutral colour upload drains queued device setup before
+releasing the candidate. Preparation can then retry without changing borrowed shadow bindings.
+
 ## The manifest
 
 A project lists its programs in a `programs.json` beside its sources:

@@ -2,11 +2,13 @@
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <commctrl.h>
 #include <windows.h>
 
-#include <bit>
+// commctrl.h and windowsx.h need the declarations windows.h provides, so they stay in a later block.
+#include <commctrl.h>
 #include <windowsx.h>
+
+#include <bit>
 
 namespace khaoz::platform {
 namespace {

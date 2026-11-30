@@ -26,7 +26,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
             samplerAnisotropy: info.sampler_anisotropy != 0, samplerLodBias: info.sampler_lod_bias != 0,
             supportsShadowMaps: false, supportsCompletionFences: true)
         {
-            MaxFragmentStorageBuffers = 0,
+            MaxFragmentStorageBuffers = (int)Math.Min(info.max_fragment_storage_buffers, int.MaxValue),
             SupportsShaderFloatControls = info.shader_float_controls != 0,
             AttachmentUsages = CppAttachmentCapabilities.Read(in info),
             MaxColorAttachments = (int)info.max_color_attachments,

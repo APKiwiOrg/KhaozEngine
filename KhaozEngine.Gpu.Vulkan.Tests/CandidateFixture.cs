@@ -36,6 +36,7 @@ internal sealed class CandidateFixture : IDisposable
         AttachmentProfile = 27,
         VertexLayoutProfile = 32,
         ObserveTransferSource = 33,
+        LimitFragmentStorage = 34,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

@@ -79,6 +79,7 @@ host-visible memory. A caller can pass a name or a synchronous selection callbac
 candidate applies the same environment selector and frozen adapter pin as the managed provider.
 Selection uses an enumerated snapshot and may create another device before returning.
 The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
+The device description reports the adapter's `maxPerStageDescriptorStorageBuffers` for fragment layouts.
 
 GPU ABI 6 uses size and shape version fields on input descriptors. Device, buffer, texture,
 sampler, shader program, resource layout, resource set, command list and fence handles are

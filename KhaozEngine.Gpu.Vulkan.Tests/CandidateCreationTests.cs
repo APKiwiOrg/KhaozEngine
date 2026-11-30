@@ -32,6 +32,32 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
+    public void FragmentStorageLimitMatchesTheControlOnThePinnedAdapter()
+    {
+        var controlProvider = new VulkanBackendProvider();
+        var settings = controlProvider.ResolveHeadlessSettings(new(false, false));
+        using var control = controlProvider.CreateHeadless(settings).Device;
+        string adapter = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(control)
+            .DiagnosticConfiguration.AdapterKey;
+        var candidateProvider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(
+            KhaozEngineVulkan.CreateCandidate());
+        using var device = candidateProvider.CreateHeadless(settings.WithAdapter(adapter)).Device;
+        Assert.Equal(control.Capabilities.MaxFragmentStorageBuffers, device.Capabilities.MaxFragmentStorageBuffers);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void FixtureReportsTheBelowThreeFragmentStorageLimit()
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.LimitFragmentStorage);
+        using var device = Open();
+        Assert.Equal(2, device.Capabilities.MaxFragmentStorageBuffers);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
     public void RefusedPinnedAdapterCarriesItsKey()
     {
         var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());

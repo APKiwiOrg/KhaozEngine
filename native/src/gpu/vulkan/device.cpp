@@ -236,6 +236,7 @@ khaoz_gpu_device_info device::describe() const {
     description.max_color_attachments = std::min<uint32_t>(
         {64u, physical.properties.limits.maxColorAttachments, physical.properties.limits.maxFragmentOutputAttachments});
     description.max_render_texture_dimension = max_render_texture_dimension_;
+    description.max_fragment_storage_buffers = physical.properties.limits.maxPerStageDescriptorStorageBuffers;
     return description;
 }
 

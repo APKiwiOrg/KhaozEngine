@@ -1973,7 +1973,9 @@ GPU access themselves.
 Candidate graphics resource sets create pooled descriptors for direct uniform and read-only
 structured buffer windows, sampled textures and samplers. A uniform layout's per-draw option
 selects a dynamic descriptor. Layout visibility follows
-the declared graphics stages. Writable descriptors require compute support.
+the declared graphics stages. Both Vulkan providers report the adapter's per-stage storage
+buffer limit through `GpuCapabilities.MaxFragmentStorageBuffers`. Writable descriptors
+require compute support.
 
 Candidate graphics pipeline creation checks the compiled program's bindings against the
 declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering

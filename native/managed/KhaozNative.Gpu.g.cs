@@ -296,6 +296,9 @@ internal partial struct khaoz_gpu_device_info
     [NativeTypeName("uint32_t")]
     public uint max_render_texture_dimension;
 
+    [NativeTypeName("uint32_t")]
+    public uint max_fragment_storage_buffers;
+
     [InlineArray(256)]
     public partial struct _adapter_name_e__FixedBuffer
     {

@@ -249,6 +249,7 @@ typedef struct khaoz_gpu_device_info {
     uint32_t sampled_depth_attachment_formats;
     uint32_t max_color_attachments;
     uint32_t max_render_texture_dimension;
+    uint32_t max_fragment_storage_buffers;
 } khaoz_gpu_device_info;
 
 typedef struct khaoz_gpu_buffer_desc {

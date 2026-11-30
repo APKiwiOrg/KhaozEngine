@@ -6208,7 +6208,8 @@ are reported by `scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. S
     A layout gains a binding with its first shader reader because optimization removes
     unread declarations and shifts Direct3D11 registers. Shaderc preserve-bindings stays unchanged.
     Scene and standalone lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3`
-    before GPU allocation, including when water is disabled. Lower reports throw
+    before GPU allocation, including when water is disabled. Both Vulkan providers expose the
+    selected adapter's per-stage storage buffer limit. Lower reports throw
     `LitReceiverNotSupportedException` (a `NotSupportedException`) with
     `LitReceiverRefusal.FragmentStorageBufferLimitInsufficient`, `RequiredCount`, `AvailableCount` and
     `CapabilityName` (`maxPerStageDescriptorStorageBuffers`). See the

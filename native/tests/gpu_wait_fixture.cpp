@@ -74,6 +74,8 @@ bool disable_next_bgra8_blending{};
 bool disable_bgra8_blending{};
 bool next_attachment_profile{};
 bool attachment_profile{};
+bool limit_next_fragment_storage{};
+bool limit_fragment_storage{};
 khaoz::gpu::test::portability_profile portability;
 struct shader_modes {
     uint32_t observed;
@@ -265,6 +267,8 @@ VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDe
         result->limits.maxFramebufferHeight = 3;
         result->limits.maxColorAttachments = 2;
     }
+    if (limit_fragment_storage)
+        result->limits.maxPerStageDescriptorStorageBuffers = 2;
     if (limit_pipeline_descriptors) {
         result->limits.maxPerStageDescriptorSamplers = 1;
         result->limits.maxPerStageResources = 2;
@@ -405,6 +409,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     limit_pipeline_descriptors = std::exchange(limit_next_pipeline_descriptors, false);
     disable_bgra8_blending = std::exchange(disable_next_bgra8_blending, false);
     attachment_profile = std::exchange(next_attachment_profile, false);
+    limit_fragment_storage = std::exchange(limit_next_fragment_storage, false);
     portability.begin_instance();
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
@@ -753,6 +758,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::disable_bgra8_blending:
         disable_next_bgra8_blending = true;
+        break;
+    case gpu_fixture_command::limit_fragment_storage:
+        limit_next_fragment_storage = true;
         break;
     case gpu_fixture_command::attachment_profile:
         next_attachment_profile = true;

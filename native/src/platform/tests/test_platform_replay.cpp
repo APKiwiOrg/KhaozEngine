@@ -540,8 +540,8 @@ TEST_CASE("WindowAbiClipboardCapacity") {
     std::array<char, sizeof(contents)> buffer{};
     buffer.fill('!');
     uint32_t bytes = 0;
-    CHECK(khaoz_platform_window_clipboard_read(window.handle, buffer.data(), buffer.size() - 1, &bytes, &result) ==
-          KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+    CHECK(khaoz_platform_window_clipboard_read(window.handle, buffer.data(), static_cast<uint32_t>(buffer.size() - 1),
+                                               &bytes, &result) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
     CHECK(result.reason == KHAOZ_PLATFORM_REASON_CAPACITY);
     CHECK(std::ranges::all_of(buffer, [](char value) { return value == '!'; }));
     REQUIRE(bytes == buffer.size());

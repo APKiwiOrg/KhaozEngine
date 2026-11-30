@@ -135,12 +135,17 @@ type and component sampling. Native ignores data beyond the exact inflated PNG r
 invalid DEFLATE remainder. The managed comparator counts the inflated length before decoding and
 needs room for any surplus. Composed loads evaluate against their fixed ceiling and reuse that
 demand after reserving it against the current balance. JPEG adds the fixed workspace reserve to the caller's allowance.
-A budget below the demand returns `ImageDecodeStatus.CapacityExceeded`. CgBI PNG and JPEG frame types
+A budget below the demand returns `ImageDecodeStatus.CapacityExceeded`. A budget between the former
+header estimate and this working-set bound now returns that status on both providers, because the
+decoder's live allocations need that much. CgBI PNG and JPEG frame types
 the decoder cannot read return `ImageDecodeStatus.Unsupported`. See
 [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) for the byte model. An unavailable or
 incompatible native library reports
 `ImageDecodeStatus.BackendUnavailable` and structured `BackendFailure` details through `ImageDecodeException`
 for `Load`, `Decode` and report JPEG previews, or `ImageDecodeRefusal` for `DecodeBounded`.
+Composed loads keep the same `BackendFailure` record. See
+[strict decoder capacity](../KhaozEngine.Render3D/README.md#strict-decoder-capacity) for strict glTF and the
+[map adapter](../KhaozEngine.MapDoc.Render3D/README.md) for map materials, tiers and residency.
 
 ## `TextHelper` - pixel-snapped UI text
 

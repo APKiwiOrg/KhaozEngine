@@ -14,6 +14,8 @@ Imaging's PNG readers, writers and JPEG thumbnail decoder run with the BCL alone
 Render2D default and codec selection apply when callers use the Render2D facade. Its bounded PNG
 estimate uses colour type, bit depth and Adam7 pass sizes, and its JPEG estimate uses frame type,
 component sampling and a fixed workspace reserve. The shared demand bounds both providers.
+A budget between the former header estimate and this working-set bound now returns the typed
+over-budget result on both providers, because the decoder's live allocations need that much.
 The bounded facade validates every PNG chunk through a complete IEND before decode.
 Truncated chunks or missing IEND return a typed invalid result. Bytes after IEND are ignored.
 Native stops once the exact inflated rows are present, even when the remaining DEFLATE is invalid.

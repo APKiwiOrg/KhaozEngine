@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using KhaozEngine.Game;
 using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.MapDoc;
@@ -147,6 +148,42 @@ internal static class ImageDecodeProcess
             DecodeAtDeclaredAllowance(encoded))).GetAwaiter().GetResult();
         Assert.Equal(ImageDecodeStatus.BackendUnavailable, bounded.Status);
         Assert.Equal(failure, bounded.BackendFailure);
+        VerifyStaleComposedLoads(failure);
+    }
+
+    private static void VerifyStaleComposedLoads(NativeImageBackendFailure failure)
+    {
+        var strict = Assert.Throws<GltfDecodeRefusal>(() =>
+            GltfLoader.LoadPartsWithMaterialsStrict(NativeRenderAssetFixtures.Glb(), "stale-abi", new(new())));
+        Assert.Equal(GltfDecodeStatus.BackendUnavailable, strict.Status);
+        Assert.Equal(failure, strict.BackendFailure);
+
+        var closure = NativeRenderAssetFixtures.Create();
+        var proofs = MapRenderExtentValidator.Validate(closure, ["prop-a"], new(new())).Proofs!;
+        var material = Assert.Throws<MapRenderAssetRefusal>(() => MapRenderMaterials.Load(closure, ["paint"], new(new())));
+        var tiers = MapRenderAssets.LoadSelected(closure, ["prop-a"], proofs, new(new()));
+        var meshInput = MapPreparedInputLease.LoadSelected(closure, ["prop-a"], [], proofs, new(new()));
+        var materialInput = MapPreparedInputLease.LoadSelected(closure, [], ["paint"], proofs, new(new()));
+        using var cache = new MapRenderAssetCache();
+        var cachedMesh = cache.Acquire(closure, ["prop-a"], [], proofs, new(new()));
+        var cachedMaterial = cache.Acquire(closure, [], ["paint"], proofs, new(new()));
+        (MapRenderAssetStatus, NativeImageBackendFailure?)[] projections =
+        [
+            (material.Status, material.BackendFailure), (tiers.Status, tiers.BackendFailure),
+            (meshInput.Status, meshInput.BackendFailure), (materialInput.Status, materialInput.BackendFailure),
+            (cachedMesh.Status, cachedMesh.BackendFailure), (cachedMaterial.Status, cachedMaterial.BackendFailure),
+        ];
+        var expected = (MapRenderAssetStatus.BackendUnavailable, (NativeImageBackendFailure?)failure);
+        Assert.All(projections, projection => Assert.Equal(expected, projection));
+
+        using var fixture = ResidencyFixture.Placement(closure);
+        var scheduler = new ResidencyScheduler();
+        using var residency = new MapRenderResidency(fixture.State(ResidencyFixture.Window()), new ResidencyDevice(), null, scheduler);
+        residency.Update();
+        scheduler.RunAll();
+        var transition = residency.Update().Transition;
+        Assert.Equal(MapSceneStatus.Invalid, transition.Status);
+        Assert.Equal(failure, transition.BackendFailure);
     }
 
     private static void VerifyHeaderRefusal()

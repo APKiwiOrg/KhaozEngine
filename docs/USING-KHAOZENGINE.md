@@ -12572,7 +12572,8 @@ format, argument and JSON value-reading failures are translated only while readi
 original exceptions, and strict validation keeps `GltfImportStateException` with `ValidationFailed`.
 Every byte overload requires a nonblank `identity`. Null throws `ArgumentNullException`, and empty or whitespace
 throws `ArgumentException`. The strict overload's metadata admission can refuse earlier with `GltfDecodeRefusal`
-and `GltfDecodeStatus.Invalid`.
+and `GltfDecodeStatus.Invalid`. Its image decode refuses with `GltfDecodeStatus.BackendUnavailable` and the
+codec's `BackendFailure` record when the native image library is unavailable or incompatible.
 `PropLoader` normalization uses `PropLoadRefusal.DeclaredHeightOutsideRange`, `NoMeasurableHeight` or
 `ScaleOutsideRange` with the declared or measured values and validation bounds. Empty material parts use
 `PropLoadArgumentException`, `PropLoadRefusal.MaterialPartsEmpty`, `PartCount` and `ParamName`.

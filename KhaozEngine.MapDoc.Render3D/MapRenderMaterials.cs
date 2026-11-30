@@ -73,7 +73,7 @@ public static class MapRenderMaterials
             var set = new MaterialSet(result, budget, owned); owned = 0;
             return set;
         }
-        catch (ImageDecodeRefusal ex) { throw new MapRenderAssetRefusal(ImageStatus(ex.Status), ex.Message); }
+        catch (ImageDecodeRefusal ex) { throw new MapRenderAssetRefusal(ImageStatus(ex.Status), ex.Message, ex) { BackendFailure = ex.BackendFailure }; }
         catch (MapDocumentException ex) { throw new MapRenderAssetRefusal(MapRenderAssetStatus.Missing, ex.Message); }
         catch (OverflowException) { throw Capacity(); }
         finally { if (owned != 0) budget.ReleaseOwned(owned); }
@@ -134,6 +134,11 @@ public static class MapRenderMaterials
         finally { budget.ReleaseTemporary(resource.ByteLength + metadata); }
     }
     static MapRenderAssetStatus ImageStatus(ImageDecodeStatus status) => status switch
-    { ImageDecodeStatus.CapacityExceeded => MapRenderAssetStatus.CapacityExceeded, ImageDecodeStatus.Unsupported => MapRenderAssetStatus.Unsupported, _ => MapRenderAssetStatus.Invalid };
+    {
+        ImageDecodeStatus.CapacityExceeded => MapRenderAssetStatus.CapacityExceeded,
+        ImageDecodeStatus.Unsupported => MapRenderAssetStatus.Unsupported,
+        ImageDecodeStatus.BackendUnavailable => MapRenderAssetStatus.BackendUnavailable,
+        _ => MapRenderAssetStatus.Invalid
+    };
     static MapRenderAssetRefusal Capacity() => new(MapRenderAssetStatus.CapacityExceeded, "Required material exceeds the remaining decode allowance.");
 }

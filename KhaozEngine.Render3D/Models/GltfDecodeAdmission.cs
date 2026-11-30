@@ -10,11 +10,26 @@ using KhaozEngine.Render2D;
 
 namespace KhaozEngine.Render3D;
 
-public enum GltfDecodeStatus { Invalid, Unsupported, CapacityExceeded }
-public sealed class GltfDecodeRefusal(GltfDecodeStatus status, string detail) : Exception(detail)
+public enum GltfDecodeStatus { Invalid, Unsupported, CapacityExceeded, BackendUnavailable }
+public sealed class GltfDecodeRefusal : Exception
 {
-    public GltfDecodeStatus Status { get; } = status;
+    public GltfDecodeRefusal(GltfDecodeStatus status, string detail) : base(detail) => Status = status;
+
+    internal GltfDecodeRefusal(ImageDecodeRefusal image) : base(image.Message, image)
+    {
+        Status = image.Status switch
+        {
+            ImageDecodeStatus.Unsupported => GltfDecodeStatus.Unsupported,
+            ImageDecodeStatus.CapacityExceeded => GltfDecodeStatus.CapacityExceeded,
+            ImageDecodeStatus.BackendUnavailable => GltfDecodeStatus.BackendUnavailable,
+            _ => GltfDecodeStatus.Invalid,
+        };
+        BackendFailure = image.BackendFailure;
+    }
+
+    public GltfDecodeStatus Status { get; }
     public GltfDecodeCapacity? Capacity { get; init; }
+    public NativeImageBackendFailure? BackendFailure { get; }
 }
 
 public readonly record struct GltfAccessorFact(int Count, int ComponentBytes, int Components, int Stride);
@@ -65,7 +80,7 @@ public sealed class GltfDecodeAdmission
         try { return Scan(glb, budget); }
         catch (GltfDecodeRefusal ex) when (ex.Status == GltfDecodeStatus.CapacityExceeded) { return new(false, long.MaxValue, capacity: ex.Capacity); }
         catch (OverflowException) { return new(false, long.MaxValue); }
-        catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal((GltfDecodeStatus)ex.Status, ex.Message); }
+        catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal(ex); }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or ArgumentOutOfRangeException or FormatException)
         { throw new GltfDecodeRefusal(GltfDecodeStatus.Invalid, "Invalid binary glTF metadata: " + ex.Message); }
     }

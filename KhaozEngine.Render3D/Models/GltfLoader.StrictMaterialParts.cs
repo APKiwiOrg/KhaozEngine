@@ -59,7 +59,7 @@ public static partial class GltfLoader
                     budget.Limits.MaxImagePixels, budget.Limits, evaluated);
                 return new(image.Pixels, image.Width, image.Height, ImageIdentity(source, assetDirectory: null));
             }
-            catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal((GltfDecodeStatus)ex.Status, ex.Message); }
+            catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal(ex); }
         }
     }
 }

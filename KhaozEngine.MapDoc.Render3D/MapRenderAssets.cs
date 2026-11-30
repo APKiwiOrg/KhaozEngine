@@ -7,12 +7,13 @@ using System.IO;
 using System.Linq;
 using KhaozEngine.MapDoc.Assets;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
 
 namespace KhaozEngine.MapDoc.Render3D;
 
-public enum MapRenderAssetStatus { Complete, Missing, Stale, Unsupported, Invalid, CapacityExceeded, NotRepresentable }
+public enum MapRenderAssetStatus { Complete, Missing, Stale, Unsupported, Invalid, CapacityExceeded, NotRepresentable, BackendUnavailable }
 /// <param name="MaxDecodedBytes">Demand sites: MapRenderAssetAllowance, MapRenderAssets. See docs/CAPACITY-DEMAND.md.</param>
 /// <param name="MaxParts">Demand sites: MapRenderAssetAllowance, MapRenderAssets. See docs/CAPACITY-DEMAND.md.</param>
 /// <param name="MaxLods">Demand sites: MapRenderAssets. See docs/CAPACITY-DEMAND.md.</param>
@@ -20,11 +21,13 @@ public sealed record MapRenderAssetLimits(long MaxDecodedBytes = 268435456, int 
 public sealed record MapRenderAssetResult(MapRenderAssetStatus Status, MapRenderAssets? Assets, string? Detail)
 {
     public MapSceneCapacity? Capacity { get; init; }
+    public NativeImageBackendFailure? BackendFailure { get; init; }
 }
 public sealed class MapRenderAssetRefusal : Exception
 {
     public MapRenderAssetStatus Status { get; }
     public MapSceneCapacity? Capacity => InnerException is { } error ? MapRenderDecodeCapacity.From(error) : null;
+    public NativeImageBackendFailure? BackendFailure { get; init; }
     public MapRenderAssetRefusal(MapRenderAssetStatus status, string detail) : base(detail) => Status = status;
     public MapRenderAssetRefusal(MapRenderAssetStatus status, string detail, Exception innerException) : base(detail, innerException) => Status = status;
 }
@@ -122,7 +125,7 @@ public sealed class MapRenderAssets : IDisposable
             return new(MapRenderAssetStatus.Complete, result, null);
         }
         catch (Exception ex) when (ex is MapRenderAssetRefusal or MapDocumentException or GltfDecodeRefusal or InvalidDataException or InvalidOperationException or OverflowException)
-        { return new(Status(ex), null, ex.Message) { Capacity = MapRenderDecodeCapacity.From(ex) }; }
+        { return new(Status(ex), null, ex.Message) { Capacity = MapRenderDecodeCapacity.From(ex), BackendFailure = BackendFailure(ex) }; }
         finally { if (owned != 0) budget.ReleaseOwned(owned); }
     }
 
@@ -132,8 +135,15 @@ public sealed class MapRenderAssets : IDisposable
         MapRenderAssetRefusal refusal => refusal.Status,
         GltfDecodeRefusal { Status: GltfDecodeStatus.CapacityExceeded } => MapRenderAssetStatus.CapacityExceeded,
         GltfDecodeRefusal { Status: GltfDecodeStatus.Unsupported } => MapRenderAssetStatus.Unsupported,
+        GltfDecodeRefusal { Status: GltfDecodeStatus.BackendUnavailable } => MapRenderAssetStatus.BackendUnavailable,
         OverflowException => MapRenderAssetStatus.CapacityExceeded,
         _ => MapRenderAssetStatus.Invalid
+    };
+    internal static NativeImageBackendFailure? BackendFailure(Exception ex) => ex switch
+    {
+        MapRenderAssetRefusal refusal => refusal.BackendFailure,
+        GltfDecodeRefusal refusal => refusal.BackendFailure,
+        _ => null
     };
     static MapRenderAssetRefusal Capacity() => new(MapRenderAssetStatus.CapacityExceeded, "Selected decoded assets exceed their admitted limits.");
     public void Dispose()

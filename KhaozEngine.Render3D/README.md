@@ -2591,6 +2591,10 @@ Strict admission returns `Invalid` for duplicate JSON property names before mode
 Admission evaluates each referenced logical image once. Decode retrieves its demand by image index
 from the same document. A referenced texture with `EXT_texture_webp`, `KHR_texture_basisu` or
 `MSFT_texture_dds` returns `Unsupported` at admission, including when it has a core fallback.
+An unavailable or incompatible native image library returns `GltfDecodeStatus.BackendUnavailable`.
+`GltfDecodeRefusal.BackendFailure` then carries the image codec's `NativeImageBackendFailure` with its
+reason, runtime identifier, expected ABI and actual ABI, and the image refusal is the inner exception.
+The loader never switches to the managed codec for that load.
 
 The clustered point-light receiver skips its shadow filter when banded NdotL is exactly zero. Both diffuse
 and specular are already zero there, with specular gated by `step(0.0001, ndl)`. `AddLight` ignores non-finite

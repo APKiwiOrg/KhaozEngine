@@ -7,8 +7,8 @@ incumbent that used to sit behind all three was deleted in `18.0.0`
 swapped out in the same release ([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)). `Veldrid.SPIRV`
 is gone. The runtime toolchain for GLSL shaders is `Silk.NET.Shaderc` (glslang, the GLSL to SPIR-V front end)
 plus `Silk.NET.SPIRV.Cross` (the MSL and HLSL back end), confined to `KhaozEngine.Gpu`. Slang programs,
-including Render3D's post-processing passes and ocean FFT, compile at build time into bundles the owning
-assemblies embed. [SHADERS.md](SHADERS.md) lists the bundled programs.
+including Render3D's lit models, shadow casters, post-processing passes and ocean FFT, compile at build time
+into bundles the owning assemblies embed. [SHADERS.md](SHADERS.md) lists the bundled programs.
 
 ## Equipment coverage verification boundary
 
@@ -1274,23 +1274,20 @@ first attempt. Reruns and pushes to main each use their own run group.
 
 Slang programs follow the [shader authoring rules](SHADERS.md#writing-a-program) for exact resource layouts,
 Metal buffer indices and Direct3D 11 registers and graphics varyings. Bundled compute also requires the same
-literal workgroup size on all three targets. The rest of this section is about GLSL shaders.
+literal workgroup size on all three targets.
 
 Shaderc compiles GLSL to SPIR-V for Vulkan. SPIRV-Cross translates that SPIR-V to MSL for Metal and HLSL
 for Direct3D 11, where FXC compiles the HLSL.
 The three backends do NOT fail the same way, so a shader that renders correctly on Metal can be silently wrong on
-D3D11 or Vulkan. The golden matrix above has caught the failures below. Per-shader details are in the
-`ShaderSources` partials.
+D3D11 or Vulkan. The golden matrix above has caught the failures below.
 
 - **Keep a fragment shader's input interpolants CONTIGUOUS from location 0.** If a fragment declares an `in`
   interpolant it never reads, SPIRV-Cross drops it and leaves a HOLE in the pixel-input signature (e.g.
   `vWorldPos`@3 then `vTint`@5, with location 4 absent). On D3D11/WARP that gap misaligns the interpolant
   registers and the highest live interpolant reads garbage: `SplatFrag`'s declared-but-unused `vUv`@4 corrupted
   `vEmissive` and rendered the whole terrain flat white (since fixed), while Metal and Vulkan tolerated it.
-  Declare only the interpolants the fragment uses, contiguous from 0; if the paired vertex shader emits extras (a
-  shared interpolant layout), number those ABOVE the fragment's live block. (`ModelFrag` is unaffected because it
-  reads all of its interpolants.) Note: this is NOT an FXC optimizer miscompile - disabling FXC optimization does
-  not fix it; the gapped signature is the cause.
+  Declare only the interpolants the fragment uses, contiguous from 0. If the paired vertex shader emits extra
+  interpolants, number them above the fragment's live block. Disabling FXC optimization leaves the signature gap.
 - **Keep vertex input and fragment interpolant signatures contiguous.** A hole in the original cascade
   vertex input signature corrupted WARP draws later in the frame. Cascade and point shadow stages use
   a negligible `1e-30` scale on unused vertex attributes so FXC retains the full input layout. Inverted
@@ -1342,7 +1339,7 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below. Per-shad
   ([#1776](https://github.com/APKiwiOrg/KhaozEngine/issues/1776)). A `textureGrad` tap with both gradients scaled by
   `exp2(bias)` moves the isotropic and the anisotropic LOD by exactly the bias everywhere, whatever rule a backend uses
   for a bias argument, so every material tap takes
-  that form, the model maps through `materialSample` (`ShaderSources.MaterialLodSampleGlsl`) and the ground through its
+  that form. Bundled model maps use `SampleGrad` in `khaoz.material`, and the GLSL ground path uses its
   hoisted derivatives (`MaterialLodGradGlsl`). A gradient scale of exactly 1.0 leaves the tap unchanged on all three
   backends, which is what keeps every golden byte-identical with temporal anti-aliasing off.
   `MaterialMipBiasShaderContractTests` fails a material program that samples around it.

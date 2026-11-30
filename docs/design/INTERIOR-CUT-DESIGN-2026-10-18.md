@@ -434,16 +434,12 @@ merged HLOD draw (`SceneBackend.DrawMerged`) never sets it.
 | A per-draw uniform | Yes | Splits mixed runs | A uniform update per run | Rejected |
 | A pipeline variant | Yes | A switch per run, and mixed runs split | Another pipeline per pass | Rejected |
 
-- `SpecParams.w` is unread by every shader. `x` is specular strength, `y` shininess and `z` the alpha-cutout
-  threshold (`ModelRenderer.InstanceData`, `ShaderSources.Model.cs`). The rigid and skinned packers write `w = 0`
-  (`Scene3D.InstanceGrouping.cs` and `Scene3D.SkinnedSubmission.cs`), the foliage vertex writes
-  `vSpecParams = vec4(0.0, 32.0, FoliageParameters.w, 0.0)` (`ShaderSources.Foliage.cs`), and
-  `TileWorldSceneSkinnedTests` already pins it at 0.
+- `SpecParams.x` is specular strength, `y` shininess and `z` the alpha-cutout threshold.
+  `Scene3D.InstanceGrouping.cs` sets `w` for opted-in rigid draws. Skinned and foliage submissions keep it at zero.
 - `InstanceData` is exactly 128 bytes and full (`ModelRenderer.cs`, `SizeInBytes = 128`). A new attribute is not
-  available either: the temporal vertex puts `IMotionSlot` at location 15, "the one attribute Vulkan guarantees
-  above the instance stream's 5 to 14" (`ShaderSources.MotionModel.cs`).
-- The instanced dissolve design kept `SpecParams.z` and `w` out of its own field to avoid the cutout lane. The
-  `w` lane was free then and is free now.
+  available either. The rigid motion entry in `Shaders/model/rigid.slang` uses location 15 for the motion slot,
+  the attribute Vulkan guarantees above the instance stream at 5 through 14.
+- Dissolve uses separate fields so its threshold and edge width can coexist with cutout and interior cut.
 
 Grass, ground cover and animated foliage draw through `DrawGroundCover` (`TileWorldView.Foliage.cs`,
 `TileWorldView.AnimatedFoliage.cs`). Its GPU path draws a `FoliageBatch` whose vertex writes `w = 0`, and nothing on
@@ -480,11 +476,10 @@ position and precision follows camera-relative rendering.
 
 ### Bindings
 
-- **Colour and temporal passes.** The Model layout gains one texture, `InteriorCut`, at set 0 binding 14, after
-  the atmosphere block at 11 to 13 (`AtmosphereBindingsAt11Glsl`, appended by `AtmosphereBindings.AppendLayout`).
-  Appending after the atmosphere leaves every existing binding number alone. The fetch reuses `Samp` at binding 6.
-  The foliage pipelines share this layout (`ModelRenderer.Foliage.cs`) and the temporal fragment is derived from
-  `ModelFrag` (`ShaderSources.Motion.cs`), so both carry it with no extra work.
+- **Colour and temporal passes.** The rigid model layout binds `InteriorCut` at set 0 binding 14 after the
+  atmosphere block at 11 through 13, preserving the other binding numbers. The ordinary and motion entries
+  share `Shaders/model/rigid.slang`. Its cut uses an integer texel load. The legacy foliage layout also
+  carries the texture.
 - **Every backend.** Since 18.0.0 the Metal argument index is authored from the reflected layout in ascending
   `(set, binding)` (`MslBindingOrderGuardTests`), so binding 14 needs no first-sample ordering. Direct3D 11 flattens
   registers in layout order (`D3D11RegisterNumberingTests`, named in `VulkanDescriptorLimitTests`), which adds
@@ -506,26 +501,13 @@ position and precision follows camera-relative rendering.
 
 ### The discard
 
-One GLSL helper, `InteriorCutGlsl`, shared by every fragment that cuts. Each pass splices it with its own names for
-the texture, sampler and the two vec4:
+The model and shadow programs share `khaoz.interiorcut`. The GLSL outline and silhouette passes use
+`InteriorCutGlsl`. Both map the render-relative XZ position to a cell, load mip zero and decode the low and
+high height words. A nonempty interval cuts from its low bound inclusive to its high bound exclusive.
 
-```glsl
-bool interiorCut(vec3 p) {                            // p render-relative
-    if (InteriorCutWindow.w <= 0.0) return false;
-    vec2 c = (p.xz - InteriorCutWindow.xy) * InteriorCutWindow.z;
-    if (any(lessThan(c, vec2(0.0))) || any(greaterThanEqual(c, vec2(InteriorCutWindow.w)))) return false;
-    uvec4 b = uvec4(round(texelFetch(sampler2D(InteriorCut, Samp), ivec2(c), 0) * 255.0));
-    float lo = float(b.r * 256u + b.g), hi = float(b.b * 256u + b.a);
-    float q = (p.y - InteriorCutHeights.x) * InteriorCutHeights.y;
-    return hi > lo && q >= lo && q < hi;
-}
-```
-
-- **Colour.** `ModelFrag` adds `if (vSpecParams.w > 0.5 && interiorCut(vWorldPos)) discard;` beside the
-  alpha-cutout test, after the three material samples, which is where `ModelFrag` keeps every discard so the
-  implicit-LOD derivatives stay defined. The fetch itself has no derivatives. The per-instance gate comes first, so
-  an instance that did not opt in never fetches.
-- **Temporal.** `ModelMotionFrag` is built from `ModelFrag`, so a cut pixel writes no colour and no motion.
+- **Colour.** The ordinary rigid fragment checks `SpecParams.w` after sampling the material maps so their
+  gradients stay defined. Only opted-in draws evaluate the cut.
+- **Temporal.** `model.rigid-motion` uses the same cut, so a cut pixel writes neither colour nor motion.
 - **Cascade shadow.** The rigid dissolve and cutout programs carry the render-relative position and the
   instance's cut flag to the fragment. The fragment evaluates the cut before it writes depth. The cutout programs
   sample albedo first so implicit derivatives are valid before the first discard.
@@ -816,9 +798,8 @@ an existing overload forwards to them.
 - `UboLayoutTests` pins the new tail offsets and the 1376-byte size.
 - `VulkanDescriptorLimitTests` and `D3D11RegisterNumberingTests` carry the new elements, and the heaviest pipeline
   still spends six dynamic uniform descriptors.
-- Shader contract tests assert the gated discard line in `ModelFrag`, the six shadow fragments, the two rigid
-  outline mask fragments and `SilhouetteFrag`, as `ShadowShaderContractTests` does for the cutout, and that the
-  skinned outline mask fragments are unchanged. `ShaderValidation.ValidatePair` compiles every changed pair.
+- `InteriorCutShadowTests` checks the bundled caster routes and bindings. Bundle build and binding checks
+  cover the compiled model and shadow entries. GLSL checks cover the outline and silhouette paths.
 - A field version change dirties the cascade pass and the point caster signatures.
 - The outline and silhouette payload writers put the flag and the two vec4 at their offsets.
 

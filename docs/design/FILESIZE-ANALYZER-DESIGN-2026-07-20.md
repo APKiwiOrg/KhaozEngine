@@ -227,11 +227,9 @@ because the next reader will have the same instinct.
 
 ### The alternative that was taken instead
 
-Split by render domain into `ShaderSources.<Domain>.cs` partial-class files: Lighting, Model,
-Terrain, Shadow, Effects, Post, Decal, Sky. These are responsibility boundaries, not line-count cuts,
-which is what makes this a legitimate split rather than the two-god-halves failure. `partial` keeps
-all 158 external call sites working untouched, and const-concatenation across the partials
-(`ModelFrag` splicing in `LightingCommonGlsl`) still resolves at compile time exactly as before.
+The split grouped the original GLSL by rendering responsibility in `ShaderSources.<Domain>.cs` partials.
+The partial class kept the original call sites and compile-time concatenation intact. The same ownership
+boundaries guide the [shader families](../SHADERS.md#engine-programs) as they move to Slang.
 
 The ratchet result: `.filesize-baseline` went from 24 entries to 23. The 2624-line entry did not get
 frozen at a lower number, it left the debt list entirely, because every partial is comfortably under

@@ -76,9 +76,9 @@ flowchart LR
 **Shaders are authored once and every backend gets its own form from that one source.** The owning assemblies
 embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
 The Render3D bundle supplies graphics programs for post processing, physical atmosphere LUTs,
-sky, starfield, opaque ambient occlusion, ground decals and effects. `OceanFftProducer` uses compiled
-compute variants for the row and column passes. The column pass writes the map that the water draw
-samples on the same list.
+sky, starfield, opaque ambient occlusion, ground decals, effects, lit models and shadow casters.
+`OceanFftProducer` uses compiled compute variants for the row and column passes. The column pass
+writes the map that the water draw samples on the same list.
 The remaining Render3D GLSL lives in the `ShaderSources` partials and cross-compiles at load.
 
 ```mermaid
@@ -399,11 +399,10 @@ created only for the first opted-in column frame, so scenes and frames without w
 resources. Later replacements retain deferred retirement. The colour source is released in the existing water
 disposal stage, after its water sets, preserving the later scene disposal stages.
 
-Cascade projection, coverage and blend policy share C# GLSL text fragments with lit receivers. The refraction
-constant is shared separately from water's sun-travel function. Lit composition is pinned as fully composed GLSL, alongside the HLSL, MSL and SPIR-V emission
-pins. `NonWaterShaderSourceEqualityTests` covers all 256 non-water stages. Intentional source changes are
-rebaked with `KE_UPDATE_GLSL_HASHES=1`, `KE_UPDATE_HLSL_HASHES=1`, `KE_UPDATE_MSL_HASHES=1` and
-`KE_UPDATE_SPIRV_HASHES=1`, using the matching equality tests through `build-slot`. Read each table diff.
+Cascade projection, coverage and blend policy agree between `khaoz.shadowvisibility` for lit models and the
+GLSL helpers for water and the remaining GLSL receivers. Water's refraction constant is shared separately
+from its sun-travel function. The model and shadow [bundle tables](SHADERS.md#bundle-hashes) pin their
+SPIR-V, MSL and HLSL payloads. The GLSL source and emission tables pin the runtime-compiled paths.
 The point-shadow exact-zero banded-NdotL gate deliberately changes the lit fragments' source while preserving
 every contributing term. GPU comparisons against the ungated arithmetic hold the atlas and all main
 attachments byte for byte. Native Metal's [frame submission](METAL-FRAME-SUBMISSION.md) also defines the
@@ -500,13 +499,12 @@ Set 0 appends `WaterVolumes` at binding 15 for rigid, foliage and CPU-skinned re
 and 6 for splat and tile ground, with `CausticMap` and `CausticSampler` on the next two bindings. The opaque foliage
 subset closes its gaps, placing the three at 10, 11 and 12. Appending preserves existing binding numbers.
 Direct3D 11 numbers registers across sets, so later sets' texture and sampler registers each move up by one.
-The shared lighting block is read by all six base fragments
-(`ModelFrag`, `ModelDissolveFrag`, `SkinnedModelFrag`, `SkinnedModelDissolveFrag`, `SplatFrag`, `TileGroundFrag`),
-including their motion and key-visibility variants. The `sampleKeyShadow(...)` call statements remain unchanged
-because generated key-visibility exports splice immediately after them. A binding joins a layout with its first
-shader reader. The optimizer removes unread declarations and would shift Direct3D11 material registers away
-from C# layouts. Shaderc preserve-bindings stays unchanged. Scene and standalone lit renderer construction
-require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation, even without opted-in water.
+The bundled rigid and skinned programs use `khaoz.watervolumes` for these reads across their dissolve,
+motion and attachment variants. Their visibility output uses the same `sampleKeyShadow` result as lighting.
+Splat, tile ground, foliage and pulled coverage use the GLSL lighting helpers. The GLSL variants keep each
+bound resource live in the emitted shader so optimization preserves the register layout. Scene and standalone
+lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation,
+even without opted-in water.
 Lower reports throw `LitReceiverNotSupportedException` with
 `LitReceiverRefusal.FragmentStorageBufferLimitInsufficient`, `RequiredCount`, `AvailableCount` and
 `CapabilityName` (`maxPerStageDescriptorStorageBuffers`). The three
@@ -683,13 +681,23 @@ allocating its colour pair or binding the Fine resolve and update passes. See th
 [Fine colour store](design/TEMPORAL-RESOLVE.md#fine-colour-store) for the retry conditions. Each quality
 feature defines which request changes allow a retry.
 
-Effect and decal rebuilds keep the working pipelines until every replacement handle is device-ready.
+Effect, decal and model rebuilds keep the working pipelines until every replacement handle is device-ready.
 Direct3D 11 can defer native creation, so readiness is checked before publishing the complete set and
 queuing the outgoing resources for GPU-safe retirement. AO also prepares its extended graphics pipelines
 and blob pipeline before publishing the AO framebuffer. A refused replacement leaves the working set
 available for the next draw or a retry. During scene construction, post shader preflight runs before the
 late effect owners and the shadow atlas settings commit after they succeed, so a refused construction
 leaves the caller's settings editable.
+
+If a model rebuild fails, it restores the live output and motion state and detaches newly selected shader
+sets. A detached set whose immediate release fails goes to the shared GPU retirement queue, so the next
+attempt can select a fresh set. Switching away from ambient diffuse retires its cached variants. A
+visibility-only output retains the non-ambient sets it can still use.
+
+Cascade and point atlas replacements prepare the pass and receiver bindings before committing the new
+atlas. On refusal the live atlas stays bound. Rollback attempts a device drain before releasing rejected
+images because Vulkan may still have setup commands queued for them. After a successful replacement the
+old atlas and its receiver bindings retire through the scene queue.
 
 Failed constructors and unpublished candidates attempt each owned release. Cleanup reports secondary
 failures when possible and suppresses their propagation so the original refusal reaches the caller or

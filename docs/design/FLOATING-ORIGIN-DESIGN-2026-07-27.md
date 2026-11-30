@@ -1539,7 +1539,7 @@ the camera, and those slide by the render origin every time it steps:
 | Shader | Use | Site |
 |---|---|---|
 | Terrain | triplanar UVs from `vWorldPos.yz/.xz/.xy * tile` | `ShaderSources.Terrain.cs:177-179`, `vWorldPos` set at `:60-67` |
-| Model | dissolve noise `dnoise(vWorldPos * 6.0)`, explicitly "World-space noise so the pattern is stable as instances move" | `ShaderSources.Model.cs:175,245,494` |
+| Model | Dissolve noise uses render-relative world position plus the render origin so the pattern stays anchored | `Shaders/model/rigid.slang`, `Shaders/model/skinned.slang`, `khaoz.dissolve` |
 | Water | `vWorldPos = p` for ripple and foam anchoring | `ShaderSources.Water.cs:174,190` |
 
 **Fix: pass `RenderOrigin` as a uniform and reconstruct `vWorldPos_abs = world.xyz + RenderOrigin` for

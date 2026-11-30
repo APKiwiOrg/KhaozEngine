@@ -22660,6 +22660,13 @@ An empty result rules out attachment use for that format. A null result means th
 not report this capability, so use its usual allocation or fallback path. Consult
 `SupportedMsaaSampleCounts` separately for multisampled rendering.
 
+For a sampled full mip chain on a single-layer, single-sample 2D texture, consult
+`GpuCapabilities.MipmapGenerationFormats` for the format before requesting
+`Sampled | GenerateMipmaps`. An empty set means the profile is unsupported. Null leaves the
+provider's usual allocation or fallback path in effect. With the Vulkan candidate, use RGBA8
+UNorm, upload mip zero, then record `GenerateMipmaps` before sampling. Read an individual level
+with `GpuReadback.ToRgbaMip`.
+
 **`GpuBufferUsage.Dynamic` does NOT make a buffer CPU-mappable there, where it does on `GpuBackendKind.Vulkan`.**
 Only `GpuBufferUsage.Staging` buffers and staging textures can be mapped on the native backend. The reason is the
 uniform ring: the only dynamic buffers this engine creates are uniform buffers, those are ring-backed and

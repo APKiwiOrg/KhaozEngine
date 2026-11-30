@@ -11,12 +11,15 @@ internal sealed unsafe partial class CppGpuFactory
     public IGpuTexture CreateTexture(in GpuTextureDescription d)
     {
         const GpuTextureUsage supported = GpuTextureUsage.Sampled | GpuTextureUsage.Cubemap |
-            GpuTextureUsage.RenderTarget | GpuTextureUsage.DepthStencil;
+            GpuTextureUsage.RenderTarget | GpuTextureUsage.DepthStencil | GpuTextureUsage.GenerateMipmaps;
         bool color = (d.Usage & GpuTextureUsage.RenderTarget) != 0;
         bool depth = (d.Usage & GpuTextureUsage.DepthStencil) != 0;
         bool cube = (d.Usage & GpuTextureUsage.Cubemap) != 0;
         if (!device.Capabilities.SupportsMsaaSampleCount((int)d.SampleCount))
             throw new ArgumentException("The texture sample count is unsupported by this Vulkan device.", nameof(d));
+        const GpuTextureUsage stagingWithMips = GpuTextureUsage.Staging | GpuTextureUsage.GenerateMipmaps;
+        if ((d.Usage & stagingWithMips) == stagingWithMips)
+            _ = VulkanViewPolicy.ForTexture(d.Usage);
         if ((d.Usage != GpuTextureUsage.Staging && (d.Usage & ~supported) != 0)
             || (color && depth) || (cube && (color || depth || d.ArrayLayers > 1))
             || (!depth && d.Format is GpuPixelFormat.D24UNormS8UInt or GpuPixelFormat.D32FloatS8UInt))

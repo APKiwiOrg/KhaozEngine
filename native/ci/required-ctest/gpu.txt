@@ -43,6 +43,8 @@ gpu.Wait.ReplacedGeometryBuffersRetireWithTheirDraw
 gpu.Wait.LaterSubmissionCannotOverwriteAnEarlierDrawUniform
 gpu.Device.SelectorCanCreateAnotherDevice
 gpu.Device.TextureSubresourceTransfer
+gpu.Device.MipBlitsLeaveBaseAndFilterEveryScale
+gpu.Device.MipAdmissionChecksLayerCountWithoutArrayViewFlag
 gpu.Device.TextureCopyAllowsSizeCompatibleFormats
 gpu.Device.SamplerCreation
 gpu.Device.ShaderProgramCreatesModulesAndRetainsDeviceOwnership
@@ -68,3 +70,5 @@ gpu.Wait.OrdinaryTextureMapDeliversValidation
 gpu.Wait.OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
 gpu.Wait.PreciseShaderProgramRequiresFloatControls
 gpu.Wait.DescriptorFreeFailureReachesDeviceDiagnostics
+gpu.Wait.GeneratedMipChainIsSampledByTheNextSubmission
+gpu.Wait.RevokedMipTextureRetiresWithItsRecording

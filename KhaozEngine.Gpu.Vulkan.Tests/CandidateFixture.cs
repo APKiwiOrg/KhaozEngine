@@ -37,6 +37,10 @@ internal sealed class CandidateFixture : IDisposable
         VertexLayoutProfile = 32,
         ObserveTransferSource = 33,
         LimitFragmentStorage = 34,
+        DenyLinearMipmapFilter = 35,
+        DenyMipTransferChain = 36,
+        DenyMipmapBlitSource = 38,
+        DenyMipmapBlitDestination = 39,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

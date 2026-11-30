@@ -20,6 +20,7 @@ khaoz_gpu_buffer_try_read
 khaoz_gpu_texture_create
 khaoz_gpu_texture_update
 khaoz_gpu_commands_copy_texture
+khaoz_gpu_commands_generate_mipmaps
 khaoz_gpu_texture_try_map
 khaoz_gpu_texture_unmap
 khaoz_gpu_sampler_create

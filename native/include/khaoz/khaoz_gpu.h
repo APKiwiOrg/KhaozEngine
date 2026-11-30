@@ -129,7 +129,9 @@ enum khaoz_gpu_reason {
     /* binding: vertex stream slot, invalid_value: stride in bytes. */
     KHAOZ_GPU_REASON_VERTEX_STRIDE_ALIGNMENT = 84,
     /* invalid_value: SPIR-V opcode unavailable for default vertex input array specialization. */
-    KHAOZ_GPU_REASON_VERTEX_SPEC_CONSTANT_UNSUPPORTED = 85
+    KHAOZ_GPU_REASON_VERTEX_SPEC_CONSTANT_UNSUPPORTED = 85,
+    /* subject: texture, invalid_value: mip levels, required_usage: staging flag, binding: image missing flag. */
+    KHAOZ_GPU_REASON_MIP_CHAIN_REQUIRED = 86
 };
 
 enum khaoz_gpu_pipeline_limit {
@@ -250,6 +252,7 @@ typedef struct khaoz_gpu_device_info {
     uint32_t max_color_attachments;
     uint32_t max_render_texture_dimension;
     uint32_t max_fragment_storage_buffers;
+    uint32_t rgba8_linear_mipmaps;
 } khaoz_gpu_device_info;
 
 typedef struct khaoz_gpu_buffer_desc {
@@ -708,6 +711,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_hand
                                                                   khaoz_gpu_handle source, khaoz_gpu_handle target,
                                                                   const khaoz_gpu_texture_copy_desc* region,
                                                                   khaoz_gpu_refusal* refusal);
+/* Generates the non-base levels of the supported sampled mip profile using linear blits. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_generate_mipmaps(khaoz_gpu_handle device,
+                                                                      khaoz_gpu_handle commands,
+                                                                      khaoz_gpu_handle texture,
+                                                                      khaoz_gpu_refusal* refusal);
 /* A zero fence flushes setup, then drains for read modes or waits for the texture's last use for write mode. */
 /* A fenced read returns null while completion is pending. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle device, khaoz_gpu_handle texture,

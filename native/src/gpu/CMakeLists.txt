@@ -18,7 +18,8 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/draw_api.cpp vulkan/draw_recording.cpp vulkan/geometry_api.cpp vulkan/geometry_recording.cpp
     vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
-    vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp)
+    vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp
+    vulkan/texture_mipmaps.cpp)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp)
@@ -32,7 +33,7 @@ if(BUILD_TESTING)
     endforeach()
 
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
-        ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
+        ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
         ../../tests/test_gpu_descriptor_pools.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
         vulkan/image_layout_tracker.cpp vulkan/shader_module_cache.cpp
         vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp)
@@ -92,6 +93,8 @@ if(BUILD_TESTING)
         VertexReflectionRejectsAnUnrepresentableLocation
         NativeIndexBindChecksAlignmentAndEndOffset NativeIndexedDrawChecksTheBoundIndexWindow NativeIndexedDrawChecksDescriptorHeader
         SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation
+        MipBlitsLeaveBaseAndFilterEveryScale
+        MipAdmissionChecksLayerCountWithoutArrayViewFlag
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
         GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
     if(UNIX)
@@ -127,7 +130,8 @@ if(BUILD_TESTING)
             PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
             ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation
             OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
-            PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics)
+            PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics
+            GeneratedMipChainIsSampledByTheNextSubmission RevokedMipTextureRetiresWithItsRecording)
 
     endif()
 endif()

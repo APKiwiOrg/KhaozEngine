@@ -53,13 +53,15 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     constexpr auto cube_usage = abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP);
     constexpr auto target_usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET);
     constexpr auto depth_usage = abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
-    constexpr auto supported = sampled_usage | cube_usage | target_usage | depth_usage;
+    constexpr auto mip_usage = abi_u32(KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS);
+    constexpr auto supported = sampled_usage | cube_usage | target_usage | depth_usage | mip_usage;
     const bool cube = (desc.usage & cube_usage) != 0;
     const bool color = (desc.usage & target_usage) != 0;
     const bool depth = (desc.usage & depth_usage) != 0;
     const bool attachment = color || depth;
     if (desc.sample_count != 1 || (desc.usage != staging_usage && (desc.usage & ~supported) != 0) || (color && depth) ||
-        (attachment && cube) || (attachment && !owner.supports_attachment_format(desc))) {
+        (attachment && cube) || (attachment && !owner.supports_attachment_format(desc)) ||
+        ((desc.usage & mip_usage) != 0 && !owner.supports_mipmap_generation(desc))) {
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
                "The candidate does not support this texture usage or sample count");
     }

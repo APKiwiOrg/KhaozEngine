@@ -49,6 +49,10 @@ class wait_control {
         return read();
     }
 
+    gpu_fixture_mipmap_state mipmap_state() const {
+        return observe<gpu_fixture_mipmap_state>("gpu_fixture_mipmap_view_state");
+    }
+
     gpu_fixture_geometry_lifetime geometry_lifetime() const {
         return observe<gpu_fixture_geometry_lifetime>("gpu_fixture_geometry_lifetime_state");
     }

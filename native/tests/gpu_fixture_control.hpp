@@ -45,6 +45,11 @@ struct gpu_fixture_geometry_lifetime {
     bool index_live;
 };
 
+struct gpu_fixture_mipmap_state {
+    bool live;
+    bool ordered;
+};
+
 enum class gpu_fixture_command : uint8_t {
     lose_next_submit,
     fail_next_idle,
@@ -81,4 +86,9 @@ enum class gpu_fixture_command : uint8_t {
     vertex_layout_profile,
     observe_transfer_source,
     limit_fragment_storage,
+    deny_linear_mipmap_filter,
+    deny_mip_transfer_chain,
+    observe_mipmap_view,
+    deny_mipmap_blit_source,
+    deny_mipmap_blit_destination,
 };

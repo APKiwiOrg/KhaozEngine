@@ -1,6 +1,7 @@
 #include "gpu/abi_u32.hpp"
 #include "gpu/vulkan/loader.hpp"
 #include "gpu_fixture_control.hpp"
+#include "gpu_mipmap_observer.hpp"
 #include "gpu_portability_profile.hpp"
 #include "gpu_transfer_source_observer.hpp"
 
@@ -76,6 +77,11 @@ bool next_attachment_profile{};
 bool attachment_profile{};
 bool limit_next_fragment_storage{};
 bool limit_fragment_storage{};
+VkFormatFeatureFlags next_denied_mipmap_feature{};
+VkFormatFeatureFlags denied_mipmap_feature{};
+bool deny_next_mip_transfer_chain{};
+bool deny_mip_transfer_chain{};
+khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
 struct shader_modes {
     uint32_t observed;
@@ -281,6 +287,8 @@ VKAPI_ATTR void VKAPI_CALL format_properties(VkPhysicalDevice device, VkFormat f
     const auto query = entry_point<PFN_vkGetPhysicalDeviceFormatProperties>(
         instance_proc(held_instance, "vkGetPhysicalDeviceFormatProperties"));
     query(device, format, result);
+    if (format == VK_FORMAT_R8G8B8A8_UNORM)
+        result->optimalTilingFeatures &= ~denied_mipmap_feature;
     if (disable_bgra8_blending && format == VK_FORMAT_B8G8R8A8_UNORM)
         result->optimalTilingFeatures &= ~khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
 }
@@ -313,6 +321,10 @@ VKAPI_ATTR VkResult VKAPI_CALL image_format_properties(VkPhysicalDevice device, 
          (format == VK_FORMAT_D32_SFLOAT && (usage & depth) != 0)))
         return VK_ERROR_FORMAT_NOT_SUPPORTED;
     const auto status = query(device, format, type, tiling, usage, flags, result);
+    const auto transfer_chain = sampled | transfer_destination | khaoz::gpu::abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    if (status == VK_SUCCESS && deny_mip_transfer_chain && format == VK_FORMAT_R8G8B8A8_UNORM &&
+        usage == transfer_chain)
+        result->maxMipLevels = 1;
     if (status == VK_SUCCESS && attachment_profile && (usage & color) != 0)
         result->sampleCounts |= khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
     return status;
@@ -410,6 +422,8 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     disable_bgra8_blending = std::exchange(disable_next_bgra8_blending, false);
     attachment_profile = std::exchange(next_attachment_profile, false);
     limit_fragment_storage = std::exchange(limit_next_fragment_storage, false);
+    denied_mipmap_feature = std::exchange(next_denied_mipmap_feature, VkFormatFeatureFlags{0});
+    deny_mip_transfer_chain = std::exchange(deny_next_mip_transfer_chain, false);
     portability.begin_instance();
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
@@ -479,10 +493,20 @@ VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRend
     find<PFN_vkCmdBeginRendering>(held_device, "vkCmdBeginRendering")(command, rendering);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL create_image_view(VkDevice device, const VkImageViewCreateInfo* desc,
+                                                 const VkAllocationCallbacks* allocator, VkImageView* out) {
+    const auto status = find<PFN_vkCreateImageView>(device, "vkCreateImageView")(device, desc, allocator, out);
+    std::lock_guard lock(control);
+    if (status == VK_SUCCESS)
+        mipmaps.created(*desc, *out);
+    return status;
+}
+
 VKAPI_ATTR void VKAPI_CALL destroy_image_view(VkDevice device, VkImageView view,
                                               const VkAllocationCallbacks* allocator) {
     find<PFN_vkDestroyImageView>(device, "vkDestroyImageView")(device, view, allocator);
     std::lock_guard lock(control);
+    mipmaps.destroyed(view);
     if (view == last_depth_view) {
         last_depth_rendering.attachment_live = false;
         last_depth_view = VK_NULL_HANDLE;
@@ -527,6 +551,8 @@ VKAPI_ATTR void VKAPI_CALL clear_color_image(VkCommandBuffer command, VkImage im
 VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDependencyInfo* dependency) {
     {
         std::lock_guard lock(control);
+        if (dependency->imageMemoryBarrierCount != 0)
+            mipmaps.observe(std::span(dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount));
         if (write_observer.armed && dependency->bufferMemoryBarrierCount != 0) {
             const std::span barriers(dependency->pBufferMemoryBarriers, dependency->bufferMemoryBarrierCount);
             write_observer.command = command;
@@ -639,6 +665,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(bind_index_buffer);
     if (symbol == "vkDestroyBuffer")
         return entry_point<PFN_vkVoidFunction>(destroy_buffer);
+    if (symbol == "vkCreateImageView")
+        return entry_point<PFN_vkVoidFunction>(create_image_view);
     if (symbol == "vkDestroyImageView")
         return entry_point<PFN_vkVoidFunction>(destroy_image_view);
     if (symbol == "vkCmdClearColorImage")
@@ -759,6 +787,21 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::disable_bgra8_blending:
         disable_next_bgra8_blending = true;
         break;
+    case gpu_fixture_command::deny_linear_mipmap_filter:
+        next_denied_mipmap_feature = khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+        break;
+    case gpu_fixture_command::deny_mipmap_blit_source:
+        next_denied_mipmap_feature = khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_BLIT_SRC_BIT);
+        break;
+    case gpu_fixture_command::deny_mipmap_blit_destination:
+        next_denied_mipmap_feature = khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_BLIT_DST_BIT);
+        break;
+    case gpu_fixture_command::deny_mip_transfer_chain:
+        deny_next_mip_transfer_chain = true;
+        break;
+    case gpu_fixture_command::observe_mipmap_view:
+        mipmaps.arm();
+        break;
     case gpu_fixture_command::limit_fragment_storage:
         limit_next_fragment_storage = true;
         break;
@@ -786,6 +829,11 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         geometry_observer.armed = true;
         break;
     }
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_mipmap_view_state(gpu_fixture_mipmap_state* out) {
+    std::lock_guard lock(control);
+    *out = {mipmaps.live(), mipmaps.ordered()};
 }
 
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_transfer_source_state() {

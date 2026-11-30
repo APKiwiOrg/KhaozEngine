@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -29,6 +30,9 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
             MaxFragmentStorageBuffers = (int)Math.Min(info.max_fragment_storage_buffers, int.MaxValue),
             SupportsShaderFloatControls = info.shader_float_controls != 0,
             AttachmentUsages = CppAttachmentCapabilities.Read(in info),
+            MipmapGenerationFormats = info.rgba8_linear_mipmaps != 0
+                ? ImmutableHashSet.Create(GpuPixelFormat.R8G8B8A8UNorm)
+                : ImmutableHashSet<GpuPixelFormat>.Empty,
             MaxColorAttachments = (int)info.max_color_attachments,
             MaxRenderTexture2DDimension = info.max_render_texture_dimension,
         };

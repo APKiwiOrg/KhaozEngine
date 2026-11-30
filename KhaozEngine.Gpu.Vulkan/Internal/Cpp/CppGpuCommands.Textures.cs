@@ -40,6 +40,34 @@ internal sealed unsafe partial class CppGpuCommands
         Copy(source, target, &region, operation);
     }
 
+    public void GenerateMipmaps(IGpuTexture texture)
+    {
+        const string operation = nameof(GenerateMipmaps);
+        const string context = "a native Vulkan mip generation";
+        if (texture is null)
+            throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.MissingResource,
+                "Mip generation requires a native Vulkan texture.", nameof(texture))
+            {
+                ExpectedBackend = GpuBackendKind.VulkanNative,
+                ExpectedType = typeof(CppGpuTexture),
+                ResourceKind = "texture",
+                Context = context,
+            };
+
+        var source = Require<CppGpuTexture>(texture, nameof(texture), context, "texture");
+        khaoz_gpu_refusal refusal;
+        int status = khaoz_gpu_commands_generate_mipmaps(Owner.Handle, Handle, source.Handle, &refusal);
+        if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_MIP_CHAIN_REQUIRED)
+            throw new GpuTextureTransferArgumentException(GpuTextureTransferRefusal.MipChainRequired,
+                Message(operation), nameof(texture))
+            {
+                MipLevels = refusal.invalid_value,
+                IsStaging = refusal.required_usage != 0,
+                NativeHandleMissing = refusal.binding != 0,
+            };
+        CheckRendering(status, in refusal, operation, "This command", "texture");
+    }
+
     void Copy(CppGpuTexture source, CppGpuTexture target, khaoz_gpu_texture_copy_desc* region, string operation)
     {
         ulong targetHandle = target.Handle;

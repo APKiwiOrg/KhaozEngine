@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 
 namespace KhaozEngine.Gpu
 {
@@ -134,6 +135,9 @@ namespace KhaozEngine.Gpu
             get => _maxColorAttachments < MinimumColorAttachments ? MinimumColorAttachments : _maxColorAttachments;
             init => _maxColorAttachments = value;
         }
+
+        /// <summary>Formats supporting sampled full-chain 2D mip generation with one layer and one sample, or null when unreported.</summary>
+        public ImmutableHashSet<GpuPixelFormat>? MipmapGenerationFormats { get; init; }
 
         readonly int? _maxFragmentStorageBuffers;
         /// <summary>Read-only or writable storage buffers available to a fragment stage. Defaults to Vulkan's

@@ -91,6 +91,7 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_VERTEX_ATTRIBUTE_ALIGNMENT = 83,
     KHAOZ_GPU_REASON_VERTEX_STRIDE_ALIGNMENT = 84,
     KHAOZ_GPU_REASON_VERTEX_SPEC_CONSTANT_UNSUPPORTED = 85,
+    KHAOZ_GPU_REASON_MIP_CHAIN_REQUIRED = 86,
 }
 
 internal enum khaoz_gpu_pipeline_limit
@@ -298,6 +299,9 @@ internal partial struct khaoz_gpu_device_info
 
     [NativeTypeName("uint32_t")]
     public uint max_fragment_storage_buffers;
+
+    [NativeTypeName("uint32_t")]
+    public uint rgba8_linear_mipmaps;
 
     [InlineArray(256)]
     public partial struct _adapter_name_e__FixedBuffer
@@ -1148,6 +1152,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_commands_copy_texture([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("khaoz_gpu_handle")] ulong source, [NativeTypeName("khaoz_gpu_handle")] ulong target, [NativeTypeName("const khaoz_gpu_texture_copy_desc *")] khaoz_gpu_texture_copy_desc* region, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_generate_mipmaps([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("khaoz_gpu_handle")] ulong texture, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

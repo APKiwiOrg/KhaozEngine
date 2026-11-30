@@ -292,15 +292,53 @@ public sealed class BundleBuildTests : IDisposable
             .ToArray();
 
     [Fact]
-    public void Two_staging_folders_build_the_same_bytes_for_an_importing_program()
+    public void Parallel_builds_match_serial_bytes_for_importing_programs()
     {
         var folder = CopyFamilyFixture(Path.Combine(_folder, "family"));
-        var first = Build(folder);
-        var second = Build(folder);
+        var serial = BuildWithParallelism(Path.Combine(folder, "programs.json"), "1");
+        var parallel = BuildWithParallelism(Path.Combine(folder, "programs.json"), "4");
 
-        Assert.True(first.Exit == 0 && second.Exit == 0, first.Error + second.Error);
-        Assert.Equal(first.Bundle, second.Bundle);
+        Assert.Equal(serial, parallel);
     }
+
+    [Fact]
+    public void Parallel_builds_report_the_first_failing_program_in_manifest_order()
+    {
+        var folder = CopyFixture("two-failures", crlf: false);
+        var manifest = Path.Combine(folder, "programs.json");
+        File.WriteAllText(manifest, """
+            {
+              "programs": [
+                { "id": "z-first", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "missingFragment" },
+                { "id": "a-second", "source": "sprite.slang", "vertex": "missingVertex", "fragment": "fragmentMain" }
+              ]
+            }
+            """);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "4"));
+
+        Assert.Equal(ShaderBuildFailure.CompileFailed, refusal.Failure);
+        Assert.Equal("z-first", refusal.ProgramId);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("many")]
+    public void An_invalid_parallelism_override_is_refused(string degree)
+    {
+        var folder = CopyFixture("invalid-parallelism", crlf: false);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(Path.Combine(folder, "programs.json"), degree));
+
+        Assert.Equal(ShaderBuildFailure.InvalidParallelism, refusal.Failure);
+        Assert.Equal("KHAOZ_SHADER_BUILD_JOBS", refusal.OverrideVariable);
+    }
+
+    private static byte[] BuildWithParallelism(string manifest, string degree) =>
+        ShaderBundleBuilder.Build(manifest, PinnedSlangc.Value, "2026.23",
+            name => name == "KHAOZ_SHADER_BUILD_JOBS" ? degree : Environment.GetEnvironmentVariable(name), TextWriter.Null);
 
     [Fact]
     public void A_crlf_checkout_builds_the_same_bundle_bytes()

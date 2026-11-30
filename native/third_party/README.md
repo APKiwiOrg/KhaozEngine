@@ -13,6 +13,13 @@ Manifest paths are relative to this directory.
 | stb | 2.34 | https://github.com/nothings/stb | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 |
 | vorbis | 1.3.7+git20260803 | https://github.com/xiph/vorbis | 1b75110b5a2754ba1931d82dd83cb822b266a21d | 1b75110b5a2754ba1931d82dd83cb822b266a21d |
 
+The SDL3 pin has a [Cocoa build-tree patch](../src/platform/cocoa-sdl.cmake). When Cocoa finishes
+moving a window or handling a focus click, a pending cursor warp clears SDL's previous pointer
+position before issuing the warp. Intervening motion can otherwise make SDL publish the cursor
+restore as relative player input. CMake compiles the patched copy only on macOS and checks the
+patch context against the pinned source. Hosted macOS CI opts into the real cursor regression
+with `KE_NATIVE_COCOA_WARP_TESTS=1`.
+
 A component pins its newest stable release, unless that release's stable line carries later memory-safety or
 security fixes to retained files. It then pins the stable-line commit with those fixes, the version reads
 `<release>+git<yyyymmdd>` and the archive reference is that commit. Upstream documentation Markdown is not

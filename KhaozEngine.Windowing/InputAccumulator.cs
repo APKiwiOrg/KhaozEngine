@@ -179,6 +179,12 @@ namespace KhaozEngine.Windowing
             Vector2 cursorPosition, bool hasMouse, int width, int height,
             IReadOnlyList<GamepadState>? gamepads = null,
             bool pointerCaptured = false, Vector2 framebufferScale = default)
+            => SnapshotWithPointerMotion(cursorPosition, hasMouse, width, height, gamepads, pointerCaptured, framebufferScale, null);
+
+        internal InputState SnapshotWithPointerMotion(
+            Vector2 cursorPosition, bool hasMouse, int width, int height,
+            IReadOnlyList<GamepadState>? gamepads, bool pointerCaptured, Vector2 framebufferScale,
+            PointerMotion? motion)
         {
             Vector2 live = hasMouse ? cursorPosition : _lastMouse;
             // First sample reports no movement. See _cursorSampled for why this is not a position comparison.
@@ -189,9 +195,20 @@ namespace KhaozEngine.Windowing
             Vector2 points = hasMouse ? live / scale : _lastMousePoints;
             Vector2 pointsDelta = hasMouse && _cursorSampled && pointerCaptured == _lastCaptured
                 ? points - _lastMousePoints : Vector2.Zero;
-            if (pointerCaptured && !_lastCaptured) _captureAnchor = live;
-            Vector2 position = pointerCaptured ? _captureAnchor : live;
-            if (!_focused || pointerCaptured || pointerCaptured != _lastCaptured) _gestures.Clear();
+            bool captureChanged = pointerCaptured != _lastCaptured;
+            if (captureChanged && pointerCaptured) _captureAnchor = live;
+            if (motion is { } native)
+            {
+                captureChanged |= native.Reset;
+                if (captureChanged) delta = pointsDelta = Vector2.Zero;
+                else if (_cursorSampled)
+                {
+                    pointsDelta = native.RelativePoints;
+                    delta = pointerCaptured ? native.RelativePoints : native.RelativePixels;
+                }
+            }
+            Vector2 position = pointerCaptured ? motion?.AnchorPixels ?? _captureAnchor : live;
+            if (!_focused || pointerCaptured || captureChanged) _gestures.Clear();
 
             var input = new InputState(
                 _pointerGesturesAvailable ? _gestures.Snapshot() : PointerGestureFrame.Unavailable,
@@ -221,6 +238,9 @@ namespace KhaozEngine.Windowing
             _horizontalWheelAccum = 0f;
             return input;
         }
+
+        internal readonly record struct PointerMotion(
+            Vector2 RelativePoints, Vector2 RelativePixels, Vector2? AnchorPixels, bool Reset);
 
         // Framebuffer pixels per window point, with a default or non-positive component read as 1 so a delta
         // never divides by zero.

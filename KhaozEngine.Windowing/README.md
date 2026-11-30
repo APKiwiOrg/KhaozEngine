@@ -2,12 +2,12 @@
 
 Windowing and input foundation for KhaozEngine.
 
-- `AppWindow` - owns the Silk.NET (GLFW) window, the GPU device + swapchain (via `KhaozEngine.Gpu`), and the
+- `AppWindow` - owns the desktop window, the GPU device + swapchain (via `KhaozEngine.Gpu`), and the
   frame loop. By default `Run(onFrame)` clears and presents around your callback. Each `Frame` gives `Dt`, an engine-native
   `InputState`, framebuffer size, and the GPU command list to draw into. `AppWindow.Scaled(...)` fits a
   design-sized window to the display.
-- `AppWindow` wires a GLFW-backed text provider into `KhaozEngine.Platform.Clipboard` and unregisters it
-  before window teardown. The clipboard seam remains usable without a windowing dependency.
+- The stock Silk.NET (GLFW) provider wires a text provider into `KhaozEngine.Platform.Clipboard` and releases
+  its registration before window teardown. Only the current window's registration can clear the provider.
 - `GpuBackends` (18.0.0) - the one call that puts a graphics backend in the process, and the reason a repinned
   game needs no startup line of its own. `KhaozEngine.Gpu` builds no device since 18.0.0 and cannot reference a
   backend package without a dependency cycle, so something above that seam has to close it, and this package is
@@ -437,6 +437,34 @@ Windowing and input foundation for KhaozEngine.
   unchanged. Contrast with `DesignViewport` (a fixed design canvas Fit-scaled onto the framebuffer, which magnifies
   fractionally on HiDPI): use `DesignViewport` for the letterboxed game field, `UiViewport` for the crisp UI layer.
 
+## Native desktop provider
+
+Set `KE_WINDOW_PROVIDER=native` before the first `AppWindow` or `AppWindow.Scaled` call to select
+the SDL3 candidate for the process. It requires the platform domain in `KhaozEngine.Native`.
+The stock Silk.NET and GLFW path does not load the native runtime for windowing. On macOS,
+create and run the native window on the process main thread. On all desktop platforms, keep
+window operations and disposal on the UI owner thread.
+Windows that cannot supply native presentation handles throw `NativeWindowHandleException`, a
+`NotSupportedException` with reason `NativeWindowHandleFailureReason.NoNativeHandles`.
+
+One blocking `Run` pumps SDL once per iteration and takes a separate input snapshot for each
+live window. Only the active window runs frame callbacks. The candidate feeds the same
+`InputState` and input filter as the stock provider. Committed Unicode stays available on
+empty frames. Relative capture keeps the cursor at its original hit-test position and zeros
+motion on both capture transitions. A later cursor restore still updates the hit-test position,
+and movement uses SDL's reported deltas. If the driver refuses to enable relative mode, the pointer
+stays uncaptured until a new capture request. A focus loss releases keys, buttons and capture
+before refocus. Wheel events populate both legacy scroll axes and an event-time wheel gesture sample.
+Gamepad edges follow the connected controller instance. A refused input batch exposes no gamepad
+sample. Rumble is a no-op.
+
+`Scaled` fits the hidden native window before creating presentation. A standalone
+`PrimaryScreenSize()` query returns `(0, 0)` until the owner thread has a live window.
+Wayland leaves placement to the compositor. While minimized or at zero drawable extent,
+the loop services events and update callbacks. On return it applies the newest valid drawable
+size before rendering or presenting. The native candidate provides ordinary wheel input.
+The stock provider supplies the OS gesture hooks, window icons and clipboard integration.
+
 ## Frame capture taps
 
 An `IFrameCaptureTap` reads the frame the game just rendered, for a screenshot or a rolling clip. Register one
@@ -501,7 +529,7 @@ is `Width / LogicalWidth`. A manually constructed `Frame` uses that same fallbac
 the device-pixel framebuffer size, `AppWindow.WindowWidth`/`WindowHeight` and placement stay in window
 coordinates, and pointer positions still convert through `InputState.FramebufferScale` (framebuffer pixels per
 window coordinate). `AppWindow.LogicalWidth`/`LogicalHeight` report the same logical size as the frame and query
-GLFW on each read, so read them on the window thread (the thread that runs the frame loop). Bake
+the active window provider on each read, so read them on the window thread (the thread that runs the frame loop). Bake
 point-space UI fonts at `frame.DpiScale` and snap UI geometry to whole multiples of it.
 
 The renderers (`Render2D`, `Render3D`) build on this. Silk.NET windowing ships GLFW natives bundled per-RID,

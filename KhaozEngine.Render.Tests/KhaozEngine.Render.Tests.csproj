@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <GenerateProgramFile>false</GenerateProgramFile>
     <StageImageCodecAbiFixture>true</StageImageCodecAbiFixture>
+    <StagePlatformFixture>true</StagePlatformFixture>
     <!-- Pinned so moved files keep their KhaozEngine.Tests.* namespaces, consistent with every other split
          test project (goldens are loaded by [CallerFilePath], not manifest name, but the pin keeps namespaces
          and any future resource inference consistent). -->

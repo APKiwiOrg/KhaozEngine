@@ -37,4 +37,15 @@
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>
   </Target>
+  <Target Name="StagePlatformFixture" AfterTargets="StageNativeTestAssets"
+          Condition="'$(StagePlatformFixture)' == 'true'">
+    <PropertyGroup>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+      <_PlatformFixture>$(KhaozNativeFixturePath)/$(_NativeTestPrefix)khaoz_native_platform_fixture$(_NativeTestExtension)</_PlatformFixture>
+    </PropertyGroup>
+    <Copy Condition="Exists('$(_PlatformFixture)')" SourceFiles="$(_PlatformFixture)"
+          DestinationFolder="$(TargetDir)PlatformTestAssets">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
 </Project>

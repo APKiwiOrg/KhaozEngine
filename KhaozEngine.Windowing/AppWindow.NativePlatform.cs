@@ -1,0 +1,288 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+using Silk.NET.Maths;
+using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_platform_reason;
+using static KhaozEngine.Native.Interop.khaoz_status_code;
+
+namespace KhaozEngine.Windowing;
+
+public sealed partial class AppWindow
+{
+    const string WindowProviderVariable = "KE_WINDOW_PROVIDER";
+    static readonly Lazy<bool> NativeProvider = new(
+        () => Environment.GetEnvironmentVariable(WindowProviderVariable) == "native");
+
+    static bool UseNativeProvider => NativeProvider.Value;
+    static bool NativeProviderRequested => NativeProvider.IsValueCreated ? UseNativeProvider
+        : Environment.GetEnvironmentVariable(WindowProviderVariable) == "native";
+
+    [ThreadStatic] static List<AppWindow>? s_nativeWindows;
+    [ThreadStatic] static bool s_nativeRunActive;
+
+    readonly nint _nativeWindow;
+    readonly int _nativeOwner;
+    bool _nativeClosed;
+    bool _nativeDisposing;
+    bool _nativeDisposed;
+    GpuWindowKind _nativeWindowKind;
+    (int Width, int Height) _nativeSwapchainSize;
+
+    bool UsesNativeWindow => _nativeWindow != 0;
+    unsafe khaoz_platform_window* NativeWindow => (khaoz_platform_window*)_nativeWindow;
+
+    static unsafe nint CreateNativeWindow(string title, int width, int height)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+
+        try
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(title + '\0');
+            fixed (byte* bytes = utf8)
+            {
+                khaoz_platform_window_settings settings = new()
+                {
+                    size = (uint)sizeof(khaoz_platform_window_settings),
+                    version = KHAOZ_PLATFORM_RECORD_VERSION,
+                    title = (sbyte*)bytes,
+                    width = width,
+                    height = height,
+                };
+                khaoz_platform_window* window = null;
+                khaoz_platform_result result;
+                CheckNative(khaoz_platform_window_create(&settings, &window, &result), result, "create window");
+                return (nint)window;
+            }
+        }
+        catch (NativeLibraryUnavailableException error)
+        {
+            throw new NativeWindowException(WindowPlatformFailureReason.BackendUnavailable, error.Message, error);
+        }
+        catch (EntryPointNotFoundException error)
+        {
+            throw new NativeWindowException(WindowPlatformFailureReason.BackendUnavailable,
+                "The native runtime does not include desktop windowing.", error);
+        }
+    }
+
+    void RegisterNativeWindow((float Fraction, float MaxScale)? fit)
+    {
+        (s_nativeWindows ??= new List<AppWindow>()).Add(this);
+        var metrics = ReadNativeMetrics();
+        _accumulator.OnFocusChanged(HasNativeFlag(metrics, khaoz_platform_window_flag.KHAOZ_PLATFORM_WINDOW_FOCUSED));
+        _accumulator.EnableTextInput();
+        _accumulator.EnablePointerGestures();
+
+        if (fit is { } sizing)
+        {
+            var display = ReadNativeDisplay(0);
+            var screen = new ScreenMetrics(display.usable_bounds.width, display.usable_bounds.height,
+                display.coordinates_per_point);
+            var (width, height) = FitScaledSize(screen, _windowedSize.X, _windowedSize.Y,
+                sizing.Fraction, sizing.MaxScale);
+            if (width != _windowedSize.X || height != _windowedSize.Y) Resize(width, height);
+        }
+    }
+
+    bool BeginNativeDisposal()
+    {
+        RequireNativeOwner();
+        if (_nativeDisposed || _nativeDisposing) return false;
+        _nativeDisposing = true;
+        _nativeClosed = true;
+        s_nativeWindows?.Remove(this);
+        return true;
+    }
+
+    unsafe void DestroyNativeWindow()
+    {
+        try
+        {
+            khaoz_platform_result result;
+            CheckNative(khaoz_platform_window_destroy(NativeWindow, &result), result, "destroy window");
+            _nativeDisposed = true;
+        }
+        finally
+        {
+            _nativeDisposing = false;
+        }
+    }
+
+    void RequireNativeOwner()
+    {
+        if (Environment.CurrentManagedThreadId != _nativeOwner)
+            throw new NativeWindowException(WindowPlatformFailureReason.WrongOwner,
+                "The window operation requires its UI owner thread.");
+    }
+
+    unsafe GpuWindowHandle GetNativeGpuHandle()
+    {
+        khaoz_platform_native_handles handles;
+        int status = khaoz_platform_window_native_handles(NativeWindow, &handles);
+        CheckNative(status, handles.result, "read presentation handles");
+        _nativeWindowKind = (khaoz_platform_window_kind)handles.kind switch
+        {
+            khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_COCOA => GpuWindowKind.Cocoa,
+            khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_WIN32 => GpuWindowKind.Win32,
+            khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_X11 => GpuWindowKind.X11,
+            khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_WAYLAND => GpuWindowKind.Wayland,
+            _ => throw new NativeWindowHandleException(
+                "The window did not return a recognized presentation handle."),
+        };
+        return new GpuWindowHandle(_nativeWindowKind, (nint)handles.window, (nint)handles.display);
+    }
+
+    unsafe khaoz_platform_metrics ReadNativeMetrics()
+    {
+        khaoz_platform_result result;
+        khaoz_platform_metrics metrics;
+        CheckNative(khaoz_platform_window_metrics(NativeWindow, &metrics, &result), result, "read window metrics");
+        return metrics;
+    }
+
+    static bool HasNativeFlag(in khaoz_platform_metrics metrics, khaoz_platform_window_flag flag) =>
+        (metrics.flags & (uint)flag) != 0;
+
+    unsafe void ShowNativeWindow()
+    {
+        khaoz_platform_result result;
+        CheckNative(khaoz_platform_window_show(NativeWindow, _launch.Hints.FocusOnShow ? 1u : 0u, &result),
+            result, "show window");
+    }
+
+    unsafe void RequestNativeForeground()
+    {
+        khaoz_platform_result result;
+        if (_minimized) khaoz_platform_window_restore(NativeWindow, &result);
+        khaoz_platform_window_focus(NativeWindow, &result);
+    }
+
+    unsafe void SetWindowSize(int width, int height)
+    {
+        if (!UsesNativeWindow)
+        {
+            SilkWindow.Size = new Vector2D<int>(width, height);
+            return;
+        }
+        khaoz_platform_result result;
+        CheckNative(khaoz_platform_window_set_size(NativeWindow, width, height, &result), result, "resize window");
+    }
+
+    unsafe void SetWindowPosition(int x, int y)
+    {
+        if (!UsesNativeWindow)
+        {
+            SilkWindow.Position = new Vector2D<int>(x, y);
+            return;
+        }
+        if (_nativeWindowKind == GpuWindowKind.Wayland) return;
+
+        khaoz_platform_result result;
+        CheckNative(khaoz_platform_window_set_position(NativeWindow, x, y, &result), result, "move window");
+    }
+
+    unsafe void RealizeNativePlan(WindowModePlan plan)
+    {
+        bool fullscreen = plan.State == WindowStateTarget.Fullscreen;
+        bool wasFullscreen = _windowMode == WindowMode.ExclusiveFullscreen;
+        khaoz_platform_result result;
+        if (wasFullscreen && !fullscreen)
+            CheckNative(khaoz_platform_window_set_fullscreen(NativeWindow, 0, &result), result, "leave fullscreen");
+        bool bordered = plan.Border != WindowBorderTarget.Hidden;
+        CheckNative(khaoz_platform_window_set_bordered(NativeWindow, bordered ? 1u : 0u, &result),
+            result, "set window border");
+        if (fullscreen && !wasFullscreen)
+            CheckNative(khaoz_platform_window_set_fullscreen(NativeWindow, 1, &result), result, "enter fullscreen");
+        if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
+        if (plan.SetPosition) SetWindowPosition(plan.X, plan.Y);
+    }
+
+    unsafe khaoz_platform_display ReadNativeDisplay(uint id)
+    {
+        khaoz_platform_display display;
+        int status = khaoz_platform_window_display(NativeWindow, id, null, 0, &display);
+        if (status == (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY ||
+            display.result.reason == (uint)KHAOZ_PLATFORM_REASON_NO_DISPLAY)
+            return display;
+        CheckNative(status, display.result, "read display metrics");
+        return display;
+    }
+
+    unsafe IReadOnlyList<MonitorInfo> EnumerateNativeMonitors()
+    {
+        khaoz_platform_result result;
+        uint count;
+        int status = khaoz_platform_window_displays(NativeWindow, null, 0, &count, &result);
+        while (status == (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY)
+        {
+            var ids = new uint[checked((int)count)];
+            fixed (uint* data = ids)
+                status = khaoz_platform_window_displays(NativeWindow, data, (uint)ids.Length, &count, &result);
+            if (status != (int)KHAOZ_OK) continue;
+
+            var monitors = new List<MonitorInfo>(checked((int)count));
+            for (int i = 0; i < count; i++)
+            {
+                var id = ids[i];
+                var display = ReadNativeDisplay(id);
+                if (display.display_id == 0) continue;
+                var name = ReadNativeDisplayName(id, display.name_bytes);
+                var bounds = display.bounds;
+                monitors.Add(new MonitorInfo(monitors.Count, name, bounds.x, bounds.y, bounds.width, bounds.height));
+            }
+            return monitors;
+        }
+
+        CheckNative(status, result, "enumerate displays");
+        return Array.Empty<MonitorInfo>();
+    }
+
+    unsafe string ReadNativeDisplayName(uint id, uint nameBytes)
+    {
+        var buffer = new byte[checked((int)nameBytes + 1)];
+        khaoz_platform_display display;
+        fixed (byte* data = buffer)
+        {
+            int status = khaoz_platform_window_display(NativeWindow, id, (sbyte*)data, (uint)buffer.Length, &display);
+            if (status == (int)KHAOZ_OK) return Encoding.UTF8.GetString(buffer, 0, checked((int)display.name_bytes));
+        }
+        return $"Display {id}";
+    }
+
+    static (int Width, int Height) NativePrimaryScreenSize()
+    {
+        if (s_nativeWindows is not { Count: > 0 } windows) return (0, 0);
+        var bounds = windows[0].ReadNativeDisplay(0).bounds;
+        return (bounds.width, bounds.height);
+    }
+
+    static unsafe void CheckNative(int status, khaoz_platform_result result, string operation)
+    {
+        if (status == (int)KHAOZ_OK) return;
+        var nativeReason = (khaoz_platform_reason)result.reason;
+        var reason = nativeReason switch
+        {
+            KHAOZ_PLATFORM_REASON_NO_VIDEO_DRIVER => WindowPlatformFailureReason.NoVideoDriver,
+            KHAOZ_PLATFORM_REASON_NO_DISPLAY => WindowPlatformFailureReason.NoDisplay,
+            KHAOZ_PLATFORM_REASON_WRONG_OWNER => WindowPlatformFailureReason.WrongOwner,
+            KHAOZ_PLATFORM_REASON_STALE_HANDLE => WindowPlatformFailureReason.StaleWindow,
+            _ => WindowPlatformFailureReason.OperationFailed,
+        };
+        Span<sbyte> buffer = stackalloc sbyte[512];
+        fixed (sbyte* bytes = buffer)
+        {
+            khaoz_last_error_message(bytes, (uint)buffer.Length);
+            var detail = Marshal.PtrToStringUTF8((nint)bytes);
+            var message = $"Could not {operation}. {detail}";
+            if (nativeReason == KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES)
+                throw new NativeWindowHandleException(message);
+            throw new NativeWindowException(reason, message);
+        }
+    }
+}

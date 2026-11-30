@@ -54,7 +54,8 @@ a live window. A primary display query before any window exists returns zero dim
 
 The active host loop calls `khaoz_platform_pump` once per iteration. It routes the process event
 queue by window and samples controllers by instance ID. Each window poll reads its own queue and
-the same controller sample for that pump. Pass batch ID zero to take a new batch. A capacity
+the same controller sample for that pump. The [SDL3 AppWindow provider](../KhaozEngine.Windowing/README.md#native-desktop-provider)
+uses this loop. Pass batch ID zero to take a new batch. A capacity
 refusal returns the required counts and leaves all caller buffers untouched. Retry with the
 returned ID on the same window to copy the retained records, text, metrics and controller sample.
 The next fresh poll replaces that window's retained batch.
@@ -71,6 +72,10 @@ conversion to framebuffer pixels. Captured movement carries relative deltas whil
 position stays anchored.
 Two-axis wheel records are independent of native gesture samples. The gamepad sample carries
 engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
+
+The owner-thread presentation query borrows a tagged Cocoa window, Win32 window, X11
+display and window, or Wayland display and surface. The values stay valid while the SDL
+window is live. Offscreen windows return `KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES`.
 
 Linux builds X11 and Wayland. X11 client libraries, Wayland client, cursor and EGL, xkbcommon,
 udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The build excludes
@@ -175,6 +180,10 @@ in the test project. Pass `KhaozNativeLibPath` as the build directory or the ver
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
 Builds without the property need no native files. The Native, Render and BugReports.Client test projects copy test-only ABI fixtures. Set `KhaozNativeFixturePath` to the
 native build directory when `KhaozNativeLibPath` points to a separate verified stage.
+The Render platform replays run on the child process's main thread. They load the test fixture
+built with the shipping platform objects and SDL event injectors. The offscreen presentation
+refusal also runs against the staged shipping library. The capture replay uses SDL's headless
+dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each native RID job runs the listed projects with `KE_NATIVE_TESTS=1` and

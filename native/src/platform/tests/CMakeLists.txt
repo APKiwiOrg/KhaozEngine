@@ -3,10 +3,29 @@ target_link_libraries(khaoz_native_tests PRIVATE SDL3::SDL3-static)
 khaoz_add_doctest(platform.OffscreenWindow 1 --test-suite=platform --test-case=OffscreenWindow)
 khaoz_add_doctest(platform.UnavailableVideoDriver 1 --test-suite=platform --test-case=UnavailableVideoDriver)
 
-foreach(case IN ITEMS WindowAbiLifecycle WindowAbiOrderedRetainedBatch WindowAbiFocusRepeatCapture
+foreach(case IN ITEMS WindowAbiLifecycle WindowAbiOffscreenHandles WindowAbiOrderedRetainedBatch WindowAbiFocusRepeatCapture
                       WindowAbiOverflowResynchronizes WindowAbiControllerReconnect)
     khaoz_add_doctest(platform.${case} 1 --test-suite=platform --test-case=${case})
 endforeach()
 
+if(APPLE)
+    enable_language(OBJC)
+    add_executable(khaoz_native_cocoa_deferred_warp test_cocoa_deferred_warp.m)
+    target_compile_options(khaoz_native_cocoa_deferred_warp PRIVATE -fobjc-arc)
+    target_link_libraries(khaoz_native_cocoa_deferred_warp PRIVATE SDL3::SDL3-static khaoz_native_warnings)
+    set_property(TARGET khaoz_native_cocoa_deferred_warp PROPERTY LINKER_LANGUAGE CXX)
+    if("$ENV{KE_NATIVE_COCOA_WARP_TESTS}" STREQUAL "1")
+        add_test(NAME platform.CocoaDeferredWarp COMMAND khaoz_native_cocoa_deferred_warp)
+    endif()
+endif()
+
 add_executable(khaoz_native_sdl_dependency_probe sdl_dependency_probe.c)
 target_link_libraries(khaoz_native_sdl_dependency_probe PRIVATE SDL3::SDL3-static khaoz_native_warnings)
+
+# Replay the shipping objects with one SDL instance shared by the ABI and fixture entry points.
+add_library(khaoz_native_platform_fixture SHARED managed_platform_fixture.cpp)
+target_link_libraries(khaoz_native_platform_fixture PRIVATE khaoz_native_objects SDL3::SDL3-static khaoz_native_warnings)
+target_compile_definitions(khaoz_native_platform_fixture PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
+set_target_properties(khaoz_native_platform_fixture PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")

@@ -9,13 +9,6 @@ namespace KhaozEngine.Platform;
 // provider/fallback spine, Windows DIB marshaling and the reflection-resolved mobile bridge.
 // MacPasteboardBackend owns the macOS Objective-C path.
 //
-// Text get/set goes through an optional registered text provider FIRST, then macOS NSPasteboard, then the
-// mobile bridge. KhaozEngine.Windowing's AppWindow registers a GLFW-backed provider at startup (via
-// Clipboard.RegisterTextProvider); that is what makes text get/set work on Windows and Linux, and it is the
-// primary text path on macOS too (NSPasteboard stays as the fallback for windowless/headless consumers). The
-// SDL2 text path this code was ported with is gone: it needed an SDL video subsystem the GLFW host never
-// initialises, so it produced nothing on the shipped runtime.
-//
 // The native marshaling in this package is ported from SpaceGame's ClipboardInterop. The behavioural changes
 // from that source are (1) the dispatch methods delegate to the pure Dispatch* / BuildWindowsDib / ReadFromProvider /
 // WriteToProvider helpers so the ordering/fallback logic is testable without touching native code, (2) the
@@ -41,9 +34,15 @@ internal static class ClipboardInterop
     /// <summary>Delegate matching a try-get-text backend (<c>bool Backend(out string text)</c>).</summary>
     internal delegate bool TryGetTextBackend(out string text);
 
-    private static readonly object TextProviderLock = new();
-    private static Func<string?>? textProviderRead;
-    private static Func<string, bool>? textProviderWrite;
+    private static TextProviderRegistration? textProvider;
+
+    private sealed class TextProviderRegistration(Func<string?> read, Func<string, bool> write) : IDisposable
+    {
+        internal Func<string?> Read { get; } = read;
+        internal Func<string, bool> Write { get; } = write;
+
+        public void Dispose() => Interlocked.CompareExchange(ref textProvider, null, this);
+    }
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool OpenClipboard(IntPtr newOwner);
@@ -88,44 +87,33 @@ internal static class ClipboardInterop
         }
     }
 
-    // Registers the window-system text-clipboard provider (GLFW, wired by AppWindow). read() returns the
-    // clipboard text, or null when it could not read (e.g. GLFW not initialised) so dispatch falls through to
-    // the OS backends; write() returns true on success. Preferred over NSPasteboard / mobile for text get/set.
-    internal static void RegisterTextProvider(Func<string?> read, Func<string, bool> write)
+    internal static IDisposable RegisterTextProvider(Func<string?> read, Func<string, bool> write)
     {
-        lock (TextProviderLock)
-        {
-            textProviderRead = read;
-            textProviderWrite = write;
-        }
+        var registration = new TextProviderRegistration(read, write);
+        Volatile.Write(ref textProvider, registration);
+        return registration;
     }
 
-    // Removes any registered text provider. AppWindow calls this on dispose, before GLFW is torn down, so a
-    // stale window handle can never be dereferenced by a later clipboard call.
-    internal static void ClearTextProvider()
-    {
-        lock (TextProviderLock)
-        {
-            textProviderRead = null;
-            textProviderWrite = null;
-        }
-    }
+    internal static void ClearTextProvider() => Volatile.Write(ref textProvider, null);
 
     public static string TryGetClipboardText()
     {
         return DispatchGetText(
-            () => ReadFromProvider(textProviderRead),
+            ReadRegisteredText,
             OperatingSystem.IsMacOS(),
             MacPasteboardBackend.TryGetText,
             OperatingSystem.IsAndroid() || OperatingSystem.IsIOS(),
             TryGetClipboardTextMobile);
     }
 
+    internal static (bool Produced, string Text) ReadRegisteredText() =>
+        ReadFromProvider(Volatile.Read(ref textProvider)?.Read);
+
     public static bool TrySetClipboardText(string text)
     {
         return DispatchSetText(
             text,
-            () => WriteToProvider(textProviderWrite, text),
+            () => WriteToProvider(Volatile.Read(ref textProvider)?.Write, text),
             OperatingSystem.IsMacOS(),
             MacPasteboardBackend.TrySetText,
             OperatingSystem.IsAndroid() || OperatingSystem.IsIOS(),

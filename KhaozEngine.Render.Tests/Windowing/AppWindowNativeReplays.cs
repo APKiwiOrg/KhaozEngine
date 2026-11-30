@@ -1,0 +1,407 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+using KhaozEngine.Tests.Gpu;
+using KhaozEngine.Tests.Native;
+using KhaozEngine.Windowing;
+using Xunit;
+using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
+
+namespace KhaozEngine.Tests.Windowing;
+
+public partial class InputAccumulatorTests
+{
+    [NativeTheory]
+    [InlineData("focus")]
+    [InlineData("buffers")]
+    public Task Native_provider_publishes_ordered_edges_and_recovers_batches(string scenario) => Run(scenario);
+
+    internal static void ReplayNativeFocus()
+    {
+        using var window = CreateWindow("focus replay");
+        window.Show();
+        uint id = Window("focus replay");
+        Focus(id);
+        KeyDown(id, ScanCode.A);
+        PlatformReplayProcess.Pointer(id, 20, 30, button: true);
+        int step = 0;
+
+        window.Run(frame =>
+        {
+            var input = frame.Input;
+            Assert.True(input.TextInputAvailable);
+            switch (step++)
+            {
+                case 0:
+                    Assert.True(input.WindowFocused);
+                    Assert.True(input.WasPressed(Key.A));
+                    Assert.True(input.IsDown(MouseButton.Left));
+                    Assert.Empty(input.KeysRepeated);
+                    Assert.Equal(string.Empty, input.TextInput);
+                    KeyDown(id, ScanCode.A, repeat: true);
+                    Text(id, committed: false);
+                    Focus(0);
+                    break;
+                case 1:
+                    Assert.False(input.WindowFocused);
+                    Assert.True(input.WasRepeated(Key.A));
+                    Assert.False(input.WasPressed(Key.A));
+                    Assert.True(input.WasReleased(Key.A));
+                    Assert.True(input.WasReleased(MouseButton.Left));
+                    Assert.Empty(input.KeysDown);
+                    Assert.Empty(input.MouseDown);
+                    Assert.Equal(string.Empty, input.TextInput);
+                    Focus(id);
+                    KeyDown(id, ScanCode.KeypadEnter);
+                    Text(id, committed: true);
+                    break;
+                case 2:
+                    Assert.True(input.WindowFocused);
+                    Assert.True(input.WasPressed(Key.Enter));
+                    Assert.Empty(input.KeysRepeated);
+                    Assert.Equal("\u00e9\U0001f33f", input.TextInput);
+                    window.Close();
+                    break;
+                default: throw new InvalidOperationException("Unexpected replay frame.");
+            }
+        });
+        Assert.Equal(3, step);
+    }
+
+    internal static void ReplayNativeBuffers()
+    {
+        using var window = CreateWindow("overflow source");
+        using var secondary = CreateWindow("isolated recipient");
+        window.Show();
+        uint first = Window("overflow source");
+        uint second = Window("isolated recipient");
+        Focus(first);
+        KeyDown(first, ScanCode.A);
+        PlatformReplayProcess.Pointer(first, 12, 16, button: true);
+        Wheel(first, 40);
+        uint pad = AttachPad();
+        Assert.NotEqual(0u, pad);
+        SetPad(pad, true, short.MinValue);
+        int step = 0;
+
+        window.Run(frame =>
+        {
+            var input = frame.Input;
+            switch (step++)
+            {
+                case 0:
+                    Assert.True(input.IsDown(Key.A));
+                    Assert.True(input.IsDown(MouseButton.Left));
+                    var heldPad = Assert.Single(input.Gamepads);
+                    Assert.True(heldPad.IsDown(GamepadButton.A));
+                    Assert.Equal(new Vector2(0, -1), heldPad.LeftStick);
+                    Assert.Equal(10f, input.HorizontalScrollDelta);
+                    Assert.Equal(-30f, input.ScrollDelta);
+                    Assert.Equal(40, input.Gestures.Samples.Count);
+                    Assert.All(input.Gestures.Samples, sample =>
+                    {
+                        Assert.Equal(new Vector2(14, 19), sample.PositionPixels);
+                        Assert.Equal(new Vector2(0.25f, -0.75f), sample.ScrollDelta);
+                        Assert.True(sample.CommandDown);
+                    });
+                    var consumed = input.WithoutScroll();
+                    Assert.Empty(consumed.Gestures.Samples);
+                    Assert.Equal(0f, consumed.ScrollDelta);
+                    Assert.Equal(0f, consumed.HorizontalScrollDelta);
+                    Assert.Equal(0f, secondary.NativeInput.ScrollDelta);
+                    DetachPad(pad);
+                    Wheel(first, 1025);
+                    Wheel(second);
+                    Assert.Equal(0f, secondary.NativeInput.ScrollDelta);
+                    break;
+                case 1:
+                    Assert.True(input.WindowFocused);
+                    Assert.True(input.WasReleased(Key.A));
+                    Assert.True(input.WasReleased(MouseButton.Left));
+                    Assert.Empty(input.KeysDown);
+                    Assert.Empty(input.MouseDown);
+                    Assert.Empty(input.Gamepads);
+                    Assert.Empty(secondary.NativeInput.Gamepads);
+                    Assert.Equal(0f, input.ScrollDelta);
+                    Assert.Empty(input.Gestures.Samples);
+                    Assert.Equal(-0.75f, secondary.NativeInput.ScrollDelta);
+                    KeyDown(first, ScanCode.B);
+                    break;
+                case 2:
+                    Assert.True(input.WindowFocused);
+                    Assert.True(input.WasPressed(Key.B));
+                    Assert.False(input.WasReleased(Key.A));
+                    Assert.Equal(0f, secondary.NativeInput.ScrollDelta);
+                    window.Close();
+                    break;
+                default: throw new InvalidOperationException("Unexpected replay frame.");
+            }
+        });
+        Assert.Equal(3, step);
+    }
+}
+
+public sealed partial class InputAccumulatorPointsTests
+{
+    [NativeFact]
+    public Task Native_capture_anchors_hit_testing_and_resets_motion_at_transitions() => Run("capture", "dummy");
+
+    [NativeFact]
+    public Task Native_capture_refusal_preserves_live_uncaptured_input() => Run("capture-unsupported");
+
+    internal static void ReplayNativeCaptureUnavailable()
+    {
+        using var window = CreateWindow("uncaptured replay");
+        window.Show();
+        uint id = Window("uncaptured replay");
+        Focus(id);
+        PlatformReplayProcess.Pointer(id, 10, 20);
+        int step = 0;
+
+        window.Run(frame =>
+        {
+            if (step++ == 0)
+            {
+                window.SetPointerCaptured(true);
+                PlatformReplayProcess.Pointer(id, 24, 25, 14, 5);
+                return;
+            }
+
+            Assert.False(frame.Input.PointerCaptured);
+            Assert.Equal(new Vector2(24, 25), frame.Input.MousePosition);
+            Assert.Equal(new Vector2(14, 5), frame.Input.MouseDeltaPoints);
+            window.Close();
+        });
+        Assert.Equal(2, step);
+    }
+
+    internal static void ReplayNativeCapture()
+    {
+        using var window = CreateWindow("capture replay");
+        window.Show();
+        uint id = Window("capture replay");
+        Focus(id);
+        PlatformReplayProcess.Pointer(id, 10, 20, 10, 20);
+        KeyDown(id, ScanCode.A);
+        int step = 0;
+        var anchor = new Vector2(24, 25);
+
+        window.Run(frame =>
+        {
+            var input = frame.Input;
+            switch (step++)
+            {
+                case 0:
+                    Assert.Equal(new Vector2(10, 20), input.MousePosition);
+                    Assert.Equal(Vector2.Zero, input.MouseDeltaPoints);
+                    window.SetPointerCaptured(true);
+                    PlatformReplayProcess.Pointer(id, anchor.X, anchor.Y, 14, 5);
+                    break;
+                case 1:
+                    Assert.True(input.PointerCaptured);
+                    Assert.Equal(anchor, input.MousePosition);
+                    Assert.Equal(Vector2.Zero, input.MouseDelta);
+                    Assert.Equal(Vector2.Zero, input.MouseDeltaPoints);
+                    PlatformReplayProcess.Pointer(id, 100, 200, 3, -2);
+                    break;
+                case 2:
+                    Assert.True(input.PointerCaptured);
+                    Assert.Equal(anchor, input.MousePosition);
+                    Assert.Equal(new Vector2(3, -2), input.MouseDeltaPoints);
+                    Assert.Equal(input.MouseDeltaPoints, input.MouseDelta);
+                    KeyDown(id, ScanCode.A, repeat: true);
+                    Text(id, committed: false);
+                    Focus(0);
+                    PlatformReplayProcess.Pointer(id, 50, 29, 26, 4);
+                    break;
+                case 3:
+                    Assert.False(input.PointerCaptured);
+                    Assert.False(input.WindowFocused);
+                    Assert.True(input.WasRepeated(Key.A));
+                    Assert.True(input.WasReleased(Key.A));
+                    Assert.Equal(string.Empty, input.TextInput);
+                    Assert.Equal(Vector2.Zero, input.MouseDeltaPoints);
+                    Assert.Equal(new Vector2(50, 29), input.MousePosition);
+                    Focus(id);
+                    Text(id, committed: true);
+                    break;
+                case 4:
+                    Assert.False(input.PointerCaptured);
+                    Assert.True(input.WindowFocused);
+                    Assert.Equal("\u00e9\U0001f33f", input.TextInput);
+                    PlatformReplayProcess.Pointer(id, 53, 31, 3, 2);
+                    break;
+                case 5:
+                    Assert.Equal(new Vector2(53, 31), input.MousePosition);
+                    Assert.Equal(new Vector2(3, 2), input.MouseDelta);
+                    Assert.Equal(new Vector2(3, 2), input.MouseDeltaPoints);
+                    PlatformReplayProcess.Pointer(id, anchor.X, anchor.Y);
+                    break;
+                case 6:
+                    Assert.Equal(anchor, input.MousePosition);
+                    Assert.Equal(Vector2.Zero, input.MouseDelta);
+                    Assert.Equal(Vector2.Zero, input.MouseDeltaPoints);
+                    PlatformReplayProcess.Pointer(id, anchor.X + 4, anchor.Y - 2, 4, -2);
+                    break;
+                case 7:
+                    Assert.Equal(anchor + new Vector2(4, -2), input.MousePosition);
+                    Assert.Equal(new Vector2(4, -2), input.MouseDelta);
+                    Assert.Equal(new Vector2(4, -2), input.MouseDeltaPoints);
+                    window.Close();
+                    break;
+                default: throw new InvalidOperationException("Unexpected replay frame.");
+            }
+        });
+        Assert.Equal(8, step);
+    }
+}
+
+public partial class GamepadStateTests
+{
+    [NativeFact]
+    public Task Native_player_slot_reuse_is_isolated_from_the_disconnected_pad() => Run("gamepad");
+
+    internal static void ReplayNativeReconnect()
+    {
+        using var window = CreateWindow("gamepad replay");
+        uint pad = AttachPad();
+        Assert.NotEqual(0u, pad);
+        SetPad(pad, true, short.MinValue);
+        int step = 0;
+        try
+        {
+            window.Run(frame =>
+            {
+                var player = Assert.Single(frame.Input.Gamepads);
+                Assert.Equal(0, player.Index);
+                switch (step++)
+                {
+                    case 0:
+                        Assert.True(player.WasPressed(GamepadButton.A));
+                        Assert.Equal(new Vector2(0, -1), player.LeftStick);
+                        uint previous = pad;
+                        DetachPad(pad);
+                        pad = AttachPad();
+                        Assert.NotEqual(0u, pad);
+                        Assert.NotEqual(previous, pad);
+                        break;
+                    case 1:
+                        Assert.Empty(player.ButtonsDown);
+                        Assert.Empty(player.ButtonsReleased);
+                        Assert.Equal(Vector2.Zero, player.LeftStick);
+                        SetPad(pad, true, short.MaxValue);
+                        break;
+                    case 2:
+                        Assert.True(player.WasPressed(GamepadButton.A));
+                        Assert.Equal(new Vector2(0, 1), player.LeftStick);
+                        window.Close();
+                        break;
+                    default: throw new InvalidOperationException("Unexpected replay frame.");
+                }
+            });
+            Assert.Equal(3, step);
+        }
+        finally
+        {
+            if (pad != 0) DetachPad(pad);
+        }
+    }
+}
+
+public sealed partial class AppWindowDisposalTests
+{
+    [NativeFact]
+    public Task Native_disposal_is_owner_bound_and_last_window_shuts_down_the_session() => Run("disposal");
+
+    [NativeFact]
+    public Task Shipping_native_provider_refuses_presentation_on_the_offscreen_driver() =>
+        Run("shipping", fixture: false);
+
+    internal static void ReplayNativeDisposal()
+    {
+        Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
+        using var first = CreateWindow("first disposal");
+        Environment.SetEnvironmentVariable("KE_WINDOW_PROVIDER", null);
+        using var second = CreateWindow("second disposal");
+        Window("first disposal");
+        Window("second disposal");
+        Assert.NotEqual((0, 0), AppWindow.PrimaryScreenSize());
+
+        Exception? error = null;
+        var wrongOwner = new Thread(() => error = Record.Exception(first.Dispose));
+        wrongOwner.Start();
+        wrongOwner.Join();
+        Assert.Equal(WindowPlatformFailureReason.WrongOwner, Assert.IsType<NativeWindowException>(error).Reason);
+        Assert.True(first.Exists);
+        Window("first disposal");
+
+        first.Dispose();
+        first.Dispose();
+        Assert.False(first.Exists);
+        Assert.Equal(0u, FindWindow("first disposal"));
+        Window("second disposal");
+
+        second.Dispose();
+        Assert.Equal(0u, Initialized());
+        Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
+    }
+
+    [NativeFact]
+    public Task Native_loop_services_input_while_minimized_and_resizes_before_rendering_again() => Run("drawable");
+
+    internal static void ReplayNativeDrawable()
+    {
+        var resizeHistory = new List<(uint Width, uint Height)>();
+        (uint Width, uint Height)[]? firstDrawableSizes = null;
+        using var window = CreateWindow("drawable replay",
+            new FakeGpuDevice
+            {
+                OnResizeSwapchain = (width, height) => resizeHistory.Add((width, height)),
+                OnAcquireSwapchainFramebuffer = () => firstDrawableSizes ??= resizeHistory.ToArray(),
+            });
+        window.RendererInitializesSwapchain = false;
+        window.Show();
+        uint id = Window("drawable replay");
+        Focus(id);
+        Minimized(id, true);
+        int step = 0;
+        window.Run(frame =>
+        {
+            switch (step++)
+            {
+                case 0:
+                    Assert.True(frame.RenderSuppressed);
+                    Assert.Equal((0, 0), (frame.Width, frame.Height));
+                    Assert.Empty(resizeHistory);
+                    window.Resize(72, 54);
+                    window.Resize(96, 72);
+                    KeyDown(id, ScanCode.C);
+                    break;
+                case 1:
+                    Assert.True(frame.RenderSuppressed);
+                    Assert.True(frame.Input.WasPressed(Key.C));
+                    Assert.Empty(resizeHistory);
+                    Minimized(id, false);
+                    break;
+                case 2:
+                    Assert.False(frame.RenderSuppressed);
+                    Assert.Equal((96, 72), (frame.Width, frame.Height));
+                    Assert.Equal(new[] { (96u, 72u) }, firstDrawableSizes);
+                    window.Close();
+                    break;
+                default: throw new InvalidOperationException("Unexpected replay frame.");
+            }
+        });
+        Assert.Equal(3, step);
+    }
+
+    internal static void ReplayNativeHandleRefusal()
+    {
+        var unsupported = Assert.ThrowsAny<NotSupportedException>(() => new AppWindow("offscreen", 64, 48));
+        Assert.Equal(NativeWindowHandleFailureReason.NoNativeHandles,
+            Assert.IsType<NativeWindowHandleException>(unsupported).Reason);
+        Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
+    }
+}

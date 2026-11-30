@@ -7,6 +7,7 @@ khaoz_platform_window_focus
 khaoz_platform_window_hide
 khaoz_platform_window_metrics
 khaoz_platform_window_minimize
+khaoz_platform_window_native_handles
 khaoz_platform_window_poll
 khaoz_platform_window_restore
 khaoz_platform_window_set_bordered

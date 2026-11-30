@@ -105,6 +105,16 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_metrics(khaoz_platform_window* win
     });
 }
 
+khaoz_status KHAOZ_CALL khaoz_platform_window_native_handles(khaoz_platform_window* window,
+                                                             khaoz_platform_native_handles* handles) {
+    if (handles == nullptr)
+        return invalid("Native window handles output is required");
+    *handles = {};
+    return with_window(window, &handles->result, [&](Runtime&, Window& live, khaoz_platform_result&) {
+        return khaoz::platform::native_handles(live.native, *handles);
+    });
+}
+
 khaoz_status KHAOZ_CALL khaoz_platform_window_show(khaoz_platform_window* window, uint32_t activate,
                                                    khaoz_platform_result* result) {
     return window_control(window, result,

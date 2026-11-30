@@ -47,11 +47,19 @@ def approval_entries(document, head, recipes):
     return entries
 
 
+def approved_windows(workload, entries):
+    return Counter((campaign_key(entry), window) for entry in entries if entry["workload"] == workload
+                   for window in range(1, entry["windows"] + 1))
+
+
+def campaign_window(run):
+    return campaign_key(run.campaign), run.campaign["window"]
+
+
 def approved_runs(workload, entries, runs):
-    expected = Counter((campaign_key(entry), window) for entry in entries if entry["workload"] == workload
-                       for window in range(1, entry["windows"] + 1))
     selected = [run for run in runs if run.campaign["workload"] == workload]
-    observed = Counter((campaign_key(run.campaign), run.campaign["window"]) for run in selected)
+    expected = approved_windows(workload, entries)
+    observed = Counter(map(campaign_window, selected))
     require(expected and expected == observed, "missing_campaign",
             f"{workload}: missing windows {list((expected - observed).elements())}, "
             f"unapproved or duplicate windows {list((observed - expected).elements())}")

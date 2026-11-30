@@ -77,9 +77,11 @@ The physics determinism-off variant provides the flag comparison. Cloth builds a
 reference host for each pass with matching probe settings. The scoring build checks the
 compiled adapter, cost tool and fallback DLLs for attribution members. The receipt attests
 each managed cloth probe configuration. The job stamps and uploads the scoring artifact
-before building or running attribution. The collector authenticates all approved cost
-runs before grading. The receipt keeps the verified artifacts and reports a failure
-with its run. Qualification requires both passes for each approved run.
+before building or running attribution. The collector attempts to authenticate the
+available archives from each supplied run in an approved window. It retains verified
+evidence and records run failures in the receipt even when the campaign is ineligible.
+A missing, duplicate or unapproved window, or an incomplete attempt, holds the bar.
+Qualification requires both passes for each approved cost run.
 
 Cloth uses the two-support owner and 31 layered peers in the 32-wearer cohort. The untimed
 receipt keeps distinct layered frame-zero controls and the 60 Hz reference endpoint refusal.

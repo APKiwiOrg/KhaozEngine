@@ -2,7 +2,7 @@
 """Collect the evidence for the six Jolt adoption bars from exact-head Actions runs."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from fnmatch import fnmatchcase
 import io
 import json
@@ -22,8 +22,9 @@ from campaign import parse_ref
 from candidate_inventory import SUITES, trx_rows, verify_inventory
 from cost_evidence import COST_PROOF_ERRORS, cost_proof_error, verify_cost
 from evidence_checks import (
-    EvidenceError, approval_entries, approved_runs, cloth_attribution, cloth_controls, cloth_score, physics_attribution,
-    physics_schedule, reference_endpoint_refusal, require, timing, trace_recipe_ticks, verify_trace,
+    EvidenceError, approval_entries, approved_runs, approved_windows, campaign_window, cloth_attribution,
+    cloth_controls, cloth_score, physics_attribution, physics_schedule, reference_endpoint_refusal,
+    require, timing, trace_recipe_ticks, verify_trace,
 )
 from pr_attribution import (
     CAMPAIGN_PATH, WORKFLOW_PATH, attribution, pr_entry, require_complete_jobs, select_pr_runs,
@@ -66,7 +67,6 @@ class Actions:
         require(run["head_sha"] == self.head, "foreign_head", f"Run {identifier} has a different head")
         require(run["event"] == event and workflow_path(run) == (CAMPAIGN_PATH if event == "push" else WORKFLOW_PATH),
                 "wrong_workflow", f"Run {identifier} is not the selected spike event")
-        require(run["status"] == "completed", "incomplete_run", f"Run {identifier} is still in progress")
         return run
 
     def artifacts(self, run, jobs):
@@ -111,12 +111,14 @@ class RunArtifacts:
         self.api = api
         self.run = run
         self.jobs = {job["name"]: job for job in jobs}
-        require(len(self.jobs) == len(jobs), "incomplete_run", "Selected attempt repeats a job display name")
+        self.duplicate_jobs = {name for name, count in Counter(job["name"] for job in jobs).items() if count > 1}
         self.artifacts = defaultdict(list)
         for artifact in artifacts:
             self.artifacts[artifact["name"]].append(artifact)
         self.proof = {}
+        self.campaign_failure = None
         self.cost_failure = None
+        self.trace_failure = None
         self.package = None
         self.pr_event = None
         self.campaign = parse_ref("refs/heads/" + run["head_branch"]) if run["event"] == "push" else None
@@ -144,6 +146,7 @@ class RunArtifacts:
         manifest = json.loads(archive.read(path))
         require(manifest["source"] == self.api.head, "foreign_head", f"{name} has a different source")
         job_name = self.display_name(job_name)
+        require(job_name not in self.duplicate_jobs, "incomplete_run", f"{job_name} repeats in the selected attempt")
         job = self.jobs.get(job_name)
         producer = {
             "native": "native-build", "feed": "native-pack", "smoke": "native-smoke",
@@ -183,6 +186,8 @@ class RunArtifacts:
         return manifest
 
     def require_attempt(self):
+        require(self.run["status"] == "completed", "incomplete_run", f"Run {self.run['id']} is still in progress")
+        require(not self.duplicate_jobs, "incomplete_run", "Selected attempt repeats a job display name")
         package = {f"Build: native-{rid}" for rid in NATIVE_FILES} | {"Package: native"}
         inactive = set()
         if self.campaign is None:
@@ -435,9 +440,10 @@ def first_tick_difference(expected, actual):
     return None
 
 
-def verify_traces(evidence, recipe, expected_ticks, reference=None):
+def verify_traces(evidence, recipe, expected_ticks):
     package = validate_feed(evidence)
     verify_package_run(evidence, package, smoke=False)
+    reference = None
     for rid in NATIVE_FILES:
         name = f"trace-repeat-{rid}"
         job = f"Test: {name}"
@@ -459,23 +465,48 @@ def verify_traces(evidence, recipe, expected_ticks, reference=None):
     return reference
 
 
-def collect_cost_passes(campaigns, entries, workload, recipes):
-    variants = ("on", "off") if workload == "physics" else ("on",)
-    selected = approved_runs(workload, entries, campaigns)
-    require({(run.campaign["host"], run.campaign["determinism"]) for run in selected} ==
-            {(rid, variant) for rid in COST_HOSTS for variant in variants},
-            "missing_campaign", f"{workload}: approval must cover both hosts and required determinism variants")
-    passes, failures = [], []
-    for run in selected:
-        rid, variant = run.campaign["host"], run.campaign["determinism"]
+def failure_record(error):
+    return {"reason": error.reason, "detail": str(error)}
+
+
+def collect_campaign_passes(campaigns, entries, workload, read):
+    expected = approved_windows(workload, entries)
+    selected = [run for run in campaigns if run.campaign["workload"] == workload]
+    observed = Counter(map(campaign_window, selected))
+    distinct = {run.run["id"]: run for run in selected}.values()
+    passes, proof_failures, eligibility_failures = [], [], []
+    for run in distinct:
+        if campaign_window(run) not in expected:
+            continue
         try:
-            passes.append((run, verify_cost(run, workload, rid, variant, recipes[workload])))
-        except COST_PROOF_ERRORS as error:
+            passes.append((run, read(run)))
+        except (*COST_PROOF_ERRORS, ElementTree.ParseError) as error:
             failure = cost_proof_error(error)
-            run.cost_failure = {"reason": failure.reason, "detail": str(failure)}
-            failures.append(failure)
-    if failures:
-        raise failures[0]
+            if workload == "trace":
+                run.trace_failure = failure_record(failure)
+            else:
+                run.cost_failure = failure_record(failure)
+            proof_failures.append(failure)
+    for run in distinct:
+        window = campaign_window(run)
+        try:
+            require(window in expected, "missing_campaign", f"Run {run.run['id']} is outside the approved windows")
+            require(observed[window] <= expected[window], "missing_campaign",
+                    f"Run {run.run['id']} repeats an approved window")
+            run.require_attempt()
+        except EvidenceError as error:
+            run.campaign_failure = failure_record(error)
+            eligibility_failures.append(error)
+    approved_runs(workload, entries, selected)
+    if eligibility_failures:
+        raise eligibility_failures[0]
+    if workload != "trace":
+        variants = ("on", "off") if workload == "physics" else ("on",)
+        require({(run.campaign["host"], run.campaign["determinism"]) for run in selected} ==
+                {(rid, variant) for rid in COST_HOSTS for variant in variants},
+                "missing_campaign", f"{workload}: approval must cover both hosts and required determinism variants")
+    if proof_failures:
+        raise proof_failures[0]
     return passes
 
 
@@ -552,7 +583,7 @@ def grade_cloth(passes):
             require(result["wholeWindowAvailable"] and not result["unavailablePhases"],
                     "missing_cost_window", " ".join(result["unavailablePhases"]) or "Full renderer preparation is absent")
         except EvidenceError as error:
-            run.cost_failure = {"reason": error.reason, "detail": str(error)}
+            run.cost_failure = failure_record(error)
             failures.append(error)
     if failures:
         raise failures[0]
@@ -565,29 +596,50 @@ def collect(api, pr_id, campaign_ids, approval=None):
     warm = json.loads(fixture_data["physics"])["warmTicks"]
     entries = approval_entries(approval, api.head, recipes) if approval is not None else []
 
-    def load(run_id, event):
-        run = api.workflow(run_id, event)
+    def load(run):
         evidence = api.artifacts(run, api.jobs(run))
-        evidence.require_attempt()
         if evidence.campaign:
             evidence.recipe = recipes[evidence.campaign["workload"]]
         return evidence
 
-    primary = load(pr_id, "pull_request")
-    campaigns = [load(run_id, "push") for run_id in campaign_ids]
-    costs = {}
-    for workload in ("physics", "cloth"):
+    primary = load(api.workflow(pr_id, "pull_request"))
+    primary.require_attempt()
+    loaded, unreadable = {}, {}
+    for run_id in dict.fromkeys(campaign_ids):
+        metadata = {}
         try:
-            costs[workload] = collect_cost_passes(campaigns, entries, workload, recipes)
+            metadata = api.workflow(run_id, "push")
+            loaded[run_id] = load(metadata)
+        except COST_PROOF_ERRORS as error:
+            unreadable[str(run_id)] = {
+                "url": metadata.get("html_url"), "event": "push", "attempt": metadata.get("run_attempt"),
+                "conclusion": metadata.get("conclusion"), "artifacts": {}, "campaign": None,
+                "campaign_failure": failure_record(cost_proof_error(error)),
+            }
+    campaigns = [loaded[run_id] for run_id in campaign_ids if run_id in loaded]
+
+    def read_cost(run):
+        workload, rid, variant = (run.campaign[key] for key in ("workload", "host", "determinism"))
+        return verify_cost(run, workload, rid, variant, recipes[workload])
+
+    collected = {}
+    readers = {"physics": read_cost, "cloth": read_cost,
+               "trace": lambda run: verify_traces(run, recipes["trace"], expected_ticks)}
+    for workload, reader in readers.items():
+        try:
+            collected[workload] = collect_campaign_passes(campaigns, entries, workload, reader)
         except EvidenceError as error:
-            costs[workload] = error
+            collected[workload] = error
     rows = []
     details = {}
 
-    def verified_costs(workload):
-        passes = costs[workload]
+    def verified_passes(workload):
+        passes = collected[workload]
         if isinstance(passes, EvidenceError):
             raise passes
+        if unreadable:
+            failure = next(iter(unreadable.values()))["campaign_failure"]
+            raise EvidenceError(failure["reason"], failure["detail"])
         return passes
 
     def bar(number, reproduce, *checks):
@@ -616,9 +668,11 @@ def collect(api, pr_id, campaign_ids, approval=None):
                 f"Attributed PR wall time was {result['attributed_upper_bound_seconds']:.0f} seconds")
 
     def traces():
-        reference = None
-        for run in approved_runs("trace", entries, campaigns):
-            reference = verify_traces(run, recipes["trace"], expected_ticks, reference)
+        passes = verified_passes("trace")
+        _, reference = passes[0]
+        for run, ticks in passes[1:]:
+            difference = first_tick_difference(reference, ticks)
+            require(not difference, "trace_mismatch", f"Run {run.run['id']}: {difference}")
 
     def cloth_blockers():
         raise EvidenceError("cloth_blockers", "Closing-contact velocity and backstop friction defects still require a fix")
@@ -628,22 +682,24 @@ def collect(api, pr_id, campaign_ids, approval=None):
 
     bar(1, "tools/JoltSpike/evidence/test-candidate.sh", packaged_candidate)
     bar(2, "Approved physics campaign refs and tools/JoltSpike/evidence/run-cost.sh",
-        lambda: grade_physics(verified_costs("physics"), warm, details.setdefault("flag_on_minus_off_ns", {})))
+        lambda: grade_physics(verified_passes("physics"), warm, details.setdefault("flag_on_minus_off_ns", {})))
     bar(3, "Approved trace campaign refs and tools/JoltSpike/evidence/run-trace.sh", traces)
     bar(4, "Offline build, native package and clean RID smoke jobs in m3-jolt-spike.yml", packages, attribution)
     bar(5, "Native lint and native ASan/UBSan jobs in m3-jolt-spike.yml", lambda: verify_guards(primary))
     bar(6, "Strict cape qualification and approved cloth campaign refs",
-        lambda: verify_cloth(primary, validate_feed(primary)), lambda: verify_cloth_control(primary),
-        lambda: grade_cloth(verified_costs("cloth")), cloth_blockers)
+        lambda: grade_cloth(verified_passes("cloth")),
+        lambda: verify_cloth(primary, validate_feed(primary)), lambda: verify_cloth_control(primary), cloth_blockers)
 
-    runs = {}
-    for run in [primary, *campaigns]:
+    runs = dict(unreadable)
+    for run in [primary, *loaded.values()]:
         runs[str(run.run["id"])] = {
             "url": run.run["html_url"], "event": run.run["event"], "attempt": run.run["run_attempt"],
             "conclusion": run.run["conclusion"], "artifacts": run.proof, "campaign": run.campaign,
         }
-        if run.cost_failure is not None:
-            runs[str(run.run["id"])]["cost_failure"] = run.cost_failure
+        for key in ("campaign_failure", "cost_failure", "trace_failure"):
+            failure = getattr(run, key)
+            if failure is not None:
+                runs[str(run.run["id"])][key] = failure
     pr_heads = set(details.get("pr_attribution", {}).get("check_suite_heads", []))
     pr_heads.update(manifest["event_sha"] for artifact in primary.proof.values()
                     for manifest in artifact.get("manifests", {}).values())
@@ -722,8 +778,6 @@ def main():
         parser.error("--repo must be OWNER/REPO")
     if not re.fullmatch("[0-9a-f]{40}", args.head):
         parser.error("--head must be a full lower-case Git SHA")
-    if len(set(args.campaign_run)) != len(args.campaign_run):
-        parser.error("A campaign run can only be supplied once")
     if args.campaign_run and not args.approval:
         parser.error("Campaign runs require --approval")
 

@@ -103,10 +103,10 @@ def cloth_fixture(sizes, failed_baseline=False):
             "observations": observations, "samples": samples}
 
 
-def cloth_cost_archives(rid, run_id, recipe):
+def cloth_cost_archives(rid, run_id, recipe, *, window=1):
     from campaign import parse_ref
 
-    ref = f"refs/heads/m3-campaign/cloth/{rid}/on/3/w1"
+    ref = f"refs/heads/m3-campaign/cloth/{rid}/on/3/w{window}"
     isa = "NEON" if rid == "osx-arm64" else "SSE2"
     flags = 27 if rid == "osx-arm64" else 23
     digest = collector.sha256(recipe)
@@ -407,7 +407,9 @@ class RoundTwoContracts(unittest.TestCase):
                     "campaigns": [{"workload": "cloth", "host": "linux-x64", "determinism": "on", "samples": 3, "windows": 1}]}
 
         by_path = {path: recipes[key] for key, path in collector.FIXTURES.items()}
-        with patch.object(collector, "recipe_blob", side_effect=lambda _, path: by_path[path]), \
-                self.assertRaises(collector.EvidenceError) as caught:
-            collector.collect(Attempt(stale), 12, [13], approval)
-        self.assertEqual(caught.exception.reason, "incomplete_run")
+        with patch.object(collector, "recipe_blob", side_effect=lambda _, path: by_path[path]):
+            receipt = collector.collect(Attempt(stale), 12, [13], approval)
+        bar = next(row for row in receipt["bars"] if row["bar"] == 6)
+        self.assertEqual(bar["status"], "Hold")
+        self.assertEqual(bar["reason"], "incomplete_run")
+        self.assertEqual(receipt["runs"]["13"]["campaign_failure"]["reason"], "incomplete_run")

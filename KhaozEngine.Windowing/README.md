@@ -445,7 +445,7 @@ The stock Silk.NET and GLFW path does not load the native runtime for windowing.
 create and run the native window on the process main thread. On all desktop platforms, keep
 window operations and disposal on the UI owner thread.
 Windows that cannot supply native presentation handles throw `NativeWindowHandleException`, a
-`NotSupportedException` with reason `NoNativeHandles`.
+`NotSupportedException` with reason `NativeWindowHandleFailureReason.NoNativeHandles`.
 
 One blocking `Run` pumps SDL once per iteration and takes a separate input snapshot for each
 live window. Only the active window runs frame callbacks. The candidate feeds the same

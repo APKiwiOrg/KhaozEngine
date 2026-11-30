@@ -231,15 +231,21 @@ public sealed partial class InputAccumulatorPointsTests
                     Assert.False(input.PointerCaptured);
                     Assert.True(input.WindowFocused);
                     Assert.Equal("\u00e9\U0001f33f", input.TextInput);
-                    PlatformReplayProcess.Pointer(id, anchor.X, anchor.Y);
+                    PlatformReplayProcess.Pointer(id, 53, 31, 3, 2);
                     break;
                 case 5:
+                    Assert.Equal(new Vector2(53, 31), input.MousePosition);
+                    Assert.Equal(new Vector2(3, 2), input.MouseDelta);
+                    Assert.Equal(new Vector2(3, 2), input.MouseDeltaPoints);
+                    PlatformReplayProcess.Pointer(id, anchor.X, anchor.Y);
+                    break;
+                case 6:
                     Assert.Equal(anchor, input.MousePosition);
                     Assert.Equal(Vector2.Zero, input.MouseDelta);
                     Assert.Equal(Vector2.Zero, input.MouseDeltaPoints);
                     PlatformReplayProcess.Pointer(id, anchor.X + 4, anchor.Y - 2, 4, -2);
                     break;
-                case 6:
+                case 7:
                     Assert.Equal(anchor + new Vector2(4, -2), input.MousePosition);
                     Assert.Equal(new Vector2(4, -2), input.MouseDelta);
                     Assert.Equal(new Vector2(4, -2), input.MouseDeltaPoints);
@@ -248,7 +254,7 @@ public sealed partial class InputAccumulatorPointsTests
                 default: throw new InvalidOperationException("Unexpected replay frame.");
             }
         });
-        Assert.Equal(7, step);
+        Assert.Equal(8, step);
     }
 }
 
@@ -394,7 +400,7 @@ public sealed partial class AppWindowDisposalTests
     internal static void ReplayNativeHandleRefusal()
     {
         var unsupported = Assert.ThrowsAny<NotSupportedException>(() => new AppWindow("offscreen", 64, 48));
-        Assert.Equal(WindowPlatformFailureReason.NoNativeHandles,
+        Assert.Equal(NativeWindowHandleFailureReason.NoNativeHandles,
             Assert.IsType<NativeWindowHandleException>(unsupported).Reason);
         Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
     }

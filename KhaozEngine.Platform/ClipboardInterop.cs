@@ -9,8 +9,6 @@ namespace KhaozEngine.Platform;
 // provider/fallback spine, Windows DIB marshaling and the reflection-resolved mobile bridge.
 // MacPasteboardBackend owns the macOS Objective-C path.
 //
-// Text get/set tries the registered window provider, macOS NSPasteboard, then the mobile bridge.
-//
 // The native marshaling in this package is ported from SpaceGame's ClipboardInterop. The behavioural changes
 // from that source are (1) the dispatch methods delegate to the pure Dispatch* / BuildWindowsDib / ReadFromProvider /
 // WriteToProvider helpers so the ordering/fallback logic is testable without touching native code, (2) the

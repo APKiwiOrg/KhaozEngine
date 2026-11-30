@@ -161,6 +161,9 @@ Backend dispatch:
   PNG (no reliable image-paste path), so it returns `false`.
 - **RGBA32 image:** Windows only, written as a bottom-up `CF_DIB`. Other platforms return `false`.
 
+`RegisterTextProvider(read, write)` replaces the active text provider. A `null` read result, a `false`
+write result, or a provider exception allows the platform fallbacks to run.
+
 The `user32` / `kernel32` / `libobjc` entry points are resolved at runtime by the host process. When a
 backend (or the GLFW provider) is missing the call falls through and ultimately returns the empty/`false`
 result rather than throwing.

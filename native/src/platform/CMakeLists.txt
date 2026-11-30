@@ -49,6 +49,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     khaoz_sdl_add_linux_joystick()
 elseif(APPLE)
     list(APPEND required_sdl_features HAVE_COCOA)
+    include(cocoa-sdl.cmake)
+    khaoz_sdl_patch_cocoa_window()
 elseif(MSVC)
     list(APPEND required_sdl_features SDL_VIDEO_DRIVER_WINDOWS SDL_JOYSTICK_RAWINPUT SDL_JOYSTICK_XINPUT
          SDL_JOYSTICK_WGI SDL_JOYSTICK_DINPUT HAVE_DXGI_H HAVE_DXGI1_6_H HAVE_TPCSHRD_H HAVE_ROAPI_H

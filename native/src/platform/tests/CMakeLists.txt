@@ -8,6 +8,17 @@ foreach(case IN ITEMS WindowAbiLifecycle WindowAbiOffscreenHandles WindowAbiOrde
     khaoz_add_doctest(platform.${case} 1 --test-suite=platform --test-case=${case})
 endforeach()
 
+if(APPLE)
+    enable_language(OBJC)
+    add_executable(khaoz_native_cocoa_deferred_warp test_cocoa_deferred_warp.m)
+    target_compile_options(khaoz_native_cocoa_deferred_warp PRIVATE -fobjc-arc)
+    target_link_libraries(khaoz_native_cocoa_deferred_warp PRIVATE SDL3::SDL3-static khaoz_native_warnings)
+    set_property(TARGET khaoz_native_cocoa_deferred_warp PROPERTY LINKER_LANGUAGE CXX)
+    if("$ENV{KE_NATIVE_COCOA_WARP_TESTS}" STREQUAL "1")
+        add_test(NAME platform.CocoaDeferredWarp COMMAND khaoz_native_cocoa_deferred_warp)
+    endif()
+endif()
+
 add_executable(khaoz_native_sdl_dependency_probe sdl_dependency_probe.c)
 target_link_libraries(khaoz_native_sdl_dependency_probe PRIVATE SDL3::SDL3-static khaoz_native_warnings)
 

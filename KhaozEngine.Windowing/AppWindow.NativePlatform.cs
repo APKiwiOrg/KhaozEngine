@@ -265,13 +265,13 @@ public sealed partial class AppWindow
     static unsafe void CheckNative(int status, khaoz_platform_result result, string operation)
     {
         if (status == (int)KHAOZ_OK) return;
-        var reason = (khaoz_platform_reason)result.reason switch
+        var nativeReason = (khaoz_platform_reason)result.reason;
+        var reason = nativeReason switch
         {
             KHAOZ_PLATFORM_REASON_NO_VIDEO_DRIVER => WindowPlatformFailureReason.NoVideoDriver,
             KHAOZ_PLATFORM_REASON_NO_DISPLAY => WindowPlatformFailureReason.NoDisplay,
             KHAOZ_PLATFORM_REASON_WRONG_OWNER => WindowPlatformFailureReason.WrongOwner,
             KHAOZ_PLATFORM_REASON_STALE_HANDLE => WindowPlatformFailureReason.StaleWindow,
-            KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES => WindowPlatformFailureReason.NoNativeHandles,
             _ => WindowPlatformFailureReason.OperationFailed,
         };
         Span<sbyte> buffer = stackalloc sbyte[512];
@@ -280,7 +280,7 @@ public sealed partial class AppWindow
             khaoz_last_error_message(bytes, (uint)buffer.Length);
             var detail = Marshal.PtrToStringUTF8((nint)bytes);
             var message = $"Could not {operation}. {detail}";
-            if (reason == WindowPlatformFailureReason.NoNativeHandles)
+            if (nativeReason == KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES)
                 throw new NativeWindowHandleException(message);
             throw new NativeWindowException(reason, message);
         }

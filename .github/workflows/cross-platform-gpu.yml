@@ -854,8 +854,10 @@ jobs:
         env:
           BUILD_TARGET: ${{ steps.build-inputs.outputs.target }}
 
+      # Only main saves. PR runs restore main's entry, because a 1.2 GB copy per PR ref pushed the repository
+      # past its Actions cache limit and evicted other jobs' caches.
       - name: Save the NuGet package cache
-        if: runner.os == 'Windows' && matrix.primary == '1' && steps.nuget-cache.outputs.cache-hit != 'true'
+        if: runner.os == 'Windows' && matrix.primary == '1' && steps.nuget-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

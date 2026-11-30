@@ -639,7 +639,9 @@ default configuration, which is Debug. A build guard rejects any Debug output on
 Native matrix and sync builds use `scripts/build-release-tests.sh`, including reduced shard solutions.
 Engine shards do not build the outside-solution renderer tooling or its offline verifier. The explicit
 `Renderer.Perf.Tooling.Tests` target owns that process-test prerequisite.
-The Windows-only NuGet cache still excludes every KhaozEngine extraction. The
+The Windows-only NuGet cache still excludes every KhaozEngine extraction, and only runs on `main` save it,
+because a 1.2 GB copy per PR ref pushed the repository past its Actions cache limit and evicted other
+caches. PR runs restore the entry `main` saved. The
 [measurement record](verification/2026-10-18-gpu-shard-build-cost-1472.md) compares scoped builds with per-OS
 output sharing.
 

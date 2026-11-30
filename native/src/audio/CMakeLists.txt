@@ -27,10 +27,20 @@ if(NOT WIN32)
     target_link_libraries(khaoz_audio_vorbis PRIVATE m)
 endif()
 
+set(miniaudio_source "${vendor}/miniaudio")
+set(miniaudio_alsa "${CMAKE_CURRENT_BINARY_DIR}/miniaudio-alsa")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR BUILD_TESTING)
+    include(alsa-miniaudio.cmake)
+    khaoz_miniaudio_alsa_wait("${miniaudio_source}/miniaudio.h" "${miniaudio_alsa}")
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(miniaudio_source "${miniaudio_alsa}")
+endif()
+
 add_library(khaoz_audio_miniaudio STATIC device.cpp miniaudio_decoders.cpp mp3_stream.cpp wav_chunks.cpp)
 target_link_libraries(khaoz_audio_miniaudio PRIVATE khaoz_native_warnings Threads::Threads ${CMAKE_DL_LIBS})
 target_include_directories(khaoz_audio_miniaudio PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_include_directories(khaoz_audio_miniaudio SYSTEM PRIVATE "${vendor}/miniaudio")
+target_include_directories(khaoz_audio_miniaudio SYSTEM PRIVATE "${miniaudio_source}")
 target_compile_definitions(khaoz_audio_miniaudio PRIVATE
     "$<$<PLATFORM_ID:Windows>:NOMINMAX>"
     MA_ENABLE_ONLY_SPECIFIC_BACKENDS MA_ENABLE_WASAPI MA_ENABLE_COREAUDIO MA_ENABLE_PULSEAUDIO MA_ENABLE_ALSA

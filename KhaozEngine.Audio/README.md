@@ -104,10 +104,10 @@ runtime refusal throws `NativeAudioException` with a `Reason`, `RuntimeIdentifie
 After a successful open, the follower can replace a lost or changed default output while
 keeping admitted loops, gains, pause state and queued PCM. The audio system keeps accepting
 controls while the output is absent. A successful reopen is reported on the next `Update`, including
-switches between devices on the same backend. On ALSA, `default` is a PCM configuration alias
-with no default-change notification. Configuration edits take effect on reopen after device loss,
-on an explicit reopen or at the next start, as with stock OpenAL. Frames already handed to the OS
-can be lost during unplug.
+switches between devices on the same backend. The ALSA fallback follows device loss only.
+ALSA's `default` PCM is a configuration alias with no default-change notification. Changes
+take effect after device loss or in a fresh process. Frames already handed to the OS can be
+lost during unplug.
 
 ## Refusals
 

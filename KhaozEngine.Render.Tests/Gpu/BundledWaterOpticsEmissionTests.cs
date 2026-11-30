@@ -10,6 +10,9 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class BundledWaterOpticsEmissionTests
 {
+    const string ArithmeticDispatch = "if(operation==0){result=opticsAdd(left,right);}else{" +
+        "if(operation==1){result=opticsMul(left,right);}else{result=opticsDiv(left,right);}}";
+
     static readonly string[] Slots = ["dx", "dz", "ex", "ez", "px", "pz", "first", "second",
         "det", "bn", "cn", "wb", "wc", "db", "dc", "depthBits"];
 
@@ -66,6 +69,30 @@ public sealed class BundledWaterOpticsEmissionTests
     }
 
     [Theory]
+    [InlineData("water.triangle", "hlsl")]
+    [InlineData("water.triangle", "msl")]
+    [InlineData("water.triangle", "spirv")]
+    [InlineData("water.clipmap-triangle", "hlsl")]
+    [InlineData("water.clipmap-triangle", "msl")]
+    [InlineData("water.clipmap-triangle", "spirv")]
+    public void EmissionRejectsAnOverwriteOfTheSelectedQuotient(string id, string carrier)
+    {
+        var fragment = Render3DShaderBundle.Get(id).Fragment;
+        if (carrier == "spirv")
+        {
+            byte[] mutant = WaterOpticsQuotientSpirv.WithOverwrittenQuotient(fragment.Spirv.Span);
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => WaterOpticsQuotientSpirv.Verify(mutant));
+            return;
+        }
+
+        string source = Normalize(carrier == "hlsl" ? fragment.Hlsl : fragment.Msl);
+        Assert.Single(Regex.Matches(source, Regex.Escape(ArithmeticDispatch)));
+        string changed = source.Replace(ArithmeticDispatch, ArithmeticDispatch + "if(operation==2){result=0;}",
+            StringComparison.Ordinal);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => VerifyText(changed));
+    }
+
+    [Theory]
     [InlineData("water.triangle", false)]
     [InlineData("water.triangle", true)]
     [InlineData("water.clipmap-triangle", false)]
@@ -118,8 +145,8 @@ public sealed class BundledWaterOpticsEmissionTests
     {
         string interpolate = Function(source, "opticsInterpolate");
         Assert.Contains("if(step<23)", interpolate);
-        Assert.Contains("if(operation==0){result=opticsAdd(left,right);}else{" +
-            "if(operation==1){result=opticsMul(left,right);}else{result=opticsDiv(left,right);}}", interpolate);
+        string slotWrites = string.Concat(Slots.Select((slot, index) => $"if(destination=={index}){{{slot}=result;}}"));
+        Assert.Contains("uintresult;" + ArithmeticDispatch + slotWrites, interpolate);
         Assert.Equal("depthBits", ReturnExpressions(interpolate).Last());
         Assert.DoesNotMatch(@"\buint\w*\[16\]", interpolate);
         VerifySchedule(interpolate);
@@ -191,7 +218,6 @@ public sealed class BundledWaterOpticsEmissionTests
         {
             string slot = Slots[i];
             Assert.Contains($"uint{slot}=0;", interpolate);
-            Assert.Contains($"if(destination=={i}){{{slot}=result;}}", interpolate);
             Assert.Equal(2, Regex.Matches(interpolate, @"\b(?:uint)?" + slot + @"=(?!=)").Count);
         }
     }

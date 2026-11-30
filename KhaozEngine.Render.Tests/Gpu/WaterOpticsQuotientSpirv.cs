@@ -11,7 +11,7 @@ internal static class WaterOpticsQuotientSpirv
     const uint Constant = 43, Load = 61, Store = 62, IAdd = 128, ISub = 130;
     const uint IEqual = 170, INotEqual = 171, UGreater = 172, UGreaterEqual = 174, ULess = 176, SLess = 177;
     const uint ShiftRight = 194, ShiftLeft = 196, BitwiseOr = 197, BitwiseAnd = 199;
-    const uint Phi = 245, LoopMerge = 246, SelectionMerge = 247, Label = 248, BranchIf = 250, Switch = 251;
+    const uint Phi = 245, LoopMerge = 246, SelectionMerge = 247, Label = 248, Jump = 249, BranchIf = 250, Switch = 251;
 
     internal static void Verify(ReadOnlySpan<byte> bytes) => new Graph(bytes).Verify();
 
@@ -25,6 +25,16 @@ internal static class WaterOpticsQuotientSpirv
         uint[] words = MemoryMarshal.Cast<byte, uint>(bytes).ToArray();
         words[shift.Offset + 4] = two;
         return MemoryMarshal.AsBytes(words.AsSpan()).ToArray();
+    }
+
+    internal static byte[] WithOverwrittenQuotient(ReadOnlySpan<byte> bytes)
+    {
+        var graph = new Graph(bytes);
+        var load = graph.Verify();
+        uint zero = graph.Constants.Values.First(i => i.Args[0] == load.Args[0] && i.Args[2] == 0).Id;
+        var words = MemoryMarshal.Cast<byte, uint>(bytes);
+        uint[] mutant = [..words[..load.Offset], (3u << 16) | Store, load.Args[2], zero, ..words[load.Offset..]];
+        return MemoryMarshal.AsBytes(mutant.AsSpan()).ToArray();
     }
 
     sealed record Instruction(uint Op, uint[] Args, int Offset, uint Block)
@@ -68,7 +78,7 @@ internal static class WaterOpticsQuotientSpirv
             return (condition, exit, loop);
         }
 
-        internal void Verify()
+        internal Instruction Verify()
         {
             var schedule = Loop(23);
             var quotient = Loop(27);
@@ -117,11 +127,12 @@ internal static class WaterOpticsQuotientSpirv
             Assert.Equal(sticky.Id, stickyResult.From(taken));
             Assert.Equal(accumulator.Id, stickyResult.From(skipped));
 
-            VerifyRoundAndResult(after, stickyResult.Id, schedule.Header);
+            var forwardingLoad = VerifyRoundAndResult(after, stickyResult.Id, schedule.Header);
             VerifyOrientationLoops();
+            return forwardingLoad;
         }
 
-        void VerifyRoundAndResult(List<Instruction> after, uint sticky, Instruction schedule)
+        Instruction VerifyRoundAndResult(List<Instruction> after, uint sticky, Instruction schedule)
         {
             var roundedInput = Assert.Single(after, i => i.Op == Phi && i.Inputs.Contains(sticky));
             var tail = WithLiteral(after, BitwiseAnd, roundedInput.Id, 7);
@@ -143,21 +154,52 @@ internal static class WaterOpticsQuotientSpirv
 
             var destinations = Code.Where(i => i.Op == Phi && i.Block == schedule.Block).ToArray();
             Assert.Equal(17, destinations.Length);
+            var packed = LoadFromLastStore(after, pack.Id);
+            var returned = LoadFromLastStore(after, packed.Id);
             var forwarded = Assert.Single(after.Where(i => i.Op == Phi && i.Inputs.Count() == 2),
-                i => i.Inputs.Any(value => StoredResult(value, pack.Id, after)));
+                i => i.Inputs.Contains(returned.Id));
+            Assert.Equal(returned.Id, forwarded.From(returned.Block));
             var result = Assert.Single(after.Where(i => i.Op == Phi && i.Inputs.Count() == 2),
                 i => i.Inputs.Contains(forwarded.Id));
+            Assert.Equal(forwarded.Id, result.From(forwarded.Block));
             int written = destinations.Count(slot => after.Any(i => i.Op == Phi && i.Id == slot.From(schedule.Args[1])
                 && i.Inputs.Contains(result.Id) && i.Inputs.Contains(slot.Id)));
             Assert.Equal(16, written);
+            return returned;
         }
 
-        static bool StoredResult(uint id, uint packed, List<Instruction> after)
+        static Instruction LoadFromLastStore(List<Instruction> code, uint value)
         {
-            var result = after.SingleOrDefault(i => i.Op == Load && i.Id == id);
-            if (result is null) return false;
-            return after.Where(i => i.Op == Store && i.Args[0] == result.Args[2])
-                .Any(i => i.Args[1] == packed || StoredResult(i.Args[1], packed, after));
+            var expected = Assert.Single(code, i => i.Op == Store && i.Args[1] == value);
+            uint variable = expected.Args[0];
+            var load = Assert.Single(code, i => i.Op == Load && i.Args[2] == variable);
+            var last = expected;
+            uint block = expected.Block;
+            int offset = expected.Offset;
+            var visited = new HashSet<uint>();
+            while (visited.Add(block))
+            {
+                var path = code.Where(i => i.Block == block && i.Offset > offset).ToArray();
+                foreach (var instruction in path)
+                {
+                    if (ReferenceEquals(instruction, load))
+                    {
+                        Assert.Same(expected, last);
+                        return load;
+                    }
+                    if (instruction.Op == Store && instruction.Args[0] == variable)
+                        last = instruction;
+                }
+
+                // The normal pack flows through unconditional merge edges. The other predecessors
+                // carry the separate overflow and signed-zero returns.
+                var jump = path.Last();
+                Assert.Equal(Jump, jump.Op);
+                block = jump.Args[0];
+                offset = 0;
+            }
+
+            throw new Xunit.Sdk.XunitException("The quotient forwarding path loops before the load.");
         }
 
         static bool DependsOn(uint id, uint input, List<Instruction> after, bool control, HashSet<uint>? visited = null)

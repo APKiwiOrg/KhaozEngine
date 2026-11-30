@@ -274,6 +274,15 @@ VKAPI_ATTR VkResult VKAPI_CALL image_format_properties(VkPhysicalDevice device, 
     if (attachment_profile && format == VK_FORMAT_D32_SFLOAT_S8_UINT &&
         (usage & (depth | transfer_destination)) == (depth | transfer_destination))
         return VK_ERROR_FORMAT_NOT_SUPPORTED;
+    if (attachment_profile && format == VK_FORMAT_D32_SFLOAT_S8_UINT && (usage & depth) != 0) {
+        // Answered here, not by the driver, because D32_SFLOAT_S8_UINT support is optional in Vulkan.
+        result->maxExtent = {16384, 16384, 1};
+        result->maxMipLevels = 15;
+        result->maxArrayLayers = 2048;
+        result->sampleCounts = khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_1_BIT);
+        result->maxResourceSize = uint64_t{1} << 31u;
+        return VK_SUCCESS;
+    }
     if (attachment_profile && (usage & sampled) != 0 &&
         ((format == VK_FORMAT_B8G8R8A8_UNORM && (usage & color) != 0) ||
          (format == VK_FORMAT_D32_SFLOAT && (usage & depth) != 0)))

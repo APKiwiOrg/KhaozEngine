@@ -437,7 +437,7 @@ jobs:
           version=$(dotnet msbuild native/KhaozEngine.Native.csproj -getProperty:KhaozEngineVersion)
           dotnet pack native/KhaozEngine.Native.csproj -c Release -p:KhaozNativeStage="$stage" -o "$output/feed"
           python3 -B native/scripts/check-native-package.py "$output/feed/KhaozEngine.Native.$version.nupkg" "$stage" "$version" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
+            --receipt "$output/receipt.json" | tee -a "$GITHUB_STEP_SUMMARY"
           cp "$stage/inventory.json" "$output/"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -479,6 +479,14 @@ jobs:
         with:
           name: khaoz-native-package
           path: ${{ runner.temp }}/native-package
+      - name: Verify native package receipt
+        shell: bash
+        run: |
+          package="$RUNNER_TEMP/native-package"
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" -B native/scripts/check-native-package.py "$package/feed/KhaozEngine.Native.$KHAOZ_NATIVE_VERSION.nupkg" \
+            --verify-receipt "$package/receipt.json"
       - name: Verify macOS smoke host
         if: runner.os == 'macOS'
         shell: bash
@@ -529,6 +537,14 @@ jobs:
         with:
           name: khaoz-native-package
           path: ${{ runner.temp }}/native-package
+      - name: Verify native package receipt
+        shell: bash
+        run: |
+          package="$RUNNER_TEMP/native-package"
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" -B native/scripts/check-native-package.py "$package/feed/KhaozEngine.Native.$KHAOZ_NATIVE_VERSION.nupkg" \
+            --verify-receipt "$package/receipt.json"
       - name: 'Test: UnsupportedRid on Linux musl'
         shell: bash
         env:

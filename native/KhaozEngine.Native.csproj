@@ -26,7 +26,7 @@
     <None Include="$(KhaozNativeStage)/lib/win-x64/khaoz_native.dll" Pack="true" PackagePath="runtimes/win-x64/native/" />
   </ItemGroup>
   <Target Name="ValidateKhaozNativeStage" BeforeTargets="GenerateNuspec">
-    <Error Condition="'$(KhaozNativeStage)' == ''" Text="Set KhaozNativeStage to a verified four-RID native stage." />
+    <Error Condition="'$(KhaozNativeStage)' == ''" Code="KHAOZ_STAGE_MISSING" Text="Set KhaozNativeStage to a verified four-RID native stage." />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
           Command="&quot;$(KhaozNativePython)&quot; -B scripts/check-stage.py &quot;$(KhaozNativeStage)&quot; --domains=&quot;$(KhaozNativeDomains)&quot;" />
   </Target>

@@ -616,9 +616,16 @@ mkdir "$gh_bin"
 cat > "$gh_bin/gh" <<'EOF'
 #!/bin/sh
 set -eu
+if [ "${GH_FORBID:-}" = 1 ]; then
+  touch "$GH_FIXTURE/unexpected-request"
+  exit 2
+fi
 [ "$1" = run ]
 case "$2" in
-  list) cat "$GH_FIXTURE/runs.json" ;;
+  list)
+    [ "$3 $4 $5 $6 $7 $8" = '--repo APKiwiOrg/KhaozEngine --workflow product-ci.yml --status success' ]
+    cat "$GH_FIXTURE/runs.json"
+    ;;
   download)
     id=$3
     shift 3
@@ -626,7 +633,7 @@ case "$2" in
       case "$1" in
         --name|--pattern) artifact=$2; shift 2 ;;
         --dir) dest=$2; shift 2 ;;
-        --repo) shift 2 ;;
+        --repo) [ "$2" = APKiwiOrg/KhaozEngine ]; shift 2 ;;
         *) exit 2 ;;
       esac
     done
@@ -644,20 +651,30 @@ export PATH="$gh_bin:$PATH"
 export GH_FIXTURE="$TMPROOT/gh-artifacts"
 stale_stage="$TMPROOT/stale-native-stage"
 python3 -B "$here/pack-stage-fixture.py" stage "$REPO" "$stale_stage" stale-inputs
-mkdir -p "$GH_FIXTURE/1/package" "$GH_FIXTURE/2/package" "$GH_FIXTURE/2/parts"
-printf '[{"databaseId":2,"createdAt":"2026-11-28T00:00:00Z","event":"pull_request","headSha":"%s"},{"databaseId":1,"createdAt":"2026-11-29T00:00:00Z","event":"push"}]\n' \
-  "$build_commit" > "$GH_FIXTURE/runs.json"
+newer_stage="$TMPROOT/newer-native-stage"
+python3 -B "$here/pack-stage-fixture.py" stage "$REPO" "$newer_stage"
+newer_commit=$(git -C "$REPO" rev-parse HEAD)
+mkdir -p "$GH_FIXTURE/1/package" "$GH_FIXTURE/2/package" "$GH_FIXTURE/2/parts" \
+  "$GH_FIXTURE/3/package" "$GH_FIXTURE/3/parts"
+printf '[{"databaseId":2,"createdAt":"2026-11-28T00:00:00Z","event":"push","headSha":"%s"},{"databaseId":1,"createdAt":"2026-11-30T00:00:00Z","event":"push","headSha":"%s"},{"databaseId":3,"createdAt":"2026-11-29T00:00:00Z","event":"push","headSha":"%s"}]\n' \
+  "$build_commit" "$newer_commit" "$newer_commit" > "$GH_FIXTURE/runs.json"
 cp "$stale_stage/inventory.json" "$GH_FIXTURE/1/package/"
-cp "$FIXTURE_STAGE/inventory.json" "$GH_FIXTURE/2/package/"
-for rid_dir in "$FIXTURE_STAGE"/lib/*; do
-  rid=$(basename "$rid_dir")
-  part="$GH_FIXTURE/2/parts/khaoz-native-stage-$rid"
-  mkdir -p "$part/lib" "$part/symbols"
-  cp -R "$rid_dir" "$part/lib/"
-  cp -R "$FIXTURE_STAGE/symbols/$rid" "$part/symbols/"
-  python3 -B -c 'import json, sys; data=json.load(sys.stdin); print(json.dumps({sys.argv[1]: data[sys.argv[1]]}))' "$rid" \
-    < "$FIXTURE_STAGE/inventory.json" > "$part/inventory.json"
-done
+hosted_parts() {
+  fixture=$1
+  fixture_run=$2
+  cp "$fixture/inventory.json" "$GH_FIXTURE/$fixture_run/package/"
+  for rid_dir in "$fixture"/lib/*; do
+    rid=$(basename "$rid_dir")
+    part="$GH_FIXTURE/$fixture_run/parts/khaoz-native-stage-$rid"
+    mkdir -p "$part/lib" "$part/symbols"
+    cp -R "$rid_dir" "$part/lib/"
+    cp -R "$fixture/symbols/$rid" "$part/symbols/"
+    python3 -B -c 'import json, sys; data=json.load(sys.stdin); print(json.dumps({sys.argv[1]: data[sys.argv[1]]}))' "$rid" \
+      < "$fixture/inventory.json" > "$part/inventory.json"
+  done
+}
+hosted_parts "$FIXTURE_STAGE" 2
+hosted_parts "$newer_stage" 3
 
 native_pack() {
   rm -f "$log" "$log.native"
@@ -674,14 +691,18 @@ check "stale explicit stage refuses despite a hosted match" 21 "$rc"
 check "  stale stage never invokes a pack" 0 "$r"
 
 native_pack ''
-check "hosted stage resolves past a newer stale inventory" 0 "$rc"
+check "hosted stage selects the newest eligible matching checkout" 0 "$rc"
 check "  downloaded stage reaches native pack via the cache" "$cached_stage" "$(cat "$log.native" 2>/dev/null || true)"
-cmp "$FIXTURE_STAGE/inventory.json" "$cached_stage/inventory.json" >/dev/null 2>&1 && r=0 || r=1
+cmp "$newer_stage/inventory.json" "$cached_stage/inventory.json" >/dev/null 2>&1 && r=0 || r=1
 check "  cached inventory matches the successful run" 0 "$r"
 
 printf '%s\n' '[{"databaseId":1,"createdAt":"2026-11-29T00:00:00Z","event":"push"}]' > "$GH_FIXTURE/runs.json"
+export GH_FORBID=1
 native_pack ''
+unset GH_FORBID
 check "valid cache hit packs with no matching hosted run" 0 "$rc"
+[ ! -e "$GH_FIXTURE/unexpected-request" ] && r=0 || r=1
+check "  a valid cache hit never requests GitHub" 0 "$r"
 check "  cached stage reaches native pack" "$cached_stage" "$(cat "$log.native" 2>/dev/null || true)"
 packrun KHAOZENGINE_FEED="$private_feed" XDG_CACHE_HOME="$cache_root" KHAOZ_NATIVE_STAGE=
 check "dry run resolves the selected stage" 0 "$rc"
@@ -693,6 +714,13 @@ check "missing matching stage has a distinct exit code" 22 "$rc"
 [ ! -e "$log" ] && r=0 || r=1
 check "  missing stage never invokes a pack" 0 "$r"
 
+printf '[{"databaseId":2,"createdAt":"2026-11-28T00:00:00Z","event":"push","headSha":"%s"}]\n' \
+  "$newer_commit" > "$GH_FIXTURE/runs.json"
+native_pack ''
+check "coherent artifacts from another checkout do not authenticate the run" 22 "$rc"
+[ ! -e "$log" ] && r=0 || r=1
+check "  mismatched run provenance never causes a pack" 0 "$r"
+rm -rf "$cached_stage"
 printf '%s\n' '[{"databaseId":2,"createdAt":"2026-11-28T00:00:00Z","event":"pull_request","headSha":"ffffffffffffffffffffffffffffffffffffffff"}]' > "$GH_FIXTURE/runs.json"
 native_pack ''
 check "a matching artifact from an unrelated PR commit is refused" 22 "$rc"

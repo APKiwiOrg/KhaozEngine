@@ -1,5 +1,7 @@
 """Check required native results and the selected domain through the lint wiring."""
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import runpy
@@ -9,6 +11,7 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile
 
 SCRIPTS = Path(__file__).resolve().parent
 WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
@@ -159,6 +162,118 @@ class NativeCiTests(unittest.TestCase):
             self.assertEqual(output.splitlines(),
                              ["install", "-y", "libgraphics-dev", "--preset", "linux-x64-asan",
                               "-DKHAOZ_NATIVE_DOMAINS=gpu"])
+
+
+class NativeHandoffTests(unittest.TestCase):
+    def test_package_rejects_an_extra_managed_payload(self):
+        check = runpy.run_path(str(SCRIPTS / "check-native-package.py"))["check"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            package = root / "fixture.nupkg"
+            def write_package(extra=None):
+                with ZipFile(package, "w") as archive:
+                    archive.writestr("KhaozEngine.Native.nuspec",
+                        "<package><metadata><id>KhaozEngine.Native</id><version>1.2.3</version>"
+                        "<readme>README.md</readme></metadata></package>")
+                    for name in ("README.md", "lib/net10.0/KhaozEngine.Native.dll", "lib/net10.0/KhaozEngine.Native.xml"):
+                        archive.writestr(name, b"fixture")
+                    for rid, library in libraries.items():
+                        archive.writestr(f"runtimes/{rid}/native/{library}", b"runtime")
+                    if extra:
+                        archive.writestr(extra, b"extra")
+            from native_stage import LIBRARIES as libraries
+            entries = {rid: {"library": {"size": 7, "sha256": hashlib.sha256(b"runtime").hexdigest()}}
+                       for rid in libraries}
+            (root / "inventory.json").write_text(json.dumps(entries))
+            write_package()
+            check(package, root, "1.2.3")
+            write_package("ref/net10.0/Unlisted.dll")
+            with self.assertRaises(ValueError):
+                check(package, root, "1.2.3")
+
+    def test_synthetic_pr_merge_matches_the_run_and_canonical_merge_ref(self):
+        resolver = runpy.run_path(str(SCRIPTS.parents[1] / "scripts/resolve-native-stage.py"))
+        from unittest.mock import patch
+        verified = resolver["verified_checkout"]
+        head, base, merge, tree, native = (letter * 40 for letter in "abcde")
+        source = {"commit": merge, "tree": tree, "native_inputs": native}
+        run = {"event": "pull_request", "headSha": head, "databaseId": 12}
+        details = {"event": "pull_request", "head_sha": head,
+                   "pull_requests": [{"number": 8, "head": {"sha": head}, "base": {"sha": base}}]}
+        evidence = {"actions/runs/12": details, "git/ref/pull/8/merge": {"object": {"type": "commit", "sha": merge}}}
+        with patch.dict(verified.__globals__, {"checkout_identity": lambda _: (source, [base, head]),
+                                               "github_object": evidence.__getitem__}):
+            self.assertTrue(verified(run, source))
+            self.assertFalse(verified({**run, "event": "push"}, source))
+            self.assertFalse(verified(run, {**source, "tree": native}))
+            self.assertFalse(verified(run, {**source, "native_inputs": tree}))
+            evidence["git/ref/pull/8/merge"]["object"]["sha"] = base
+            self.assertFalse(verified(run, source))
+
+    def test_receipt_binds_package_bytes_and_checkout_identity(self):
+        inspector = runpy.run_path(str(SCRIPTS / "check-native-package.py"))
+        source = {"commit": "a" * 40, "tree": "b" * 40, "native_inputs": "c" * 40}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            package = root / "KhaozEngine.Native.1.2.3.nupkg"
+            receipt = root / "receipt.json"
+            package.write_bytes(b"verified archive")
+            inspector["write_receipt"](package, receipt, source)
+            inspector["verify_receipt"](package, receipt, source)
+            for field in ("commit", "tree", "native_inputs"):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    inspector["verify_receipt"](package, receipt, {**source, field: "d" * 40})
+            package.write_bytes(b"modified archive")
+            with self.assertRaises(ValueError):
+                inspector["verify_receipt"](package, receipt, source)
+
+    def test_smoke_refuses_a_populated_cache_before_publish(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cache = root / "cache"
+            cache.mkdir()
+            (cache / ".cache-entry").write_text("already restored")
+            result = self.smoke(root, cache)
+            self.assertEqual(result.returncode, 2, result.stdout)
+            self.assertFalse((root / "publish.json").exists())
+
+    def test_smoke_uses_its_config_and_clears_native_loader_overrides(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result = self.smoke(root, root / "new-cache")
+            self.assertEqual(result.returncode, 0, result.stdout)
+            publish = json.loads((root / "publish.json").read_text())
+            self.assertIn(f"-p:RestoreConfigFile={SCRIPTS.parent / 'smoke/nuget.config'}", publish["args"])
+            self.assertEqual(publish["overrides"], {})
+            self.assertEqual(json.loads((root / "launch.json").read_text())["overrides"], {})
+
+    @staticmethod
+    def smoke(root, cache):
+        dotnet = root / "dotnet"
+        dotnet.write_text(f"#!{sys.executable}\n" + """
+import json
+import os
+from pathlib import Path
+import sys
+args = sys.argv[1:]
+root = Path(os.environ["FIXTURE_ROOT"])
+stage = "publish" if args[0] == "publish" else "launch"
+overrides = {key: os.environ[key] for key in ("LD_LIBRARY_PATH", "LD_PRELOAD", "DYLD_LIBRARY_PATH",
+             "DYLD_FALLBACK_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES") if key in os.environ}
+(root / (stage + ".json")).write_text(json.dumps({"args": args, "overrides": overrides}))
+if stage == "launch":
+    print("PASS " + " ".join(args[1:]))
+""")
+        dotnet.chmod(0o700)
+        environment = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}", "FIXTURE_ROOT": str(root),
+                       "KHAOZ_NATIVE_FEED": str(root / "feed"), "KHAOZ_NATIVE_VERSION": "1.2.3",
+                       "NUGET_PACKAGES": str(cache)}
+        environment.update({key: "" for key in ("LD_LIBRARY_PATH", "LD_PRELOAD", "DYLD_LIBRARY_PATH",
+                            "DYLD_FALLBACK_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES")})
+        out = root / "out"
+        out.mkdir()
+        return subprocess.run(["sh", str(SCRIPTS.parent / "smoke/run.sh"), "osx-arm64", "jit", str(out)],
+                              env=environment, text=True, capture_output=True)
 
 
 if __name__ == "__main__":

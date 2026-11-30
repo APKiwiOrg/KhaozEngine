@@ -180,7 +180,8 @@ error at creation, submission or wait. The native error count remains available 
 The internal Vulkan candidate uses the existing managed provider slot. The package's public
 registration selects the managed Vulkan provider. The candidate requires the shared native
 package at the engine version and reports the RID and both ABI values when its runtime is
-unavailable.
+unavailable. The headless candidate reports `DriverCommandLists=true`,
+`DriverConcurrentCreates=false`, completion fences available and timestamps unavailable.
 
 Product CI tests the driver-free GPU ABI on every RID. A hosted Linux x64 job uses the staged
 shipping binary, native test binaries from the qualified Linux build and managed candidate
@@ -266,9 +267,11 @@ and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory
-and reports the package and installed runtime sizes. Separate smoke jobs consume the exact
-nupkg version with an empty NuGet cache. The four supported RID jobs require the expected RID,
-ABI and loaded package asset in both JIT and NativeAOT. The macOS smoke uses a macOS 15 arm64
+and reports the package and installed runtime sizes. Its receipt records the archive SHA-256
+and source identity. The smoke jobs match the receipt against the downloaded bytes and their
+checkout before restoring the exact version. The smoke runner requires an empty NuGet cache,
+uses its own configuration and clears inherited native search overrides. The four supported
+RID jobs require the expected RID, ABI and loaded package asset in both JIT and NativeAOT. The macOS smoke uses a macOS 15 arm64
 runner. The Linux musl smoke requires the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
 includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.

@@ -60,6 +60,55 @@ def trusted_run(run):
     return refs.returncode == 0 and bool(refs.stdout.strip())
 
 
+def github_object(path):
+    return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"], text=True))
+
+
+def checkout_identity(commit):
+    git = git_command(ROOT / "native")
+    local = subprocess.run([*git, "rev-parse", "--verify", f"{commit}^{{tree}}"],
+                           capture_output=True, text=True)
+    if local.returncode == 0:
+        tree = local.stdout.strip()
+        native = subprocess.check_output([*git, "rev-parse", "--verify", f"{commit}:native"], text=True).strip()
+        parents = subprocess.check_output([*git, "show", "-s", "--format=%P", commit], text=True).split()
+    else:
+        entry = github_object(f"git/commits/{commit}")
+        if entry["sha"] != commit:
+            raise ValueError("GitHub returned a different checkout commit")
+        tree = entry["tree"]["sha"]
+        parents = [parent["sha"] for parent in entry["parents"]]
+        children = github_object(f"git/trees/{tree}")["tree"]
+        native, = [item["sha"] for item in children if item["path"] == "native" and item["type"] == "tree"]
+    return {"commit": commit, "tree": tree, "native_inputs": native}, parents
+
+
+def matches_pull_request_checkout(run, commit, parents):
+    if len(parents) != 2 or parents[1] != run["headSha"]:
+        return False
+    info = github_object(f"actions/runs/{run['databaseId']}")
+    if info["event"] != "pull_request" or info["head_sha"] != run["headSha"]:
+        return False
+    for pull in info["pull_requests"]:
+        if pull["head"]["sha"] != parents[1] or pull["base"]["sha"] != parents[0]:
+            continue
+        ref = github_object(f"git/ref/pull/{int(pull['number'])}/merge")
+        if ref["object"]["type"] == "commit" and ref["object"]["sha"] == commit:
+            return True
+    return False
+
+
+def verified_checkout(run, origin):
+    commit = origin["commit"]
+    head = run.get("headSha", "")
+    if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (commit, head)):
+        return False
+    if commit != head and run["event"] != "pull_request":
+        return False
+    actual, parents = checkout_identity(commit)
+    return origin == actual and (commit == head or matches_pull_request_checkout(run, commit, parents))
+
+
 def download(run_id, selector, artifact, destination):
     destination.mkdir()
     return subprocess.run([
@@ -98,6 +147,11 @@ def hosted_stage(cache, domains, source):
             if match is None:
                 continue
             inventory, origin = match
+            try:
+                if not verified_checkout(run, origin):
+                    continue
+            except (*INVALID_INVENTORY, subprocess.CalledProcessError):
+                continue
             print(f"native-stage: using Product CI run https://github.com/{REPO}/actions/runs/{run_id}", file=sys.stderr)
             parts = scratch / "parts"
             result = download(run_id, "--pattern", "khaoz-native-stage-*", parts)

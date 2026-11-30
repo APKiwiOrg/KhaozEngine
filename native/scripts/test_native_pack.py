@@ -4,6 +4,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -121,9 +122,23 @@ class NativePackTests(unittest.TestCase):
                 self.assertFalse(any(name.endswith((".pdb", ".debug")) or ".dSYM/" in name
                                      for name in package.namelist()))
 
+            package = packages[0]
+            version = package.name.removeprefix("KhaozEngine.Native.").removesuffix(".nupkg")
+            receipt = root / "receipt.json"
+            inspector = ROOT / "native/scripts/check-native-package.py"
+            for arguments in ((stage, version, "--receipt", receipt), ("--verify-receipt", receipt)):
+                result = subprocess.run([sys.executable, "-B", str(inspector), str(package), *map(str, arguments)],
+                                        cwd=ROOT, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_invalid_stages_are_refused_before_any_package_is_published(self):
-        for error in ("absent", "missing-rid", "extra-file", "wrong-rid", "wrong-machine", "wrong-digest",
-                      "wrong-size", "stale-inputs", "wrong-abi", "wrong-domains"):
+        reasons = {
+            "absent": "MISSING", "missing-rid": "RID_SET", "extra-file": "FILE_SET",
+            "wrong-rid": "LIBRARY_PATH", "wrong-machine": "BINARY_IDENTITY", "wrong-digest": "ASSET_DIGEST",
+            "wrong-size": "ASSET_SIZE", "stale-inputs": "NATIVE_INPUTS", "wrong-abi": "ABI",
+            "wrong-domains": "DOMAINS",
+        }
+        for error, reason in reasons.items():
             with self.subTest(error=error), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 stage = root / "stage"
@@ -159,6 +174,8 @@ class NativePackTests(unittest.TestCase):
                 (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
                 result = self.pack(root / "feed", None if error == "absent" else stage)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(set(re.findall(r"\bKHAOZ_STAGE_[A-Z_]+\b", result.stdout)),
+                                 {f"KHAOZ_STAGE_{reason}"}, result.stdout)
                 self.assertEqual(list((root / "feed").glob("*")), [])
 
 

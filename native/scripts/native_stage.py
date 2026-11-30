@@ -17,6 +17,12 @@ LIBRARIES = {
 }
 
 
+class StageRefusal(ValueError):
+    def __init__(self, reason, detail):
+        super().__init__(detail)
+        self.reason = f"KHAOZ_STAGE_{reason}"
+
+
 def abi_version(native=NATIVE):
     header = (native / "include/khaoz/khaoz_core.h").read_text(encoding="utf-8")
     return int(re.search(r"^#define KHAOZ_NATIVE_ABI_VERSION ([0-9]+)u$", header, re.MULTILINE)[1])
@@ -74,8 +80,10 @@ def check_entry(rid, entry, domains, abi):
     if set(source) != {"commit", "tree", "native_inputs"} or any(
             not re.fullmatch(r"[0-9a-f]{40}", identity) for identity in source.values()):
         raise ValueError(f"{rid} has invalid source provenance")
-    if type(entry["abi"]) is not int or entry["abi"] != abi or entry["domains"] != domains:
-        raise ValueError(f"{rid} does not match requested ABI {abi} and domains {domains}")
+    if type(entry["abi"]) is not int or entry["abi"] != abi:
+        raise StageRefusal("ABI", f"{rid} does not match requested ABI {abi}")
+    if entry["domains"] != domains:
+        raise StageRefusal("DOMAINS", f"{rid} does not match requested domains {domains}")
 
     facts = entry["runtime"]
     toolchain = entry["toolchain"]
@@ -102,7 +110,7 @@ def check_entry(rid, entry, domains, abi):
 def inventory_files(rid, entry):
     library = entry["library"]
     if library["path"] != library_path(rid):
-        raise ValueError(f"{rid} declares a library outside its RID path: {library['path']}")
+        raise StageRefusal("LIBRARY_PATH", f"{rid} declares a library outside its RID path: {library['path']}")
     symbols = entry["symbols"]
     symbol_paths = {asset["path"] for asset in symbols}
     primary = symbol_path(rid)
@@ -122,14 +130,14 @@ def inventory_files(rid, entry):
 def validate(stage, domains, expected_rids, source, require_current_commit=False, native=NATIVE):
     entries = read_inventory(stage)
     if set(entries) != expected_rids:
-        raise ValueError(f"Expected RIDs {sorted(expected_rids)}, found {sorted(entries)}")
+        raise StageRefusal("RID_SET", f"Expected RIDs {sorted(expected_rids)}, found {sorted(entries)}")
     abi = abi_version(native)
     files = {}
     for rid, entry in entries.items():
         check_entry(rid, entry, domains, abi)
         provenance = entry["source"]
         if provenance["native_inputs"] != source["native_inputs"]:
-            raise ValueError(f"{rid} native inputs do not match the packing tree")
+            raise StageRefusal("NATIVE_INPUTS", f"{rid} native inputs do not match the packing tree")
         if require_current_commit and provenance != source:
             raise ValueError(f"{rid} does not belong to this build commit and tree")
         files.update(inventory_files(rid, entry))
@@ -148,11 +156,17 @@ def validate(stage, domains, expected_rids, source, require_current_commit=False
         if path.is_file():
             actual_files.add(relative)
     if expected_files != actual_files:
-        raise ValueError(f"Stage files differ: missing {sorted(expected_files - actual_files)}, "
+        raise StageRefusal("FILE_SET", f"Stage files differ: missing {sorted(expected_files - actual_files)}, "
                          f"extra {sorted(actual_files - expected_files)}")
     for relative, asset in files.items():
-        if type(asset["size"]) is not int or asset["size"] <= 0 or asset != describe_asset(stage, relative):
-            raise ValueError(f"Size or SHA-256 mismatch: {relative}")
+        actual = describe_asset(stage, relative)
+        if type(asset["size"]) is not int or asset["size"] <= 0 or asset["size"] != actual["size"]:
+            raise StageRefusal("ASSET_SIZE", f"Size mismatch: {relative}")
+        if asset != actual:
+            raise StageRefusal("ASSET_DIGEST", f"SHA-256 or metadata mismatch: {relative}")
     for rid in entries:
-        check_binary_identity(rid, stage / library_path(rid))
+        try:
+            check_binary_identity(rid, stage / library_path(rid))
+        except ValueError as error:
+            raise StageRefusal("BINARY_IDENTITY", str(error)) from error
     return entries

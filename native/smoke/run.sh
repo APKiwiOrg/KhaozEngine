@@ -8,7 +8,12 @@ out=$3
 : "${KHAOZ_NATIVE_FEED:?Set the private package feed}"
 : "${KHAOZ_NATIVE_VERSION:?Set the exact engine version}"
 : "${NUGET_PACKAGES:?Set an isolated NuGet cache}"
-project="$(dirname "$0")/NativeSmoke.csproj"
+smoke=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
+mkdir -p "$NUGET_PACKAGES"
+entries=$(ls -A "$NUGET_PACKAGES")
+[ -z "$entries" ] || { echo "Package smoke requires an empty NuGet cache" >&2; exit 2; }
+unset LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH \
+    DYLD_INSERT_LIBRARIES DYLD_FRAMEWORK_PATH DYLD_FALLBACK_FRAMEWORK_PATH
 
 case "$mode" in
     jit|unsupported) set -- --self-contained false ;;
@@ -16,7 +21,8 @@ case "$mode" in
     *) echo "Unknown smoke mode: $mode" >&2; exit 2 ;;
 esac
 
-dotnet publish "$project" -c Release -r "$rid" "$@" -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" \
+dotnet publish "$smoke/NativeSmoke.csproj" -c Release -r "$rid" "$@" \
+    -p:RestoreConfigFile="$smoke/nuget.config" -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" \
     --artifacts-path "$out/artifacts" -o "$out/app"
 mkdir "$out/working"
 case "$rid:$mode" in

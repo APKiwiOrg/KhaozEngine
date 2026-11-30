@@ -282,6 +282,8 @@ The Linux RID jobs and sanitizer leg provision build images before running CMake
 in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
 snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
 caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
+A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,
+so apt retries each fetch up to ten times and the lint job allows an hour for a cold build.
 The isolated configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
 
 The SDL report reads dependency and source evidence from the qualified build. It applies the

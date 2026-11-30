@@ -51,10 +51,24 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
     [InlineData(1, true)]
     [InlineData(2, false)]
     [InlineData(2, true)]
-    public void ModelAmbientOutputCarriesOnlyTheFogTransmittedIndirectLight(int family, bool motion)
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    [InlineData(6, true)]
+    [InlineData(7, false)]
+    [InlineData(7, true)]
+    public void OpaqueAmbientOutputCarriesOnlyTheFogTransmittedIndirectLight(int family, bool motion)
     {
         byte[] albedo = [128, 64, 192, 255];
-        using var stage = new LitVisibilityGpuScene(albedo);
+        TileGroundAntiTiling? relief = family switch
+        {
+            6 => TileGroundAntiTiling.None,
+            7 => TileGroundAntiTiling.Rotate,
+            _ => null,
+        };
+        using var stage = new LitVisibilityGpuScene(albedo, relief);
         output.WriteLine($"{stage.Device.Backend} {stage.Device.Capabilities.DeviceName}");
         stage.Configure(motion);
         var scene = stage.Scene;
@@ -105,7 +119,7 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
 
         Assert.Contains(Enumerable.Range(0, combined.Visibility.Length),
             i => combined.Visibility[i] < 100 && ambient[4 * i + 3] == 1f);
-        var discarded = stage.Capture(gpu => gpu.Receiver(family, cutout: true));
+        var discarded = stage.Capture(gpu => { if (family < 3) gpu.Receiver(family, cutout: true); });
         Assert.All(discarded.Visibility, visibility => Assert.Equal(255, visibility));
         Assert.All(TemporalTextureIo.Read(stage.Device, target), value => Assert.Equal(0f, value));
     }

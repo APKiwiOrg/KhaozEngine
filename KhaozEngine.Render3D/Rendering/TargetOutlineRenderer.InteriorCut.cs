@@ -16,7 +16,7 @@ internal sealed partial class TargetOutlineRenderer
 
     /// <summary>InteriorCutHighlightGpuTests reads full and visible mask coverage for its geometric oracle.
     /// Borrowed for observation and GPU readback. Never dispose or mutate it.</summary>
-    internal IGpuTexture? CoverageForTests(bool visible) => visible ? _visibleCoverage : _fullCoverage;
+    internal IGpuTexture? CoverageForTests(bool visible) => visible ? _targets?.VisibleCoverage : _targets?.FullCoverage;
 
     readonly IGpuResourceLayout _interiorCutLayout;
     readonly InteriorCutBinding _interiorCutBinding;

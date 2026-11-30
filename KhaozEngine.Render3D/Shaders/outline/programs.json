@@ -1,0 +1,19 @@
+{
+  "programs": [
+    { "id": "outline.composite", "source": "composite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "outline.rigid-full", "source": "rigid.slang", "vertex": "vertexMain", "fragment": "fullMask" },
+    { "id": "outline.rigid-visible", "source": "rigid.slang", "vertex": "vertexMain", "fragment": "visibleMask" },
+    { "id": "outline.silhouette", "source": "silhouette.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "" },
+        { "name": "visibility3", "defines": { "KHAOZ_VISIBILITY_SLOT": "3" } }
+      ] },
+    { "id": "outline.silhouette-motion", "source": "silhouette.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_MOTION": "1" } },
+        { "name": "visibility4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4" } }
+      ] },
+    { "id": "outline.skinned-full", "source": "skinned.slang", "vertex": "vertexMain", "fragment": "fullMask" },
+    { "id": "outline.skinned-visible", "source": "skinned.slang", "vertex": "vertexMain", "fragment": "visibleMask" }
+  ]
+}

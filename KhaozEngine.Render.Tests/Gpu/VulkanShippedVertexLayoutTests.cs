@@ -218,11 +218,12 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void CompletenessDistinguishesProgramsThatShareAVertexSource()
         {
-            var plain = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "TileGround");
-            var relief = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "TileGroundRelief");
-            FakeGraphicsPipelineRequest[] captured = [new(plain.VertexGlsl, plain.FragmentGlsl, default)];
+            var opaque = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "FoliageOpaque");
+            var cutout = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "Foliage");
+            Assert.Equal(opaque.VertexGlsl, cutout.VertexGlsl);
+            FakeGraphicsPipelineRequest[] captured = [new(opaque.VertexGlsl, opaque.FragmentGlsl, default)];
 
-            Assert.Equal(["TileGroundRelief"], MissingPrograms([plain, relief], captured));
+            Assert.Equal(["Foliage"], MissingPrograms([opaque, cutout], captured));
         }
 
         static string[] MissingPrograms(IEnumerable<ShippedGraphicsProgram> programs,
@@ -313,11 +314,12 @@ namespace KhaozEngine.Tests.Gpu
             using (IGpuBuffer dummy = device.Factory.CreateBuffer(new GpuBufferDescription(256,
                 GpuBufferUsage.VertexBuffer | GpuBufferUsage.IndexBuffer)))
                 model.DrawFoliageMesh(commands, dummy, dummy, 0, GpuIndexFormat.UInt16, dummy, 0, 0, 0, null, true);
-            using var billboards = new TexturedBillboardRenderer(device, target);
-            using var beams = new BeamRenderer(device, target);
-            using var trails = new TrailRenderer(device, target);
-            using var overlays = new OverlayMeshRenderer(device, target);
-            using var silhouettes = new SilhouetteRenderer(device, target);
+            using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+            using var billboards = new TexturedBillboardRenderer(device, target, retired);
+            using var beams = new BeamRenderer(device, target, retired);
+            using var trails = new TrailRenderer(device, target, retired);
+            using var overlays = new OverlayMeshRenderer(device, target, retired);
+            using var silhouettes = new SilhouetteRenderer(device, target, retired);
         }
 
         static void CaptureFoliageShadowPipelines(Scene3D scene, IGpuFramebuffer framebuffer,

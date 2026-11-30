@@ -1286,8 +1286,8 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
 - **Keep a fragment shader's input interpolants CONTIGUOUS from location 0.** If a fragment declares an `in`
   interpolant it never reads, SPIRV-Cross drops it and leaves a HOLE in the pixel-input signature (e.g.
   `vWorldPos`@3 then `vTint`@5, with location 4 absent). On D3D11/WARP that gap misaligns the interpolant
-  registers and the highest live interpolant reads garbage: `SplatFrag`'s declared-but-unused `vUv`@4 corrupted
-  `vEmissive` and rendered the whole terrain flat white (since fixed), while Metal and Vulkan tolerated it.
+  registers and the highest live interpolant reads garbage. A gap in the legacy terrain splat shader rendered
+  the terrain flat white on WARP, while Metal and Vulkan tolerated it.
   Declare only the interpolants the fragment uses, contiguous from 0. If the paired vertex shader emits extra
   interpolants, number them above the fragment's live block. Disabling FXC optimization leaves the signature gap.
 - **Keep vertex input and fragment interpolant signatures contiguous.** A hole in the original cascade
@@ -1341,9 +1341,9 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   ([#1776](https://github.com/APKiwiOrg/KhaozEngine/issues/1776)). A `textureGrad` tap with both gradients scaled by
   `exp2(bias)` moves the isotropic and the anisotropic LOD by exactly the bias everywhere, whatever rule a backend uses
   for a bias argument, so every material tap takes
-  that form. Bundled model maps use `SampleGrad` in `khaoz.material`, and the GLSL ground path uses its
-  hoisted derivatives (`MaterialLodGradGlsl`). A gradient scale of exactly 1.0 leaves the tap unchanged on all three
-  backends, which is what keeps every golden byte-identical with temporal anti-aliasing off.
+  that form. Bundled models use `SampleGrad` in `khaoz.material`. Splat, tile and relief ground
+  hoist the world-position derivatives in `khaoz.ground` and pass them to `SampleGrad`.
+  A gradient scale of 1.0 leaves the tap unchanged across all three backends when temporal anti-aliasing is off.
   `MaterialMipBiasShaderContractTests` fails a material program that samples around it.
 - **A 1x1 default material texture keeps the device's linear sampler, never an anisotropic one.** Real model
   material maps sample through the anisotropic material sampler, but each slot that falls back to its 1x1 default

@@ -42,14 +42,14 @@ public sealed class RefusalCollectionSnapshotTests
     [Fact]
     public void ShaderRepairPathsCannotBeChangedThroughTheirSourceOrExposedList()
     {
-        string[] paths = ["ShaderSources.Shadow.cs", "ShaderSources.Terrain.cs"];
+        string[] paths = ["ShaderSources.Shadow.cs", "Shaders/ground/splat.slang"];
         var refusal = new ShaderValidationException(ShaderValidationRefusal.D3D11UserSemanticHole, "refused")
         {
             RepairSourcePaths = paths,
         };
 
         paths[0] = "changed";
-        Assert.Equal(new[] { "ShaderSources.Shadow.cs", "ShaderSources.Terrain.cs" }, refusal.RepairSourcePaths);
+        Assert.Equal(new[] { "ShaderSources.Shadow.cs", "Shaders/ground/splat.slang" }, refusal.RepairSourcePaths);
         Assert.Throws<InvalidCastException>(() => (string[])refusal.RepairSourcePaths!);
         Assert.Throws<NotSupportedException>(() => ((IList<string>)refusal.RepairSourcePaths!)[0] = "changed");
         Assert.Throws<NotSupportedException>(() => ((System.Collections.ICollection)refusal.RepairSourcePaths!).SyncRoot);

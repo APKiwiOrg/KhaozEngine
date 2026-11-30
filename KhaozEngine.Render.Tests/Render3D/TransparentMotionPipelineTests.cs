@@ -36,41 +36,43 @@ public sealed class TransparentMotionPipelineTests
     public void OnATemporalTargetEveryTransparentPassPreservesTheMotionAttachment()
     {
         using var device = new FakeGpuDevice();
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         var factory = (FakeGpuResourceFactory)device.Factory;
         GpuBlendAttachment alpha = GpuBlendAttachment.AlphaBlend, additive = GpuBlendAttachment.Additive;
 
-        using (new TexturedBillboardRenderer(device, ModelTargets.Temporal))
+        using (new TexturedBillboardRenderer(device, ModelTargets.Temporal, retired))
             AssertBlends(factory, p => p.ProgramId == "effects.textured-billboard-motion", 4,
                 alpha, additive);
-        using (new BeamRenderer(device, ModelTargets.Temporal))
+        using (new BeamRenderer(device, ModelTargets.Temporal, retired))
             AssertBlends(factory, p => p.ProgramId == "effects.beam-motion", 4, additive);
-        using (new TrailRenderer(device, ModelTargets.Temporal))
+        using (new TrailRenderer(device, ModelTargets.Temporal, retired))
             AssertBlends(factory, p => p.ProgramId == "effects.trail-motion", 4, additive, alpha);
-        using (new OverlayMeshRenderer(device, ModelTargets.Temporal))
+        using (new OverlayMeshRenderer(device, ModelTargets.Temporal, retired))
             AssertBlends(factory, p => p.ProgramId == "effects.overlay-mesh-motion", 4, alpha);
-        using (new SilhouetteRenderer(device, ModelTargets.Temporal))
-            AssertBlends(factory, p => p.FragmentGlsl == ShaderSources.SilhouetteMotionFrag, 4, alpha);
+        using (new SilhouetteRenderer(device, ModelTargets.Temporal, retired))
+            AssertBlends(factory, p => p.ProgramId == "outline.silhouette-motion", 4, alpha);
     }
 
     [Fact]
     public void OnTheBaseTargetTheTransparentPassesBuildWhatTheyAlwaysDid()
     {
         using var device = new FakeGpuDevice();
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         var factory = (FakeGpuResourceFactory)device.Factory;
         GpuBlendAttachment alpha = GpuBlendAttachment.AlphaBlend, additive = GpuBlendAttachment.Additive;
 
-        using (new TexturedBillboardRenderer(device, ModelTargets.Base))
-        using (new BeamRenderer(device, ModelTargets.Base))
-        using (new TrailRenderer(device, ModelTargets.Base))
-        using (new OverlayMeshRenderer(device, ModelTargets.Base))
-        using (new SilhouetteRenderer(device, ModelTargets.Base))
+        using (new TexturedBillboardRenderer(device, ModelTargets.Base, retired))
+        using (new BeamRenderer(device, ModelTargets.Base, retired))
+        using (new TrailRenderer(device, ModelTargets.Base, retired))
+        using (new OverlayMeshRenderer(device, ModelTargets.Base, retired))
+        using (new SilhouetteRenderer(device, ModelTargets.Base, retired))
         {
             AssertBlends(factory, p => p.ProgramId == "effects.textured-billboard", 3,
                 alpha, additive);
             AssertBlends(factory, p => p.ProgramId == "effects.beam", 3, additive);
             AssertBlends(factory, p => p.ProgramId == "effects.trail", 3, additive, alpha);
             AssertBlends(factory, p => p.ProgramId == "effects.overlay-mesh", 3, alpha);
-            AssertBlends(factory, p => p.FragmentGlsl == ShaderSources.SilhouetteFrag, 3, alpha);
+            AssertBlends(factory, p => p.ProgramId == "outline.silhouette", 3, alpha);
             Assert.All(factory.GraphicsPipelines.Where(p => p.Program is null), p =>
                 Assert.DoesNotContain("oMotion", p.FragmentGlsl, StringComparison.Ordinal));
 
@@ -95,8 +97,8 @@ public sealed class TransparentMotionPipelineTests
         candidateTarget.Resize(8, 8, false, 1, false, true, motion: true, visibility: billboard);
         using var texture = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
-        using var billboards = billboard ? new TexturedBillboardRenderer(device, workingTarget.ModelFB.Outputs) : null;
-        using var trail = billboard ? null : new TrailRenderer(device, workingTarget.ModelFB.Outputs);
+        using var billboards = billboard ? new TexturedBillboardRenderer(device, workingTarget.ModelFB.Outputs, retired) : null;
+        using var trail = billboard ? null : new TrailRenderer(device, workingTarget.ModelFB.Outputs, retired);
         using var textureSet = billboards?.CreateTextureSet(texture);
         string motionId = billboard ? "effects.textured-billboard-motion" : "effects.trail-motion";
         var refusedBlend = billboard ? GpuBlendAttachment.Additive : GpuBlendAttachment.AlphaBlend;
@@ -172,12 +174,13 @@ public sealed class TransparentMotionPipelineTests
     public void FailedPrimaryReleaseStillFreesTheOtherTrailResources(bool duringReplacement)
     {
         using var device = new FakeGpuDevice();
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         var factory = (FakeGpuResourceFactory)device.Factory;
         using var target = new RenderResources(device, 8, 8, hdrColor: true);
         target.Resize(8, 8, false, 1, false, true, motion: true, visibility: true);
         int buffersBefore = factory.Buffers.Count;
         int texturesBefore = factory.Textures.Count;
-        var trail = new TrailRenderer(device, ModelTargets.Temporal);
+        var trail = new TrailRenderer(device, ModelTargets.Temporal, retired);
         trail.SetOutputs(target.ModelFB.Outputs);
 
         (FakePipeline Additive, FakePipeline Alpha) DrawPair()

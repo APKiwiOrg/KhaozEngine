@@ -3,8 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Render3D
 {
-    /// <summary>CPU mirror of the SplatFrag math (triplanar blend weights, planar mode, and the five-weight
-    /// reconstruction from the packed vertex colour). Keep in sync with SplatFrag.</summary>
+    /// <summary>CPU mirror of splat weight reconstruction and triplanar projection in ground.splat.</summary>
     public static class SplatMath
     {
         /// <summary>Triplanar blend weights from a surface normal, normalized to sum 1. Higher sharpness biases

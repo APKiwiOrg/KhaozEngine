@@ -22,6 +22,7 @@ internal sealed partial class ModelRenderer
         var rollbackVisibility = _visibilityShaders.CaptureRollback();
         var rollbackCoverageVisibility = _coverageVisibility.CaptureRollback();
         var rollbackLegacyDefaults = CaptureLegacyDefaultRollback();
+        var rollbackTileDefaults = CaptureTileGroundDefaultRollback();
         ModelMotionResources? oldMotion = _motion;
         var rollbackMotionShaders = oldMotion?.CaptureShaderRollback();
         var rollback = new ModelOutputRollback(_retired);
@@ -37,8 +38,9 @@ internal sealed partial class ModelRenderer
             if (ambient || old.PreparedOpaqueFoliage is not null) EnsurePreparedFoliagePipeline(opaqueMaterial: true);
             if (ambient)
             {
-                if (_tileGroundReliefPipeline is null) BuildTileGroundReliefPipeline(_gd.Factory, hex: false);
-                if (_tileGroundReliefHexPipeline is null) BuildTileGroundReliefPipeline(_gd.Factory, hex: true);
+                var shaders = ModelOutputShaders(outputs);
+                if (_tileGroundReliefPipeline is null) BuildTileGroundReliefPipeline(_gd.Factory, shaders, rollback, hex: false);
+                if (_tileGroundReliefHexPipeline is null) BuildTileGroundReliefPipeline(_gd.Factory, shaders, rollback, hex: true);
             }
             new OpaqueOutputState(this).EnsureDeviceReady();
 
@@ -60,6 +62,7 @@ internal sealed partial class ModelRenderer
             rollbackVisibility(detached);
             rollbackCoverageVisibility(detached);
             rollbackLegacyDefaults(detached);
+            rollbackTileDefaults(detached);
             rollbackMotionShaders?.Invoke(detached);
             if (!ReferenceEquals(failedMotion, oldMotion) && failedMotion is not null)
                 detached.Add(failedMotion);

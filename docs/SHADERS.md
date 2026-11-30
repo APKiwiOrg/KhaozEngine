@@ -49,8 +49,8 @@ the outlines as transparent content. Both programs preserve the alpha of each so
 The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
 with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
-Render3D's remaining GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves target outlines and the
-temporal resolve and its supporting passes. GLSL graphics programs go through `CreateShadersFromSpirv`.
+Render3D's GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves the temporal resolve and
+its supporting passes. GLSL graphics programs go through `CreateShadersFromSpirv`.
 The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Atmosphere and backgrounds
@@ -59,7 +59,7 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The GLSL atmosphere helpers still serve water and GLSL receivers such as ground, foliage and pulled coverage.
+The GLSL atmosphere helpers still serve water and GLSL receivers such as foliage and pulled coverage.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -135,6 +135,44 @@ All model programs use the [framebuffer output variants](#model-framebuffer-outp
 attachment records the same key-shadow sample used for lighting. The ambient diffuse attachment stores
 albedo times indirect diffuse times fog transmission, with coverage alpha one, so AO subtracts only
 the indirect contribution.
+
+### Lit ground
+
+`ground.splat` and `ground.tile` load at model renderer construction. Their `-motion` programs load
+when a temporal framebuffer needs them. All eight programs in the
+[ground manifest](../KhaozEngine.Render3D/Shaders/ground/programs.json) use the
+[model output variants](#model-framebuffer-outputs) and join the model pipeline transaction before
+publication. Ground motion projects the same world vertex through both cameras and uses the current
+clip when the previous camera is invalid.
+
+Set 0 binds the shared frame UBO, light and cluster buffers, atmosphere at binding 3 and water volumes
+at binding 6. Set 1 holds the fragment material UBO, albedo array, normal array for splat, material sampler,
+key atlas and sampler, and the two point atlases. Motion adds the vertex MotionFrame UBO at set 2.
+Splat uses a triplanar shading normal and writes the geometric normal to the normal target. Plain tile
+interpolates weights and brightness while carrying the per-triangle material slots flat. Both take
+world-position derivatives before branching and share the lit receiver's shadows, water and fog.
+Tile relief adds a surface array after albedo for mapped normals and roughness. The
+`ground.relief` and `ground.relief-hex` programs and their motion counterparts load on demand.
+Every hex variant defines `KHAOZ_TILEGROUND_RELIEF_HEX`. Ambient occlusion prepares both relief pipelines
+for the extended framebuffer when it activates.
+
+### Silhouettes and target outlines
+
+The [outline family](../KhaozEngine.Render3D/Shaders/outline/programs.json) supplies the inverted hull
+through `outline.silhouette` and `outline.silhouette-motion`. The renderer selects the default or
+`visibility3` / `visibility4` variant from the actual base model outputs. The hull blends its color
+and preserves the normal, depth, motion and visibility destinations. Its dynamic draw block and
+interior-cut texture and sampler sit in sets 0 and 1.
+
+The target outline renderer requests `outline.rigid-full`, `outline.rigid-visible`, `outline.skinned-full`,
+`outline.skinned-visible` and `outline.composite` on construction. Mask pipelines are built against the
+actual mask framebuffers.
+Rigid and CPU-skinned draws bind the interior-cut map at set 2. GPU-skinned draws bind the dynamic
+linear palette at set 2. The rigid masks compute UV gradients before the interior cut and pass them
+to the alpha sample after the cut. The skinned masks sample alpha in uniform flow before any discard.
+Both visible masks compute the depth slope before discarding pixels. They store unbiased depth for
+the composite and use the slope bias for the hardware depth test. The precise pulled coverage path
+uses its separate GLSL mask pair and pulling layout.
 
 ### Shadow casters
 
@@ -287,8 +325,9 @@ variant uses the decimal attachment slots, which gives each output a matching sh
 `CompiledModelOutputShaders` calls the owner's default factory for the empty variant so model and effect
 owners can load ordinary defaults at construction and defer motion sets until needed. It loads other keys
 from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
-[construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Each manifest lists
-the variants its programs use. Ground, foliage and pulled coverage still use `ModelVisibilityShaders`.
+[construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Both tile relief
+modes use this compiled selector. Each manifest lists the variants its programs use. Foliage and pulled
+coverage still use `ModelVisibilityShaders`.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
@@ -515,9 +554,26 @@ KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet exec
 | 2 | Disabled | 41.74 s | 48.33, 25.11, 18.71 |
 | 3 | Empty | 37.87 s | 26.65, 22.66, 18.14 |
 | 4 | Disabled | 41.41 s | 20.76, 21.85, 18.06 |
+| Render3D clean | Empty, 828 distinct stage keys compiled | 262.03 s | 9.44, 11.89, 9.72 |
+| One shader input edited | 6 stages compiled, 822 cache entries reused | 51.67 s | 11.81, 13.06, 10.88 |
+| Same inputs again | Target skipped, 0 stages compiled | 2.46 s | 13.10, 13.14, 11.04 |
 
-Both cache runs populated 282 entries, and all four bundles matched the pinned SHA-256. Total process CPU time
-was between 53.75 s and 55.29 s across all four runs. The wall times reflect changing host contention.
+The two #1965 cache runs populated 282 entries. All four #1965 bundles matched their pin, and total process
+CPU time was between 53.75 s and 55.29 s. The wall times reflect changing host contention.
+
+The last three rows measured Render3D at `58b950b96` on 2026-11-30 UTC, on the same Apple M2 Max using
+four jobs, verified slangc 2026.23 and required SPIR-V validation with SPIRV-Tools 2026.4. The wall times
+come from `/usr/bin/time -p` around the Release MSBuild target, with project references already built.
+
+```sh
+KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet msbuild KhaozEngine.Render3D/KhaozEngine.Render3D.csproj -p:Configuration=Release -p:BuildProjectReferences=false -t:KhaozBuildShaders -v:d -clp:PerformanceSummary
+```
+
+The clean tree requested 834 stages across three targets and populated 828 distinct cache entries.
+Each rigid or skinned mask pair shares one vertex entry per target. A parallel cold build can launch
+a duplicate compile if both requests arrive before the first publishes. The edited run appended a
+newline to `outline/composite.slang` and republished its six stage entries. The remaining 822 entries
+kept their file identity and timestamps. All three outputs matched the committed bundle digest.
 
 When MSBuild reruns the target, a stage cache hit skips slangc. The tool still validates cached SPIR-V when
 validation is enabled and assembles the bundle from the stage outputs. An unchanged build skips the target.
@@ -659,8 +715,8 @@ write can meet the runtime refusal.
 
 ### Direct3D 11 varyings
 
-A `.slang` program also follows the Direct3D 11 varying rules, because FXC matches input layouts by semantic,
-assigns each stage's registers in declaration order, and Direct3D 11 links the stages by register. A user
+A `.slang` program also follows the Direct3D 11 varying rules, because FXC matches input layouts by semantic
+and packs each stage's signature into registers. Direct3D 11 links the stages by register. A user
 varying is a vertex input, vertex output or fragment input that is not a system value (`SV_`).
 
 - Every user varying carries the semantic `TEXCOORD<location>`, where the location is its Vulkan location.
@@ -680,6 +736,11 @@ varying is a vertex input, vertex output or fragment input that is not a system 
   (a struct with the position as its last field). FXC's register order for outputs split between `out`
   parameters and the return value is unverified, so the build step refuses that shape, and a position `out`
   parameter beside any user varying output, instead of guessing.
+
+FXC can pack a later scalar into a spare lane of an earlier `float3`. The shared tile ground signature
+carries jitter and the flat overlay slot in `float4` fields. Every user field then needs at least three
+lanes, so none fits in the one spare lane of an earlier register. The fragment reads both values from
+their first lanes. [Direct3D 11 signature parameters](https://learn.microsoft.com/windows/win32/api/d3d11shader/ns-d3d11shader-d3d11_signature_parameter_desc)
 
 The GLSL temporal resolve and depth store read `vUv.x` with a negligible weight of `1e-30`.
 `post.edgeTemporal` gives its interpolated UV the same weight while deriving its sampling coordinate from pixel

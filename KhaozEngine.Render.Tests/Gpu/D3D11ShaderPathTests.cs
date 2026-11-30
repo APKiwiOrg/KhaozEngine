@@ -300,7 +300,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal("ShadowDepth", ex.Label);
             Assert.Equal("TEXCOORD", ex.Semantic);
             Assert.Equal(1, ex.FirstMissingIndex);
-            Assert.Equal(new[] { "ShaderSources.Shadow.cs", "ShaderSources.Terrain.cs" }, ex.RepairSourcePaths);
+            Assert.Equal(new[] { "ShaderSources.Shadow.cs", "Shaders/ground/splat.slang" }, ex.RepairSourcePaths);
         }
 
         /// <summary>A hole anywhere fails, including one that only misses the last index of a run.</summary>

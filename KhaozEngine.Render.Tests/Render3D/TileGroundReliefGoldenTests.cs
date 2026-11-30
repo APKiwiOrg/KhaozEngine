@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Gpu;
@@ -184,28 +186,102 @@ public sealed class TileGroundReliefGoldenTests(ITestOutputHelper output)
     {
         // A texture that differs everywhere inside one repeat, tiled once per metre. Plain, the image matches itself
         // one metre east. Hex-tiled, the copies one metre apart come from differently placed hexes.
-        float plain = RepeatDifference(TileGroundAntiTiling.None);
-        float hex = RepeatDifference(mode);
+        byte[] plainPixels = CaptureHex(TileGroundAntiTiling.None);
+        byte[] hexPixels = CaptureHex(mode);
+        int period = (int)PixelsPerMetre;
+        float plain = SampleDifference(plainPixels, plainPixels, period);
+        float hex = SampleDifference(hexPixels, hexPixels, period);
         output.WriteLine($"mean difference one repeat apart: plain {plain:F1}, {mode} {hex:F1}");
         Assert.True(plain < 4f, $"the plain texture is not periodic at its repeat: {plain}");
         Assert.True(hex > plain + 15f, $"{mode} hex-tiling left the repeat visible: {hex}");
+        if (mode == TileGroundAntiTiling.Rotate)
+            Assert.True(SampleDifference(hexPixels, CaptureHex(TileGroundAntiTiling.Offset), 0) > plain);
     }
 
-    float RepeatDifference(TileGroundAntiTiling mode)
+    byte[] CaptureHex(TileGroundAntiTiling mode)
     {
         var layer = new TileGroundLayerImage { AlbedoRgba = Gradient(16), TilesPerMetre = 1f, AntiTiling = mode };
         // A relief program for the plain capture too: a second, unused layer carrying a breakup, named in the two
         // zero-weight lanes.
         var selector = new TileGroundLayerImage { AlbedoRgba = Solid(16, 0, 0, 0, 255), FeatherBreakup = 0.5f };
-        byte[] rgba = Capture(scene => scene.LoadMesh(Quad4(-2f, 2f, Even1(), Even1(), 0f, 0f, 1f, 1f, 0f),
+        return Capture(scene => scene.LoadMesh(Quad4(-2f, 2f, Even1(), Even1(), 0f, 0f, 1f, 1f, 0f),
             scene.LoadTileGroundMaterial(16, 16, new[] { layer, selector }, 0, 0, 0f)));
-        int period = (int)PixelsPerMetre;
+    }
+
+    [GpuTheory]
+    [InlineData(TileGroundAntiTiling.None)]
+    [InlineData(TileGroundAntiTiling.Rotate)]
+    public void SixTargetTileDrawSamplesTheReliefMaterial(TileGroundAntiTiling tiling)
+    {
+        using var stage = new LitVisibilityGpuScene();
+        stage.Configure(motion: true);
+        var scene = stage.Scene;
+        scene.Post.Hdr.Enabled = true;
+        scene.Post.Atmosphere.Enabled = false;
+        scene.Post.IndirectDiffuse = IndirectDiffuseMode.Uniform;
+        scene.Post.AmbientColor = new Color(0.5f, 0.5f, 0.5f, 1f);
+        scene.Post.AmbientOcclusion.Enabled = true;
+        scene.Camera.Azimuth = 0f;
+        scene.Camera.Elevation = 1.5f;
+        scene.Camera.OrthoSize = 5f;
+
+        const byte highRed = 220;
+        byte[] textured = Gradient(16);
+        for (int p = 0; p < textured.Length; p += 4) textured[p] = highRed;
+        GltfMesh quad = Quad(-2f, 2f, Even(), Even(), 0f, 1f, 0f);
+        (float[] Pixels, (long Index, Vector2 Jitter) Phase) CaptureAmbient(TileGroundAntiTiling? relief)
+        {
+            var material = scene.LoadTileGroundMaterial(16, 16,
+            [
+                new() { AlbedoRgba = textured, TilesPerMetre = 1f, HeightMapped = relief.HasValue,
+                    AntiTiling = relief ?? TileGroundAntiTiling.None },
+                new() { AlbedoRgba = Solid(16, 30, 30, 220, 255), TilesPerMetre = 1f },
+            ], baseSpecStrength: 0f);
+            var mesh = scene.LoadMesh(quad, material);
+            // A camera cut clears history. The frame index still selects the jitter phase.
+            scene.ResetCaptureFrameIndexForTests();
+            stage.Capture(gpu => gpu.Scene.Draw(mesh, Matrix4x4.Identity));
+            Assert.Equal(AmbientOcclusionStatus.Active, scene.EffectiveAmbientOcclusion);
+            Assert.NotNull(scene.ResolvedVisibilityTarget);
+            Assert.NotNull(scene.MotionTargetForTests);
+            var target = Assert.IsAssignableFrom<IGpuTexture>(scene.AmbientDiffuseTargetForTests);
+            var view = scene.CurrentFrameView;
+            return (TemporalTextureIo.Read(stage.Device, target), (view.FrameIndex, view.JitterPixels));
+        }
+
+        int[] patch = (from y in Enumerable.Range(LitVisibilityGpuScene.H / 2 - 20, 40)
+                       from x in Enumerable.Range(LitVisibilityGpuScene.W / 2 - 20, 40)
+                       select 4 * (y * LitVisibilityGpuScene.W + x)).ToArray();
+        var (plain, plainPhase) = CaptureAmbient(null);
+        var (sampled, sampledPhase) = CaptureAmbient(tiling);
+        Assert.Equal(plainPhase, sampledPhase);
+        Assert.All(patch, p =>
+        {
+            Assert.Equal(1f, plain[p + 3]);
+            Assert.Equal(1f, sampled[p + 3]);
+        });
+        float plainRed = patch.Average(p => plain[p]);
+        float sampledRed = patch.Average(p => sampled[p]);
+        float redAtFullWeight = scene.Post.AmbientColor.R * highRed / 255f;
+        Assert.True(MathF.Abs(sampledRed - redAtFullWeight) < MathF.Abs(sampledRed - plainRed),
+            $"Mean red was {sampledRed:F3}, the plain blend {plainRed:F3}, and the high layer {redAtFullWeight:F3}.");
+        if (tiling == TileGroundAntiTiling.Rotate)
+        {
+            var (nonHex, nonHexPhase) = CaptureAmbient(TileGroundAntiTiling.None);
+            Assert.Equal(sampledPhase, nonHexPhase);
+            float greenDifference = patch.Average(p => MathF.Abs(sampled[p + 1] - nonHex[p + 1]));
+            Assert.True(greenDifference > 2f / 255f, $"Hex rotation changed green by {greenDifference:F6}.");
+        }
+    }
+
+    static float SampleDifference(byte[] left, byte[] right, int xOffset)
+    {
         long total = 0; int n = 0;
         for (int y = Size / 2 - 50; y <= Size / 2 + 50; y += 2)
-            for (int x = Size / 2 - 60; x + period <= Size / 2 + 60; x += 2)
+            for (int x = Size / 2 - 60; x + xOffset <= Size / 2 + 60; x += 2)
                 for (int c = 0; c < 3; c++)
                 {
-                    total += Math.Abs(rgba[(y * Size + x) * 4 + c] - rgba[(y * Size + x + period) * 4 + c]);
+                    total += Math.Abs(left[(y * Size + x) * 4 + c] - right[(y * Size + x + xOffset) * 4 + c]);
                     n++;
                 }
         return (float)total / n;

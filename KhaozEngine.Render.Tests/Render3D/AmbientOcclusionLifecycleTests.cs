@@ -51,7 +51,60 @@ public sealed class AmbientOcclusionLifecycleTests
     }
 
     [Theory]
+    [InlineData(null, "ground.tile-motion")]
+    [InlineData(TileGroundAntiTiling.None, "ground.relief-motion")]
+    [InlineData(TileGroundAntiTiling.Rotate, "ground.relief-hex-motion")]
+    public void TileDrawBindsItsMaterialAndMotionSetsWithVisibilityAndAmbient(
+        TileGroundAntiTiling? relief, string programId)
+    {
+        using var rig = new HeadlessSceneRig(requestLitVisibility: true);
+        using var commands = new RecordingGpuCommandList(rig.Factory.CreateCommandList())
+        {
+            CaptureBindings = true,
+            Steps = [],
+        };
+        rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+        rig.Scene.ForceTemporalForTests = true;
+        rig.Scene.Post.AmbientOcclusion.Enabled = true;
+
+        var layers = GroundLayerImages.FlatGroundLayers(4);
+        if (relief is { } tiling)
+        {
+            layers[0].NormalMapped = true;
+            layers[0].SurfaceRgba = [128, 128, 255, 128];
+            layers[0].AntiTiling = tiling;
+        }
+        int setStart = rig.Factory.ResourceSets.Count;
+        var material = rig.Scene.LoadTileGroundMaterial(4, 4, layers, 1, 1);
+        var materialSet = Assert.Single(rig.Factory.ResourceSets.Skip(setStart), set =>
+            Assert.IsType<FakeResourceLayout>(set.Layout).Description.Elements
+                .Any(element => element.Name == "SurfaceArray") == relief.HasValue);
+        var mesh = rig.Scene.LoadMesh(GroundLayerImages.FlatTileMesh(), material);
+
+        rig.Frame(scene => scene.Draw(mesh, Matrix4x4.Identity), commands);
+
+        Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
+        var draw = Assert.Single(commands.Bindings, binding => binding.Pipeline is FakePipeline
+        {
+            Request.Program.Id: "ground.tile-motion" or "ground.relief-motion" or "ground.relief-hex-motion"
+        });
+        var request = Assert.IsType<FakeGraphicsPipelineRequest>(Assert.IsType<FakePipeline>(draw.Pipeline).Request);
+        Assert.Equal(programId + "/visibility4-ambient5", request.ProgramId);
+        var step = Assert.Single(commands.Steps, step => ReferenceEquals(step.Pipeline, draw.Pipeline));
+        var framebuffer = Assert.IsType<FakeFramebuffer>(step.Framebuffer);
+        Assert.Equal(6, framebuffer.Colour.Length);
+        Assert.Equal(request.Description.Outputs.Colour, framebuffer.Outputs.Colour);
+        Assert.Same(rig.Scene.AmbientDiffuseTargetForTests, framebuffer.Colour[5]);
+        Assert.Same(materialSet, draw.Sets[1].Set);
+        Assert.Same(materialSet.Layout, request.Description.ResourceLayouts[1]);
+        Assert.Same(rig.Scene.MotionResourcesForTests!.FrameSet, draw.Sets[2].Set);
+    }
+
+    [Theory]
     [InlineData("model.skinned-dissolve", "ambient3", null, true, false)]
+    [InlineData("ground.tile", "ambient3", null, true, false)]
+    [InlineData("ground.relief", "ambient3", null, true, false)]
+    [InlineData("ground.relief-hex", "ambient3", null, true, false)]
     [InlineData("ao.composite", "", null, false, false)]
     [InlineData("decal.ground", "ambient-blob", null, false, false)]
     [InlineData("ao.composite", "", "ao.horizon", false, false)]
@@ -65,7 +118,20 @@ public sealed class AmbientOcclusionLifecycleTests
         var factory = rig.Factory;
         using var commands = new RecordingGpuCommandList(factory.CreateCommandList()) { Steps = [] };
         rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
-        rig.Frame(commands: commands);
+        Action<Scene3D>? draw = null;
+        bool ground = id.StartsWith("ground.", StringComparison.Ordinal);
+        if (ground)
+        {
+            var layers = GroundLayerImages.FlatGroundLayers(4);
+            if (id == "ground.relief") layers[0].FeatherBreakup = 0.5f;
+            if (id == "ground.relief-hex") layers[0].AntiTiling = TileGroundAntiTiling.Rotate;
+            var material = rig.Scene.LoadTileGroundMaterial(4, 4, layers);
+            var mesh = rig.Scene.LoadMesh(GroundLayerImages.FlatTileMesh(), material);
+            draw = scene => scene.Draw(mesh, Matrix4x4.Identity);
+            commands.CaptureBindings = true;
+        }
+        rig.Frame(draw, commands);
+        var ordinaryGround = ground ? BoundTile(commands, id) : null;
         var ordinaryTarget = Assert.IsType<FakeFramebuffer>(commands.Steps![^1].Framebuffer);
         var failure = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch,
             "The fake refused the AO pipeline layout.") { Label = id, Set = 0, Binding = 5 };
@@ -95,7 +161,7 @@ public sealed class AmbientOcclusionLifecycleTests
         commands.Steps = [];
         using (var logs = new LogManager(new LoggerOptions { Synchronous = true, Clock = clock }))
         using (Log.Use(logs))
-            rig.Frame(commands: commands);
+            rig.Frame(draw, commands);
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, rig.Scene.EffectiveAmbientOcclusion);
         Assert.Same(failure, rig.Scene.AmbientOcclusionFailure);
         if (refuseLogging) Assert.True(clock.TimestampRefused);
@@ -117,7 +183,7 @@ public sealed class AmbientOcclusionLifecycleTests
         Assert.All(factory.Buffers.Skip(buffers), buffer => Assert.True(buffer.Disposed));
         Assert.All(factory.Framebuffers.Skip(framebuffers), fb => Assert.True(fb.Disposed));
         var candidateShaders = factory.ShaderSets.Skip(shaders).ToArray();
-        FakeShaderSet? retiredBlob = id.StartsWith("model.", StringComparison.Ordinal)
+        FakeShaderSet? retiredBlob = (id.StartsWith("model.", StringComparison.Ordinal) || ground)
             ? Assert.Single(candidateShaders, shader => shader.Program is { Id: "decal.ground", Variant: "ambient-blob" })
             : null;
         Assert.All(candidateShaders, shader => Assert.Equal(!ReferenceEquals(shader, retiredBlob), shader.Disposed));
@@ -134,6 +200,11 @@ public sealed class AmbientOcclusionLifecycleTests
         Assert.NotEmpty(commands.Steps);
         Assert.Same(ordinaryTarget, commands.Steps[^1].Framebuffer);
         Assert.False(ordinaryTarget.Disposed);
+        if (ordinaryGround is not null)
+        {
+            Assert.Same(ordinaryGround, BoundTile(commands, id));
+            Assert.False(ordinaryGround.Disposed);
+        }
 
         factory.PipelineCreationFailure = null;
         factory.PipelineReadinessFailure = null;
@@ -142,11 +213,18 @@ public sealed class AmbientOcclusionLifecycleTests
         rig.Scene.Post.AmbientOcclusion.Enabled = false;
         rig.Frame();
         rig.Scene.Post.AmbientOcclusion.Enabled = true;
-        rig.Frame();
+        commands.Clear();
+        rig.Frame(draw, commands);
         Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
         Assert.Null(rig.Scene.AmbientOcclusionFailure);
+        if (ordinaryGround is not null)
+            Assert.True(BoundTile(commands, id + "/ambient3").DeviceReady);
         if (retiredBlob is not null) Assert.True(retiredBlob.Disposed);
     }
+
+    static FakePipeline BoundTile(RecordingGpuCommandList commands, string program) =>
+        Assert.Single(commands.Bindings.Select(draw => draw.Pipeline).OfType<FakePipeline>(),
+            pipeline => pipeline.Request?.ProgramId == program);
 
     sealed class RefusalClock : IClock
     {

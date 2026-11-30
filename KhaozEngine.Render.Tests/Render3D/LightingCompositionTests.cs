@@ -4,13 +4,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// Tripwires for the single-sourced GLSL lighting block. The key+fill+cel+point-light lighting math lives in ONE
-    /// place (<see cref="ShaderSources.LightingCommonGlsl"/>) and is concatenated into both <see cref="ShaderSources.ModelFrag"/>
-    /// and <see cref="ShaderSources.SplatFrag"/> at compile time, then invoked by each. These tests guard the
-    /// composition so a future edit cannot silently re-inline a private copy (the divergence the whole refactor
-    /// removed) or drop the shared call, and so the intentional terrain-specific spec-exponent divergence stays named.
-    /// </summary>
+    /// <summary>Verifies that the legacy model fragment uses the shared GLSL lighting block.</summary>
     public sealed class LightingCompositionTests
     {
         const string SharedFunctionSignature =
@@ -35,34 +29,11 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void SplatFrag_ContainsSharedLightingDefinition_ExactlyOnce()
-        {
-            Assert.Equal(1, CountOccurrences(ShaderSources.SplatFrag, SharedFunctionSignature));
-        }
-
-        [Fact]
         public void ModelFrag_InvokesSharedLighting()
         {
             // The definition being present is not enough; the fragment must actually call it (a dropped call would
             // leave diffuse/specColor undefined and lighting off).
             Assert.Contains(SharedFunctionCall, ShaderSources.ModelFrag, StringComparison.Ordinal);
-        }
-
-        [Fact]
-        public void SplatFrag_InvokesSharedLighting()
-        {
-            Assert.Contains(SharedFunctionCall, ShaderSources.SplatFrag, StringComparison.Ordinal);
-        }
-
-        [Fact]
-        public void SplatFrag_NamesTheTerrainSpecExponentConstants()
-        {
-            // The terrain-roughness-derived spec exponent is the ONE intentional divergence from ModelFrag (blended
-            // layers carry no per-instance material). It is spelled with named consts and a mix over roughness, not a
-            // bare literal, so the divergence stays documented at the call site. Other half: ShaderSources.SplatFrag.
-            Assert.Contains("const float SPLAT_SPEC_EXP_SMOOTH = 48.0;", ShaderSources.SplatFrag, StringComparison.Ordinal);
-            Assert.Contains("const float SPLAT_SPEC_EXP_ROUGH  = 8.0;", ShaderSources.SplatFrag, StringComparison.Ordinal);
-            Assert.Contains("mix(SPLAT_SPEC_EXP_SMOOTH, SPLAT_SPEC_EXP_ROUGH, rough)", ShaderSources.SplatFrag, StringComparison.Ordinal);
         }
 
         [Fact]

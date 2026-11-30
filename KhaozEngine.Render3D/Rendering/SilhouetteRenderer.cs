@@ -28,11 +28,8 @@ namespace KhaozEngine.Render3D.Rendering
         const int SlotBytes = 256;
 
         readonly IGpuDevice _gd;
-        readonly IGpuShaderSet _shaders;
-        readonly ModelVisibilityShaders _visibilityShaders = new();
-        IGpuShaderSet? _motionShaders;   // SilhouetteMotionFrag, built only for a temporal model target
+        readonly EffectModelPipelines _pipelines;
         readonly IGpuResourceLayout _layout;
-        IGpuPipeline _pipeline;
         readonly List<IDisposable> _retired = new();
         IGpuBuffer? _ubo;
         int _capacity;
@@ -42,39 +39,31 @@ namespace KhaozEngine.Render3D.Rendering
         byte[] _image = Array.Empty<byte>();
         readonly List<QueuedDraw> _queue = new();
 
-        public SilhouetteRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs)
+        public SilhouetteRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired)
         {
             _gd = gd;
             var f = gd.Factory;
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.SilhouetteVert, ShaderSources.SilhouetteFrag);
-            _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                // Read in BOTH stages: the vertex stage takes ViewProj/World/Params, the fragment stage takes
-                // Color, and one dynamic-offset window serves both.
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+            _pipelines = new EffectModelPipelines(f, "outline.silhouette", "outline.silhouette-motion",
+                modelOutputs, construction, out var shaders);
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Draw", GpuResourceKind.UniformBuffer,
-                    GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true)));
-            _interiorCutLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                    GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true))));
+            _interiorCutLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("InteriorCut", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
-            _interiorCutBinding = new InteriorCutBinding(gd, _interiorCutLayout);
-            _pipeline = BuildPipeline(f, modelOutputs);
+                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
+            _interiorCutBinding = construction.Own(new InteriorCutBinding(gd, _interiorCutLayout));
+            _pipelines.Initialize(shaders, construction, selected => BuildPipeline(f, modelOutputs, selected));
+            construction.Commit();
         }
 
-        /// <summary>Rebuild the pipeline for a new model-MRT output description (MSAA changes).</summary>
-        public void SetOutputs(GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null)
-        {
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _visibilityShaders.Release(retired);
-            ResourceRetirement.Free(_pipeline, retired);
-            _pipeline = BuildPipeline(_gd.Factory, modelOutputs);
-            if (MotionMath.IsTemporal(modelOutputs)) return;
-            // The old pipeline and its temporal program share the completion boundary.
-            ResourceRetirement.Free(_motionShaders, retired);
-            _motionShaders = null;
-        }
+        /// <summary>Rebuild the pipeline for a new model framebuffer description.</summary>
+        public void SetOutputs(GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null) =>
+            _pipelines.Rebuild(modelOutputs, retired, shaders => BuildPipeline(_gd.Factory, modelOutputs, shaders));
 
-        /// <summary>Whether the temporal program is held. For tests.</summary>
-        internal bool HoldsMotionShadersForTests => _motionShaders is not null;
+        internal bool HoldsMotionShadersForTests => _pipelines.HoldsMotionShaders;
 
-        IGpuPipeline BuildPipeline(IGpuResourceFactory f, GpuOutputDescription modelOutputs)
+        IGpuPipeline BuildPipeline(IGpuResourceFactory f, GpuOutputDescription modelOutputs, IGpuShaderSet shaders)
         {
             var positionLayout = new GpuVertexLayoutDescription(
                 ModelVertex.SizeInBytes, 0,
@@ -96,11 +85,7 @@ namespace KhaozEngine.Render3D.Rendering
                     GpuFrontFace.CounterClockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { _layout, _interiorCutLayout },
-                ShaderSet = _visibilityShaders.TrySelect(f, modelOutputs, ShaderSources.SilhouetteVert,
-                    MotionMath.IsTemporal(modelOutputs) ? ShaderSources.SilhouetteMotionFrag : ShaderSources.SilhouetteFrag, preserve: true, out IGpuShaderSet visibilityShaders)
-                    ? visibilityShaders : MotionMath.IsTemporal(modelOutputs)
-                        ? _motionShaders ??= f.CreateShadersFromSpirv(ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag)
-                        : _shaders,
+                ShaderSet = shaders,
                 VertexLayouts = new List<GpuVertexLayoutDescription> { positionLayout, normalLayout },
                 Outputs = modelOutputs,
             });
@@ -126,7 +111,7 @@ namespace KhaozEngine.Render3D.Rendering
             cl.UpdateBuffer(_ubo!, 0, (ReadOnlySpan<byte>)_image);
             foreach (QueuedDraw d in _queue)
             {
-                cl.SetPipeline(_pipeline);
+                cl.SetPipeline(_pipelines.Primary);
                 cl.SetGraphicsResourceSet(0, _set!, (uint)(d.DrawIndex * SlotBytes));
                 cl.SetGraphicsResourceSet(1, _interiorCutBinding.Set!);
                 cl.SetVertexBuffer(0, d.PositionVb);
@@ -165,12 +150,10 @@ namespace KhaozEngine.Render3D.Rendering
         public void Dispose()
         {
             _set?.Dispose();
-            _pipeline.Dispose();
+            _pipelines.Dispose();
             _interiorCutBinding.Dispose();
             _interiorCutLayout.Dispose();
             _layout.Dispose();
-            _shaders.Dispose(); _visibilityShaders.Dispose();
-            _motionShaders?.Dispose();
             _ubo?.Dispose();
             foreach (var r in _retired) r.Dispose();
             _retired.Clear();

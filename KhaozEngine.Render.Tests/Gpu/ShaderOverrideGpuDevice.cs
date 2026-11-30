@@ -13,7 +13,8 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
     Action<GpuResourceLayoutDescription, IGpuResourceLayout>? layoutCreated = null,
     Action<GpuResourceSetDescription, IGpuResourceSet>? setCreated = null,
     Action<GpuPipelineDescription, IGpuPipeline>? pipelineCreated = null,
-    Func<GpuComputeProgram, Exception?>? computeRefusal = null) : IGpuDevice, IGpuResourceFactory
+    Func<GpuComputeProgram, Exception?>? computeRefusal = null,
+    Func<GpuShaderProgram, GpuShaderProgram>? programRewrite = null) : IGpuDevice, IGpuResourceFactory
 {
     public GpuBackendKind Backend => inner.Backend;
     public GpuCapabilities Capabilities => inner.Capabilities;
@@ -67,7 +68,7 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
         return set;
     }
     public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => inner.Factory.CreateShadersFromSpirv(rewrite(vertex), rewrite(fragment));
-    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => inner.Factory.CreateShaders(program);
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => inner.Factory.CreateShaders(programRewrite?.Invoke(program) ?? program);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.Factory.CreateComputeShaderFromSpirv(rewrite(source));
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => computeRefusal?.Invoke(program) is { } refusal
         ? throw refusal

@@ -35,8 +35,10 @@ namespace KhaozEngine.Tests.Render3D
             return layers;
         }
 
-        [GpuFact]
-        public void SplatTerrainMeshRendersWithoutThrowing()
+        [GpuTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SplatTerrainReadsTheGrassAndImplicitSnowLayers(bool implicitSnow)
         {
             using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = gpu.GpuDevice;
@@ -47,11 +49,19 @@ namespace KhaozEngine.Tests.Render3D
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
             using var scene = new Scene3D(gd, finalFB.Outputs);
             using IGpuCommandList cl = f.CreateCommandList();
+            scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+            scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
+            scene.Post.Hdr.Enabled = true;
+            scene.Post.IndirectDiffuse = IndirectDiffuseMode.Uniform;
+            scene.Post.AmbientColor = Color.White;
+            scene.Post.LightColor = Color.Black;
+            scene.Post.FillLightColor = Color.Black;
+            scene.Post.Atmosphere.Enabled = false;
 
-            var mat = scene.LoadSplatMaterial(8, 8, FiveSolidLayers(8));
+            var layers = FiveSolidLayers(8);
+            var mat = scene.LoadSplatMaterial(8, 8, layers, baseSpecStrength: 0f);
 
-            // A flat quad on the ground; Color carries packed weights (all grass here: (1,0,0,0)).
-            var w = new Vector4(1f, 0f, 0f, 0f);
+            var w = implicitSnow ? Vector4.Zero : new Vector4(1f, 0f, 0f, 0f);
             var verts = new[]
             {
                 new ModelVertex(new Vector3(-1, 0, -1), Vector3.UnitY, w, new Vector2(0, 0)),
@@ -70,6 +80,15 @@ namespace KhaozEngine.Tests.Render3D
             cl.End();
             gd.Submit(cl);
             gd.WaitForIdle();
+
+            var colour = scene.ColorTargetsForTests.ColorTex;
+            float[] rgba = TemporalTextureIo.Read(gd, colour);
+            int centre = (int)(4 * (colour.Height / 2 * colour.Width + colour.Width / 2));
+            byte[] expected = (implicitSnow ? layers[^1] : layers[0]).AlbedoRgba;
+            Assert.InRange(rgba[centre], expected[0] / 255f - .002f, expected[0] / 255f + .002f);
+            Assert.InRange(rgba[centre + 1], expected[1] / 255f - .002f, expected[1] / 255f + .002f);
+            Assert.InRange(rgba[centre + 2], expected[2] / 255f - .002f, expected[2] / 255f + .002f);
+            Assert.Equal(1f, rgba[centre + 3]);
 
             scene.UnloadMesh(handle);
             scene.UnloadSplatMaterial(mat);

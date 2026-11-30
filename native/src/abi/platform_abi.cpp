@@ -49,10 +49,24 @@ khaoz_status with_window(khaoz_platform_window* handle, khaoz_platform_result* r
 }
 
 template <class F>
-khaoz_status window_control(khaoz_platform_window* handle, khaoz_platform_result* result, F&& apply) {
-    return with_window(handle, result, [&](Runtime&, Window& window, khaoz_platform_result& detail) -> khaoz_status {
-        return std::forward<F>(apply)(window.native) ? KHAOZ_OK : sdl_failure(detail);
+khaoz_status owner_window_operation(khaoz_platform_window* handle, khaoz_platform_result* result, F&& apply) {
+    SDL_Window* native = nullptr;
+    const auto status = with_window(handle, result, [&](Runtime&, Window& window, khaoz_platform_result&) {
+        native = window.native;
+        return KHAOZ_OK;
     });
+    if (status != KHAOZ_OK)
+        return status;
+    // Only the UI owner can destroy this handle or submit another SDL control.
+    return khaoz::abi::guard([&] { return std::forward<F>(apply)(native, *result); });
+}
+
+template <class F>
+khaoz_status window_control(khaoz_platform_window* handle, khaoz_platform_result* result, F&& apply) {
+    return owner_window_operation(handle, result,
+                                  [&](SDL_Window* native, khaoz_platform_result& detail) -> khaoz_status {
+                                      return std::forward<F>(apply)(native) ? KHAOZ_OK : sdl_failure(detail);
+                                  });
 }
 
 template <class F>
@@ -141,8 +155,9 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_native_handles(khaoz_platform_wind
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_show(khaoz_platform_window* window, uint32_t activate,
                                                    khaoz_platform_result* result) {
-    return window_control(window, result,
-                          [=](SDL_Window* native) { return khaoz::platform::show_window(native, activate != 0); });
+    return owner_window_operation(window, result, [=](SDL_Window* native, khaoz_platform_result& detail) {
+        return khaoz::platform::show_window(native, activate != 0, detail);
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_hide(khaoz_platform_window* window, khaoz_platform_result* result) {
@@ -156,11 +171,12 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_set_position(khaoz_platform_window
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_size(khaoz_platform_window* window, int32_t width, int32_t height,
                                                        khaoz_platform_result* result) {
-    return with_window(window, result, [&](Runtime&, Window& live, khaoz_platform_result& detail) -> khaoz_status {
-        if (width <= 0 || height <= 0)
-            return invalid("Window dimensions must be positive");
-        return SDL_SetWindowSize(live.native, width, height) ? KHAOZ_OK : sdl_failure(detail);
-    });
+    return owner_window_operation(window, result,
+                                  [=](SDL_Window* native, khaoz_platform_result& detail) -> khaoz_status {
+                                      if (width <= 0 || height <= 0)
+                                          return invalid("Window dimensions must be positive");
+                                      return SDL_SetWindowSize(native, width, height) ? KHAOZ_OK : sdl_failure(detail);
+                                  });
 }
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_title(khaoz_platform_window* window, const char* title,
@@ -192,8 +208,9 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_set_bordered(khaoz_platform_window
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_fullscreen(khaoz_platform_window* window, uint32_t fullscreen,
                                                              khaoz_platform_result* result) {
-    return window_control(window, result,
-                          [=](SDL_Window* native) { return khaoz::platform::set_fullscreen(native, fullscreen != 0); });
+    return owner_window_operation(window, result, [=](SDL_Window* native, khaoz_platform_result& detail) {
+        return khaoz::platform::set_fullscreen(native, fullscreen != 0, detail);
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_capture(khaoz_platform_window* window, uint32_t captured,

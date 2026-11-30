@@ -304,10 +304,12 @@ namespace KhaozEngine.Windowing
             if (!UsesNativeWindow && mode == WindowMode.ExclusiveFullscreen)
                 SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
 
-            RealizePlan(plan);
-            if (UsesNativeWindow && mode == WindowMode.ExclusiveFullscreen && _windowMode != mode)
-                RememberNativeFullscreenReturn();
-            _windowMode = mode;
+            if (UsesNativeWindow) ApplyNativeMode(mode, plan);
+            else
+            {
+                RealizePlan(plan);
+                _windowMode = mode;
+            }
         }
 
         /// <summary>Write a <see cref="WindowModePlan"/> onto the Silk window: border, then state (enter/leave

@@ -140,8 +140,8 @@ khaoz_status native_handles(SDL_Window* window, khaoz_platform_native_handles& h
 #ifdef __APPLE__
 void configure_cocoa_input_preferences();
 #endif
-bool show_window(SDL_Window* window, bool activate);
-bool set_fullscreen(SDL_Window* window, bool enabled);
+khaoz_status show_window(SDL_Window* window, bool activate, khaoz_platform_result& result);
+khaoz_status set_fullscreen(SDL_Window* window, bool enabled, khaoz_platform_result& result);
 khaoz_status displays(uint32_t* ids, uint32_t capacity, uint32_t& required, khaoz_platform_result& result);
 khaoz_status display(uint32_t id, char* name, uint32_t capacity, khaoz_platform_display& result);
 

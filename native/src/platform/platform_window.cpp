@@ -15,6 +15,12 @@ float coordinates_per_point(float scale) {
     return driver == "windows" || driver == "x11" ? scale : 1.0f;
 }
 
+khaoz_status settle_fullscreen(SDL_Window* window, khaoz_platform_result& result) {
+    if (SDL_SyncWindow(window))
+        return KHAOZ_OK;
+    return refuse(result, KHAOZ_ERROR_FAULTED, KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED, SDL_GetError());
+}
+
 } // namespace
 
 Window::Window(SDL_Window* native_window, khaoz_platform_window* token)
@@ -64,19 +70,18 @@ khaoz_platform_metrics Window::metrics() {
     return result;
 }
 
-bool show_window(SDL_Window* window, bool activate) {
+khaoz_status show_window(SDL_Window* window, bool activate, khaoz_platform_result& result) {
     if (!SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, activate ? "1" : "0", SDL_HINT_OVERRIDE))
-        return false;
+        return sdl_failure(result);
     const auto deferred_flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_FULLSCREEN;
     const bool deferred_fullscreen = (SDL_GetWindowFlags(window) & deferred_flags) == deferred_flags;
     if (!SDL_ShowWindow(window))
-        return false;
+        return sdl_failure(result);
     // SDL submits a hidden fullscreen request when it shows the window.
-    return !deferred_fullscreen || SDL_SyncWindow(window) ||
-           SDL_SetError("The window did not finish its fullscreen transition on show");
+    return deferred_fullscreen ? settle_fullscreen(window, result) : KHAOZ_OK;
 }
 
-bool set_fullscreen(SDL_Window* window, bool enabled) {
+khaoz_status set_fullscreen(SDL_Window* window, bool enabled, khaoz_platform_result& result) {
     if (enabled) {
         const auto id = SDL_GetDisplayForWindow(window);
         const auto* desktop = SDL_GetDesktopDisplayMode(id);
@@ -84,19 +89,21 @@ bool set_fullscreen(SDL_Window* window, bool enabled) {
         if (desktop == nullptr ||
             !SDL_GetClosestFullscreenDisplayMode(id, desktop->w, desktop->h, desktop->refresh_rate, true, &mode) ||
             !SDL_SetWindowFullscreenMode(window, &mode))
-            return false;
+            return sdl_failure(result);
     }
     if (!SDL_SetWindowFullscreen(window, enabled))
-        return false;
+        return sdl_failure(result);
 
     // Geometry depends on the compositor's accepted fullscreen state.
     if ((SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN) == 0) {
-        if (!SDL_SyncWindow(window))
-            return SDL_SetError("The window did not complete its fullscreen transition");
+        const auto status = settle_fullscreen(window, result);
+        if (status != KHAOZ_OK)
+            return status;
         if (((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0) != enabled)
-            return SDL_SetError("The window manager declined the fullscreen transition");
+            return refuse(result, KHAOZ_ERROR_FAULTED, KHAOZ_PLATFORM_REASON_OPERATION_FAILED,
+                          "The window manager declined the fullscreen transition");
     }
-    return enabled || SDL_SetWindowFullscreenMode(window, nullptr);
+    return enabled || SDL_SetWindowFullscreenMode(window, nullptr) ? KHAOZ_OK : sdl_failure(result);
 }
 
 khaoz_status displays(uint32_t* ids, uint32_t capacity, uint32_t& required, khaoz_platform_result& result) {

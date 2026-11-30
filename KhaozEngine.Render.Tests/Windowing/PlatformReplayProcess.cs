@@ -11,6 +11,8 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Windowing;
 
+internal enum FullscreenReply { Decline, Accept, Timeout, Disconnect }
+
 internal static class PlatformReplayProcess
 {
     internal static Task<string> Run(string scenario, string driver = "offscreen", bool fixture = true) =>
@@ -44,6 +46,10 @@ internal static class PlatformReplayProcess
             case "fullscreen-position-only": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, overrideSize: false); break;
             case "fullscreen-hidden-engine": AppWindowDisposalTests.ReplayDeferredEngineFullscreen(accepted: true); break;
             case "fullscreen-declined-engine": AppWindowDisposalTests.ReplayDeferredEngineFullscreen(accepted: false); break;
+            case "fullscreen-visible-refusal": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Decline, false); break;
+            case "fullscreen-hidden-timeout": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Timeout, true); break;
+            case "fullscreen-visible-disconnect": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Disconnect, false); break;
+            case "fullscreen-late": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Timeout, true, late: true); break;
             case "fullscreen-engine": AppWindowDisposalTests.ReplayEngineFullscreen(); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
@@ -97,7 +103,7 @@ internal static class PlatformReplayProcess
     }
 
     internal static void Minimized(uint window, bool minimized) => Assert.Equal(1, SetMinimized(window, minimized ? 1 : 0));
-    internal static void DeferFullscreenEntry(bool accepted) => Assert.Equal(1, SetDeferredFullscreenEntry(accepted ? 1 : 0));
+    internal static void DeferFullscreenEntry(bool accepted) => Assert.Equal(1, SetDeferredFullscreenEntry(accepted ? FullscreenReply.Accept : FullscreenReply.Decline));
     internal static void RestoreCompositorBounds(uint window, int x, int y, int width, int height) =>
         Assert.Equal(1, SetCompositorBounds(new BoundsSample(window, x, y, width, height)));
     internal static void EnableFullscreenControls() => Assert.Equal(1, SetupFullscreenControls());
@@ -196,7 +202,10 @@ internal static class PlatformReplayProcess
     static extern int SetFocus(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_defer_fullscreen_entry", CallingConvention = CallingConvention.Cdecl)]
-    static extern int SetDeferredFullscreenEntry(int accepted);
+    internal static extern int SetDeferredFullscreenEntry(FullscreenReply outcome);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_bordered", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int Bordered(uint id);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_restore_bounds", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetCompositorBounds(in BoundsSample sample);

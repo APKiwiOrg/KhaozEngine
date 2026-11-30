@@ -150,14 +150,6 @@ public sealed partial class AppWindow
     static bool HasNativeFlag(in khaoz_platform_metrics metrics, khaoz_platform_window_flag flag) =>
         (metrics.flags & (uint)flag) != 0;
 
-    unsafe void ShowNativeWindow()
-    {
-        khaoz_platform_result result;
-        CheckNative(khaoz_platform_window_show(NativeWindow, _launch.Hints.FocusOnShow ? 1u : 0u, &result),
-            result, "show window");
-        ResolveNativeFullscreenOnShow();
-    }
-
     unsafe void RequestNativeForeground()
     {
         khaoz_platform_result result;
@@ -191,13 +183,8 @@ public sealed partial class AppWindow
 
     void RealizeNativePlan(WindowModePlan plan)
     {
-        bool fullscreen = plan.State == WindowStateTarget.Fullscreen;
-        bool wasFullscreen = _windowMode == WindowMode.ExclusiveFullscreen;
-        if (wasFullscreen && !fullscreen)
-            RequestNativeFullscreen(false);
+        if (plan.State == WindowStateTarget.Fullscreen) return;
         SetNativeWindowBorder(plan.Border != WindowBorderTarget.Hidden);
-        if (fullscreen && !wasFullscreen)
-            RequestNativeFullscreen(true);
         if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
         if (plan.SetPosition) SetWindowPosition(plan.X, plan.Y);
     }

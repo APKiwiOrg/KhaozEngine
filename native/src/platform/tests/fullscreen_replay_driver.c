@@ -1,4 +1,5 @@
 #include "khaoz/khaoz_core.h"
+#include "platform/fullscreen_wait.h"
 
 #include <events/SDL_windowevents_c.h>
 #include <video/SDL_sysvideo.h>
@@ -33,7 +34,12 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_enable_fullscreen_controls(void) {
 }
 
 static SDL_Window* pending_entry;
-static bool accepts_entry;
+enum entry_outcome { decline, accept_entry, timeout, disconnect };
+static enum entry_outcome entry_result;
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_bordered(SDL_WindowID id) {
+    return (SDL_GetWindowFlags(SDL_GetWindowFromID(id)) & SDL_WINDOW_BORDERLESS) == 0;
+}
 
 static SDL_FullscreenResult defer_entry(SDL_VideoDevice* device, SDL_Window* window, SDL_VideoDisplay* display,
                                         SDL_FullscreenOp operation) {
@@ -48,23 +54,40 @@ static SDL_FullscreenResult defer_entry(SDL_VideoDevice* device, SDL_Window* win
     return SDL_FULLSCREEN_PENDING;
 }
 
+static Uint64 fixture_ticks;
+
+static Uint64 read_fixture_ticks(void) { return fixture_ticks; }
+
+static int dispatch_fault(void* context, Sint64 remaining) {
+    (void)context;
+    if (entry_result == disconnect)
+        return -1;
+    fixture_ticks += (Uint64)remaining;
+    return 1;
+}
+
 static bool settle_entry(SDL_VideoDevice* device, SDL_Window* window) {
     (void)device;
     if (pending_entry == window) {
         pending_entry = NULL;
-        if (accepts_entry)
+        if (entry_result == timeout || entry_result == disconnect) {
+            const bool configured = false;
+            fixture_ticks = 0;
+            return khaoz_wait_for_configure(NULL, dispatch_fault, read_fixture_ticks, 1, &configured);
+        }
+        if (entry_result == accept_entry)
             return SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_ENTER_FULLSCREEN, 0, 0);
     }
     return true;
 }
 
-KHAOZ_API int KHAOZ_CALL ke_platform_fixture_defer_fullscreen_entry(int accept) {
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_defer_fullscreen_entry(int outcome) {
     const char* driver = SDL_GetCurrentVideoDriver();
     if (driver == NULL || SDL_strcmp(driver, "offscreen") != 0)
         return 0;
 
     SDL_VideoDevice* device = SDL_GetVideoDevice();
-    accepts_entry = accept != 0;
+    entry_result = (enum entry_outcome)outcome;
     pending_entry = NULL;
     device->SetWindowFullscreen = defer_entry;
     device->SyncWindow = settle_entry;

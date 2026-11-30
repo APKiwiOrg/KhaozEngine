@@ -368,6 +368,10 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("fullscreen-windowed")]
     [InlineData("fullscreen-borderless")]
     [InlineData("fullscreen-engine")]
+    [InlineData("fullscreen-visible-refusal")]
+    [InlineData("fullscreen-hidden-timeout")]
+    [InlineData("fullscreen-visible-disconnect")]
+    [InlineData("fullscreen-late")]
     [InlineData("fullscreen-stale-bounds")]
     [InlineData("fullscreen-size-only")]
     [InlineData("fullscreen-position-only")]
@@ -471,6 +475,59 @@ public sealed partial class AppWindowDisposalTests
             }
         });
         Assert.Equal(2, step);
+    }
+
+    internal static void ReplayFullscreenFailure(FullscreenReply outcome, bool hidden, bool late = false)
+    {
+        using var window = CreateWindow("fullscreen fault");
+        EnableFullscreenControls();
+        uint id = Window("fullscreen fault");
+        Assert.Equal(1, SetDeferredFullscreenEntry(outcome));
+        if (hidden)
+        {
+            window.WindowMode = WindowMode.ExclusiveFullscreen;
+            window.Resize(103, 79);
+            window.MoveTo(43, 59);
+        }
+        else window.Show();
+
+        var error = Assert.Throws<NativeWindowException>(() =>
+        {
+            if (hidden) window.Show();
+            else window.WindowMode = WindowMode.ExclusiveFullscreen;
+        });
+        Assert.Equal(WindowPlatformFailureReason.OperationFailed, error.Reason);
+        Assert.Equal(WindowMode.Windowed, window.WindowMode);
+        Assert.Equal(window.WindowMode, window.CurrentDisplay.WindowMode);
+        Assert.Equal(1, Bordered(id));
+        if (hidden)
+            Assert.Equal((43, 59, 103, 79), (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+        window.Resize(111, 81);
+        Assert.Equal((111, 81), (window.WindowWidth, window.WindowHeight));
+        if (!late)
+        {
+            DeferFullscreenEntry(true);
+            window.WindowMode = WindowMode.ExclusiveFullscreen;
+            Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
+            return;
+        }
+
+        Fullscreen(id, true);
+        int step = 0;
+        window.Run(_ =>
+        {
+            if (step++ == 0)
+            {
+                Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+                window.Resize(121, 89);
+                Fullscreen(id, false);
+                RestoreCompositorBounds(id, 57, 73, 117, 83);
+                return;
+            }
+            Assert.Equal(WindowMode.Windowed, window.WindowMode);
+            Assert.Equal((57, 73, 121, 89), (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+            window.Close();
+        });
     }
 
     internal static void ReplayEngineFullscreen()

@@ -17,6 +17,7 @@ internal enum khaoz_platform_reason
     KHAOZ_PLATFORM_REASON_STALE_HANDLE = 6,
     KHAOZ_PLATFORM_REASON_OPERATION_FAILED = 7,
     KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES = 8,
+    KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED = 9,
 }
 
 internal enum khaoz_platform_window_kind

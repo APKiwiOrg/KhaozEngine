@@ -167,10 +167,8 @@ public sealed class SkinnedDrawFlagTests
             scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
         Assert.Equal(casting ? 6 : 0, scene.LastShadowPassDiagnostics.PointDynamicSkinnedDrawCalls);
         if (!casting) return;
-        string cascadeFragment = !dissolving ? ShaderSources.ShadowDepthFrag
-            : gpuSkinning ? inverted ? ShaderSources.SkinnedShadowDepthDissolveInvertedFrag : ShaderSources.SkinnedShadowDepthDissolveFrag
-            : inverted ? ShaderSources.ShadowDepthDissolveInvertedFrag : ShaderSources.ShadowDepthDissolveFrag;
-        RecordingGpuCommandList.DrawBindings[] cascades = commands.Bindings.Where(b => Fragment(b) == cascadeFragment).ToArray();
+        string cascadeProgram = ShadowProgram("cascade", gpuSkinning, dissolving, inverted);
+        RecordingGpuCommandList.DrawBindings[] cascades = commands.Bindings.Where(b => ProgramId(b) == cascadeProgram).ToArray();
         Assert.Equal(scene.LastShadowPassDiagnostics.CascadeCount, cascades.Length);
         foreach (RecordingGpuCommandList.DrawBindings cascade in cascades)
         {
@@ -183,10 +181,8 @@ public sealed class SkinnedDrawFlagTests
             }
             else if (!gpuSkinning) Assert.Equal(complement, CpuInstance(commands, cascade).DissolveComplement);
         }
-        string pointFragment = !dissolving ? ShaderSources.PointShadowRigidFrag
-            : gpuSkinning ? inverted ? ShaderSources.PointShadowSkinnedDissolveInvertedFrag : ShaderSources.PointShadowSkinnedDissolveFrag
-            : inverted ? ShaderSources.PointShadowRigidDissolveInvertedFrag : ShaderSources.PointShadowRigidDissolveFrag;
-        RecordingGpuCommandList.DrawBindings[] faces = commands.Bindings.Where(b => Fragment(b) == pointFragment).ToArray();
+        string pointProgram = ShadowProgram("point", gpuSkinning, dissolving, inverted);
+        RecordingGpuCommandList.DrawBindings[] faces = commands.Bindings.Where(b => ProgramId(b) == pointProgram).ToArray();
         Assert.Equal(6, faces.Length);
         foreach (RecordingGpuCommandList.DrawBindings face in faces)
         {
@@ -280,8 +276,7 @@ public sealed class SkinnedDrawFlagTests
         Assert.Equal(staticLight ? 0 : 6, scene.LastShadowPassDiagnostics.PointDynamicSkinnedDrawCalls);
         Assert.DoesNotContain(commands.Bindings, b => IsMainDraw(b));
         RecordingGpuCommandList.DrawBindings[] faces = commands.Bindings
-            .Where(b => Fragment(b) == (gpuSkinning ? ShaderSources.PointShadowSkinnedDissolveFrag
-                : ShaderSources.PointShadowRigidDissolveFrag)).ToArray();
+            .Where(b => ProgramId(b) == ShadowProgram("point", gpuSkinning, dissolving: true, inverted: false)).ToArray();
         Assert.Equal(6, faces.Length);
         foreach (RecordingGpuCommandList.DrawBindings face in faces)
         {
@@ -315,8 +310,11 @@ public sealed class SkinnedDrawFlagTests
         return commands;
     }
 
-    static string Fragment(RecordingGpuCommandList.DrawBindings draw)
-        => Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value.FragmentGlsl;
+    static string ShadowProgram(string family, bool gpuSkinning, bool dissolving, bool inverted) =>
+        $"shadow.{family}{(gpuSkinning ? "-skinned" : "")}{(dissolving ? inverted ? "-dissolve-inverted" : "-dissolve" : "")}";
+
+    static string? ProgramId(RecordingGpuCommandList.DrawBindings draw)
+        => Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value.Program?.Id;
 
     static bool IsMainDraw(RecordingGpuCommandList.DrawBindings draw) =>
         (draw.Pipeline as FakePipeline)?.Request?.Program?.Id.StartsWith("model.", StringComparison.Ordinal) == true;

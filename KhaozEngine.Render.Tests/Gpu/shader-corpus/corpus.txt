@@ -9,7 +9,7 @@
 # corpus.veldrid-spirv.txt sibling are that comparison, taken in two processes.
 #
 # Rebuild: KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
-# Rows: 824
+# Rows: 704
 BoundedWater.fragment.hlsl f46daedf914443edc5ee0b968f21093b2d20358dc183c66a6f8f2ac119321a34 151398
 BoundedWater.fragment.msl d1e9220be733036744f12bf15f0b1fcd6d6b47eaadba65a6b2ec6824f87e9bd8 149396
 BoundedWater.fragment.spirv 0effebd2ffe52fe9ae4a7a5c69e21a5a3893b6aff6d6865d961ef4d391252faa 113752
@@ -98,62 +98,6 @@ FoliageVisibility.layout.msl 62f187cec912bb9a3dc4806748684605c209e2ad1188c359e47
 FoliageVisibility.vertex.hlsl 1103c853a4293bc4f8924dd361070f4d8e842d4572ce2c96e549571cdebe7e02 8250
 FoliageVisibility.vertex.msl b0c1caf6a6e6a5482e2c1e2932cc30088722400bd0a6f4a7a3e09ea63d768baf 6718
 FoliageVisibility.vertex.spirv a29c44a0a7b1ecce631ead51d062f1ba31a3500c2b9f355188800a2f98883b52 10400
-PointShadowClear.fragment.hlsl b0f277be4788c93e4665d3f1034b9bcab4f22a2e42b46ed2df0f896c46e62b9c 256
-PointShadowClear.fragment.msl c5d4de8c496be3cd21fee7b161c092f18efa0bc0f5d3b635bab4fc363d52d74b 223
-PointShadowClear.fragment.spirv b50e2ddad8866b6ce08aa05c61c04be674e8a2cf19f4ce4dee51670c6aead32e 288
-PointShadowClear.layout.hlsl e10a8968623a864340ff89ebe88cbb22ebf8b6b823dbfacd78719307e0b42bba 1 in[]|set0[<unnamed>:UniformBuffer:V]
-PointShadowClear.layout.msl e10a8968623a864340ff89ebe88cbb22ebf8b6b823dbfacd78719307e0b42bba 1 in[]|set0[<unnamed>:UniformBuffer:V]
-PointShadowClear.vertex.hlsl 182865abce7b05548f67dd9d7f23e64c65c98575f988a2692953b2f15e4aadfc 823
-PointShadowClear.vertex.msl 8d4a4a5cf1dd60bbb3fab71ed1006efec0347a24547d46e9bb6fc4f12cc0d33a 569
-PointShadowClear.vertex.spirv 14aacd2a80bcb97333cd0db6b31e6f2aefbcbc8c5358c2b0e9cd824f97cc4b59 1316
-PointShadowRigid.fragment.hlsl 5ab6ceaebdbd0411a43c304e258119911da8307364c5516dac52fa7a7507c902 1162
-PointShadowRigid.fragment.msl d39fbb84e4210f9eb54349779d53ee809c625040590cd40fa632958dbb3299a8 915
-PointShadowRigid.fragment.spirv c408f674c5b9d3493a85b85ce3fae9561075b57e0bc30b382708300fe22fe7eb 1544
-PointShadowRigid.layout.hlsl 98a07d1dd87051ebd2a78bc5570a0f5ba068684a5adf5a7ce6a63dde77528e56 13 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:VF]
-PointShadowRigid.layout.msl 98a07d1dd87051ebd2a78bc5570a0f5ba068684a5adf5a7ce6a63dde77528e56 13 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:VF]
-PointShadowRigid.vertex.hlsl d8d11e2e2ce9d606633864795384468c51fb0ce8c7647751637dddeabbaca7eb 1827
-PointShadowRigid.vertex.msl cafa8fe0b6b527253bc762c98382491b23a538ea25ad62a49848616c404198de 1146
-PointShadowRigid.vertex.spirv c1ddded0337733fd9e29a0760626321ae63e6e5696a5154bb645276484643609 2136
-PointShadowRigidDissolve.fragment.hlsl 2f3f81a3673c920252be3119842f0ff666a83d3af0c12be18e9a5a55c26ddf2d 4710
-PointShadowRigidDissolve.fragment.msl a94831d83e9a86877f1991fce36fd1c09a0a710a6c69ee29f3ed7bbdee70cc42 4185
-PointShadowRigidDissolve.fragment.spirv 7abc515d390eac8311621f8891573b26fdc455e032d3441d3cf023343aa7b368 5708
-PointShadowRigidDissolve.layout.hlsl 7c3bf1f7732dfec1c70d695196210f93f828adc4fd5694fa67e015c0d349effe 18 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-PointShadowRigidDissolve.layout.msl 7c3bf1f7732dfec1c70d695196210f93f828adc4fd5694fa67e015c0d349effe 18 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-PointShadowRigidDissolve.vertex.hlsl 44bb75abcbe7679b4a0dc8cc1a348b521e3833c548ec1b780a53c89458205c36 2627
-PointShadowRigidDissolve.vertex.msl 645e45bfec44346cbd926cc5da74a07bfeaeeb6ae46c9c77ef42c6902237c51a 1635
-PointShadowRigidDissolve.vertex.spirv 15d3d462c71e88377aa6299226cb8a568d142d9aa440a6f05b9615d2908a8f7e 2900
-PointShadowRigidDissolveInverted.fragment.hlsl cfc486cabf570aba830860eeb9c3d8e94a96409e801edf0ad8f839a33c73f094 4448
-PointShadowRigidDissolveInverted.fragment.msl c198323dbb85e746c87c5d25c6f2f21735b808ba11b64ef84eaf0eb781ef9b08 3929
-PointShadowRigidDissolveInverted.fragment.spirv a76a7f60df89754745873ade42f3f58d72651ffd495579d20c5367cf5fc304ec 5556
-PointShadowRigidDissolveInverted.layout.hlsl 7c3bf1f7732dfec1c70d695196210f93f828adc4fd5694fa67e015c0d349effe 18 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-PointShadowRigidDissolveInverted.layout.msl 7c3bf1f7732dfec1c70d695196210f93f828adc4fd5694fa67e015c0d349effe 18 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-PointShadowRigidDissolveInverted.vertex.hlsl 44bb75abcbe7679b4a0dc8cc1a348b521e3833c548ec1b780a53c89458205c36 2627
-PointShadowRigidDissolveInverted.vertex.msl 645e45bfec44346cbd926cc5da74a07bfeaeeb6ae46c9c77ef42c6902237c51a 1635
-PointShadowRigidDissolveInverted.vertex.spirv 15d3d462c71e88377aa6299226cb8a568d142d9aa440a6f05b9615d2908a8f7e 2900
-PointShadowSkinned.fragment.hlsl 5ab6ceaebdbd0411a43c304e258119911da8307364c5516dac52fa7a7507c902 1162
-PointShadowSkinned.fragment.msl d39fbb84e4210f9eb54349779d53ee809c625040590cd40fa632958dbb3299a8 915
-PointShadowSkinned.fragment.spirv c408f674c5b9d3493a85b85ce3fae9561075b57e0bc30b382708300fe22fe7eb 1544
-PointShadowSkinned.layout.hlsl e0d7a4238a034aa5b9e70aaad4e7fedafa59e460c8be1906e113ecf188ce451e 10 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:UniformBuffer:V]|set2[<unnamed>:UniformBuffer:V]
-PointShadowSkinned.layout.msl e0d7a4238a034aa5b9e70aaad4e7fedafa59e460c8be1906e113ecf188ce451e 10 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:UniformBuffer:V]|set2[<unnamed>:UniformBuffer:V]
-PointShadowSkinned.vertex.hlsl fb5ed86a7ba70d0492addd53227d40dca6c951904d94bbc0a600a0e04688293b 2421
-PointShadowSkinned.vertex.msl d69ccc6622f42626df78e4f49a3785ac16d28b1667922a95052ece805e2cf331 1875
-PointShadowSkinned.vertex.spirv a7cd99bf77d2e924316ba3a60afc2fc59efb313da8bfb9d6d103dcf8a7e947ac 3712
-PointShadowSkinnedDissolve.fragment.hlsl 96dbae0e072511b72494d7e5292147151140c9152b01172a63e47857a34c9b24 3277
-PointShadowSkinnedDissolve.fragment.msl 55a982cd09b09249ebe2800a8021a3cfde0f57e77fa588db852eba1c2b185c99 2889
-PointShadowSkinnedDissolve.fragment.spirv 477f4e6ca49131b4bba36a8cef084920a8a6aee5efe933ecdb0d3bccbd0630aa 3808
-PointShadowSkinnedDissolve.layout.hlsl e0d7a4238a034aa5b9e70aaad4e7fedafa59e460c8be1906e113ecf188ce451e 10 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:UniformBuffer:V]|set2[<unnamed>:UniformBuffer:V]
-PointShadowSkinnedDissolve.layout.msl e0d7a4238a034aa5b9e70aaad4e7fedafa59e460c8be1906e113ecf188ce451e 10 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:UniformBuffer:V]|set2[<unnamed>:UniformBuffer:V]
-PointShadowSkinnedDissolve.vertex.hlsl a4bbfecf059e68eff97e513ee3f03e6da0a41c5182dda0f8a7a4aa4d51346124 2763
-PointShadowSkinnedDissolve.vertex.msl ce572485651a71f88da957f0f3bedccf3dc89651e4679651527c1a753cb0e5fc 2101
-PointShadowSkinnedDissolve.vertex.spirv be4521268fb43ae8443495d8d828cf8f75c1174226371461cb5571509a1d79d3 4200
-PointShadowSkinnedDissolveInverted.fragment.hlsl f4d4e0be05b7e33a54608bfe4e0912663d443a74ad65e2de92c4d416ff3b00c2 2867
-PointShadowSkinnedDissolveInverted.fragment.msl f1fb2d832b285725492b931e48d7618c7cc4f2849237ab5fc3cd8b5763e3e662 2515
-PointShadowSkinnedDissolveInverted.fragment.spirv 026eabe09b564b94fcef04f6501b10ab83c584cc6713a2fc5ae4a8ad467d741f 3476
-PointShadowSkinnedDissolveInverted.layout.hlsl e0d7a4238a034aa5b9e70aaad4e7fedafa59e460c8be1906e113ecf188ce451e 10 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:UniformBuffer:V]|set2[<unnamed>:UniformBuffer:V]
-PointShadowSkinnedDissolveInverted.layout.msl e0d7a4238a034aa5b9e70aaad4e7fedafa59e460c8be1906e113ecf188ce451e 10 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:UniformBuffer:V]|set2[<unnamed>:UniformBuffer:V]
-PointShadowSkinnedDissolveInverted.vertex.hlsl a4bbfecf059e68eff97e513ee3f03e6da0a41c5182dda0f8a7a4aa4d51346124 2763
-PointShadowSkinnedDissolveInverted.vertex.msl ce572485651a71f88da957f0f3bedccf3dc89651e4679651527c1a753cb0e5fc 2101
-PointShadowSkinnedDissolveInverted.vertex.spirv be4521268fb43ae8443495d8d828cf8f75c1174226371461cb5571509a1d79d3 4200
 PostTemporalSharpen.fragment.hlsl e52411f076558088a8866c7e1cd79a05f4cb6d0bdc154d3001988a1897dca750 2518
 PostTemporalSharpen.fragment.msl c1378071bc2ca915ddd93f8d213a5ebccbd9fc6597534c012c21d3612bd7c8ab 2257
 PostTemporalSharpen.fragment.spirv 66ec708376ae337974aad470f097ba0170fb266b258ada0b0812fee2eb1e4bc2 3920
@@ -250,46 +194,6 @@ PreparedFoliageVisibility.layout.msl 5cdf9c4ee5702bffb63b7fb9ad6bb3711b9e02abbbd
 PreparedFoliageVisibility.vertex.hlsl 63dae65b025fb14ae2b9c57412aa5d0468476067431e64f8f44fbbccc32be226 8433
 PreparedFoliageVisibility.vertex.msl cdd0841c9026319503407a8453813a2b8af34d6b5cae6d97e507175cee4e857e 6862
 PreparedFoliageVisibility.vertex.spirv 34e13939272b7b6173fd4fcd7a37cd97ed81b60f2683aa65e34fdfc0cf068f33 10720
-ShadowDepth.fragment.hlsl fe25680158d32541b71f9b25acd31950e87083e6b0ec1827ca8f90071c42ae8e 419
-ShadowDepth.fragment.msl 1c08c344e56821da4b766bce31185c34fb66bbd295d90e9772f8b83af9373675 336
-ShadowDepth.fragment.spirv 475068619bbc72bb527dfc6846b3340f7b95fdb130ab0dd827f60fb8a24b79c7 400
-ShadowDepth.layout.hlsl e8eed1a2f51170c13adbeff900db03067aa2d3a8ce527fef156b19efa8de658d 13 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]
-ShadowDepth.layout.msl e8eed1a2f51170c13adbeff900db03067aa2d3a8ce527fef156b19efa8de658d 13 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]
-ShadowDepth.vertex.hlsl 50ec6d5065aade350b949d7e16ea2d0f48f4d0da1b970004cb491b01089a0c66 1726
-ShadowDepth.vertex.msl 1d9d29607f966d9696e2ef972d195cd86eb5bae063d1a938fea193a5d0bc71e3 1153
-ShadowDepth.vertex.spirv 8c61e2cc398d5715515ec0a94d795a6860b89944ff901cd2076276ea586251dd 2112
-ShadowDepthCutout.fragment.hlsl 0022b8cd156bd35a00628458c2c58a5e01d7c73134fbe8b236bd119122eb5f38 4555
-ShadowDepthCutout.fragment.msl 5ab387b585c8709b431a62962273a67ebc34e448d4b7bd96c3cf77c4319b67dc 4091
-ShadowDepthCutout.fragment.spirv 32f9872a91b626dd40a843a539ddabd57b7610e10ccd34869f27e4aab227ecbe 5352
-ShadowDepthCutout.layout.hlsl 419d30b16eda51639a8ddb0253341c554c4c98a599413a2d819a530aa7416a0d 20 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-ShadowDepthCutout.layout.msl 419d30b16eda51639a8ddb0253341c554c4c98a599413a2d819a530aa7416a0d 20 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-ShadowDepthCutout.vertex.hlsl 018dd9ae74a1ff220337b99c3335c51979c6c4d1634af1628c1d3d0dd756c71b 2763
-ShadowDepthCutout.vertex.msl d5fc83dbfe18ea57af9ab0c02bd72b1710f6f6dcd79b3d8f83e99a940a513bc5 1760
-ShadowDepthCutout.vertex.spirv a17b0ffd6f1daca9e1c1ef2bd49147693e8ab632e2b6c77e8b86848767120ddc 3024
-ShadowDepthCutoutInverted.fragment.hlsl 6b404dcb182838c3388d3cf3ec1288671f4312bb8c01c5b9f9cc70f8f3b16d8a 4272
-ShadowDepthCutoutInverted.fragment.msl 5757c3cef8129e01777de0b01b7fe8b7a66465fa863bb0ce58016ebc8f9c8e95 3804
-ShadowDepthCutoutInverted.fragment.spirv 8eb79263d574abc819674df68434cf31225b58012b9b0ae022095c3455b14e7b 5136
-ShadowDepthCutoutInverted.layout.hlsl 419d30b16eda51639a8ddb0253341c554c4c98a599413a2d819a530aa7416a0d 20 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-ShadowDepthCutoutInverted.layout.msl 419d30b16eda51639a8ddb0253341c554c4c98a599413a2d819a530aa7416a0d 20 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-ShadowDepthCutoutInverted.vertex.hlsl 018dd9ae74a1ff220337b99c3335c51979c6c4d1634af1628c1d3d0dd756c71b 2763
-ShadowDepthCutoutInverted.vertex.msl d5fc83dbfe18ea57af9ab0c02bd72b1710f6f6dcd79b3d8f83e99a940a513bc5 1760
-ShadowDepthCutoutInverted.vertex.spirv a17b0ffd6f1daca9e1c1ef2bd49147693e8ab632e2b6c77e8b86848767120ddc 3024
-ShadowDepthDissolve.fragment.hlsl 547af0683e6e09d5f3daea69a7d97631370fd704f0599dea73184d8efa29c454 4100
-ShadowDepthDissolve.fragment.msl a1f0be9109c050f21ef44e62291dfc78e7eeca80d422d72b8dc6b4f8dee5eaee 3691
-ShadowDepthDissolve.fragment.spirv c149c8aaa7999f08804bef8ef7b9073c1c7968dec9a0867a8e58499e30ebc02b 4892
-ShadowDepthDissolve.layout.hlsl 7c3bf1f7732dfec1c70d695196210f93f828adc4fd5694fa67e015c0d349effe 18 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-ShadowDepthDissolve.layout.msl 7c3bf1f7732dfec1c70d695196210f93f828adc4fd5694fa67e015c0d349effe 18 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-ShadowDepthDissolve.vertex.hlsl 253967f5586fe8a63395b6b0785a76720a6e4b4fa90f51161b945f6907c70ff7 2597
-ShadowDepthDissolve.vertex.msl 2dc34deb77835249af81431d5bce61dabc94f57f44ef363bff4e9dc9eda717c8 1675
-ShadowDepthDissolve.vertex.spirv d6a6c1917d309f32f816a493ba0e8fc9d3294d3c888cb7fedda74477ab04b57f 2972
-ShadowDepthDissolveInverted.fragment.hlsl c580ae68e41dc6c46e8553463ad4dfbee439af4d81ca1b7d916e8b763ad64fd2 3817
-ShadowDepthDissolveInverted.fragment.msl c42b32748a49122087e317c1414953fbab100b8cd33be3b09bb68523556824b3 3404
-ShadowDepthDissolveInverted.fragment.spirv a547587363082be9df988380525ba31d3ba9de746e07dedf1f6c7aec6b0704d3 4676
-ShadowDepthDissolveInverted.layout.hlsl 7c3bf1f7732dfec1c70d695196210f93f828adc4fd5694fa67e015c0d349effe 18 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-ShadowDepthDissolveInverted.layout.msl 7c3bf1f7732dfec1c70d695196210f93f828adc4fd5694fa67e015c0d349effe 18 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float1,<unnamed>:Float2,<unnamed>:Float1]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-ShadowDepthDissolveInverted.vertex.hlsl 253967f5586fe8a63395b6b0785a76720a6e4b4fa90f51161b945f6907c70ff7 2597
-ShadowDepthDissolveInverted.vertex.msl 2dc34deb77835249af81431d5bce61dabc94f57f44ef363bff4e9dc9eda717c8 1675
-ShadowDepthDissolveInverted.vertex.spirv d6a6c1917d309f32f816a493ba0e8fc9d3294d3c888cb7fedda74477ab04b57f 2972
 SilhouetteMotion.fragment.hlsl 919ae65d0a3a4213679c9ca0b691871c18e0a066e41ff8689492daee7b48ae1b 2259
 SilhouetteMotion.fragment.msl 5bb64a3c7c4363dae107d5d9432e1d214f7673c9e351e48bd0e00efaa780f6a0 1853
 SilhouetteMotion.fragment.spirv 62e6910dac09be2c22f175496dbafa8c17306c84d9ed65f3b186d5241bf6081b 2812
@@ -314,30 +218,6 @@ SilhouetteVisibility.layout.msl 45c349a2cac3b980e0715f3a93b9a2cd3012482e9da1b48e
 SilhouetteVisibility.vertex.hlsl 9b303b0f206c9c41d285f8527aae750599cb5824a3af08cec4ba7ea490b5efdf 1134
 SilhouetteVisibility.vertex.msl 9041ea9576599f6be486e8294ababb080ba263a6c4b5856c2444a59e1292e85c 814
 SilhouetteVisibility.vertex.spirv 9d463e140b9afdca3befe82ec282459c3ebd417c318684eb25e4196db047d6cb 1776
-SkinnedShadowDepth.fragment.hlsl fe25680158d32541b71f9b25acd31950e87083e6b0ec1827ca8f90071c42ae8e 419
-SkinnedShadowDepth.fragment.msl 1c08c344e56821da4b766bce31185c34fb66bbd295d90e9772f8b83af9373675 336
-SkinnedShadowDepth.fragment.spirv 475068619bbc72bb527dfc6846b3340f7b95fdb130ab0dd827f60fb8a24b79c7 400
-SkinnedShadowDepth.layout.hlsl 741129f8bffc67f51ea1bb1008f32d7a22bfcf63b46320441e4fa30c0275efb0 9 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]
-SkinnedShadowDepth.layout.msl 741129f8bffc67f51ea1bb1008f32d7a22bfcf63b46320441e4fa30c0275efb0 9 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]
-SkinnedShadowDepth.vertex.hlsl 7ae74aac849eb13d9099d84df194dcbcb2ab22f802fda58fa333c6593aabf024 2103
-SkinnedShadowDepth.vertex.msl 646819579de5230406531f8180d9554827dfe3e1937f578ef263f5ae250e4e40 1706
-SkinnedShadowDepth.vertex.spirv dbc788076deaa8d76d558d16a21a2ec673caf85da7d307c1d536030147f7189f 3416
-SkinnedShadowDepthDissolve.fragment.hlsl 571411ac637995ef45d1a438640bd1a8ab042592ebfac1479d503a0423bf3160 2506
-SkinnedShadowDepthDissolve.fragment.msl d6496149e748173c61126d15c3222b9b1569885d921474fd33a02fffef187edc 2292
-SkinnedShadowDepthDissolve.fragment.spirv e3adb573acfd28f97e463b68fb62ef78c3ba39d77a6ce0bc62d2e5422b60dd55 2720
-SkinnedShadowDepthDissolve.layout.hlsl 741129f8bffc67f51ea1bb1008f32d7a22bfcf63b46320441e4fa30c0275efb0 9 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]
-SkinnedShadowDepthDissolve.layout.msl 741129f8bffc67f51ea1bb1008f32d7a22bfcf63b46320441e4fa30c0275efb0 9 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]
-SkinnedShadowDepthDissolve.vertex.hlsl 18ed589381ecca45ccba2b6c597026166c38cb85bd46a5d000966306d158abb1 2582
-SkinnedShadowDepthDissolve.vertex.msl 808f8ae974d5d39d1ecca5d1211efb6743825431137274cee19b7f9f177f58b1 1995
-SkinnedShadowDepthDissolve.vertex.spirv 18c0a3939abc8691ec99b5e1505c26239f2c77074c3af7973947223a8aa36bb3 4116
-SkinnedShadowDepthDissolveInverted.fragment.hlsl 5b917beeb7e36da7965c52d30c77f6c4c59304bce223f48f4f659c58d381bf5e 2096
-SkinnedShadowDepthDissolveInverted.fragment.msl e363ab7d757fa59d6febd86e524228fd723b86be05ca6d6d6dd8155b860d1a99 1918
-SkinnedShadowDepthDissolveInverted.fragment.spirv 3e2901be08272e6c8fe8e7f424d729a8829b20d793b7d544041e390f0cc3dd0a 2388
-SkinnedShadowDepthDissolveInverted.layout.hlsl 741129f8bffc67f51ea1bb1008f32d7a22bfcf63b46320441e4fa30c0275efb0 9 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]
-SkinnedShadowDepthDissolveInverted.layout.msl 741129f8bffc67f51ea1bb1008f32d7a22bfcf63b46320441e4fa30c0275efb0 9 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]
-SkinnedShadowDepthDissolveInverted.vertex.hlsl 18ed589381ecca45ccba2b6c597026166c38cb85bd46a5d000966306d158abb1 2582
-SkinnedShadowDepthDissolveInverted.vertex.msl 808f8ae974d5d39d1ecca5d1211efb6743825431137274cee19b7f9f177f58b1 1995
-SkinnedShadowDepthDissolveInverted.vertex.spirv 18c0a3939abc8691ec99b5e1505c26239f2c77074c3af7973947223a8aa36bb3 4116
 Splat.fragment.hlsl 57585ca4315252f9ecd1911167927d9e06df1be35f6e82a0c53e69606cbea543 160756
 Splat.fragment.msl 7b4b20f2a2281db56d0e96aad9a6c8f5912ccdfa1e40543edaf15aa85e97df6e 161559
 Splat.fragment.spirv 2388bd77d7a806c78705381bfbe0ace6a7ce98cd2fd6e2c917db98f393132904 115400

@@ -174,13 +174,9 @@ public sealed class RendererPerfGeometryTraceTests
     {
         if ((pipeline as FakePipeline)?.Request is not { } request) return false;
         return request.Program?.Id.StartsWith("model.", StringComparison.Ordinal) == true
-            || request.VertexGlsl == ShaderSources.ShadowDepthVert || request.VertexGlsl == ShaderSources.ShadowDepthCutoutVert
+            || request.Program?.Id.StartsWith("shadow.", StringComparison.Ordinal) == true
             || request.VertexGlsl == ShaderSources.FoliageVert || request.VertexGlsl == ShaderSources.FoliageMotionVert
-            || request.VertexGlsl == ShaderSources.FoliageDepthVert || request.VertexGlsl == ShaderSources.ShadowDepthDissolveVert
-            || request.VertexGlsl == ShaderSources.SkinnedShadowDepthVert || request.VertexGlsl == ShaderSources.SkinnedShadowDepthDissolveVert
-            || request.VertexGlsl == ShaderSources.PointShadowRigidVert || request.VertexGlsl == ShaderSources.PointShadowRigidDissolveVert
-            || request.VertexGlsl == ShaderSources.PointShadowSkinnedVert || request.VertexGlsl == ShaderSources.PointShadowSkinnedDissolveVert
-            || request.VertexGlsl == ShaderSources.PointShadowClearVert || request.VertexGlsl == ShaderSources.SplatMotionVert
+            || request.VertexGlsl == ShaderSources.FoliageDepthVert || request.VertexGlsl == ShaderSources.SplatMotionVert
             || request.VertexGlsl == ShaderSources.TileGroundMotionVert
             || request.Program is { Variant: "",
                 Id: "sky.transmittance" or "sky.multi-scattering" or "sky.sky-view" or "sky.background" or "sky.starfield" };

@@ -526,28 +526,23 @@ bool interiorCut(vec3 p) {                            // p render-relative
   implicit-LOD derivatives stay defined. The fetch itself has no derivatives. The per-instance gate comes first, so
   an instance that did not opt in never fetches.
 - **Temporal.** `ModelMotionFrag` is built from `ModelFrag`, so a cut pixel writes no colour and no motion.
-- **Cascade shadow.** The dissolve and cutout depth vertices already compute world position and pass a varying to
-  the fragment. They add a `vCut` varying (`vec4(world.xyz, ISpecParams.w)`), and each of the four fragments
-  (`ShadowDepthDissolveFrag`, its inverted twin, `ShadowDepthCutoutFrag` and its inverted twin) adds the same gated
-  discard before writing depth. Varyings stay affine in world space, so interpolating the position is exact.
-- **Point shadow.** `PointShadowRigidDissolveFrag` and its inverted twin, the same way. A lantern inside a building
-  therefore throws no shadow from a cut branch onto its floor.
+- **Cascade shadow.** The rigid dissolve and cutout programs carry the render-relative position and the
+  instance's cut flag to the fragment. The fragment evaluates the cut before it writes depth. The cutout programs
+  sample albedo first so implicit derivatives are valid before the first discard.
+- **Point shadow.** The rigid dissolve programs apply the same per-instance cut before writing the caster's distance.
+  A lantern inside a building throws no shadow from the cut portion of a branch onto its floor.
 - **Target outline and silhouette.** See the next section.
 
 ### Caster routing
 
 `Scene3D.ClassifyCaster` (`Scene3D.ShadowCasters.cs`) sends an opted-in caster that is not dissolving to
 `ShadowCastKind.Dissolving` instead of `Opaque`. `ShadowDepthSelection.ForRigidSpan` then picks `Dissolve`, or
-`Cutout` for a MASK mesh, exactly as for a fading caster. The dissolve fragment at threshold 0 writes depth
-unconditionally ("Gated exactly like ModelFrag: threshold 0 writes depth unconditionally" in
-`ShaderSources.Shadow.cs`), so the cut is the only discard it adds. The point shadow pass reads the same kinds
-(`PointShadowRenderer`), so it follows.
+`Cutout` for a MASK mesh, exactly as for a fading caster. At threshold 0 with complement disabled, the ordinary
+dissolve fragment applies only the interior cut.
+`PointShadowRenderer` reads the same caster kinds and follows the same route.
 
-**Decision: fold the cut into the existing dissolve and cutout casters rather than add cut variants.** The
-alternative is four new rigid depth pipelines and two point ones (opaque cut, and cut beside each existing
-variant), each needing its own `ShadowDepthVariant` member, shader pair and caster-signature case. Folding costs a
-cut tree trunk the move from the depth-only pipeline to the dissolve one, which samples nothing when the gate is
-off and discards only cut fragments. The plain `ShadowDepthFrag` path and every non-opted caster are untouched.
+**Decision. Fold the cut into the dissolve and cutout casters.** This reuses the existing pipeline variants
+and signatures. Only opted-in rigid casters evaluate the interior texture, and plain casters keep the depth-only pass.
 The cost of that move is a stated risk with its own measurement, below.
 
 ### Combinations

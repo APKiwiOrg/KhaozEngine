@@ -25,12 +25,13 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/model/programs.json` | `model.rigid`, `model.rigid-dissolve`, `model.skinned`, `model.skinned-dissolve` and the five motion programs below | `ModelRenderer`, `ModelMotionResources` |
+| `KhaozEngine.Render3D` | `Shaders/shadow/programs.json` | `shadow.cascade` and `shadow.point` families | `ShadowMapRenderer`, `PointShadowRenderer` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`. Graphics owners call
 `CreateShaders(bundle.Get(id, variant))`. The ocean producer calls `CreateComputeShader(bundle.GetCompute(id, variant))`
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
-transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals, effects and lit models.
+transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals, effects, lit models and shadow casters.
 The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
 with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
@@ -111,6 +112,28 @@ billboard's source colour. Particles use premultiplied fog and scale haze by cov
 non-additive fraction. Textured billboards, beams and trails use the shared linear fog composition.
 Effect and decal owners follow the [construction rule](RENDER-PIPELINE.md#render-resource-creation-failures)
 when loading shaders and replacing pipelines.
+
+### Shadow casters
+
+The eight `shadow.cascade` programs load when the model renderer constructs its directional atlas. The seven
+`shadow.point` programs load when a point atlas is first needed. Each id uses the empty variant. New pipelines
+reach device readiness before an atlas is published, so a refused replacement keeps the previous atlas bound.
+
+Cascade casters write light-space depth to R32F. The vertex clamps raster depth at the near plane and the
+fragment clamps the interpolated, unclamped depth before storing it. Raster clipping still rejects geometry
+past the far plane. Solid casters write back-face depth for the receiver bias, and cutout cards write both faces.
+The atlas uses point samples because the receiver filters depth comparisons.
+
+Point casters write normalized linear distance to R32F and use perspective depth to resolve the closest surface.
+The near radius and exclusion box remove the light fixture's own geometry. `shadow.point-clear` uses the
+target-safe fullscreen triangle in `khaoz.fullscreen` to write far depth and distance under the row scissor.
+
+The dissolve programs share the model noise function. They scale the world-anchored noise coordinate in the
+vertex with the cascade or face slot's scale. The inverted programs keep the other half of the noise mask
+during an HLOD transition. Rigid dissolve binds the interior-cut texture and sampler at set 1. Cascade cutout
+binds albedo at set 1 and interior cut at set 2. Skinned casters use the model palette at set 1 for cascades
+and set 2 for point shadows, with point casters reading their per-draw transform from set 1. Foliage and pulled
+coverage keep their GLSL programs and existing set numbers.
 
 ### Ocean FFT
 

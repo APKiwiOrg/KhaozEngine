@@ -63,11 +63,10 @@ internal sealed class InteriorCutCommandCounters
         string vertex = request.VertexGlsl, fragment = request.FragmentGlsl;
         if (request.Program?.Id is "model.rigid" or "model.rigid-dissolve") return "colour";
         if (request.Program?.Id == "model.rigid-motion") return "temporal";
-        if (vertex == ShaderSources.ShadowDepthVert || vertex == ShaderSources.ShadowDepthDissolveVert
-            || vertex == ShaderSources.ShadowDepthCutoutVert) return "cascade";
-        if (vertex == ShaderSources.PointShadowRigidVert || vertex == ShaderSources.PointShadowRigidDissolveVert
-            || vertex == ShaderSources.PointShadowClearVert)
-            return "point";
+        if (request.Program?.Id is "shadow.cascade" or "shadow.cascade-dissolve" or "shadow.cascade-dissolve-inverted"
+            or "shadow.cascade-cutout" or "shadow.cascade-cutout-inverted") return "cascade";
+        if (request.Program?.Id is "shadow.point" or "shadow.point-dissolve" or "shadow.point-dissolve-inverted"
+            or "shadow.point-clear") return "point";
         if (vertex == ShaderSources.TargetOutlineMaskVert || fragment == ShaderSources.TargetOutlineCompositeFrag) return "outline";
         if (vertex == ShaderSources.SilhouetteVert) return "silhouette";
         return null;

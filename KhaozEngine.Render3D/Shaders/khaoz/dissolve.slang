@@ -4,9 +4,14 @@ float dissolveHash(float3 p)
 {
     return frac(sin(dot(p, float3(12.9898, 78.233, 37.719))) * 43758.5453);
 }
+#if defined(KHAOZ_PRESCALED_DISSOLVE)
+public float dissolveMaskScaled(float3 p)
+{
+#else
 public float dissolveMask(float3 worldPosition)
 {
     float3 p = worldPosition * 6.0;
+#endif
     float3 i = floor(p);
     float3 f = frac(p);
     f = f * f * (3.0 - 2.0 * f);

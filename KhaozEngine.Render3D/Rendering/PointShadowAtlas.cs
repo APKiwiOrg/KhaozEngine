@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
@@ -81,25 +82,20 @@ namespace KhaozEngine.Render3D.Rendering
             uint w = (uint)width;
             uint h = (uint)height;
             IGpuResourceFactory f = gd.Factory;
-            IGpuTexture? texture = null;
-            IGpuTexture? depthStencil = null;
-            IGpuFramebuffer? framebuffer = null;
+            using var construction = new ResourceConstruction();
             try
             {
-                texture = f.CreateTexture(GpuTextureDescription.Texture2D(
-                    w, h, GpuPixelFormat.R32Float, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-                depthStencil = f.CreateTexture(GpuTextureDescription.Texture2D(
-                    w, h, GpuPixelFormat.D32FloatS8UInt, GpuTextureUsage.DepthStencil));
-                framebuffer = f.CreateFramebuffer(depthStencil, texture);
-                return new PointShadowAtlas(res, n, texture, depthStencil, framebuffer);
+                var texture = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(
+                    w, h, GpuPixelFormat.R32Float, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
+                var depthStencil = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(
+                    w, h, GpuPixelFormat.D32FloatS8UInt, GpuTextureUsage.DepthStencil)));
+                var framebuffer = construction.Own(f.CreateFramebuffer(depthStencil, texture));
+                var atlas = new PointShadowAtlas(res, n, texture, depthStencil, framebuffer);
+                construction.Commit();
+                return atlas;
             }
             catch
             {
-                // Same shape as ModelRenderer.ReplaceShadowLayout: an allocation failure leaves the caller's
-                // previous atlas untouched and rendering, rather than taking the frame down.
-                framebuffer?.Dispose();
-                depthStencil?.Dispose();
-                texture?.Dispose();
                 return null;
             }
         }
@@ -113,11 +109,6 @@ namespace KhaozEngine.Render3D.Rendering
 
         static int NormalizeRows(int rows) => Math.Max(1, rows);
 
-        public void Dispose()
-        {
-            Framebuffer.Dispose();
-            Texture.Dispose();
-            DepthStencil.Dispose();
-        }
+        public void Dispose() => ResourceRelease.DisposeAll(Framebuffer, Texture, DepthStencil);
     }
 }

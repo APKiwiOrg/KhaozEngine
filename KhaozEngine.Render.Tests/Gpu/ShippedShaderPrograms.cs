@@ -53,47 +53,8 @@ namespace KhaozEngine.Tests.Gpu
             // temporal variant is, with the pipeline and layout rows the binding tests need.
             yield return new("SilhouetteMotion", ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag);
 
-            // Render3D shadow atlas. The other half of the S5 evidence: every one of these vertex sources carries
-            // the sink that stops SPIRV-Cross dropping a declared-but-unread input and holing the signature.
-            yield return new("ShadowDepth", ShaderSources.ShadowDepthVert, ShaderSources.ShadowDepthFrag);
             yield return new("FoliageDepth", ShaderSources.FoliageDepthVert, ShaderSources.ShadowDepthFrag);
             yield return new("FoliageDepthCutout", ShaderSources.FoliageDepthVert, ShaderSources.FoliageDepthCutoutFrag);
-            yield return new("ShadowDepthDissolve",
-                ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag);
-            yield return new("ShadowDepthDissolveInverted",
-                ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveInvertedFrag);
-            yield return new("SkinnedShadowDepth",
-                ShaderSources.SkinnedShadowDepthVert, ShaderSources.ShadowDepthFrag);
-            // The alpha-cutout pair (issue #15), the only depth fragments that sample a texture, and the
-            // dissolve-aware skinned vertex (issue #387), which keeps its original uncut dissolve fragment.
-            yield return new("ShadowDepthCutout",
-                ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutFrag);
-            yield return new("ShadowDepthCutoutInverted",
-                ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutInvertedFrag);
-            yield return new("SkinnedShadowDepthDissolve",
-                ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag);
-            yield return new("SkinnedShadowDepthDissolveInverted",
-                ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveInvertedFrag);
-
-            // Render3D point-light shadow atlas, the same three caster variants one geometry over plus the
-            // per-row clear quad. The casters carry the same input sink the cascade ones do, for the same
-            // FXC/WARP reason. The clear pair declares no vertex input at all (it is a fullscreen triangle off
-            // gl_VertexIndex), which is why the vertex-layout sweep skips it and the hash tables do not.
-            yield return new("PointShadowRigid",
-                ShaderSources.PointShadowRigidVert, ShaderSources.PointShadowRigidFrag);
-            yield return new("PointShadowRigidDissolve",
-                ShaderSources.PointShadowRigidDissolveVert, ShaderSources.PointShadowRigidDissolveFrag);
-            yield return new("PointShadowRigidDissolveInverted",
-                ShaderSources.PointShadowRigidDissolveVert, ShaderSources.PointShadowRigidDissolveInvertedFrag);
-            yield return new("PointShadowSkinned",
-                ShaderSources.PointShadowSkinnedVert, ShaderSources.PointShadowRigidFrag);
-            yield return new("PointShadowSkinnedDissolve",
-                ShaderSources.PointShadowSkinnedDissolveVert, ShaderSources.PointShadowSkinnedDissolveFrag);
-            yield return new("PointShadowSkinnedDissolveInverted",
-                ShaderSources.PointShadowSkinnedDissolveVert, ShaderSources.PointShadowSkinnedDissolveInvertedFrag);
-            yield return new("PointShadowClear",
-                ShaderSources.PointShadowClearVert, ShaderSources.PointShadowClearFrag);
-
 
             // Render3D target outlines. Rigid masks cut interiors, skinned masks stay uncut, and both share a composite.
             yield return new("TargetOutlineRigidFull",

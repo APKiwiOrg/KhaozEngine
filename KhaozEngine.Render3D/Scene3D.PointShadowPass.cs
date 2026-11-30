@@ -113,11 +113,7 @@ namespace KhaozEngine.Render3D
             }
             catch
             {
-                // The atlas allocation is not the only thing a device can refuse: the pass behind it is four
-                // shader sets and seven pipelines. This method answers null rather than throwing, so a refusal
-                // here frees the atlas that was built for a pass that does not exist and leaves the previous
-                // atlas and renderer live, the way a refused cascade layout does.
-                atlas.Dispose();
+                ResourceConstruction.TryRelease(atlas.Dispose);
                 return null;
             }
         }
@@ -349,12 +345,12 @@ namespace KhaozEngine.Render3D
             internal PointShadowRenderer Renderer { get; }
             internal PointShadowAtlas? TransientAtlas { get; set; }
 
-            /// <summary>Give the whole attempt back, for a caller that decided not to commit it.</summary>
-            internal void Dispose()
+            /// <summary>Release a point atlas candidate after receiver binding refuses it.</summary>
+            internal void Discard()
             {
-                Renderer.Dispose();
-                TransientAtlas?.Dispose();
-                Atlas.Dispose();
+                ResourceConstruction.TryRelease(Renderer.Dispose);
+                if (TransientAtlas is not null) ResourceConstruction.TryRelease(TransientAtlas.Dispose);
+                ResourceConstruction.TryRelease(Atlas.Dispose);
             }
         }
     }

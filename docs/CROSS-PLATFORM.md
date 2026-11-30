@@ -1291,23 +1291,12 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below. Per-shad
   shared interpolant layout), number those ABOVE the fragment's live block. (`ModelFrag` is unaffected because it
   reads all of its interpolants.) Note: this is NOT an FXC optimizer miscompile - disabling FXC optimization does
   not fix it; the gapped signature is the cause.
-- **The same hole-in-signature landmine also hits VERTEX input signatures, not just fragment interpolants.** If a
-  vertex shader only reads some of its declared `in` attributes, SPIRV-Cross drops the unread ones and leaves a
-  HOLE in the HLSL vertex-input signature, and FXC/WARP miscompiles it exactly like the fragment case above. In
-  10.19.0 the depth-only shadow pass (`ShadowDepthVert`) only read `Position` + the per-instance model matrix, so
-  SPIRV-Cross dropped `Normal`/`Color`/`TexCoord`/`Tangent`/`ITint`/`IEmissive`/`ISpecParams` from the signature -
-  and building that one pipeline at scene construction corrupted WARP so badly that the MAIN model and splat passes
-  rendered no colour afterward (silhouette/normal/depth survived, only `oColor` went blank). Fix pattern: a
-  numerically negligible LIVE sink that reads every declared input (summed with a `1e-30` scale, so the optimizer
-  cannot fold it away) keeps the signature contiguous without changing the output to the bit. See the in-source
-  hazard note next to `ShadowDepthVert` in `KhaozEngine.Render3D/Internal/ShaderSources.Shadow.cs`. Its
-  dissolve-aware sibling (`ShadowDepthDissolveVert`, 17.x) declares the model pass's full 0..14 input set and
-  carries the same sink over everything it does not genuinely read, for the same reason, and so do the alpha-cutout
-  and dissolve-aware skinned depth vertices. The same sink works on the fragment side:
-  `ShadowDepthCutoutInvertedFrag` has no other use for its location 3 interpolant, and live inputs at 4 and 5 sit
-  above it, so it reads it with a `1e-30` weight rather than leave a hole in the pixel-input signature.
-  `D3D11FxcValidationTests` asserts on the emitted HLSL that every shadow depth vertex's input signature, and the
-  cutout and skinned dissolve fragments' interpolants, are contiguous.
+- **Keep vertex input and fragment interpolant signatures contiguous.** A hole in the original cascade
+  vertex input signature corrupted WARP draws later in the frame. Cascade and point shadow stages use
+  a negligible `1e-30` scale on unused vertex attributes so FXC retains the full input layout. Inverted
+  dissolve keeps its complement interpolant live before any cutout or interior-cut inputs.
+  `D3D11FxcValidationTests` checks the compiled shadow programs' input signatures in HLSL and DXBC.
+  [Slang varying rules](SHADERS.md#direct3d-11-varyings) describe the required declaration order.
 - **Opaque foliage FXC fixtures stay tied to current source.** The four `FoliageOpaque` fragment variants
   retain hosted Windows disassembly and GLSL pins under `Fixtures/foliage-opaque-dxbc`. Dispatch
   `cross-platform-gpu` on the source branch with `legs=direct3d11-native`, `tier=push`, `bake=false` and

@@ -270,7 +270,7 @@ namespace KhaozEngine.Render3D
                 _model.ForgetPointShadowBindFailure(replacement.Atlas.Texture);
                 if (replacement.TransientAtlas is { } rejectedTransient)
                     _model.ForgetPointShadowBindFailure(rejectedTransient.Texture);
-                replacement.Dispose();
+                replacement.Discard();
                 FailPointShadowLayout(wanted, "the receiver sets could not be rebuilt against the atlas");
                 return;
             }

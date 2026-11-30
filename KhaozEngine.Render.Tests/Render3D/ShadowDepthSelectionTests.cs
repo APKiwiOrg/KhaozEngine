@@ -115,10 +115,9 @@ namespace KhaozEngine.Tests.Render3D
             using var scene = new Scene3D(gd, fb.Outputs);
 
             var cutout = factory.GraphicsPipelines
-                .Where(r => string.Equals(r.VertexGlsl, ShaderSources.ShadowDepthCutoutVert, StringComparison.Ordinal)).ToList();
+                .Where(r => r.Program?.Id is "shadow.cascade-cutout" or "shadow.cascade-cutout-inverted").ToList();
             var rigid = factory.GraphicsPipelines
-                .Where(r => string.Equals(r.VertexGlsl, ShaderSources.ShadowDepthVert, StringComparison.Ordinal)
-                    || string.Equals(r.VertexGlsl, ShaderSources.ShadowDepthDissolveVert, StringComparison.Ordinal)).ToList();
+                .Where(r => r.Program?.Id is "shadow.cascade" or "shadow.cascade-dissolve" or "shadow.cascade-dissolve-inverted").ToList();
             Assert.Equal(2, cutout.Count);   // the plain and the inverted-dither cutout pipelines
             Assert.All(cutout, r => Assert.Equal(GpuFaceCull.None, r.Description.Rasterizer.CullMode));
             Assert.Equal(3, rigid.Count);    // opaque, dissolve, inverted dissolve
@@ -144,17 +143,17 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void A_dissolving_skinned_depth_slot_carries_the_block_the_dissolve_vertex_reads()
         {
-            // The slot the SkinnedShadowDepthDissolveVert block is read from, packed by the C# side: the std140
-            // offsets (mat4, mat4, vec4, vec4) must be where ShadowMapRenderer writes them, and it must fit a slot.
-            string block = ShaderSources.SkinnedShadowDepthDissolveVert.Split("uniform Palette")[0];
-            int mvp = block.IndexOf("mat4 LightMvp;", StringComparison.Ordinal);
-            int model = block.IndexOf("mat4 Model;", StringComparison.Ordinal);
-            int origin = block.IndexOf("vec4 RenderOrigin;", StringComparison.Ordinal);
-            int parms = block.IndexOf("vec4 DissolveParams;", StringComparison.Ordinal);
-            Assert.True(mvp >= 0 && mvp < model && model < origin && origin < parms, "the VBlock members moved");
-            Assert.Equal(64, ShadowMapRenderer.SkinnedDissolveModelOffset);
-            Assert.Equal(128, ShadowMapRenderer.SkinnedDissolveOriginOffset);
-            Assert.Equal(144, ShadowMapRenderer.SkinnedDissolveParamsOffset);
+            var vertex = new LitModelPackingTests.SpirvPacking(
+                Render3DShaderBundle.Get("shadow.cascade-skinned-dissolve").Vertex.Spirv.Span);
+            var block = vertex.AssertNamedBlock(0, 0,
+            [
+                ("LightMvp", 0),
+                ("Model", ShadowMapRenderer.SkinnedDissolveModelOffset),
+                ("RenderOrigin", ShadowMapRenderer.SkinnedDissolveOriginOffset),
+                ("DissolveParams", ShadowMapRenderer.SkinnedDissolveParamsOffset),
+            ]);
+            vertex.AssertMatrix(block[0], 0);
+            vertex.AssertMatrix(block[0], 1);
             Assert.Equal(160, ShadowMapRenderer.SkinnedDissolvePayloadBytes);
             Assert.True(ShadowMapRenderer.SkinnedDissolvePayloadBytes <= ShadowMapRenderer.SkinnedDepthSlotBytes);
 
@@ -217,12 +216,11 @@ namespace KhaozEngine.Tests.Render3D
                 .Where(r => r.HasValue).Select(r => r!.Value).ToList();
         }
 
-        static bool Bound(List<FakeGraphicsPipelineRequest> binds, string vert, string frag)
-            => binds.Any(b => string.Equals(b.VertexGlsl, vert, StringComparison.Ordinal)
-                && string.Equals(b.FragmentGlsl, frag, StringComparison.Ordinal));
+        static bool Bound(List<FakeGraphicsPipelineRequest> binds, string program)
+            => binds.Any(b => b.Program?.Id == program);
 
         static bool BoundAnyCutout(List<FakeGraphicsPipelineRequest> binds)
-            => binds.Any(b => string.Equals(b.VertexGlsl, ShaderSources.ShadowDepthCutoutVert, StringComparison.Ordinal));
+            => binds.Any(b => b.Program?.Id is "shadow.cascade-cutout" or "shadow.cascade-cutout-inverted");
 
         static Scene3D.TextureHandle Leaf(Scene3D scene) => scene.LoadTexture(new byte[4 * 4 * 4], 4, 4);
 
@@ -241,11 +239,11 @@ namespace KhaozEngine.Tests.Render3D
                 scene.Draw(leaf, Matrix4x4.CreateTranslation(0f, 0.8f, 0f));
             });
 
-            Assert.True(Bound(binds, ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutFrag),
+            Assert.True(Bound(binds, "shadow.cascade-cutout"),
                 "the MASK caster's span did not bind the cutout depth pipeline");
             // The opaque floor in the same frame still takes the depth-only pipeline.
-            Assert.True(Bound(binds, ShaderSources.ShadowDepthVert, ShaderSources.ShadowDepthFrag));
-            Assert.False(Bound(binds, ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutInvertedFrag));
+            Assert.True(Bound(binds, "shadow.cascade"));
+            Assert.False(Bound(binds, "shadow.cascade-cutout-inverted"));
         }
 
         [Fact]
@@ -265,9 +263,9 @@ namespace KhaozEngine.Tests.Render3D
                 scene.Draw(box, Matrix4x4.CreateTranslation(0f, 0.8f, 0f));
             });
 
-            var depthBinds = binds.Where(b => b.VertexGlsl.Contains("vLightDepth", StringComparison.Ordinal)).ToList();
+            var depthBinds = binds.Where(b => b.Program?.Id.StartsWith("shadow.cascade", StringComparison.Ordinal) == true).ToList();
             Assert.NotEmpty(depthBinds);
-            Assert.All(depthBinds, b => Assert.Equal(ShaderSources.ShadowDepthFrag, b.FragmentGlsl));
+            Assert.All(depthBinds, b => Assert.Equal("shadow.cascade", b.Program?.Id));
         }
 
         [Fact]
@@ -282,7 +280,7 @@ namespace KhaozEngine.Tests.Render3D
                 () => scene.Draw(card, Matrix4x4.CreateTranslation(0f, 0.8f, 0f)));
 
             Assert.False(BoundAnyCutout(binds), "a MASK mesh with nothing to alpha-test took the cutout pipeline");
-            Assert.True(Bound(binds, ShaderSources.ShadowDepthVert, ShaderSources.ShadowDepthFrag));
+            Assert.True(Bound(binds, "shadow.cascade"));
         }
 
         [Theory]
@@ -299,11 +297,11 @@ namespace KhaozEngine.Tests.Render3D
                 scene.Draw(leaf, Matrix4x4.CreateTranslation(0f, 0.8f, 0f), Color.White, Material.None,
                     0.4f, 0.05f, Color.White, castsShadows: true, invertShadowDissolve: invertShadowDissolve));
 
-            string frag = invertShadowDissolve ? ShaderSources.ShadowDepthCutoutInvertedFrag : ShaderSources.ShadowDepthCutoutFrag;
-            Assert.True(Bound(binds, ShaderSources.ShadowDepthCutoutVert, frag));
+            string program = invertShadowDissolve ? "shadow.cascade-cutout-inverted" : "shadow.cascade-cutout";
+            Assert.True(Bound(binds, program));
             // Neither plain dissolve pipeline: that would drop the alpha test for the whole fade.
-            Assert.False(Bound(binds, ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag));
-            Assert.False(Bound(binds, ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveInvertedFrag));
+            Assert.False(Bound(binds, "shadow.cascade-dissolve"));
+            Assert.False(Bound(binds, "shadow.cascade-dissolve-inverted"));
         }
 
         static (Scene3D Scene, SkinnedGltfMesh Tube, SkinnedMeshHandle Handle) SkinnedScene(FakeGpuDevice gd,
@@ -327,14 +325,14 @@ namespace KhaozEngine.Tests.Render3D
             {
                 List<FakeGraphicsPipelineRequest> solid = RecordFrame(scene, gd.Factory, fb,
                     () => scene.DrawSkinned(h, tube.RestPose, TubeAt, Color.White));
-                Assert.True(Bound(solid, ShaderSources.SkinnedShadowDepthVert, ShaderSources.ShadowDepthFrag));
-                Assert.False(Bound(solid, ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag));
+                Assert.True(Bound(solid, "shadow.cascade-skinned"));
+                Assert.False(Bound(solid, "shadow.cascade-skinned-dissolve"));
 
                 List<FakeGraphicsPipelineRequest> fading = RecordFrame(scene, gd.Factory, fb,
                     () => scene.DrawSkinned(h, tube.RestPose, TubeAt, Color.White, Material.None, 0.5f, 0.05f, Color.White));
-                Assert.True(Bound(fading, ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag),
+                Assert.True(Bound(fading, "shadow.cascade-skinned-dissolve"),
                     "a dissolving GPU-skinned caster still wrote solid depth");
-                Assert.False(Bound(fading, ShaderSources.SkinnedShadowDepthVert, ShaderSources.ShadowDepthFrag));
+                Assert.False(Bound(fading, "shadow.cascade-skinned"));
             }
         }
 
@@ -348,11 +346,11 @@ namespace KhaozEngine.Tests.Render3D
             {
                 List<FakeGraphicsPipelineRequest> solid = RecordFrame(scene, gd.Factory, fb,
                     () => scene.DrawSkinned(h, tube.RestPose, TubeAt, Color.White));
-                Assert.False(Bound(solid, ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag));
+                Assert.False(Bound(solid, "shadow.cascade-dissolve"));
 
                 List<FakeGraphicsPipelineRequest> fading = RecordFrame(scene, gd.Factory, fb,
                     () => scene.DrawSkinned(h, tube.RestPose, TubeAt, Color.White, Material.None, 0.5f, 0.05f, Color.White));
-                Assert.True(Bound(fading, ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag),
+                Assert.True(Bound(fading, "shadow.cascade-dissolve"),
                     "a dissolving CPU-skinned caster still wrote solid depth");
             }
         }
@@ -388,7 +386,7 @@ namespace KhaozEngine.Tests.Render3D
                 Assert.False(optedOut.AnySkinnedCaster);
                 Assert.Equal(0, optedOut.SkinnedCasterCount);
                 Assert.Equal(0, optedOut.SkinnedDrawCalls);
-                Assert.False(Bound(binds, ShaderSources.SkinnedShadowDepthVert, ShaderSources.ShadowDepthFrag));
+                Assert.False(Bound(binds, "shadow.cascade-skinned"));
                 // A shadow policy, not a cull: the main pass still draws it.
                 Assert.Equal(1, scene.DrawnSkinnedInstances);
             }
@@ -410,7 +408,7 @@ namespace KhaozEngine.Tests.Render3D
                         castsShadows: false);
                 });
                 Assert.Equal(0, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
-                Assert.False(Bound(binds, ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag));
+                Assert.False(Bound(binds, "shadow.cascade-skinned-dissolve"));
                 // The colour pass still dissolves it.
                 Assert.Contains(binds, p => p.ProgramId == "model.skinned-dissolve");
             }

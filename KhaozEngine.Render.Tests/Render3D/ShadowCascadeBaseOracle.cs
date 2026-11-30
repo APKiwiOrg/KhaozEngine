@@ -259,7 +259,7 @@ internal sealed class ShadowCascadeBaseOracle
             // caster's up-light offset equalled its height - it is h / sin(elevation), so at a grazing sun a 12 m
             // tree sits 31 m up-light of the ground it shades and no fixed slack can bound it). The near plane no
             // longer loses casters because the DEPTH PASS CLAMPS instead of clipping: a caster in front of the near
-            // plane records at it with its silhouette intact (see PancakeDepth and ShaderSources.ShadowDepthVert).
+            // plane records at it with its silhouette intact (see PancakeDepth).
             // What 2r still buys is the depth RANGE the R32F atlas quantizes over, hence the density of the stored
             // depth: widening it costs precision, narrowing it costs nothing in coverage now but is a separate
             // retune. Changing it must not be justified as a fix for lost casters.

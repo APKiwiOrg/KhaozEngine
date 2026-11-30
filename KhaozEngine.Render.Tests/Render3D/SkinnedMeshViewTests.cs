@@ -214,22 +214,15 @@ public sealed partial class SkinnedMeshViewTests
     static string[] Shapes(PassDraw[] draws) => draws.Select(draw => $"{draw.Pass} {draw.IndexCount}").ToArray();
     static string[] Counts(PassDraw[] draws) => draws.Select(draw => $"{draw.Pass} x{draw.Draws}").ToArray();
 
-    static readonly (string Pass, string[] VertexSources)[] Passes =
-    [
-        ("cascade", [ShaderSources.SkinnedShadowDepthVert, ShaderSources.SkinnedShadowDepthDissolveVert,
-            ShaderSources.ShadowDepthVert, ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthCutoutVert]),
-        ("point", [ShaderSources.PointShadowSkinnedVert, ShaderSources.PointShadowSkinnedDissolveVert,
-            ShaderSources.PointShadowRigidVert, ShaderSources.PointShadowRigidDissolveVert]),
-        ("outline", [ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineMaskVert]),
-    ];
-
     static string PassOf(IGpuPipeline? pipeline)
     {
         var request = (pipeline as FakePipeline)?.Request;
-        if (request?.Program?.Id.StartsWith("model.", StringComparison.Ordinal) == true) return "colour";
-        string? vertex = request?.VertexGlsl;
-        foreach ((string pass, string[] sources) in Passes)
-            if (Array.IndexOf(sources, vertex) >= 0) return pass;
+        string? id = request?.Program?.Id;
+        if (id?.StartsWith("model.", StringComparison.Ordinal) == true) return "colour";
+        if (id?.StartsWith("shadow.cascade", StringComparison.Ordinal) == true) return "cascade";
+        if (id?.StartsWith("shadow.point", StringComparison.Ordinal) == true) return "point";
+        if (request?.VertexGlsl is ShaderSources.TargetOutlineSkinnedMaskVert or ShaderSources.TargetOutlineMaskVert)
+            return "outline";
         return "unknown";
     }
 

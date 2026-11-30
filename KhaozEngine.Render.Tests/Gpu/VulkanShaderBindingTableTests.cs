@@ -92,27 +92,8 @@ namespace KhaozEngine.Tests.Gpu
                 ["SilhouetteVisibility"] = "SilhouetteRenderer",
                 ["SilhouetteMotionVisibility"] = "SilhouetteRenderer",
 
-                // Rigid dissolve adds the cut set, while opaque and excluded skinned depth keep their layouts.
                 ["FoliageDepth"] = "FoliageShadowRenderer depth",
                 ["FoliageDepthCutout"] = "FoliageShadowRenderer cutout depth",
-                ["ShadowDepth"] = "ShadowMapRenderer depth",
-                ["ShadowDepthDissolve"] = "ShadowMapRenderer dissolve depth",
-                ["ShadowDepthDissolveInverted"] = "ShadowMapRenderer dissolve depth",
-                ["SkinnedShadowDepth"] = "ShadowMapRenderer skinned depth",
-                ["SkinnedShadowDepthDissolve"] = "ShadowMapRenderer skinned depth",
-                ["SkinnedShadowDepthDissolveInverted"] = "ShadowMapRenderer skinned depth",
-                // Rigid cutout keeps albedo at set 1 and appends the interior cut at set 2.
-                ["ShadowDepthCutout"] = "ShadowMapRenderer cutout depth",
-                ["ShadowDepthCutoutInverted"] = "ShadowMapRenderer cutout depth",
-
-                // Point-light rigid dissolve also appends the cut set. Opaque, clear and skinned stay uncut.
-                ["PointShadowRigid"] = "PointShadowRenderer",
-                ["PointShadowRigidDissolve"] = "PointShadowRenderer dissolve",
-                ["PointShadowRigidDissolveInverted"] = "PointShadowRenderer dissolve",
-                ["PointShadowSkinned"] = "PointShadowRenderer skinned",
-                ["PointShadowSkinnedDissolve"] = "PointShadowRenderer skinned dissolve",
-                ["PointShadowSkinnedDissolveInverted"] = "PointShadowRenderer skinned dissolve inverted",
-                ["PointShadowClear"] = "PointShadowRenderer",
 
                 ["TargetOutlineRigidFull"] = "TargetOutlineRenderer rigid full",
                 ["TargetOutlineRigidVisible"] = "TargetOutlineRenderer rigid visible",
@@ -291,6 +272,21 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render2D", "sprite", "", "SpriteBatch"),
             ("KhaozEngine.Render2D", "sprite.masked", "", "SpriteBatch masked"),
             ("KhaozEngine.Gpu", "scaledCopy", "", "GpuScaledCopy"),
+            ("KhaozEngine.Render3D", "shadow.cascade", "", "ShadowMapRenderer depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-dissolve", "", "ShadowMapRenderer dissolve depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-dissolve-inverted", "", "ShadowMapRenderer dissolve depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-cutout", "", "ShadowMapRenderer cutout depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-cutout-inverted", "", "ShadowMapRenderer cutout depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-skinned", "", "ShadowMapRenderer skinned depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-skinned-dissolve", "", "ShadowMapRenderer skinned depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-skinned-dissolve-inverted", "", "ShadowMapRenderer skinned depth"),
+            ("KhaozEngine.Render3D", "shadow.point", "", "PointShadowRenderer"),
+            ("KhaozEngine.Render3D", "shadow.point-dissolve", "", "PointShadowRenderer dissolve"),
+            ("KhaozEngine.Render3D", "shadow.point-dissolve-inverted", "", "PointShadowRenderer dissolve"),
+            ("KhaozEngine.Render3D", "shadow.point-clear", "", "PointShadowRenderer"),
+            ("KhaozEngine.Render3D", "shadow.point-skinned", "", "PointShadowRenderer skinned"),
+            ("KhaozEngine.Render3D", "shadow.point-skinned-dissolve", "", "PointShadowRenderer skinned dissolve"),
+            ("KhaozEngine.Render3D", "shadow.point-skinned-dissolve-inverted", "", "PointShadowRenderer skinned dissolve inverted"),
             ("KhaozEngine.Render3D", "effects.beam", "", "BeamRenderer"),
             ("KhaozEngine.Render3D", "effects.beam", "visibility3", "BeamRenderer"),
             ("KhaozEngine.Render3D", "effects.beam-motion", "", "BeamRenderer"),
@@ -371,6 +367,10 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "model.skinned-motion", "ambient4", "ModelRenderer skinned motion"),
             ("KhaozEngine.Render3D", "model.skinned-motion", "visibility4-ambient5", "ModelRenderer skinned motion"),
         ];
+
+        internal static IEnumerable<(string Id, string Variant, string Pipeline)> ShadowPrograms =>
+            BundledProgramPipelines.Where(row => row.Program.StartsWith("shadow.", StringComparison.Ordinal))
+                .Select(row => (row.Program, row.Variant, row.Pipeline));
 
         public static TheoryData<string, string, string, string> BundledPrograms
         {

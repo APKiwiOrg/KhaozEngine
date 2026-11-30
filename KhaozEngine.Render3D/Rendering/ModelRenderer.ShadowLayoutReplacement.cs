@@ -30,8 +30,8 @@ internal sealed partial class ModelRenderer
         }
         catch
         {
-            foreach (IGpuResourceSet set in replacements.Values) set.Dispose();
-            graph?.Dispose();
+            foreach (IGpuResourceSet set in replacements.Values) ResourceConstruction.TryRelease(set.Dispose);
+            if (graph is not null) ResourceConstruction.TryRelease(graph.Dispose);
             return false;
         }
 

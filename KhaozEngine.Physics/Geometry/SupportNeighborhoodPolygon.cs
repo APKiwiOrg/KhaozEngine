@@ -176,7 +176,16 @@ internal sealed class SupportPolygon
 
     /// <summary>Starts and finishes this polygon as a copy of a world form face, which a finished polygon of the
     /// same face produced. Only the owner comes from the caller, and per-query operands start empty.</summary>
-    internal void Bind(StaticHandle owner, InstalledSupportWorldFace face)
+    internal void Bind(StaticHandle owner, InstalledSupportWorldFace face) =>
+        BindWorldFace(owner, face, shareFacts: true);
+
+    internal void BindRepresented(StaticHandle owner, InstalledSupportWorldFace face)
+    {
+        BindWorldFace(owner, face, shareFacts: false);
+        AuthoredElementId = face.AuthoredElementId;
+    }
+
+    void BindWorldFace(StaticHandle owner, InstalledSupportWorldFace face, bool shareFacts)
     {
         Begin(owner, face.ElementId, face.Vertices.Length);
         face.Vertices.CopyTo(_vertices);
@@ -193,7 +202,7 @@ internal sealed class SupportPolygon
         (_normalArea, _orientation, _contactDomain, _verticalDomain) =
             (face.NormalArea, face.Orientation, face.ContactDomain, face.VerticalDomain);
         _hasNormalArea = _hasOrientation = _hasContactDomain = _hasVerticalDomain = true;
-        _face = face;
+        _face = shareFacts ? face : null;
     }
 
     /// <summary>Takes the certified topology meetings of <paramref name="face"/>, a world form face snapshotted from

@@ -87,6 +87,21 @@ public sealed class JoltPublicationTests
         Assert.True(snapshot.Leaves[0].Dynamic);
     }
 
+    [Fact]
+    public void CompletedBodyReadsRetainTheirTickWhenTheWorldStepsAgain()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddDynamic(new BoxShape(new(.25f)), Pose.At(Vector3.UnitY), new DynamicBodyDescription(1));
+        world.Step(Tick);
+        var retained = world.ReadCompletedBodies();
+        float firstHeight = retained.Span[0].pose.position.y;
+        world.Step(Tick);
+        world.Step(Tick);
+
+        Assert.True(world.ReadCompletedBodies().Span[0].pose.position.y < firstHeight);
+        Assert.Equal(firstHeight, retained.Span[0].pose.position.y);
+    }
+
     [Theory]
     [InlineData("manifest")]
     [InlineData("triangle")]

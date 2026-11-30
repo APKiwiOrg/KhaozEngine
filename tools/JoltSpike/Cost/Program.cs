@@ -57,7 +57,7 @@ internal static class Program
                 var summary = PhysicsTickCost.Run(recipe, pass, approval?.Samples ?? 0);
                 var pairs = pass == PhysicsCostPass.Scoring ? ComparePhysics(summary, host, approval!) : [];
                 result = new { summary.Matched, summary.Observations, summary.ColdWork, summary.FirstUse, summary.NativeWork,
-                    summary.ScoringSamples, summary.AttributionSamples, samples = Array.Empty<PhysicsScoreSample>(), pairs };
+                    summary.ScoringSamples, summary.AttributionSamples, summary.CountSamples, samples = Array.Empty<PhysicsScoreSample>(), pairs };
             }
             else
             {

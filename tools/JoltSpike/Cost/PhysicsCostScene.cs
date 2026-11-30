@@ -1,3 +1,5 @@
+using System;
+using System.Diagnostics;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
@@ -11,12 +13,25 @@ internal readonly record struct PhysicsCostTickInput(Vector3 Linear, Vector3 Ang
         (tick / 45 & 1) == 0 ? Vector2.UnitX : -Vector2.UnitX);
 }
 
+internal enum PhysicsTickMeasure { None, Time, Bytes }
+
+internal readonly record struct PhysicsTickPhases(long Commands, long Step, long Queries, long Copy, long Ordering)
+{
+    internal long Total => Commands + Step + Queries + Copy + Ordering;
+}
+
+internal readonly record struct PhysicsReplayTick(int Commands, int Queries, int Copies, int Ordered, PhysicsTickPhases Phases);
+
 internal sealed class PhysicsCostScene
 {
     internal static readonly MoveTuning Tuning = MoveTuning.Default with { Controller = MovementControllerKind.Contact };
     internal const int CommandStride = 4;
     internal const float ProbeRange = 4f;
+    private static readonly Comparison<BodyResult> ByLogicalIndex = (a, b) => a.Key.CompareTo(b.Key);
     private readonly RayHit[] _groundHits;
+    private readonly BodyResult[] _results;
+
+    private readonly record struct BodyResult(int Key, Pose Pose, Vector3 Linear, Vector3 Angular);
 
     internal readonly record struct StaticInput(BoxShape Shape, Pose Pose, PhysicsMaterial Material);
     internal readonly record struct DynamicInput(BoxShape Shape, Pose Pose, DynamicBodyDescription Description,
@@ -48,6 +63,7 @@ internal sealed class PhysicsCostScene
                     z * recipe.TileEdgeMetres + half)), material);
         Statics[^1] = new(new BoxShape(new(.2f, .13f, 5)), Pose.At(new(4.5f, .13f, 6)), material);
         Dynamics = new DynamicInput[Bodies.Length];
+        _results = new BodyResult[Bodies.Length];
         var prop = new BoxShape(new(.35f));
         for (int i = 0; i < Dynamics.Length; i++)
         {
@@ -92,6 +108,47 @@ internal sealed class PhysicsCostScene
         }
         return hits;
     }
+
+    internal PhysicsReplayTick Replay(IPhysicsWorld world, in PhysicsCostTickInput input,
+        PhysicsTickMeasure measure = PhysicsTickMeasure.None)
+    {
+        long start = Read(measure);
+        int commands = ApplyCommands(world, input);
+        long commandEnd = Read(measure);
+        world.Step(TickSeconds);
+        long stepEnd = Read(measure);
+        int queries = AdvanceAgents(world, input.Heading);
+        long queryEnd = Read(measure);
+        for (int index = Bodies.Length - 1; index >= 0; index--)
+        {
+            var handle = Bodies[index];
+            Pose pose = world.GetDynamicPose(handle);
+            world.GetDynamicVelocity(handle, out Vector3 linear, out Vector3 angular);
+            _results[Bodies.Length - index - 1] = new(index, pose, linear, angular);
+        }
+        long copyEnd = Read(measure);
+        _results.AsSpan().Sort(ByLogicalIndex);
+        return new(commands, queries, _results.Length + queries, _results.Length,
+            new(commandEnd - start, stepEnd - commandEnd, queryEnd - stepEnd, copyEnd - queryEnd, Read(measure) - copyEnd));
+    }
+
+    internal void Validate(in PhysicsReplayTick work, int tick)
+    {
+        if (work.Queries != Agents.Length || Array.Exists(Agents, agent => !float.IsFinite(agent.Position.LengthSquared())) ||
+            (tick == 0 && _results[0].Pose.Position.Y >= Dynamics[0].Pose.Position.Y))
+            throw new InvalidOperationException("A scripted physics tick failed to advance bodies or find ground.");
+        for (int i = 0; i < _results.Length; i++)
+            if (_results[i].Key != i || !float.IsFinite(_results[i].Pose.Position.LengthSquared() +
+                _results[i].Linear.LengthSquared() + _results[i].Angular.LengthSquared()))
+                throw new InvalidOperationException("A scripted physics tick returned invalid ordered body results.");
+    }
+
+    private static long Read(PhysicsTickMeasure measure) => measure switch
+    {
+        PhysicsTickMeasure.Time => Stopwatch.GetTimestamp(),
+        PhysicsTickMeasure.Bytes => GC.GetAllocatedBytesForCurrentThread(),
+        _ => 0,
+    };
 
     private static float Flat(float x, float z) => 0;
 }

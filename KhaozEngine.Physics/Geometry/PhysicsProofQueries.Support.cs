@@ -127,8 +127,11 @@ internal static partial class PhysicsProofQueries
         SupportPolygonPool pool, List<SupportPolygon> polygons, List<SupportCurvedLeaf> curves,
         ReadOnlySpan<double> low, ReadOnlySpan<double> high, double reach, bool footprint, ref int work)
     {
-        if (leaf.ErrorMetres != 0 || !PhysicsLeafGeometry.TryMap(leaf, out var map)) return CapsuleFeatureStatus.Unresolved;
         StaticHandle owner = new(leaf.LogicalBodyId);
+        if (footprint && leaf.SupportForm is { } form && !SupportReferenceEvaluation.Active)
+            return form.Collect(owner, pool, polygons, curves, low, high, ref work);
+        if (leaf.ErrorMetres != 0 || !PhysicsLeafGeometry.TryMap(leaf, out var map)) return CapsuleFeatureStatus.Unresolved;
+        using var capture = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedSupportCapture);
         if (PhysicsLeafGeometry.TryCurved(leaf.Represented, out var kind, out float radius, out float half))
             return radius <= 64f && half <= 64f
                 ? SupportCurvedGeometry.Leaf(kind, radius, half, leaf.Pose.Position, leaf.LeafId, map, curves, leaf.AuthoredFeatureIds.ToArray())

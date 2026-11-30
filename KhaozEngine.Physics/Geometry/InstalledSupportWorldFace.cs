@@ -16,6 +16,7 @@ internal sealed class InstalledSupportWorldFace
     readonly int[] _topologyMeetings;
 
     internal int ElementId { get; }
+    internal int AuthoredElementId { get; }
     internal ReadOnlySpan<FeaturePoint> Vertices => _vertices;
     internal ReadOnlySpan<FeaturePoint> Edges => _edges;
     internal ReadOnlySpan<Vector3> SourceVertices => _sourceVertices;
@@ -41,6 +42,7 @@ internal sealed class InstalledSupportWorldFace
     {
         _topologyMeetings = topologyMeetings;
         ElementId = polygon.ElementId;
+        AuthoredElementId = polygon.AuthoredElementId;
         _vertices = polygon.Vertices.ToArray();
         _edges = polygon.Edges.ToArray();
         _sourceVertices = polygon.SourceVertices.ToArray();

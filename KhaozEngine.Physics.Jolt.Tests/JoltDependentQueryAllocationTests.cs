@@ -1,4 +1,7 @@
+using System;
+using System.Numerics;
 using JoltSpike.Cost;
+using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
 using Xunit;
 
@@ -10,6 +13,85 @@ public sealed class AllocSensitiveCollection;
 [Collection("AllocSensitive")]
 public sealed class JoltDependentQueryAllocationTests
 {
+    [Theory]
+    [InlineData("tile")]
+    [InlineData("active-dynamics")]
+    public void WarmCostRecipeTickDoesNotAllocate(string scenario)
+    {
+        var recipe = PhysicsCostRecipe.Read(CostFixtures.PathFor("physics-ticks.json"));
+        Assert.Contains(scenario, recipe.Cases);
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { WorkerMode = JoltWorkerMode.Pool });
+        var scene = new PhysicsCostScene(recipe, tile: scenario == "tile");
+        scene.Install(world);
+        using var capture = new SupportCaptureCounter();
+        scene.Validate(scene.Replay(world, PhysicsCostTickInput.At(0), PhysicsTickMeasure.Bytes), 0);
+
+        Assert.Equal(scene.Statics.Length, capture.Count);
+        capture.Count = 0;
+        PhysicsReplayTick sample;
+        using (AllocationRegion.Start(nameof(WarmCostRecipeTickDoesNotAllocate), 64 * 1024 * 1024))
+            sample = scene.Replay(world, PhysicsCostTickInput.At(1), PhysicsTickMeasure.Bytes);
+
+        scene.Validate(sample, 1);
+        Assert.Equal(2ul, world.CompletedTick);
+        Assert.All(scene.Agents, agent => Assert.True(agent.Position.X > 2));
+        Assert.Equal(0, capture.Count);
+        Assert.True(sample.Phases.Total == 0, sample.Phases.ToString());
+    }
+
+    [Fact]
+    public void InstalledFootprintFormsFollowRemovalAndRebase()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        using var capture = new SupportCaptureCounter();
+        var floor = new BoxShape(new(1, .5f, 1));
+        var removed = world.AddStatic(floor, Pose.At(new(0, -.5f, 0)));
+        world.Step(1f / 60);
+        Assert.Equal(1, capture.Count);
+
+        world.RemoveStatic(removed);
+        var installed = world.AddStatic(floor, Pose.At(new(1, -.5f, 0)));
+        world.Step(1f / 60);
+        Assert.Equal(2, capture.Count);
+
+        var origin = new Vector3(8, 4, -8);
+        world.Rebase(origin);
+        Assert.Equal(3, capture.Count);
+        using var lease = world.AcquireQueryReadLease();
+        var probe = new CapsuleShape(.25f, .01f);
+        var proposal = new SupportFootprintProposal(probe, Pose.At(new Vector3(1, .9f, 0) - origin), 2);
+        var request = new SupportFootprintRequest(new Vector2(1 - origin.X, -origin.Z), .25f, -5, -3, .8f,
+            .0001f, proposal, proposal);
+        var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
+        var joins = new ulong[members.Length * SupportFootprintResult.JoinWordsFor(members.Length)];
+        var hit = world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly);
+        Assert.Equal(CapsuleFeatureStatus.Complete, hit.Status);
+        Assert.True(hit.Witnesses > 0);
+        Assert.Equal(installed, members[0].Static);
+        Assert.Equal(3, capture.Count);
+
+        using var reference = SupportReferenceEvaluation.Begin();
+        Assert.Equal(hit, world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly));
+        Assert.True(capture.Count > 3);
+    }
+
+    private sealed class SupportCaptureCounter : IDisposable
+    {
+        private readonly Action<ContactAllocationPhase, bool>? _prior;
+
+        internal int Count;
+
+        internal SupportCaptureCounter() => _prior = ContactAllocationDiagnostics.Exchange(Observe);
+
+        private void Observe(ContactAllocationPhase phase, bool begin)
+        {
+            if (begin && phase == ContactAllocationPhase.RepresentedSupportCapture)
+                Count++;
+        }
+
+        public void Dispose() => ContactAllocationDiagnostics.SetObserver(_prior);
+    }
+
     [Theory]
     [InlineData("tile")]
     [InlineData("active-dynamics")]

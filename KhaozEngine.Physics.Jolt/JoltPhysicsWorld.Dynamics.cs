@@ -8,7 +8,7 @@ namespace KhaozEngine.Physics.Jolt;
 internal sealed partial class JoltPhysicsWorld
 {
     private readonly Dictionary<int, (khaoz_installed_shape Shape, uint Mobility)> _dynamics = [];
-    internal IReadOnlyDictionary<int, (khaoz_installed_shape Shape, uint Mobility)> InstalledDynamics => _dynamics;
+    internal Dictionary<int, (khaoz_installed_shape Shape, uint Mobility)> InstalledDynamics => _dynamics;
 
     public unsafe DynamicBodyHandle AddDynamic(PhysicsShape shape, Pose pose, DynamicBodyDescription body,
         PhysicsMaterial? material = null)

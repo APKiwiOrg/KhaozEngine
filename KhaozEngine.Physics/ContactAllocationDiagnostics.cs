@@ -10,6 +10,7 @@ internal enum ContactAllocationPhase
     SupportMaterialization, SupportExtrema, SupportContacts, SupportJoins, SupportCertification, SupportSelection,
     SupportSourceSetup, SupportColumnSetup, SupportPlanarContact, SupportPlanarHeight, SupportLocalValidation,
     SupportEdgeSetup, SupportIncidenceSetup, SupportIncidenceMeeting, SupportCurved, SupportCurvedContact,
+    RepresentedSupportCapture,
 }
 
 /// <summary>Opt-in phase boundaries. The observer owns preallocated measurement storage.</summary>

@@ -9,8 +9,8 @@ internal sealed partial class JoltPhysicsWorld
     internal unsafe delegate int EvidenceReadInterceptor(bool shape, uint kind, void* payload,
         int status, ref khaoz_counts counts);
 
-    internal khaoz_leaf_bounds[] CopyPendingLeafBounds(ulong tick) =>
-        CopyTick<khaoz_leaf_bounds>(tick, (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS);
+    internal ReadOnlySpan<khaoz_leaf_bounds> CopyPendingLeafBounds(ulong tick, ref khaoz_leaf_bounds[] records) =>
+        CopyTick(tick, (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS, ref records).Span;
 
     internal khaoz_leaf_bounds[] CopyRebaseLeafBounds(Vector3 origin) =>
         CopyEvidence<khaoz_leaf_bounds>(0, (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS,
@@ -19,7 +19,18 @@ internal sealed partial class JoltPhysicsWorld
     private T[] CopyTick<T>(ulong tick, khaoz_record_kind kind) where T : unmanaged =>
         CopyEvidence<T>(tick, (uint)kind, shapeGeometry: false);
 
-    private unsafe T[] CopyEvidence<T>(ulong address, uint kind, bool shapeGeometry,
+    private ReadOnlyMemory<T> CopyTick<T>(ulong tick, khaoz_record_kind kind, ref T[] records) where T : unmanaged =>
+        CopyEvidence(tick, (uint)kind, shapeGeometry: false, ref records);
+
+    private T[] CopyEvidence<T>(ulong address, uint kind, bool shapeGeometry, khaoz_vec3? previewOrigin = null)
+        where T : unmanaged
+    {
+        T[] records = [];
+        CopyEvidence(address, kind, shapeGeometry, ref records, previewOrigin);
+        return records;
+    }
+
+    private unsafe ReadOnlyMemory<T> CopyEvidence<T>(ulong address, uint kind, bool shapeGeometry, ref T[] records,
         khaoz_vec3? previewOrigin = null) where T : unmanaged
     {
         const int shortBuffer = (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
@@ -28,14 +39,15 @@ internal sealed partial class JoltPhysicsWorld
         if (status == 0)
         {
             RequireCopyCounts(0, counts);
-            return [];
+            return default;
         }
         if (status != shortBuffer) PhysicsBatch.Check(status);
         if (counts.written != 0 || counts.required == 0 || counts.required > Array.MaxLength)
             throw new PhysicsEvidencePublicationException(0, counts.written, counts.required);
 
         uint capacity = counts.required;
-        var records = new T[capacity];
+        if (records.Length < capacity)
+            records = new T[capacity];
         counts = default;
         fixed (T* destination = records)
             status = ReadEvidence(address, kind, shapeGeometry, destination, capacity, ref counts, previewOrigin);
@@ -43,7 +55,7 @@ internal sealed partial class JoltPhysicsWorld
             throw new PhysicsEvidencePublicationException(capacity, counts.written, counts.required);
         PhysicsBatch.Check(status);
         RequireCopyCounts(capacity, counts);
-        return records;
+        return records.AsMemory(0, (int)capacity);
     }
 
     private static void RequireCopyCounts(uint capacity, in khaoz_counts counts)

@@ -6,18 +6,62 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal sealed class PhysicsEvidenceSnapshot
 {
-    readonly AdmittedColliderLeaf[] _leaves;
+    AdmittedColliderLeaf[] _leaves;
+    int _count;
 
     PhysicsEvidenceSnapshot(long generation, AdmittedColliderLeaf[] leaves)
     {
         Generation = generation;
         _leaves = leaves;
+        _count = leaves.Length;
         Index = new(this);
     }
 
-    internal long Generation { get; }
+    internal long Generation { get; private set; }
     internal PhysicsCandidateIndex Index { get; }
-    internal ReadOnlySpan<AdmittedColliderLeaf> Leaves => _leaves;
+    internal ReadOnlySpan<AdmittedColliderLeaf> Leaves => _leaves.AsSpan(0, _count);
+
+    internal static PhysicsEvidenceSnapshot CreateStaging() => new(0, []);
+
+    internal PhysicsEvidenceSnapshot Copy() => new(Generation, Leaves.ToArray());
+
+    internal void Reserve(int count)
+    {
+        if (_leaves.Length < count)
+            Array.Resize(ref _leaves, count);
+    }
+
+    internal Span<AdmittedColliderLeaf> Stage(long generation, int count)
+    {
+        Reserve(count);
+        if (count < _count)
+            _leaves.AsSpan(count, _count - count).Clear();
+        Generation = generation;
+        _count = count;
+        return _leaves.AsSpan(0, count);
+    }
+
+    internal void SortStagedLeaves() => Array.Sort(_leaves, 0, _count, ByInstalledKey);
+
+    static readonly Comparer<AdmittedColliderLeaf> ByInstalledKey = Comparer<AdmittedColliderLeaf>.Create(
+        static (a, b) => a.LogicalBodyId == b.LogicalBodyId
+            ? a.LeafId.CompareTo(b.LeafId) : a.LogicalBodyId.CompareTo(b.LogicalBodyId));
+
+    internal static bool TryAdmitPlacement(in InstalledColliderLeaf leaf, in AdmittedColliderLeaf prior,
+        out AdmittedColliderLeaf admitted)
+    {
+        admitted = default;
+        if (!leaf.Bounds.IsValid || !float.IsFinite(leaf.ErrorMetres) || leaf.ErrorMetres < 0) return false;
+        if (prior.Represented is { } owned)
+            admitted = new(leaf, owned, prior.OwnedFeatureIds);
+        else
+        {
+            if (!TryOwnShape(leaf, out var shape)) return false;
+            admitted = new(leaf, shape);
+            if (!ValidateFeatureIds(admitted)) return false;
+        }
+        return ValidateCurvedSource(admitted) && PhysicsRepresentedBounds.Encloses(admitted);
+    }
 
     internal static bool TryCreate(long generation, ReadOnlySpan<InstalledColliderLeaf> leaves,
         ReadOnlySpan<ColliderLeafKey> installManifest, [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot)

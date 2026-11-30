@@ -4,7 +4,7 @@ using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Physics.Jolt;
 
-internal sealed partial class JoltPhysicsWorld
+internal sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSource
 {
     public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out RayHit hit, QueryFilter filter = default)
         => RaycastCore(origin, direction, maxDistance, out hit, filter, view: null);
@@ -146,13 +146,25 @@ internal sealed partial class JoltPhysicsWorld
 
     internal static Vector3 Vector(khaoz_vec3 value) => new(value.x, value.y, value.z);
 
-    public IPhysicsQueryLease AcquireQueryReadLease()
+    public IPhysicsQueryLease AcquireQueryReadLease() => AcquireQueryReadLease(transient: false);
+
+    IPhysicsQueryLease IPhysicsTransientQueryLeaseSource.AcquireTransientQueryLease() =>
+        AcquireQueryReadLease(transient: true);
+
+    private IPhysicsQueryLease AcquireQueryReadLease(bool transient)
     {
         var interval = _gate.EnterRead(explicitLease: true);
         try
         {
             RequireLive();
-            return new QueryLease(this, interval);
+            if (!transient) return new QueryLease(this, interval);
+            var holder = interval.ThreadHolder;
+            if (holder.TransientLease is QueryLease cached)
+            {
+                cached.Begin(this, interval);
+                return cached;
+            }
+            return holder.TransientLease = new QueryLease(this, interval, reusable: true);
         }
         catch
         {
@@ -178,20 +190,30 @@ internal sealed partial class JoltPhysicsWorld
 
     internal bool WaitForQueuedWriter(TimeSpan timeout) => _gate.WaitForQueuedWriter(timeout);
 
-    private abstract class Lease(JoltPhysicsWorld owner, JoltWorldGate.Interval interval) : IDisposable
+    private abstract class Lease(JoltPhysicsWorld owner, JoltWorldGate.Interval interval, bool reusable = false) : IDisposable
     {
         private readonly int _thread = Environment.CurrentManagedThreadId;
+        private JoltWorldGate.Interval _interval = interval;
+        private JoltPhysicsWorld? _owner = owner;
         private bool _disposed;
 
-        protected JoltPhysicsWorld Owner => owner;
+        protected JoltPhysicsWorld Owner => _owner!;
         public IPhysicsWorld SourceWorld => Owner;
-        public Vector3 Origin { get; } = ((IPhysicsWorld)owner).Origin;
+        public Vector3 Origin { get; private set; } = owner._origin;
+
+        protected void BeginInterval(JoltPhysicsWorld nextOwner, JoltWorldGate.Interval next)
+        {
+            _owner = nextOwner;
+            _interval = next;
+            _disposed = false;
+            Origin = nextOwner._origin;
+        }
 
         public void AssertCurrent()
         {
             RequireOwnerThread();
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!interval.IsHeld || owner._disposed || ((IPhysicsWorld)owner).Origin != Origin || !IsCurrent())
+            if (!_interval.IsHeld || Owner._disposed || Owner._origin != Origin || !IsCurrent())
                 throw new InvalidOperationException("The physics lease no longer describes its owner.");
         }
 
@@ -201,7 +223,12 @@ internal sealed partial class JoltPhysicsWorld
             if (_disposed)
                 return;
             _disposed = true;
-            interval.Dispose();
+            _interval.Dispose();
+            if (reusable)
+            {
+                _owner = null;
+                _interval = default;
+            }
         }
 
         private void RequireOwnerThread()
@@ -213,10 +240,17 @@ internal sealed partial class JoltPhysicsWorld
         protected abstract bool IsCurrent();
     }
 
-    private sealed class QueryLease(JoltPhysicsWorld owner, JoltWorldGate.Interval interval)
-        : Lease(owner, interval), IPhysicsQueryLease
+    private sealed class QueryLease(JoltPhysicsWorld owner, JoltWorldGate.Interval interval, bool reusable = false)
+        : Lease(owner, interval, reusable), IPhysicsQueryLease
     {
-        public long GeometryGeneration { get; } = owner._geometryGeneration;
+        public long GeometryGeneration { get; private set; } = owner._geometryGeneration;
+
+        internal void Begin(JoltPhysicsWorld owner, JoltWorldGate.Interval interval)
+        {
+            BeginInterval(owner, interval);
+            GeometryGeneration = Owner._geometryGeneration;
+        }
+
         protected override bool IsCurrent() => Owner._geometryGeneration == GeometryGeneration;
     }
 

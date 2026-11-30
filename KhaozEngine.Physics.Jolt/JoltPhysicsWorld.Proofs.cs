@@ -210,12 +210,13 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
     internal PhysicsEvidenceSnapshot? ReadProofSnapshot(IPhysicsQueryLease lease)
     {
         using var read = EnterProof(null, lease);
-        return _proofEvidence.ReadLive(_geometryGeneration);
+        return _proofEvidence.ReadLive(_geometryGeneration)?.Copy();
     }
 
     internal int[] ReadAuthoredBoundary(IPhysicsQueryLease lease, StaticHandle owner)
     {
-        var snapshot = ReadProofSnapshot(lease);
+        using var read = EnterProof(null, lease);
+        var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
         if (snapshot is null) return [];
         foreach (ref readonly var leaf in snapshot.Leaves)
         {

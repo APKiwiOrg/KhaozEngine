@@ -14,12 +14,22 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     private readonly object _sync = new();
     private readonly Dictionary<ulong, InstalledShape> _shapes = [];
     private readonly Dictionary<ulong, SourceLeaf[]> _sources = [];
+    private readonly HashSet<ulong> _shapeTokens = [];
+    private readonly Dictionary<(ulong Body, uint Leaf), ExpectedLeaf> _expected = [];
+    private PhysicsEvidenceSnapshot _staging = PhysicsEvidenceSnapshot.CreateStaging();
+    private khaoz_leaf_bounds[] _pendingBounds = [];
+
     private long _liveGeneration = -1;
-    private PhysicsEvidenceSnapshot? _liveSnapshot;
+    private PhysicsEvidenceSnapshot _liveSnapshot = PhysicsEvidenceSnapshot.CreateStaging();
+    private bool _liveAvailable;
 
     private sealed record InstalledShape(ulong Revision, InstalledFeature[] Features);
     private sealed record InstalledFeature(PhysicsShape Shape, int[][]? Faces, ReadOnlyMemory<int> FaceIds = default,
-        AuthoredHullAddresses? HullAddresses = null, AuthoredMeshInventory? MeshInventory = null);
+        AuthoredHullAddresses? HullAddresses = null, AuthoredMeshInventory? MeshInventory = null)
+    {
+        internal AdmittedColliderLeaf Admitted;
+        internal khaoz_leaf_bounds Placement;
+    }
     internal readonly record struct SourceLeaf(AuthoredHullInventory? Hull, AuthoredMeshInventory? Mesh);
 
     internal static SourceLeaf CaptureSourceLeaf(PhysicsShape source) => source switch
@@ -38,16 +48,21 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     {
         _sources.Remove(shape);
         _shapes.Remove(shape);
+        _liveAvailable = false;
+        _liveGeneration = -1;
+        _liveSnapshot.Stage(0, 0);
+        _staging.Stage(0, 0);
+        _expected.Clear();
     }
     private readonly record struct ExpectedLeaf(ColliderLeafKey Key, ulong Token, InstalledFeature Feature,
         uint Mobility, bool Root);
 
     internal bool TryStage(ulong pendingTick, long generation, [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot) =>
-        TryStageRows(owner.CopyPendingLeafBounds(pendingTick), generation, out snapshot);
+        TryStageRows(owner.CopyPendingLeafBounds(pendingTick, ref _pendingBounds), generation, out snapshot);
 
     internal bool TryStageRebase(Vector3 origin, long generation,
         [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot) =>
-        TryStageRows(owner.CopyRebaseLeafBounds(origin), generation, out snapshot);
+        TryStageRows(owner.CopyRebaseLeafBounds(origin), generation, out snapshot, rebase: true);
 
     internal PhysicsEvidenceSnapshot? ReadLive(long generation)
     {
@@ -55,10 +70,16 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         {
             if (_liveGeneration != generation)
             {
-                TryStageRows(owner.CopyLiveLeafBounds(), generation, out _liveSnapshot);
-                _liveGeneration = generation;
+                if (TryStageRows(owner.CopyLiveLeafBounds(), generation, out var staged))
+                    Published(generation, staged);
+                else
+                {
+                    _liveSnapshot.Stage(0, 0);
+                    _liveAvailable = false;
+                    _liveGeneration = generation;
+                }
             }
-            return _liveSnapshot;
+            return _liveAvailable ? _liveSnapshot : null;
         }
     }
 
@@ -66,8 +87,10 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     {
         lock (_sync)
         {
+            _staging = _liveSnapshot;
             _liveGeneration = generation;
             _liveSnapshot = snapshot;
+            _liveAvailable = true;
         }
     }
 
@@ -75,58 +98,97 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
     {
         _shapes.Clear();
         _sources.Clear();
-        _liveSnapshot = null;
+        _expected.Clear();
+        _shapeTokens.Clear();
+        _staging.Stage(0, 0);
+        _pendingBounds = [];
+        _liveSnapshot.Stage(0, 0);
+        _liveAvailable = false;
         _liveGeneration = -1;
     }
 
     internal bool TryStageRows(ReadOnlySpan<khaoz_leaf_bounds> rows, long generation,
-        [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot)
+        [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot, bool rebase = false)
     {
         snapshot = null;
+        if (generation < 0) return false;
         const uint stationary = (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC;
-        var shapeTokens = new HashSet<ulong>();
-        var expected = new Dictionary<(ulong Body, uint Leaf), ExpectedLeaf>();
+        _shapeTokens.Clear();
+        _expected.Clear();
         foreach (var (id, install) in owner.InstalledStatics)
-            if (!Register(id, install, stationary)) return false;
+            if (!Register(id, install, stationary, generation)) return false;
         foreach (var (id, installed) in owner.InstalledDynamics)
-            if (!Register(id, installed.Shape, installed.Mobility)) return false;
+            if (!Register(id, installed.Shape, installed.Mobility, generation)) return false;
+        if (rows.Length != _expected.Count) return false;
 
-        foreach (ulong token in new List<ulong>(_shapes.Keys))
-            if (!shapeTokens.Contains(token))
-                _shapes.Remove(token);
-
-        if (rows.Length != expected.Count) return false;
-        var manifest = new ColliderLeafKey[expected.Count];
-        var leaves = new InstalledColliderLeaf[rows.Length];
+        _liveSnapshot.Reserve(rows.Length);
+        var leaves = _staging.Stage(generation, rows.Length);
+        bool ordered = true;
         for (int i = 0; i < rows.Length; i++)
         {
             ref readonly var row = ref rows[i];
-            if (row.generation != (ulong)generation || !expected.Remove((row.logical_id, row.leaf_id), out var installed) ||
-                installed.Token != row.shape || installed.Mobility != row.mobility) return false;
-            manifest[i] = installed.Key;
-            leaves[i] = ToLeaf(installed.Key, row, installed.Feature, installed.Root);
+            if (row.generation != (ulong)generation ||
+                !_expected.Remove((row.logical_id, row.leaf_id), out var installed) ||
+                installed.Token != row.shape || installed.Mobility != row.mobility ||
+                !TryPlace(installed, row, rebase, out leaves[i]))
+                return false;
+            if (i > 0 && ordered)
+                ordered = rows[i - 1].logical_id < row.logical_id ||
+                    rows[i - 1].logical_id == row.logical_id && rows[i - 1].leaf_id < row.leaf_id;
         }
-        Array.Sort(leaves, static (a, b) => a.LogicalBodyId == b.LogicalBodyId
-            ? a.LeafId.CompareTo(b.LeafId) : a.LogicalBodyId.CompareTo(b.LogicalBodyId));
-        return PhysicsEvidenceSnapshot.TryCreate(generation, leaves, manifest, out snapshot);
-
-        bool Register(int id, khaoz_installed_shape install, uint mobility)
-        {
-            if (install.generation > (ulong)generation || !shapeTokens.Add(install.shape)) return false;
-            if (!_shapes.TryGetValue(install.shape, out var geometry))
-            {
-                if (!TryCapture(install, out geometry)) return false;
-                _shapes.Add(install.shape, geometry);
-            }
-            for (int leaf = 0; leaf < geometry.Features.Length; leaf++)
-            {
-                var key = new ColliderLeafKey(id, leaf, checked((long)geometry.Revision), mobility != stationary);
-                if (!expected.TryAdd(((ulong)id, (uint)leaf), new(key, install.shape, geometry.Features[leaf], mobility,
-                    geometry.Features.Length == 1))) return false;
-            }
-            return true;
-        }
+        if (!ordered) _staging.SortStagedLeaves();
+        snapshot = _staging;
+        return true;
     }
+
+    private bool Register(int id, khaoz_installed_shape install, uint mobility, long generation)
+    {
+        if (id < 0 || install.generation > (ulong)generation || !_shapeTokens.Add(install.shape)) return false;
+        if (!_shapes.TryGetValue(install.shape, out var geometry))
+        {
+            if (!TryCapture(install, out geometry)) return false;
+            _shapes.Add(install.shape, geometry);
+        }
+
+        bool dynamic = mobility != (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC;
+        bool mesh = geometry.Features[0].Shape is TriangleMeshShape;
+        for (int leaf = 0; leaf < geometry.Features.Length; leaf++)
+        {
+            var feature = geometry.Features[leaf];
+            if (!dynamic && (feature.Shape is TriangleMeshShape) != mesh) return false;
+            var key = new ColliderLeafKey(id, leaf, checked((long)geometry.Revision), dynamic);
+            if (!_expected.TryAdd(((ulong)id, (uint)leaf), new(key, install.shape, feature, mobility,
+                geometry.Features.Length == 1))) return false;
+        }
+        return true;
+    }
+
+    private bool TryPlace(in ExpectedLeaf installed, in khaoz_leaf_bounds row, bool rebase, out AdmittedColliderLeaf leaf)
+    {
+        var feature = installed.Feature;
+        leaf = feature.Admitted;
+        if (leaf.Represented is not null && !rebase && SamePlacement(feature.Placement, row))
+            return true;
+        if (!PhysicsEvidenceSnapshot.TryAdmitPlacement(ToLeaf(installed.Key, row, feature, installed.Root), feature.Admitted, out leaf))
+            return false;
+        if (!leaf.Dynamic)
+            leaf = leaf with { SupportForm = RepresentedSupportForm.Capture(leaf) };
+        feature.Admitted = leaf;
+        feature.Placement = row;
+        return true;
+    }
+
+    private static bool SamePlacement(in khaoz_leaf_bounds a, in khaoz_leaf_bounds b) =>
+        Same(a.pose.position, b.pose.position) && Same(a.minimum, b.minimum) && Same(a.maximum, b.maximum) &&
+        Bits(a.pose.orientation.x) == Bits(b.pose.orientation.x) &&
+        Bits(a.pose.orientation.y) == Bits(b.pose.orientation.y) &&
+        Bits(a.pose.orientation.z) == Bits(b.pose.orientation.z) &&
+        Bits(a.pose.orientation.w) == Bits(b.pose.orientation.w);
+
+    private static bool Same(khaoz_vec3 a, khaoz_vec3 b) =>
+        Bits(a.x) == Bits(b.x) && Bits(a.y) == Bits(b.y) && Bits(a.z) == Bits(b.z);
+
+    private static int Bits(float value) => BitConverter.SingleToInt32Bits(value);
 
     private bool TryCapture(khaoz_installed_shape install, [NotNullWhen(true)] out InstalledShape? shape)
     {

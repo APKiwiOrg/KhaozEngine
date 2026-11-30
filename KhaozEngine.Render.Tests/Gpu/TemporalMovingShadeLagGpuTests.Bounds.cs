@@ -54,8 +54,8 @@ public sealed partial class TemporalMovingShadeLagGpuTests
                 double fastTailRatio = c.Name == "Native S 8.0 px advancing"
                     ? TemporalDeviceClass.Name switch
                     {
-                        // Metal: 0.004814773364462807 / 0.0029890602170812297, 7.39 percent above D.
-                        "hardware" => 1.610798383033032,
+                        // Metal: 0.00481471845364649 / 0.0029884930212103486, 7.41 percent above D.
+                        "hardware" => 1.6110857276476138,
                         // WARP: 0.004802969203941581 / 0.0029910308436487004, 7.05 percent above D.
                         "WARP" => 1.605790596957714,
                         // Lavapipe: 0.0047991955092875314 / 0.0030566843860575796, 4.67 percent above D.

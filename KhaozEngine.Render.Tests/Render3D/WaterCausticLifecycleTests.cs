@@ -94,14 +94,14 @@ public sealed class WaterCausticLifecycleTests
             new ModelVertex(Vector3.UnitZ, Vector3.UnitY, Vector4.One, Vector2.Zero),
         }, new ushort[] { 0, 1, 2 }), Scene.LoadTexture(new byte[] { 255, 255, 255, 255 }, 1, 1));
 
-        internal RecordingGpuCommandList.Command[] Draws(string vertexGlsl) => Commands.CommandTrace!
+        internal RecordingGpuCommandList.Command[] Draws(string programId) => Commands.CommandTrace!
             .Where(c => c.Kind == "draw" && c.Pipeline is FakePipeline { Request: { } request }
-                && request.VertexGlsl == vertexGlsl)
+                && request.ProgramId == programId)
             .ToArray();
 
         internal RecordingGpuCommandList.DrawBindings SheetBinding(int index = 0) => Commands.Bindings
             .Where(b => b.Pipeline is FakePipeline { Request: { } request }
-                && request.VertexGlsl == ShaderSources.WaterCausticSheetVert)
+                && request.ProgramId == "water.caustic-sheet")
             .ElementAt(index);
 
         internal IGpuBuffer UniformBuffer => ((GpuBufferRange)((FakeResourceSet)SheetBinding().Sets[0].Set).Resources[0]).Buffer;
@@ -152,8 +152,8 @@ public sealed class WaterCausticLifecycleTests
         Assert.Null(h.Scene.WaterSurfaceFieldForTests);
         Assert.Contains("water.caustics", h.Passes.Skipped);
         Assert.DoesNotContain("water.caustics", h.Passes.Begun);
-        Assert.DoesNotContain(h.Factory.ShaderRequests, r => r.VertexGlsl == ShaderSources.WaterSurfaceFieldVert
-            || r.VertexGlsl == ShaderSources.WaterCausticSubtractVert || r.VertexGlsl == ShaderSources.WaterCausticSheetVert);
+        Assert.DoesNotContain(h.Factory.ShaderRequests, r => r.ProgramId is "water.caustic-field"
+            or "water.caustic-subtract" or "water.caustic-sheet");
         Assert.False(h.UploadedWindowBlock);
         Assert.Equal(expected, h.Scene.WaterCausticDiagnostics);
     }
@@ -213,7 +213,7 @@ public sealed class WaterCausticLifecycleTests
         Assert.True(h.Scene.RetiredResourceCount > retired);
         // The second layer's sheet draws into its own 1024-texel map column.
         List<RecordingGpuCommandList.Command> trace = h.Commands.CommandTrace!;
-        int secondSheet = trace.IndexOf(h.Draws(ShaderSources.WaterCausticSheetVert)[1]);
+        int secondSheet = trace.IndexOf(h.Draws("water.caustic-sheet")[1]);
         RecordingGpuCommandList.Command scissor = trace[trace.FindLastIndex(secondSheet, c => c.Kind == "scissor")];
         Assert.Equal((1024u, 1024u), (scissor.Slot, scissor.Value));
 
@@ -271,8 +271,8 @@ public sealed class WaterCausticLifecycleTests
         h.Frame(new WaterPlane(0f, 0f, 0f, 2f, look: new WaterLook { UnderwaterSunlight = true }));
 
         Assert.Same(map, h.Scene.WaterCausticMapForTests);
-        Assert.Empty(h.Draws(ShaderSources.WaterSurfaceFieldVert));
-        Assert.Empty(h.Draws(ShaderSources.WaterCausticSheetVert));
+        Assert.Empty(h.Draws("water.caustic-field"));
+        Assert.Empty(h.Draws("water.caustic-sheet"));
         Assert.Contains("water.caustics", h.Passes.Skipped);
         Assert.Equal(0f, RecordLayerWord(h));
         Assert.False(h.UploadedWindowBlock);
@@ -361,7 +361,11 @@ public sealed class WaterCausticLifecycleTests
 
         // The next pass finds a full scissor.
         List<RecordingGpuCommandList.Command> trace = h.Commands.CommandTrace!;
-        int lastSheet = trace.FindLastIndex(c => c.Kind == "draw" && Vertex(c) == ShaderSources.WaterCausticSheetVert);
+        var causticDraws = trace.Where(c => c.Kind == "draw"
+            && Program(c) is "water.caustic-field" or "water.caustic-subtract" or "water.caustic-sheet").ToArray();
+        Assert.Equal(new[] { "water.caustic-field", "water.caustic-subtract", "water.caustic-sheet" },
+            causticDraws.Select(Program));
+        int lastSheet = trace.IndexOf(causticDraws[^1]);
         Assert.Equal("full-scissor", trace[lastSheet + 1].Kind);
 
         static int IndexOf(IReadOnlyList<IGpuFramebuffer> binds, IGpuTexture colour)
@@ -371,7 +375,7 @@ public sealed class WaterCausticLifecycleTests
             return -1;
         }
 
-        static string? Vertex(RecordingGpuCommandList.Command c) => (c.Pipeline as FakePipeline)?.Request?.VertexGlsl;
+        static string? Program(RecordingGpuCommandList.Command c) => (c.Pipeline as FakePipeline)?.Request?.ProgramId;
     }
 
     /// <summary>DrawWater refuses a plane once the frame is prepared, so a body joins the plan late through its settings:
@@ -424,9 +428,9 @@ public sealed class WaterCausticLifecycleTests
         var strong = new WaterLook { UnderwaterCaustics = true, CausticStrength = 3f, RippleSeed = 9 };
         h.Frame(Plane(0f, 2f, strong), Plane(1f));
 
-        Assert.Equal(2, h.Draws(ShaderSources.WaterSurfaceFieldVert).Length);
-        Assert.Equal(2, h.Draws(ShaderSources.WaterCausticSubtractVert).Length);
-        RecordingGpuCommandList.Command[] sheets = h.Draws(ShaderSources.WaterCausticSheetVert);
+        Assert.Equal(2, h.Draws("water.caustic-field").Length);
+        Assert.Equal(2, h.Draws("water.caustic-subtract").Length);
+        RecordingGpuCommandList.Command[] sheets = h.Draws("water.caustic-sheet");
         Assert.Equal(2, sheets.Length);
         Assert.Equal(0u, sheets[0].Slot);
         Assert.Equal(sheets[0].Value, sheets[1].Slot);
@@ -491,11 +495,31 @@ public sealed class WaterCausticLifecycleTests
         using var h = new Host();
         h.Frame(Plane(0f));
 
-        FakeGraphicsPipelineRequest Request(string vertex) =>
-            Assert.Single(h.Factory.GraphicsPipelines, r => r.VertexGlsl == vertex);
-        FakeGraphicsPipelineRequest field = Request(ShaderSources.WaterSurfaceFieldVert);
-        FakeGraphicsPipelineRequest subtract = Request(ShaderSources.WaterCausticSubtractVert);
-        FakeGraphicsPipelineRequest sheet = Request(ShaderSources.WaterCausticSheetVert);
+        FakeGraphicsPipelineRequest Request(string programId) =>
+            Assert.Single(h.Factory.GraphicsPipelines, r => r.ProgramId == programId);
+        FakeGraphicsPipelineRequest field = Request("water.caustic-field");
+        FakeGraphicsPipelineRequest subtract = Request("water.caustic-subtract");
+        FakeGraphicsPipelineRequest sheet = Request("water.caustic-sheet");
+
+        Assert.Empty(field.Description.VertexLayouts);
+        Assert.Empty(subtract.Description.VertexLayouts);
+        var instance = Assert.Single(sheet.Description.VertexLayouts);
+        Assert.Equal((12u, 1u, GpuVertexElementFormat.Float3),
+            (instance.Stride, instance.InstanceStepRate, Assert.Single(instance.Elements).Format));
+
+        var fieldLayout = Layout(field);
+        var subtractLayout = Layout(subtract);
+        var sheetLayout = Layout(sheet);
+        Assert.Equal(new[] { ("CausticBody", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment, true) },
+            fieldLayout.Select(Shape));
+        Assert.Equal(new[] { ("CausticBody", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, true) },
+            subtractLayout.Select(Shape));
+        Assert.Equal(new[]
+        {
+            ("CausticBody", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, true),
+            ("SurfaceField", GpuResourceKind.TextureReadOnly, GpuShaderStages.Vertex, false),
+            ("SurfaceFieldSampler", GpuResourceKind.Sampler, GpuShaderStages.Vertex, false),
+        }, sheetLayout.Select(Shape));
 
         Assert.False(field.Description.BlendAttachments[0].BlendEnabled);
         Assert.All(new[] { subtract, sheet }, request =>
@@ -516,5 +540,10 @@ public sealed class WaterCausticLifecycleTests
             Assert.Equal(GpuFaceCull.None, d.Rasterizer.CullMode);
             Assert.True(d.Rasterizer.ScissorTestEnabled);
         });
+
+        static GpuResourceLayoutElement[] Layout(FakeGraphicsPipelineRequest request) =>
+            Assert.IsType<FakeResourceLayout>(Assert.Single(request.Description.ResourceLayouts)).Description.Elements;
+        static (string, GpuResourceKind, GpuShaderStages, bool) Shape(GpuResourceLayoutElement element) =>
+            (element.Name, element.Kind, element.Stages, element.Dynamic);
     }
 }

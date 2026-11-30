@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 
@@ -58,38 +56,21 @@ namespace KhaozEngine.Render3D.Rendering
                 new GpuResourceLayoutElement("PointShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("PointShadowTransientMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment)));
 
-            _splatShaders = factory.CreateShadersFromSpirv(ShaderSources.SplatVert, ShaderSources.SplatFrag);
+            _splatShaders = factory.CreateShaders(_modelPrograms.Get("ground.splat"));
         }
 
-        /// <summary>Build the splat pipeline from the MRT outputs and the shared vertex + instance layouts. Called by
-        /// <see cref="BuildPipelines"/>, so <see cref="SetOutputs"/> rebuilds it with the rest when the sample count
-        /// changes. The layout array order IS the set numbering the backends flatten registers in, so set 0 (frame)
-        /// comes before set 1 (material), and against a temporal target set 2 is the motion block.</summary>
-        void BuildSplatPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs,
-            GpuVertexLayoutDescription vertexLayout, GpuVertexLayoutDescription instanceLayout)
+        void BuildSplatPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs,
+            GpuVertexLayoutDescription vertexLayout, GpuVertexLayoutDescription instanceLayout,
+            CompiledModelOutputShaders shaders, ModelOutputRollback rollback)
         {
-            if (_motion is { } motion && MotionMath.IsTemporal(modelOutputs))
-            {
-                // The temporal variant: the terrain's two sets, then the motion block at set 2.
-                _splatPipeline = OpaqueMotionPipeline(factory, modelOutputs, _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.SplatMotionVert, ShaderSources.SplatMotionFrag, preserve: false, out IGpuShaderSet motionVisibilityShaders)
-                    ? motionVisibilityShaders : motion.SplatShaders,
-                    new[] { _splatFrameLayout, _splatMaterialLayout, motion.FrameLayout },
-                    new List<GpuVertexLayoutDescription> { vertexLayout, instanceLayout });
-                return;
-            }
-            _splatPipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
-            {
-                BlendFactor = Vector4.Zero,
-                BlendAttachments = ModelTargetBlends.Opaque(modelOutputs),
-                DepthStencil = GpuDepthStencilState.DepthOnlyLessEqual,
-                Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
-                Topology = GpuPrimitiveTopology.TriangleList,
-                ResourceLayouts = new[] { _splatFrameLayout, _splatMaterialLayout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.SplatVert, ShaderSources.SplatFrag, preserve: false, out IGpuShaderSet visibilityShaders)
-                    ? visibilityShaders : _splatShaders,
-                VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout, instanceLayout },
-                Outputs = modelOutputs,
-            });
+            var motion = _motion;
+            IGpuResourceLayout[] layouts = motion is null
+                ? [_splatFrameLayout, _splatMaterialLayout]
+                : [_splatFrameLayout, _splatMaterialLayout, motion.FrameLayout];
+            _splatPipeline = shaders.Select(outputs, "ground.splat", "ground.splat-motion",
+                () => _splatShaders, () => motion!.SplatShaders,
+                set => ReadyModelPipeline(factory, outputs, set, layouts, [vertexLayout, instanceLayout], rollback),
+                rollback.ReleaseDependency);
         }
 
         /// <summary>Create a splat material's PARAMS UBO: <see cref="SplatParamsData.SizeInBytes"/> holding

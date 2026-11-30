@@ -26,7 +26,8 @@ namespace KhaozEngine.Tests.Render3D
             using var renderer = new SilhouetteRenderer(device, outputs);
 
             FakeGraphicsPipelineRequest pipeline = factory.GraphicsPipelines.Single(
-                request => request.VertexGlsl == ShaderSources.SilhouetteVert);
+                request => request.ProgramId == "outline.silhouette");
+            Assert.Equal("outline.silhouette", Assert.Single(factory.ShaderRequests).ProgramId);
             Assert.Collection(pipeline.Description.VertexLayouts!,
                 positions =>
                 {

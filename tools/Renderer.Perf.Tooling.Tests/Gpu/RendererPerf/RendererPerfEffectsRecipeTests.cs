@@ -80,9 +80,7 @@ public sealed class RendererPerfEffectsRecipeTests
         Assert.Equal(4, rig.Scene.MeshOutlinePartCount);
         Assert.Equal(1, recipe.Facts.Schedule.Features!.TemporalOutlineDraws);
         Assert.Equal(0, rig.Scene.PointShadowedLights);
-        foreach (string fragment in new[] { ShaderSources.SilhouetteMotionFrag,
-            ShaderSources.TargetOutlineFullMaskFrag, ShaderSources.TargetOutlineVisibleMaskFrag,
-            ShaderSources.TargetOutlineCompositeFrag, ShaderSources.TemporalDepthStoreFrag, ShaderSources.TemporalSharpenFrag })
+        foreach (string fragment in new[] { ShaderSources.TemporalDepthStoreFrag, ShaderSources.TemporalSharpenFrag })
             Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == fragment);
         foreach (var (pass, program) in new[]
         {
@@ -92,6 +90,10 @@ public sealed class RendererPerfEffectsRecipeTests
             ("effects.trails", "effects.trail-motion"),
             ("effects.overlay-meshes", "effects.overlay-mesh-motion"),
             ("effects.distortion", "effects.distortion"),
+            ("effects.silhouettes", "outline.silhouette-motion"),
+            ("outline.mask", "outline.skinned-full"),
+            ("outline.visible-mask", "outline.skinned-visible"),
+            ("outline.composite", "outline.composite"),
             ("effects.decals", "decal.ground"),
             ("post.distortion-apply", PostProgramIds.DistortionApply),
         })
@@ -103,7 +105,7 @@ public sealed class RendererPerfEffectsRecipeTests
         Assert.Single(rig.Record.CommandTrace!, c => c.Kind == "draw"
             && (c.Pipeline as FakePipeline)?.Request?.ProgramId == PostProgramIds.EdgeTemporal);
         Assert.Equal(4, rig.Record.CommandTrace!.Count(c => c.Kind == "draw"
-            && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == ShaderSources.TargetOutlineCompositeFrag));
+            && (c.Pipeline as FakePipeline)?.Request?.ProgramId == "outline.composite"));
         Assert.True(rig.Scene.Post.Outline && rig.Scene.Post.Bloom.Enabled && rig.Scene.Post.Hdr.Enabled);
         Assert.True(rig.Scene.TemporalHistory.IsValid);
         rig.Record.Clear();

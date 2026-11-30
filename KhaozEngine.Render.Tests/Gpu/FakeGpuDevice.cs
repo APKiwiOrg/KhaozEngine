@@ -128,6 +128,7 @@ namespace KhaozEngine.Tests.Gpu
         internal Func<GpuTextureDescription, Exception?>? TextureCreationFailure { get; set; }
         internal Func<GpuResourceLayoutDescription, Exception?>? ResourceLayoutCreationFailure { get; set; }
         internal Func<string, Exception?>? FragmentShaderCreationFailure { get; set; }
+        internal Func<GpuShaderProgram, Exception?>? CompiledShaderCreationFailure { get; set; }
         internal Func<GpuPipelineDescription, Exception?>? PipelineCreationFailure { get; set; }
         internal Func<GpuPipelineDescription, Exception?>? PipelineReadinessFailure { get; set; }
         internal Func<GpuResourceSetDescription, Exception?>? ResourceSetCreationFailure { get; set; }
@@ -278,6 +279,7 @@ namespace KhaozEngine.Tests.Gpu
         }
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
+            if (CompiledShaderCreationFailure?.Invoke(program) is { } failure) throw failure;
             var request = new FakeShaderRequest(ProgramLabel(program, program.Vertex), ProgramLabel(program, program.Fragment), program);
             ShaderRequests.Add(request);
             if (ThrowOnShaderCreate == ShaderRequests.Count)
@@ -357,11 +359,13 @@ namespace KhaozEngine.Tests.Gpu
         internal int DisposeCalls { get; private set; }
 
         internal bool StrictDisposal { get; init; }
+        internal Action? OnDispose { get; set; }
 
         public void Dispose()
         {
             if (StrictDisposal && Disposed)
                 throw new ObjectDisposedException(nameof(FakeBuffer), "The buffer was already destroyed.");
+            OnDispose?.Invoke();
             DisposeCalls++;
         }
     }

@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering;
 
@@ -55,18 +56,19 @@ internal sealed class WaterColumnBindings : IDisposable
         }
         catch
         {
-            Dispose();
+            ResourceConstruction.TryRelease(device.WaitForIdle);
+            ResourceConstruction.TryRelease(Dispose);
             throw;
         }
     }
 
     IGpuTexture CreateNeutralColor()
     {
-        // A scene with no water never builds a water set, so it never needs these colour resources.
-        IGpuTexture color = _device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
-            1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
-        try { _device.UpdateTexture(color, new byte[4], 0, 0, 1, 1); }
-        catch { color.Dispose(); throw; }
+        using var construction = new ResourceConstruction(_device.WaitForIdle);
+        var color = construction.Own(_device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled)));
+        _device.UpdateTexture(color, new byte[4], 0, 0, 1, 1);
+        construction.Commit();
         return _ownedColor = color;
     }
 
@@ -103,12 +105,6 @@ internal sealed class WaterColumnBindings : IDisposable
         FrameUniforms = frameUniforms;
     }
 
-    public void Dispose()
-    {
-        _ownedAtlas?.Dispose();
-        _ownedSampler?.Dispose();
-        _ownedUniforms?.Dispose();
-        _ownedColor?.Dispose();
-        _colorSampler?.Dispose();
-    }
+    public void Dispose() =>
+        ResourceRelease.DisposeAll(_ownedAtlas, _ownedSampler, _ownedUniforms, _ownedColor, _colorSampler);
 }

@@ -6,8 +6,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-11-30
+2026-12-01
 
+- Entity silhouettes and rigid and skinned target outlines load compiled Slang shaders on Vulkan, Metal
+  and Direct3D 11. Silhouettes preserve motion and visibility buffers, and target masks calculate their
+  depth slope and material gradients before discarding pixels. [Shader programs](docs/SHADERS.md#silhouettes-and-target-outlines)
+- Splat terrain and tile ground load their ordinary, relief and hex relief programs from the Render3D bundle
+  and keep their motion, visibility and ambient diffuse outputs. [Shader programs](docs/SHADERS.md#lit-ground)
 - Width-bounded swing guides form a collision sheet from their roots to their virtual tips. Capsules and
   lower-layer chains can contact the cloth between guides. A detected crossing keeps its opening side
   while the row solves guide lengths and local contact. [Attachment motion](docs/design/ATTACHMENT-MOTION-DESIGN.md)
@@ -80,13 +85,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   with their motion and dissolve variants, and cascade and point shadows from its embedded Slang shader
   bundle. Transparent effects preserve the opaque surface's motion and visibility.
   [Shaders](docs/SHADERS.md#engine-programs)
+- Render3D loads flat, clipmap, triangle-optics and bounded water surfaces and the caustic passes
+  from its embedded Slang shader bundle. Triangle optics preserve ordered binary32 interpolation
+  across shader targets. [Water shaders](docs/SHADERS.md#water-surface)
 - Render3D loads ordinary ground decals and the ambient occlusion blob decal from its embedded Slang shader bundle.
   The blob attenuates indirect light while retaining its coverage. [Shaders](docs/SHADERS.md#ground-decals)
 - Effect, decal, model and shadow pipeline replacements become device-ready before publication, so a refused
   rebuild keeps the working draw path. [Render resource creation failures](docs/RENDER-PIPELINE.md#render-resource-creation-failures)
 - The ocean FFT loads its Slang row and column programs from the Render3D bundle for 32, 64, 128 and 256 points.
-  The column pass writes the same displacement and derivative layers for water to sample. A replacement bake
-  prepares both native shaders and primes its row pass before it replaces the working bake.
+  Both programs use byte-address storage to match Direct3D 11's raw buffer views. The bundle builder refuses
+  structured buffer declarations. The column pass writes the same displacement and derivative layers for water
+  to sample. A replacement bake prepares both native shaders and primes its row pass before it replaces the working bake.
   [Ocean FFT](docs/SHADERS.md#ocean-fft)
 - Shader bundles now use format v2 with typed graphics and compute entries. Compute entries carry their
   validated workgroup dimensions. Rebuild assemblies that embed v1 bundles before loading them with this

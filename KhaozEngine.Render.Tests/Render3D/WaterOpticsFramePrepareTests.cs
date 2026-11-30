@@ -101,7 +101,7 @@ public sealed class WaterOpticsFramePrepareTests
         scene.Begin();
         scene.DrawWater(new WaterPlane(0f, 0f, 0f, 5f, look: new WaterLook { SwellAmplitude = .01f, SwellSteepness = 0f }));
         scene.PrepareFrame(128, 96);
-        int clipRequests = factory.ShaderRequests.FindAll(r => r.VertexGlsl == ShaderSources.WaterClipmapVert).Count;
+        Assert.DoesNotContain(factory.GraphicsPipelines, p => p.ProgramId == "water.clipmap");
         ChangeAfterPreparation(scene, change);
         using var commands = new NullGpuCommandList();
         using IGpuFramebuffer target = factory.CreateFramebuffer(null, scene.ResolvedDepthTarget);
@@ -111,7 +111,7 @@ public sealed class WaterOpticsFramePrepareTests
         if (change != "grid") Assert.True(factory.Textures.Count > textures);
         if (change == "msaa") Assert.Equal(4, scene.ModelSampleCountForTests);
         if (change == "grid")
-            Assert.Equal(clipRequests + 1, factory.ShaderRequests.FindAll(r => r.VertexGlsl == ShaderSources.WaterClipmapVert).Count);
+            Assert.Contains(factory.GraphicsPipelines, p => p.ProgramId == "water.clipmap");
     }
 
     [Theory]

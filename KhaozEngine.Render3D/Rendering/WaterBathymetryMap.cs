@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
@@ -175,9 +176,11 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _map?.Dispose();
-            _idle?.Dispose();
-            _sampler?.Dispose();
+            var release = new ResourceRelease();
+            release.Free(ref _map);
+            release.Free(ref _idle);
+            release.Free(ref _sampler);
+            release.ThrowIfFailed();
         }
     }
 }

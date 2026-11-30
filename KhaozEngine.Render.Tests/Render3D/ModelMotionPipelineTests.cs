@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
@@ -51,6 +52,94 @@ public sealed class ModelMotionPipelineTests
             Assert.Equal(variant, request.Program!.Variant);
             Assert.Equal(colors, request.Description.Outputs.Colour);
         });
+    }
+
+    [Theory]
+    [InlineData(false, "ground.relief")]
+    [InlineData(true, "ground.relief-motion")]
+    public void ARefusedFirstReliefPipelineLeavesItsDefaultAvailableForRetry(bool motion, string id)
+    {
+        using var rig = new HeadlessSceneRig(maxColorAttachments: 4);
+        var factory = rig.Factory;
+        using var commands = new RecordingGpuCommandList(factory.CreateCommandList()) { CaptureBindings = true };
+        rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+        rig.Scene.ForceTemporalForTests = motion;
+        var geometry = GroundLayerImages.FlatTileMesh();
+        var plain = rig.Scene.LoadTileGroundMaterial(4, 4, GroundLayerImages.FlatGroundLayers(4));
+        var workingMesh = rig.Scene.LoadMesh(geometry, plain);
+        string plainId = motion ? "ground.tile-motion" : "ground.tile";
+        FakePipeline Draw(MeshHandle mesh, string program)
+        {
+            commands.Clear();
+            rig.Frame(scene => scene.Draw(mesh, Matrix4x4.Identity), commands);
+            return Assert.Single(commands.Bindings.Select(binding => binding.Pipeline).OfType<FakePipeline>(),
+                pipeline => pipeline.Request?.ProgramId == program);
+        }
+
+        var workingPipeline = Draw(workingMesh, plainId);
+        var workingShaders = Assert.IsType<FakeShaderSet>(workingPipeline.Request?.Description.ShaderSet);
+        var layers = GroundLayerImages.FlatGroundLayers(4);
+        layers[0].HeightMapped = true;
+        var failure = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch,
+            "The test refused the relief pipeline.") { Label = id, Set = 1, Binding = 2 };
+        bool retiredInOrder = false;
+        factory.PipelineReadinessFailure = description =>
+        {
+            if (description.ShaderSet is not FakeShaderSet { Program: { } program } shader || program.Id != id)
+                return null;
+            var pipeline = Assert.Single(factory.Pipelines, candidate => candidate.Request?.ProgramId == id);
+            pipeline.OnDispose = () =>
+            {
+                pipeline.OnDispose = null;
+                throw new InvalidOperationException();
+            };
+            shader.OnDispose = () => retiredInOrder = pipeline.Disposed;
+            return failure;
+        };
+
+        Assert.Same(failure, Assert.Throws<ShaderValidationException>(() => rig.Scene.LoadTileGroundMaterial(4, 4, layers)));
+        var rejected = Assert.Single(factory.Pipelines, pipeline => pipeline.Request?.ProgramId == id);
+        var rejectedSet = Assert.IsType<FakeShaderSet>(rejected.Request?.Description.ShaderSet);
+        Assert.False(rejected.Disposed);
+        Assert.False(rejectedSet.Disposed);
+        Assert.Same(workingPipeline, Draw(workingMesh, plainId));
+        for (int frame = 1; frame < GpuRetireQueue.DefaultFrameDelay; frame++) rig.Scene.Begin();
+        Assert.True(rejected.Disposed);
+        Assert.True(rejectedSet.Disposed);
+        Assert.True(retiredInOrder);
+        Assert.False(workingPipeline.Disposed);
+        Assert.False(workingShaders.Disposed);
+        Assert.Same(workingPipeline, Draw(workingMesh, plainId));
+
+        factory.PipelineReadinessFailure = null;
+        var replacement = rig.Scene.LoadTileGroundMaterial(4, 4, layers);
+        var live = Draw(rig.Scene.LoadMesh(geometry, replacement), id);
+        Assert.NotSame(rejected, live);
+        Assert.True(live.DeviceReady);
+        var liveSet = Assert.IsType<FakeShaderSet>(live.Request?.Description.ShaderSet);
+        Assert.NotSame(rejectedSet, liveSet);
+        Assert.False(liveSet.Disposed);
+    }
+
+    [Fact]
+    public void AReliefRouteFirstUsedDuringAoStaysAvailableAfterAoExits()
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var model = new ModelRenderer(device, ModelTargets.Base, 64, 1);
+        var ambient = new GpuOutputDescription(ModelTargets.Base.Depth,
+            [.. ModelTargets.Base.Colour, GpuPixelFormat.R16G16B16A16Float]);
+        model.ReplaceAmbientOutput(ambient, enabled: true);
+        Assert.Contains(factory.GraphicsPipelines, p => p.ProgramId == "ground.relief/ambient3");
+        Assert.Contains(factory.GraphicsPipelines, p => p.ProgramId == "ground.relief-hex/ambient3");
+        model.EnsureTileGroundRelief(hex: true);
+        Assert.DoesNotContain(factory.ShaderSets, set => set.Program is { Id: "ground.relief-hex", Variant: "" });
+
+        model.ReplaceAmbientOutput(ModelTargets.Base, enabled: false);
+        using IGpuCommandList commands = factory.CreateCommandList();
+        model.BindTileGroundPass(commands, TileGroundProgram.ReliefHex);
+        Assert.Contains(factory.Pipelines, p => p.Request?.ProgramId == "ground.relief-hex" && p.DeviceReady && !p.Disposed);
+        Assert.DoesNotContain(factory.ShaderSets, set => set.Program is { Id: "ground.relief", Variant: "" });
     }
 
     [Fact]
@@ -172,25 +261,82 @@ public sealed class ModelMotionPipelineTests
         Assert.DoesNotContain(factory.GraphicsPipelines, p => p.VertexGlsl == ShaderSources.FoliageVert);
     }
 
-    [Fact]
-    public void TheTemporalTargetBuildsTheGroundVariantsOnThreeSets()
+    [Theory]
+    [InlineData(false, false, false, "")]
+    [InlineData(false, true, false, "visibility3")]
+    [InlineData(false, false, true, "ambient3")]
+    [InlineData(false, true, true, "visibility3-ambient4")]
+    [InlineData(true, false, false, "")]
+    [InlineData(true, true, false, "visibility4")]
+    [InlineData(true, false, true, "ambient4")]
+    [InlineData(true, true, true, "visibility4-ambient5")]
+    public void GroundPipelinesSelectTheProgramAndLayoutsForTheirOutputs(
+        bool motion, bool visibility, bool ambient, string variant)
     {
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
-        using var model = new ModelRenderer(device, ModelTargets.Temporal, 64, 1);
+        var colors = (motion ? ModelTargets.Temporal : ModelTargets.Base).Colour.ToList();
+        if (visibility) colors.Add(GpuPixelFormat.R8UNorm);
+        if (ambient) colors.Add(GpuPixelFormat.R16G16B16A16Float);
+        var outputs = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt, colors.ToArray());
+        using var model = new ModelRenderer(device, outputs, 64, 1);
 
-        FakeGraphicsPipelineRequest splat = Assert.Single(factory.GraphicsPipelines,
-            p => p.VertexGlsl == ShaderSources.SplatMotionVert);
-        FakeGraphicsPipelineRequest ground = Assert.Single(factory.GraphicsPipelines,
-            p => p.VertexGlsl == ShaderSources.TileGroundMotionVert);
-        Assert.Equal(ShaderSources.SplatMotionFrag, splat.FragmentGlsl);
-        Assert.Equal(ShaderSources.TileGroundMotionFrag, ground.FragmentGlsl);
-        Assert.Equal(3, splat.Description.ResourceLayouts.Length);
-        Assert.Equal(3, ground.Description.ResourceLayouts.Length);
-        Assert.Same(model.Motion!.FrameLayout, splat.Description.ResourceLayouts[2]);
-        Assert.Same(model.Motion!.FrameLayout, ground.Description.ResourceLayouts[2]);
-        Assert.DoesNotContain(factory.GraphicsPipelines, p => p.VertexGlsl == ShaderSources.SplatVert);
-        Assert.DoesNotContain(factory.GraphicsPipelines, p => p.VertexGlsl == ShaderSources.TileGroundVert);
+        string suffix = motion ? "-motion" : "";
+        var splat = Assert.Single(factory.GraphicsPipelines, p => p.Program?.Id == "ground.splat" + suffix);
+        var tile = Assert.Single(factory.GraphicsPipelines, p => p.Program?.Id == "ground.tile" + suffix);
+        Assert.Contains(factory.ShaderSets, set => set.Program is { Id: "ground.splat", Variant: "" });
+        Assert.Contains(factory.ShaderSets, set => set.Program is { Id: "ground.tile", Variant: "" });
+        if (!motion || variant.Length > 0)
+            Assert.DoesNotContain(factory.ShaderSets,
+                set => set.Program is { Id: "ground.splat-motion" or "ground.tile-motion", Variant: "" });
+
+        GpuResourceKind ubo = GpuResourceKind.UniformBuffer, storage = GpuResourceKind.StructuredBufferReadOnly;
+        GpuResourceKind texture = GpuResourceKind.TextureReadOnly, sampler = GpuResourceKind.Sampler;
+        AssertGroundLayout(splat, [("SplatParams", ubo), ("AlbedoArray", texture), ("NormalArray", texture),
+            ("Sampler", sampler), ("ShadowMap", texture), ("ShadowSamp", sampler), ("PointShadowMap", texture),
+            ("PointShadowTransientMap", texture)]);
+        AssertGroundLayout(tile, [("TileGroundParams", ubo), ("AlbedoArray", texture), ("Sampler", sampler),
+            ("ShadowMap", texture), ("ShadowSamp", sampler), ("PointShadowMap", texture),
+            ("PointShadowTransientMap", texture)]);
+
+        Assert.DoesNotContain(factory.ShaderSets, set => set.Program?.Id.StartsWith("ground.relief", StringComparison.Ordinal) == true);
+        model.EnsureTileGroundRelief();
+        model.EnsureTileGroundRelief(hex: true);
+        var relief = Assert.Single(factory.GraphicsPipelines, p => p.Program?.Id == "ground.relief" + suffix);
+        var hex = Assert.Single(factory.GraphicsPipelines, p => p.Program?.Id == "ground.relief-hex" + suffix);
+        (string Name, GpuResourceKind Kind)[] reliefMaterial =
+            [("TileGroundParams", ubo), ("AlbedoArray", texture), ("SurfaceArray", texture), ("Sampler", sampler),
+                ("ShadowMap", texture), ("ShadowSamp", sampler), ("PointShadowMap", texture),
+                ("PointShadowTransientMap", texture)];
+        AssertGroundLayout(relief, reliefMaterial);
+        AssertGroundLayout(hex, reliefMaterial);
+        Assert.Same(relief.Description.ResourceLayouts[1], hex.Description.ResourceLayouts[1]);
+
+        void AssertGroundLayout(FakeGraphicsPipelineRequest request, (string Name, GpuResourceKind Kind)[] material)
+        {
+            Assert.Equal(variant, request.Program!.Variant);
+            Assert.Equal(colors, request.Description.Outputs.Colour);
+            Assert.Equal(2, request.Description.VertexLayouts.Count);
+            var layouts = request.Description.ResourceLayouts;
+            Assert.Equal(motion ? 3 : 2, layouts.Length);
+            var frame = Assert.IsType<FakeResourceLayout>(layouts[0]).Description.Elements;
+            Assert.Equal(new[] { ubo, storage, storage, ubo, texture, sampler, storage, texture, sampler },
+                frame.Select(element => element.Kind));
+            Assert.Equal(GpuShaderStages.Vertex | GpuShaderStages.Fragment, frame[0].Stages);
+            Assert.All(frame.Skip(1), element => Assert.Equal(GpuShaderStages.Fragment, element.Stages));
+            var elements = Assert.IsType<FakeResourceLayout>(layouts[1]).Description.Elements;
+            Assert.Equal(material, elements.Select(element => (element.Name, element.Kind)));
+            Assert.Equal(material, request.Program.Bindings.Where(binding => binding.Set == 1)
+                .OrderBy(binding => binding.Binding)
+                .Select(binding => (binding.Name == "Samp" ? "Sampler" : binding.Name, binding.Kind)));
+            Assert.All(elements, element => Assert.Equal(GpuShaderStages.Fragment, element.Stages));
+            if (motion)
+            {
+                Assert.Same(model.Motion!.FrameLayout, layouts[2]);
+                var block = Assert.Single(Assert.IsType<FakeResourceLayout>(layouts[2]).Description.Elements);
+                Assert.Equal((ubo, GpuShaderStages.Vertex), (block.Kind, block.Stages));
+            }
+        }
     }
 
     [Fact]
@@ -253,6 +399,8 @@ public sealed class ModelMotionPipelineTests
     [InlineData(true, null)]
     [InlineData(true, "model.rigid")]
     [InlineData(true, "model.skinned")]
+    [InlineData(true, "ground.splat")]
+    [InlineData(true, "ground.tile")]
     public void ARefusedOutputReplacementKeepsLiveAmbientAndMotionUntilRetry(bool readiness, string? refusedDisposal)
     {
         using var device = new FakeGpuDevice();
@@ -263,15 +411,25 @@ public sealed class ModelMotionPipelineTests
         using var model = new ModelRenderer(device, ModelTargets.Temporal, 64, 1, retired);
         model.ReplaceAmbientOutput(ambientOutputs, enabled: true);
         var motion = model.Motion;
-        var commands = new NullGpuCommandList();
+        using var commands = new NullGpuCommandList();
         IGpuPipeline? bound = null;
         commands.PipelineBinding = pipeline => bound = pipeline;
-        model.BindPass(commands);
-        var live = Assert.IsType<FakePipeline>(bound);
+        bool ground = refusedDisposal is "ground.splat" or "ground.tile";
+        using var material = new FakeResourceSet();
+        FakePipeline DrawPipeline()
+        {
+            if (ground)
+                return Assert.IsType<FakePipeline>(ModelMotionBindTests.RecordGroundDraw(
+                    device, model, material, splat: refusedDisposal == "ground.splat").Pipeline);
+            model.BindPass(commands);
+            return Assert.IsType<FakePipeline>(bound);
+        }
+        var live = DrawPipeline();
         var liveShaders = Assert.IsType<FakeShaderSet>(live.Request!.Value.Description.ShaderSet);
 
+        string refusedProgram = ground ? refusedDisposal! : "model.skinned";
         var refusal = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, "Model layout refused.")
-            { Label = "model.skinned", Set = 0, Binding = 0 };
+            { Label = refusedProgram, Set = 0, Binding = 0 };
         var candidateOutputs = refusedDisposal is null ? ModelTargets.Base : new GpuOutputDescription(
             GpuPixelFormat.D32FloatS8UInt, [.. ModelTargets.Base.Colour, GpuPixelFormat.R8UNorm]);
         FakePipeline? cleanupPipeline = null;
@@ -279,7 +437,8 @@ public sealed class ModelMotionPipelineTests
         bool releasedInOrder = false;
         Exception? Refuse(GpuPipelineDescription pipeline)
         {
-            if (pipeline.ShaderSet is not FakeShaderSet { Program.Id: "model.skinned" }) return null;
+            if (pipeline.ShaderSet is not FakeShaderSet { Program: { } program } || program.Id != refusedProgram)
+                return null;
             if (refusedDisposal is not null)
             {
                 cleanupPipeline = Assert.Single(factory.Pipelines, p => p.Request?.ProgramId == refusedDisposal + "/visibility3");
@@ -299,8 +458,7 @@ public sealed class ModelMotionPipelineTests
         Assert.Same(refusal, Assert.Throws<ShaderValidationException>(() => model.SetOutputs(candidateOutputs)));
         Assert.Same(motion, model.Motion);
         Assert.True(model.AmbientOutputActive);
-        model.BindPass(commands);
-        Assert.Same(live, bound);
+        Assert.Same(live, DrawPipeline());
         Assert.False(live.Disposed);
         Assert.False(liveShaders.Disposed);
         if (refusedDisposal is null)
@@ -310,12 +468,12 @@ public sealed class ModelMotionPipelineTests
             Assert.NotNull(cleanupPipeline);
             Assert.NotNull(cleanupShader);
             Assert.False(cleanupPipeline.Disposed);
+            Assert.False(cleanupShader.Disposed);
             retired.BeginFrame();
             Assert.True(cleanupPipeline.Disposed);
             Assert.True(cleanupShader.Disposed);
             Assert.True(releasedInOrder);
-            model.BindPass(commands);
-            Assert.Same(live, bound);
+            Assert.Same(live, DrawPipeline());
         }
 
         factory.PipelineReadinessFailure = null;
@@ -323,8 +481,11 @@ public sealed class ModelMotionPipelineTests
         model.SetOutputs(candidateOutputs);
         Assert.Null(model.Motion);
         Assert.False(model.AmbientOutputActive);
-        model.BindPass(commands);
-        Assert.Equal("model.rigid", Assert.IsType<FakePipeline>(bound).Request!.Value.Program!.Id);
+        var replacement = DrawPipeline();
+        Assert.NotSame(live, replacement);
+        Assert.True(replacement.DeviceReady);
+        string replacementId = ground ? refusedProgram : "model.rigid";
+        Assert.Equal(replacementId + (refusedDisposal is null ? "" : "/visibility3"), replacement.Request!.Value.ProgramId);
     }
 
     [Fact]

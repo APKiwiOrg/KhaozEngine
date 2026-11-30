@@ -15,12 +15,6 @@ internal static class WaterRefractionShaderSource
     internal const string RefractiveIndexGlsl = @"
 const float UnderwaterRefractiveIndex = " + RefractiveIndexText + ";";
 
-    internal const string Glsl = RefractiveIndexGlsl + @"
-vec3 waterSunTravel(vec3 lightDirection) {
-    return refract(normalize(lightDirection), vec3(0.0, 1.0, 0.0), 1.0 / UnderwaterRefractiveIndex);
-}
-";
-
     /// <summary>CPU form of <c>waterSunTravel</c> for a normalized downward <paramref name="sun"/>.</summary>
     internal static Vector3 SunTravel(Vector3 sun)
     {

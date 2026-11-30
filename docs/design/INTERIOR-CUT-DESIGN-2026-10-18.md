@@ -501,9 +501,9 @@ position and precision follows camera-relative rendering.
 
 ### The discard
 
-The model and shadow programs share `khaoz.interiorcut`. The GLSL outline and silhouette passes use
-`InteriorCutGlsl`. Both map the render-relative XZ position to a cell, load mip zero and decode the low and
-high height words. A nonempty interval cuts from its low bound inclusive to its high bound exclusive.
+The model, shadow, rigid target outline and silhouette programs share `khaoz.interiorcut`. It maps the
+render-relative XZ position to a cell, loads mip zero and decodes the low and high height words. A nonempty
+interval cuts from its low bound inclusive to its high bound exclusive.
 
 - **Colour.** The ordinary rigid fragment checks `SpecParams.w` after sampling the material maps so their
   gradients stay defined. Only opted-in draws evaluate the cut.
@@ -573,13 +573,12 @@ field as the colour pass (OC10). Three were found, and all three reach opted-in 
 - **The target outline.** `TileWorldView.SetOutlinedObject` draws through `TileWorldPropClusters.DrawOutline`
   (`TileWorldPropClusters.Outline.cs`) for a layer object. It outlines the individual parts with
   `Scene3D.DrawMeshOutlineDissolved` and, past the HLOD distance, a placement mesh built from the merged sources. The
-  mask pass is `TargetOutlineMaskVert` with `TargetOutlineFullMaskFrag` and `TargetOutlineVisibleMaskFrag`
-  (`ShaderSources.TargetOutline.cs`), and `TargetOutlineRenderer` composites the border from those coverage
-  targets.
+  `outline.rigid-full` and `outline.rigid-visible` programs write the masks, and `TargetOutlineRenderer`
+  composites the border from those coverage targets.
 - **The silhouette.** `TileWorldView.SetSilhouettedObject` draws the object's parts from the view's `_propMeshes`,
   which holds every archetype including the layer ones (`TileWorldView.cs`, where `TileWorldPropClusters` takes
   its full meshes from the same dictionary), as an inverted hull through `Scene3D.DrawMeshSilhouette`
-  (`SilhouetteVert`, `SilhouetteFrag`, `SilhouetteRenderer`).
+  and the compiled silhouette programs.
 
 `EditorPicking`, `MapWorldQueries` and the physics raycasts serve MapDoc, the editor and collision, not TileWorld
 prop pixels, and are out of this round.
@@ -613,14 +612,13 @@ archetype only, so the next candidate wins.
 
 ### Target outline
 
-- The rigid mask fragments gain the gated cut. The skinned mask pipelines bind the bone palette at set 2 and share
-  today's fragments, so the rigid pair becomes two new fragment constants, the existing ones plus the cut, and the
-  skinned pair keeps the existing ones unchanged.
+- The compiled rigid mask fragments apply the gated cut using the cut map and sampler at set 2. The skinned
+  mask pipelines bind the bone palette at set 2.
 - `Params.w` in the draw slot is the flag. The skinned writer already puts 0 there
   (`TargetOutlineRenderer.Skinned.cs`, `WriteDrawPayload`), and the rigid writer does too until a cut part asks.
-- `vWorldPos` in the mask vertex is absolute (`world.xyz + RenderOrigin.xyz`), so the fragment calls
-  `interiorCut(vWorldPos - RenderOrigin.xyz)`. That subtraction rounds at the scale of the absolute coordinate,
-  about a millimetre at 10 km, which is far inside one cell.
+- An opted-in rigid mask interpolates render-relative position for the cut predicate. The visible mask adds
+  `RenderOrigin.xyz` for dissolve, which uses absolute position. A mask without cut enabled interpolates
+  absolute position directly and retains the existing dissolve coordinates.
 - Both coverage targets cut. A cut part is absent, so neither the through-geometry border nor the visible border
   traces it.
 - `Scene3D.DrawMeshOutlineDissolved` gains an overload with `cutInsideInteriors`, carried on the queued part.
@@ -629,9 +627,8 @@ archetype only, so the next candidate wins.
 
 ### Silhouette
 
-- `SilhouetteVert` hands the fragment the extruded render-relative position, and `SilhouetteFrag` adds the gated
-  cut. `SilhouetteMotionFrag` is built from `SilhouetteFrag` (`ShaderSources.MotionPreserve.cs`), so the temporal
-  variant follows.
+- The vertex stage in `Shaders/outline/silhouette.slang` supplies the extruded render-relative position.
+  The ordinary, motion and visibility variants all apply the same gated cut.
 - `Params.y` in the draw payload is the flag. `Params.x` is the width today.
 - `Scene3D.DrawMeshSilhouette` gains an overload with `cutInsideInteriors`. `TileWorldView.DrawSilhouettedObject`
   passes true when the object's archetype is in an opted-in layer.
@@ -799,7 +796,7 @@ an existing overload forwards to them.
 - `VulkanDescriptorLimitTests` and `D3D11RegisterNumberingTests` carry the new elements, and the heaviest pipeline
   still spends six dynamic uniform descriptors.
 - `InteriorCutShadowTests` checks the bundled caster routes and bindings. Bundle build and binding checks
-  cover the compiled model and shadow entries. GLSL checks cover the outline and silhouette paths.
+  cover the compiled model, shadow, outline and silhouette entries.
 - A field version change dirties the cascade pass and the point caster signatures.
 - The outline and silhouette payload writers put the flag and the two vec4 at their offsets.
 

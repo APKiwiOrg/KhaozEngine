@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -524,7 +525,7 @@ namespace KhaozEngine.Tests.Render3D
         // ---- Mirror drift -------------------------------------------------------------------------------------
 
         [Fact]
-        public void BothShaderStagesCarryTheSameSamplingFrameHelpersAndLiterals()
+        public void LegacyGlsl_BothShaderStagesCarryTheSameSamplingFrameHelpersAndLiterals()
         {
             // The GPU has the only copy that ships, so a mirror that drifts from it is worse than no mirror: every
             // test above would keep passing while the surface did something else. Guard the helper names and the
@@ -538,9 +539,9 @@ namespace KhaozEngine.Tests.Render3D
                 "KE_WARP_PEAK = 1.7", "KE_WARP_FREQ_B = 0.57",
             })
             {
-                Assert.True(KhaozEngine.Render3D.Internal.ShaderSources.WaterVert.Contains(token),
+                Assert.True(FrozenWaterShaders.SurfaceVertex.Contains(token),
                     $"WaterVert lost '{token}': the sampling frame drifted from OceanFocus. Fix ShaderSources.WaterFft.cs or the mirror.");
-                Assert.True(KhaozEngine.Render3D.Internal.ShaderSources.WaterFrag.Contains(token),
+                Assert.True(FrozenWaterShaders.SurfaceFragment.Contains(token),
                     $"WaterFrag lost '{token}': the sampling frame drifted from OceanFocus. Fix ShaderSources.WaterFft.cs or the mirror.");
             }
 

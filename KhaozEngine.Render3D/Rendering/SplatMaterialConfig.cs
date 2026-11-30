@@ -23,9 +23,7 @@ namespace KhaozEngine.Render3D
         public float Roughness = 0.85f;
     }
 
-    /// <summary>The per-material fragment uniforms (std140), 112 bytes: per-layer tint+tiling, per-layer scalar
-    /// roughness, and globals (triplanar sharpness, projection mode, base specular strength). Field order MUST
-    /// mirror the SplatParams UBO block in SplatFrag.</summary>
+    /// <summary>Fragment uniforms for the 112-byte SplatParams block in ground.splat.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct SplatParamsData
     {

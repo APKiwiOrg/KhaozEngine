@@ -66,10 +66,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             string[] names = ShippedShaderPrograms.GraphicsPrograms().Where(IsMaterialProgram)
                 .Select(p => p.Name).ToArray();
-            string[] families =
-                { "Foliage", "Splat", "TileGround" };
-            foreach (string family in families)
-                Assert.Contains(family, names);
+            Assert.Contains("Foliage", names);
         }
 
         [Fact]
@@ -80,20 +77,22 @@ namespace KhaozEngine.Tests.Render3D
             Assert.True(problems.Count == 0, string.Join("\n", problems));
         }
 
-        public static TheoryData<string, string> CompiledModelKeys()
+        public static TheoryData<string, string> CompiledMaterialKeys()
         {
             var bundle = GpuShaderBundle.FromAssembly(typeof(Render3DShaderBundle).Assembly);
             var keys = new TheoryData<string, string>();
-            foreach (var program in bundle.Programs.Where(p => p.Id.StartsWith("model.", StringComparison.Ordinal)))
+            foreach (var program in bundle.Programs.Where(p => p.Id.StartsWith("model.", StringComparison.Ordinal)
+                         || p.Id.StartsWith("ground.", StringComparison.Ordinal)))
                 keys.Add(program.Id, program.Variant);
             return keys;
         }
 
-        [Theory, MemberData(nameof(CompiledModelKeys))]
-        public void EveryCompiledModelTakesTheScaledGradients(string id, string variant)
+        [Theory, MemberData(nameof(CompiledMaterialKeys))]
+        public void EveryCompiledMaterialTakesTheScaledGradients(string id, string variant)
         {
             string hlsl = Render3DShaderBundle.Get(id, variant).Fragment.Hlsl;
-            var problems = CompiledProblems(hlsl);
+            var problems = id.StartsWith("ground.", StringComparison.Ordinal)
+                ? CompiledGroundProblems(hlsl, id.StartsWith("ground.relief", StringComparison.Ordinal)) : CompiledProblems(hlsl);
             Assert.True(problems.Count == 0, $"{id}/{variant}: {string.Join(", ", problems)}");
         }
 
@@ -108,6 +107,21 @@ namespace KhaozEngine.Tests.Render3D
             string hlsl = WithoutCompilerSuffixes(Render3DShaderBundle.Get("model.rigid-motion", "visibility4").Fragment.Hlsl);
             Assert.Contains(original, hlsl, StringComparison.Ordinal);
             Assert.NotEmpty(CompiledProblems(hlsl.Replace(original, replacement, StringComparison.Ordinal)));
+        }
+
+        static List<string> CompiledGroundProblems(string hlsl, bool surface)
+        {
+            hlsl = WithoutCompilerSuffixes(hlsl);
+            var problems = new List<string>();
+            if (!Regex.IsMatch(hlsl, @"float materialGradScale\(\)\s*\{\s*return 1\.0f \+ U\.Params\.w;"))
+                problems.Add("gradient scale does not read the frame bias");
+            if (!Regex.IsMatch(hlsl, @"float (\w+) = materialGradScale\(\);\s+GroundProjection \w+;\s+\w+\.dx = ddx\(\w+\) \* \1;\s+\w+\.dy = ddy\(\w+\) \* \1;"))
+                problems.Add("ground projection does not scale both world derivatives");
+            if (!hlsl.Contains("AlbedoArray.SampleGrad(", StringComparison.Ordinal)
+                || (surface && !hlsl.Contains("SurfaceArray.SampleGrad(", StringComparison.Ordinal))
+                || Regex.IsMatch(hlsl, @"(?:AlbedoArray|NormalArray|SurfaceArray)\.Sample(?:Bias|Level)?\("))
+                problems.Add("a ground material samples around the specified gradients");
+            return problems;
         }
 
         static string WithoutCompilerSuffixes(string hlsl) => Regex.Replace(hlsl, @"(?<=\w)_\d+\b", "");

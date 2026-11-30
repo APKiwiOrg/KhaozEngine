@@ -51,18 +51,15 @@ public sealed class WaterVolumeLayoutTests
     [InlineData("model.rigid-dissolve", 15)]
     [InlineData("model.skinned", 7)]
     [InlineData("model.skinned-dissolve", 7)]
-    [InlineData("Splat", 6)]
-    [InlineData("TileGround", 6)]
+    [InlineData("ground.splat", 6)]
+    [InlineData("ground.tile", 6)]
     public void LitLayoutsAppendWaterWithoutMovingExistingBindings(string programName, int binding)
     {
         using var device = new FakeGpuDevice();
         using ModelRenderer renderer = NewRenderer(device);
         renderer.EnsureSkinnedMainCapacity(1);
         var factory = (FakeGpuResourceFactory)device.Factory;
-        string? legacyFragment = ShippedShaderPrograms.GraphicsPrograms()
-            .SingleOrDefault(p => p.Name == programName).FragmentGlsl;
-        var pipeline = factory.GraphicsPipelines.First(p => p.ProgramId == programName ||
-            (legacyFragment is not null && p.FragmentGlsl == legacyFragment));
+        var pipeline = Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == programName);
         var layout = Assert.IsType<FakeResourceLayout>(pipeline.Description.ResourceLayouts[0]);
         GpuResourceLayoutElement[] elements = layout.Description.Elements;
         Assert.Equal(binding + 3 + MaterialTailAfter(binding), elements.Length);
@@ -93,8 +90,7 @@ public sealed class WaterVolumeLayoutTests
         string[] litPrograms =
         [
             "Foliage", "FoliageOpaque", "FoliageOpaqueMotion", "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion",
-            "PreparedFoliage", "PreparedFoliageMotion", "Splat", "TileGround", "TileGroundRelief", "TileGroundReliefHex",
-            "FoliageMotion", "SplatMotion", "TileGroundMotion", "TileGroundReliefMotion", "TileGroundReliefHexMotion"
+            "PreparedFoliage", "PreparedFoliageMotion", "FoliageMotion"
         ];
         Assert.Equal(litPrograms.SelectMany(name => new[] { name, name + "Visibility" }).Order(StringComparer.Ordinal),
             programs.Select(program => program.Name).Order(StringComparer.Ordinal));
@@ -126,6 +122,9 @@ public sealed class WaterVolumeLayoutTests
             if (skinned) AssertWaterRegisters(program.Fragment.Hlsl, "t3", "t4", "s1");
             else AssertWaterRegisters(program.Fragment.Hlsl, "t10", "t11", "s3");
         }
+
+        foreach (var program in bundle.Programs.Where(program => program.Id.StartsWith("ground.", StringComparison.Ordinal)))
+            AssertWaterRegisters(program.Fragment.Hlsl, "t3", "t4", "s1");
     }
 
     static void AssertWaterRegisters(string fragment, string water, string map, string sampler)
@@ -288,7 +287,7 @@ public sealed class WaterVolumeLayoutTests
         Assert.Equal(1312u, ModelRenderer.ClusterTailOffset);
         Assert.Equal(32u, ModelRenderer.ClusterTailBytes);
         foreach (string source in new[] { ShaderSources.ModelFrag, ShaderSources.SkinnedModelFrag,
-            ShaderSources.SplatFrag, ShaderSources.TileGroundFrag, ShaderSources.FoliageVert, ShaderSources.ModelMotionVert })
+            ShaderSources.FoliageVert, ShaderSources.ModelMotionVert })
             Assert.Contains("vec4 ClusterCamera;", source, StringComparison.Ordinal);
     }
 

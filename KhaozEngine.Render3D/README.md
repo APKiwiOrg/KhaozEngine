@@ -8,7 +8,7 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
 
 Custom GPU factories and decorators used by `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
 must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled graphics
-programs, including lit models and shadow casters. This applies even when optional post effects are disabled.
+programs, including lit models, splat and plain tile ground, and shadow casters. This applies even when optional post effects are disabled.
 See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
 The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3D passes, including effects,
 overlays, ground decals and AO blob shadows.
@@ -306,8 +306,8 @@ overlays, ground decals and AO blob shadows.
     companion's own companion is never followed. `TileGroundMaterialConfig.BuildParams` refuses a companion that
     names its own layer, names a slot outside the set, carries a band that does not rise strictly inside
     (0, 90) degrees, or carries one whose two ends pack to the same cosine. `Scene3D.LoadTileGroundMaterial` packs
-    the params before it creates any GPU resource, so a refused set leaks nothing. Every derivative stays hoisted into uniform control flow and every side tap is a
-    `textureGrad`.
+    the params before it creates any GPU resource, so a refused set leaks nothing. World-position
+    derivatives are taken before the material branches, and each projection samples with explicit gradients.
     Repeated active corner or overlay roles reuse the complete sample for their clamped slot ID, including its
     steep companion. Each role keeps its original weight threshold and ordered weighted addition. Equal-slot
     weights are never combined, so the optimization preserves rounding and output pixels.
@@ -315,9 +315,8 @@ overlays, ground decals and AO blob shadows.
     and hex-tiling, on `TileGroundLayerImage`: `SurfaceRgba` with `NormalMapped` and `RoughnessMapped`,
     `HeightMapped`, `HeightBlendSharpness`, `FeatherBreakup` and `AntiTiling`. Load them with
     `LoadTileGroundMaterial(width, height, layers, surfaceWidth, surfaceHeight, baseSpecStrength, sampler)`.
-    - **Nothing changes for a set that uses none of it.** `TileGroundRelief.UsesRelief` is false, the set loads
-      exactly as before and its meshes draw through the unchanged plain program, so a consumer that ships no maps
-      keeps today's shader, pixels and cost. Its shader hash rows did not move when the relief programs landed.
+    - **Sets with only plain layers.** `TileGroundRelief.UsesRelief` is false. These sets use the plain material
+      layout and draw through `ground.tile` or `ground.tile-motion`.
     - **A mesh draws with the cheapest program its slots need.** A relief set also keeps a plain-program resource
       set, and `LoadMesh(mesh, material)` reads every slot the mesh names in its five lanes (map-less lanes
       included, read the way the fragment reads them) and picks the plain program when it names no relief layer,
@@ -1213,8 +1212,7 @@ overlays, ground decals and AO blob shadows.
   normal, domain warp, distance detail fade, grid layout and focus warp, absorption, reflection blend, GGX and
   legacy glint, roughness widening, foam), `RippleSpectrum` (the ripple spectrum, the footprint band-limit and the
   variance transfer) and `GerstnerWaves` (the swell, whose offset the vertex stage mirrors and whose normal and
-  fold the fragment stage mirrors), all internal, headless-tested and mirroring the GLSL `WaterVert`/`WaterFrag`
-  exactly.
+  fold the fragment stage mirrors). The bundled water surface programs share this math.
 - Water volume (`WaterPlane.FloorY`, default `null` = unbounded below): set the optional trailing constructor
   argument to the lowest world Y of the body's volume under the plane rectangle. Receivers below that floor are
   outside the body. This is a conservative slab rather than exact local containment, so a dry space inside the slab
@@ -1363,7 +1361,7 @@ overlays, ground decals and AO blob shadows.
   `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. Priming costs one GPU stall.
   Steady frames consume the previous frame's row results without a stall. `Internal.OceanSpectrum` bakes the
   spectrum. `Rendering.OceanFftProducer` selects the bundled Slang row and column variants at 32, 64, 128 or
-  256 points. The column pass writes the array sampled by the GLSL water shaders. Custom factories serving
+  256 points. The column pass writes the array sampled by the water surface programs. Custom factories serving
   this path forward `CreateComputeShader(GpuComputeProgram)`.
   See the [FFT ocean design](../docs/design/FFT-OCEAN-DESIGN-2026-07-26.md) and [attribution](../NOTICE.md).
 - Water surface grid (`WaterSettings.GridMode`, a `WaterGridMode`): `CameraFocused` (the default) is the fixed
@@ -1410,7 +1408,7 @@ overlays, ground decals and AO blob shadows.
   surf into a white slab. The surge direction is the DEPTH GRADIENT, not the wind heading, so
   anything shallow - a rock, a bar - breaks around itself with no authoring. Outside the rectangle the surface
   reads as deep open water, so a coastal strip can be baked at a useful resolution instead of an ocean at a
-  useless one. Pure math is `Internal.WaterShoaling` (headless-tested, mirrors the GLSL). Rationale:
+  useless one. The headless-tested `Internal.WaterShoaling` mirrors the compiled water shaders. See
   `docs/design/WATER-SHORE-DESIGN-2026-07-27.md`. `WaterSeaState.DepthMetres` is a separate bake-time reference
   depth for the whole FFT spectrum. Choose it from the broad water body, while bathymetry describes local shelves
   and shore. Different values are often intentional.

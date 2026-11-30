@@ -212,9 +212,8 @@ Direct3D11, silently wrong on Metal, with nothing wrong in the GLSL.
    nothing and reads zero. A single-cascade ocean produced a perfectly correct foam BUFFER and an entirely blank
    map. The allocation now floors at two layers.
 
-The GLSL water shaders now use engine-assigned Metal indices, independent of the order of reads in shader
-source. `MslBindingOrderGuardTests` checks that lifting the fragment's scene-depth read above the cascade
-block preserves this contract.
+The compiled surface programs use reflected Metal argument indices. The legacy GLSL routes use engine-assigned
+indices, and `MslBindingOrderGuardTests` checks that moving their scene-depth read preserves those indices.
 
 The common lesson, and the reason all three are written down at the code rather than only here: on Metal a
 resource binding mistake does not fail, it reads zero, and a wave simulation that reads zero looks like a calm

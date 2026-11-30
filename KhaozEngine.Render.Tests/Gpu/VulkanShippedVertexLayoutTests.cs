@@ -54,8 +54,6 @@ namespace KhaozEngine.Tests.Gpu
             model.EnsureTileGroundRelief(hex: false);
             model.EnsureTileGroundRelief(hex: true);
             CaptureClipmapPipeline(device, framebuffer.Outputs, commands);
-            CaptureBoundedWaterPipeline(scene);
-            CaptureTriangleOpticsPipelines(device, framebuffer.Outputs);
             // The point-shadow pass is allocated lazily, so a scene that is never asked for one builds none of its
             // four pipelines and the three caster programs would read here as uncaptured.
             Assert.True(scene.EnsurePointShadowAtlas(PointShadowAtlas.MinFaceResolution, 1));
@@ -112,6 +110,37 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
         }
 
+        [Theory]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
+        [InlineData("water.bounded")]
+        public void BundledWaterVertexInputsMatchTheActualPipelineAttributes(string id)
+        {
+            using var device = new FakeGpuDevice();
+            var factory = (FakeGpuResourceFactory)device.Factory;
+            using var target = factory.CreateTexture(GpuTextureDescription.Texture2D(
+                64, 64, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+            using var framebuffer = factory.CreateFramebuffer(null, target);
+            if (id == "water.bounded")
+            {
+                using var scene = new Scene3D(device, framebuffer.Outputs);
+                CaptureBoundedWaterPipeline(scene);
+            }
+            else
+                CaptureTriangleOpticsPipelines(device, framebuffer.Outputs);
+
+            var request = Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == id);
+            VulkanVertexInput.Build(request.Description.VertexLayouts, out VulkanVertexAttribute[] attributes);
+            var reflected = new OceanSpirvMetadata(request.Program!.Vertex.Spirv.Span).VertexInputs();
+            Assert.NotEmpty(reflected);
+            Assert.Equal(reflected, attributes.Select(a => (a.Location, a.Format)));
+
+            var wrong = (VulkanVertexAttribute[])attributes.Clone();
+            wrong[0] = wrong[0] with { Format = wrong[0].Format == GpuVertexElementFormat.Float3
+                ? GpuVertexElementFormat.Float2 : GpuVertexElementFormat.Float3 };
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Assert.Equal(reflected, wrong.Select(a => (a.Location, a.Format))));
+        }
+
         [Fact]
         public void ShippedModelVertexInputsMatchActualRendererRequests()
         {
@@ -163,11 +192,17 @@ namespace KhaozEngine.Tests.Gpu
             CaptureTemporalPipelines(device, commands, KhaozEngine.Tests.Render3D.TemporalVisibilityLayoutTests.Layout(false, true));
             CapturePreparedFoliagePipelines(device);
 
-            string[] programs = ["BoundedWater", "PreparedFoliage", "PreparedFoliageMotion",
+            string[] programs = ["PreparedFoliage", "PreparedFoliageMotion",
                 "PreparedFoliageDepth", "PreparedFoliageDepthCutout", "PreparedFoliagePoint",
                 "PreparedFoliageVisibility", "PreparedFoliageMotionVisibility",
                 "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion", "PreparedFoliageOpaqueVisibility", "PreparedFoliageOpaqueMotionVisibility"];
             var catalog = ShippedShaderPrograms.GraphicsPrograms().ToDictionary(program => program.Name);
+            var bounded = Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == "water.bounded");
+            Assert.Equal(2, bounded.Description.ResourceLayouts.Length);
+            Assert.Equal(VulkanDescriptorLimitTests.ShippedLayouts["Water"].Elements,
+                Assert.IsType<FakeResourceLayout>(bounded.Description.ResourceLayouts[0]).Description.Elements);
+            Assert.Equal(VulkanDescriptorLimitTests.ShippedLayouts["BoundedWater"].Elements,
+                Assert.IsType<FakeResourceLayout>(bounded.Description.ResourceLayouts[1]).Description.Elements);
             foreach (string name in programs)
             {
                 var problems = new List<string>();
@@ -218,11 +253,12 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void CompletenessDistinguishesProgramsThatShareAVertexSource()
         {
-            var plain = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "TileGround");
-            var relief = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "TileGroundRelief");
-            FakeGraphicsPipelineRequest[] captured = [new(plain.VertexGlsl, plain.FragmentGlsl, default)];
+            var opaque = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "FoliageOpaque");
+            var cutout = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "Foliage");
+            Assert.Equal(opaque.VertexGlsl, cutout.VertexGlsl);
+            FakeGraphicsPipelineRequest[] captured = [new(opaque.VertexGlsl, opaque.FragmentGlsl, default)];
 
-            Assert.Equal(["TileGroundRelief"], MissingPrograms([plain, relief], captured));
+            Assert.Equal(["Foliage"], MissingPrograms([opaque, cutout], captured));
         }
 
         static string[] MissingPrograms(IEnumerable<ShippedGraphicsProgram> programs,

@@ -17,16 +17,16 @@ internal sealed class EffectModelPipelines : IDisposable
     List<IDisposable>? _failedRetirements;
 
     internal EffectModelPipelines(IGpuResourceFactory factory, string ordinaryId, string motionId,
-        in GpuOutputDescription outputs, out IGpuShaderSet selected)
+        in GpuOutputDescription outputs, out IGpuShaderSet selected, Action<IDisposable>? releaseOnRollback = null)
     {
         _factory = factory;
         _ordinaryId = ordinaryId;
         _motionId = motionId;
-        using var construction = new ResourceConstruction();
+        using var construction = new ResourceConstruction(releaseOnRollback: releaseOnRollback);
         _variants = construction.Own(new CompiledModelOutputShaders(factory, Render3DShaderBundle.Source));
         var ordinary = _ordinary = construction.Own(Create(ordinaryId));
         selected = _variants.Select(outputs, ordinaryId, motionId, () => ordinary,
-            () => _motion ??= construction.Own(Create(motionId)));
+            () => _motion ??= construction.Own(Create(motionId)), static shaders => shaders, releaseOnRollback);
         construction.Commit();
     }
 
@@ -35,16 +35,18 @@ internal sealed class EffectModelPipelines : IDisposable
     internal bool HoldsMotionShaders => _motion is not null;
 
     internal void Initialize(IGpuShaderSet shaders, Func<IGpuShaderSet, IGpuPipeline> primary,
-        Func<IGpuShaderSet, IGpuPipeline>? secondary = null)
-        => _active = EffectPipelineSet.Build(shaders, primary, secondary);
+        Func<IGpuShaderSet, IGpuPipeline>? secondary = null, Action<IDisposable>? releaseOnRollback = null)
+        => _active = EffectPipelineSet.Build(shaders, primary, secondary, releaseOnRollback);
 
     internal void Rebuild(in GpuOutputDescription outputs, GpuRetireQueue? retired, Func<IGpuShaderSet, IGpuPipeline> primary,
         Func<IGpuShaderSet, IGpuPipeline>? secondary = null)
     {
-        using var construction = new ResourceConstruction();
+        var rollback = ConstructionRollback.ReleaseThrough(retired);
+        using var construction = new ResourceConstruction(releaseOnRollback: rollback);
         IGpuShaderSet? pendingMotion = _motion;
         var candidate = _variants.Select(outputs, _ordinaryId, _motionId, () => _ordinary!,
-            () => pendingMotion ??= construction.Own(Create(_motionId)), shaders => EffectPipelineSet.Build(shaders, primary, secondary));
+            () => pendingMotion ??= construction.Own(Create(_motionId)),
+            shaders => EffectPipelineSet.Build(shaders, primary, secondary, rollback), rollback);
         construction.Commit();
         _motion = pendingMotion;
         var release = new ResourceRelease();

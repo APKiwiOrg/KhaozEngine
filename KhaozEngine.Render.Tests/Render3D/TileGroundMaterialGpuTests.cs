@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Render3D;
-using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 using Xunit.Abstractions;
@@ -42,13 +41,15 @@ namespace KhaozEngine.Tests.Render3D
         readonly ITestOutputHelper _out;
         public TileGroundMaterialGpuTests(ITestOutputHelper o) => _out = o;
 
-        [GpuFact]
-        public void Four_slot_lanes_each_select_the_layer_their_own_vertex_field_names()
+        [GpuTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Four_slot_lanes_each_select_the_layer_their_own_vertex_field_names(bool relief)
         {
             // Lanes 2 and 3, which come from Tangent.xy: green at the left corners, white at the right. A shader
             // reading the Uv pair for these would render red and blue instead.
             byte[] tangentLanes = Capture(scene => FourLayerQuad(
-                scene, new Vector4(0f, 0f, 1f, 0f), new Vector4(0f, 0f, 0f, 1f)));
+                scene, new Vector4(0f, 0f, 1f, 0f), new Vector4(0f, 0f, 0f, 1f), relief));
 
             (int lr, int lg, int lb) = Patch(tangentLanes, 0.18f, 0.5f);
             (int cr, int cg, int cb) = Patch(tangentLanes, 0.50f, 0.5f);
@@ -64,7 +65,7 @@ namespace KhaozEngine.Tests.Render3D
             // Lanes 0 and 1, which come from Uv.xy: red at the left corners, blue at the right. The same quad and
             // the same set, so only the weights moved, which is what makes the pair a swap test and not two facts.
             byte[] uvLanes = Capture(scene => FourLayerQuad(
-                scene, new Vector4(1f, 0f, 0f, 0f), new Vector4(0f, 1f, 0f, 0f)));
+                scene, new Vector4(1f, 0f, 0f, 0f), new Vector4(0f, 1f, 0f, 0f), relief));
 
             (lr, lg, lb) = Patch(uvLanes, 0.18f, 0.5f);
             (cr, cg, cb) = Patch(uvLanes, 0.50f, 0.5f);
@@ -79,20 +80,11 @@ namespace KhaozEngine.Tests.Render3D
             Assert.True(Math.Abs(cr - cb) < 45, $"the centre is not a mix of the two layers: ({cr},{cg},{cb})");
             // Neither of those two layers has any green, so green at the centre means the blend read elsewhere.
             Assert.True(cg < 40, $"the centre picked up a channel neither layer has: ({cr},{cg},{cb})");
-        }
 
-        /// <summary>
-        /// THE PACKING, PINNED AS TEXT, so the tile-world mesher cannot silently disagree with the shader. A plain
-        /// [Fact] rather than a [GpuFact] on purpose: this is the half of the contract that should go red on every
-        /// leg, including the ones with no device, the moment either side moves. The GPU fact above proves the
-        /// packing WORKS, this proves it is still the packing the mesher is written against.
-        /// </summary>
-        [Fact]
-        public void TheVertexPacking_IsSlotsInUvAndTangentXy_WithJitterInTangentZ()
-        {
-            Assert.Contains("vSlots = vec4(TexCoord.x, TexCoord.y, Tangent.x, Tangent.y);", ShaderSources.TileGroundVert);
-            Assert.Contains("vJitter = Tangent.z;", ShaderSources.TileGroundVert);
-            Assert.Contains("vWeights = Color;", ShaderSources.TileGroundVert);
+            byte[] dimmed = Capture(scene => FourLayerQuad(
+                scene, new Vector4(1f, 0f, 0f, 0f), new Vector4(0f, 1f, 0f, 0f), relief, jitter: 0.4f));
+            (int dimRed, _, int dimBlue) = Patch(dimmed, 0.50f, 0.5f);
+            Assert.True(dimRed < cr && dimBlue < cb, $"vertex jitter left the blend at ({dimRed},{dimBlue})");
         }
 
         /// <summary>
@@ -128,16 +120,18 @@ namespace KhaozEngine.Tests.Render3D
 
         // The four-layer set and the quad both captures share: slots (0, 1, 2, 3) on every vertex over layers red,
         // blue, green and white, with the caller choosing which weight lane is one-hot at the left and right corners.
-        static MeshHandle FourLayerQuad(Scene3D scene, Vector4 leftWeights, Vector4 rightWeights)
+        static MeshHandle FourLayerQuad(Scene3D scene, Vector4 leftWeights, Vector4 rightWeights, bool relief, float jitter = 1f)
         {
-            var mat = scene.LoadTileGroundMaterial(4, 4, new[]
+            TileGroundLayerImage[] layers =
             {
                 Layer(255, 0, 0),         // slot 0, named by Uv.x
                 Layer(0, 0, 255),         // slot 1, named by Uv.y
                 Layer(0, 255, 0),         // slot 2, named by Tangent.x
                 Layer(255, 255, 255),     // slot 3, named by Tangent.y
-            }, baseSpecStrength: 0f);
-            return scene.LoadMesh(Quad(leftWeights, rightWeights, 0f, 1f, 2f, 3f), mat);
+            };
+            if (relief) layers[0].FeatherBreakup = 0.5f;
+            var mat = scene.LoadTileGroundMaterial(4, 4, layers, baseSpecStrength: 0f);
+            return scene.LoadMesh(Quad(leftWeights, rightWeights, 0f, 1f, 2f, 3f, jitter), mat);
         }
 
         // A straight-down-ish orthographic view of the quad, so screen +x is world +x and the left/right halves of
@@ -160,16 +154,13 @@ namespace KhaozEngine.Tests.Render3D
                 drawFrame: scene => scene.Draw(h, Matrix4x4.Identity));
         }
 
-        // A 4x4 XZ quad at y = 0, two triangles. Every vertex carries the same four slots and jitter 1, and the
-        // two LEFT (world -X) corners take leftWeights while the two right take rightWeights, so the fragment
-        // interpolates from one to the other across the quad. Jitter is 1 rather than 0 because the shader
-        // MULTIPLIES by it, and a 0 there renders the whole quad black (the trap the LoadMesh doc names).
+        // Jitter multiplies brightness, so the default for these quads is a neutral 1.
         static GltfMesh Quad(Vector4 leftWeights, Vector4 rightWeights,
-            float slot0, float slot1, float slot2, float slot3)
+            float slot0, float slot1, float slot2, float slot3, float jitter = 1f)
         {
             var normal = new Vector3(0f, 1f, 0f);
             Vector2 uv = new(slot0, slot1);                       // slots 0 and 1
-            Vector4 tangent = new(slot2, slot3, 1f, 0f);          // slots 2 and 3, then the jitter, then 0
+            Vector4 tangent = new(slot2, slot3, jitter, 0f);
             var verts = new[]
             {
                 new ModelVertex(new Vector3(-2f, 0f, -2f), normal, leftWeights, uv, tangent),

@@ -223,12 +223,16 @@ namespace KhaozEngine.Gpu.D3D11.Internal
 
         /// <inheritdoc/>
         public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
-            => _shaders.CreateShaderSet(vertGlsl, fragGlsl, vertexOptions);
+        {
+            GpuShaderRequestObservation.Observe(GpuBackendKind.Direct3D11Native, vertGlsl, fragGlsl, vertexOptions);
+            return _shaders.CreateShaderSet(vertGlsl, fragGlsl, vertexOptions);
+        }
 
         /// <inheritdoc/>
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
+            GpuShaderRequestObservation.Observe(GpuBackendKind.Direct3D11Native, program);
             return _shaders.CreateShaderSet(program);
         }
 
@@ -238,11 +242,18 @@ namespace KhaozEngine.Gpu.D3D11.Internal
 
         /// <inheritdoc/>
         public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
-            => _shaders.CreateComputeShader(computeGlsl, options);
+        {
+            GpuShaderRequestObservation.Observe(GpuBackendKind.Direct3D11Native, computeGlsl, options);
+            return _shaders.CreateComputeShader(computeGlsl, options);
+        }
 
         /// <inheritdoc/>
         public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
-            => _shaders.CreateComputeShader(program);
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            GpuShaderRequestObservation.Observe(GpuBackendKind.Direct3D11Native, program);
+            return _shaders.CreateComputeShader(program);
+        }
 
         /// <inheritdoc/>
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)

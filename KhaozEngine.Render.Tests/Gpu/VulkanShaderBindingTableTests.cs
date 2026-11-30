@@ -60,17 +60,8 @@ namespace KhaozEngine.Tests.Gpu
                 ["PreparedFoliageDepthCutout"] = "FoliageShadowRenderer prepared cutout depth",
                 ["PreparedFoliagePoint"] = "PointShadowRenderer prepared foliage",
                 ["FoliageOpaque"] = "ModelRenderer foliage opaque",
-                ["Splat"] = "ModelRenderer splat",
-                ["TileGround"] = "ModelRenderer tile ground",
-                ["TileGroundRelief"] = "ModelRenderer tile ground relief",
-                ["TileGroundReliefHex"] = "ModelRenderer tile ground relief hex",
                 ["FoliageMotion"] = "ModelRenderer foliage motion",
                 ["FoliageOpaqueMotion"] = "ModelRenderer foliage opaque motion",
-                ["SplatMotion"] = "ModelRenderer splat motion",
-                ["TileGroundMotion"] = "ModelRenderer tile ground motion",
-                ["TileGroundReliefMotion"] = "ModelRenderer tile ground relief motion",
-                ["TileGroundReliefHexMotion"] = "ModelRenderer tile ground relief hex motion",
-                ["SilhouetteMotion"] = "SilhouetteRenderer",
 
                 // Visibility adds fragment outputs and preserves each program's resource layout.
                 ["FoliageVisibility"] = "ModelRenderer foliage",
@@ -79,36 +70,13 @@ namespace KhaozEngine.Tests.Gpu
                 ["PreparedFoliageOpaqueMotionVisibility"] = "ModelRenderer prepared foliage opaque motion",
                 ["PreparedFoliageMotionVisibility"] = "ModelRenderer prepared foliage motion",
                 ["FoliageOpaqueVisibility"] = "ModelRenderer foliage opaque",
-                ["SplatVisibility"] = "ModelRenderer splat",
-                ["TileGroundVisibility"] = "ModelRenderer tile ground",
-                ["TileGroundReliefVisibility"] = "ModelRenderer tile ground relief",
-                ["TileGroundReliefHexVisibility"] = "ModelRenderer tile ground relief hex",
                 ["FoliageMotionVisibility"] = "ModelRenderer foliage motion",
                 ["FoliageOpaqueMotionVisibility"] = "ModelRenderer foliage opaque motion",
-                ["SplatMotionVisibility"] = "ModelRenderer splat motion",
-                ["TileGroundMotionVisibility"] = "ModelRenderer tile ground motion",
-                ["TileGroundReliefMotionVisibility"] = "ModelRenderer tile ground relief motion",
-                ["TileGroundReliefHexMotionVisibility"] = "ModelRenderer tile ground relief hex motion",
-                ["SilhouetteVisibility"] = "SilhouetteRenderer",
-                ["SilhouetteMotionVisibility"] = "SilhouetteRenderer",
 
                 ["FoliageDepth"] = "FoliageShadowRenderer depth",
                 ["FoliageDepthCutout"] = "FoliageShadowRenderer cutout depth",
 
-                ["TargetOutlineRigidFull"] = "TargetOutlineRenderer rigid full",
-                ["TargetOutlineRigidVisible"] = "TargetOutlineRenderer rigid visible",
-                ["TargetOutlineComposite"] = "TargetOutlineRenderer composite",
-                ["TargetOutlineSkinnedFull"] = "TargetOutlineRenderer skinned full",
-                ["TargetOutlineSkinnedVisible"] = "TargetOutlineRenderer skinned visible",
 
-                ["Water"] = "WaterRenderer",
-                ["WaterClipmap"] = "WaterRenderer",
-                ["BoundedWater"] = "WaterRenderer bounded",
-                ["WaterTriangle"] = "WaterRenderer",
-                ["WaterClipmapTriangle"] = "WaterRenderer",
-                ["WaterSurfaceField"] = "WaterCausticRenderer field",
-                ["WaterCausticSubtract"] = "WaterCausticRenderer subtract",
-                ["WaterCausticSheet"] = "WaterCausticRenderer sheet",
 
                 ["PostTemporalSharpen"] = "TemporalSharpenPass",
 
@@ -206,11 +174,9 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory]
-        [InlineData("Water")]
-        [InlineData("WaterClipmap")]
-        [InlineData("BoundedWater")]
-        [InlineData("WaterTriangle")]
-        [InlineData("WaterClipmapTriangle")]
+        [InlineData("water.bounded")]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
         public void WaterAndClipmap_AppendAtmosphereAfterTheDynamicWaterUniform(string name)
         {
             var elements = VulkanDescriptorLimitTests.ShippedLayouts["Water"].Elements!;
@@ -230,9 +196,9 @@ namespace KhaozEngine.Tests.Gpu
                 new(0, 15, GpuResourceKind.TextureReadOnly, "ColumnSceneColor"),
                 new(0, 16, GpuResourceKind.Sampler, "ColumnColorSampler"),
             ];
-            ShippedGraphicsProgram program = GraphicsByName[name];
-            Assert.Equal(atmosphere, Parse(program.FragmentGlsl).Where(d => d.Set == 0 && d.Binding >= 7)
-                .OrderBy(d => d.Binding).ToArray());
+            var program = Render3DShaderBundle.Get(name);
+            Assert.Equal(atmosphere, program.Bindings.Where(d => d.Set == 0 && d.Binding >= 7)
+                .Select(d => new Declaration(d.Set, d.Binding, d.Kind, d.Name)).ToArray());
         }
 
         /// <summary>
@@ -307,6 +273,15 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "effects.trail", "visibility3", "TrailRenderer"),
             ("KhaozEngine.Render3D", "effects.trail-motion", "", "TrailRenderer"),
             ("KhaozEngine.Render3D", "effects.trail-motion", "visibility4", "TrailRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette", "", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette", "visibility3", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette-motion", "", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette-motion", "visibility4", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.rigid-full", "", "TargetOutlineRenderer rigid full"),
+            ("KhaozEngine.Render3D", "outline.rigid-visible", "", "TargetOutlineRenderer rigid visible"),
+            ("KhaozEngine.Render3D", "outline.skinned-full", "", "TargetOutlineRenderer skinned full"),
+            ("KhaozEngine.Render3D", "outline.skinned-visible", "", "TargetOutlineRenderer skinned visible"),
+            ("KhaozEngine.Render3D", "outline.composite", "", "TargetOutlineRenderer composite"),
             ("KhaozEngine.Render3D", PostProgramIds.Blit, "", "PixelPostProcess blit"),
             ("KhaozEngine.Render3D", PostProgramIds.Edge, "", "PixelPostProcess edge"),
             ("KhaozEngine.Render3D", PostProgramIds.EdgeTemporal, "", "PixelPostProcess temporal edge"),
@@ -330,6 +305,38 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "ao.composite", "", "OpaqueAmbientOcclusion composite"),
             ("KhaozEngine.Render3D", "decal.ground", "", "GroundDecalRenderer"),
             ("KhaozEngine.Render3D", "decal.ground", "ambient-blob", "GroundDecalRenderer ambient blob"),
+            ("KhaozEngine.Render3D", "ground.relief", "", "ModelRenderer tile ground relief"),
+            ("KhaozEngine.Render3D", "ground.relief", "visibility3", "ModelRenderer tile ground relief"),
+            ("KhaozEngine.Render3D", "ground.relief", "ambient3", "ModelRenderer tile ground relief"),
+            ("KhaozEngine.Render3D", "ground.relief", "visibility3-ambient4", "ModelRenderer tile ground relief"),
+            ("KhaozEngine.Render3D", "ground.relief-hex", "", "ModelRenderer tile ground relief hex"),
+            ("KhaozEngine.Render3D", "ground.relief-hex", "visibility3", "ModelRenderer tile ground relief hex"),
+            ("KhaozEngine.Render3D", "ground.relief-hex", "ambient3", "ModelRenderer tile ground relief hex"),
+            ("KhaozEngine.Render3D", "ground.relief-hex", "visibility3-ambient4", "ModelRenderer tile ground relief hex"),
+            ("KhaozEngine.Render3D", "ground.relief-motion", "", "ModelRenderer tile ground relief motion"),
+            ("KhaozEngine.Render3D", "ground.relief-motion", "visibility4", "ModelRenderer tile ground relief motion"),
+            ("KhaozEngine.Render3D", "ground.relief-motion", "ambient4", "ModelRenderer tile ground relief motion"),
+            ("KhaozEngine.Render3D", "ground.relief-motion", "visibility4-ambient5", "ModelRenderer tile ground relief motion"),
+            ("KhaozEngine.Render3D", "ground.relief-hex-motion", "", "ModelRenderer tile ground relief hex motion"),
+            ("KhaozEngine.Render3D", "ground.relief-hex-motion", "visibility4", "ModelRenderer tile ground relief hex motion"),
+            ("KhaozEngine.Render3D", "ground.relief-hex-motion", "ambient4", "ModelRenderer tile ground relief hex motion"),
+            ("KhaozEngine.Render3D", "ground.relief-hex-motion", "visibility4-ambient5", "ModelRenderer tile ground relief hex motion"),
+            ("KhaozEngine.Render3D", "ground.splat", "", "ModelRenderer splat"),
+            ("KhaozEngine.Render3D", "ground.splat", "visibility3", "ModelRenderer splat"),
+            ("KhaozEngine.Render3D", "ground.splat", "ambient3", "ModelRenderer splat"),
+            ("KhaozEngine.Render3D", "ground.splat", "visibility3-ambient4", "ModelRenderer splat"),
+            ("KhaozEngine.Render3D", "ground.splat-motion", "", "ModelRenderer splat motion"),
+            ("KhaozEngine.Render3D", "ground.splat-motion", "visibility4", "ModelRenderer splat motion"),
+            ("KhaozEngine.Render3D", "ground.splat-motion", "ambient4", "ModelRenderer splat motion"),
+            ("KhaozEngine.Render3D", "ground.splat-motion", "visibility4-ambient5", "ModelRenderer splat motion"),
+            ("KhaozEngine.Render3D", "ground.tile", "", "ModelRenderer tile ground"),
+            ("KhaozEngine.Render3D", "ground.tile", "visibility3", "ModelRenderer tile ground"),
+            ("KhaozEngine.Render3D", "ground.tile", "ambient3", "ModelRenderer tile ground"),
+            ("KhaozEngine.Render3D", "ground.tile", "visibility3-ambient4", "ModelRenderer tile ground"),
+            ("KhaozEngine.Render3D", "ground.tile-motion", "", "ModelRenderer tile ground motion"),
+            ("KhaozEngine.Render3D", "ground.tile-motion", "visibility4", "ModelRenderer tile ground motion"),
+            ("KhaozEngine.Render3D", "ground.tile-motion", "ambient4", "ModelRenderer tile ground motion"),
+            ("KhaozEngine.Render3D", "ground.tile-motion", "visibility4-ambient5", "ModelRenderer tile ground motion"),
             ("KhaozEngine.Render3D", "model.cpu-skinned-dissolve-motion", "", "ModelRenderer cpu skinned motion"),
             ("KhaozEngine.Render3D", "model.cpu-skinned-dissolve-motion", "visibility4", "ModelRenderer cpu skinned motion"),
             ("KhaozEngine.Render3D", "model.cpu-skinned-dissolve-motion", "ambient4", "ModelRenderer cpu skinned motion"),
@@ -366,6 +373,14 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "model.skinned-motion", "visibility4", "ModelRenderer skinned motion"),
             ("KhaozEngine.Render3D", "model.skinned-motion", "ambient4", "ModelRenderer skinned motion"),
             ("KhaozEngine.Render3D", "model.skinned-motion", "visibility4-ambient5", "ModelRenderer skinned motion"),
+            ("KhaozEngine.Render3D", "water.bounded", "", "WaterRenderer bounded"),
+            ("KhaozEngine.Render3D", "water.caustic-field", "", "WaterCausticRenderer field"),
+            ("KhaozEngine.Render3D", "water.caustic-sheet", "", "WaterCausticRenderer sheet"),
+            ("KhaozEngine.Render3D", "water.caustic-subtract", "", "WaterCausticRenderer subtract"),
+            ("KhaozEngine.Render3D", "water.clipmap", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.clipmap-triangle", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.surface", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.triangle", "", "WaterRenderer"),
         ];
 
         internal static IEnumerable<(string Id, string Variant, string Pipeline)> ShadowPrograms =>
@@ -446,9 +461,6 @@ namespace KhaozEngine.Tests.Gpu
                     {
                         "Foliage" or "FoliageMotion" or "PreparedFoliage" or "PreparedFoliageMotion" => 11,
                         "FoliageOpaque" or "FoliageOpaqueMotion" or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion" => 7,
-                        "Splat" or "TileGround" or "SplatMotion" or "TileGroundMotion"
-                            or "TileGroundRelief" or "TileGroundReliefMotion"
-                            or "TileGroundReliefHex" or "TileGroundReliefHexMotion" => 3,
                         _ => -1,
                     };
                     if (prefix >= 0) cases.Add(program.Name, prefix);

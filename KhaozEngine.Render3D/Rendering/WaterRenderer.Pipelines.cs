@@ -8,7 +8,6 @@ namespace KhaozEngine.Render3D.Rendering
 {
     internal sealed partial class WaterRenderer
     {
-        // Geometry and optical capability are independent. Flat quads share the focused layout.
         readonly IGpuResourceLayout _layout;
         readonly WaterProgram _defaultProgram;
         WaterProgram? _clipProgram, _triangleProgram, _clipTriangleProgram;
@@ -19,58 +18,36 @@ namespace KhaozEngine.Render3D.Rendering
         {
             internal readonly IGpuShaderSet Shaders = shaders;
             internal IGpuPipeline Pipeline = pipeline;
-            public void Dispose() { Pipeline.Dispose(); Shaders.Dispose(); }
+            public void Dispose() => ResourceRelease.DisposeAll(Pipeline, Shaders);
         }
 
         static IGpuResourceLayout CreateWaterLayout(IGpuResourceFactory f)
         {
             return f.CreateResourceLayout(new GpuResourceLayoutDescription(AppendColumnShadowLayout(AppendOpticsLayout(AtmosphereBindings.AppendLayout(
-                // ORDER WAS LOAD-BEARING, and not for the usual reason. Veldrid numbered a backend's resource slots
-                // with one counter PER KIND over this whole list, binding each element to the stages in its mask,
-                // while the cross-compiler numbered each stage DENSELY over only the bindings that stage declares.
-                // Those agreed only when every stage's resources were a PREFIX of this list. The vertex stage uses
-                // the bathymetry field, the ocean map and the shared UBO and nothing else, so both of those
-                // textures had to precede the fragment-only scene depth and their samplers likewise. Put the
-                // scene depth first instead and the vertex sampled an unbound slot and read zero, on Metal,
-                // silently. That is also why the ocean is ONE array texture (displacement layers then derivative
-                // layers) rather than the two it reads as.
-                //
-                // THAT BACKEND IS GONE (18.0.0) AND THE PREFIX RULE WITH IT (#604). The engine authors each Metal
-                // argument index off this list and the native backend binds against the same scheme, so a
-                // fragment-only element ahead of a vertex-read one is legal now. The order below is KEPT: moving it
-                // moves the emission on all three backends and buys nothing. Bathymetry leads the ocean for a
-                // SECOND reason anyway, one that never depended on the numbering: the vertex needs the depth before
-                // it sums the cascades, because the shoaling taper is per cascade and applied inside that loop.
-                // See ShaderSources.WaterShore.cs.
                 new GpuResourceLayoutElement("BathyTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("BathySamp", GpuResourceKind.Sampler, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("OceanMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("OceanSamp", GpuResourceKind.Sampler, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("DepthTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
-                // Dynamic-offset UBO read by BOTH stages (the vertex shader only needs ViewProj, folded into the
-                // same buffer under the one-UBO-per-set rule #604 retired, and left folded).
                 new GpuResourceLayoutElement("Water", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true))))));
         }
 
         WaterProgram CreateWaterProgram(GpuOutputDescription outputs, bool clipmap, bool triangle)
         {
-            IGpuShaderSet? shaders = null;
-            IGpuPipeline? pipeline = null;
-            try
+            var factory = _gd.Factory;
+            using var construction = new ResourceConstruction();
+            string id = (clipmap, triangle) switch
             {
-                shaders = _gd.Factory.CreateShadersFromSpirv(
-                    clipmap ? ShaderSources.WaterClipmapVert : ShaderSources.WaterVert,
-                    triangle ? ShaderSources.WaterTriangleFrag : ShaderSources.WaterFrag);
-                pipeline = Pipe(_gd.Factory, outputs, shaders, clipmap);
-                return new WaterProgram(shaders, pipeline);
-            }
-            catch
-            {
-                pipeline?.Dispose();
-                shaders?.Dispose();
-                throw;
-            }
+                (true, true) => "water.clipmap-triangle",
+                (true, false) => "water.clipmap",
+                (false, true) => "water.triangle",
+                _ => "water.surface",
+            };
+            var shaders = construction.Own(factory.CreateShaders(Render3DShaderBundle.Get(id)));
+            var pipeline = construction.Own(Pipe(factory, outputs, shaders, clipmap));
+            construction.Commit();
+            return new WaterProgram(shaders, pipeline);
         }
 
         void PrepareWaterProgram(PlaneRoute route, bool triangle)
@@ -94,33 +71,34 @@ namespace KhaozEngine.Render3D.Rendering
             return program?.Pipeline ?? throw ChangedOpticsInputs(planeCount);
         }
 
-        /// <summary>Replace every existing variant as one transaction. Failed replacements leave all old
-        /// pipelines usable for retry. Submitted old pipelines retire through the scene completion queue.</summary>
+        /// <summary>Replace all live water pipelines after the new ones are device-ready.</summary>
         public void SetOutputs(GpuOutputDescription colorOutput)
         {
             _pendingOutputs = colorOutput;
             _opticsPrepared = false;
             WaterProgram?[] programs = [_defaultProgram, _clipProgram, _triangleProgram, _clipTriangleProgram];
             IGpuPipeline?[] replacements = new IGpuPipeline?[4];
-            try
-            {
-                for (int i = 0; i < programs.Length; i++)
-                    if (programs[i] is { } program)
-                        replacements[i] = Pipe(_gd.Factory, colorOutput, program.Shaders, i is 1 or 3);
-            }
-            catch
-            {
-                foreach (IGpuPipeline? replacement in replacements) replacement?.Dispose();
-                throw;
-            }
+            using var construction = new ResourceConstruction();
+            for (int i = 0; i < programs.Length; i++)
+                if (programs[i] is { } program)
+                    replacements[i] = construction.Own(Pipe(_gd.Factory, colorOutput, program.Shaders, i is 1 or 3));
+            var boundedReplacement = _boundedPipe is null ? null
+                : construction.Own(CreateBoundedPipeline(colorOutput, _boundedLayout!, _boundedShaders!));
+            construction.Commit();
             for (int i = 0; i < programs.Length; i++)
                 if (programs[i] is { } program)
                 {
-                    _retired.Retire(program.Pipeline);
+                    var previous = program.Pipeline;
                     program.Pipeline = replacements[i]!;
+                    _retired.Retire(previous);
                 }
+            if (boundedReplacement is not null)
+            {
+                var previous = _boundedPipe;
+                _boundedPipe = boundedReplacement;
+                _retired.Retire(previous);
+            }
             _outputs = colorOutput;
-            ResetBoundedOutputs();
             _pendingOutputs = null;
         }
 
@@ -129,14 +107,9 @@ namespace KhaozEngine.Render3D.Rendering
             if (_pendingOutputs is { } outputs) SetOutputs(outputs);
         }
 
-        void DisposeWaterPrograms()
-        {
-            _clipTriangleProgram?.Dispose();
-            _triangleProgram?.Dispose();
-            _clipProgram?.Dispose();
-            _defaultProgram.Dispose();
-            _layout.Dispose();
-        }
+        void DisposeWaterPrograms(ref ResourceRelease release) =>
+            release.FreeEach(_clipTriangleProgram, _triangleProgram, _clipProgram, _defaultProgram, _layout);
+
         IGpuPipeline Pipe(IGpuResourceFactory f, GpuOutputDescription outputs, IGpuShaderSet shaders, bool clipmap)
         {
             // Position only for the camera-focused grid; the clipmap adds the coarse-neighbour offset, the morphed
@@ -154,9 +127,7 @@ namespace KhaozEngine.Render3D.Rendering
             {
                 BlendFactor = Vector4.Zero,
                 BlendAttachments = new[] { GpuBlendAttachment.AlphaBlend },
-                // Depth test ON (Less) so terrain/props above the surface occlude the water; depth WRITE off so the
-                // resolved normal/linear-depth MRT the outline pass reads stays exactly what the opaque geometry
-                // wrote (see the WaterVert in-source note for the full reasoning).
+                // Keep the opaque normal and linear depth used by outlines when water blends over them.
                 DepthStencil = new GpuDepthStencilState(depthTestEnabled: true, depthWriteEnabled: false, GpuComparison.Less),
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,

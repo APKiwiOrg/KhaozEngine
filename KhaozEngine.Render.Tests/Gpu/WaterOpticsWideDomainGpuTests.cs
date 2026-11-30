@@ -36,16 +36,9 @@ public sealed partial class WaterOpticsTriangleGpuTests
                 new(0, tiny), new(tiny, 0), new(size, tiny), new(float.BitDecrement(size), tiny),
                 new(float.BitIncrement(size), tiny), new(size, size), new(0, 0), new(tiny, size)];
             bool[] wide = [true, true, true, true, true, true, true, true, false, false, true];
-            string source = Source.Replace("Values[2u*i+1u] = uvec4(opticsMul(a,b), opticsDiv(a,b), 0u, 0u);", @"
-    int edge = int(q.w);
-    uvec2 lo = uvec2(opticsScalar(edge),opticsScalar(edge+1));
-    uvec2 hi = uvec2(opticsScalar(edge+2),opticsScalar(edge+3));
-    Values[2u*i+1u] = uvec4(opticsMul(a,b), opticsDiv(a,b),
-        uint(opticsOrientBaseShift(lo,hi,floatBitsToUint(q.xy))),uint(opticsOrient(lo,hi,floatBitsToUint(q.xy))));",
-                StringComparison.Ordinal);
-            Assert.NotEqual(Source, source);
             string name = size == 1 ? "admitted-wide-unit" : "admitted-wide-2pow126";
-            uint[] values = Capture(name, field, points.Select(p => new Vector4(p, 1, address)).ToArray(), source);
+            uint[] values = Capture(name, field, points.Select(p => new Vector4(p, 1, address)).ToArray(),
+                probe: "waterOptics.wide-field");
             for (int i = 0; i < points.Length; i++)
             {
                 bool hit = ExactOriginalHit(triangles, points[i]);
@@ -74,9 +67,8 @@ public sealed partial class WaterOpticsTriangleGpuTests
                 PhysicalDepthBits = depths.Select(BitConverter.SingleToUInt32Bits)
             });
         }
-        const string directory = "/tmp/khaozengine-water-triangles/streamed-wide";
-        Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "admitted-domain.json"), JsonSerializer.Serialize(evidence,
+        if (WaterOpticsReadback.EvidenceDirectory("streamed-wide") is { } directory)
+            File.WriteAllText(Path.Combine(directory, "admitted-domain.json"), JsonSerializer.Serialize(evidence,
             new JsonSerializerOptions { WriteIndented = true }));
     }
 

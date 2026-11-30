@@ -217,6 +217,39 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
     }
 
     [GpuFact]
+    public void GroundInThePreviousCameraPlaneWritesGuardedOffScreenMotion()
+    {
+        FlyCamera3D camera = Fly();
+        using TemporalFixture fx = Stage(camera);
+        var splatMaterial = fx.Scene.LoadSplatMaterial(4, 4, GroundLayerImages.FlatSplatLayers(4));
+        var tileMaterial = fx.Scene.LoadTileGroundMaterial(4, 4, GroundLayerImages.FlatGroundLayers(4));
+        MeshHandle splat = fx.Scene.LoadMesh(Upright(), splatMaterial);
+        MeshHandle tile = fx.Scene.LoadMesh(Upright(tileGround: true), tileMaterial);
+        var splatAt = Matrix4x4.CreateTranslation(-1.25f, 0f, 0f);
+        var tileAt = Matrix4x4.CreateTranslation(1.25f, 0f, 0f);
+
+        void Draw(Scene3D scene, int frame)
+        {
+            camera.Position = new Vector3(0f, 0f, -5f * frame);
+            scene.Draw(splat, splatAt);
+            scene.Draw(tile, tileAt);
+        }
+
+        fx.Frame(Draw);
+        Pinhole then = Pinhole.Of(camera);
+        Assert.Equal(0f, then.Depth(splatAt.Translation));
+        Assert.Equal(0f, then.Depth(tileAt.Translation));
+        fx.Frame(Draw);
+        Assert.NotNull(fx.Scene.PreviousFrameView);
+
+        var motion = fx.Scene.ReadMotionTargetForTests();
+        Vector2 Expected(int x, int y) => PerspectiveExpectation.OffScreen(W, H);
+        int left = MotionExpectation.AssertDrawnPixels(motion, Expected, Line, (x, _) => x < W / 2);
+        int right = MotionExpectation.AssertDrawnPixels(motion, Expected, Line, (x, _) => x >= W / 2);
+        Assert.True(left > 1000 && right > 1000);
+    }
+
+    [GpuFact]
     public void AQuadJustInFrontOfTheEyeLastFrameReadsTheClampedMotionNotTheSentinel()
     {
         FlyCamera3D camera = Fly();
@@ -260,9 +293,10 @@ public sealed class PerspectiveMotionGpuTests(ITestOutputHelper output)
     }
 
     // A 2 m square in the XY plane at z = 0, facing -Z.
-    static GltfMesh Upright()
+    static GltfMesh Upright(bool tileGround = false)
     {
-        ModelVertex Corner(float x, float y) => new(new Vector3(x, y, 0f), -Vector3.UnitZ, Vector4.One);
+        var tangent = tileGround ? new Vector4(0f, 0f, 1f, 0f) : Vector4.Zero;
+        ModelVertex Corner(float x, float y) => new(new Vector3(x, y, 0f), -Vector3.UnitZ, Vector4.One, Vector2.Zero, tangent);
         return new GltfMesh([Corner(-1f, -1f), Corner(1f, -1f), Corner(1f, 1f), Corner(-1f, 1f)], new ushort[] { 0, 1, 2, 0, 2, 3 });
     }
 }

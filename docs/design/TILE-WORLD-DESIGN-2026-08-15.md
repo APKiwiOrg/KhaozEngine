@@ -470,9 +470,9 @@ as a blue strip, roads as tan strips. Section 14 had deferred textured ground an
 only, UVs and `Kind = Water` reserved". This is that item, designed against the renderer as it stands.
 
 **What already exists, and why it is not simply reused.** The continuous terrain (`Terrain.Render3D`) draws
-through a splat pipeline (`ShaderSources.Terrain`, `Scene3D.LoadSplatMaterial`, `LoadMesh(mesh,
+through a splat pipeline (`ground.splat`, `Scene3D.LoadSplatMaterial`, `LoadMesh(mesh,
 SplatMaterialHandle)`) that is already a texture ARRAY, triplanar or planar world-space tiling, per-layer tint
-and tiles-per-metre. It uses the GLSL lighting block shared with tile ground and matches the lighting policy
+and tiles-per-metre. It uses the Slang lighting helper shared with tile ground and matches the lighting policy
 of the bundled model programs. It takes any
 `GltfMesh`. What it cannot do is N materials: its layer count is a `const 5`, the four leading weights ride in
 `ModelVertex.Color` and the fifth is the remainder, the tint UBO is `vec4[5]`. A tile world's catalog is open

@@ -46,13 +46,13 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(false, true)]
         [InlineData(true, false)]
         [InlineData(true, true)]
-        public void WaterOptics_AppendsAfterAtmosphereWithoutMovingExistingRegisters(bool triangle, bool clipmap)
+        public void LegacyGlsl_WaterOptics_AppendsAfterAtmosphereWithoutMovingExistingRegisters(bool triangle, bool clipmap)
         {
-            var source = triangle ? KhaozEngine.Render3D.Internal.ShaderSources.WaterTriangleFrag
-                : KhaozEngine.Render3D.Internal.ShaderSources.WaterFrag;
+            var source = triangle ? FrozenWaterShaders.TriangleFragment
+                : FrozenWaterShaders.SurfaceFragment;
             CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-                clipmap ? KhaozEngine.Render3D.Internal.ShaderSources.WaterClipmapVert
-                    : KhaozEngine.Render3D.Internal.ShaderSources.WaterVert, source, "WaterOptics");
+                clipmap ? FrozenWaterShaders.ClipmapVertex
+                    : FrozenWaterShaders.SurfaceVertex, source, "WaterOptics");
             GpuResourceLayoutElement[] elements = pair.Reflection.ResourceLayouts[0].Elements;
             Assert.Equal(17, elements.Length);
             // Reflected texture and sampler names may be empty. Binding position, kind and emitted register bind.

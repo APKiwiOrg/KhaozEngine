@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering;
 
@@ -114,6 +115,11 @@ internal sealed partial class TargetOutlineRenderer
                     "CPU-skinned outline vertices were not prepared before mask rendering.");
         }
     }
+
+    static (IGpuShaderSet Full, IGpuShaderSet Visible) CreateSkinnedMaskShaders(
+        IGpuResourceFactory factory, ResourceConstruction construction) =>
+        (construction.Own(factory.CreateShaders(Render3DShaderBundle.Get("outline.skinned-full"))),
+            construction.Own(factory.CreateShaders(Render3DShaderBundle.Get("outline.skinned-visible"))));
 
     IGpuPipeline BuildSkinnedMaskPipeline(IGpuResourceFactory factory, IGpuShaderSet shaders,
         GpuOutputDescription outputs, bool full)

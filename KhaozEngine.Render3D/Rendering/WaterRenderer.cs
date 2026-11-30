@@ -14,7 +14,7 @@ namespace KhaozEngine.Render3D.Rendering
     /// depth grading, the shore foam and the waterline alpha feather. Runs AFTER the sky and the ground-decal
     /// passes and BEFORE <see cref="RenderResources.ResolveColor"/>,
     /// so it is occluded by geometry above it (depth test ON) but never corrupts the normal/linear-depth MRT the
-    /// outline pass reads (depth WRITE off - see the in-source note on <see cref="ShaderSources.WaterVert"/>). One
+    /// outline pass reads because depth writes are disabled. One
     /// draw per queued plane the view can reach (its own dynamic-offset UBO slot, mirroring
     /// <see cref="GroundDecalRenderer"/>'s per-decal slot pattern so multiple planes never share/overwrite one slot
     /// regardless of backend buffer-write ordering).
@@ -23,8 +23,7 @@ namespace KhaozEngine.Render3D.Rendering
     {
         internal RenderPassProfiling? Profiling { set => _ocean.Profiling = value; get => _ocean.Profiling; }
 
-        /// <summary>Packed water-plane UBO matching the <c>Water</c> block in <see cref="ShaderSources.WaterFrag"/>
-        /// (2 mat4 + 39 vec4 + three vec4[8] disc arrays, every member 16-byte aligned, so std140 needs no extra padding).</summary>
+        /// <summary>Packed water-plane UBO matching the <c>WaterParameters</c> shader block.</summary>
         [StructLayout(LayoutKind.Sequential)]
         public struct WaterUbo
         {
@@ -191,18 +190,20 @@ namespace KhaozEngine.Render3D.Rendering
             AtmosphereBindings? atmosphere = null,
             (IGpuTexture Atlas, IGpuSampler Sampler, IGpuBuffer FrameUniforms)? columnShadows = null)
         {
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
             _gd = gd;
             _retired = retired;
-            ColumnShadows = new WaterColumnBindings(gd, retired, columnShadows);
-            Optics = new WaterOpticsResources(gd, retired);
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
+            ColumnShadows = construction.Own(new WaterColumnBindings(gd, retired, columnShadows));
+            Optics = construction.Own(new WaterOpticsResources(gd, retired));
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
             _ownsAtmosphere = atmosphere is null;
             _outputs = colorOutput;
             var f = gd.Factory;
-            _layout = CreateWaterLayout(f);
-            _ocean = new OceanFftProducer(gd);
-            _bathymetry = new WaterBathymetryMap(gd);
-            _defaultProgram = CreateWaterProgram(colorOutput, clipmap: false, triangle: false);
+            _layout = construction.Own(CreateWaterLayout(f));
+            _ocean = construction.Own(new OceanFftProducer(gd));
+            _bathymetry = construction.Own(new WaterBathymetryMap(gd));
+            _defaultProgram = construction.Own(CreateWaterProgram(colorOutput, clipmap: false, triangle: false));
+            construction.Commit();
         }
 
         /// <summary>Ensure the UBO holds at least <paramref name="planeCount"/> slots, growing geometrically. A
@@ -645,22 +646,15 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            DisposeBounded();
-            Optics.Dispose();
-            if (_ownsRetired) _retired.Dispose();
-            _ocean.Dispose();
-            _bathymetry.Dispose();
-            _set?.Dispose();
-            foreach (IGpuResourceSet set in _opticsSets.Values) set.Dispose();
-            ColumnShadows.Dispose();
-            if (_ownsAtmosphere) _atmosphere.Dispose();
-            DisposeWaterPrograms();
-            _ubo?.Dispose();
-            _vb?.Dispose();
-            _ib?.Dispose();
-            _clipVb?.Dispose();
-            _clipIb?.Dispose();
-            DisposeFlatBuffers();
+            var release = new ResourceRelease();
+            DisposeBounded(ref release);
+            release.FreeEach(Optics, _ownsRetired ? _retired : null, _ocean, _bathymetry);
+            release.TryFree(_set);
+            foreach (IGpuResourceSet set in _opticsSets.Values) release.TryFree(set);
+            release.FreeEach(ColumnShadows, _ownsAtmosphere ? _atmosphere : null);
+            DisposeWaterPrograms(ref release);
+            release.FreeEach(_ubo, _vb, _ib, _clipVb, _clipIb, _flatVb, _flatIb);
+            release.ThrowIfFailed();
         }
     }
 }

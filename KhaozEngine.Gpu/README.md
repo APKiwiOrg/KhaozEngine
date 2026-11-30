@@ -557,13 +557,11 @@ What it owns today:
   `CreateComputeShaderFromSpirv` go through a process-wide memo in front of glslang, keyed on the source, the stage
   and the option set the caller compiles under. Nothing about the seam changed: the same call returns the same
   module it always did, and a caller still gets an array it owns. What changed is that a repeat is a dictionary
-  lookup rather than a compile, which took `new Scene3D(...)` from 2560 ms to 21 ms on Metal, first scene in a
-  process apart. It is PROCESS-wide rather than per device on purpose, because SPIR-V is device-free, so a headless
-  capture that stands up a device per picture and a game that opens a second window both hit it. Bounded at 512
-  distinct modules, past which it compiles without inserting (the engine ships 59 distinct modules and a `Scene3D`
-  reaches 48 of them), and nothing evicts. `KE_SPIRV_CACHE` switches it off with the same five disable words the
-  three backends' shader DISK caches take (`off`, `0`, `false`, `no`, `none`), for a session that needs to state
-  that every module in the run came out of the compiler.
+  lookup shared across devices because SPIR-V is device-free. Scene construction uses bundled programs and
+  bypasses the GLSL memo. The memo holds up to 512 distinct modules. It compiles without inserting at capacity
+  and never evicts. `KE_SPIRV_CACHE` switches it off with the same five disable words the
+  three backends' shader DISK caches take (`off`, `0`, `false`, `no`, `none`). Disable both layers to force
+  runtime GLSL requests through the compiler.
 - **Per-shader precise math** - pass `new GpuShaderCompileOptions(PreciseMath: true)` to
   `CreateComputeShaderFromSpirv(source, options)` or `CreateShadersFromSpirv(vertex, fragment, vertexOptions)`.
   Author GLSL `precise` on the arithmetic whose operation order matters. The option preserves that dataflow

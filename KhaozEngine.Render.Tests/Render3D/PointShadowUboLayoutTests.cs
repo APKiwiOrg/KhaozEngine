@@ -299,11 +299,18 @@ public sealed class PointShadowUboLayoutTests
         // of the block, which is the same trap the render origin left when it was appended (see UboLayoutTests).
         (string Name, string Source)[] shaders = ShadersDeclaringTheFrameBlock().ToArray();
 
-        // A reflection walk that finds nothing passes every assertion under it, so pin the floor: ten model,
-        // skinned, splat and tile-ground stages plus FoliageVert.
-        Assert.True(shaders.Length >= 11,
-            $"only {shaders.Length} shader sources carry the frame block. The discovery above has stopped "
-            + "finding them, so this test is asserting nothing.");
+        Assert.Equal(new[]
+        {
+            nameof(ShaderSources.CompactFrameBlockGlsl),
+            nameof(ShaderSources.FoliageMotionVert),
+            nameof(ShaderSources.FoliageVert),
+            nameof(ShaderSources.ModelDissolveFrag),
+            nameof(ShaderSources.ModelFrag),
+            nameof(ShaderSources.ModelVert),
+            nameof(ShaderSources.SkinnedModelDissolveFrag),
+            nameof(ShaderSources.SkinnedModelFrag),
+            nameof(ShaderSources.SkinnedModelVert),
+        }, shaders.Select(shader => shader.Name));
 
         foreach ((string name, string src) in shaders)
         {

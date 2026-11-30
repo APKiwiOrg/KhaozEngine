@@ -259,7 +259,7 @@ resource refusal and lifecycle details.
 ## Terrain splat pipeline (second model-pass pipeline)
 
 Terrain chunks rendered with a `TerrainLayeredMaterial` take a separate pipeline path inside `ModelRenderer`:
-the `SplatFrag` shader samples two `texture2DArray`s (albedo + normal, 5 layers) and blends them per-fragment
+the bundled `ground.splat` program samples two `Texture2DArray` resources (albedo and normal, five layers) and blends them per fragment
 using the splat weights baked into `ModelVertex.Color` (4 packed channels; the 5th is `1 - sum`). World-space
 triplanar projection (`SplatProjection`) tiles each layer without seams across chunk borders. The two arrays
 are created once per `TerrainLayeredMaterial` and shared by every chunk that uses it; a per-layer-scalar-roughness
@@ -275,20 +275,11 @@ generated at load time via
 `IGpuCommandList.GenerateMipmaps`. A mesh with no splat material (`SplatMaterial == -1`) skips
 the splat pass entirely and renders through the standard model pipeline, unchanged.
 
-The per-layer blend runs in a loop with a `if (weight <= 0.001) continue;` early-out, which is data-dependent
-(non-uniform) control flow across a fragment quad. Implicit-LOD `texture()` derivatives are undefined under such a
-branch, so `SplatFrag` instead hoists `dFdx`/`dFdy` of the world position to uniform flow once before the loop and
-samples with `textureGrad`, passing each triplanar plane's gradient (the world derivative scaled by that layer's
-tile rate). This keeps the mip/anisotropic LOD well-defined regardless of the branch (an undefined LOD can collapse
-toward mip 0 and alias the minified, high-frequency ground into distance "fuzz" on backends that do not gracefully
-define it, e.g. D3D11), and lets the anisotropy + LOD bias act on a real gradient. `SplatTerrainDistanceGoldenTests`
-guards this per backend at a grazing distance (the older `SplatTerrainGoldenTests` frames the ground top-down with
-the orthographic iso camera and cannot exhibit distance minification).
-
-`SplatVert`/`SplatFrag` keep their pixel-input interpolants contiguous from location 0 on purpose: a gap (a
-fragment-unused interpolant declared below a used one) miscompiles on D3D11/WARP and rendered the terrain flat
-white until a later fix. The cross-backend shader-authoring rules are in `docs/CROSS-PLATFORM.md` ("Authoring shaders
-that pass on all three backends").
+The per-layer blend skips weights at or below 0.001. The program takes world-position derivatives once
+before that branch and passes each plane's derivatives, scaled by the material tiling rate, to
+`SampleGrad`. This keeps the mip level and anisotropic footprint defined even when neighboring fragments
+choose different layers. `SplatTerrainGridGoldenTests` checks the result near the camera and at a grazing
+distance on each backend.
 
 ## Water depth sources
 
@@ -399,16 +390,20 @@ created only for the first opted-in column frame, so scenes and frames without w
 resources. Later replacements retain deferred retirement. The colour source is released in the existing water
 disposal stage, after its water sets, preserving the later scene disposal stages.
 
-Cascade projection, coverage and blend policy agree between `khaoz.shadowvisibility` for lit models and the
-GLSL helpers for water and the remaining GLSL receivers. Water's refraction constant is shared separately
-from its sun-travel function. The model and shadow [bundle tables](SHADERS.md#bundle-hashes) pin their
-SPIR-V, MSL and HLSL payloads. The GLSL source and emission tables pin the runtime-compiled paths.
+The compiled water column reads the model frame's shadow prefix. Both compiled receivers use the same
+clip-space projection, Y flip, atlas margin and depth checks, and cascade PCF. Each receiver transforms
+its own offset sample into clip space and rejects non-positive W before projecting.
+The Slang and remaining GLSL receivers follow the same cascade coverage and blend policy. The water
+refraction module provides the refractive index and sun-travel function. The [bundle tables](SHADERS.md#bundle-hashes)
+pin the SPIR-V, MSL and HLSL payloads for compiled programs. The GLSL source and emission tables pin
+the runtime-compiled paths. Regenerate them with the matching equality tests through `build-slot`
+and review each table diff.
 The point-shadow exact-zero banded-NdotL gate deliberately changes the lit fragments' source while preserving
 every contributing term. GPU comparisons against the ungated arithmetic hold the atlas and all main
 attachments byte for byte. Native Metal's [frame submission](METAL-FRAME-SUBMISSION.md) also defines the
 CPU write boundary and per-attachment store intent.
 
-The first landing reads the copy at the original pixel with mip-zero `texelFetch`. It unprojects two depths
+Water reads the copy at the original pixel with a mip-zero texel load. It unprojects two depths
 through `InvViewProj` to recover the incident direction for perspective and orthographic cameras, then refracts
 through the upward surface normal with the shared index `1.333`. Vertical `opticalBedDepth` gives the path
 `d = h / mu`, where `mu` is the downward refracted view cosine. The virtual endpoint is `S + v*d`.
@@ -499,9 +494,9 @@ Set 0 appends `WaterVolumes` at binding 15 for rigid, foliage and CPU-skinned re
 and 6 for splat and tile ground, with `CausticMap` and `CausticSampler` on the next two bindings. The opaque foliage
 subset closes its gaps, placing the three at 10, 11 and 12. Appending preserves existing binding numbers.
 Direct3D 11 numbers registers across sets, so later sets' texture and sampler registers each move up by one.
-The bundled rigid and skinned programs use `khaoz.watervolumes` for these reads across their dissolve,
-motion and attachment variants. Their visibility output uses the same `sampleKeyShadow` result as lighting.
-Splat, tile ground, foliage and pulled coverage use the GLSL lighting helpers. The GLSL variants keep each
+Bundled models, splat and all tile ground programs use `khaoz.watervolumes` for these reads across their
+variants. Their visibility output uses the same `sampleKeyShadow` result as lighting.
+Foliage and pulled coverage use the GLSL lighting helpers. The GLSL variants keep each
 bound resource live in the emitted shader so optimization preserves the register layout. Scene and standalone
 lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation,
 even without opted-in water.
@@ -607,7 +602,10 @@ for the latest rendered frame, and `Begin` and preparation preserve it.
 repeats the sizing, a no-op unless settings changed after preparation made another body participate, so a planned layer
 always has a column. A larger atlas replaces the lit sets through `ModelRenderer.SetCausticMap`. A failed replacement
 keeps the current sets, keeps the map they name alive and retries on the next frame. Replaced atlases leave through the
-scene's retire queue. They never shrink, including after every body opts out, and go in the water disposal stage. Sizing
+scene's retire queue. Rejected atlases drain creation-time texture setup before releasing their textures, or retire them
+behind the queue if the drain fails. The renderer keeps any rejected atlas or slot resources whose release fails
+and retries those releases at teardown. Atlases never shrink, including after every body opts out, and go in the
+water disposal stage. Caustic teardown attempts all releases and keeps failed handles for retry. Sizing
 ignores the window, so the frame can use fewer layers than the atlas holds. The window block and `CausticAtlas.y` carry
 the capacity, because both address the atlas by its width.
 
@@ -622,7 +620,7 @@ resolves to the same waves, so every rectangle of a tile river shares one layer.
 an offscreen surface still lights onscreen receivers. A sun at or below the horizon skips the pass.
 
 `Record` uploads one uniform image and one instance buffer before its first framebuffer, so a staging backend never
-reopens a target for them. Each body takes one 256-byte `CausticBody` slot through a dynamic offset. Its wave vectors
+reopens a target for them. The [bundled caustic passes](SHADERS.md#water-caustics) share one uniform slot per body. Its wave vectors
 come from `WaterWaveUniforms`, the helper the water pass packs through, so the bands track the visible ripple phase. It
 clears the field to zero and the map to 1 once per frame, as whole targets, and draws each rectangle into its layer's
 column with a scissor. It ends by restoring the full scissor. The blend on the map is one plus one on colour and alpha,
@@ -630,7 +628,7 @@ because the stock additive preset scales by source alpha, which would weight eac
 
 The field fragment evaluates `gerstnerEvaluate` at the texel's absolute still-water XZ and `waterSlope` at that XZ plus
 the swell's horizontal offset, at `EffectTimeSeconds`, the same two positions the water pass uses. It writes
-`(entryOffset.xz, slope.xz)`, with `entryOffset = offset.xz + t0.xz * offset.y / -t0.y` carrying the crest to the still
+`(entryOffset.xz, N.xz / N.y)`, with `entryOffset = offset.xz + t0.xz * offset.y / -t0.y` carrying the crest to the still
 plane. The field is world space, so detail is 1, the footprint is the lattice cell and the swell shading attenuation
 does not apply. The clipped rectangle grows by one cell here, because sheets read bilinearly at an edge that need not
 sit on the lattice.
@@ -715,11 +713,11 @@ cannot dispose an outgoing handle, the renderer keeps ownership for a later disp
 |---|---|
 | Frame loop + window + swapchain | `KhaozEngine.Windowing/AppWindow.cs` (`Run`, `GpuDeviceContext.CreateForWindow`, `Present`) |
 | 3D submission API | `KhaozEngine.Render3D/Scene3D.cs` (`LoadMesh`, `Begin`, `Draw`) + `Render3DSurface.cs` |
-| Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Internal/ShaderSources.WaterOptics.cs` |
+| Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Shaders/khaoz/wateroptics.slang`, `Shaders/khaoz/wateropticstriangles.slang` |
 | Underwater key lighting | `KhaozEngine.Render3D/Scene3D.WaterVolumes.cs`, `Rendering/ModelRenderer.WaterVolumes.cs`, `Internal/WaterVolumeClusterBuilder.cs`, `Internal/ShaderSources.Underwater.cs` |
 | 3D instanced draws + post | `KhaozEngine.Render3D/Rendering/` (`ModelRenderer`), `PixelPostProcessSettings.cs` |
 | Model materials and texture residency | `KhaozEngine.Render3D/Scene3D.MaterialTextureResidency.cs`, `Scene3D.MaterialMeshes.cs`, `Scene3D.SurfaceMapUpload.cs`, `Rendering/ModelRenderer.MaterialSampling.cs`, `Models/MaterialImageSource.cs`, `Models/MaterialImageCache.cs`, `Models/GltfLoader.MaterialMapReading.cs` |
-| Terrain splat pipeline | `KhaozEngine.Render3D/Internal/ShaderSources.Terrain.cs` (`SplatFrag`), `Scene3D.cs` (`LoadSplatMaterial`), `KhaozEngine.Terrain.Render3D/TerrainScene3D.cs` (`LoadTerrainMaterial`) |
+| Terrain splat pipeline | `KhaozEngine.Render3D/Shaders/ground/splat.slang`, `Scene3D.cs` (`LoadSplatMaterial`), `KhaozEngine.Terrain.Render3D/TerrainScene3D.cs` (`LoadTerrainMaterial`) |
 | 2D batching | `KhaozEngine.Render2D/SpriteBatch.cs` + `Render2DSurface.cs` |
 | The backend seam | `KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuBackendSelector.cs`, `GpuCapabilities.cs`, `GpuClip.cs` |
 | Backend implementations | `KhaozEngine.Gpu.Metal/`, `KhaozEngine.Gpu.D3D11/`, `KhaozEngine.Gpu.Vulkan/` |

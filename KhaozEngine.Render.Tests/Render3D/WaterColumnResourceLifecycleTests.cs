@@ -10,8 +10,169 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
-public sealed class WaterColumnResourceLifecycleTests
+public sealed partial class WaterColumnResourceLifecycleTests
 {
+    [Fact]
+    public void EagerWaterReadinessRefusalReleasesThePartialRendererAndAllowsRetry()
+    {
+        using var device = new FakeGpuDevice();
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        var output = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
+        var refusal = new GpuCompiledShaderUnsupportedException(
+            GpuCompiledShaderRefusal.CompiledProgramsUnavailable, "water.surface", "", factory.GetType());
+        factory.PipelineReadinessFailure = _ => refusal;
+        Assert.Same(refusal, Assert.Throws<GpuCompiledShaderUnsupportedException>(() =>
+            new WaterRenderer(device, output, retired)));
+        Assert.True(Assert.Single(factory.Pipelines).Disposed);
+        Assert.True(Assert.Single(factory.ShaderSets).Disposed);
+        Assert.NotEmpty(factory.Textures);
+        Assert.All(factory.Textures, texture => Assert.True(texture.Disposed));
+        Assert.NotEmpty(factory.Buffers);
+        Assert.All(factory.Buffers, buffer => Assert.True(buffer.Disposed));
+
+        factory.PipelineReadinessFailure = null;
+        using var water = new WaterRenderer(device, output, retired);
+        var active = Assert.Single(factory.Pipelines, pipeline => !pipeline.Disposed);
+        Assert.True(active.DeviceReady);
+        Assert.Equal("water.surface", active.Request!.Value.ProgramId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefusedNeutralColourUploadDrainsBeforeReleaseAndCanRetry(bool borrowShadows)
+    {
+        using var device = new FakeGpuDevice();
+        using var targets = new RenderResources(device, 96, 64, false);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
+        using var atlas = new FakeTexture(1, 1, 1, 1, GpuPixelFormat.R32Float);
+        using var sampler = new FakeSampler();
+        using var uniforms = new FakeBuffer(1024);
+        var shadows = borrowShadows ? ((IGpuTexture)atlas, (IGpuSampler)sampler, (IGpuBuffer)uniforms)
+            : ((IGpuTexture, IGpuSampler, IGpuBuffer)?)null;
+        var settings = new WaterSettings { SwellAmplitude = 0 };
+        WaterPlane[] planes = [new WaterPlane(0, 0, 0, 5)];
+        var frame = new FramePrepare(settings, planes, 0);
+        var refusal = new InvalidOperationException();
+        FakeTexture? refused = null;
+        bool drained = false, releasedAfterDrain = false;
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var borrowed = borrowShadows ? CreateRenderer() : null;
+        borrowed?.PrepareFrame(frame);
+        device.OnWaitForIdle = () => drained = true;
+        device.OnTextureUpload = (texture, _) =>
+        {
+            if (texture is not FakeTexture { Width: 1, Height: 1, Format: GpuPixelFormat.R8G8B8A8UNorm } candidate)
+                return;
+            refused = candidate;
+            candidate.OnDispose = () => releasedAfterDrain = drained;
+            throw refusal;
+        };
+
+        var failure = borrowShadows
+            ? Assert.Throws<InvalidOperationException>(() =>
+                borrowed!.PrepareOpticsFrame(targets, new FramePrepare(settings, planes, 0)))
+            : Assert.Throws<InvalidOperationException>(() => CreateRenderer());
+        Assert.Same(refusal, failure);
+        Assert.True(Assert.IsType<FakeTexture>(refused).Disposed);
+        Assert.True(releasedAfterDrain);
+        if (borrowed is not null)
+        {
+            Assert.Same(atlas, borrowed.ColumnShadows.ShadowAtlas);
+            Assert.Same(sampler, borrowed.ColumnShadows.ShadowSampler);
+            Assert.Same(uniforms, borrowed.ColumnShadows.FrameUniforms);
+            Assert.False(atlas.Disposed);
+            Assert.False(sampler.Disposed);
+            Assert.False(uniforms.Disposed);
+        }
+
+        device.OnTextureUpload = null;
+        using var standalone = borrowShadows ? null : CreateRenderer();
+        var retry = borrowed ?? standalone!;
+        retry.PrepareFrame(frame);
+        retry.PrepareOpticsFrame(targets, frame);
+        var set = Assert.Single(factory.ResourceSets, entry => entry.Resources.Length == 17);
+        var live = Assert.IsType<FakeTexture>(set.Bound("ColumnSceneColor"));
+        Assert.NotSame(refused, live);
+        Assert.False(live.Disposed);
+
+        WaterRenderer CreateRenderer() => new(device, targets.ColorDepthFB.Outputs, retired, columnShadows: shadows);
+    }
+
+    [Fact]
+    public void BathymetryReleaseFailureStillReleasesNeutralDepthAndCanRetry()
+    {
+        using var device = new FakeGpuDevice();
+        using var targets = new RenderResources(device, 96, 64, false);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var water = new WaterRenderer(device, targets.ColorDepthFB.Outputs, retired);
+        var frame = new FramePrepare(new WaterSettings { Bathymetry = new WaterBathymetry(8, 0, 0, 10) },
+            [new WaterPlane(0, 0, 0, 5)], 0);
+        water.PrepareFrame(frame);
+        water.PrepareOpticsFrame(targets, frame);
+        var active = Assert.IsType<FakeTexture>(Assert.Single(factory.ResourceSets, set => set.Resources.Length == 17).Bound("BathyTex"));
+        var neutral = Assert.Single(factory.Textures, texture => texture.Format == active.Format
+            && !texture.IsArray && texture.Width == 1 && texture.Usage == GpuTextureUsage.Sampled);
+        var first = new InvalidOperationException();
+        var later = new InvalidOperationException();
+        var pipeline = Assert.Single(factory.Pipelines);
+        bool laterAttempted = false;
+        active.OnDispose = () => throw first;
+        pipeline.OnDispose = () => { laterAttempted = true; throw later; };
+        Exception failure;
+        try { failure = Assert.Throws<InvalidOperationException>(water.Dispose); }
+        finally
+        {
+            active.OnDispose = null;
+            pipeline.OnDispose = null;
+        }
+        Assert.Same(first, failure);
+        Assert.True(laterAttempted);
+        Assert.True(neutral.Disposed);
+        Assert.False(active.Disposed);
+        water.Dispose();
+        Assert.True(active.Disposed);
+    }
+
+    [Fact]
+    public void OceanDrainFailureStillReleasesTheIdleArray()
+    {
+        using var device = new FakeGpuDevice();
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var water = new WaterRenderer(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), retired);
+        water.PrepareFrame(new FramePrepare(new WaterSettings(), [new WaterPlane(0, 0, 0, 5)], 0));
+        var idle = Assert.Single(factory.Textures, texture => texture.IsArray);
+        var refusal = new InvalidOperationException();
+        device.OnWaitForIdle = () => throw refusal;
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(water.Dispose));
+        device.OnWaitForIdle = null;
+        Assert.True(idle.Disposed);
+    }
+
+    [Fact]
+    public void BoundedDomainReleaseFailureKeepsTheOwnedBufferForRetry()
+    {
+        using var device = new FakeGpuDevice();
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var water = new WaterRenderer(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), retired);
+        var surface = new MeshHandle(1);
+        water.RegisterBoundedDomain(surface, WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]));
+        var domain = Assert.Single(factory.Buffers, buffer => buffer.Usage == GpuBufferUsage.StructuredBufferReadOnly);
+        var pipeline = Assert.Single(factory.Pipelines, entry => entry.Request?.Description.ResourceLayouts.Length == 2);
+        var refusal = new InvalidOperationException();
+        domain.OnDispose = () => throw refusal;
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(water.Dispose));
+        Assert.True(pipeline.Disposed);
+        domain.OnDispose = null;
+        water.Dispose();
+        Assert.True(domain.Disposed);
+        Assert.False(water.HasBoundedDomain(surface));
+    }
+
     [Fact]
     public void FreshSceneBorrowsShadowsWithoutWaterAllocationsOrRetirements()
     {

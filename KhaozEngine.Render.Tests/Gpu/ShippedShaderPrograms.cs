@@ -30,55 +30,15 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("PreparedFoliageDepthCutout", ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.FoliageDepthCutoutFrag);
             yield return new("PreparedFoliagePoint", ShaderSources.PreparedPointFoliageVert, ShaderSources.PointShadowRigidFrag);
             yield return new("FoliageOpaque", ShaderSources.FoliageVert, ShaderSources.FoliageOpaqueFrag, 10);
-            // The terrain pass. One half of decision S5's regression evidence: its interpolant ORDERING is what
-            // keeps the fragment-used outputs a gap-free prefix.
-            yield return new("Splat", ShaderSources.SplatVert, ShaderSources.SplatFrag, 6);
-            // The tile-world ground pass. Same lesson applied ahead of the incident: every interpolant it emits is
-            // read by the fragment, so its pixel-input block is gap-free by construction.
-            yield return new("TileGround", ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag, 6);
-            // Its relief variant (TileGroundRelief): the same vertex shader, so the same interpolants, with its own
-            // fragment and material set. Built only once a relief material loads.
-            yield return new("TileGroundRelief", ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefFrag, 6);
-            yield return new("TileGroundReliefHex", ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefHexFrag, 6);
 
             // Temporal variants (TEMPORAL-FOUNDATIONS-DESIGN section 3). Built only against a model target that carries
             // the motion attachment. VulkanShippedVertexLayoutTests builds one to capture them.
             yield return new("FoliageMotion", ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, 15);
             yield return new("FoliageOpaqueMotion", ShaderSources.FoliageMotionVert, ShaderSources.FoliageOpaqueMotionFrag, 10);
-            yield return new("SplatMotion", ShaderSources.SplatMotionVert, ShaderSources.SplatMotionFrag, 6);
-            yield return new("TileGroundMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundMotionFrag, 6);
-            yield return new("TileGroundReliefMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefMotionFrag, 6);
-            yield return new("TileGroundReliefHexMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefHexMotionFrag, 6);
-            // The silhouette's base pair is not in this catalog (a gap that predates this plan, see its issue). Its
-            // temporal variant is, with the pipeline and layout rows the binding tests need.
-            yield return new("SilhouetteMotion", ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag);
 
             yield return new("FoliageDepth", ShaderSources.FoliageDepthVert, ShaderSources.ShadowDepthFrag);
             yield return new("FoliageDepthCutout", ShaderSources.FoliageDepthVert, ShaderSources.FoliageDepthCutoutFrag);
 
-            // Render3D target outlines. Rigid masks cut interiors, skinned masks stay uncut, and both share a composite.
-            yield return new("TargetOutlineRigidFull",
-                ShaderSources.TargetOutlineMaskVert, ShaderSources.TargetOutlineRigidFullMaskFrag);
-            yield return new("TargetOutlineRigidVisible",
-                ShaderSources.TargetOutlineMaskVert, ShaderSources.TargetOutlineRigidVisibleMaskFrag);
-            yield return new("TargetOutlineComposite",
-                ShaderSources.FullscreenVert, ShaderSources.TargetOutlineCompositeFrag);
-            yield return new("TargetOutlineSkinnedFull",
-                ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineFullMaskFrag);
-            yield return new("TargetOutlineSkinnedVisible",
-                ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineVisibleMaskFrag);
-
-            // Render3D background and water.
-            yield return new("Water", ShaderSources.WaterVert, ShaderSources.WaterFrag);
-            // Built lazily, only for a scene that asks for the clipmap grid, but it ships and it compiles.
-            yield return new("WaterClipmap", ShaderSources.WaterClipmapVert, ShaderSources.WaterFrag);
-            yield return new("BoundedWater", ShaderSources.BoundedWaterVert, ShaderSources.BoundedWaterFrag);
-            yield return new("WaterTriangle", ShaderSources.WaterVert, ShaderSources.WaterTriangleFrag);
-            yield return new("WaterClipmapTriangle", ShaderSources.WaterClipmapVert, ShaderSources.WaterTriangleFrag);
-            // The underwater caustic passes: the surface field, the map subtract and the sun-view sheets.
-            yield return new("WaterSurfaceField", ShaderSources.WaterSurfaceFieldVert, ShaderSources.WaterSurfaceFieldFrag);
-            yield return new("WaterCausticSubtract", ShaderSources.WaterCausticSubtractVert, ShaderSources.WaterCausticSubtractFrag);
-            yield return new("WaterCausticSheet", ShaderSources.WaterCausticSheetVert, ShaderSources.WaterCausticSheetFrag);
 
             // Render3D fullscreen passes, all sharing FullscreenVert.
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);

@@ -19,17 +19,19 @@ public sealed class ShaderCutPixelIdentityGpuTests
     public void ShaderCutsPreserveEveryMainAttachmentAndTemporalHistoryBit()
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        int restored = 0;
-        using var baseline = new ShaderOverrideGpuDevice(context.GpuDevice, source =>
+        var oracle = GpuShaderBundle.FromAssembly(typeof(ShaderCutPixelIdentityGpuTests).Assembly)
+            .Get("groundOracle.tile-uncached");
+        bool usedOracle = false;
+        using var baseline = new ShaderOverrideGpuDevice(context.GpuDevice, static source => source, programRewrite: program =>
         {
-            string old = ShaderCutBaseline.RestoreTileSamples(source);
-            if (old != source) restored++;
-            return old;
+            if (program is not { Id: "ground.tile-motion", Variant: "visibility4" }) return program;
+            usedOracle = true;
+            return oracle;
         });
         byte[][] expected = Render(baseline);
         byte[][] actual = Render(context.GpuDevice);
         byte[][] control = Render(context.GpuDevice, changeMaterial: true);
-        Assert.True(restored > 0, "The baseline must compile the old tile-ground arithmetic.");
+        Assert.True(usedOracle);
         Assert.Equal(Frames * 9, expected.Length);
         Assert.Equal(expected.Length, actual.Length);
         for (int i = 0; i < expected.Length; i++) Assert.Equal(expected[i], actual[i]);

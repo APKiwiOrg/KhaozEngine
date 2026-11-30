@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using JoltSpike.Cost;
 using KhaozEngine.Physics;
@@ -13,48 +14,129 @@ public sealed class JoltCandidateIndexTests
     [Theory]
     [InlineData("tile")]
     [InlineData("active-dynamics")]
-    public void CostRecipeQueriesKeepLinearAdmissionAfterCaptureAndRefit(string scenario)
+    public void CostRecipeQueriesKeepLinearAdmissionOnTheLivePublication(string scenario)
     {
         var recipe = PhysicsCostRecipe.Read(CostFixtures.PathFor("physics-ticks.json"));
         Assert.Contains(scenario, recipe.Cases);
         var scene = new PhysicsCostScene(recipe, tile: scenario == "tile");
-        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { WorkerMode = JoltWorkerMode.Pool });
         scene.Install(world);
+        scene.Validate(scene.Replay(world, PhysicsCostTickInput.At(0)), 0);
+        var starts = scene.Agents.Select(agent => agent.Position.X).ToArray();
+        var body = scene.Bodies[0];
+        var earlier = Assert.Single(world.ReadCompletedLeafBounds().ToArray(), row => row.logical_id == (ulong)body.Value);
+
+        var sample = PhysicsCostTickInput.At(1);
+        scene.ApplyCommands(world, sample);
         world.Step(scene.TickSeconds);
-        PhysicsEvidenceSnapshot first;
-        using (var lease = world.AcquireQueryReadLease())
-            first = world.ReadProofSnapshot(lease)!;
-        world.Step(scene.TickSeconds);
-        using var afterStep = world.AcquireQueryReadLease();
-        var moved = world.ReadProofSnapshot(afterStep)!;
+        var later = Assert.Single(world.ReadCompletedLeafBounds().ToArray(), row => row.logical_id == (ulong)body.Value);
+        Assert.True(later.minimum.y < earlier.minimum.y);
+        Vector3 point = (JoltPhysicsWorld.Vector(later.minimum) + JoltPhysicsWorld.Vector(later.maximum)) * .5f;
+        point.Y = later.minimum.y;
+        PhysicsAabb boundary = new(point, point);
+        Assert.False(new PhysicsAabb(JoltPhysicsWorld.Vector(earlier.minimum),
+            JoltPhysicsWorld.Vector(earlier.maximum)).Intersects(boundary));
 
-        foreach (var agent in scene.Agents)
+        var meter = new JoltCostQueryMeter(world);
+        meter.Reset();
+        int audits = 0;
+        bool atBoundary = false;
+        var previous = PhysicsCandidateIndex.ExchangeAudit((installed, indexed, actual, linear) =>
         {
-            var start = agent.Position + Vector3.UnitY;
-            var probe = new CapsuleShape(PhysicsCostScene.Tuning.CapsuleRadius, .01f);
-            var proposal = new SupportFootprintProposal(probe, Pose.At(start), 2);
-            var request = new SupportFootprintRequest(new(start.X, start.Z), .25f, -.5f, .5f, .8f, .0001f,
-                proposal, proposal);
-            Assert.True(SupportFootprintBounds.TryCreate(request, out var bounds));
-            PhysicsAabb aperture = new(bounds.Minimum, bounds.Maximum);
-            AssertEquivalent(first, aperture, new(first.Generation, QueryFilter.StaticsOnly));
-            AssertEquivalent(moved, aperture, new(moved.Generation, QueryFilter.StaticsOnly));
-        }
-
-        for (int i = 0; i < moved.Leaves.Length; i++)
+            audits++;
+            Assert.True(indexed);
+            AssertAdmission(installed, actual, linear);
+            if (!atBoundary) return;
+            Assert.Equal(1, linear.Required);
+            if (linear.Status == PhysicsEvidenceStatus.Complete)
+                Assert.Equal(body.Value, installed[linear.Ordinals[0]].LogicalBodyId);
+        });
+        try
         {
-            ref readonly var leaf = ref moved.Leaves[i];
-            if (!leaf.Dynamic) continue;
-            var bounds = leaf.Bounds;
-            Assert.True(bounds.Lower.Y < first.Leaves[i].Bounds.Lower.Y);
-            var centre = (bounds.Lower + bounds.Upper) * .5f;
-            var point = centre with { Y = bounds.Lower.Y };
-            PhysicsAabb aperture = new(point, point);
-            AssertEquivalent(first, aperture, new(first.Generation, QueryFilter.DynamicsOnly));
-            AssertEquivalent(moved, aperture, new(moved.Generation, QueryFilter.DynamicsOnly));
-        }
+            Assert.Equal(recipe.ManagedAgents, scene.AdvanceAgents(meter, sample.Heading));
+            Assert.Equal(new JoltCostQueryMeter.QueryCounts(16, 16, 16, 8), meter.Counts);
+            Assert.Equal(meter.Counts.Footprints, meter.DistinctProposalPaths);
+            Assert.Equal(meter.Counts.Footprints, audits);
+            Assert.True(meter.CompleteFootprints);
+            for (int i = 0; i < starts.Length; i++)
+                Assert.True(scene.Agents[i].Position.X > starts[i]);
 
-        AssertEquivalent(moved, PhysicsAabb.AllFinite, new(moved.Generation));
+            atBoundary = true;
+            using var lease = world.AcquireQueryReadLease();
+            Span<int> candidates = stackalloc int[scene.Statics.Length + scene.Bodies.Length];
+            Assert.Equal(PhysicsEvidenceStatus.Complete, world.CollectLiveCandidatesForTests(lease, boundary,
+                QueryFilter.DynamicsOnly, candidates, out int required));
+            Assert.Equal(1, required);
+            Assert.Equal(PhysicsEvidenceStatus.CapacityExceeded, world.CollectLiveCandidatesForTests(lease, boundary,
+                QueryFilter.DynamicsOnly, Span<int>.Empty, out required));
+            Assert.Equal(1, required);
+            atBoundary = false;
+            Span<int> shortDestination = stackalloc int[] { -1 };
+            var sceneBounds = new PhysicsAabb(new(-16), new(64));
+            Assert.Equal(PhysicsEvidenceStatus.CapacityExceeded, world.CollectLiveCandidatesForTests(lease, sceneBounds,
+                QueryFilter.StaticsOnly, shortDestination, out required));
+            Assert.Equal(scene.Statics.Length, required);
+            Assert.Equal(-1, shortDestination[0]);
+            Assert.Equal(meter.Counts.Footprints + 3, audits);
+        }
+        finally { PhysicsCandidateIndex.ExchangeAudit(previous); }
+    }
+
+    [Fact]
+    public void CertifiedRayAndFeatureUseLinearAdmissionForUnboundedSelections()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var box = new BoxShape(new(1, .5f, 1));
+        var floor = world.AddStatic(box, Pose.At(new(0, -.5f, 0)));
+        world.AddStatic(box, Pose.At(new(3, -.5f, 0)));
+        world.AddStatic(box, Pose.At(new(-3, -.5f, 0)));
+        using var lease = world.AcquireQueryReadLease();
+        int audits = 0;
+        var previous = PhysicsCandidateIndex.ExchangeAudit((installed, indexed, actual, linear) =>
+        {
+            audits++;
+            Assert.Equal(3, installed.Length);
+            Assert.False(indexed);
+            AssertAdmission(installed, actual, linear);
+        });
+        try
+        {
+            Assert.Equal(PhysicsEvidenceStatus.Complete, world.RaycastStaticEvidence(lease, Vector3.UnitY,
+                -Vector3.UnitY, 2, out var hit, out _));
+            Assert.Equal(floor, hit?.Body);
+            Assert.Equal(1, audits);
+
+            Span<CapsuleIncidentFace> faces = stackalloc CapsuleIncidentFace[8];
+            var feature = world.QueryCapsuleFeature(lease, floor, new CapsuleShape(.25f, .5f),
+                Pose.At(new(0, .5f, 0)), .001f, faces, QueryFilter.StaticsOnly);
+            Assert.Equal(CapsuleFeatureStatus.Complete, feature.Status);
+            Assert.Equal(floor, feature.Target);
+            Assert.Equal(2, audits);
+        }
+        finally { PhysicsCandidateIndex.ExchangeAudit(previous); }
+    }
+
+    [Fact]
+    public void DisposalReleasesBothPublishedAndStagedIndexStorage()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
+        world.Step(1f / 60);
+        Assert.True(world.ReservedProofIndexLeaves >= 2);
+
+        world.Dispose();
+
+        Assert.Equal(0, world.ReservedProofIndexLeaves);
+    }
+
+    private static void AssertAdmission(ReadOnlySpan<AdmittedColliderLeaf> installed,
+        PhysicsCandidateAdmission actual, PhysicsCandidateAdmission linear)
+    {
+        Assert.Equal(linear.Status, actual.Status);
+        Assert.Equal(linear.Required, actual.Required);
+        Assert.Equal(linear.Ordinals.Length, actual.Ordinals.Length);
+        for (int i = 0; i < linear.Ordinals.Length; i++)
+            Assert.Equal(installed[linear.Ordinals[i]].Key, installed[actual.Ordinals[i]].Key);
     }
 
     [Fact]

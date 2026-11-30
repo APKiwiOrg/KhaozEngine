@@ -94,15 +94,17 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         }
     }
 
+    internal int ReservedIndexLeaves => _liveSnapshot.Index.ReservedLeaves + _staging.Index.ReservedLeaves;
+
     internal void Clear()
     {
         _shapes.Clear();
         _sources.Clear();
         _expected.Clear();
         _shapeTokens.Clear();
-        _staging.Stage(0, 0);
+        _staging.Release();
         _pendingBounds = [];
-        _liveSnapshot.Stage(0, 0);
+        _liveSnapshot.Release();
         _liveAvailable = false;
         _liveGeneration = -1;
     }

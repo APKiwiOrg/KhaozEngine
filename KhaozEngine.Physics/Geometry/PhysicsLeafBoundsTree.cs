@@ -20,6 +20,7 @@ internal sealed class PhysicsLeafBoundsTree
     private static readonly Comparison<Entry> CompareZ = static (a, b) => Compare(a.Centre.Z, b.Centre.Z, a.Leaf, b.Leaf);
 
     internal bool Ready => _leafCount >= 0;
+    internal int Capacity => _keys.Length;
 
     internal void Reserve(int count)
     {

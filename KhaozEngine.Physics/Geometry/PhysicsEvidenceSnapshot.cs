@@ -47,6 +47,14 @@ internal sealed class PhysicsEvidenceSnapshot
         return _leaves.AsSpan(0, count);
     }
 
+    internal void Release()
+    {
+        Index.Release();
+        _leaves = [];
+        _count = 0;
+        Generation = 0;
+    }
+
     internal void SortStagedLeaves() => Array.Sort(_leaves, 0, _count, ByInstalledKey);
 
     static readonly Comparer<AdmittedColliderLeaf> ByInstalledKey = Comparer<AdmittedColliderLeaf>.Create(

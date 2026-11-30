@@ -384,9 +384,10 @@ The first authenticated publication for an installed static leaf captures its re
 and footprint geometry. Later snapshots reuse those forms while the placement is bit-identical.
 Removal retires the installed form, and rebase rebuilds it in the new frame. Each footprint request
 still evaluates the proposal start, path and endpoints against that geometry. The publisher prepares
-separate bounds trees for static and moving leaves. Queries traverse overlapping bounds and restore
-installed leaf order after selection. The snapshot retains inadmissible leaves so selection refusals
-still apply outside the query bounds. Proposal and member evaluation share captured faces and heights
+separate bounds trees for static and moving leaves. Bounded queries traverse overlapping bounds and
+restore installed leaf order. Unbounded evidence selection scans the leaves once in installed order.
+Disposal releases index storage for both publication buffers. The snapshot retains inadmissible leaves
+so selection refusals still apply outside the query bounds. Proposal and member evaluation share faces and heights
 within the footprint capacity. Dense queries recycle proposal scratch per source and retain only
 member polygons between source walks. The workspace drops surplus polygons before returning to the pool. Queries borrow proof scratch
 per world and querying thread. The direct contact controller's read token identifies a single

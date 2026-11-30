@@ -210,6 +210,16 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
     internal int LastFootprintPolygonPeak => _footprintWorkspaces.LastPeakPolygons;
     internal int RetainedFootprintPolygons => _footprintWorkspaces.RetainedPolygons;
 
+    internal int ReservedProofIndexLeaves => _proofEvidence.ReservedIndexLeaves;
+
+    internal PhysicsEvidenceStatus CollectLiveCandidatesForTests(IPhysicsQueryLease lease, in PhysicsAabb bounds,
+        QueryFilter filter, Span<int> candidates, out int required)
+    {
+        using var read = EnterProof(null, lease);
+        var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
+        return PhysicsCandidateIndex.Collect(snapshot, bounds, Selection(null, filter), candidates, out required);
+    }
+
     internal PhysicsEvidenceSnapshot? ReadProofSnapshot(IPhysicsQueryLease lease)
     {
         using var read = EnterProof(null, lease);

@@ -257,8 +257,7 @@ internal sealed class SupportPolygon
 internal readonly record struct SupportPolygonSourceMap(Vector3 X, Vector3 Y, Vector3 Z,
     Vector3 Translation);
 
-/// <summary>Polygons reused across queries. Every polygon rented during one query stays valid until the next
-/// <see cref="Reset"/>, so members may hold them through the join pass.</summary>
+/// <summary>Compaction preserves the retained prefix until reset and makes discarded polygon rentals reusable.</summary>
 internal sealed class SupportPolygonPool
 {
     readonly List<SupportPolygon> _polygons = [];

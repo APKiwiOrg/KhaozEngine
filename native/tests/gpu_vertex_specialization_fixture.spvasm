@@ -3,11 +3,15 @@
                OpEntryPoint Vertex %vert "vert" %inputs %position
                OpEntryPoint Vertex %composite "composite" %other %position
                OpEntryPoint Vertex %logical "logical" %logical_inputs %position
+               OpEntryPoint Vertex %srem_entry "srem_overflow" %srem_inputs %position
+               OpEntryPoint Vertex %smod_entry "smod_overflow" %smod_inputs %position
                OpEntryPoint Fragment %frag "frag" %color
                OpExecutionMode %frag OriginUpperLeft
                OpDecorate %inputs Location 0
                OpDecorate %other Location 0
                OpDecorate %logical_inputs Location 0
+               OpDecorate %srem_inputs Location 0
+               OpDecorate %smod_inputs Location 0
                OpDecorate %position BuiltIn Position
                OpDecorate %color Location 0
                OpDecorate %base SpecId 1
@@ -35,17 +39,30 @@
      %is_one = OpSpecConstantOp %bool IEqual %modded %one_i
    %accepted = OpSpecConstantOp %bool LogicalAnd %negative %is_one
  %logical_len = OpSpecConstantOp %uint Select %accepted %length %one
+    %int_min = OpConstant %int -2147483648
+  %minus_one = OpConstant %int -1
+      %two_i = OpConstant %int 2
+  %srem_zero = OpSpecConstantOp %int SRem %int_min %minus_one
+   %srem_len = OpSpecConstantOp %int IAdd %srem_zero %two_i
+  %smod_zero = OpSpecConstantOp %int SMod %int_min %minus_one
+   %smod_len = OpSpecConstantOp %int IAdd %smod_zero %two_i
       %array = OpTypeArray %vec4f %length
   %alt_array = OpTypeArray %vec4f %extract
  %logic_array = OpTypeArray %vec4f %logical_len
+ %srem_array = OpTypeArray %vec4f %srem_len
+ %smod_array = OpTypeArray %vec4f %smod_len
     %p_array = OpTypePointer Input %array
 %p_alt_array = OpTypePointer Input %alt_array
 %p_logic_array = OpTypePointer Input %logic_array
+%p_srem_array = OpTypePointer Input %srem_array
+%p_smod_array = OpTypePointer Input %smod_array
        %p_in = OpTypePointer Input %vec4f
       %p_out = OpTypePointer Output %vec4f
      %inputs = OpVariable %p_array Input
       %other = OpVariable %p_alt_array Input
 %logical_inputs = OpVariable %p_logic_array Input
+%srem_inputs = OpVariable %p_srem_array Input
+%smod_inputs = OpVariable %p_smod_array Input
    %position = OpVariable %p_out Output
       %color = OpVariable %p_out Output
      %zero_f = OpConstant %float 0
@@ -79,6 +96,20 @@
    %logical1 = OpLoad %vec4f %logical_second
 %logical_sum = OpFAdd %vec4f %logical0 %logical1
                OpStore %position %logical_sum
+               OpReturn
+               OpFunctionEnd
+ %srem_entry = OpFunction %void None %fun
+ %srem_label = OpLabel
+ %srem_first = OpAccessChain %p_in %srem_inputs %zero
+ %srem_value = OpLoad %vec4f %srem_first
+               OpStore %position %srem_value
+               OpReturn
+               OpFunctionEnd
+ %smod_entry = OpFunction %void None %fun
+ %smod_label = OpLabel
+ %smod_first = OpAccessChain %p_in %smod_inputs %zero
+ %smod_value = OpLoad %vec4f %smod_first
+               OpStore %position %smod_value
                OpReturn
                OpFunctionEnd
        %frag = OpFunction %void None %fun

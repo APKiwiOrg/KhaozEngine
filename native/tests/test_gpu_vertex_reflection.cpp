@@ -1,3 +1,4 @@
+#include "gpu/abi.hpp"
 #include "gpu/abi_u32.hpp"
 #include "gpu/vulkan/vertex_shader_inputs.hpp"
 #include "gpu_geometry_shader_fixture.hpp"
@@ -137,5 +138,17 @@ TEST_SUITE("GpuAbi") {
         CHECK(inputs[1].location == 1u);
         CHECK(inputs[0].numeric == khaoz::vulkan::vertex_numeric_class::floating);
         CHECK(inputs[1].numeric == khaoz::vulkan::vertex_numeric_class::floating);
+
+        const auto refused = [](std::string_view entry_point) {
+            try {
+                (void)khaoz::vulkan::reflect_vertex_inputs(vertex_specialization_words, entry_point, 16);
+            } catch (const khaoz::gpu::refusal_error& refusal) {
+                return refusal.status == KHAOZ_ERROR_INVALID_ARGUMENT &&
+                       refusal.details.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT);
+            }
+            return false;
+        };
+        CHECK(refused("srem_overflow"));
+        CHECK(refused("smod_overflow"));
     }
 }

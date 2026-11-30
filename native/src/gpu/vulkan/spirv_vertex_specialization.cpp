@@ -131,10 +131,8 @@ uint64_t signed_division(spec_opcode operation, const std::array<scalar_default,
     const auto divisor = signed_value(args[1]);
     require_spirv(divisor != 0);
     const auto minimum = uint64_t{1} << (args[0].width - 1u);
-    if (args[0].bits == minimum && divisor == -1) {
-        require_spirv(operation != spec_opcode::s_div);
-        return 0;
-    }
+    // SPIR-V leaves SDiv, SRem and SMod undefined for the signed minimum over minus one.
+    require_spirv(args[0].bits != minimum || divisor != -1);
     if (operation == spec_opcode::s_div)
         return static_cast<uint64_t>(dividend / divisor);
     const auto remainder = dividend % divisor;

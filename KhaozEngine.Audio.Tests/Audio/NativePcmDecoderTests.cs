@@ -280,11 +280,11 @@ public sealed class NativePcmDecoderTests(ITestOutputHelper output)
         throw new InvalidOperationException("Decoded more samples than the fixture contains.");
     }
 
-    private sealed class AudioTestFiles : IDisposable
+    internal sealed class AudioTestFiles(string prefix = "音録-") : IDisposable
     {
         private readonly string _directory = Directory.CreateTempSubdirectory("khaoz-audio-").FullName;
 
-        public string PathFor(string asset) => Path.Combine(_directory, "音録-" + asset);
+        public string PathFor(string asset) => Path.Combine(_directory, prefix + asset);
 
         public void Dispose() => Directory.Delete(_directory, recursive: true);
     }

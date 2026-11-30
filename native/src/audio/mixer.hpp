@@ -27,6 +27,7 @@ class Mixer {
     khaoz_status clip_load(OpenResult opened, khaoz_audio_clip_result& result);
     khaoz_status clip_unload(khaoz_audio_clip clip, khaoz_audio_reason& reason);
     khaoz_status play(const khaoz_audio_play_desc& desc, bool loop, khaoz_audio_playback& playback);
+    khaoz_status one_shots_stop();
     khaoz_status loop_stop(khaoz_audio_playback playback, khaoz_audio_reason& reason);
     khaoz_status voice_update(khaoz_audio_playback playback, const khaoz_audio_voice_desc& desc,
                               khaoz_audio_reason& reason);

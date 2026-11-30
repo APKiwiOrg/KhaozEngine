@@ -690,16 +690,14 @@ namespace KhaozEngine.Showcase
             _panel = new Panel(default) { BorderThickness = 1f };
             _statusCard = new Panel(default) { BorderThickness = 1f };
 
-            // SFX: synth a couple of placeholder sounds into a temp dir, then load + play through the real OpenAL
-            // path (same recipe as the old input room). Falls back to a silent backend headless, so this never
-            // crashes the room.
-            string sfxDir = Path.Combine(Path.GetTempPath(), "ke-showcase-input-sfx");
-            Directory.CreateDirectory(sfxDir);
-            WavSynth.WriteTone(Path.Combine(sfxDir, "blip.wav"), 880f, 0.12f, Waveform.Sine);
-            WavSynth.WriteNoise(Path.Combine(sfxDir, "thud.wav"), 0.20f);
-            _audio = new AudioSystem();
+            string soundDir = Path.Combine(Path.GetTempPath(), "ke-showcase-input-audio");
+            Directory.CreateDirectory(soundDir);
+            WavSynth.WriteTone(Path.Combine(soundDir, "blip.wav"), 880f, 0.12f, Waveform.Sine);
+            WavSynth.WriteNoise(Path.Combine(soundDir, "thud.wav"), 0.20f);
+            WavSynth.WriteTone(Path.Combine(soundDir, "music.wav"), 220f, 48f, amplitude: 0.2f, attack: 40f);
+            _audio = new AudioSystem(new[] { "music" }) { MusicEnabled = false };
             _audio.RegisterSfxes(new[] { "blip", "thud" });
-            _audio.LoadContent(sfxDir);
+            _audio.LoadContent(soundDir);
             _audio.SetListener(Vector3.Zero, new Vector3(0, 0, -1), new Vector3(0, 1, 0));
         }
 
@@ -736,7 +734,7 @@ namespace KhaozEngine.Showcase
                 if (state.WasPressed(Key.D2)) _clock.TimeScale = 1f;
                 if (state.WasPressed(Key.D3)) _clock.TimeScale = 2f;
 
-                // SFX one-shots: Z = non-positional blip, X = positional thud 8 units to the listener's right.
+                if (state.WasPressed(Key.M)) _audio.MusicEnabled = !_audio.MusicEnabled;
                 if (state.WasPressed(Key.Z)) { _audio.PlaySfx("blip"); _lastSfx = "blip"; }
                 if (state.WasPressed(Key.X)) { _audio.PlaySfx3D("thud", new Vector3(8, 0, 0)); _lastSfx = "thud (3D)"; }
 

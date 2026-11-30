@@ -20655,10 +20655,10 @@ Rules:
 
 ## Audio (`KhaozEngine.Audio`)
 
-`AudioSystem` over a cross-platform OpenAL (Silk.NET.OpenAL) backend. Streaming music (WAV/OGG/MP3,
-one track via `PlayMode`, `CurrentTrack`/`TrackChanged`), sixteen one-shot SFX sources and four separate
-protected-loop slots, with optional 3D positioning (`PlaySfx`/`PlaySfx3D`/`TryPlayLoop`/`SetListener`).
-`LoadContent(directory)` and `Update()` per frame.
+`AudioSystem` streams WAV, OGG and MP3 music and plays one-shot and protected-loop SFX with optional
+3D positioning. Use `LoadContent(directory)` and call `Update()` per frame. OpenAL is the default.
+Set `KE_AUDIO_PROVIDER=native` before constructing the first audio system to try the
+[native desktop provider](../KhaozEngine.Audio/README.md#native-desktop-provider).
 
 **Threading: main-thread-only, and it throws if you get it wrong.** An `AudioSystem` belongs to the thread that
 constructed it, normally the thread pumping the frame loop. Its registries are plain dictionaries, sets and lists
@@ -20679,7 +20679,7 @@ the request in your own structure and issue the call from the main thread on the
 before attempting SFX, music and context cleanup in that order, attempts every cleanup even after an exception, and
 rethrows the first failure.
 
-**Output device changes follow themselves, as long as `Update` runs.** The OpenAL backend opens the system default
+**OpenAL output device following.** The OpenAL backend opens the system default
 output, and `Update` checks it once a second (about 0.4 ms per check on macOS). When the default output changes, or
 the device reports it was lost, the device is reopened in place on the new default. Context, sources and buffers
 survive the reopen, so a streaming track resumes where it was and nothing is reloaded. A reopen that fails is
@@ -20739,8 +20739,8 @@ member forwarding to the priority-free overload, so a game's own backend written
 simply ignores the priority.
 
 **Protected loops.** Register and load the same SFX key, then start a whole-buffer loop with
-`TryPlayLoop(in SfxLoopRequest)`. The stock OpenAL and null backends declare `LoopCapacity == 4`,
-separate from the unchanged sixteen-source one-shot pool. Ordinary effect pressure cannot steal loop
+`TryPlayLoop(in SfxLoopRequest)`. The built-in backends declare `LoopCapacity == 4`,
+separate from the sixteen-source one-shot pool. Ordinary effect pressure cannot steal loop
 sources. A full protected pool returns `Capacity` without changing existing playback. It does not borrow
 one-shot sources, expand, substitute a one-shot, queue a restart or silently reacquire a stopped loop.
 

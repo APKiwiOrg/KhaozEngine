@@ -2,6 +2,7 @@
 
 #include "audio/audio_file.hpp"
 #include "audio/mixer.hpp"
+#include "modeled_output.hpp"
 
 #include <algorithm>
 #include <array>
@@ -109,6 +110,81 @@ OutputBlock render(Mixer& mixer) {
     OutputBlock result{};
     mixer.consume(result);
     return result;
+}
+
+TEST_CASE("A default output loss retains queued samples and admits controls until replacement" *
+          doctest::test_suite("audio-output")) {
+    Mixer mixer(WorkerMode::manual);
+    auto modeled = std::make_unique<tests::ModeledOutput>(mixer);
+    auto& device = *modeled;
+    OutputFollower follower(std::move(modeled));
+    follower.poll();
+    auto before = status(mixer);
+    follower.report(before);
+    REQUIRE(before.device_available == 1);
+    CHECK(before.device_backend == KHAOZ_AUDIO_DEVICE_CORE_AUDIO);
+
+    khaoz_audio_asset_result asset{};
+    REQUIRE(mixer.music_start(OpenResult{std::make_unique<RampPcm>()}, 1, asset) == KHAOZ_OK);
+    REQUIRE(mixer.step_decode());
+    auto desc = play_desc(load(mixer));
+    desc.gain = 0.25F;
+    const auto loop = play(mixer, desc, true);
+    REQUIRE(mixer.step_mix());
+    REQUIRE(mixer.step_mix());
+    std::array<float, 2> frame{};
+    device.consume(frame);
+    CHECK(frame[0] == 0.0625F);
+    CHECK(frame[1] == -0.125F);
+
+    device.requested = KHAOZ_AUDIO_DEVICE_UNAVAILABLE;
+    follower.poll();
+    auto lost = status(mixer);
+    follower.report(lost);
+    CHECK(lost.device_available == 0);
+    CHECK(lost.device_backend == KHAOZ_AUDIO_DEVICE_UNAVAILABLE);
+    device.consume(frame);
+    CHECK(frame[0] == 0);
+    CHECK(status(mixer).sink_frames == 1);
+    khaoz_audio_voice_desc gain{};
+    gain.flags = KHAOZ_AUDIO_VOICE_GAIN;
+    gain.gain = 0.5F;
+    khaoz_audio_reason reason{};
+    REQUIRE(mixer.voice_update(loop, gain, reason) == KHAOZ_OK);
+    khaoz_audio_update_desc pause{};
+    pause.flags = KHAOZ_AUDIO_UPDATE_MUSIC_PAUSE | KHAOZ_AUDIO_UPDATE_MUSIC_GAIN;
+    pause.music_paused = 1;
+    pause.music_gain = 0.5F;
+    CHECK(status(mixer, pause).music_state == KHAOZ_AUDIO_MUSIC_PAUSED);
+
+    device.requested = KHAOZ_AUDIO_DEVICE_PULSE_AUDIO;
+    follower.poll();
+    auto recovered = status(mixer);
+    follower.report(recovered);
+    CHECK(recovered.device_available == 1);
+    CHECK(recovered.device_backend == KHAOZ_AUDIO_DEVICE_PULSE_AUDIO);
+    CHECK(recovered.active_loops == 1);
+    CHECK(recovered.music_state == KHAOZ_AUDIO_MUSIC_PAUSED);
+    CHECK(active(mixer, loop) == KHAOZ_OK);
+    device.consume(frame);
+    CHECK(frame[0] == 0.0625F + 1.0F / 1024);
+    CHECK(frame[1] == -0.125F + 1.0F / 1024);
+    std::array<float, (2 * block_frames - 2) * 2> rest{};
+    device.consume(rest);
+    REQUIRE(mixer.step_mix());
+    device.consume(frame);
+    CHECK(frame[0] == 0.125F);
+    CHECK(frame[1] == -0.25F);
+    std::array<float, (block_frames - 1) * 2> paused_tail{};
+    device.consume(paused_tail);
+    pause.flags = KHAOZ_AUDIO_UPDATE_MUSIC_PAUSE;
+    pause.music_paused = 0;
+    CHECK(status(mixer, pause).music_state == KHAOZ_AUDIO_MUSIC_PLAYING);
+    REQUIRE(mixer.step_mix());
+    device.consume(frame);
+    CHECK(frame[0] == 0.375F);
+    CHECK(frame[1] == 0);
+    CHECK(device.closed_before_open);
 }
 
 TEST_CASE("Saturated one-shots steal lowest priority in rotating order" * doctest::test_suite("audio-mixer")) {
@@ -260,6 +336,7 @@ TEST_CASE("Mono SFX match the pinned OpenAL Soft stereo speaker captures" * doct
         SpeakerCapture{{-5.656854249F, 0, 5.656854249F}, 0.098238751F, 0.009850411F},
         SpeakerCapture{{0, 0, 8}, 0.050542232F, 0.050542232F},
         SpeakerCapture{{0, 8, 0}, 0.0625F, 0.0625F},
+        SpeakerCapture{{0, 6.8F, 0}, 0.062495872F, 0.062495872F},
         SpeakerCapture{{4, 4, -4}, 0.019089794F, 0.113382846F},
         SpeakerCapture{{-0.0011077302F, 8.0F, -0.0008499913F}, 0.0625F, 0.0625F},
         SpeakerCapture{{-0.0011077302F, -8.0F, -0.0008499913F}, 0.0625F, 0.0625F},

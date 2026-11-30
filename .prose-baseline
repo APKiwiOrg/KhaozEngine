@@ -35,7 +35,7 @@
 # This file is per-repo and is NOT part of the verbatim template layer.
 
 822 CHANGELOG.md
-264 docs/USING-KHAOZENGINE.md
+263 docs/USING-KHAOZENGINE.md
 26 KhaozEngine.NetWorld/README.md
 21 docs/SECURITY-BASELINE.md
 21 KhaozEngine.Updates/README.md
@@ -46,10 +46,10 @@
 14 KhaozEngine.Game.Render3D/README.md
 13 docs/UPDATER.md
 13 KhaozEngine.Physics.Bepu/README.md
-9 docs/DEPENDENCY-SEAMS.md
 9 KhaozEngine.Netcode/README.md
 8 KhaozEngine.Benchmarks/README.md
 8 KhaozEngine.App/README.md
+7 docs/DEPENDENCY-SEAMS.md
 7 KhaozEngine.Replication/README.md
 6 tools/proxy-authoring/README.md
 6 docs/design/WATER-CLIPMAP-DESIGN-2026-07-27.md

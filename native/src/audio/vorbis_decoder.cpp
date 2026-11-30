@@ -20,7 +20,7 @@ class VorbisDecoder final : public Decoder {
 
     static size_t read_file(void* destination, size_t size, size_t count, void* source) noexcept {
         auto& decoder = *static_cast<VorbisDecoder*>(source);
-        return decoder.cancellation().stop_requested() ? 0 : decoder.file_->read(destination, size, count);
+        return decode_cancelled(decoder.cancellation()) ? 0 : decoder.file_->read(destination, size, count);
     }
 
   public:
@@ -69,7 +69,7 @@ class VorbisDecoder final : public Decoder {
         constexpr size_t max_frames_per_packet = 4096;
         const auto capacity = destination.size() / channels();
         uint32_t written = 0;
-        while (written < capacity && !cancellation().stop_requested()) {
+        while (written < capacity && !decode_cancelled(cancellation())) {
             // NVorbis exposes the first logical stream unless the caller switches streams explicitly.
             if (vorbis_.vd.eofflag != 0 && vorbis_synthesis_pcmout(&vorbis_.vd, nullptr) == 0) {
                 return {written, true};
@@ -103,7 +103,7 @@ class VorbisDecoder final : public Decoder {
             }
             written += count;
         }
-        return {written, cancellation().stop_requested()};
+        return {written, decode_cancelled(cancellation())};
     }
 };
 

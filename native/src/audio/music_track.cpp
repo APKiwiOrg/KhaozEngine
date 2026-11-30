@@ -4,10 +4,11 @@
 
 namespace khaoz::audio {
 
-MusicTrack::MusicTrack(std::unique_ptr<Decoder> decoder, float initial_gain, const std::stop_token& cancellation)
+MusicTrack::MusicTrack(std::unique_ptr<Decoder> decoder, float initial_gain,
+                       std::shared_ptr<const DecodeCancellation> cancellation)
     : sample_rate_(decoder->sample_rate()), channels_(decoder->channels()), decoder_(std::move(decoder)),
       gain(initial_gain) {
-    decoder_->set_cancellation(cancellation);
+    decoder_->set_cancellation(std::move(cancellation));
 }
 
 MusicBlock MusicTrack::read() {

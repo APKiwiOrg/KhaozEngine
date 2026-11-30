@@ -161,7 +161,7 @@ bool Mp3Stream::skip_leading_id3() noexcept {
 }
 
 bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrames count,
-                                      const std::stop_token& stop) noexcept {
+                                      const DecodeCancellation* cancellation) noexcept {
     const auto window = lookahead();
     const auto minimum = static_cast<size_t>(count);
     if (count == SyncFrames::search && free_format_bytes_ != 0 &&
@@ -173,7 +173,7 @@ bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrame
     size_t best_headers = 0;
     const auto first_size = mp3_header_bytes + candidate.side_info_bytes;
     for (size_t size = first_size; size < mp3_max_frame_bytes && size + candidate.padding < window.size(); ++size) {
-        if (stop.stop_requested()) {
+        if (decode_cancelled(cancellation)) {
             return false;
         }
         const auto run = measure_run(window, candidate, size);
@@ -190,16 +190,16 @@ bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrame
     return true;
 }
 
-std::optional<Mp3FrameHeader> Mp3Stream::find_frame_run(const std::stop_token& stop) noexcept {
-    while (!stop.stop_requested()) {
+std::optional<Mp3FrameHeader> Mp3Stream::find_frame_run(const DecodeCancellation* cancellation) noexcept {
+    while (!decode_cancelled(cancellation)) {
         const auto bytes = peek(mp3_header_bytes);
-        if (stop.stop_requested() || bytes.size() < mp3_header_bytes) {
+        if (decode_cancelled(cancellation) || bytes.size() < mp3_header_bytes) {
             break;
         }
         const auto header = parse_mp3_header(bytes.first<mp3_header_bytes>());
         if (header && (format_.sample_rate == 0 || format_.compatible_with(*header))) {
             if (header->unpadded_bytes == 0) {
-                if (find_free_format_size(*header, SyncFrames::search, stop)) {
+                if (find_free_format_size(*header, SyncFrames::search, cancellation)) {
                     return header;
                 }
             } else if (measure_run(lookahead(), *header, 0).complete >= static_cast<size_t>(SyncFrames::search)) {
@@ -231,20 +231,20 @@ Mp3Frame Mp3Stream::first_frame() noexcept {
     return next_frame();
 }
 
-Mp3Frame Mp3Stream::next_frame(const std::stop_token& stop) noexcept {
-    if (stop.stop_requested()) {
+Mp3Frame Mp3Stream::next_frame(const DecodeCancellation* cancellation) noexcept {
+    if (decode_cancelled(cancellation)) {
         return {};
     }
     auto header = header_at(0);
-    if (stop.stop_requested()) {
+    if (decode_cancelled(cancellation)) {
         return {};
     }
     if (!header || !format_.compatible_with(*header) ||
         (header->frame_size(free_format_bytes_) == 0 &&
-         !find_free_format_size(*header, SyncFrames::anchored_free_format, stop))) {
-        header = find_frame_run(stop);
+         !find_free_format_size(*header, SyncFrames::anchored_free_format, cancellation))) {
+        header = find_frame_run(cancellation);
     }
-    if (stop.stop_requested()) {
+    if (decode_cancelled(cancellation)) {
         return {};
     }
     if (!header) {

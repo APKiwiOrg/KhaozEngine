@@ -35,7 +35,7 @@ struct Mixer::State {
     std::condition_variable decoder_wake;
     bool closed = false;
     VoiceTable voices;
-    std::stop_source music_request{std::nostopstate};
+    std::shared_ptr<DecodeCancellation> music_request;
     std::shared_ptr<MusicTrack> music;
     OutputRing output;
     MixBlock block{};
@@ -56,7 +56,10 @@ struct Mixer::State {
     }
 
     std::shared_ptr<MusicTrack> retire_music_locked() noexcept {
-        music_request.request_stop();
+        if (music_request) {
+            music_request->store(true, std::memory_order_relaxed);
+            music_request.reset();
+        }
         return std::move(music);
     }
 
@@ -167,7 +170,7 @@ khaoz_status Mixer::music_start(MusicSource source, float gain, khaoz_audio_asse
     if (!valid_gain(gain)) {
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     }
-    const std::stop_source request;
+    const auto request = std::make_shared<DecodeCancellation>(false);
     std::shared_ptr<MusicTrack> released;
     {
         const std::lock_guard lock(state_->mutex);
@@ -185,13 +188,13 @@ khaoz_status Mixer::music_start(MusicSource source, float gain, khaoz_audio_asse
     if (inspected != KHAOZ_OK) {
         return inspected;
     }
-    auto candidate = std::make_shared<MusicTrack>(std::move(opened.decoder), gain, request.get_token());
+    auto candidate = std::make_shared<MusicTrack>(std::move(opened.decoder), gain, request);
     const auto prime = candidate->read();
     const std::lock_guard lock(state_->mutex);
     if (state_->closed) {
         return KHAOZ_ERROR_STALE_HANDLE;
     }
-    if (request.stop_requested()) {
+    if (decode_cancelled(request.get())) {
         result.reason = KHAOZ_AUDIO_REASON_SUPERSEDED;
         return KHAOZ_ERROR_FAULTED;
     }

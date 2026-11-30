@@ -8,9 +8,9 @@ different toolchains in separate processes.
 - `corpus.khaoz-shaders-migration.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
 `corpus.txt` covers the current GLSL shaders, including the water draws. Slang payloads use the
-[bundle hash tables](../shader-bundle-hashes) by assembly and family, including the Render3D
-effects, decal, model, shadow and water families. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes) describes the checks
-and update procedure.
+[bundle hash tables](../shader-bundle-hashes) by assembly and family. Render3D's ground table covers
+splat, plain tile, relief and hex relief. Its outline table covers silhouette hulls and rigid and skinned
+target outlines. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes) describes the checks and update procedure.
 
 The comparison had to happen this way. Section 2.3 result 4 of
 `docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md` measured that the two libraries corrupt each other

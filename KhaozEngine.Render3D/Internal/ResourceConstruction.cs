@@ -9,6 +9,8 @@ internal sealed class ResourceConstruction(Action? drain = null, Action<IDisposa
 {
     readonly List<IDisposable> _owned = [];
 
+    internal Action<IDisposable>? RollbackRelease => releaseOnRollback;
+
     internal T Own<T>(T resource) where T : IDisposable
     {
         _owned.Add(resource);

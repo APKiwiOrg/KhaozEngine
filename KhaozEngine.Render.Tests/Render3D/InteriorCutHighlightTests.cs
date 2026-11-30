@@ -24,8 +24,9 @@ public sealed class InteriorCutHighlightTests
         var factory = (FakeGpuResourceFactory)device.Factory;
         using var outline = new TargetOutlineRenderer(device,
             new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         using var silhouette = new SilhouetteRenderer(device, new GpuOutputDescription(null,
-            GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R16G16B16A16Float));
+            GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R16G16B16A16Float), retired);
         using var first = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
         using var second = factory.CreateTexture(GpuTextureDescription.Texture2D(2, 2,
@@ -51,8 +52,9 @@ public sealed class InteriorCutHighlightTests
         using var device = new FakeGpuDevice();
         using var outline = new TargetOutlineRenderer(device,
             new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         using var silhouette = new SilhouetteRenderer(device, new GpuOutputDescription(null,
-            GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R16G16B16A16Float));
+            GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R16G16B16A16Float), retired);
         using var vertices = device.Factory.CreateBuffer(new GpuBufferDescription(1024, GpuBufferUsage.VertexBuffer));
         using var indices = device.Factory.CreateBuffer(new GpuBufferDescription(64, GpuBufferUsage.IndexBuffer));
         using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,

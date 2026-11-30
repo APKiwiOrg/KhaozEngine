@@ -494,8 +494,8 @@ Set 0 appends `WaterVolumes` at binding 15 for rigid, foliage and CPU-skinned re
 and 6 for splat and tile ground, with `CausticMap` and `CausticSampler` on the next two bindings. The opaque foliage
 subset closes its gaps, placing the three at 10, 11 and 12. Appending preserves existing binding numbers.
 Direct3D 11 numbers registers across sets, so later sets' texture and sampler registers each move up by one.
-Bundled models, splat and all tile ground programs use `khaoz.watervolumes` for these reads across their
-variants. Their visibility output uses the same `sampleKeyShadow` result as lighting.
+Bundled models and ground programs use `khaoz.watervolumes` for these reads across their variants.
+Their visibility output uses the same `sampleKeyShadow` result as lighting.
 Foliage and pulled coverage use the GLSL lighting helpers. The GLSL variants keep each
 bound resource live in the emitted shader so optimization preserves the register layout. Scene and standalone
 lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation,
@@ -700,9 +700,10 @@ atlas. On refusal the live atlas stays bound. Rollback attempts a device drain b
 images because Vulkan may still have setup commands queued for them. After a successful replacement the
 old atlas and its receiver bindings retire through the scene queue.
 
-Failed constructors and unpublished candidates attempt each owned release. Cleanup reports secondary
-failures when possible and suppresses their propagation so the original refusal reaches the caller or
-the optional AO fallback. The AO refusal stays available on the scene and the ordinary frame continues
+Failed constructors and unpublished candidates roll back their owned resources. Effect construction transfers a
+failed release and the remaining rollback resources to the shared GPU retirement queue so it can retry them in
+dependency order. Cleanup reports secondary failures when possible and suppresses their propagation so the
+original refusal reaches the caller or the optional AO fallback. The AO refusal stays available on the scene and the ordinary frame continues
 if reporting fails. Published effect, decal, atmosphere and AO teardown attempts every owned child and
 rethrows the first release failure with its original stack. If a standalone pipeline replacement
 cannot dispose an outgoing handle, the renderer keeps ownership for a later disposal attempt.

@@ -36,8 +36,9 @@ public sealed class OutlineShaderBundleTests
         var factory = (FakeGpuResourceFactory)device.Factory;
         if (id.StartsWith("outline.silhouette", StringComparison.Ordinal))
         {
+            using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
             using var renderer = new SilhouetteRenderer(device, OutlineShaderFixtures.SilhouetteOutputs(
-                id == "outline.silhouette-motion", variant.Length != 0));
+                id == "outline.silhouette-motion", variant.Length != 0), retired);
             var pipeline = Assert.Single(factory.GraphicsPipelines,
                 request => request.Program is { } actual && actual.Id == id && actual.Variant == variant);
             Assert.Same(program, pipeline.Program);

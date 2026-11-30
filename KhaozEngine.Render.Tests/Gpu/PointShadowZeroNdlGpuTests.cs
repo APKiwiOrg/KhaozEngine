@@ -5,6 +5,7 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -13,24 +14,69 @@ public sealed class PointShadowZeroNdlGpuTests
 {
     const int W = 128, H = 96, Bands = 4;
     static readonly Vector3 Lamp = new(0f, 0.6f, 0f);
+    static readonly Lazy<GpuShaderBundle> Oracle = new(() =>
+        GpuShaderBundle.FromAssembly(typeof(PointShadowZeroNdlGpuTests).Assembly));
+    static readonly (string Id, string Variant)[] Receivers =
+    [
+        ("ground.splat", ""),
+        ("ground.splat-motion", "visibility4"),
+        ("ground.tile", ""),
+        ("ground.tile-motion", "visibility4"),
+        ("model.cpu-skinned-dissolve-motion", "visibility4"),
+        ("model.cpu-skinned-motion", "visibility4"),
+        ("model.rigid", ""),
+        ("model.rigid-dissolve", ""),
+        ("model.rigid-motion", "visibility4"),
+        ("model.skinned", ""),
+        ("model.skinned-dissolve", ""),
+        ("model.skinned-dissolve-motion", "visibility4"),
+        ("model.skinned-motion", "visibility4"),
+    ];
+
+    public static IEnumerable<object[]> ReceiverKeys() =>
+        Receivers.Select(receiver => new object[] { receiver.Id, receiver.Variant });
+
+    [Theory, MemberData(nameof(ReceiverKeys))]
+    public void UngatedReceiverChangesOnlyTheFragmentPayloads(string id, string variant)
+    {
+        var shipped = Render3DShaderBundle.Get(id, variant);
+        var ungated = UngatedReceiver(shipped);
+        Assert.Equal(shipped.Bindings, ungated.Bindings);
+        Assert.Equal(shipped.VertexPreciseMath, ungated.VertexPreciseMath);
+        Assert.Equal(shipped.Vertex.Spirv.ToArray(), ungated.Vertex.Spirv.ToArray());
+        Assert.Equal(shipped.Vertex.Msl, ungated.Vertex.Msl);
+        Assert.Equal(shipped.Vertex.Hlsl, ungated.Vertex.Hlsl);
+        Assert.False(shipped.Fragment.Spirv.Span.SequenceEqual(ungated.Fragment.Spirv.Span));
+        Assert.NotEqual(shipped.Fragment.Msl, ungated.Fragment.Msl);
+        Assert.NotEqual(shipped.Fragment.Hlsl, ungated.Fragment.Hlsl);
+    }
+
+    static GpuShaderProgram UngatedReceiver(GpuShaderProgram program) =>
+        Oracle.Value.Get("pointShadowOracle." + program.Id.Replace('.', '-'), program.Variant);
 
     // #1676. Compare real Render3D attachments against the ungated arithmetic, not a reimplemented light equation.
     [GpuFact]
     public void BandedZeroNdlKeepsEveryMainAttachmentBitIdentical()
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        bool restored = false;
-        using var ungated = new ShaderOverrideGpuDevice(context.GpuDevice, source =>
+        var restored = new HashSet<(string Id, string Variant)>();
+        using var ungated = new ShaderOverrideGpuDevice(context.GpuDevice, static source =>
         {
-            const string gate = "if (att > 0.0 && ndl > 0.0 && pointLight.ShadowParams.x >= 0.0)";
-            if (!source.Contains(gate, StringComparison.Ordinal)) return source;
-            restored = true;
-            return source.Replace(gate, "if (att > 0.0 && pointLight.ShadowParams.x >= 0.0)", StringComparison.Ordinal);
+            Assert.DoesNotContain("PointShadowMap", source, StringComparison.Ordinal);
+            return source;
+        }, programRewrite: program =>
+        {
+            if (!program.Bindings.Any(binding => binding.Name is "PointShadowMap" or "PointShadowTransientMap"))
+                return program;
+
+            var controlProgram = UngatedReceiver(program);
+            restored.Add((program.Id, program.Variant));
+            return controlProgram;
         });
         byte[][] expected = Render(ungated, true, out int zero, out int contributing);
         byte[][] actual = Render(context.GpuDevice, true, out _, out _);
         byte[][] control = Render(context.GpuDevice, false, out _, out _);
-        Assert.True(restored, "The control must restore the old filter condition.");
+        Assert.Equal(Receivers.Order(), restored.Order());
         Assert.True(zero > 0, "Receivers inside a shadowed light must reach banded NdotL exactly zero.");
         Assert.True(contributing > 0, "The same light must also contribute to visible receivers.");
         Assert.Equal(7, expected.Length); // Six main attachments and the sampled cascade colour atlas.

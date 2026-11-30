@@ -29,17 +29,16 @@ public sealed class GoldenSnapshotShaderTraceTests(ITestOutputHelper output)
     public void Golden3D_TexturedMeshUsesOnlyBundledShaders()
     {
         GpuBackendSelection selection = GpuBackendSelector.Resolve();
-        Assert.True(selection.WasPinnedByEnvironment, $"{GpuBackendSelector.EnvVarName} must select the GPU leg.");
+        var trace = new CompiledSceneShaderTrace(selection);
         var expected = MandatoryGraphicsPrograms.Select(id => Render3DShaderBundle.Get(id))
             .ToDictionary(program => (program.Id, program.Variant));
-        var trace = new CompiledSceneShaderTrace(selection.Backend);
         try
         {
             trace.Run(new GoldenSnapshotTests().Golden3D_TexturedMesh);
         }
         finally
         {
-            output.WriteLine($"Pinned backend {selection.Backend}");
+            output.WriteLine($"Resolved backend {selection.Backend} ({selection.Source})");
             int sequence = 0;
             foreach (GpuShaderRequest request in trace.Requests)
             {

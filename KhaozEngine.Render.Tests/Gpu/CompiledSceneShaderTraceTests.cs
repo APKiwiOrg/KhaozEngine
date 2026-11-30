@@ -21,6 +21,35 @@ public sealed class CompiledSceneShaderTraceTests
     static GpuShaderBundle Render3DBundle => GpuShaderBundle.FromAssembly(ShippedShaderBundles.For("KhaozEngine.Render3D"));
 
     [Theory]
+    [InlineData(null, GpuBackendKind.MetalNative)]
+    [InlineData("vulkan-native", GpuBackendKind.VulkanNative)]
+    public void Scene_trace_accepts_the_os_default_and_explicit_backend(string? envOverride, GpuBackendKind backend)
+    {
+        var selection = GpuBackendSelector.Resolve(envOverride, OSPlatformKind.MacOS, userPreference: null);
+        var trace = new CompiledSceneShaderTrace(selection);
+        var factory = FactoryWithoutDevice(backend);
+        var program = Render3DBundle.Get("post.blit");
+
+        trace.Run(() => Assert.Throws<BackendWorkStoppedException>(() => factory.CreateShaders(program)),
+            beforeBackend: _ => throw new BackendWorkStoppedException());
+
+        var request = Assert.Single(trace.Requests);
+        Assert.Equal((backend, program.Id), (request.Backend, request.ProgramId));
+    }
+
+    [Fact]
+    public void Scene_trace_reports_an_invalid_backend_override()
+    {
+        const string invalid = "vulcan";
+        var selection = GpuBackendSelector.Resolve(invalid, OSPlatformKind.MacOS, userPreference: null);
+
+        var refusal = Assert.Throws<ArgumentOutOfRangeException>(() => new CompiledSceneShaderTrace(selection));
+
+        Assert.Equal(GpuBackendSelector.EnvVarName, refusal.ParamName);
+        Assert.Equal(invalid, refusal.ActualValue);
+    }
+
+    [Theory]
     [InlineData(GpuBackendKind.VulkanNative, false)]
     [InlineData(GpuBackendKind.VulkanNative, true)]
     [InlineData(GpuBackendKind.Direct3D11Native, false)]

@@ -363,7 +363,7 @@ variant uses the decimal attachment slots, which gives each output a matching sh
 owners can load ordinary defaults at construction and defer motion sets until needed. It loads other keys
 from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
 [construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Each manifest lists
-the variants its programs use. Relief tile ground, foliage and pulled coverage still use `ModelVisibilityShaders`.
+the variants its programs use. Foliage and pulled coverage still use `ModelVisibilityShaders`.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
@@ -824,5 +824,6 @@ by default, so ordinary factory calls do not calculate request digests.
 The bundled-only trace checks the requested program key and target payload against shipped embedded
 entries. It records refusals before throwing, so a caught GLSL request still fails the trace. This covers
 eager and discarded shader requests before they contribute to a pipeline's construction identity.
-The textured mesh snapshot runs under this guard through capture and device drain. The test pins the
-backend and requires the default graphics programs from Render3D, including eager terrain, outline and water requests.
+The textured mesh snapshot runs under this guard through capture and device drain. The test checks
+requests against the resolved backend and requires the default graphics programs from Render3D,
+including eager terrain, outline and water requests.

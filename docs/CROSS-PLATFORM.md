@@ -944,10 +944,11 @@ boots and cannot serve the stale entry #614 is looking for. It is on the switch 
 emission to every test in a process, which a cacheless A/B has to be able to rule out, and because a run
 described as cacheless that still memoized would be describing itself falsely.
 
-A normal Vulkan dispatch also verifies its front-end disk cache in three fresh test processes. A temporary
-cache starts cold, the next process reuses it, and a third disables both caching layers. Compiler counters
-must show work only in the first cold scene, no work in the warm process, and work in both disabled-cache
-scenes. `disableGpuDiskCache` skips this separate cache-on exercise so its requested run stays cacheless.
+A normal Vulkan dispatch also verifies its front-end disk cache in three fresh test processes. Each requests
+the same raw vertex and fragment shader pair twice with the process memo disabled. The compiler counters
+must show two stage compiles on the first cold request, zero in the warm process, and two per request when
+the disk cache is disabled. Scene construction has its own zero-GLSL-compile checks on shared and fresh
+devices. `disableGpuDiskCache` skips the separate cache-on exercise so its requested run stays cacheless.
 The cacheless dispatch exists for [#614](https://github.com/APKiwiOrg/KhaozEngine/issues/614), where the metal-native leg fails
 roughly one varying GPU test per boot on the hosted paravirtual adapter, bit-identically wrong when it is
 wrong, while the same commit passes on real Metal locally. A warm

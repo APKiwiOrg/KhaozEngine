@@ -16,6 +16,13 @@ internal sealed class CompiledSceneShaderTrace(GpuBackendKind expectedBackend)
     readonly ConcurrentQueue<GpuShaderRequest> _requests = new();
     readonly ConcurrentQueue<CompiledSceneShaderRefusalException> _refusals = new();
 
+    internal CompiledSceneShaderTrace(GpuBackendSelection selection) : this(selection.Backend)
+    {
+        if (selection.Source == GpuBackendSource.UnrecognizedOverride)
+            throw new ArgumentOutOfRangeException(GpuBackendSelector.EnvVarName, selection.RequestedOverride,
+                "Unrecognized graphics backend override.");
+    }
+
     internal IReadOnlyList<GpuShaderRequest> Requests => _requests.ToArray();
 
     internal void Run(Action capture, Action<GpuShaderRequest>? beforeBackend = null)
@@ -86,7 +93,7 @@ public enum CompiledSceneShaderRefusal
 
 internal sealed class CompiledSceneShaderRefusalException(
     CompiledSceneShaderRefusal reason, GpuShaderRequest request, GpuBackendKind expectedBackend)
-    : InvalidOperationException($"Shader request refused ({reason}) on {request.Backend}, pinned to {expectedBackend}. "
+    : InvalidOperationException($"Shader request refused ({reason}) on {request.Backend}, expected {expectedBackend}. "
         + $"{request.Route} {request.ProgramId}/{request.Variant}: "
         + string.Join(", ", request.Stages.Select(stage => $"{stage.Stage}/{stage.EntryPoint}={stage.Payload.Sha256}")))
 {

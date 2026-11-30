@@ -10,6 +10,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <KhaozStageNativeAssets>true</KhaozStageNativeAssets>
   </PropertyGroup>
   <ItemGroup>
     <!-- Window/Dock icon: the KhaozEngine brand mark, linked from the committed generated pack (one
@@ -76,5 +77,4 @@
     <ProjectReference Include="../KhaozEngine.Particles/KhaozEngine.Particles.csproj" />
     <ProjectReference Include="../KhaozEngine.Particles.Render3D/KhaozEngine.Particles.Render3D.csproj" />
   </ItemGroup>
-  <Import Project="../build/StageNativeAssets.targets" />
 </Project>

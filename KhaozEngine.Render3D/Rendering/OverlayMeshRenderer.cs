@@ -202,11 +202,11 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            if (_ownsRetired) _retired.Dispose();
-            _set?.Dispose();
-            _pipelines.Dispose();
-            _layout.Dispose();
-            _ubo?.Dispose();
+            var release = new ResourceRelease();
+            if (_ownsRetired && !release.TryFree(_retired) && _retired.PendingCount > 0)
+                release.ThrowIfFailed();
+            release.FreeEach(_set, _pipelines, _layout, _ubo);
+            release.ThrowIfFailed();
         }
     }
 }

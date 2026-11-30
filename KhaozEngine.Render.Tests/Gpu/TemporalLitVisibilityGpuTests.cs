@@ -152,36 +152,57 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
     }
 
     [GpuTheory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void PreserverColorMatchesWithOrdinaryAndMotionOutputs(int writer)
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    public void PreserverColorMatchesWithOrdinaryAndMotionOutputs(int writer, bool visibility)
     {
-        Identity();
+        using var limited = visibility ? null : new LitVisibilityGpuScene(4);
+        var fixture = limited ?? stage;
+        output.WriteLine($"{fixture.Device.Backend} {fixture.Device.Capabilities.DeviceName}");
 
         float[] CaptureModelColor(bool motion, bool draw)
         {
-            stage.Configure(motion);
-            stage.Scene.Post.Hdr.Enabled = true;
+            fixture.Configure(motion);
+            fixture.Scene.Post.Hdr.Enabled = true;
             if (motion)
             {
-                stage.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
-                stage.Scene.Post.Temporal.Upscale = TemporalUpscale.Native;
+                fixture.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+                fixture.Scene.Post.Temporal.Upscale = TemporalUpscale.Native;
             }
 
-            stage.Capture(s => { if (draw) s.Preserver(writer); });
-            if (motion) stage.Capture(_ => { }, begin: false);
-            Assert.Equal(Vector2.Zero, stage.Scene.CurrentFrameView.JitterPixels);
-            Assert.Equal(motion, stage.Scene.MotionResourcesForTests is not null);
-            return TemporalTextureIo.Read(stage.Device, stage.Scene.ColorTargetsForTests.ColorTex);
+            IGpuFramebuffer? modelTarget = null;
+            Color ObserveModelClear(IGpuFramebuffer framebuffer, uint slot, Color original)
+            {
+                if (slot == 2) modelTarget = framebuffer;
+                return original;
+            }
+
+            fixture.Capture(s => { if (draw) s.Preserver(writer); }, mapColorClear: ObserveModelClear);
+            if (motion) fixture.Capture(_ => { }, begin: false, mapColorClear: ObserveModelClear);
+            Assert.Equal(Vector2.Zero, fixture.Scene.CurrentFrameView.JitterPixels);
+            Assert.Equal(motion, fixture.Scene.MotionResourcesForTests is not null);
+            Assert.NotNull(modelTarget);
+            GpuPixelFormat[] expected =
+            [
+                GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R32Float,
+                .. motion ? new[] { GpuPixelFormat.R16G16Float } : Array.Empty<GpuPixelFormat>(),
+                .. visibility ? new[] { GpuPixelFormat.R8UNorm } : Array.Empty<GpuPixelFormat>(),
+            ];
+            Assert.Equal(expected, modelTarget.Outputs.Colour);
+            return TemporalTextureIo.Read(fixture.Device, fixture.Scene.ColorTargetsForTests.ColorTex);
         }
 
         float[] empty = CaptureModelColor(motion: false, draw: false);
         float[] ordinary = CaptureModelColor(motion: false, draw: true);
-        var ordinaryProjection = stage.Scene.CurrentFrameView.JitteredViewProjection;
+        var ordinaryProjection = fixture.Scene.CurrentFrameView.JitteredViewProjection;
         float[] motion = CaptureModelColor(motion: true, draw: true);
-        Assert.Equal(ordinaryProjection, stage.Scene.CurrentFrameView.JitteredViewProjection);
+        Assert.Equal(ordinaryProjection, fixture.Scene.CurrentFrameView.JitteredViewProjection);
         Assert.False(empty.SequenceEqual(ordinary));
         Assert.Equal(ordinary, motion);
     }

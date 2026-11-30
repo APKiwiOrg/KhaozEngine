@@ -488,15 +488,9 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _set?.Dispose();
-            _ambientBlobPipeline?.Dispose();
-            _ambientBlobShaders?.Dispose();
-            _alphaPipe.Dispose(); _additivePipe.Dispose();
-            _voidAlphaPipe.Dispose(); _voidAdditivePipe.Dispose();
-            _layout.Dispose(); _shaders.Dispose();
-            _frameUbo.Dispose();
-            _instances?.Dispose();
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            ResourceRelease.DisposeAll(_set, _ambientBlobPipeline, _ambientBlobShaders, _alphaPipe, _additivePipe,
+                _voidAlphaPipe, _voidAdditivePipe, _layout, _shaders, _frameUbo, _instances,
+                _ownsAtmosphere ? _atmosphere : null);
         }
     }
 }

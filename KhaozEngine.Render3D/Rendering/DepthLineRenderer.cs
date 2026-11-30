@@ -24,6 +24,7 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceSet _set;
         readonly IGpuShaderSet _shaders;
         IGpuPipeline _pipeline;                // rebuilt by SetOutputs when the target sample count (MSAA) changes
+        List<IDisposable>? _failedRetirements;
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
@@ -51,7 +52,9 @@ namespace KhaozEngine.Render3D.Rendering
             construction.Commit();
             var outgoing = _pipeline;
             _pipeline = replacement;
-            ResourceRetirement.Free(outgoing, retired);
+            var release = new ResourceRelease();
+            release.FreeOrKeep(outgoing, retired, ref _failedRetirements);
+            release.ThrowIfFailed();
         }
 
         IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription targetOutput)
@@ -106,12 +109,11 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _pipeline.Dispose();
-            _shaders.Dispose();
-            _set.Dispose();
-            _layout.Dispose();
-            _ubo.Dispose();
-            _vb?.Dispose();
+            var release = new ResourceRelease();
+            release.TryFree(_pipeline);
+            release.Retry(_failedRetirements);
+            release.FreeEach(_shaders, _set, _layout, _ubo, _vb);
+            release.ThrowIfFailed();
         }
     }
 }

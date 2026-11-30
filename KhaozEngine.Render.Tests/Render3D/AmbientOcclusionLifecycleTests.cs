@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -50,12 +51,13 @@ public sealed class AmbientOcclusionLifecycleTests
     }
 
     [Theory]
-    [InlineData("ao.composite", "", null)]
-    [InlineData("decal.ground", "ambient-blob", null)]
-    [InlineData("ao.composite", "", "ao.horizon")]
-    [InlineData("decal.ground", "ambient-blob", "ao.composite")]
+    [InlineData("ao.composite", "", null, false)]
+    [InlineData("decal.ground", "ambient-blob", null, false)]
+    [InlineData("ao.composite", "", "ao.horizon", false)]
+    [InlineData("decal.ground", "ambient-blob", "ao.composite", false)]
+    [InlineData("decal.ground", "ambient-blob", null, true)]
     public void AoPipelineRefusalFreesTheCandidateAndAllowsAnOrdinaryFrameBeforeRetry(
-        string id, string variant, string? refusedDisposal)
+        string id, string variant, string? refusedDisposal, bool refuseReadinessAndLogging)
     {
         using var rig = new HeadlessSceneRig();
         var factory = rig.Factory;
@@ -69,7 +71,8 @@ public sealed class AmbientOcclusionLifecycleTests
         int framebuffers = factory.Framebuffers.Count, shaders = factory.ShaderSets.Count;
         int pipelines = factory.Pipelines.Count;
         FakePipeline? cleanupPipeline = null;
-        factory.PipelineCreationFailure = description =>
+        var clock = new RefusalClock();
+        Exception? RefusePipeline(GpuPipelineDescription description)
         {
             if (description.ShaderSet is not FakeShaderSet { Program: { } program } ||
                 program.Id != id || program.Variant != variant)
@@ -79,14 +82,25 @@ public sealed class AmbientOcclusionLifecycleTests
                 cleanupPipeline = Assert.Single(factory.Pipelines.Skip(pipelines), p => p.Request?.ProgramId == refusedDisposal);
                 cleanupPipeline.OnDispose = () => ThrowPipelineDisposalFailure(new InvalidOperationException());
             }
+            clock.RefuseTimestamp = refuseReadinessAndLogging;
             return failure;
-        };
+        }
+        if (refuseReadinessAndLogging) factory.PipelineReadinessFailure = RefusePipeline;
+        else factory.PipelineCreationFailure = RefusePipeline;
 
         rig.Scene.Post.AmbientOcclusion.Enabled = true;
         commands.Clear();
-        rig.Frame(commands: commands);
+        using (var logs = new LogManager(new LoggerOptions { Synchronous = true, Clock = clock }))
+        using (Log.Use(logs))
+            rig.Frame(commands: commands);
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, rig.Scene.EffectiveAmbientOcclusion);
         Assert.Same(failure, rig.Scene.AmbientOcclusionFailure);
+        if (refuseReadinessAndLogging)
+        {
+            Assert.True(clock.TimestampRefused);
+            Assert.True(Assert.Single(factory.Pipelines.Skip(pipelines),
+                pipeline => pipeline.Request?.ProgramId == "decal.ground/ambient-blob").Disposed);
+        }
         Assert.Equal(0, rig.Scene.AmbientOcclusionTextureBytes);
         Assert.NotEmpty(factory.Textures.Skip(textures));
         Assert.NotEmpty(factory.Buffers.Skip(buffers));
@@ -116,6 +130,7 @@ public sealed class AmbientOcclusionLifecycleTests
         Assert.False(ordinaryTarget.Disposed);
 
         factory.PipelineCreationFailure = null;
+        factory.PipelineReadinessFailure = null;
         rig.Frame();
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, rig.Scene.EffectiveAmbientOcclusion);
         rig.Scene.Post.AmbientOcclusion.Enabled = false;
@@ -124,6 +139,22 @@ public sealed class AmbientOcclusionLifecycleTests
         rig.Frame();
         Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
         Assert.Null(rig.Scene.AmbientOcclusionFailure);
+    }
+
+    sealed class RefusalClock : IClock
+    {
+        internal bool RefuseTimestamp { get; set; }
+        internal bool TimestampRefused { get; private set; }
+
+        public DateTimeOffset Now
+        {
+            get
+            {
+                if (!RefuseTimestamp) return DateTimeOffset.UnixEpoch;
+                TimestampRefused = true;
+                throw new InvalidOperationException();
+            }
+        }
     }
 
     [Fact]

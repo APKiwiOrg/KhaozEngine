@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 
@@ -10,9 +11,10 @@ internal sealed class EffectModelPipelines : IDisposable
     readonly string _ordinaryId;
     readonly string _motionId;
     readonly CompiledModelOutputShaders _variants;
-    readonly IGpuShaderSet _ordinary;
+    IGpuShaderSet? _ordinary;
     IGpuShaderSet? _motion;
     EffectPipelineSet _active;
+    List<IDisposable>? _failedRetirements;
 
     internal EffectModelPipelines(IGpuResourceFactory factory, string ordinaryId, string motionId,
         in GpuOutputDescription outputs, out IGpuShaderSet selected)
@@ -22,8 +24,8 @@ internal sealed class EffectModelPipelines : IDisposable
         _motionId = motionId;
         using var construction = new ResourceConstruction();
         _variants = construction.Own(new CompiledModelOutputShaders(factory, Render3DShaderBundle.Source));
-        _ordinary = construction.Own(Create(ordinaryId));
-        selected = _variants.Select(outputs, ordinaryId, motionId, () => _ordinary,
+        var ordinary = _ordinary = construction.Own(Create(ordinaryId));
+        selected = _variants.Select(outputs, ordinaryId, motionId, () => ordinary,
             () => _motion ??= construction.Own(Create(motionId)));
         construction.Commit();
     }
@@ -41,24 +43,27 @@ internal sealed class EffectModelPipelines : IDisposable
     {
         using var construction = new ResourceConstruction();
         IGpuShaderSet? pendingMotion = _motion;
-        var candidate = _variants.Select(outputs, _ordinaryId, _motionId, () => _ordinary,
+        var candidate = _variants.Select(outputs, _ordinaryId, _motionId, () => _ordinary!,
             () => pendingMotion ??= construction.Own(Create(_motionId)), shaders => EffectPipelineSet.Build(shaders, primary, secondary));
         construction.Commit();
         _motion = pendingMotion;
-        candidate.Publish(ref _active, retired);
-        if (!ShadowVisibilityTargets.HasVisibility(outputs)) _variants.Release(retired);
-        if (MotionMath.IsTemporal(outputs)) return;
-        ResourceRetirement.Free(_motion, retired);
-        _motion = null;
+        var release = new ResourceRelease();
+        candidate.Publish(ref _active, retired, ref release, ref _failedRetirements);
+        if (!ShadowVisibilityTargets.HasVisibility(outputs)) _variants.Release(retired, ref release);
+        if (!MotionMath.IsTemporal(outputs)) release.Free(ref _motion, retired);
+        release.ThrowIfFailed();
     }
 
     IGpuShaderSet Create(string id) => _factory.CreateShaders(Render3DShaderBundle.Get(id));
 
     public void Dispose()
     {
-        _active.Release(null);
-        _variants.Dispose();
-        _motion?.Dispose();
-        _ordinary.Dispose();
+        var release = new ResourceRelease();
+        _active.Release(ref release);
+        release.Retry(_failedRetirements);
+        _variants.Release(null, ref release);
+        release.Free(ref _motion);
+        release.Free(ref _ordinary);
+        release.ThrowIfFailed();
     }
 }

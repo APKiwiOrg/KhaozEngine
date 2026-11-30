@@ -141,12 +141,7 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _pipelines.Dispose();
-            _layout.Dispose();
-            _ubo.Dispose();
-            _vb?.Dispose();
-            // _sampler is the device built-in (non-owning); do not dispose it.
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            ResourceRelease.DisposeAll(_pipelines, _layout, _ubo, _vb, _ownsAtmosphere ? _atmosphere : null);
         }
     }
 }

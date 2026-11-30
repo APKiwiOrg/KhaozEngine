@@ -674,7 +674,7 @@ shimmer from frame to frame. The bands a river shows sit short of focus, where t
 - An optional quality tier or reconfiguration with a correct image available tries its own creation at
   one boundary. A refusal releases the candidate resources, keeps the working path and reports the failure.
 - A refused request stays latched until the request changes, so a steady frame never retries it.
-- The consumer can read the refusal, and the scene logs it once.
+- The consumer can read the refusal, and the scene attempts to log it once.
 
 The cascade shadow layout, point shadow atlas, material anisotropy sampler, fine temporal history,
 opaque AO and display colour grading follow this rule. If a covered mesh's first-use AO variant fails,
@@ -693,8 +693,10 @@ leaves the caller's settings editable.
 
 Failed constructors and unpublished candidates attempt each owned release. Cleanup reports secondary
 failures when possible and suppresses their propagation so the original refusal reaches the caller or
-the optional AO fallback. Published AO disposal attempts every child and rethrows the first failure
-so the frame caller can see a failed retirement.
+the optional AO fallback. The AO refusal stays available on the scene and the ordinary frame continues
+if reporting fails. Published effect, decal, atmosphere and AO teardown attempts every owned child and
+rethrows the first release failure with its original stack. If a standalone pipeline replacement
+cannot dispose an outgoing handle, the renderer keeps ownership for a later disposal attempt.
 
 ## Where to look in the code
 

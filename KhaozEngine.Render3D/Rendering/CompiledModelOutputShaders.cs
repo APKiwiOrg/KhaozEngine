@@ -55,10 +55,13 @@ internal sealed class CompiledModelOutputShaders(IGpuResourceFactory factory, IG
 
     internal void Release(GpuRetireQueue? retired)
     {
-        foreach (var (shaders, _) in _sets.Values)
-            ResourceRetirement.Free(shaders, retired);
-        _sets.Clear();
+        var release = new ResourceRelease();
+        Release(retired, ref release);
+        release.ThrowIfFailed();
     }
+
+    internal void Release(GpuRetireQueue? retired, ref ResourceRelease release)
+        => release.FreeEntries(_sets, static entry => entry.Shaders, retired);
 
     public void Dispose() => Release(null);
 }

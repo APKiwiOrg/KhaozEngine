@@ -54,8 +54,7 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _overlay.Dispose();
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            ResourceRelease.DisposeAll(_overlay, _ownsAtmosphere ? _atmosphere : null);
         }
     }
 }

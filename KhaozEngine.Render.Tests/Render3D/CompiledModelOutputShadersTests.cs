@@ -137,6 +137,36 @@ public sealed class CompiledModelOutputShadersTests
     }
 
     [Fact]
+    public void Failed_shader_release_leaves_only_the_failed_key_owned_for_retry()
+    {
+        using var device = new FakeGpuDevice();
+        using var targets = MakeTargets(device, motion: false, visibility: true);
+        using var selector = new CompiledModelOutputShaders(device.Factory, Fixture.Value);
+        var outputs = targets.ModelFB.Outputs;
+        var failed = Assert.IsType<FakeShaderSet>(SelectExtra(selector, outputs));
+        var sibling = Assert.IsType<FakeShaderSet>(
+            selector.Select(outputs, Preserver, Motion, UnexpectedDefault, UnexpectedDefault));
+        var refusal = new InvalidOperationException();
+        failed.OnDispose = () => throw refusal;
+
+        try
+        {
+            Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() => selector.Release(null)));
+            Assert.True(sibling.Disposed);
+            Assert.False(failed.Disposed);
+            Assert.Same(failed, SelectExtra(selector, outputs));
+            Assert.NotSame(sibling, selector.Select(outputs, Preserver, Motion, UnexpectedDefault, UnexpectedDefault));
+        }
+        finally
+        {
+            failed.OnDispose = null;
+        }
+
+        selector.Dispose();
+        Assert.True(failed.Disposed);
+    }
+
+    [Fact]
     public void Ambient_eviction_waits_for_frame_completion_and_keeps_visibility_only_sets()
     {
         using var device = new GpuPerfTimestampTestDevice

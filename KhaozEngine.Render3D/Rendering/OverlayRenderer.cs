@@ -133,12 +133,13 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            foreach (var p in _pipelines) p.Dispose();
-            foreach (var set in _sets) set.Dispose();
-            _layout.Dispose();
-            _shaders.Dispose();
-            foreach (var ubo in _ubos) ubo.Dispose();
-            _vb?.Dispose();
+            var release = new ResourceRelease();
+            foreach (var pipeline in _pipelines) release.TryFree(pipeline);
+            foreach (var set in _sets) release.TryFree(set);
+            release.FreeEach(_layout, _shaders);
+            foreach (var ubo in _ubos) release.TryFree(ubo);
+            release.TryFree(_vb);
+            release.ThrowIfFailed();
         }
     }
 }

@@ -122,7 +122,8 @@ namespace KhaozEngine.Render3D.Rendering
         public void SetOutputs(GpuOutputDescription colorOutput)
         {
             var candidate = EffectPipelineSet.Build(_shaders, shaders => Pipe(_gd.Factory, colorOutput, shaders));
-            candidate.Publish(ref _pipelines, _retired);
+            _retired.Retire(_pipelines.Primary, _pipelines.Secondary, null);
+            _pipelines = candidate;
         }
 
         IGpuPipeline Pipe(IGpuResourceFactory f, GpuOutputDescription outputs, IGpuShaderSet shaders) =>
@@ -162,22 +163,13 @@ namespace KhaozEngine.Render3D.Rendering
         void EnsureBound(RenderResources res)
         {
             if (ReferenceEquals(_bound, res) && res.Generation == _boundGen) return;
-            ClearSets(_retired);   // queued draws retain their previous depth binding through completion
+            RetireSets(_retired);   // queued draws retain their previous depth binding through completion
             _bound = res; _boundGen = res.Generation;
         }
 
-        // Drop the set cache, freeing the sets through <paramref name="retire"/> when the caller has a retire queue
-        // and behind a device drain when it does not. A cached set may still be referenced by queued draws, which is
-        // why one of the two is mandatory. Rebinding and mid-life unload use the queue, teardown takes the drain.
-        void ClearSets(GpuRetireQueue? retire)
+        void RetireSets(GpuRetireQueue retired)
         {
-            if (_sets.Count == 0) return;
-            if (retire is null) _gd.WaitForIdle();
-            foreach (var kv in _sets)
-            {
-                if (retire is null) kv.Value.Dispose();
-                else retire.Retire(kv.Value);
-            }
+            foreach (var set in _sets.Values) retired.Retire(set);
             _sets.Clear();
         }
 
@@ -188,7 +180,7 @@ namespace KhaozEngine.Render3D.Rendering
         /// the stall that path was moved off
         /// (<see href="https://github.com/APKiwiOrg/KhaozEngine/issues/383">#383</see>). A scene that draws
         /// particles at all would have kept its per-unload drain otherwise, through here.</para></summary>
-        public void InvalidateTextureSets(GpuRetireQueue retire) => ClearSets(retire);
+        public void InvalidateTextureSets(GpuRetireQueue retire) => RetireSets(retire);
 
         // Get (creating + caching on first use) the resource set for one atlas pair. -1 indices (or a resolver that
         // returns null for a since-unloaded slot) fall back to the dummy textures. Binding order matches _layout.
@@ -362,14 +354,13 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            ClearSets(null);   // teardown, where a stall costs nothing
-            _dummyAtlas.Dispose();
-            _dummyMv.Dispose();
-            _pipelines.Release(null);
-            _layout.Dispose(); _shaders.Dispose();
-            _frameUbo.Dispose();
-            _instances?.Dispose();
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            if (_sets.Count > 0) _gd.WaitForIdle();
+            var release = new ResourceRelease();
+            release.FreeEntries(_sets, static set => set);
+            release.FreeEach(_dummyAtlas, _dummyMv);
+            _pipelines.Release(ref release);
+            release.FreeEach(_layout, _shaders, _frameUbo, _instances, _ownsAtmosphere ? _atmosphere : null);
+            release.ThrowIfFailed();
         }
     }
 }

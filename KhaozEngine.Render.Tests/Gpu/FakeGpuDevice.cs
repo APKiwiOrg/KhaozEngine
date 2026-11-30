@@ -508,8 +508,9 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>Whether the owner freed this program.</summary>
         internal bool Disposed { get; private set; }
 
+        internal Action? OnDispose { get; set; }
         internal int DisposeCount { get; private set; }
-        public void Dispose() { DisposeCount++; Disposed = true; }
+        public void Dispose() { OnDispose?.Invoke(); DisposeCount++; Disposed = true; }
     }
 
     internal readonly record struct FakeShaderRequest(string VertexGlsl, string FragmentGlsl, GpuShaderProgram? Program = null)

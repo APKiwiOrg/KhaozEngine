@@ -147,14 +147,8 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _pipelines.Dispose();
-            _set.Dispose();
-            _additiveSet.Dispose();
-            _layout.Dispose();
-            _ubo.Dispose();
-            _additiveUbo.Dispose();
-            _vb?.Dispose();
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            ResourceRelease.DisposeAll(_pipelines, _set, _additiveSet, _layout, _ubo, _additiveUbo, _vb,
+                _ownsAtmosphere ? _atmosphere : null);
         }
     }
 }

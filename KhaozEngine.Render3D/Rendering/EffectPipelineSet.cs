@@ -1,10 +1,11 @@
 using System;
+using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering;
 
-internal readonly record struct EffectPipelineSet(IGpuPipeline? Primary, IGpuPipeline? Secondary)
+internal record struct EffectPipelineSet(IGpuPipeline? Primary, IGpuPipeline? Secondary)
 {
     internal static EffectPipelineSet Build(IGpuShaderSet shaders, Func<IGpuShaderSet, IGpuPipeline> primary,
         Func<IGpuShaderSet, IGpuPipeline>? secondary = null)
@@ -16,16 +17,18 @@ internal readonly record struct EffectPipelineSet(IGpuPipeline? Primary, IGpuPip
         return new EffectPipelineSet(first, second);
     }
 
-    internal void Publish(ref EffectPipelineSet active, GpuRetireQueue? retired)
+    internal void Publish(ref EffectPipelineSet active, GpuRetireQueue? retired,
+        ref ResourceRelease release, ref List<IDisposable>? failed)
     {
         EffectPipelineSet outgoing = active;
         active = this;
-        outgoing.Release(retired);
+        release.FreeOrKeep(outgoing.Primary, retired, ref failed);
+        release.FreeOrKeep(outgoing.Secondary, retired, ref failed);
     }
 
-    internal void Release(GpuRetireQueue? retired)
+    internal void Release(ref ResourceRelease release)
     {
-        ResourceRetirement.Free(Primary, retired);
-        ResourceRetirement.Free(Secondary, retired);
+        if (release.TryFree(Primary)) Primary = null;
+        if (release.TryFree(Secondary)) Secondary = null;
     }
 }

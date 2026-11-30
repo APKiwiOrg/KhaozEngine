@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -165,4 +166,87 @@ public sealed class TransparentMotionPipelineTests
         Assert.All(working, pipeline => Assert.True(pipeline.Disposed));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedPrimaryReleaseStillFreesTheOtherTrailResources(bool duringReplacement)
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var target = new RenderResources(device, 8, 8, hdrColor: true);
+        target.Resize(8, 8, false, 1, false, true, motion: true, visibility: true);
+        int buffersBefore = factory.Buffers.Count;
+        int texturesBefore = factory.Textures.Count;
+        var trail = new TrailRenderer(device, ModelTargets.Temporal);
+        trail.SetOutputs(target.ModelFB.Outputs);
+
+        (FakePipeline Additive, FakePipeline Alpha) DrawPair()
+        {
+            using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { Steps = [] };
+            trail.SetFrameUniforms(commands, Matrix4x4.Identity);
+            trail.Draw(commands, [default], target.ModelFB, TrailBlend.Additive);
+            trail.Draw(commands, [default], target.ModelFB, TrailBlend.Alpha);
+            return (Assert.IsType<FakePipeline>(commands.Steps![0].Pipeline),
+                Assert.IsType<FakePipeline>(commands.Steps[1].Pipeline));
+        }
+
+        var outgoing = DrawPair();
+        var failure = new InvalidOperationException();
+        outgoing.Additive.OnDispose = () => ThrowTrailDisposalFailure(failure);
+        bool disposalAttempted = false;
+        try
+        {
+            var caught = Assert.Throws<InvalidOperationException>(() =>
+            {
+                if (duringReplacement) trail.SetOutputs(target.ModelFB.Outputs);
+                else
+                {
+                    disposalAttempted = true;
+                    trail.Dispose();
+                }
+            });
+            Assert.Same(failure, caught);
+            Assert.Contains(nameof(ThrowTrailDisposalFailure), caught.StackTrace);
+            Assert.False(outgoing.Additive.Disposed);
+            Assert.True(outgoing.Alpha.Disposed);
+
+            if (duringReplacement)
+            {
+                var active = DrawPair();
+                Assert.NotSame(outgoing.Additive, active.Additive);
+                Assert.NotSame(outgoing.Alpha, active.Alpha);
+                Assert.False(active.Additive.Disposed);
+                Assert.False(active.Alpha.Disposed);
+                outgoing.Additive.OnDispose = null;
+                disposalAttempted = true;
+                trail.Dispose();
+                Assert.True(outgoing.Additive.Disposed);
+                Assert.True(active.Additive.Disposed);
+                Assert.True(active.Alpha.Disposed);
+            }
+
+            Assert.NotEmpty(factory.ShaderSets);
+            Assert.All(factory.ShaderSets, shader => Assert.True(shader.Disposed));
+            Assert.NotEmpty(factory.ResourceSets);
+            Assert.All(factory.ResourceSets, set =>
+            {
+                Assert.True(set.Disposed);
+                Assert.True(Assert.IsType<FakeResourceLayout>(set.Layout).Disposed);
+            });
+            var buffers = factory.Buffers.Skip(buffersBefore).ToArray();
+            Assert.NotEmpty(buffers);
+            Assert.All(buffers, buffer => Assert.True(buffer.Disposed));
+            Assert.True(Assert.Single(factory.Textures.Skip(texturesBefore)).Disposed);
+            Assert.True(Assert.Single(factory.Samplers).Disposed);
+        }
+        finally
+        {
+            outgoing.Additive.OnDispose = null;
+            if (!disposalAttempted) trail.Dispose();
+            if (!outgoing.Additive.Disposed) outgoing.Additive.Dispose();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void ThrowTrailDisposalFailure(InvalidOperationException failure) => throw failure;
 }

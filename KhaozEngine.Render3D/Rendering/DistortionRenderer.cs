@@ -194,12 +194,7 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _set?.Dispose();
-            _pipeline.Dispose();
-            _layout.Dispose();
-            _shaders.Dispose();
-            _frameUbo.Dispose();
-            _instances?.Dispose();
+            ResourceRelease.DisposeAll(_set, _pipeline, _layout, _shaders, _frameUbo, _instances);
         }
     }
 }

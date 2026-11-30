@@ -1,6 +1,5 @@
 using System;
 using System.Numerics;
-using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
@@ -67,25 +66,10 @@ internal sealed class AtmosphereBindings : IDisposable
 
     public void Dispose()
     {
-        ExceptionDispatchInfo? firstFailure = null;
-        Release(SkySampler, ref _skySamplerReleased, ref firstFailure);
-        Release(SkyView, ref _skyViewReleased, ref firstFailure);
-        Release(Uniforms, ref _uniformsReleased, ref firstFailure);
-        firstFailure?.Throw();
-    }
-
-    static void Release(IDisposable resource, ref bool released, ref ExceptionDispatchInfo? firstFailure)
-    {
-        if (released) return;
-
-        try
-        {
-            resource.Dispose();
-            released = true;
-        }
-        catch (Exception failure)
-        {
-            firstFailure ??= ExceptionDispatchInfo.Capture(failure);
-        }
+        var release = new ResourceRelease();
+        if (!_skySamplerReleased) _skySamplerReleased = release.TryFree(SkySampler);
+        if (!_skyViewReleased) _skyViewReleased = release.TryFree(SkyView);
+        if (!_uniformsReleased) _uniformsReleased = release.TryFree(Uniforms);
+        release.ThrowIfFailed();
     }
 }

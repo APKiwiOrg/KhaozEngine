@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 
 namespace KhaozEngine.ShaderBuild;
 
@@ -31,7 +32,7 @@ public sealed class SlangCompiler
         _slangc = slangc;
         _sources = Path.Combine(workFolder, "src");
         _outputs = Path.Combine(workFolder, "out");
-        _diagnostics = diagnostics;
+        _diagnostics = TextWriter.Synchronized(diagnostics);
         Directory.CreateDirectory(_outputs);
         foreach (var original in Directory.EnumerateFiles(manifestFolder, "*.slang", SearchOption.AllDirectories))
         {
@@ -46,8 +47,13 @@ public sealed class SlangCompiler
     /// <summary>Compiles one entry point for one target, returning the code and its reflection JSON.</summary>
     public SlangOutput Compile(
         string source, string entryPoint, string stage, SlangTarget target, IReadOnlyDictionary<string, string> defines, bool preciseMath)
+        => Compile(source, entryPoint, stage, target, defines, preciseMath, _diagnostics);
+
+    internal SlangOutput Compile(
+        string source, string entryPoint, string stage, SlangTarget target, IReadOnlyDictionary<string, string> defines,
+        bool preciseMath, TextWriter diagnostics)
     {
-        var number = _next++;
+        var number = Interlocked.Increment(ref _next);
         var output = Path.Combine(_outputs, number + target switch { SlangTarget.Spirv => ".spv", SlangTarget.Metal => ".metal", _ => ".hlsl" });
         var reflection = Path.Combine(_outputs, number + ".json");
         var arguments = new List<string> { source.Replace('\\', '/'), "-I", _sources };
@@ -87,7 +93,7 @@ public sealed class SlangCompiler
                 ShaderBuildFailure.CompileFailed,
                 $"slangc failed compiling {entryPoint} ({stage}) for {target}:\n{text.TrimEnd()}");
         if (text.Trim().Length > 0)
-            _diagnostics.WriteLine(text.TrimEnd());
+            diagnostics.WriteLine(text.TrimEnd());
         return new SlangOutput(output, File.ReadAllBytes(output), File.ReadAllText(reflection));
     }
 

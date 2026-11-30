@@ -385,8 +385,14 @@ through a rename, so MSBuild never sees a half-written output. Design-time build
 ### Compiling
 
 The tool copies every `.slang` file under the manifest folder into a work folder with CRLF turned into LF, so a
-Windows checkout with `core.autocrlf` builds the same bundle bytes as an LF checkout. It then runs slangc once per
-entry point, variant and target, with each argument passed separately:
+Windows checkout with `core.autocrlf` builds the same bundle bytes as an LF checkout. Program variants compile
+concurrently, with one slangc process at a time per variant. The default limit is four variants or the available
+logical processor count, whichever is lower. Set `KHAOZ_SHADER_BUILD_JOBS` to a positive integer to change it.
+A value of `1` builds serially. An invalid value produces the `InvalidParallelism` refusal.
+
+The tool collects completed variants and their diagnostics in manifest order. The bundle writer keeps its
+canonical program and variant order. If several variants fail, the tool reports the first refusal in manifest
+order. Each compile runs slangc once per entry point and target, with each argument passed separately:
 
 - every call: `-I <staged root>` for imports, plus
   `-matrix-layout-column-major -line-directive-mode none -diagnostic-format vs -diagnostic-color never`.
@@ -400,9 +406,19 @@ entry point, variant and target, with each argument passed separately:
 The bundle is the same bytes on macOS, Linux and Windows for the same commit and pin, which the bundle hash test
 proves on every CI host.
 
-The first Render3D bundle, containing only `post.blit`, took 1.8 seconds on an Apple M2 Max in MSBuild's
-`KhaozBuildShaders` target timing. A Render3D shader build over 30 seconds on that machine warrants tracking
-parallel compilation as follow-up work.
+Render3D measurements on 2026-11-30 used an Apple M2 Max, slangc 2026.23 and required SPIR-V validation.
+Times come from the `KhaozBuildShaders` entry in MSBuild's target performance summary. The invocation counts
+in the table cover stage compiles. Each build that ran the tool also made one slangc version probe.
+
+```sh
+dotnet msbuild KhaozEngine.Render3D/KhaozEngine.Render3D.csproj -p:Configuration=Release -p:BuildProjectReferences=false -t:KhaozBuildShaders -v:n -clp:PerformanceSummary
+```
+
+| Input state | Serial baseline | Parallel |
+| --- | ---: | ---: |
+| Bundle removed | 85.320 s / 282 | 33.234 s / 282 |
+| One ambient occlusion input touched | 130.823 s / 282 | 37.298 s / 282 |
+| Unchanged | 2 ms / 0 | 1 ms / 0 |
 
 ### Failures
 

@@ -384,8 +384,9 @@ through a rename, so MSBuild never sees a half-written output. Design-time build
 
 When the target reruns, `$(IntermediateOutputPath)khaoz.shader-stages` holds the code, reflection and
 diagnostics from individual entry point and target compiles. The key includes the cache format, the shader tool
-assembly identity, the pinned slangc version, the compiler path, the host, the manifest root, the staged source
-paths, the compiler arguments and whether the SPIR-V output was validated. Temporary output paths are excluded
+assembly identity, the pinned slangc version and verified archive SHA-256, the compiler path, the host, the
+manifest root, the staged source paths, the compiler arguments and whether the SPIR-V output was validated.
+The archive digest covers the executable and its bundled libraries. Temporary output paths are excluded
 and the temporary include root is represented by its fixed role as the staging directory. Tracking source paths
 also invalidates entries when a newly added file can change how Slang resolves an import.
 
@@ -393,12 +394,14 @@ slangc emits each compile's dependencies through `-depfile`.
 A hit requires the same SHA-256 for each recorded, LF-normalized dependency and a matching hash for the entry
 itself. The tool recompiles missing or damaged entries and replaces them through a rename. It reruns SPIR-V
 validation when enabled, and runs the entry point, reflection agreement and Direct3D 11 linkage checks on cached
-outputs too. After assembling a bundle successfully, the tool prunes unused entries.
+outputs too. The tool holds cache ownership through the atomic bundle replacement and prunes unused entries
+after the replacement succeeds.
 [Slang dependency file writer](https://github.com/shader-slang/slang/blob/v2026.23/source/slang/slang-emit-dependency-file.cpp)
 
 The tool compiles a stage afresh if slangc reports a dependency outside the staged tree or diagnostics that
 refer to the temporary work folder. If another build owns the cache directory, the current build compiles
-directly. A direct invocation without `--cache-dir` compiles all stages.
+directly. A direct invocation without `--cache-dir` also compiles all stages. A version-checked `SLANGC`
+override compiles without stage caching because its version string cannot identify the executable and libraries.
 
 ### Compiling
 
@@ -425,22 +428,25 @@ passed separately:
 The bundle is the same bytes on macOS, Linux and Windows for the same commit and pin, which the bundle hash test
 proves on every CI host.
 
-Render3D measurements on 2026-11-30 used an Apple M2 Max, slangc 2026.23 and required SPIR-V validation.
-Times come from the `KhaozBuildShaders` entry in MSBuild's target performance summary. The invocation counts
-in the table cover stage compiles. Each build that ran the tool also made one slangc version probe.
+Four clean Render3D runs on 2026-11-30 used the same Release shader tool, four parallel jobs, the digest-verified
+slangc 2026.23 archive and required SPIR-V validation on a shared Apple M2 Max. Each run wrote a new bundle.
+Runs 1 and 3 supplied an empty directory with `--cache-dir`, and runs 2 and 4 omitted the argument. The
+numbers are wall times from `/usr/bin/time -p` around the shader tool invocation, with the load average
+recorded immediately before each invocation.
 
 ```sh
-dotnet msbuild KhaozEngine.Render3D/KhaozEngine.Render3D.csproj -p:Configuration=Release -p:BuildProjectReferences=false -t:KhaozBuildShaders -v:n -clp:PerformanceSummary
+KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet exec tools/KhaozEngine.ShaderBuild/bin/Release/net10.0/KhaozEngine.ShaderBuild.dll --manifest KhaozEngine.Render3D/Shaders/programs.json --out <bundle> --pins build/slangc.pins.json
 ```
 
-The cold cache run started with an empty stage cache. The shared host's one-minute load average ranged from
-10.56 to 36.21 across the runs.
+| Run | Stage cache | Wall time | Load average (1, 5, 15 min) |
+| ---: | --- | ---: | --- |
+| 1 | Empty | 30.40 s | 35.55, 20.35, 16.85 |
+| 2 | Disabled | 41.74 s | 48.33, 25.11, 18.71 |
+| 3 | Empty | 37.87 s | 26.65, 22.66, 18.14 |
+| 4 | Disabled | 41.41 s | 20.76, 21.85, 18.06 |
 
-| Input state | Serial baseline | Parallel | Parallel with stage cache |
-| --- | ---: | ---: | ---: |
-| Bundle removed | 85.320 s / 282 | 33.234 s / 282 | 76.523 s / 282 |
-| One ambient occlusion input touched | 130.823 s / 282 | 37.298 s / 282 | 14.989 s / 0 |
-| Unchanged | 2 ms / 0 | 1 ms / 0 | 1 ms / 0 |
+Both cache runs populated 282 entries, and all four bundles matched the pinned SHA-256. Total process CPU time
+was between 53.75 s and 55.29 s across all four runs. The wall times reflect changing host contention.
 
 ### Failures
 
@@ -455,8 +461,7 @@ runtime identifier (`osx-arm64`, `linux-x64`, `linux-arm64`, `win-x64`) it names
 SHA-256 and the executable's path inside the archive. Every bundle records the slangc version that built it.
 
 - `SLANGC` names a slangc executable to use instead of the download. The target passes it to the tool as
-  `--slangc`. The tool refuses an executable that does not report the pinned version, so an override can
-  never build a bundle that another machine could not reproduce.
+  `--slangc`. The tool checks that the override reports the pinned version before compiling.
 - Without `SLANGC`, the tool downloads the pinned archive, verifies its digest, and extracts it into the cache.
   A first build with no network fails with a message that names `SLANGC` and the pinned version, and
   leaves no partial cache behind.
@@ -464,7 +469,7 @@ SHA-256 and the executable's path inside the archive. Every bundle records the s
   application data folder: `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS and
   `$XDG_DATA_HOME` (else `~/.local/share`) on Linux.
 
-The cache holds one folder per version and host, `<cacheRoot>/<version>/<rid>/`. A download extracts into a
+The cache holds one folder per verified archive, `<cacheRoot>/sha256/<digest>/`. A download extracts into a
 `.staging-*` folder under the root and is published under `<cacheRoot>/.publish.lock`, an exclusive file lock
 that also serialises repairing a damaged folder. Concurrent builds into an empty cache may each download, but
 the first to take the lock publishes and the others reuse its folder, and no build reads a half-extracted
@@ -487,9 +492,9 @@ The Product CI Linux job and the `ci` workflow's build job run the tool tests, s
 [`slangc-cache`](../.github/actions/slangc-cache/action.yml) action, as do the build jobs that reach a
 shader-owning project in `cross-platform-gpu.yml`, `foliage-conformance.yml`, `gpu-hosted-bench.yml` and
 `tooling-validation.yml`. The shared manual stress workflow uses the normal pinned compiler download.
-The action points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and
-caches it keyed on the runner OS, architecture and the hash of the pin file, so a pin change starts a fresh
-cache. A job that checks the repository out below the workspace passes the pin file's path as `pins`, and a
+The action points `KHAOZ_SLANGC_CACHE` at a folder under the runner's temp directory and caches it keyed on
+the download layout, runner OS, architecture and pin file hash. A job that checks the repository out below
+the workspace passes the pin file's path as `pins`, and a
 job that may check out a ref from before the shader build skips the action when the ref lacks it. In a sharded
 GPU leg only the primary shard saves the cache, so a leg's shards never race to write one key. The tool tests
 resolve the real slangc inside the default test filter, so those jobs need network on a cache miss.

@@ -13,14 +13,21 @@ public static class ShaderBundleBuilder
     public static byte[] Build(string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics)
         => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder);
 
-    internal static byte[] Build(
-        string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
-        string? cacheDirectory)
-        => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder, cacheDirectory);
+    internal static void BuildToFile(
+        string manifestPath, ResolvedSlangc slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
+        string bundlePath, string? cacheDirectory)
+        => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder, cacheDirectory,
+            bytes => AtomicFile.WriteReplacing(bundlePath, bytes));
 
     internal static byte[] Build(
         string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
-        Action<string> removeWorkFolder, string? cacheDirectory = null)
+        Action<string> removeWorkFolder)
+        => Build(manifestPath, new ResolvedSlangc(slangc, ArchiveSha256: null), slangcVersion, environment, diagnostics,
+            removeWorkFolder, cacheDirectory: null, publish: null);
+
+    private static byte[] Build(
+        string manifestPath, ResolvedSlangc slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
+        Action<string> removeWorkFolder, string? cacheDirectory, Action<byte[]>? publish)
     {
         var manifest = ShaderManifest.Load(manifestPath);
         var degree = ShaderVariantCompiler.GetDegree(environment);
@@ -30,10 +37,11 @@ public static class ShaderBundleBuilder
         {
             var sources = new StagedSlangSources(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, work);
             using var cache = SlangStageCache.Open(cacheDirectory, sources, slangcVersion, slangc);
-            var compiler = new SlangCompiler(slangc, sources, work, diagnostics, cache);
+            var compiler = new SlangCompiler(slangc.Executable, sources, work, diagnostics, cache);
             var programs = ShaderVariantCompiler.Compile(manifest, degree, diagnostics,
                 (program, variant, buffered) => BuildVariant(compiler, validator, program, variant, buffered));
             var bundle = BundleWriter.Write(slangcVersion, programs);
+            publish?.Invoke(bundle);
             cache?.Prune();
             return bundle;
         }

@@ -24,20 +24,21 @@ internal sealed class SlangStageCache : IDisposable
     private readonly ConcurrentDictionary<string, string> _dependencyHashes = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _used = new(StringComparer.Ordinal);
 
-    private SlangStageCache(string directory, StagedSlangSources sources, string slangcVersion, string slangc, FileStream ownership)
+    private SlangStageCache(
+        string directory, StagedSlangSources sources, string slangcVersion, string slangc, string archiveSha256, FileStream ownership)
     {
         _directory = directory;
         _sources = sources;
         _canonicalSourceRoot = CanonicalDirectory(new DirectoryInfo(sources.Root));
         _context = Hash(JsonSerializer.SerializeToUtf8Bytes(new CacheContext(
-            FormatVersion, typeof(SlangStageCache).Module.ModuleVersionId, slangcVersion, slangc,
+            FormatVersion, typeof(SlangStageCache).Module.ModuleVersionId, slangcVersion, slangc, archiveSha256,
             RuntimeInformation.RuntimeIdentifier, sources.OriginalRoot, sources.RelativePaths.Order(StringComparer.Ordinal).ToArray())));
         _ownership = ownership;
     }
 
-    public static SlangStageCache? Open(string? directory, StagedSlangSources sources, string slangcVersion, string slangc)
+    public static SlangStageCache? Open(string? directory, StagedSlangSources sources, string slangcVersion, ResolvedSlangc slangc)
     {
-        if (directory is null)
+        if (directory is null || slangc.ArchiveSha256 is not { } archiveSha256)
             return null;
         directory = Path.GetFullPath(directory);
         Directory.CreateDirectory(directory);
@@ -54,7 +55,7 @@ internal sealed class SlangStageCache : IDisposable
         }
         try
         {
-            return new SlangStageCache(directory, sources, slangcVersion, slangc, ownership);
+            return new SlangStageCache(directory, sources, slangcVersion, slangc.Executable, archiveSha256, ownership);
         }
         catch
         {
@@ -167,7 +168,8 @@ internal sealed class SlangStageCache : IDisposable
         return Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
     }
 
-    private sealed record CacheContext(int Format, Guid Tool, string SlangVersion, string Slangc, string Host, string Root, string[] Sources);
+    private sealed record CacheContext(
+        int Format, Guid Tool, string SlangVersion, string Slangc, string ArchiveSha256, string Host, string Root, string[] Sources);
     private sealed record StageKey(string Context, bool Validated, string[] Arguments);
 }
 

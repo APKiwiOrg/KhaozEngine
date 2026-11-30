@@ -8,6 +8,7 @@ namespace KhaozEngine.Tests.ShaderBuild;
 
 public sealed class ShaderBundleCacheTests : IDisposable
 {
+    private static readonly string PinsPath = Path.Combine(AppContext.BaseDirectory, "slangc.pins.json");
     private readonly string _folder = Path.Combine(Path.GetTempPath(), $"khaozengine-stage-cache-tests-{Guid.NewGuid():N}");
     private string Cache => Path.Combine(_folder, "cache");
 
@@ -20,6 +21,7 @@ public sealed class ShaderBundleCacheTests : IDisposable
         var serial = BuildUncached(manifest, degree: "1");
         var parallel = BuildUncached(manifest, degree: "4");
         var cold = BuildCached(manifest);
+        Assert.NotEmpty(Directory.GetFiles(Cache, "*.stage"));
         var warm = BuildCached(manifest);
 
         Assert.Equal(serial, parallel);
@@ -67,27 +69,82 @@ public sealed class ShaderBundleCacheTests : IDisposable
         Assert.False(damaged.AsSpan().SequenceEqual(File.ReadAllBytes(entry)));
     }
 
+    [Fact]
+    public void A_same_version_compiler_replaced_at_the_override_path_is_used()
+    {
+        Directory.CreateDirectory(_folder);
+        var manifest = Path.Combine(AppContext.BaseDirectory, "Fixtures", "compute", "programs.json");
+        var compiler = Path.Combine(_folder, OperatingSystem.IsWindows() ? "slangc.cmd" : "slangc");
+        var pins = SlangcPins.Load(PinsPath);
+        var realCompiler = ResolvePinnedCompiler(pins);
+        File.WriteAllText(compiler, OperatingSystem.IsWindows()
+            ? $"@\"{realCompiler}\" %*\r\n"
+            : $"#!/bin/sh\nexec '{realCompiler.Replace("'", "'\\''", StringComparison.Ordinal)}' \"$@\"\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(compiler, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var output = Path.Combine(_folder, "bundle.json");
+        using var error = new StringWriter();
+        Assert.True(RunBuild(manifest, output, error, compiler) == 0, error.ToString());
+        var firstBundle = File.ReadAllBytes(output);
+
+        File.WriteAllText(compiler, OperatingSystem.IsWindows()
+            ? $"@if \"%~1\"==\"-version\" (echo {pins.Version}& exit /b 0)\r\n@exit /b 1\r\n"
+            : $"#!/bin/sh\nif [ \"$1\" = '-version' ]; then echo '{pins.Version}'; exit 0; fi\nexit 1\n");
+
+        Assert.Equal(1, RunBuild(manifest, output, error, compiler));
+        Assert.Equal(firstBundle, File.ReadAllBytes(output));
+    }
+
+    [Fact]
+    public void A_failed_bundle_replacement_preserves_unused_cache_entries()
+    {
+        var sources = BundleBuildTests.CopyFamilyFixture(Path.Combine(_folder, "sources"));
+        var manifest = Path.Combine(sources, "programs.json");
+        BuildCached(manifest);
+        var entries = Directory.GetFiles(Cache, "*.stage").Order(StringComparer.Ordinal).ToArray();
+        Assert.NotEmpty(entries);
+        File.WriteAllText(manifest, """{"programs":[]}""");
+        var blockedOutput = Path.Combine(_folder, "blocked-output");
+        Directory.CreateDirectory(blockedOutput);
+        using var error = new StringWriter();
+
+        Assert.Equal(2, RunBuild(manifest, blockedOutput, error));
+
+        Assert.Equal(entries, Directory.GetFiles(Cache, "*.stage").Order(StringComparer.Ordinal));
+        Assert.True(RunBuild(manifest, Path.Combine(_folder, "bundle.json"), error) == 0, error.ToString());
+        Assert.Empty(Directory.GetFiles(Cache, "*.stage"));
+    }
+
     private static byte[] BuildUncached(string manifest, string degree)
     {
-        var slangc = BundleBuildTests.PinnedSlangc.Value;
-        var pins = SlangcPins.Load(Path.Combine(AppContext.BaseDirectory, "slangc.pins.json"));
-        return ShaderBundleBuilder.Build(manifest, slangc, pins.Version,
+        var pins = SlangcPins.Load(PinsPath);
+        return ShaderBundleBuilder.Build(manifest, ResolvePinnedCompiler(pins), pins.Version,
             name => name == "KHAOZ_SHADER_BUILD_JOBS" ? degree : Environment.GetEnvironmentVariable(name), TextWriter.Null);
     }
+
+    private static string ResolvePinnedCompiler(SlangcPins pins) =>
+        SlangcResolver.Resolve(pins, slangcOverride: null, SlangcResolver.DefaultCacheRoot());
 
     private byte[] BuildCached(string manifest)
     {
         var output = Path.Combine(_folder, "bundle.json");
         using var error = new StringWriter();
-        var exit = Program.Run(
-            [
-                "--manifest", manifest, "--out", output,
-                "--pins", Path.Combine(AppContext.BaseDirectory, "slangc.pins.json"),
-                "--slangc", BundleBuildTests.PinnedSlangc.Value, "--cache-dir", Cache,
-            ],
-            TextWriter.Null, error);
+        var exit = RunBuild(manifest, output, error);
         Assert.True(exit == 0, error.ToString());
         return File.ReadAllBytes(output);
+    }
+
+    private int RunBuild(string manifest, string output, TextWriter error, string? compiler = null)
+    {
+        string? EnvironmentForBuild(string name) => name switch
+        {
+            "KHAOZ_SHADER_BUILD_JOBS" => "4",
+            SlangcResolver.OverrideVariable => compiler,
+            _ => Environment.GetEnvironmentVariable(name),
+        };
+        return Program.Run(
+            ["--manifest", manifest, "--out", output, "--pins", PinsPath, "--cache-dir", Cache],
+            TextWriter.Null, error, EnvironmentForBuild);
     }
 
     public void Dispose()

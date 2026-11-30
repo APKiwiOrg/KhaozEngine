@@ -12,7 +12,7 @@ internal static class Program
     private static int Main(string[] args) => Run(args, Console.Out, Console.Error);
 
     /// <summary>Exit 0 on success, 1 when slangc or spirv-val rejects a shader, 2 on any other refusal.</summary>
-    internal static int Run(string[] args, TextWriter output, TextWriter error)
+    internal static int Run(string[] args, TextWriter output, TextWriter error, Func<string, string?>? environment = null)
     {
         var options = ParseOptions(args);
         if (options is null
@@ -25,14 +25,14 @@ internal static class Program
         }
         try
         {
+            environment ??= Environment.GetEnvironmentVariable;
             var pins = SlangcPins.Load(pinsPath);
-            var slangc = SlangcResolver.Resolve(
+            var slangc = SlangcResolver.ResolveToolchain(
                 pins,
-                options.GetValueOrDefault("--slangc") ?? Environment.GetEnvironmentVariable(SlangcResolver.OverrideVariable),
-                SlangcResolver.DefaultCacheRoot());
-            var bytes = ShaderBundleBuilder.Build(manifest, slangc, pins.Version, Environment.GetEnvironmentVariable, error,
-                options.GetValueOrDefault("--cache-dir"));
-            AtomicFile.WriteReplacing(bundle, bytes);
+                options.GetValueOrDefault("--slangc") ?? environment(SlangcResolver.OverrideVariable),
+                SlangcResolver.DefaultCacheRoot(environment));
+            ShaderBundleBuilder.BuildToFile(manifest, slangc, pins.Version, environment, error,
+                bundle, options.GetValueOrDefault("--cache-dir"));
             output.WriteLine($"Wrote {bundle}");
             return 0;
         }

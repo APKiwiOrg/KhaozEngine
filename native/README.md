@@ -252,7 +252,9 @@ the stage artifact. Pack verification uses an isolated feed outside the checkout
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts on a successful Product CI run. If the stage is unavailable,
+a cache miss from matching artifacts on a successful Product CI run. A pull request run counts only
+when its head repository is this repository, because a fork's pull request runs the fork's workflow
+and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
 dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and
 validates the stage before packing. A host-only stage supports development builds and tests.
 

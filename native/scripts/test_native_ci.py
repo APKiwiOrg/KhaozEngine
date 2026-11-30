@@ -211,13 +211,13 @@ class NativeHandoffTests(unittest.TestCase):
             self.assertFalse(verify(run, newer))
 
     def test_pr_stage_refuses_incomplete_run_attempt_evidence(self):
-        for changes in ({"job_attempt": 1}, {"checkout_seen": False}, {"head_is_parent": False}):
+        for changes in ({"job_attempt": 1}, {"checkout_seen": False}, {"head_is_parent": False}, {"fork": True}):
             with self.subTest(changes=changes), self.pr_checkout_fixture(**changes) as (verify, run, source, _):
                 self.assertFalse(verify(run, source))
 
     @staticmethod
     @contextmanager
-    def pr_checkout_fixture(*, job_attempt=2, checkout_seen=True, head_is_parent=True, stage_setup=None):
+    def pr_checkout_fixture(*, job_attempt=2, checkout_seen=True, head_is_parent=True, fork=False, stage_setup=None):
         resolver = runpy.run_path(str(SCRIPTS.parents[1] / "scripts/resolve-native-stage.py"))
         verify = resolver["verified_checkout"]
         head, base, merge, tree, native, other, other_tree = (letter * 40 for letter in "abcdef0")
@@ -226,7 +226,10 @@ class NativeHandoffTests(unittest.TestCase):
         run = {"event": "pull_request", "headSha": head, "databaseId": 12}
         attempt = {"event": "pull_request", "head_sha": head, "id": 12, "run_attempt": 2,
                    "path": ".github/workflows/product-ci.yml", "status": "completed", "conclusion": "success",
-                   "pull_requests": [{"number": 8, "head": {"sha": head}, "base": {"sha": base}}]}
+                   "pull_requests": [{"number": 8, "head": {"sha": head}, "base": {"sha": base}}],
+                   "repository": {"id": 7, "full_name": "APKiwiOrg/KhaozEngine"},
+                   "head_repository": {"id": 9 if fork else 7,
+                                       "full_name": "fork/KhaozEngine" if fork else "APKiwiOrg/KhaozEngine"}}
         checkout = "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
         setup = "Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68"
         job = {"id": 98, "run_id": 12, "run_attempt": job_attempt, "head_sha": head, "name": "Package: native",

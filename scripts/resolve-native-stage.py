@@ -121,10 +121,17 @@ def checkout_log_sha(rows, checkout_step, next_step):
     return None
 
 
+def same_repository(metadata):
+    # A fork's pull request runs the fork's workflow, so its logged checkout and uploads cannot be trusted.
+    head = metadata.get("head_repository") or {}
+    base = metadata.get("repository") or {}
+    return base.get("full_name") == REPO and type(base.get("id")) is int and head.get("id") == base.get("id")
+
+
 def matches_run(metadata, run):
     expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": "pull_request",
                 "path": f".github/workflows/{WORKFLOW}", "status": "completed", "conclusion": "success"}
-    return all(metadata.get(key) == value for key, value in expected.items())
+    return all(metadata.get(key) == value for key, value in expected.items()) and same_repository(metadata)
 
 
 def pull_request_jobs(run):

@@ -9,16 +9,9 @@ Manifest paths are relative to this directory.
 | doctest | 2.5.0 | https://github.com/doctest/doctest | refs/tags/v2.5.0 | d44d4f6e66232d716af82f00a063759e9d0e50d6 |
 | miniaudio | 0.11.26 | https://github.com/mackron/miniaudio | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 |
 | ogg | 1.3.6+git20260302 | https://github.com/xiph/ogg | 06a5e0262cdc28aa4ae6797627a783b5010440f0 | 06a5e0262cdc28aa4ae6797627a783b5010440f0 |
-| sdl3 | 3.4.20+git20261129 | https://github.com/libsdl-org/SDL | 349e419cbce8ebd3845ed50beff8b68a3a156b48 | 349e419cbce8ebd3845ed50beff8b68a3a156b48 |
+| sdl3 | 3.4.20+git20261130 | https://github.com/libsdl-org/SDL | d6467bd8e02db10365ed6cfc9cc830d966d0c943 | d6467bd8e02db10365ed6cfc9cc830d966d0c943 |
 | stb | 2.34 | https://github.com/nothings/stb | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 |
 | vorbis | 1.3.7+git20260803 | https://github.com/xiph/vorbis | 1b75110b5a2754ba1931d82dd83cb822b266a21d | 1b75110b5a2754ba1931d82dd83cb822b266a21d |
-
-The SDL3 pin has a [Cocoa build-tree patch](../src/platform/cocoa-sdl.cmake). When Cocoa finishes
-moving a window or handling a focus click, a pending cursor warp clears SDL's previous pointer
-position before issuing the warp. Intervening motion can otherwise make SDL publish the cursor
-restore as relative player input. CMake compiles the patched copy only on macOS and checks the
-patch context against the pinned source. Hosted macOS CI opts into the real cursor regression
-with `KE_NATIVE_COCOA_WARP_TESTS=1`.
 
 The [Win32 clipboard build-tree patch](../src/platform/windows-sdl.cmake) reports an SDL error
 when Unicode or ANSI text is available and the clipboard stays locked through the open attempts.

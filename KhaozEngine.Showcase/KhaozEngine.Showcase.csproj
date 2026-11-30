@@ -76,4 +76,5 @@
     <ProjectReference Include="../KhaozEngine.Particles/KhaozEngine.Particles.csproj" />
     <ProjectReference Include="../KhaozEngine.Particles.Render3D/KhaozEngine.Particles.Render3D.csproj" />
   </ItemGroup>
+  <Import Project="../build/StageNativeAssets.targets" />
 </Project>

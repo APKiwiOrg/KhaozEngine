@@ -91,10 +91,20 @@ needs a GitHub token with `read:packages`. Engine developers pack a local feed w
 
 ## Try it
 
-With the .NET 10 SDK and a GPU-capable display:
+With the .NET 10 SDK and a GPU-capable display, build the image, audio and platform domains for
+your host and pass the build directory to the Showcase. [Native build prerequisites and presets](native/README.md#build-and-test)
 
 ```bash
-dotnet run --project KhaozEngine.Showcase
+preset=macos-arm64
+mkdir -p local-feed
+(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="image;audio;platform" && cmake --build --preset "$preset")
+dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
+```
+
+For a source launch without native build outputs, select OpenAL explicitly.
+
+```bash
+mkdir -p local-feed && KE_AUDIO_PROVIDER=openal dotnet run --project KhaozEngine.Showcase -c Release
 ```
 
 The Showcase is a menu of feature rooms: a 2D and GUI tour, a mini-game, a walkable streamed 3D world, a

@@ -50,11 +50,7 @@ namespace KhaozEngine.Showcase
 
         public override void OnEnter()
         {
-            // Background music: generate the same short looping WAV the sample used and play it through the OpenAL
-            // backend (falls back to a silent backend headless, so this never crashes the room). A single
-            // registered track under the default PlayMode.RandomRotation just replays itself when it ends, i.e. it
-            // loops. Playback is driven by AudioSystem.Update() (called every OnUpdate below), auto-starting on its
-            // first call.
+            // Random rotation repeats the single registered track through the selected audio provider.
             string musicDir = Path.Combine(Path.GetTempPath(), "ke-showcase-minigame");
             Directory.CreateDirectory(musicDir);
             WriteLoopWav(Path.Combine(musicDir, "theme.wav"));

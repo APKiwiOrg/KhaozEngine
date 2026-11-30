@@ -21,6 +21,38 @@ public sealed partial class CandidateTests
 
     [NativeFact]
     [Trait("VulkanFixture", "Required")]
+    public void GraphicsPipelineRequiresSameDepthAttachmentUsageAsTextures()
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.AttachmentProfile);
+        using var device = Open();
+        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
+        var desc = PipelineDescription(shaders, layout);
+        const GpuTextureUsage depth = GpuTextureUsage.DepthStencil;
+        const GpuPixelFormat supported = GpuPixelFormat.R32Float;
+        const GpuPixelFormat unsupported = GpuPixelFormat.D32FloatS8UInt;
+
+        Assert.Contains(depth, device.Capabilities.GetAttachmentUsages(supported)!);
+        using var depthTexture = device.Factory.CreateTexture(new(2, 2, supported, depth));
+        desc.Outputs = new(supported, GpuPixelFormat.R8G8B8A8UNorm);
+        using var pipeline = device.Factory.CreateGraphicsPipeline(desc);
+
+        Assert.Empty(device.Capabilities.GetAttachmentUsages(unsupported)!);
+        var textureRefusal = Assert.Throws<VulkanFeatureException>(() =>
+            device.Factory.CreateTexture(new(2, 2, unsupported, depth)));
+        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, textureRefusal.Reason);
+        Assert.Equal(nameof(IGpuResourceFactory.CreateTexture), textureRefusal.FeatureName);
+
+        desc.Outputs = new(unsupported, GpuPixelFormat.R8G8B8A8UNorm);
+        var pipelineRefusal = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateGraphicsPipeline(desc));
+        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, pipelineRefusal.Reason);
+        Assert.Equal(nameof(IGpuResourceFactory.CreateGraphicsPipeline), pipelineRefusal.FeatureName);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
     public void GraphicsPipelineRefusesMultisamplingOnCapableAdapter()
     {
         using var fixture = new CandidateFixture();

@@ -89,6 +89,7 @@ REQUIRED = {
             "GraphicsPipelineReportsStageResourceLimit",
             "GraphicsPipelineReportsColorAttachmentBlendFormat",
             "GraphicsPipelineRefusesMultisamplingOnCapableAdapter",
+            "GraphicsPipelineRequiresSameDepthAttachmentUsageAsTextures",
             "AttachmentUsageProfileDistinguishesSamplingAndUnreportedSupport",
             "FramebufferBoundsIdentifyRequestedCountAndExtent",
             "PreciseVertexProgramRefusesMissingFloatControls",

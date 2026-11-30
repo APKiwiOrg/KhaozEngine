@@ -118,8 +118,10 @@ set layout list shares one pipeline layout. Dynamic rendering takes the color an
 from the pipeline description, and the driver cache lives in memory for the device's lifetime.
 The pipeline and its layout stay alive through any recording that retains them.
 Color and depth attachments and graphics pipelines are single-sampled. The C device description
-reports separate format masks for attachment-only and sampled attachment use. Attachment creation
-queues a clear to transparent black or zero depth and stencil in the device's setup recording.
+reports separate format masks for attachment-only and sampled attachment use. Pipeline admission
+uses the same attachment usage flags as texture creation and capability reporting, including
+the transfer destination needed for the initial clear. Attachment creation queues a clear to
+transparent black or zero depth and stencil in the device's setup recording.
 The clear covers every mip and layer and returns the image to its resting layout. Framebuffers
 retain their textures and use mip zero and layer zero. Clear-only recording uses dynamic rendering
 and flushes pending clears at a framebuffer change, before a transfer or at command-list end.

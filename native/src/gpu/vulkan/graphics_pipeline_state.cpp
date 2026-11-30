@@ -127,7 +127,7 @@ struct outputs {
             depth = pipeline_depth_format(desc.depth_format);
             if (depth != VK_FORMAT_D32_SFLOAT)
                 stencil = depth;
-            require_support(owner, depth, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+            require_support(owner, depth, KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
         }
 
         constexpr VkColorComponentFlags all_channels =
@@ -138,7 +138,7 @@ struct outputs {
             const auto format = find_color_format(attachment.format).format;
             if (format == VK_FORMAT_UNDEFINED)
                 unmapped(KHAOZ_GPU_PIPELINE_FIELD_PIXEL_FORMAT, attachment.format);
-            require_support(owner, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+            require_support(owner, format, KHAOZ_GPU_TEXTURE_RENDER_TARGET);
             require_limits(attachment.blend_enabled <= 1);
             if (attachment.blend_enabled != 0 && !owner.supports_color_blend(format)) {
                 khaoz_gpu_refusal details{};
@@ -163,7 +163,7 @@ struct outputs {
         }
     }
 
-    void require_support(const device& owner, VkFormat format, VkImageUsageFlags usage) const {
+    void require_support(const device& owner, VkFormat format, khaoz_gpu_texture_usage usage) const {
         const VkImageCreateInfo request{
             .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
             .pNext = nullptr,
@@ -175,7 +175,7 @@ struct outputs {
             .arrayLayers = 1,
             .samples = sample_count,
             .tiling = VK_IMAGE_TILING_OPTIMAL,
-            .usage = usage,
+            .usage = texture_image_usage(abi_u32(usage)),
             .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
             .queueFamilyIndexCount = 0,
             .pQueueFamilyIndices = nullptr,

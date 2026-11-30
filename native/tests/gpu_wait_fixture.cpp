@@ -268,6 +268,12 @@ VKAPI_ATTR VkResult VKAPI_CALL image_format_properties(VkPhysicalDevice device, 
     const auto color = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     const auto depth = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
     const auto sampled = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_SAMPLED_BIT);
+    const auto transfer_destination = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    if (attachment_profile && format == VK_FORMAT_R8_UNORM && (usage & color) != 0)
+        return VK_ERROR_FORMAT_NOT_SUPPORTED;
+    if (attachment_profile && format == VK_FORMAT_D32_SFLOAT_S8_UINT &&
+        (usage & (depth | transfer_destination)) == (depth | transfer_destination))
+        return VK_ERROR_FORMAT_NOT_SUPPORTED;
     if (attachment_profile && (usage & sampled) != 0 &&
         ((format == VK_FORMAT_B8G8R8A8_UNORM && (usage & color) != 0) ||
          (format == VK_FORMAT_D32_SFLOAT && (usage & depth) != 0)))

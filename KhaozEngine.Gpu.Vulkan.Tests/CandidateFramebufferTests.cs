@@ -37,9 +37,15 @@ public sealed partial class CandidateTests
         const GpuTextureUsage sampled = GpuTextureUsage.Sampled | color;
         const GpuPixelFormat attachmentOnly = GpuPixelFormat.B8G8R8A8UNorm;
         const GpuPixelFormat sampleable = GpuPixelFormat.R8G8B8A8UNorm;
+        const GpuPixelFormat unsupported = GpuPixelFormat.R8UNorm;
 
         Assert.Null(default(GpuCapabilities).GetAttachmentUsages(sampleable));
         Assert.Empty(device.Capabilities.GetAttachmentUsages((GpuPixelFormat)32)!);
+        Assert.Empty(device.Capabilities.GetAttachmentUsages(unsupported)!);
+        var unsupportedAttachment = Assert.Throws<VulkanFeatureException>(() =>
+            device.Factory.CreateTexture(new(2, 2, unsupported, color)));
+        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, unsupportedAttachment.Reason);
+        Assert.Equal(nameof(IGpuResourceFactory.CreateTexture), unsupportedAttachment.FeatureName);
         Assert.Equal([color], device.Capabilities.GetAttachmentUsages(attachmentOnly)!);
         Assert.Contains(sampled, device.Capabilities.GetAttachmentUsages(sampleable)!);
         var depthUsages = device.Capabilities.GetAttachmentUsages(GpuPixelFormat.R32Float)!;

@@ -11,15 +11,22 @@ public static class SlangReflection
     /// <summary>The highest Metal buffer index a resource may take, because vertex streams count down from buffer 30.</summary>
     public const int MaxMetalBufferIndex = 15;
 
-    /// <summary>Returns the bindings sorted by set, then binding.</summary>
-    public static IReadOnlyList<BundleBinding> Join(string spirvJson, string metalJson, string hlslJson)
+    /// <summary>Validates the named program's resources and returns bindings sorted by set, then binding.</summary>
+    public static IReadOnlyList<BundleBinding> Join(
+        string programId, string spirvJson, string metalJson, string hlslJson)
+        => Join(programId, spirvJson, metalJson, hlslJson, entryPoint: null);
+
+    internal static IReadOnlyList<BundleBinding> Join(
+        string programId, string spirvJson, string metalJson, string hlslJson, string? entryPoint)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(programId);
         string? current = null;
         try
         {
             using var spirv = JsonDocument.Parse(spirvJson);
             using var metal = JsonDocument.Parse(metalJson);
             using var hlsl = JsonDocument.Parse(hlslJson);
+            SlangResourcePlacement.RequireBindable(programId, entryPoint, spirv.RootElement, metal.RootElement, hlsl.RootElement);
             var metalByName = ByName(metal);
             var hlslByName = ByName(hlsl);
             var bindings = new List<BundleBinding>();
@@ -69,9 +76,9 @@ public static class SlangReflection
 
     private static BundleBinding JoinOne(string name, JsonElement spirv, JsonElement metal, JsonElement hlsl)
     {
-        var resource = Classify(name, spirv.GetProperty("type"));
-        var metalResource = Classify(name, metal.GetProperty("type"));
-        var hlslResource = Classify(name, hlsl.GetProperty("type"));
+        var resource = Classify(spirv.GetProperty("type"));
+        var metalResource = Classify(metal.GetProperty("type"));
+        var hlslResource = Classify(hlsl.GetProperty("type"));
         if (resource != metalResource || resource != hlslResource)
             throw new FormatException("its reflected resource kind or shape differs across targets");
 
@@ -114,21 +121,17 @@ public static class SlangReflection
         return (space, index);
     }
 
-    private static ResourceShape Classify(string name, JsonElement type) => type.GetProperty("kind").GetString() switch
+    private static ResourceShape Classify(JsonElement type) => type.GetProperty("kind").GetString() switch
     {
         "constantBuffer" => new(BundleResourceKind.UniformBuffer),
         "samplerState" => new(BundleResourceKind.Sampler),
-        "resource" => ClassifyResource(name, type),
+        "resource" => ClassifyResource(type),
         var kind => throw new FormatException($"its reflected type '{kind}' has no bundle resource kind"),
     };
 
-    private static ResourceShape ClassifyResource(string name, JsonElement type)
+    private static ResourceShape ClassifyResource(JsonElement type)
     {
         var shape = type.GetProperty("baseShape").GetString();
-        if (shape == "structuredBuffer")
-            throw Refusal(ShaderBuildFailure.StructuredStorageUnsupported, name,
-                "Direct3D 11 binds raw storage views, so declare a ByteAddressBuffer or RWByteAddressBuffer", null);
-
         var access = type.TryGetProperty("access", out var reflectedAccess) ? reflectedAccess.GetString() : "read";
         var array = HasFlag(type, "array");
         var multisample = HasFlag(type, "multisample");

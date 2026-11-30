@@ -91,9 +91,9 @@ public static class ShaderBundleBuilder
     private static BundleGraphicsProgram BuildGraphics(SlangCompiler compiler, string? validator,
         ManifestProgram program, ManifestVariant variant, ManifestGraphicsStages graphics, TextWriter diagnostics)
     {
-        var vertex = BuildStage(compiler, validator, program.Source, graphics.Vertex, "vertex", variant, graphics.VertexPreciseMath, diagnostics);
+        var vertex = BuildStage(compiler, validator, program, graphics.Vertex, "vertex", variant, graphics.VertexPreciseMath, diagnostics);
         D3D11LinkageRules.RequireGraphicsBindings(vertex.Bindings);
-        var fragment = BuildStage(compiler, validator, program.Source, graphics.Fragment, "fragment", variant, preciseMath: false, diagnostics);
+        var fragment = BuildStage(compiler, validator, program, graphics.Fragment, "fragment", variant, preciseMath: false, diagnostics);
         D3D11LinkageRules.RequireGraphicsBindings(fragment.Bindings);
         if (!vertex.Bindings.SequenceEqual(fragment.Bindings))
             throw new ShaderBuildException(
@@ -105,16 +105,17 @@ public static class ShaderBundleBuilder
     private static BundleComputeProgram BuildCompute(SlangCompiler compiler, string? validator,
         ManifestProgram program, ManifestVariant variant, ManifestComputeStage compute, TextWriter diagnostics)
     {
-        var built = BuildStage(compiler, validator, program.Source, compute.Compute, "compute", variant, preciseMath: false, diagnostics);
+        var built = BuildStage(compiler, validator, program, compute.Compute, "compute", variant, preciseMath: false, diagnostics);
         var size = ComputeWorkgroupReflection.RequireAgreement(compute.Compute, built.SpirvReflection, built.MetalReflection, built.HlslReflection);
         D3D11LinkageRules.RequireRegisters(built.Bindings);
         return new BundleComputeProgram(program.Id, variant.Name, built.Bindings, size, built.Code);
     }
 
     private static BuiltStage BuildStage(
-        SlangCompiler compiler, string? validator, string source, string entryPoint, string stage, ManifestVariant variant,
+        SlangCompiler compiler, string? validator, ManifestProgram program, string entryPoint, string stage, ManifestVariant variant,
         bool preciseMath, TextWriter diagnostics)
     {
+        var source = program.Source;
         var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant.Defines, preciseMath, diagnostics, validator);
         var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant.Defines, preciseMath, diagnostics);
         var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant.Defines, preciseMath, diagnostics);
@@ -122,7 +123,7 @@ public static class ShaderBundleBuilder
             D3D11LinkageRules.RequireVaryings(entryPoint, stage, spirv.Reflection);
         var msl = RequireEntryPoint(entryPoint, SlangTarget.Metal, metal.Text);
         var hlslText = RequireEntryPoint(entryPoint, SlangTarget.Hlsl, hlsl.Text);
-        var bindings = SlangReflection.Join(spirv.Reflection, metal.Reflection, hlsl.Reflection);
+        var bindings = SlangReflection.Join(program.Id, spirv.Reflection, metal.Reflection, hlsl.Reflection, entryPoint);
         return new BuiltStage(new BundleStage(entryPoint, spirv.Code, msl, hlslText), bindings,
             spirv.Reflection, metal.Reflection, hlsl.Reflection);
     }

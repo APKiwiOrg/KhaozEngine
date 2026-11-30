@@ -372,16 +372,21 @@ reflecting the emitted code. Each binding names its Slang parameter and carries:
 | `SamplerState` | `Sampler` | Sampler | `s` |
 
 Declare storage buffers as `ByteAddressBuffer` or `RWByteAddressBuffer` because Direct3D 11 binds
-full-range raw views for both storage buffer kinds. The builder reports `StructuredStorageUnsupported`
-for reflected structured buffers, including `StructuredBuffer<T>` and `RWStructuredBuffer<T>`, with
-`ProgramId` and `Parameter` identifying the declaration. Use byte offsets that match the host records,
-as the lit and ocean FFT programs do.
+full-range raw views for both storage buffer kinds. Use byte offsets that match the host records, as
+the lit and ocean FFT programs do.
 
-The build step joins slangc's SPIR-V, Metal and HLSL reflection by parameter name. Each target must
-describe the same kind and shape and assign one slot in the table or file for that kind. Array textures
-occupy one slot. Descriptor arrays, texel buffers, other unsupported resource shapes and missing or
-conflicting slots are refused with `ManifestInvalid` naming the parameter.
-The vertex and fragment stages of a program must reflect the same table.
+Declare each binding as its own global shader resource. Before joining slangc's SPIR-V, Metal and HLSL
+reflection, the builder checks globals and the selected entry point for structured storage. This includes
+fields nested in structs or buffer containers and elements of descriptor arrays. `StructuredStorageUnsupported`
+carries `ProgramId` and `Parameter`, with a dotted member path such as `Data.Storage` for a nested field.
+For an array, `Parameter` names the declaration. Entry-point refusals also carry `EntryPoint`. An entry-point
+parameter that would occupy a resource binding, including a uniform packed into a constant buffer, is refused
+with `ResourcePlacementUnsupported`, `ProgramId`, `Parameter` and `EntryPoint`.
+
+The join matches globals by name. Each target must describe the same kind and shape and assign one slot
+in the table or file for that kind. Array textures occupy one slot. Descriptor arrays, nested global resources,
+texel buffers, other unsupported resource shapes and missing or conflicting slots are refused with
+`ManifestInvalid` naming the global parameter. The vertex and fragment stages must reflect the same table.
 
 `GpuShaderBundle.FromAssembly(assembly)` reads the `<AssemblyName>.khaoz.shaders.json` resource, and
 `GpuShaderBundle.Load(stream, origin)` reads any stream. Every refusal is a `ShaderValidationException`:

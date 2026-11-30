@@ -10,7 +10,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
-public sealed class WaterColumnResourceLifecycleTests
+public sealed partial class WaterColumnResourceLifecycleTests
 {
     [Fact]
     public void EagerWaterReadinessRefusalReleasesThePartialRendererAndAllowsRetry()

@@ -163,6 +163,17 @@ The entry binds the textures and hands them to the shared water modules for sky 
 shore foam and surface lighting. A refused neutral colour upload drains queued device setup before
 releasing the candidate. Preparation can then retry without changing borrowed shadow bindings.
 
+### Water caustics
+
+The first participating body loads `water.caustic-field`, `water.caustic-subtract` and `water.caustic-sheet`
+from the Render3D bundle. The pipelines become device-ready before the scene takes ownership. Each entry
+declares its own set 0. Binding 0 is the dynamic 192-byte `CausticBody` block in a 256-byte range. The
+field reads it in both stages. Subtract and sheet read it in the vertex stage. Sheet also reads its
+surface-field texture and sampler at vertex bindings 1 and 2 and takes one 12-byte instance per patch and
+depth slice. The shared caustic module carries the block type and atlas coordinates without bound resources.
+
+See [Water caustics](RENDER-PIPELINE.md#water-caustics) for pass order, blend and atlas lifetime.
+
 ## The manifest
 
 A project lists its programs in a `programs.json` beside its sources:
@@ -238,8 +249,8 @@ on a compute entry, or any `computePreciseMath` field is invalid.
   built-in through a `__target_switch` (see `KhaozEngine.Gpu/Shaders/scaledCopy.slang`). On SPIR-V slangc lowers
   `SV_VertexID` to `VertexIndex` minus `BaseVertex`, which declares the `DrawParameters` capability the engine's
   Vulkan device does not enable, so Vulkan validation refuses the module.
-  `khaoz.fullscreen` force-inlines its triangle and instanced quad functions so imported calls retain no
-  `DrawParameters` capability.
+  `khaoz.fullscreen` force-inlines its triangle, instanced quad and procedural vertex index functions so
+  imported calls retain no `DrawParameters` capability.
 
 ### Model framebuffer outputs
 

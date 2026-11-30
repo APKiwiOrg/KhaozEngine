@@ -141,9 +141,6 @@ namespace KhaozEngine.Tests.Gpu
                 ["BoundedWater"] = "WaterRenderer bounded",
                 ["WaterTriangle"] = "WaterRenderer",
                 ["WaterClipmapTriangle"] = "WaterRenderer",
-                ["WaterSurfaceField"] = "WaterCausticRenderer field",
-                ["WaterCausticSubtract"] = "WaterCausticRenderer subtract",
-                ["WaterCausticSheet"] = "WaterCausticRenderer sheet",
 
                 ["PostTemporalSharpen"] = "TemporalSharpenPass",
 
@@ -348,6 +345,9 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "ao.composite", "", "OpaqueAmbientOcclusion composite"),
             ("KhaozEngine.Render3D", "decal.ground", "", "GroundDecalRenderer"),
             ("KhaozEngine.Render3D", "decal.ground", "ambient-blob", "GroundDecalRenderer ambient blob"),
+            ("KhaozEngine.Render3D", "water.caustic-field", "", "WaterCausticRenderer field"),
+            ("KhaozEngine.Render3D", "water.caustic-sheet", "", "WaterCausticRenderer sheet"),
+            ("KhaozEngine.Render3D", "water.caustic-subtract", "", "WaterCausticRenderer subtract"),
             ("KhaozEngine.Render3D", "water.clipmap", "", "WaterRenderer"),
             ("KhaozEngine.Render3D", "water.surface", "", "WaterRenderer"),
         ];

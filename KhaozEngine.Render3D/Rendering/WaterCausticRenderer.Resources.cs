@@ -6,9 +6,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering;
 
-/// <summary>The caustic renderer's programs, atlases and buffers. Everything the frame path can outgrow is replaced
-/// through the retire queue, because a submitted frame may still read it, and every replacement is built whole before
-/// any current resource changes, so a failure leaves the last working state.</summary>
+/// <summary>Owns and replaces the caustic renderer's programs, atlases and buffers.</summary>
 internal sealed partial class WaterCausticRenderer
 {
     const uint FieldSide = WaterSurfaceWindow.Cells;
@@ -50,6 +48,7 @@ internal sealed partial class WaterCausticRenderer
     IGpuFramebuffer? _fieldFramebuffer, _mapFramebuffer;
     // The map the lit sets still name until the scene reports their replacement succeeded.
     IGpuTexture? _replacedMap;
+    List<IDisposable>? _failedAtlasReleases;
 
     internal IGpuTexture? MapTexture => _map;
     internal IGpuTexture? FieldTexture => _field;
@@ -68,7 +67,7 @@ internal sealed partial class WaterCausticRenderer
         }
         catch
         {
-            Dispose();
+            ResourceConstruction.TryRelease(Dispose);
             throw;
         }
     }
@@ -84,9 +83,9 @@ internal sealed partial class WaterCausticRenderer
             new GpuResourceLayoutElement("SurfaceField", GpuResourceKind.TextureReadOnly, GpuShaderStages.Vertex),
             new GpuResourceLayoutElement("SurfaceFieldSampler", GpuResourceKind.Sampler, GpuShaderStages.Vertex)));
 
-        _fieldShaders = f.CreateShadersFromSpirv(ShaderSources.WaterSurfaceFieldVert, ShaderSources.WaterSurfaceFieldFrag);
-        _subtractShaders = f.CreateShadersFromSpirv(ShaderSources.WaterCausticSubtractVert, ShaderSources.WaterCausticSubtractFrag);
-        _sheetShaders = f.CreateShadersFromSpirv(ShaderSources.WaterCausticSheetVert, ShaderSources.WaterCausticSheetFrag);
+        _fieldShaders = f.CreateShaders(Render3DShaderBundle.Get("water.caustic-field"));
+        _subtractShaders = f.CreateShaders(Render3DShaderBundle.Get("water.caustic-subtract"));
+        _sheetShaders = f.CreateShaders(Render3DShaderBundle.Get("water.caustic-sheet"));
 
         _fieldPipeline = CreatePipeline(f, _fieldShaders, _fieldLayout, GpuBlendAttachment.OverrideBlend, []);
         _subtractPipeline = CreatePipeline(f, _subtractShaders, _subtractLayout, PlusOne, []);
@@ -95,6 +94,9 @@ internal sealed partial class WaterCausticRenderer
             new GpuVertexLayoutDescription(stride: 12, instanceStepRate: 1,
                 elements: [new GpuVertexElement("Instance", GpuVertexElementFormat.Float3)]),
         ]);
+        _fieldPipeline.EnsureDeviceReady();
+        _subtractPipeline.EnsureDeviceReady();
+        _sheetPipeline.EnsureDeviceReady();
     }
 
     static IGpuPipeline CreatePipeline(IGpuResourceFactory f, IGpuShaderSet shaders, IGpuResourceLayout layout,
@@ -113,9 +115,7 @@ internal sealed partial class WaterCausticRenderer
             Outputs = new GpuOutputDescription(null, AtlasFormat),
         });
 
-    /// <summary>Grow both atlases to hold <paramref name="layers"/>, rounded up to 1, 2 or 4. Never shrinks.
-    /// Returns true when the map texture changed. The replaced map stays alive until
-    /// <see cref="RetireReplacedMap"/>, because the lit sets name it until their own replacement succeeds.</summary>
+    /// <summary>Grows both atlases to hold the requested layers and returns whether the map changed.</summary>
     internal bool EnsureLayers(int layers)
     {
         int capacity = layers <= 0 ? 0 : layers <= 2 ? layers : WaterCausticPlan.MaxLayers;
@@ -137,11 +137,16 @@ internal sealed partial class WaterCausticRenderer
         }
         catch
         {
-            sheetSet?.Dispose();
-            mapFramebuffer?.Dispose();
-            fieldFramebuffer?.Dispose();
-            map?.Dispose();
-            field?.Dispose();
+            var release = new ResourceRelease();
+            release.FreeEach(sheetSet, mapFramebuffer, fieldFramebuffer);
+            if (field is not null || map is not null)
+            {
+                // Vulkan queues initial texture transitions. If the drain fails, retire behind a later submission.
+                GpuRetireQueue? retire = release.TryRun(_gd.WaitForIdle) ? null : _retired;
+                release.FreeOrKeep(map, retire, ref _failedAtlasReleases);
+                release.FreeOrKeep(field, retire, ref _failedAtlasReleases);
+            }
+            ResourceConstruction.TryRelease(release.ThrowIfFailed);
             throw;
         }
 
@@ -175,25 +180,17 @@ internal sealed partial class WaterCausticRenderer
     {
         if (bodies <= _slots) return;
         int slots = Math.Max(bodies, _slots * 2);
+        var image = new byte[slots * (int)SlotBytes];
+        var firstInstance = new int[slots];
+        var instanceCount = new int[slots];
         IGpuResourceFactory f = _gd.Factory;
-        IGpuBuffer? buffer = null;
-        IGpuResourceSet? fieldSet = null, subtractSet = null, sheetSet = null;
-        try
-        {
-            buffer = f.CreateBuffer(new GpuBufferDescription((uint)slots * SlotBytes, GpuBufferUsage.UniformBuffer));
-            var range = new GpuBufferRange(buffer, 0, SlotBytes);
-            fieldSet = f.CreateResourceSet(new GpuResourceSetDescription(_fieldLayout, range));
-            subtractSet = f.CreateResourceSet(new GpuResourceSetDescription(_subtractLayout, range));
-            if (_field is not null) sheetSet = CreateSheetSet(buffer, _field);
-        }
-        catch
-        {
-            sheetSet?.Dispose();
-            subtractSet?.Dispose();
-            fieldSet?.Dispose();
-            buffer?.Dispose();
-            throw;
-        }
+        using var construction = new ResourceConstruction();
+        IGpuBuffer buffer = construction.Own(f.CreateBuffer(new GpuBufferDescription((uint)slots * SlotBytes, GpuBufferUsage.UniformBuffer)));
+        var range = new GpuBufferRange(buffer, 0, SlotBytes);
+        IGpuResourceSet fieldSet = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(_fieldLayout, range)));
+        IGpuResourceSet subtractSet = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(_subtractLayout, range)));
+        IGpuResourceSet? sheetSet = _field is not null ? construction.Own(CreateSheetSet(buffer, _field)) : null;
+        construction.Commit();
 
         _retired.Retire(_fieldSet, _subtractSet, _sheetSet);
         _retired.Retire(_uniformBuffer);
@@ -201,9 +198,9 @@ internal sealed partial class WaterCausticRenderer
         _fieldSet = fieldSet;
         _subtractSet = subtractSet;
         _sheetSet = sheetSet;
-        _image = new byte[slots * (int)SlotBytes];
-        _firstInstance = new int[slots];
-        _instanceCount = new int[slots];
+        _image = image;
+        _firstInstance = firstInstance;
+        _instanceCount = instanceCount;
         _slots = slots;
     }
 
@@ -226,25 +223,28 @@ internal sealed partial class WaterCausticRenderer
 
     public void Dispose()
     {
-        _sheetSet?.Dispose();
-        _subtractSet?.Dispose();
-        _fieldSet?.Dispose();
-        _mapFramebuffer?.Dispose();
-        _fieldFramebuffer?.Dispose();
-        _map?.Dispose();
-        _replacedMap?.Dispose();
-        _field?.Dispose();
-        _instanceBuffer?.Dispose();
-        _uniformBuffer?.Dispose();
-        _fieldSampler?.Dispose();
-        _sheetPipeline?.Dispose();
-        _subtractPipeline?.Dispose();
-        _fieldPipeline?.Dispose();
-        _sheetShaders?.Dispose();
-        _subtractShaders?.Dispose();
-        _fieldShaders?.Dispose();
-        _sheetLayout?.Dispose();
-        _subtractLayout?.Dispose();
-        _fieldLayout?.Dispose();
+        var release = new ResourceRelease();
+        release.Free(ref _sheetSet);
+        if (release.TryFree(_subtractSet)) _subtractSet = null!;
+        if (release.TryFree(_fieldSet)) _fieldSet = null!;
+        release.Free(ref _mapFramebuffer);
+        release.Free(ref _fieldFramebuffer);
+        release.Free(ref _map);
+        release.Free(ref _replacedMap);
+        release.Free(ref _field);
+        release.Retry(_failedAtlasReleases);
+        release.Free(ref _instanceBuffer);
+        if (release.TryFree(_uniformBuffer)) _uniformBuffer = null!;
+        if (release.TryFree(_fieldSampler)) _fieldSampler = null!;
+        if (release.TryFree(_sheetPipeline)) _sheetPipeline = null!;
+        if (release.TryFree(_subtractPipeline)) _subtractPipeline = null!;
+        if (release.TryFree(_fieldPipeline)) _fieldPipeline = null!;
+        if (release.TryFree(_sheetShaders)) _sheetShaders = null!;
+        if (release.TryFree(_subtractShaders)) _subtractShaders = null!;
+        if (release.TryFree(_fieldShaders)) _fieldShaders = null!;
+        if (release.TryFree(_sheetLayout)) _sheetLayout = null!;
+        if (release.TryFree(_subtractLayout)) _subtractLayout = null!;
+        if (release.TryFree(_fieldLayout)) _fieldLayout = null!;
+        release.ThrowIfFailed();
     }
 }

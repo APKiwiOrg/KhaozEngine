@@ -1,32 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Numerics;
-using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 
 namespace JoltSpike.Cost;
-
-internal sealed record PhysicsCostRecipe(string Schema, int RateHz, int WarmTicks, int ManagedAgents,
-    float TileEdgeMetres, int TileCountPerAxis, int ActiveDynamics, string[] Cases)
-{
-    internal static PhysicsCostRecipe Read(string path) => Read(File.ReadAllBytes(path));
-
-    internal static PhysicsCostRecipe Read(ReadOnlySpan<byte> source)
-    {
-        var recipe = CostFixtures.Read<PhysicsCostRecipe>(source);
-        if (recipe.Schema != "khaozengine.jolt.physics-cost.v1" || recipe.RateHz != 60 ||
-            recipe.WarmTicks is < 1 or > 1200 || recipe.ManagedAgents != 8 || recipe.TileEdgeMetres != 4 ||
-            recipe.TileCountPerAxis != 8 || recipe.ActiveDynamics != 64 ||
-            recipe.Cases is not ["tile", "active-dynamics"])
-            throw new InvalidDataException("The physics workload differs from the frozen recipe.");
-        return recipe;
-    }
-}
 
 internal sealed record WorkObservation(string Case, string Backend, string Digest, int Commands, int Steps,
     int Queries, int CopiedResults, int OrderedResults)
@@ -166,82 +147,39 @@ internal static class PhysicsTickCost
 
     private sealed class PhysicsCase : IDisposable
     {
-        private static readonly MoveTuning Tuning = MoveTuning.Default with { Controller = MovementControllerKind.Contact };
         private static readonly Comparison<BodyResult> ByLogicalIndex = (a, b) => a.Key.CompareTo(b.Key);
         private readonly IPhysicsWorld _world;
-        private readonly DynamicBodyHandle[] _bodies;
+        private readonly PhysicsCostScene _scene;
         private readonly BodyResult[] _results;
-        private readonly MoveState[] _agents;
-        private readonly RayHit[] _groundHits;
         private readonly PhysicsInputLedger _inputs = new();
-        private readonly TickInput[] _schedule;
-        private readonly float _dt;
+        private readonly PhysicsCostTickInput[] _schedule;
         private readonly string _scenario;
-        private const int CommandStride = 4;
-        private static readonly PhysicsMaterial SurfaceMaterial = PhysicsMaterial.Default;
         private readonly string _backend;
-        private float _firstBodyHeight;
         private int _commands, _steps, _queries, _copied, _ordered;
-        private readonly StaticInput[] _statics;
-        private readonly DynamicInput[] _dynamics;
 
         internal PhysicsCase(in PhysicsCostRecipe recipe, bool tile, string backend, string scenario, int ticks)
         {
             _backend = backend;
             _scenario = scenario;
-            _dt = 1f / recipe.RateHz;
-            _agents = new MoveState[recipe.ManagedAgents];
-            _groundHits = new RayHit[_agents.Length];
-            _bodies = new DynamicBodyHandle[tile ? 4 : recipe.ActiveDynamics];
-            _results = new BodyResult[_bodies.Length];
+            _scene = new(recipe, tile);
+            _results = new BodyResult[_scene.Bodies.Length];
             _world = CreateWorld(backend);
-            _schedule = new TickInput[ticks];
+            _schedule = new PhysicsCostTickInput[ticks];
             for (int tick = 0; tick < ticks; tick++)
-                _schedule[tick] = new(new(.32f * ((tick / 30 & 1) == 0 ? 1 : -1), -.8f, .18f), new(0, .6f, 0),
-                    (tick / 45 & 1) == 0 ? Vector2.UnitX : -Vector2.UnitX);
-            for (int i = 0; i < _agents.Length; i++)
-                _agents[i] = new MoveState { Position = new(2, Tuning.CapsuleHalfHeight, 2 + i), Grounded = true };
-
-            int width = recipe.TileCountPerAxis;
-            _statics = new StaticInput[width * width + 1];
-            float half = recipe.TileEdgeMetres / 2;
-            var floor = new BoxShape(new(half, .5f, half));
-            for (int z = 0; z < width; z++)
-                for (int x = 0; x < width; x++)
-                    _statics[z * width + x] = new(floor, Pose.At(new(x * recipe.TileEdgeMetres + half, -.5f,
-                        z * recipe.TileEdgeMetres + half)), SurfaceMaterial);
-            _statics[^1] = new(new BoxShape(new(.2f, .13f, 5)), Pose.At(new(4.5f, .13f, 6)), SurfaceMaterial);
-            _dynamics = new DynamicInput[_bodies.Length];
-            var prop = new BoxShape(new(.35f));
-            for (int i = 0; i < _dynamics.Length; i++)
-            {
-                var pose = Pose.At(new(16 + i % 8 * .85f, .5f + i / 32 * .73f, 16 + i / 8 % 4 * .85f));
-                var description = new DynamicBodyDescription(2) { SleepThreshold = 0, LinearVelocity = new(.1f, 0, 0) };
-                _dynamics[i] = new(prop, pose, description, SurfaceMaterial);
-            }
-            _firstBodyHeight = _dynamics[0].Pose.Position.Y;
+                _schedule[tick] = PhysicsCostTickInput.At(tick);
         }
 
-        internal void Install()
-        {
-            foreach (var input in _statics)
-                _world.AddStatic(input.Shape, input.Pose, input.Material);
-            for (int i = 0; i < _dynamics.Length; i++)
-            {
-                var input = _dynamics[i];
-                _bodies[i] = _world.AddDynamic(input.Shape, input.Pose, input.Description, input.Material);
-            }
-        }
+        internal void Install() => _scene.Install(_world);
 
         internal void SealInputs(in PhysicsCostRecipe recipe)
         {
-            _inputs.Record("world", new { recipe.Schema, _scenario, StepSeconds = _dt, JoltWorldOptions.Default.Gravity });
-            _inputs.Record("statics", _statics.Select(row => new { row.Shape.HalfExtents, row.Pose, row.Material }).ToArray());
-            _inputs.Record("dynamics", _dynamics.Select(row =>
+            _inputs.Record("world", new { recipe.Schema, _scenario, StepSeconds = _scene.TickSeconds, JoltWorldOptions.Default.Gravity });
+            _inputs.Record("statics", _scene.Statics.Select(row => new { row.Shape.HalfExtents, row.Pose, row.Material }).ToArray());
+            _inputs.Record("dynamics", _scene.Dynamics.Select(row =>
                 new { row.Shape.HalfExtents, row.Pose, row.Description, row.Material }).ToArray());
-            _inputs.Record("controller", new { Tuning, Starts = _agents, Probe = Vector3.UnitY, Range = 4f,
-                Filter = QueryFilter.StaticsOnly });
-            _inputs.Record("commands", new { Stride = CommandStride, Commands = _schedule });
+            _inputs.Record("controller", new { PhysicsCostScene.Tuning, Starts = _scene.Agents, Probe = Vector3.UnitY,
+                Range = PhysicsCostScene.ProbeRange, Filter = QueryFilter.StaticsOnly });
+            _inputs.Record("commands", new { Stride = PhysicsCostScene.CommandStride, Commands = _schedule });
         }
 
         internal void WarmTick(int tick)
@@ -278,36 +216,23 @@ internal static class PhysicsTickCost
 
         private PhysicsPhases Execute(int tick, bool measure)
         {
-            TickInput input = _schedule[tick];
+            PhysicsCostTickInput input = _schedule[tick];
             long phase = measure ? Stopwatch.GetTimestamp() : 0;
-            _commands = 0;
-            for (int index = 0; index < _bodies.Length; index += CommandStride)
-            {
-                _world.SetDynamicVelocity(_bodies[index], input.Linear, input.Angular);
-                _commands++;
-            }
+            _commands = _scene.ApplyCommands(_world, input);
             long commands = Mark(measure, ref phase);
-            _world.Step(_dt);
+            _world.Step(_scene.TickSeconds);
             _steps = 1;
             long step = Mark(measure, ref phase);
 
-            _queries = 0;
-            for (int agent = 0; agent < _agents.Length; agent++)
-            {
-                _agents[agent] = CharacterMovement.StepTowards(_agents[agent], input.Heading, false, _dt, Flat,
-                    Tuning, world: _world);
-                if (_world.Raycast(_agents[agent].Position + Vector3.UnitY, -Vector3.UnitY, 4, out _groundHits[agent],
-                        QueryFilter.StaticsOnly))
-                    _queries++;
-            }
+            _queries = _scene.AdvanceAgents(_world, input.Heading);
             long queries = Mark(measure, ref phase);
 
-            for (int index = _bodies.Length - 1; index >= 0; index--)
+            for (int index = _scene.Bodies.Length - 1; index >= 0; index--)
             {
-                var handle = _bodies[index];
+                var handle = _scene.Bodies[index];
                 Pose pose = _world.GetDynamicPose(handle);
                 _world.GetDynamicVelocity(handle, out Vector3 linear, out Vector3 angular);
-                _results[_bodies.Length - index - 1] = new(index, pose, linear, angular);
+                _results[_scene.Bodies.Length - index - 1] = new(index, pose, linear, angular);
             }
             _copied = _results.Length + _queries;
             long copy = Mark(measure, ref phase);
@@ -320,8 +245,8 @@ internal static class PhysicsTickCost
 
         private void Validate(int tick)
         {
-            if (_queries != _agents.Length || Array.Exists(_agents, agent => !float.IsFinite(agent.Position.LengthSquared())) ||
-                (tick == 0 && _results[0].Pose.Position.Y >= _firstBodyHeight) ||
+            if (_queries != _scene.Agents.Length || Array.Exists(_scene.Agents, agent => !float.IsFinite(agent.Position.LengthSquared())) ||
+                (tick == 0 && _results[0].Pose.Position.Y >= _scene.Dynamics[0].Pose.Position.Y) ||
                 (_world is JoltPhysicsWorld jolt && jolt.CompletedTick != (ulong)tick + 1))
                 throw new InvalidOperationException("A scripted physics tick failed to advance bodies or find ground.");
             for (int i = 0; i < _results.Length; i++)
@@ -343,18 +268,12 @@ internal static class PhysicsTickCost
             return elapsed;
         }
 
-        private static float Flat(float x, float z) => 0;
-
         public void Dispose()
         {
             _inputs.Dispose();
             _world.Dispose();
         }
 
-        private readonly record struct TickInput(Vector3 Linear, Vector3 Angular, Vector2 Heading);
-        private readonly record struct StaticInput(BoxShape Shape, Pose Pose, PhysicsMaterial Material);
-        private readonly record struct DynamicInput(BoxShape Shape, Pose Pose, DynamicBodyDescription Description,
-            PhysicsMaterial Material);
         private readonly record struct BodyResult(int Key, Pose Pose, Vector3 Linear, Vector3 Angular);
     }
 }

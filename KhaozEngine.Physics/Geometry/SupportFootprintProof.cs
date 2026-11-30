@@ -19,6 +19,8 @@ internal partial class SupportFootprintProof
     internal readonly List<SupportCurvedLeaf> Curves = [];
     readonly SupportFootprintCurved _curvedKernel;
     readonly SupportCurvedWork _curvedWork;
+    CapsuleSweepProofScratch? _proposalSweep;
+    internal CapsuleSweepProofScratch ProposalSweep => _proposalSweep ??= new();
     internal bool WorkFailed => _curvedWork.Failed;
     internal SupportCurvedWorkObservation CurvedWork => _curvedWork.Snapshot;
 

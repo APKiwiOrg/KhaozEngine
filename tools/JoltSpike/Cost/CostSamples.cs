@@ -1,10 +1,6 @@
 using System;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using KhaozEngine.Tests.Render3D;
 
 namespace JoltSpike.Cost;
@@ -37,26 +33,6 @@ internal static class CostSamples
         int rank = (int)((95L * ordered.Length + 99) / 100);
         return (ordered[(ordered.Length - 1) / 2] / 2d + ordered[ordered.Length / 2] / 2d, ordered[rank - 1]);
     }
-}
-
-internal static class CostFixtures
-{
-    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        RespectRequiredConstructorParameters = true,
-        WriteIndented = true,
-    };
-
-    internal static string PathFor(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
-
-    internal static T Read<T>(string path) => Read<T>(File.ReadAllBytes(path));
-
-    internal static T Read<T>(ReadOnlySpan<byte> source) => JsonSerializer.Deserialize<T>(source, Json)
-        ?? throw new InvalidDataException("The cost fixture is empty.");
-
-    internal static string Digest<T>(T value) => Convert.ToHexStringLower(SHA256.HashData(
-        JsonSerializer.SerializeToUtf8Bytes(value, Json)));
 }
 
 internal readonly record struct CostWindow(long WallTicks, long CallerCpuNanoseconds, long ProcessCpuNanoseconds,

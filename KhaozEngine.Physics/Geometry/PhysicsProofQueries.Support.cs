@@ -91,6 +91,7 @@ internal static partial class PhysicsProofQueries
         var status = PhysicsCandidateIndex.Collect(snapshot, bounds, statics, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return scratch.Refused(FeatureStatus(status));
         var retained = candidates[..count];
+        scratch.RepresentedWalk.Begin(count);
         if (!ReconstructProposals(snapshot!, retained, request, bounds, scratch, geometry))
             return scratch.Refused(CapsuleFeatureStatus.Unresolved);
         int work = count;
@@ -105,22 +106,37 @@ internal static partial class PhysicsProofQueries
     static CapsuleFeatureStatus CollectFootprint(PhysicsEvidenceSnapshot snapshot, ReadOnlySpan<int> candidates,
         SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry, PhysicsAabb bounds, ref int work)
     {
-        geometry.Reset();
         ReadOnlySpan<double> low = [bounds.Lower.X, bounds.Lower.Y, bounds.Lower.Z];
         ReadOnlySpan<double> high = [bounds.Upper.X, bounds.Upper.Y, bounds.Upper.Z];
-        foreach (int candidate in candidates)
+        for (int i = 0; i < candidates.Length; i++)
         {
-            ref readonly var leaf = ref snapshot.Leaves[candidate];
+            ref readonly var leaf = ref snapshot.Leaves[candidates[i]];
             if (scratch.WorkFailed) return CapsuleFeatureStatus.Unsupported;
-            scratch.Polygons.Clear();
-            scratch.Curves.Clear();
-            var captured = CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
-                low, high, 0, footprint: true, ref work);
+            var captured = ReadFootprintSource(i, leaf, scratch, geometry, low, high, ref work);
             if (captured != CapsuleFeatureStatus.Complete) return captured;
             var collected = scratch.CollectSource(new(leaf.LogicalBodyId));
             if (collected != CapsuleFeatureStatus.Complete) return collected;
         }
         return CapsuleFeatureStatus.Complete;
+    }
+
+    static CapsuleFeatureStatus ReadFootprintSource(int index, in AdmittedColliderLeaf leaf,
+        SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry,
+        ReadOnlySpan<double> low, ReadOnlySpan<double> high, ref int work)
+    {
+        scratch.Polygons.Clear();
+        scratch.Curves.Clear();
+        var walk = scratch.RepresentedWalk;
+        if (!SupportReferenceEvaluation.Active && walk.TryRead(index, scratch.Polygons, scratch.Curves, ref work))
+            return work <= PhysicsCandidateIndex.MaximumWork ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.Unresolved;
+        using var source = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedSourceWalk);
+        geometry.Reset();
+        int before = work;
+        var status = CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
+            low, high, 0, footprint: true, ref work);
+        if (status == CapsuleFeatureStatus.Complete && !SupportReferenceEvaluation.Active)
+            walk.Store(index, scratch.Polygons, scratch.Curves, work - before);
+        return status;
     }
 
     static CapsuleFeatureStatus CaptureSupport(in AdmittedColliderLeaf leaf, CapsuleFeatureCaptureScratch scratch,

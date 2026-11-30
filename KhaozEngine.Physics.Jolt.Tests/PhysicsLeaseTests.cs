@@ -12,6 +12,35 @@ public sealed class PhysicsLeaseTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(30);
 
     [Fact]
+    public void BorrowedFootprintCannotSurviveReacquisitionAtTheSameGeneration()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(new BoxShape(new(1, .5f, 1)), Pose.At(new(0, -.5f, 0)));
+        var source = (IPhysicsTransientQueryLeaseSource)world;
+        var first = source.AcquireTransientQueryLease();
+        var probe = new CapsuleShape(.25f, .01f);
+        var proposal = new SupportFootprintProposal(probe, Pose.At(new(0, .9f, 0)), 2);
+        var request = new SupportFootprintRequest(Vector2.Zero, .25f, -1, 1, .8f, .0001f, proposal, proposal);
+        var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
+        var joins = new ulong[members.Length * SupportFootprintResult.JoinWordsFor(members.Length)];
+        var retained = first.QueryFootprint(world, request, members, joins, QueryFilter.StaticsOnly);
+        first.AssertFootprintCurrent(retained);
+        Assert.Null(retained.Lease);
+        long generation = first.GeometryGeneration;
+        first.Dispose();
+
+        using var second = source.AcquireTransientQueryLease();
+        Assert.Equal(generation, second.GeometryGeneration);
+        var stale = Record.Exception(first.AssertCurrent);
+        var refusal = Record.Exception(() => second.AssertFootprintCurrent(retained));
+        first.Dispose();
+        second.AssertCurrent();
+        Assert.IsType<ObjectDisposedException>(stale);
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongLease,
+            Assert.IsType<PhysicsEvidenceCurrentnessException>(refusal).Reason);
+    }
+
+    [Fact]
     public async Task DisposalWaitsForAdmittedReaderAndReaderCannotWrite()
     {
         JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

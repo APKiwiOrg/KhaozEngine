@@ -24,10 +24,12 @@ public sealed class JoltDependentQueryAllocationTests
         var scene = new PhysicsCostScene(recipe, tile: scenario == "tile");
         scene.Install(world);
         using var capture = new SupportCaptureCounter();
+        using var support = new JoltSupportWorkScope();
         scene.Validate(scene.Replay(world, PhysicsCostTickInput.At(0), PhysicsTickMeasure.Bytes), 0);
 
         Assert.Equal(scene.Statics.Length, capture.Count);
         capture.Count = 0;
+        support.Reset();
         PhysicsReplayTick sample;
         using (AllocationRegion.Start(nameof(WarmCostRecipeTickDoesNotAllocate), 64 * 1024 * 1024))
             sample = scene.Replay(world, PhysicsCostTickInput.At(1), PhysicsTickMeasure.Bytes);
@@ -36,6 +38,13 @@ public sealed class JoltDependentQueryAllocationTests
         Assert.Equal(2ul, world.CompletedTick);
         Assert.All(scene.Agents, agent => Assert.True(agent.Position.X > 2));
         Assert.Equal(0, capture.Count);
+        var work = support.Work;
+        Assert.Equal(recipe.ManagedAgents * 2, work.Footprints);
+        Assert.Equal(work.Footprints, work.CandidateScans);
+        Assert.Equal(work.Footprints, work.ProposalWalks);
+        Assert.InRange(work.SourceWalks, 1, 39);
+        Assert.InRange(work.ProposalHeightEvaluations, 1, 12 * work.SourceWalks);
+        Assert.True(work.SharedFaceFacts > 0);
         Assert.True(sample.Phases.Total == 0, sample.Phases.ToString());
     }
 

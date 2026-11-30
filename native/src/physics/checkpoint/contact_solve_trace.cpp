@@ -57,14 +57,13 @@ bool ContactCollector::copy_solve_order(CostVector<SolveContact>& records) const
 }
 
 bool World::capture_solve_order() {
-    CostVector<SolveContact> ordered;
-    if (!contacts_.copy_solve_order(ordered))
+    if (!contacts_.copy_solve_order(solve_rows_))
         return false;
 
-    std::erase_if(ordered, [&](const auto& row) { return !find_body(row.body_a) || !find_body(row.body_b); });
-    std::ranges::sort(ordered, {}, [](const auto& row) { return std::tie(row.step, row.island, row.order); });
-    CostVector<std::pair<std::pair<uint32_t, uint64_t>, CostVector<CostString>>> islands;
-    auto remaining = std::span(ordered);
+    std::erase_if(solve_rows_, [&](const auto& row) { return !find_body(row.body_a) || !find_body(row.body_b); });
+    std::ranges::sort(solve_rows_, {}, [](const auto& row) { return std::tie(row.step, row.island, row.order); });
+    solve_islands_.clear();
+    auto remaining = std::span(solve_rows_);
     while (!remaining.empty()) {
         const auto& first = remaining.front();
         const auto end = std::ranges::find_if(
@@ -72,17 +71,27 @@ bool World::capture_solve_order() {
         const auto count = size_t(end - remaining.begin());
         const auto island = remaining.first(count);
         const auto anchor = std::ranges::min(island | std::views::transform(&SolveContact::island_candidate));
-        CostString prefix;
-        append_index(prefix, "step", first.step);
-        prefix.push_back('.');
-        append_index(prefix, "island", anchor);
-        auto& names = islands.emplace_back(std::pair(first.step, anchor), CostVector<CostString>{}).second;
-        names.reserve(count);
-        for (size_t i = 0; i < island.size(); ++i) {
-            const auto& row = island[i];
-            const auto& a = *find_body(row.body_a);
-            const auto& b = *find_body(row.body_b);
-            auto& name = names.emplace_back(prefix);
+        solve_islands_.push_back({{first.step, anchor}, solve_rows_.size() - remaining.size(), count});
+        remaining = remaining.subspan(count);
+    }
+
+    std::ranges::sort(solve_islands_, {}, &SolveIsland::key);
+    const auto rows = solve_rows_.size();
+    if (pending_.solve_order.size() < rows)
+        pending_.solve_order.resize(rows);
+    if (completed_.solve_order.size() < rows)
+        completed_.solve_order.resize(rows);
+    pending_.solve_order_count = rows;
+    size_t slot = 0;
+    for (const auto& island : solve_islands_) {
+        auto contacts = std::span(solve_rows_).subspan(island.first, island.count);
+        for (size_t i = 0; i < contacts.size(); ++i) {
+            const auto& row = contacts[i];
+            auto& name = pending_.solve_order[slot];
+            name.clear();
+            append_index(name, "step", island.key.first);
+            name.push_back('.');
+            append_index(name, "island", island.key.second);
             name.push_back('.');
             append_index(name, "contact", i);
             name.append(".pair[");
@@ -90,20 +99,13 @@ bool World::capture_solve_order() {
             name.push_back(',');
             append_number(name, row.body_b);
             name.append("].");
-            name.append(shape_address(a, row.shape_a));
+            append_shape_address(name, *find_body(row.body_a), row.shape_a);
             name.push_back(':');
-            name.append(shape_address(b, row.shape_b));
+            append_shape_address(name, *find_body(row.body_b), row.shape_b);
+            completed_.solve_order[slot].reserve(name.size());
+            ++slot;
         }
-        remaining = remaining.subspan(count);
     }
-
-    std::ranges::sort(islands, {}, [](const auto& island) { return island.first; });
-    auto& result = pending_.solve_order;
-    result.clear();
-    result.reserve(ordered.size());
-    for (auto& item : islands)
-        result.insert(result.end(), std::make_move_iterator(item.second.begin()),
-                      std::make_move_iterator(item.second.end()));
     return true;
 }
 

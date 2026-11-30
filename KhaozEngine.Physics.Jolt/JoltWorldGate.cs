@@ -13,7 +13,7 @@ internal sealed class JoltWorldGate
         internal int Writes;
         internal bool QueryLease;
         internal bool MutationLease;
-        internal IPhysicsQueryLease? TransientLease;
+        internal IPhysicsBorrowedQueryLeaseState? TransientLease;
     }
 
     private readonly object _sync = new();

@@ -30,7 +30,8 @@ internal sealed class SupportRequestMemo
     internal SupportContinuityArena Arena { get; } = new();
 
     /// <summary>The lease this memo serves, or null while it is closed.</summary>
-    internal IPhysicsQueryLease? Lease { get; private set; }
+    internal IPhysicsQueryLease? Lease => ReadInterval.Owned;
+    internal PhysicsFootprintRead ReadInterval { get; private set; }
 
     /// <summary>Remembered reads.</summary>
     internal int Count => _count;
@@ -65,18 +66,25 @@ internal sealed class SupportRequestMemo
     /// <summary>Opens one independent dry memo for <paramref name="lease"/>. Null only without a lease. Up to four
     /// simultaneous intervals on this thread have preprovisioned storage, including nested ticks. Exceeding that
     /// bound throws rather than silently dropping continuity evidence.</summary>
-    internal static SupportRequestMemo? OpenDry(IPhysicsQueryLease? lease)
+    internal static SupportRequestMemo? OpenDry(IPhysicsQueryLease? lease) => OpenDry(new PhysicsFootprintRead(lease));
+
+    internal static SupportRequestMemo? OpenDry(in PhysicsFootprintRead lease)
     {
-        if (lease is null) return null;
+        if (lease.IsEmpty) return null;
         return (t_dry ??= new DrySupportMemoPool()).Open(lease);
     }
 
     internal void Open(IPhysicsQueryLease lease)
     {
         ArgumentNullException.ThrowIfNull(lease);
-        if (Lease is not null) throw new InvalidOperationException("The support memo is already open.");
+        Open(new PhysicsFootprintRead(lease));
+    }
+
+    internal void Open(in PhysicsFootprintRead lease)
+    {
+        if (!ReadInterval.IsEmpty) throw new InvalidOperationException("The support memo is already open.");
         Arena.Open();
-        Lease = lease;
+        ReadInterval = lease;
     }
 
     internal void Close()
@@ -84,13 +92,13 @@ internal sealed class SupportRequestMemo
         Array.Clear(_entries, 0, _count);
         _count = 0;
         if (Arena.IsOpen) Arena.Close();
-        Lease = null;
+        ReadInterval = default;
     }
 
     /// <summary>True when this memo is open for <paramref name="lease"/>, not bypassed and the thread is not under
     /// <see cref="SupportReferenceEvaluation"/>, which serves and remembers nothing.</summary>
-    internal bool Serves(IPhysicsQueryLease lease) =>
-        !t_bypass && !SupportReferenceEvaluation.Active && ReferenceEquals(Lease, lease);
+    internal bool Serves(in PhysicsFootprintRead lease) =>
+        !t_bypass && !SupportReferenceEvaluation.Active && ReadInterval.IsSame(lease);
 
     internal bool TryGet(IPhysicsWorld world, in FootAnalyticGround? analytic, in FootSupportQuery query,
         in SupportFootprintBounds? scope, out SupportSample sample)

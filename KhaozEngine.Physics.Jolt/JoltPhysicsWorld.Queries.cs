@@ -146,25 +146,36 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSour
 
     internal static Vector3 Vector(khaoz_vec3 value) => new(value.x, value.y, value.z);
 
-    public IPhysicsQueryLease AcquireQueryReadLease() => AcquireQueryReadLease(transient: false);
-
-    IPhysicsQueryLease IPhysicsTransientQueryLeaseSource.AcquireTransientQueryLease() =>
-        AcquireQueryReadLease(transient: true);
-
-    private IPhysicsQueryLease AcquireQueryReadLease(bool transient)
+    public IPhysicsQueryLease AcquireQueryReadLease()
     {
         var interval = _gate.EnterRead(explicitLease: true);
         try
         {
             RequireLive();
-            if (!transient) return new QueryLease(this, interval);
+            return new QueryLease(this, interval);
+        }
+        catch
+        {
+            interval.Dispose();
+            throw;
+        }
+    }
+
+    PhysicsBorrowedQueryLease IPhysicsTransientQueryLeaseSource.AcquireTransientQueryLease()
+    {
+        var interval = _gate.EnterRead(explicitLease: true);
+        try
+        {
+            RequireLive();
             var holder = interval.ThreadHolder;
-            if (holder.TransientLease is QueryLease cached)
+            var lease = (QueryLease?)holder.TransientLease;
+            if (lease is null)
             {
-                cached.Begin(this, interval);
-                return cached;
+                lease = new QueryLease(this, interval, reusable: true);
+                holder.TransientLease = lease;
             }
-            return holder.TransientLease = new QueryLease(this, interval, reusable: true);
+            else lease.Begin(this, interval);
+            return new(lease, lease.Acquisition);
         }
         catch
         {
@@ -213,7 +224,8 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSour
         {
             RequireOwnerThread();
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_interval.IsHeld || Owner._disposed || Owner._origin != Origin || !IsCurrent())
+            Owner.RequireLive();
+            if (!_interval.IsHeld || Owner._origin != Origin || !IsCurrent())
                 throw new InvalidOperationException("The physics lease no longer describes its owner.");
         }
 
@@ -231,7 +243,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSour
             }
         }
 
-        private void RequireOwnerThread()
+        protected void RequireOwnerThread()
         {
             if (Environment.CurrentManagedThreadId != _thread)
                 throw new InvalidOperationException("A physics lease belongs to its acquiring thread.");
@@ -241,14 +253,57 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSour
     }
 
     private sealed class QueryLease(JoltPhysicsWorld owner, JoltWorldGate.Interval interval, bool reusable = false)
-        : Lease(owner, interval, reusable), IPhysicsQueryLease
+        : Lease(owner, interval, reusable), IPhysicsQueryLease, IPhysicsBorrowedQueryLeaseState
     {
         public long GeometryGeneration { get; private set; } = owner._geometryGeneration;
 
+        internal long Acquisition { get; private set; } = 1;
+
         internal void Begin(JoltPhysicsWorld owner, JoltWorldGate.Interval interval)
         {
+            Acquisition = checked(Acquisition + 1);
             BeginInterval(owner, interval);
             GeometryGeneration = Owner._geometryGeneration;
+        }
+
+        long IPhysicsBorrowedQueryLeaseState.AssertCurrent(long acquisition)
+        {
+            AssertAcquisition(acquisition);
+            return GeometryGeneration;
+        }
+
+        void IPhysicsBorrowedQueryLeaseState.Release(long acquisition)
+        {
+            RequireOwnerThread();
+            if (acquisition == Acquisition) Dispose();
+        }
+
+        SupportFootprintResult IPhysicsBorrowedQueryLeaseState.QueryFootprint(in PhysicsBorrowedQueryLease lease,
+            long acquisition, IPhysicsSupportFootprint receiver, in SupportFootprintRequest request,
+            Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter)
+        {
+            AssertAcquisition(acquisition);
+            if (!ReferenceEquals(receiver, Owner))
+                throw new ArgumentException("The borrower was not issued by this footprint receiver.", nameof(receiver));
+            var result = Owner.QuerySupportFootprint(this, request, members, joins, filter);
+            return result.Status == CapsuleFeatureStatus.Complete ? result.BindLease(null, lease) : result;
+        }
+
+        void IPhysicsBorrowedQueryLeaseState.AssertFootprintCurrent(in PhysicsBorrowedQueryLease lease,
+            long acquisition, in SupportFootprintResult result)
+        {
+            AssertAcquisition(acquisition);
+            if (!result.BorrowedLease.IsSame(lease))
+                throw new PhysicsEvidenceCurrentnessException(PhysicsEvidenceCurrentnessFailure.WrongLease,
+                    result.Origin, result.GeometryGeneration);
+            Owner.AssertFootprintCurrent(result.BindLease(this), this);
+        }
+
+        private void AssertAcquisition(long acquisition)
+        {
+            RequireOwnerThread();
+            ObjectDisposedException.ThrowIf(acquisition != Acquisition, this);
+            AssertCurrent();
         }
 
         protected override bool IsCurrent() => Owner._geometryGeneration == GeometryGeneration;

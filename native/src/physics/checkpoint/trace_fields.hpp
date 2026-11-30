@@ -67,6 +67,7 @@ class TraceFields {
     std::string prefix_;
 };
 
+void append_shape_address(CostString& output, const BodyEntry& body, uint32_t packed);
 std::string shape_address(const BodyEntry& body, uint32_t packed);
 void trace_sleep(const TraceFields& trace, const JPH::MotionProperties& motion);
 void trace_contact_cache(const TraceFields& trace, const JPH::PhysicsSystem& physics,

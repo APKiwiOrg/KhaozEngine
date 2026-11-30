@@ -16,7 +16,7 @@ public interface IPhysicsQueryLeaseSource
 internal interface IPhysicsTransientQueryLeaseSource
 {
     // Used by the direct controller, which consumes its lease and evidence inside one synchronous tick.
-    IPhysicsQueryLease AcquireTransientQueryLease();
+    PhysicsBorrowedQueryLease AcquireTransientQueryLease();
 }
 
 /// <summary>A live read interval. Dispose on the acquiring thread after publishing pure query results,

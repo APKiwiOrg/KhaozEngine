@@ -365,7 +365,8 @@ generation. `KHAOZ_RECORD_LEAF_BOUNDS` addresses a pending or completed tick.
 scene between steps, including installation and removal. The proof publisher checks the complete
 install manifest, shape tokens, generation and outward bounds before admitting this geometry to the candidate
 index. A step copies native records into reusable managed buffers and stages a separate proof snapshot.
-It publishes both inside the same writer interval as the native tick. The snapshot is stable for the
+It publishes both inside the same writer interval as the native tick. Native pending and completed
+readbacks retain capacity across swaps, including the ordered contact trace. The snapshot is stable for the
 read interval, and completed body and contact reads return independent copies.
 An incomplete stage faults the pending tick and retains the last completed tick and generation.
 Every two-phase evidence copy checks its written and required counts before consuming the payload.
@@ -382,9 +383,12 @@ prefix. Footprint proposals reconstruct the first contact from the selected repr
 The first authenticated publication for an installed static leaf captures its represented polyhedron
 and footprint geometry. Later snapshots reuse those forms while the placement is bit-identical.
 Removal retires the installed form, and rebase rebuilds it in the new frame. Each footprint request
-still evaluates the proposal start, path and endpoints against that geometry. Queries borrow proof
-scratch per world and querying thread. The direct contact controller borrows its lease for one
-synchronous tick, and caller-owned leases keep independent lifetimes.
+still evaluates the proposal start, path and endpoints against that geometry. One snapshot walk
+admits the selection and finds overlapping leaves. Proposal and member evaluation reuse the same
+captured faces and source heights when they read the same request. Queries borrow proof scratch
+per world and querying thread. The direct contact controller's read token identifies a single
+acquisition. Evidence and disposal are tied to that acquisition even within one world generation.
+Caller-owned leases retain their separate identities.
 Ordinary cast tolerances do not supply proof evidence. An exact endpoint contact is part of
 the closed proposal path. Support and closest-feature proofs carry authored addresses as internal
 evidence alongside the public result IDs. Both backends map cooked hull faces, edges and vertices

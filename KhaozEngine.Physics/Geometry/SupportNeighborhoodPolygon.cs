@@ -21,6 +21,7 @@ internal sealed class SupportPolygon
     SupportContactDomain _contactDomain;
     SupportVerticalDomain _verticalDomain;
     InstalledSupportWorldFace? _face;
+    (GeometrySign Sign, GeometryInterval Bounds)? _axisHeight, _footHeight;
     bool _hasNormalArea, _hasOrientation, _hasContactDomain, _hasVerticalDomain;
 
     /// <summary>Lets AdmissionCertificate verify reference evaluation leaves the vertical-domain cache untouched.</summary>
@@ -176,16 +177,7 @@ internal sealed class SupportPolygon
 
     /// <summary>Starts and finishes this polygon as a copy of a world form face, which a finished polygon of the
     /// same face produced. Only the owner comes from the caller, and per-query operands start empty.</summary>
-    internal void Bind(StaticHandle owner, InstalledSupportWorldFace face) =>
-        BindWorldFace(owner, face, shareFacts: true);
-
-    internal void BindRepresented(StaticHandle owner, InstalledSupportWorldFace face)
-    {
-        BindWorldFace(owner, face, shareFacts: false);
-        AuthoredElementId = face.AuthoredElementId;
-    }
-
-    void BindWorldFace(StaticHandle owner, InstalledSupportWorldFace face, bool shareFacts)
+    internal void Bind(StaticHandle owner, InstalledSupportWorldFace face)
     {
         Begin(owner, face.ElementId, face.Vertices.Length);
         face.Vertices.CopyTo(_vertices);
@@ -202,7 +194,26 @@ internal sealed class SupportPolygon
         (_normalArea, _orientation, _contactDomain, _verticalDomain) =
             (face.NormalArea, face.Orientation, face.ContactDomain, face.VerticalDomain);
         _hasNormalArea = _hasOrientation = _hasContactDomain = _hasVerticalDomain = true;
-        _face = shareFacts ? face : null;
+        _face = face;
+    }
+
+    internal void BindRepresented(StaticHandle owner, InstalledSupportWorldFace face)
+    {
+        Bind(owner, face);
+        AuthoredElementId = face.AuthoredElementId;
+    }
+
+    internal void RememberProposalHeight(int proposal, GeometrySign sign, GeometryInterval bounds)
+    {
+        if (proposal == 0) _axisHeight = (sign, bounds);
+        else _footHeight = (sign, bounds);
+    }
+
+    internal bool TryProposalHeight(int proposal, out GeometrySign sign, out GeometryInterval bounds)
+    {
+        var value = proposal == 0 ? _axisHeight : _footHeight;
+        (sign, bounds) = value.GetValueOrDefault();
+        return value.HasValue;
     }
 
     /// <summary>Takes the certified topology meetings of <paramref name="face"/>, a world form face snapshotted from
@@ -215,6 +226,7 @@ internal sealed class SupportPolygon
         _footprintEdges.Clear();
         _hasNormalArea = _hasOrientation = _hasContactDomain = _hasVerticalDomain = false;
         _face = null;
+        _axisHeight = _footHeight = null;
     }
 
     /// <summary>The signed height of <paramref name="point"/> above this polygon's plane, in metres.</summary>

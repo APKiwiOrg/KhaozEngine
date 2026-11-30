@@ -38,7 +38,8 @@ internal readonly record struct PhysicsScoreSample(string Case, string Backend, 
 internal readonly record struct PhysicsTickSample(string Case, string Backend, int Tick, CostWindow Cost,
     long CommandsTicks, long StepAndBackendCopyTicks, long ControllerAndQueryTicks, long ResultCopyTicks, long OrderingTicks,
     JoltCostObservation? Native, UnmanagedAttribution Unmanaged);
-internal readonly record struct PhysicsCountSample(string Case, string Backend, int Tick, PhysicsTickPhases ManagedBytes);
+internal readonly record struct PhysicsCountSample(string Case, string Backend, int Tick, PhysicsTickPhases ManagedBytes,
+    PhysicsSupportWork SupportWork);
 
 internal static class PhysicsTickCost
 {
@@ -216,9 +217,10 @@ internal static class PhysicsTickCost
 
         internal PhysicsCountSample CountTick(int tick)
         {
+            using var work = new JoltSupportWorkScope();
             var bytes = Execute(tick, PhysicsTickMeasure.Bytes);
             Validate(tick);
-            return new(_scenario, _backend, tick, bytes);
+            return new(_scenario, _backend, tick, bytes, work.Work);
         }
 
         private PhysicsTickPhases Execute(int tick, PhysicsTickMeasure measure = PhysicsTickMeasure.None)

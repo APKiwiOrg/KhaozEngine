@@ -66,18 +66,21 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
             return PhysicsEvidenceStatus.Unsupported;
         var installed = snapshot.Leaves;
         if (selection.MaximumWork < installed.Length || installed.Length > MaximumWork) return PhysicsEvidenceStatus.Unresolved;
-        foreach (ref readonly var leaf in installed)
-            if (selection.Allows(leaf) && (!leaf.Certified || leaf.ErrorMetres > MaximumError))
-                return PhysicsEvidenceStatus.Unresolved;
+        using var scan = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedCandidateScan);
+        Span<int> selected = stackalloc int[Math.Min(installed.Length, leaves.Length)];
         int count = 0;
-        foreach (ref readonly var leaf in installed)
-            if (selection.Allows(leaf) && queryBounds.Intersects(leaf.Bounds)) count++;
+        for (int i = 0; i < installed.Length; i++)
+        {
+            ref readonly var leaf = ref installed[i];
+            if (!selection.Allows(leaf)) continue;
+            if (!leaf.Certified || leaf.ErrorMetres > MaximumError) return PhysicsEvidenceStatus.Unresolved;
+            if (!queryBounds.Intersects(leaf.Bounds)) continue;
+            if (count < selected.Length) selected[count] = i;
+            count++;
+        }
         required = count;
         if (leaves.Length < count) return PhysicsEvidenceStatus.CapacityExceeded;
-        int written = 0;
-        for (int i = 0; i < installed.Length; i++)
-            if (selection.Allows(installed[i]) && queryBounds.Intersects(installed[i].Bounds))
-                leaves[written++] = i;
+        selected[..count].CopyTo(leaves);
         return PhysicsEvidenceStatus.Complete;
     }
 }

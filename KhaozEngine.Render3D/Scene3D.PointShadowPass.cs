@@ -106,14 +106,17 @@ namespace KhaozEngine.Render3D
         {
             PointShadowAtlas? atlas = PointShadowAtlas.TryCreate(_gd, faceResolution, rows);
             if (atlas is null) return null;
+            using var construction = new ResourceConstruction(_gd.WaitForIdle);
+            construction.Own(atlas);
             try
             {
-                return new PointShadowReplacement(atlas,
-                    new PointShadowRenderer(_gd, _model.SkinnedBonePaletteLayout));
+                var renderer = construction.Own(new PointShadowRenderer(_gd, _model.SkinnedBonePaletteLayout));
+                var replacement = new PointShadowReplacement(atlas, renderer);
+                construction.Commit();
+                return replacement;
             }
             catch
             {
-                ResourceConstruction.TryRelease(atlas.Dispose);
                 return null;
             }
         }
@@ -346,11 +349,12 @@ namespace KhaozEngine.Render3D
             internal PointShadowAtlas? TransientAtlas { get; set; }
 
             /// <summary>Release a point atlas candidate after receiver binding refuses it.</summary>
-            internal void Discard()
+            internal void Discard(Action drain)
             {
-                ResourceConstruction.TryRelease(Renderer.Dispose);
-                if (TransientAtlas is not null) ResourceConstruction.TryRelease(TransientAtlas.Dispose);
-                ResourceConstruction.TryRelease(Atlas.Dispose);
+                using var rollback = new ResourceConstruction(drain);
+                rollback.Own(Atlas);
+                if (TransientAtlas is not null) rollback.Own(TransientAtlas);
+                rollback.Own(Renderer);
             }
         }
     }

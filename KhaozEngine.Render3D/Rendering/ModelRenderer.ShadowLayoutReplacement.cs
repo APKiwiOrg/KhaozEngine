@@ -30,8 +30,9 @@ internal sealed partial class ModelRenderer
         }
         catch
         {
-            foreach (IGpuResourceSet set in replacements.Values) ResourceConstruction.TryRelease(set.Dispose);
-            if (graph is not null) ResourceConstruction.TryRelease(graph.Dispose);
+            using var rollback = new ResourceConstruction(_gd.WaitForIdle);
+            if (graph is not null) rollback.Own(graph);
+            foreach (IGpuResourceSet set in replacements.Values) rollback.Own(set);
             return false;
         }
 

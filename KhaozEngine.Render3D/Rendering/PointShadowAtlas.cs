@@ -82,7 +82,7 @@ namespace KhaozEngine.Render3D.Rendering
             uint w = (uint)width;
             uint h = (uint)height;
             IGpuResourceFactory f = gd.Factory;
-            using var construction = new ResourceConstruction();
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
             try
             {
                 var texture = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(

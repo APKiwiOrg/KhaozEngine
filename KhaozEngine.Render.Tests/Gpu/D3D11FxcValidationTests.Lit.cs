@@ -1,11 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Render3D.Internal;
+using Vortice.D3DCompiler;
+using Vortice.Direct3D11.Shader;
 using Xunit;
+using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -34,16 +39,6 @@ public sealed partial class D3D11FxcValidationTests
         var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
         Assert.NotEmpty(compiled.VertexDxbc);
         Assert.NotEmpty(compiled.FragmentDxbc);
-        if (id.StartsWith("shadow.", StringComparison.Ordinal))
-        {
-            Assert.Equal(ShadowVertexSemantics(id), D3D11Fxc.ReflectVertexInputs(compiled.VertexDxbc, id)
-                .Where(input => string.Equals(input.Name, "TEXCOORD", StringComparison.OrdinalIgnoreCase))
-                .Select(input => input.Index));
-            if (id != "shadow.point-clear")
-                Assert.Equal(ShadowFragmentSemantics(id), D3D11Fxc.ReflectVertexInputs(compiled.FragmentDxbc, id)
-                    .Where(input => string.Equals(input.Name, "TEXCOORD", StringComparison.OrdinalIgnoreCase))
-                    .Select(input => input.Index));
-        }
     }
 
     [Theory, MemberData(nameof(LitProgramKeys))]
@@ -77,15 +72,76 @@ public sealed partial class D3D11FxcValidationTests
             return;
         }
 
-        Assert.Equal(ShadowVertexSemantics(id), Semantics(program.Vertex.Hlsl, EntryInput(program.Vertex)));
-        Assert.Equal(ShadowFragmentSemantics(id), Semantics(program.Fragment.Hlsl, EntryInput(program.Fragment)));
+        Assert.Equal(ShadowVertexSemantics(id), Semantics(program.Vertex.Hlsl, EntrySignature(program.Vertex).Groups["input"].Value));
+        Assert.Equal(ShadowFragmentSemantics(id), Semantics(program.Fragment.Hlsl, EntrySignature(program.Fragment).Groups["input"].Value));
+        AssertShadowHlslLinkage(program.Vertex, program.Fragment);
     }
 
-    static string EntryInput(GpuShaderStageCode stage)
+    [Fact]
+    public void BundledShadowHlslLinkageRejectsAnUnproducedInterpolant()
     {
-        Match entry = Regex.Match(stage.Hlsl, $@"\b{Regex.Escape(stage.EntryPoint)}\(\s*(\w+)\s+\w+");
+        var program = Render3DShaderBundle.Get("shadow.cascade-cutout-inverted");
+        string output = EntrySignature(program.Vertex).Groups["output"].Value;
+        Match declaration = ReadHlslStruct(program.Vertex.Hlsl, output);
+        string changed = declaration.Value.Replace("TEXCOORD6;", "TEXCOORD7;", StringComparison.Ordinal);
+        Assert.NotEqual(declaration.Value, changed);
+        string hlsl = program.Vertex.Hlsl[..declaration.Index] + changed
+            + program.Vertex.Hlsl[(declaration.Index + declaration.Length)..];
+        var vertex = new GpuShaderStageCode(program.Vertex.EntryPoint, program.Vertex.Spirv, program.Vertex.Msl, hlsl);
+        Assert.ThrowsAny<XunitException>(() => AssertShadowHlslLinkage(vertex, program.Fragment));
+    }
+
+    [Theory, MemberData(nameof(ShadowProgramIds))]
+    public void BundledShadowProgramLinksFxcVaryingsAndRegisters(string id)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        VerifyShadowFxcLinkage(id);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [SupportedOSPlatform("windows")]
+    static void VerifyShadowFxcLinkage(string id)
+    {
+        var program = Render3DShaderBundle.Get(id);
+        var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+        using var vertex = Compiler.Reflect<ID3D11ShaderReflection>(compiled.VertexDxbc);
+        using var pixel = Compiler.Reflect<ID3D11ShaderReflection>(compiled.FragmentDxbc);
+        Assert.Equal(ShadowVertexSemantics(id), vertex.InputParameters.Select(Binding)
+            .Where(input => input.Item1 == "TEXCOORD").Select(input => (uint)input.Item2));
+        var pixelSignature = pixel.InputParameters.Select(Binding).ToArray();
+        Assert.Equal(id == "shadow.point-clear" ? Locations(0) : ShadowFragmentSemantics(id),
+            pixelSignature.Where(input => input.Item1 == "TEXCOORD").Select(input => (uint)input.Item2));
+        Assert.Equal(vertex.OutputParameters.Select(Binding).Take(pixelSignature.Length), pixelSignature);
+    }
+
+    static void AssertShadowHlslLinkage(GpuShaderStageCode vertex, GpuShaderStageCode pixel)
+    {
+        var outputs = HlslSemantics(vertex.Hlsl, EntrySignature(vertex).Groups["output"].Value);
+        var inputs = HlslSemantics(pixel.Hlsl, EntrySignature(pixel).Groups["input"].Value).ToArray();
+        Assert.NotEmpty(inputs);
+        Assert.Equal(outputs.Take(inputs.Length), inputs);
+    }
+
+    static IEnumerable<(string Type, string Semantic)> HlslSemantics(string hlsl, string structure)
+    {
+        Match declaration = ReadHlslStruct(hlsl, structure);
+        return Regex.Matches(declaration.Groups["members"].Value, @"(\w+)\s+\w+\s*:\s*(\w+)\s*;")
+            .Select(field => (field.Groups[1].Value, field.Groups[2].Value.ToUpperInvariant()));
+    }
+
+    static Match ReadHlslStruct(string hlsl, string structure)
+    {
+        var declaration = Regex.Match(hlsl, $@"\bstruct\s+{Regex.Escape(structure)}\s*\{{(?<members>[^}}]*)\}}");
+        Assert.True(declaration.Success);
+        return declaration;
+    }
+
+    static Match EntrySignature(GpuShaderStageCode stage)
+    {
+        var entry = Regex.Match(stage.Hlsl,
+            $@"\b(?<output>\w+)\s+{Regex.Escape(stage.EntryPoint)}\(\s*(?<input>\w+)\s+\w+");
         Assert.True(entry.Success);
-        return entry.Groups[1].Value;
+        return entry;
     }
 
     static IEnumerable<uint> ShadowVertexSemantics(string id) => Locations(id switch

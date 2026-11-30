@@ -118,6 +118,8 @@ when loading shaders and replacing pipelines.
 The eight `shadow.cascade` programs load when the model renderer constructs its directional atlas. The seven
 `shadow.point` programs load when a point atlas is first needed. Each id uses the empty variant. New pipelines
 reach device readiness before an atlas is published, so a refused replacement keeps the previous atlas bound.
+Rollback waits for the device before releasing rejected atlas images because Vulkan may still have their setup
+commands queued.
 
 Cascade casters write light-space depth to R32F. The vertex clamps raster depth at the near plane and the
 fragment clamps the interpolated, unclamped depth before storing it. Raster clipping still rejects geometry

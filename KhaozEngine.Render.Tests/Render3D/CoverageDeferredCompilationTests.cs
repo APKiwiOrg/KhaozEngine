@@ -138,6 +138,7 @@ public sealed class CoverageDeferredCompilationTests
         fixture.Begin(); fixture.Queue(); fixture.Record(); fixture.Submit();
         Assert.Equal(AmbientOcclusionStatus.Active, fixture.Scene.EffectiveAmbientOcclusion);
         Assert.Contains(fixture.Evidence, entry => entry.Pass == "motion");
+        if (failedCleanup is not null) Assert.True(failedCleanup.Disposed);
     }
 
     static int Pipelines(CoveragePublicationFixture fixture, string programOrVertex)

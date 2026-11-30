@@ -41,11 +41,18 @@ namespace KhaozEngine.Tests.Render3D
             var live = point ? scene.PointShadowTexture : factory.Textures.Single(texture =>
                 texture.Format == GpuPixelFormat.R32Float && texture.Width == 512 && texture.Height == 256);
             int firstCandidate = factory.Textures.Count;
+            int firstPipeline = factory.Pipelines.Count;
+            int firstSet = factory.ResourceSets.Count;
+            bool setupPending = false;
+            bool? setupPendingAtRelease = null;
+            device.OnWaitForIdle = () => setupPending = false;
             string refused = point ? "shadow.point-skinned-dissolve-inverted" : "shadow.cascade-skinned-dissolve-inverted";
             int candidateFramebuffer = factory.Framebuffers.Count;
             factory.PipelineReadinessFailure = description =>
             {
                 if (description.ShaderSet is not FakeShaderSet { Program.Id: var id } || id != refused) return null;
+                setupPending = true;
+                factory.Textures[firstCandidate].OnDispose = () => setupPendingAtRelease = setupPending;
                 factory.Framebuffers[candidateFramebuffer].OnDispose =
                     () => throw new InvalidOperationException("refused framebuffer disposal");
                 return new InvalidOperationException("refused shadow pipeline");
@@ -55,6 +62,14 @@ namespace KhaozEngine.Tests.Render3D
             Assert.False(Assert.IsType<FakeTexture>(live).Disposed);
             if (point) Assert.Same(live, scene.PointShadowTexture);
             else Assert.Equal(256, settings.ShadowMapResolution);
+            Assert.False(setupPendingAtRelease);
+            Assert.NotEmpty(factory.Pipelines.Skip(firstPipeline));
+            Assert.All(factory.Pipelines.Skip(firstPipeline), pipeline => Assert.True(pipeline.Disposed));
+            if (point)
+            {
+                Assert.NotEmpty(factory.ResourceSets.Skip(firstSet));
+                Assert.All(factory.ResourceSets.Skip(firstSet), set => Assert.True(set.Disposed));
+            }
             Assert.NotEmpty(factory.Textures.Skip(firstCandidate));
             Assert.All(factory.Textures.Skip(firstCandidate), texture => Assert.True(texture.Disposed));
 

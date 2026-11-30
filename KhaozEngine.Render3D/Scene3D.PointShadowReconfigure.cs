@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 
 namespace KhaozEngine.Render3D
@@ -191,7 +192,8 @@ namespace KhaozEngine.Render3D
             if (BindPointShadowAtlasesToReceivers(baseAtlas.Texture, candidate.Texture) == PointShadowBindResult.Failed)
             {
                 _model.ForgetPointShadowBindFailure(candidate.Texture);
-                candidate.Dispose();
+                using (var rollback = new ResourceConstruction(_gd.WaitForIdle))
+                    rollback.Own(candidate);
                 FailPointShadowTransientLayout(requested);
                 return;
             }
@@ -270,7 +272,7 @@ namespace KhaozEngine.Render3D
                 _model.ForgetPointShadowBindFailure(replacement.Atlas.Texture);
                 if (replacement.TransientAtlas is { } rejectedTransient)
                     _model.ForgetPointShadowBindFailure(rejectedTransient.Texture);
-                replacement.Discard();
+                replacement.Discard(_gd.WaitForIdle);
                 FailPointShadowLayout(wanted, "the receiver sets could not be rebuilt against the atlas");
                 return;
             }

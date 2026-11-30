@@ -176,7 +176,7 @@ namespace KhaozEngine.Render3D.Rendering
             uint w = (uint)(res * count);   // atlas width = one column per cascade
             uint h = (uint)res;
             var f = _gd.Factory;
-            using var construction = new ResourceConstruction();
+            using var construction = new ResourceConstruction(_gd.WaitForIdle);
             var atlas = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(
                 w, h, GpuPixelFormat.R32Float, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
             var depthStencil = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(

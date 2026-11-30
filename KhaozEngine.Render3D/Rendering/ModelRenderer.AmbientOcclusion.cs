@@ -10,7 +10,6 @@ internal sealed partial class ModelRenderer
     internal bool AmbientOutputActive { get; private set; }
 
     readonly Dictionary<ModelShaderOutputs, CompiledModelOutputShaders> _modelOutputShaders = new();
-    List<IDisposable>? _failedOutputReleases;
 
     internal void ReplaceAmbientOutput(in GpuOutputDescription outputs, bool enabled) =>
         ReplaceModelOutputs(outputs, enabled, strictCoverage: true);
@@ -96,10 +95,8 @@ internal sealed partial class ModelRenderer
 
     void ReleaseFailedOutputs(List<IDisposable> detached)
     {
-        var release = new ResourceRelease();
         foreach (var resource in detached)
-            release.FreeOrKeep(resource, null, ref _failedOutputReleases);
-        release.ThrowIfFailed();
+            if (!ResourceConstruction.TryRelease(resource.Dispose)) _retired.Retire(resource);
     }
 
     CompiledModelOutputShaders ModelOutputShaders(in GpuOutputDescription outputs)
@@ -137,7 +134,6 @@ internal sealed partial class ModelRenderer
     {
         var outputs = new OpaqueOutputState(this);
         outputs.Release(null, ref release);
-        release.Retry(_failedOutputReleases);
         ReleaseFoliageResources(ref release);
         ReleaseSplatResources(ref release);
         ReleaseTileGroundResources(ref release);

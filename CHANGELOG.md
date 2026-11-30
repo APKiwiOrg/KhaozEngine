@@ -92,7 +92,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Shaders](docs/SHADERS.md#engine-programs)
 - Render3D loads flat, clipmap, triangle-optics and bounded water surfaces and the caustic passes
   from its embedded Slang shader bundle. Triangle optics preserve ordered binary32 interpolation
-  across shader targets. [Water shaders](docs/SHADERS.md#water-surface)
+  across shader targets. Scene construction makes zero GLSL compiles.
+  [Water shaders](docs/SHADERS.md#water-surface)
 - Render3D loads ordinary ground decals and the ambient occlusion blob decal from its embedded Slang shader bundle.
   The blob attenuates indirect light while retaining its coverage. [Shaders](docs/SHADERS.md#ground-decals)
 - Effect, decal, model and shadow pipeline replacements become device-ready before publication, so a refused

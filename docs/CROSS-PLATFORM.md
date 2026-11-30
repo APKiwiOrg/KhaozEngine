@@ -205,6 +205,9 @@ sampler address mode or texture slot, a broken shader (coarse 32×18 grid, per-c
 "Tolerance and rebakes" below). They do not see sparse, thin or low-contrast detail or intermediate targets, as
 measured in section 3 of [GOLDEN-TEST-AUDIT-2026-09-23.md](design/GOLDEN-TEST-AUDIT-2026-09-23.md).
 
+The textured mesh golden also has a companion that checks bundled shader routing on the same scene
+and uses the same backend and reference grid. [Factory request observation](SHADERS.md#factory-request-observation)
+
 **THREE FAMILIES SINCE `18.0.0`.** The token is a mapping rather than the enum name, and it has been through
 two moves. Until `17.41.0` it mapped seven kinds onto four families: `GpuBackendKind.Direct3D11Native` resolved
 to `direct3d11`, `VulkanNative` to `vulkan` and `MetalNative` to `metal`, so each native backend was held to

@@ -599,23 +599,33 @@ KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet exec
 | Render3D clean | Empty, 828 distinct stage keys compiled | 262.03 s | 9.44, 11.89, 9.72 |
 | One shader input edited | 6 stages compiled, 822 cache entries reused | 51.67 s | 11.81, 13.06, 10.88 |
 | Same inputs again | Target skipped, 0 stages compiled | 2.46 s | 13.10, 13.14, 11.04 |
+| Render3D with water, clean | Empty, 864 distinct stage keys compiled | 218.34 s | 9.04, 9.19, 8.78 |
+| Render3D with water, one input edited | 6 stages compiled, 858 cache entries reused | 66.02 s | 7.60, 8.98, 8.80 |
+| Render3D with water, same inputs again | Target skipped, 0 stages compiled | 6.12 s | 8.29, 8.88, 8.77 |
 
 The two #1965 cache runs populated 282 entries. All four #1965 bundles matched their pin, and total process
 CPU time was between 53.75 s and 55.29 s. The wall times reflect changing host contention.
 
-The last three rows measured Render3D at `58b950b96` on 2026-11-30 UTC, on the same Apple M2 Max using
-four jobs, verified slangc 2026.23 and required SPIR-V validation with SPIRV-Tools 2026.4. The wall times
-come from `/usr/bin/time -p` around the Release MSBuild target, with project references already built.
+The six MSBuild rows measured Render3D at `58b950b96` and `b468313ad` on 2026-11-30 UTC, on the same
+Apple M2 Max. Both sets used four jobs, verified slangc 2026.23 and required SPIR-V validation with
+SPIRV-Tools 2026.4. Wall times come from `/usr/bin/time -p` around the Release MSBuild target, with project
+references already built.
 
 ```sh
 KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet msbuild KhaozEngine.Render3D/KhaozEngine.Render3D.csproj -p:Configuration=Release -p:BuildProjectReferences=false -t:KhaozBuildShaders -v:d -clp:PerformanceSummary
 ```
 
-The clean tree requested 834 stages across three targets and populated 828 distinct cache entries.
+At `58b950b96` the clean tree requested 834 stages across three targets and populated 828 distinct cache entries.
 Each rigid or skinned mask pair shares one vertex entry per target. A parallel cold build can launch
 a duplicate compile if both requests arrive before the first publishes. The edited run appended a
 newline to `outline/composite.slang` and republished its six stage entries. The remaining 822 entries
 kept their file identity and timestamps. All three outputs matched the committed bundle digest.
+
+With water, the clean target requested 882 stages across the three targets and populated 864 distinct
+cache entries. Appending a newline to `water/caustic-subtract.slang` republished six entries, with 858
+keeping their file identity and timestamps. The clean and edited target runs each validated all 294
+SPIR-V requests, including cache hits. The next build skipped the target. All three outputs matched
+the committed bundle digest.
 
 When MSBuild reruns the target, a stage cache hit skips slangc. The tool still validates cached SPIR-V when
 validation is enabled and assembles the bundle from the stage outputs. An unchanged build skips the target.
@@ -847,6 +857,8 @@ by default, so ordinary factory calls do not calculate request digests.
 The bundled-only trace checks the requested program key and target payload against shipped embedded
 entries. It records refusals before throwing, so a caught GLSL request still fails the trace. This covers
 eager and discarded shader requests before they contribute to a pipeline's construction identity.
-The textured mesh snapshot runs under this guard through capture and device drain. The test checks
-requests against the resolved backend and requires the default graphics programs from Render3D,
-including eager terrain, outline and water requests.
+`Golden3D_TexturedMeshUsesOnlyBundledShaders` runs the textured mesh golden under this guard through
+capture, device drain and disposal. Every request must use the resolved backend and match the key,
+entry points and payloads of an expected Render3D graphics program. The test requires the full default
+roster used by the scene, including eager terrain, outline and `water.surface` requests. A raw request,
+compute request or backend fallback fails the companion. The golden still compares the rendered grid.

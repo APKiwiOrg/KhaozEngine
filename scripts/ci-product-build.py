@@ -159,8 +159,8 @@ def main():
         overlays = sorted(set(selected) & OVERLAYS.keys())
         candidate, = manifest['compile-vulkan-candidate-tests']['roots']
         native = bool(native_projects.intersection(build) or candidate in build)
-        if native and candidate not in build:
-            build = sorted([*build, candidate])
+        if native:
+            build = sorted(set(build) | {candidate, *manifest['render']['roots']})
         if args.solutions:
             args.solutions.mkdir(parents=True, exist_ok=True)
             write_solution(args.solutions / 'product.slnx', build)

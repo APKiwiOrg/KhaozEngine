@@ -132,7 +132,7 @@ class device {
     void flush_texture_setup();
     void require_image_support(const VkImageCreateInfo& image) const;
     bool supports_color_blend(VkFormat format) const;
-    bool supports_mipmap_generation(const khaoz_gpu_texture_desc& request) const noexcept;
+    bool supports_linear_blit(VkFormat format) const;
     bool supports_attachment_format(const khaoz_gpu_texture_desc& request) const noexcept;
     std::shared_ptr<buffer> acquire_upload(uint32_t length);
     void recycle_upload(std::shared_ptr<buffer>& chunk) noexcept;
@@ -199,7 +199,6 @@ class device {
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
     void probe_attachment_formats();
-    bool probe_mipmap_generation() const;
     uint64_t submit_recording(const std::shared_ptr<recording>& work);
     struct timeline_wait {
         uint64_t cutoff;
@@ -223,7 +222,6 @@ class device {
     std::atomic_uint64_t completed_{};
     std::mutex retirement_mutex_;
     uint64_t retired_{};
-    bool rgba8_linear_mipmaps_{};
     uint32_t color_attachment_formats_{};
     uint32_t sampled_color_attachment_formats_{};
     uint32_t depth_attachment_formats_{};

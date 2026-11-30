@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Immutable;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -21,18 +20,16 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
     {
         _handle = handle;
         _validation = validation;
-        var info = Describe();
+        var current = Describe();
+        var info = current.legacy;
         string name = Marshal.PtrToStringUTF8((nint)(&info.adapter_name.e0)) ?? string.Empty;
         Capabilities = new GpuCapabilities(clipSpaceYInverted: true, depthRangeZeroToOne: true, deviceName: name,
             samplerAnisotropy: info.sampler_anisotropy != 0, samplerLodBias: info.sampler_lod_bias != 0,
             supportsShadowMaps: false, supportsCompletionFences: true)
         {
-            MaxFragmentStorageBuffers = (int)Math.Min(info.max_fragment_storage_buffers, int.MaxValue),
+            MaxFragmentStorageBuffers = (int)Math.Min(current.max_fragment_storage_buffers, int.MaxValue),
             SupportsShaderFloatControls = info.shader_float_controls != 0,
             AttachmentUsages = CppAttachmentCapabilities.Read(in info),
-            MipmapGenerationFormats = info.rgba8_linear_mipmaps != 0
-                ? ImmutableHashSet.Create(GpuPixelFormat.R8G8B8A8UNorm)
-                : ImmutableHashSet<GpuPixelFormat>.Empty,
             MaxColorAttachments = (int)info.max_color_attachments,
             MaxRenderTexture2DDimension = info.max_render_texture_dimension,
         };
@@ -62,7 +59,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         {
             lock (Lifetime)
             {
-                string? loss = !IsDisposed && !IsDisposing && Describe().device_lost != 0 ? "Vulkan device lost" : null;
+                string? loss = !IsDisposed && !IsDisposing && Describe().legacy.device_lost != 0 ? "Vulkan device lost" : null;
                 return new GpuDeviceDiagnostics(_softwareAdapter, loss);
             }
         }
@@ -80,17 +77,21 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
             lock (Lifetime)
             {
                 if (IsDisposed || IsDisposing) return (_validation is not null, (uint)(_validation?.ErrorCount ?? 0));
-                var info = Describe();
+                var info = Describe().legacy;
                 return (info.validation_armed != 0, info.validation_errors);
             }
         }
     }
 
-    khaoz_gpu_device_info Describe()
+    khaoz_gpu_device_info_v2 Describe()
     {
-        khaoz_gpu_device_info info;
+        var info = new khaoz_gpu_device_info_v2
+        {
+            size = (uint)sizeof(khaoz_gpu_device_info_v2),
+            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+        };
         khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_device_describe(Handle, &info, &refusal), in refusal, nameof(Describe));
+        Check(khaoz_gpu_device_describe_v2(Handle, &info, &refusal), in refusal, nameof(Describe));
         return info;
     }
 

@@ -190,14 +190,18 @@ jobs:
             printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
             exit 1
           fi
-      - name: Archive candidate test output
+      - name: Archive native GPU test output
         if: needs.scope.outputs.native == 'true'
-        run: tar -C KhaozEngine.Gpu.Vulkan.Tests/bin/Release/net10.0 -cf "$RUNNER_TEMP/gpu-managed.tar" .
+        run: |
+          tar -C KhaozEngine.Gpu.Vulkan.Tests/bin/Release/net10.0 -cf "$RUNNER_TEMP/gpu-managed.tar" .
+          tar -C KhaozEngine.Render.Tests/bin/Release/net10.0 -cf "$RUNNER_TEMP/gpu-render.tar" .
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: needs.scope.outputs.native == 'true'
         with:
           name: native-gpu-managed
-          path: ${{ runner.temp }}/gpu-managed.tar
+          path: |
+            ${{ runner.temp }}/gpu-managed.tar
+            ${{ runner.temp }}/gpu-render.tar
           if-no-files-found: error
           retention-days: 1
       - name: 'Test: product'
@@ -618,6 +622,20 @@ jobs:
             dotnet vstest "$tests" '/TestCaseFilter:Category=Native&VulkanFixture=Required' \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=wait.trx'
           python3 -B native/scripts/check-required-tests.py "$results/wait.trx" --suite managed-gpu-wait
+      - name: 'Test: native GPU scene preflight'
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          mkdir -p "$render" "$results"
+          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-render.tar" -C "$render"
+          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          dotnet msbuild "$project" -target:StageNativeTestAssets -property:TargetDir="$render/" \
+            -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$RUNNER_TEMP/native-stage/lib/linux-x64"
+          KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so" \
+            dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName=KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage' \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-preflight.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-preflight.trx" --suite managed-gpu-render
 
   native-lint:
     name: 'Test: native-lint'

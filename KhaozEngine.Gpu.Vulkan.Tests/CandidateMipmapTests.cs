@@ -14,7 +14,6 @@ public sealed partial class CandidateTests
     public void CheckerMipChainCanBeReadBack()
     {
         using var device = Open();
-        Assert.Equal(new[] { MipFormat }, device.Capabilities.MipmapGenerationFormats);
         using var texture = device.Factory.CreateTexture(new(64, 64, MipFormat, MipUsage, mipLevels: 7));
         byte[] pixels = CheckerPixels(64, 0);
         device.UpdateTexture(texture, pixels, 0, 0, 64, 64, 0, 0);
@@ -30,19 +29,46 @@ public sealed partial class CandidateTests
     }
 
     [NativeTheory]
-    [InlineData(GpuPixelFormat.B8G8R8A8UNorm, MipUsage, 7u, 1u, false)]
-    [InlineData(MipFormat, GpuTextureUsage.GenerateMipmaps, 7u, 1u, false)]
-    [InlineData(MipFormat, MipUsage | GpuTextureUsage.RenderTarget, 7u, 1u, false)]
-    [InlineData(MipFormat, MipUsage, 6u, 1u, false)]
-    [InlineData(MipFormat, MipUsage, 7u, 2u, true)]
-    [InlineData(MipFormat, MipUsage, 7u, 1u, true)]
-    public void UnsupportedMipCreationProfilesRefuseWithFeature(GpuPixelFormat format, GpuTextureUsage usage,
-        uint levels, uint layers, bool array)
+    [InlineData(MipUsage, 4u)]
+    [InlineData(GpuTextureUsage.Sampled, 7u)]
+    [InlineData(GpuTextureUsage.GenerateMipmaps, 7u)]
+    [InlineData(MipUsage | GpuTextureUsage.RenderTarget, 7u)]
+    public void MipGenerationAcceptsControlProfiles(GpuTextureUsage usage, uint levels)
+    {
+        using var device = Open();
+        using var texture = device.Factory.CreateTexture(new(64, 64, MipFormat, usage, levels));
+        device.UpdateTexture(texture, CheckerPixels(64, 0), 0, 0, 64, 64, 0, 0);
+        using var commands = device.Factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, nameof(MipGenerationAcceptsControlProfiles)))
+            commands.GenerateMipmaps(texture);
+        device.Submit(commands);
+
+        Assert.Equal(CheckerPixels(8, 3), GpuReadback.ToRgbaMip(device, texture, 3, 0, 8, 8));
+        AssertValidated(device);
+    }
+
+    [NativeTheory]
+    [InlineData(MipUsage, true)]
+    [InlineData(MipUsage | GpuTextureUsage.Cubemap, false)]
+    public void MipCreationRefusesArrayAndCubeViews(GpuTextureUsage usage, bool array)
     {
         using var device = Open();
         AssertMipFeatureRefusal(() =>
-            device.Factory.CreateTexture(new(64, 64, format, usage, levels, layers, isArray: array)));
-        using var control = device.Factory.CreateTexture(new(64, 64, MipFormat, MipUsage, mipLevels: 7));
+            device.Factory.CreateTexture(new(64, 64, MipFormat, usage, 7, isArray: array)));
+        using var control = device.Factory.CreateTexture(new(64, 64, MipFormat, MipUsage, 7));
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void MipCreationRefusesMultisampling()
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.AttachmentProfile);
+        using var device = Open();
+        AssertMipFeatureRefusal(() => device.Factory.CreateTexture(
+            new(2, 2, MipFormat, MipUsage, 2, sampleCount: 4)));
+        using var control = device.Factory.CreateTexture(new(2, 2, MipFormat, MipUsage, 2));
         AssertValidated(device);
     }
 
@@ -83,14 +109,11 @@ public sealed partial class CandidateTests
     [InlineData((byte)CandidateFixture.Command.DenyMipTransferChain)]
     [InlineData((byte)CandidateFixture.Command.DenyMipmapBlitSource)]
     [InlineData((byte)CandidateFixture.Command.DenyMipmapBlitDestination)]
-    public void MipCapabilityMatchesTheAdapterProfile(byte feature)
+    public void MipCreationRefusesUnavailableAdapterFeatures(byte feature)
     {
         using var fixture = new CandidateFixture();
         fixture.Invoke((CandidateFixture.Command)feature);
         using var device = Open();
-        Assert.Null(new GpuCapabilities(true, true).MipmapGenerationFormats);
-        Assert.Empty(Assert.IsAssignableFrom<System.Collections.Generic.IEnumerable<GpuPixelFormat>>(
-            device.Capabilities.MipmapGenerationFormats));
         AssertMipFeatureRefusal(() =>
             device.Factory.CreateTexture(new(64, 64, MipFormat, MipUsage, mipLevels: 7)));
         using var control = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
@@ -99,11 +122,28 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void GenerateMipmapsChecksRecordingAndTheAdmittedProfile()
+    [Trait("VulkanFixture", "Required")]
+    public void GenerateMipmapsRefusesPlainSampledImageWithoutLinearBlits()
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.DenyLinearMipmapFilter);
+        using var device = Open();
+        using var texture = device.Factory.CreateTexture(new(8, 8, MipFormat, GpuTextureUsage.Sampled, 3));
+        using var commands = device.Factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, nameof(GenerateMipmapsRefusesPlainSampledImageWithoutLinearBlits)))
+        {
+            var error = Assert.Throws<VulkanFeatureException>(() => commands.GenerateMipmaps(texture));
+            Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, error.Reason);
+            Assert.Equal(nameof(IGpuCommandList.GenerateMipmaps), error.FeatureName);
+        }
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void GenerateMipmapsRequiresAnOpenRecording()
     {
         using var device = Open();
         using var texture = device.Factory.CreateTexture(new(4, 4, MipFormat, MipUsage, 3));
-        using var plain = device.Factory.CreateTexture(new(4, 4, MipFormat, GpuTextureUsage.Sampled, 3));
         using var commands = device.Factory.CreateCommandList();
         var state = Assert.Throws<GpuRecordingStateException>(() => commands.GenerateMipmaps(texture));
         Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording, state.Reason);
@@ -111,9 +151,6 @@ public sealed partial class CandidateTests
         Assert.Equal("This command", state.Command);
 
         commands.Begin();
-        var error = Assert.Throws<VulkanFeatureException>(() => commands.GenerateMipmaps(plain));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, error.Reason);
-        Assert.Equal(nameof(IGpuCommandList.GenerateMipmaps), error.FeatureName);
         commands.GenerateMipmaps(texture);
         commands.End();
         AssertValidated(device);

@@ -284,11 +284,6 @@ What it owns today:
   combination drawn from `RenderTarget`, `RenderTarget | Sampled`, `DepthStencil` or `DepthStencil | Sampled`.
   The flags in an entry work together. An empty list means the format supports no attachment
   combination. When the query returns null, follow the provider's usual allocation or fallback path.
-  `MipmapGenerationFormats` reports formats that support `Sampled | GenerateMipmaps` on a full
-  2D chain of more than one level, with one layer and one sample. An empty set means the provider
-  supports no formats for that profile. Null leaves the provider's usual allocation or fallback
-  path in effect. The candidate Vulkan provider reports RGBA8 UNorm when the adapter supports
-  both transfer usages and linear blits for that format.
   `MaxStorageBufferRangeBytes` is the maximum admitted whole storage
   binding in bytes, or zero when unknown. Vulkan retains `maxStorageBufferRange` from the selected
   physical device. Direct3D 11 folds its adapter-dependent resource guarantee with the full raw-view

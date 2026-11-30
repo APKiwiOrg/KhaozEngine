@@ -76,7 +76,8 @@ if(BUILD_TESTING)
         endforeach()
     endfunction()
 
-    add_gpu_suite(Abi DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
+    add_gpu_suite(Abi DeviceDescribeRejectsShortOutputWithoutWriting DeviceDescribeRejectsWrongOutputVersionWithoutWriting
+        DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
         VertexReflectionEvaluatesSignedAndBooleanDefaults
         ShaderModuleCacheUsesBytesEntryAndPrecision DescriptorLayoutCacheUsesTypeAndStageVisibility
         DescriptorPoolsBudgetTypesAndReuseReleasedSlots DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
@@ -131,7 +132,8 @@ if(BUILD_TESTING)
             ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation
             OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
             PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics
-            GeneratedMipChainIsSampledByTheNextSubmission RevokedMipTextureRetiresWithItsRecording)
+            GeneratedMipChainIsSampledByTheNextSubmission MipGenerationBreaksRenderingAndOrdersAdjacentBlits
+            RevokedMipTextureRetiresWithItsRecording)
 
     endif()
 endif()

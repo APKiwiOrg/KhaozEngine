@@ -50,8 +50,8 @@ public sealed partial class CandidateTests
     [Trait("VulkanFixture", "Required")]
     public void FixtureReportsTheBelowThreeFragmentStorageLimit()
     {
-        using var fixture = new CandidateFixture();
-        fixture.Invoke(CandidateFixture.Command.LimitFragmentStorage);
+        using var fixture = new VulkanWaitFixture();
+        fixture.LimitFragmentStorage();
         using var device = Open();
         Assert.Equal(2, device.Capabilities.MaxFragmentStorageBuffers);
         AssertValidated(device);

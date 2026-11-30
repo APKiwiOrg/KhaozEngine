@@ -79,7 +79,9 @@ host-visible memory. A caller can pass a name or a synchronous selection callbac
 candidate applies the same environment selector and frozen adapter pin as the managed provider.
 Selection uses an enumerated snapshot and may create another device before returning.
 The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
-The device description reports the adapter's `maxPerStageDescriptorStorageBuffers` for fragment layouts.
+The sized `khaoz_gpu_device_describe_v2` record reports the adapter's
+`maxPerStageDescriptorStorageBuffers` for fragment layouts. Initialize its size and version
+before calling. The legacy describe entry keeps its original output layout.
 
 GPU ABI 6 uses size and shape version fields on input descriptors. Device, buffer, texture,
 sampler, shader program, resource layout, resource set, command list and fence handles are
@@ -99,11 +101,10 @@ flushes setup, and drains for read modes.
 A write map waits only through the staging resource's last submitted use before exposing
 host memory. A fenced texture map checks the fence and last submitted use without draining.
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
-The candidate generates a full mip chain for single-layer, single-sample RGBA8 UNorm 2D textures
-with sampled and mip generation usage. The adapter must support sampled images with both transfer
-usages and the source, destination and linear filter features for blitting. The device description
-reports that profile through `rgba8_linear_mipmaps`. Mip generation ends an open rendering pass,
-then blits each level to the next while preserving level zero and retaining the image until completion.
+Mip generation supports partial or full sampled 2D color chains with one layer and one sample.
+The adapter must support the requested sampled image with both transfer usages and the source,
+destination and linear filter blit features. Mip generation ends an open rendering pass, then
+blits each level to the next while preserving level zero and retaining the image until completion.
 Each recording tracks layouts by image, aspect, mip and layer and restores resting layouts
 when it ends. Upload storage is reused after the
 completion timeline releases it. Samplers support point and linear filters and use

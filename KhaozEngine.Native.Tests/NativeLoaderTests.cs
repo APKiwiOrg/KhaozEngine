@@ -129,9 +129,10 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_device_info.depth_attachment_formats),
                  nameof(khaoz_gpu_device_info.sampled_depth_attachment_formats),
                  nameof(khaoz_gpu_device_info.max_color_attachments),
-                 nameof(khaoz_gpu_device_info.max_render_texture_dimension),
-                 nameof(khaoz_gpu_device_info.max_fragment_storage_buffers),
-                 nameof(khaoz_gpu_device_info.rgba8_linear_mipmaps)]);
+                 nameof(khaoz_gpu_device_info.max_render_texture_dimension)]);
+            CheckGpuLayout<khaoz_gpu_device_info_v2>(native, ref member,
+                [nameof(khaoz_gpu_device_info_v2.size), nameof(khaoz_gpu_device_info_v2.version),
+                 nameof(khaoz_gpu_device_info_v2.legacy), nameof(khaoz_gpu_device_info_v2.max_fragment_storage_buffers)]);
             CheckGpuLayout<khaoz_gpu_texture_desc>(native, ref member,
                 [nameof(khaoz_gpu_texture_desc.size), nameof(khaoz_gpu_texture_desc.version),
                  nameof(khaoz_gpu_texture_desc.width), nameof(khaoz_gpu_texture_desc.height),

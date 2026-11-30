@@ -239,6 +239,43 @@ TEST_SUITE("GpuWait") {
         gpu.verify_and_close();
     }
 
+    TEST_CASE("MipGenerationBreaksRenderingAndOrdersAdjacentBlits") {
+        const wait_control control;
+        control.invoke(gpu_fixture_command::require_sync_validation);
+        headless gpu{sync_mip_request()};
+        control.invoke(gpu_fixture_command::observe_mipmap_view);
+        const auto texture = upload_checker(gpu);
+
+        constexpr shape size{1, 1};
+        const auto sampled_pixel = gpu.texture(image(size, sampled));
+        const khaoz_gpu_texture_region region{sizeof(region), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 1, 1};
+        ok(khaoz_gpu_texture_update(gpu.id, sampled_pixel, &region, average.data(),
+                                    static_cast<uint32_t>(average.size()), nullptr));
+        const auto output = gpu.texture(image(size, abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)));
+        const khaoz_gpu_framebuffer_desc frame{sizeof(frame), KHAOZ_GPU_DESCRIPTOR_VERSION, &output, 1, 0};
+        khaoz_gpu_handle framebuffer{};
+        ok(khaoz_gpu_framebuffer_create(gpu.id, &frame, &framebuffer, nullptr));
+        const auto layout = sampled_layout(gpu);
+        const auto set = sampled_set(gpu, {.layout = layout, .texture = sampled_pixel});
+        const auto pipeline = sampled_pipeline(gpu, layout);
+
+        const auto commands = gpu.recording();
+        ok(khaoz_gpu_commands_set_framebuffer(gpu.id, commands, framebuffer, nullptr, nullptr));
+        ok(khaoz_gpu_commands_set_pipeline(gpu.id, commands, pipeline, nullptr));
+        ok(khaoz_gpu_commands_set_graphics_resource_set(gpu.id, commands, set, 0, 0, nullptr));
+        const khaoz_gpu_draw_desc draw{sizeof(draw), KHAOZ_GPU_DESCRIPTOR_VERSION, 3, 1, 0, 0};
+        ok(khaoz_gpu_commands_draw(gpu.id, commands, &draw, nullptr));
+        ok(khaoz_gpu_commands_generate_mipmaps(gpu.id, commands, texture, nullptr));
+
+        const auto observed = control.mipmap_state();
+        REQUIRE(observed.pass_broken);
+        REQUIRE(observed.adjacent_blits_ordered);
+        submit(gpu, commands);
+        check_plane(gpu, output, size, 0);
+        check_plane(gpu, texture, {2, 1}, 2);
+        gpu.verify_and_close();
+    }
+
     TEST_CASE("RevokedMipTextureRetiresWithItsRecording") {
         const wait_control control;
         control.invoke(gpu_fixture_command::require_sync_validation);

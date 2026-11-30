@@ -52,6 +52,11 @@ inline VkImageAspectFlags depth_aspects(VkFormat format) {
     return depth;
 }
 
+inline bool sampled_texture(uint32_t usage) noexcept {
+    using gpu::abi_u32;
+    return (usage & (abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED) | abi_u32(KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS))) != 0;
+}
+
 inline VkImageUsageFlags texture_image_usage(uint32_t usage) {
     using gpu::abi_u32;
     VkImageUsageFlags result = abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT) | abi_u32(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
@@ -59,7 +64,7 @@ inline VkImageUsageFlags texture_image_usage(uint32_t usage) {
         result = abi_u32(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) | abi_u32(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)) != 0)
         result |= abi_u32(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-    if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED)) != 0)
+    if (sampled_texture(usage))
         result |= abi_u32(VK_IMAGE_USAGE_SAMPLED_BIT);
     return result;
 }

@@ -34,7 +34,6 @@
   "compile-renderer-perf-verify": {"role": "compile", "roots": ["tools/Renderer.Perf.Verify/Renderer.Perf.Verify.csproj"]},
   "compile-server": {"role": "compile", "roots": ["KhaozEngine.Server/KhaozEngine.Server.csproj"]},
   "compile-server-aot-probe": {"role": "compile", "roots": ["KhaozEngine.Server.AotProbe/KhaozEngine.Server.AotProbe.csproj"]},
-  "compile-test-support-native": {"role": "compile", "roots": ["KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj"]},
   "compile-test-model-gen": {"role": "compile", "roots": ["tools/TestModelGen/TestModelGen.csproj"]},
   "compile-updates-tool": {"role": "compile", "roots": ["KhaozEngine.Updates.Tool/KhaozEngine.Updates.Tool.csproj"]},
   "compile-windows-console-driver": {"role": "compile", "roots": ["tools/WindowsConsoleProbe/Driver/WindowsConsoleDriver.csproj"]},

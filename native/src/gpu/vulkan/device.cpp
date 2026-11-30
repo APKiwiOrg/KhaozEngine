@@ -39,7 +39,6 @@ void device::open(const khaoz_gpu_device_desc& desc) {
     }
     select_adapter(desc);
     probe_attachment_formats();
-    rgba8_linear_mipmaps_ = probe_mipmap_generation();
     create_device();
 
     VmaVulkanFunctions functions{};
@@ -237,8 +236,6 @@ khaoz_gpu_device_info device::describe() const {
     description.max_color_attachments = std::min<uint32_t>(
         {64u, physical.properties.limits.maxColorAttachments, physical.properties.limits.maxFragmentOutputAttachments});
     description.max_render_texture_dimension = max_render_texture_dimension_;
-    description.max_fragment_storage_buffers = physical.properties.limits.maxPerStageDescriptorStorageBuffers;
-    description.rgba8_linear_mipmaps = rgba8_linear_mipmaps_;
     return description;
 }
 

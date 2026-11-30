@@ -20,6 +20,36 @@
 using namespace khaoz::gpu::test;
 
 TEST_SUITE("GpuAbi") {
+    TEST_CASE("DeviceDescribeRejectsShortOutputWithoutWriting") {
+        struct guarded_output {
+            khaoz_gpu_device_info_v2 info{};
+            uint32_t canary{0xcafe1234u};
+        } output;
+        output.info.size = sizeof(khaoz_gpu_device_info);
+        output.info.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        output.info.legacy.validation_errors = 0x9876u;
+        const auto before = output;
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_describe_v2(0, &output.info, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(std::memcmp(&output, &before, sizeof(output)) == 0);
+    }
+
+    TEST_CASE("DeviceDescribeRejectsWrongOutputVersionWithoutWriting") {
+        struct guarded_output {
+            khaoz_gpu_device_info_v2 info{};
+            uint32_t canary{0x1234cafeu};
+        } output;
+        output.info.size = sizeof(output.info);
+        output.info.version = KHAOZ_GPU_DESCRIPTOR_VERSION + 1u;
+        output.info.max_fragment_storage_buffers = 0x8765u;
+        const auto before = output;
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_describe_v2(0, &output.info, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(std::memcmp(&output, &before, sizeof(output)) == 0);
+    }
+
     TEST_CASE("DescriptorSize") {
         alignas(khaoz_gpu_device_desc) const uint32_t size = sizeof(size);
         khaoz_gpu_handle device{};
@@ -45,7 +75,7 @@ TEST_SUITE("GpuAbi") {
         khaoz_gpu_device_info info{};
         khaoz_gpu_refusal refusal{};
         constexpr khaoz_gpu_handle unknown = 123;
-        CHECK(khaoz_gpu_device_describe(unknown, &info, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(describe_device(unknown, &info, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
         CHECK(refusal.subject == unknown);
         CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_STALE));
     }
@@ -452,8 +482,16 @@ TEST_SUITE("GpuDevice") {
     TEST_CASE("HeadlessDevice") {
         headless device;
         khaoz_gpu_device_info info{};
-        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        ok(describe_device(device.id, &info, nullptr));
         CHECK(info.adapter_name[0] != '\0');
+        struct legacy_output {
+            khaoz_gpu_device_info info{};
+            uint32_t canary{0xcafe1234u};
+        } old;
+        static_assert(sizeof(khaoz_gpu_device_info) == 308);
+        ok(khaoz_gpu_device_describe(device.id, &old.info, nullptr));
+        CHECK(std::memcmp(old.info.adapter_name, info.adapter_name, sizeof(info.adapter_name)) == 0);
+        CHECK(old.canary == 0xcafe1234u);
         const auto* requested = requested_vulkan_device();
         if (requested != nullptr && std::string_view(requested) == "llvmpipe")
             CHECK(info.software_adapter == 1);
@@ -695,7 +733,7 @@ TEST_SUITE("GpuWait") {
         request.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC);
         headless device(request);
         khaoz_gpu_device_info info{};
-        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        ok(describe_device(device.id, &info, nullptr));
         khaoz_gpu_texture_desc image{sizeof(image),
                                      KHAOZ_GPU_DESCRIPTOR_VERSION,
                                      4,
@@ -740,7 +778,7 @@ TEST_SUITE("GpuWait") {
         request.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC);
         headless device(request);
         khaoz_gpu_device_info info{};
-        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        ok(describe_device(device.id, &info, nullptr));
         const auto format = combined_depth_stencil_format(info);
         auto usage = abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
         if ((info.sampled_depth_attachment_formats & (1u << format)) != 0)
@@ -963,13 +1001,13 @@ TEST_SUITE("GpuWait") {
                 KHAOZ_ERROR_FAULTED);
         REQUIRE(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
         khaoz_gpu_device_info info{};
-        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        ok(describe_device(device.id, &info, nullptr));
         CHECK(info.device_lost == 1);
         CHECK(info.validation_errors == 0);
 
         control.invoke(gpu_fixture_command::fail_next_idle);
         REQUIRE(khaoz_gpu_device_destroy(device.id, &refusal) == KHAOZ_ERROR_OUT_OF_MEMORY);
-        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        ok(describe_device(device.id, &info, nullptr));
         CHECK(info.validation_errors == 0);
         device.verify_and_close();
     }
@@ -994,7 +1032,7 @@ TEST_SUITE("GpuWait") {
         CHECK(signaled == 0);
         CHECK(device.validation_errors.load() == 0);
         khaoz_gpu_device_info info{};
-        CHECK(khaoz_gpu_device_describe(retired_device, &info, nullptr) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(describe_device(retired_device, &info, nullptr) == KHAOZ_ERROR_STALE_HANDLE);
     }
 
     TEST_CASE("PollAndReadDoNotWaitBehindAnActiveDrain") {
@@ -1171,7 +1209,7 @@ TEST_SUITE("GpuWait") {
         control.invoke(gpu_fixture_command::disable_float_controls);
         headless device;
         khaoz_gpu_device_info info{};
-        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        ok(describe_device(device.id, &info, nullptr));
         CHECK(info.shader_float_controls == 0);
         khaoz_gpu_shader_stage_desc vertex{sizeof(vertex),
                                            KHAOZ_GPU_DESCRIPTOR_VERSION,
@@ -1227,7 +1265,7 @@ TEST_SUITE("GpuWait") {
         };
         headless device(request);
         khaoz_gpu_device_info info{};
-        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        ok(describe_device(device.id, &info, nullptr));
         REQUIRE(info.validation_armed == 1);
         const auto buffer = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
         const khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION,
@@ -1344,7 +1382,7 @@ TEST_SUITE("GpuWait") {
 
         entered.get();
         khaoz_gpu_device_info info{};
-        const auto describe = khaoz_gpu_device_describe(device.id, &info, nullptr);
+        const auto describe = describe_device(device.id, &info, nullptr);
         resume.set_value();
         ok(submission.get());
         ok(describe);

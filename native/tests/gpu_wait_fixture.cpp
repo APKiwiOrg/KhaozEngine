@@ -474,6 +474,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache 
 VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRenderingInfo* rendering) {
     {
         std::lock_guard lock(control);
+        mipmaps.begin_rendering(command);
         last_depth_rendering = {};
         if (const auto* depth = rendering->pDepthAttachment; depth != nullptr) {
             last_depth_view = depth->imageView;
@@ -491,6 +492,25 @@ VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRend
         }
     }
     find<PFN_vkCmdBeginRendering>(held_device, "vkCmdBeginRendering")(command, rendering);
+}
+
+VKAPI_ATTR void VKAPI_CALL end_rendering(VkCommandBuffer command) {
+    {
+        std::lock_guard lock(control);
+        mipmaps.end_rendering(command);
+    }
+    find<PFN_vkCmdEndRendering>(held_device, "vkCmdEndRendering")(command);
+}
+
+VKAPI_ATTR void VKAPI_CALL blit_image(VkCommandBuffer command, VkImage source, VkImageLayout read, VkImage target,
+                                      VkImageLayout write, uint32_t count, const VkImageBlit* regions,
+                                      VkFilter filter) {
+    if (source == target) {
+        std::lock_guard lock(control);
+        mipmaps.blit(command, source, std::span(regions, count));
+    }
+    find<PFN_vkCmdBlitImage>(held_device, "vkCmdBlitImage")(command, source, read, target, write, count, regions,
+                                                            filter);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL create_image_view(VkDevice device, const VkImageViewCreateInfo* desc,
@@ -552,7 +572,7 @@ VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDep
     {
         std::lock_guard lock(control);
         if (dependency->imageMemoryBarrierCount != 0)
-            mipmaps.observe(std::span(dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount));
+            mipmaps.observe(command, std::span(dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount));
         if (write_observer.armed && dependency->bufferMemoryBarrierCount != 0) {
             const std::span barriers(dependency->pBufferMemoryBarriers, dependency->bufferMemoryBarrierCount);
             write_observer.command = command;
@@ -675,6 +695,10 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(clear_depth_image);
     if (symbol == "vkCmdBeginRendering")
         return entry_point<PFN_vkVoidFunction>(begin_rendering);
+    if (symbol == "vkCmdEndRendering")
+        return entry_point<PFN_vkVoidFunction>(end_rendering);
+    if (symbol == "vkCmdBlitImage")
+        return entry_point<PFN_vkVoidFunction>(blit_image);
     if (symbol == "vkWaitSemaphores")
         return entry_point<PFN_vkVoidFunction>(wait);
     if (symbol == "vkCreateShaderModule")
@@ -833,7 +857,7 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
 
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_mipmap_view_state(gpu_fixture_mipmap_state* out) {
     std::lock_guard lock(control);
-    *out = {mipmaps.live(), mipmaps.ordered()};
+    *out = {mipmaps.live(), mipmaps.ordered(), mipmaps.pass_broken(), mipmaps.adjacent_blits_ordered()};
 }
 
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_transfer_source_state() {

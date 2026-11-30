@@ -51,6 +51,16 @@ inline khaoz_gpu_device_desc headless_request() {
     return request;
 }
 
+inline khaoz_status describe_device(khaoz_gpu_handle id, khaoz_gpu_device_info* info, khaoz_gpu_refusal* refusal) {
+    khaoz_gpu_device_info_v2 current{};
+    current.size = sizeof(current);
+    current.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    const auto status = khaoz_gpu_device_describe_v2(id, &current, refusal);
+    if (status == KHAOZ_OK)
+        *info = current.legacy;
+    return status;
+}
+
 struct headless {
     khaoz_gpu_handle id{};
     std::atomic_uint32_t validation_errors{};
@@ -73,7 +83,7 @@ struct headless {
 
     void verify_and_close() {
         khaoz_gpu_device_info info{};
-        CHECK(khaoz_gpu_device_describe(id, &info, nullptr) == KHAOZ_OK);
+        CHECK(describe_device(id, &info, nullptr) == KHAOZ_OK);
         CHECK(info.validation_armed == 1);
         CHECK(info.validation_errors == 0);
         ok(khaoz_gpu_device_destroy(id, nullptr));

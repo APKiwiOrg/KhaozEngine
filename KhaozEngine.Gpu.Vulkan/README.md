@@ -1988,11 +1988,14 @@ entire attachment. Framebuffers use mip zero and layer zero of their attachments
 clears fold into dynamic-rendering load operations and an open pass clears its attachments
 in command order. Color attachments can be copied to staging for readback.
 
-The candidate reports its sampled mip generation formats in `GpuCapabilities.MipmapGenerationFormats`.
-It admits RGBA8 UNorm 2D textures with `Sampled | GenerateMipmaps`, a full chain of more than one
-level, one layer and one sample when the adapter supports linear blits and the combined sampled and
-transfer usage. The sampled view covers the entire chain. `GenerateMipmaps` preserves mip zero,
-records a linear blit per remaining level and leaves the chain ready for sampling or readback.
+The candidate generates mip levels for single-sample, non-array 2D color textures with sampled
+image usage. A partial or full chain can use `Sampled`, `GenerateMipmaps` or both. The adapter
+must support linear blits and the image's sampled and transfer usages. The candidate reports
+`VulkanFeatureException` with `CandidateFeatureUnavailable` for formats without these features,
+array or cube views and multisampled mip requests. Single-level images and staging textures
+use the shared `GpuTextureTransferArgumentException` with `MipChainRequired`.
+`GenerateMipmaps` preserves mip zero, records a linear blit per remaining level and leaves
+the chain ready for sampling or readback.
 
 The candidate checks the compiled vertex entry point's input locations and numeric types
 during pipeline creation. SPIR-V vertex input array lengths use the default values of scalar

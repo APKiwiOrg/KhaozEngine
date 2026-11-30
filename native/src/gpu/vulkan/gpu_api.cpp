@@ -33,6 +33,17 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle id, khaoz_gpu
     });
 }
 
+khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle id, khaoz_gpu_device_info_v2* info,
+                                                     khaoz_gpu_refusal* refusal) {
+    return call(refusal, [&] {
+        static_cast<void>(descriptor(info));
+        const auto device = device_for(id);
+        std::lock_guard lock(device->mutex);
+        *info = {sizeof(*info), KHAOZ_GPU_DESCRIPTOR_VERSION, device->describe(),
+                 device->physical.properties.limits.maxPerStageDescriptorStorageBuffers};
+    });
+}
+
 // The C ABI fixes the widths of the handle and timeout, which carry distinct units.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t timeout_ns, uint32_t* completed,

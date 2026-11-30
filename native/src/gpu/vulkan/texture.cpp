@@ -60,8 +60,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     const bool depth = (desc.usage & depth_usage) != 0;
     const bool attachment = color || depth;
     if (desc.sample_count != 1 || (desc.usage != staging_usage && (desc.usage & ~supported) != 0) || (color && depth) ||
-        (attachment && cube) || (attachment && !owner.supports_attachment_format(desc)) ||
-        ((desc.usage & mip_usage) != 0 && !owner.supports_mipmap_generation(desc))) {
+        (attachment && cube) || (attachment && !owner.supports_attachment_format(desc))) {
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
                "The candidate does not support this texture usage or sample count");
     }
@@ -87,7 +86,15 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         return;
     }
 
-    const bool sampled = (desc.usage & sampled_usage) != 0;
+    const bool sampled = sampled_texture(desc.usage);
+    mip_generation_ = sampled && !depth && !cube && desc.array_layers == 1 && desc.is_array == 0 &&
+                      desc.mip_levels > 1 &&
+                      std::max(desc.width, desc.height) <= static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) &&
+                      owner.supports_linear_blit(format.format);
+    if ((desc.usage & mip_usage) != 0 && !mip_generation_) {
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
+               "Mip generation requires a single-layer sampled color texture with linear blit support");
+    }
     if (sampled)
         resting = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     else if (depth)

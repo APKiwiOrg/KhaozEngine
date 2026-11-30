@@ -55,7 +55,7 @@ void device::probe_attachment_formats() {
 bool device::supports_attachment_format(const khaoz_gpu_texture_desc& request) const noexcept {
     if (request.format > last_format)
         return false;
-    const bool sampled = (request.usage & sampled_usage) != 0;
+    const bool sampled = sampled_texture(request.usage);
     const auto mask = (request.usage & depth_usage) != 0
                           ? (sampled ? sampled_depth_attachment_formats_ : depth_attachment_formats_)
                           : (sampled ? sampled_color_attachment_formats_ : color_attachment_formats_);

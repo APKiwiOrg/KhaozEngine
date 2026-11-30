@@ -120,7 +120,7 @@ class geometry_fixture {
 
     uint32_t depth_format() const {
         khaoz_gpu_device_info info{};
-        ok(khaoz_gpu_device_describe(device.id, &info, nullptr));
+        ok(describe_device(device.id, &info, nullptr));
         REQUIRE(info.depth_attachment_formats != 0);
         return static_cast<uint32_t>(std::countr_zero(info.depth_attachment_formats));
     }

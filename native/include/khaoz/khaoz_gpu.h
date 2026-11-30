@@ -251,9 +251,14 @@ typedef struct khaoz_gpu_device_info {
     uint32_t sampled_depth_attachment_formats;
     uint32_t max_color_attachments;
     uint32_t max_render_texture_dimension;
-    uint32_t max_fragment_storage_buffers;
-    uint32_t rgba8_linear_mipmaps;
 } khaoz_gpu_device_info;
+
+typedef struct khaoz_gpu_device_info_v2 {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_device_info legacy;
+    uint32_t max_fragment_storage_buffers;
+} khaoz_gpu_device_info_v2;
 
 typedef struct khaoz_gpu_buffer_desc {
     uint32_t size;
@@ -659,6 +664,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_draw_indexed(khaoz_gpu_hand
                                                                   khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle device, khaoz_gpu_device_info* info,
                                                             khaoz_gpu_refusal* refusal);
+/* Initialize size and version before calling. Failure leaves the record untouched. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle device, khaoz_gpu_device_info_v2* info,
+                                                               khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);

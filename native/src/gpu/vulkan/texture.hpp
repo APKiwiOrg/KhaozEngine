@@ -27,6 +27,7 @@ class texture {
     texture& operator=(const texture&) = delete;
 
     uint32_t texel_bytes() const noexcept { return texel_bytes_; }
+    bool can_generate_mipmaps() const noexcept { return mip_generation_; }
     VkExtent2D extent(uint32_t mip) const;
     texture_layout layout(texture_plane plane) const;
     VkImageSubresourceLayers subresource(texture_plane plane) const;
@@ -46,6 +47,7 @@ class texture {
     const device& owner_;
     VmaAllocation allocation_{};
     uint32_t texel_bytes_{};
+    bool mip_generation_{};
     uint32_t layer_pitch_{};
     std::vector<texture_layout> planes_;
 };

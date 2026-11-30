@@ -48,6 +48,8 @@ struct gpu_fixture_geometry_lifetime {
 struct gpu_fixture_mipmap_state {
     bool live;
     bool ordered;
+    bool pass_broken;
+    bool adjacent_blits_ordered;
 };
 
 enum class gpu_fixture_command : uint8_t {

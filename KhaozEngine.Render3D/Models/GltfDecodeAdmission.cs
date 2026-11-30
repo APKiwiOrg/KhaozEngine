@@ -145,7 +145,7 @@ public sealed class GltfDecodeAdmission
         if (corners == 0) throw Invalid("glTF has no triangles.");
         if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxVertices.2", "MaxVertices", 0, corners, budget.Limits.MaxVertices, corners > budget.Limits.MaxVertices, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxVertices), corners, budget.Limits.MaxVertices);
         if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxIndices.1", "MaxIndices", 0, indices, budget.Limits.MaxIndices, indices > budget.Limits.MaxIndices, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxIndices), indices, budget.Limits.MaxIndices);
-        long pixels = 0, encodedImages = 0;
+        long pixels = 0, encodedImages = 0, imageScratch = 0;
         var images = new List<ImageDecodeInfo>();
         foreach (int id in materials)
         {
@@ -165,7 +165,7 @@ public sealed class GltfDecodeAdmission
             3L * (Unsafe.SizeOf<MeshWeldKey>() + 20) + 128);
         long arrayHeaders = checked(24L * (64 + 32L * materials.Count + 10L * facts.Length + nodeCount + 3L * images.Count));
         long peak = checked(metadata + owned + corners * (256 + weldPerCorner) + indices * 16 +
-            nodeCount * 64L + pixels * 8 + encodedImages * 2 + arrayHeaders);
+            nodeCount * 64L + imageScratch + encodedImages * 2 + arrayHeaders);
         remaining = budget.RemainingBytes;
         return new(!DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.2", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, peak, budget.Limits.MaxPeakBytes, !(peak <= remaining), CapacityDemandLifetime.Transient, allowanceSource: budget.Limits), peak, owned, corners, indices, materials.Count, facts, images.ToArray(),
             !DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.3", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, peak, budget.Limits.MaxPeakBytes, !(peak <= remaining), CapacityDemandLifetime.Transient, allowanceSource: budget.Limits) ? null : new(nameof(GltfDecodeLimits.MaxPeakBytes), (decimal)budget.Limits.MaxPeakBytes - remaining + peak, budget.Limits.MaxPeakBytes));
@@ -183,12 +183,14 @@ public sealed class GltfDecodeAdmission
                 content = Buffer(root, view.GetProperty("buffer").GetInt32(), binary)
                     .Slice(Int(view, "byteOffset", 0), view.GetProperty("byteLength").GetInt32());
             }
-            ImageDecodeInfo info = ImageDecodeAdmission.Probe(content.Span);
+            ImageDecodeHeader imageHeader = ImageDecodeAdmission.ReadHeader(content.Span);
+            ImageDecodeInfo info = imageHeader.Info;
             long p = checked((long)info.Width * info.Height);
             if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxImagePixels.1", "MaxImagePixels", 0, p, budget.Limits.MaxImagePixels, p > budget.Limits.MaxImagePixels, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxImagePixels), p, budget.Limits.MaxImagePixels);
             if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxImageBufferPixels.1", "MaxImageBufferPixels", 0, p, Array.MaxLength / 4, p > Array.MaxLength / 4, CapacityDemandLifetime.Transient)) throw Refused("MaxImageBufferPixels", p, Array.MaxLength / 4);
             if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxImages.1", "MaxImages", images.Count, 1, budget.Limits.MaxImages, images.Count >= budget.Limits.MaxImages, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxImages), (long)images.Count + 1, budget.Limits.MaxImages);
             pixels = checked(pixels + p); encodedImages = checked(encodedImages + content.Length);
+            imageScratch = checked(imageScratch + imageHeader.PeakBytes - 4 * p);
             images.Add(info);
         }
     }

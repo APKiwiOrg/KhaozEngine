@@ -129,10 +129,14 @@ run-length encoded Radiance RGBE and reports `ImageDecodeException` with
 
 `DecodeBounded` admits PNG and JPEG by header dimensions, pixel count and peak allowance before pixel
 decode. The native codec also checks live workspace allocations against that allowance, including any
-overlapping allocations during growth and the caller's RGBA destination. The native codec sizes split PNG
-image data from the encoded chunks before allocating it. JPEG adds the same fixed workspace reserve to
-the header estimate and the caller's peak allowance on both codecs. An unavailable or incompatible
-native library reports
+overlapping allocations during growth and the caller's RGBA destination. The header estimate uses PNG
+colour type, bit depth and interlace to bound inflated rows, pass buffers and conversion. JPEG uses
+frame type, component count and MCU sampling to bound planes, progressive coefficients and resampling.
+JPEG adds the fixed workspace reserve to the caller's allowance on both paths. A budget below the
+variant's working set returns `ImageDecodeStatus.CapacityExceeded` before pixel decode on either
+provider. This includes compact images whose working set exceeds the previous per-pixel estimate.
+See [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) for the byte model. An unavailable or
+incompatible native library reports
 `ImageDecodeStatus.BackendUnavailable` and structured `BackendFailure` details through `ImageDecodeException`
 for `Load`, `Decode` and report JPEG previews, or `ImageDecodeRefusal` for `DecodeBounded`.
 

@@ -31,9 +31,11 @@ to the worker when ALSA reports the disconnected state, so the follower can reop
 Underruns keep their existing recovery path. CMake validates the patch context and compiles the
 copy on Linux.
 
-The stb pin has a [PNG build-tree patch](../src/image/stb-png.cmake) that sizes the IDAT buffer
-from the encoded chunk lengths. The original growth holds the old and new allocations together,
-which can exceed the declared decode allowance for a valid split-IDAT PNG. CMake checks the
+The stb pin has a [build-tree patch](../src/image/stb-image.cmake) for visual decode workspace.
+PNG sizes the IDAT buffer from the encoded chunk lengths and the inflate buffer from the packed
+scanlines, including Adam7 filter rows. This avoids overlapping old and new buffers during growth
+for valid streams. PNG frees the inflated data after reconstruction. Progressive JPEG frees its
+coefficient planes after the final transform so they do not overlap resampling. CMake checks each
 patch context and compiles the generated header.
 
 A component pins its newest stable release, unless that release's stable line carries later memory-safety or

@@ -71,6 +71,15 @@ public class ImageDecodeParityTests
     [InlineData("jpeg-tiny")]
     [InlineData("png")]
     [InlineData("png-realloc")]
+    [InlineData("rgba8-interlace0.png")]
+    [InlineData("rgba8-interlace1.png")]
+    [InlineData("rgba16-interlace0.png")]
+    [InlineData("rgba16-interlace1.png")]
+    [InlineData("rgb444-progressive0.jpg")]
+    [InlineData("rgb444-progressive1.jpg")]
+    [InlineData("rgb420-progressive0.jpg")]
+    [InlineData("rgb420-progressive1.jpg")]
+    [InlineData("palette2.png")]
     public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format)
     {
         string managed = await ImageDecodeProcess.Run("managed", "bounded", format);

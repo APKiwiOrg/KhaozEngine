@@ -90,11 +90,13 @@ public static class MapRenderMaterials
             MapRenderDecodeCapacity.Reserve(budget, 0, resource.ByteLength);
             try
             {
-                var info = ImageDecodeAdmission.Probe(closure.BorrowVerifiedResourceBytes(id).Span);
+                var imageHeader = ImageDecodeAdmission.ReadHeader(closure.BorrowVerifiedResourceBytes(id).Span);
+                var info = imageHeader.Info;
                 long pixels = checked((long)info.Width * info.Height);
                 if (DemandDiagnostics.Check(budget.DemandIdentity, "MapRenderMaterials.MaxImagePixels.1", "MaxImagePixels", 0, pixels, budget.Limits.MaxImagePixels, pixels > budget.Limits.MaxImagePixels, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw MapRenderDecodeCapacity.Refuse(nameof(GltfDecodeLimits.MaxImagePixels), pixels, budget.Limits.MaxImagePixels);
                 if (DemandDiagnostics.Check(budget.DemandIdentity, "MapRenderMaterials.MaxImageBufferPixels.1", "MaxImageBufferPixels", 0, pixels, Array.MaxLength / 4, pixels > Array.MaxLength / 4, CapacityDemandLifetime.Transient)) throw MapRenderDecodeCapacity.Refuse("MaxImageBufferPixels", pixels, Array.MaxLength / 4);
-                long charge = checked(pixels * 4 + 24), temporary = checked(pixels * 8 + resource.ByteLength * 2L + 256);
+                long raster = checked(pixels * 4);
+                long charge = checked(raster + 24), temporary = checked(imageHeader.PeakBytes - raster + resource.ByteLength);
                 MapRenderDecodeCapacity.Reserve(budget, charge, temporary);
                 bool success = false;
                 try

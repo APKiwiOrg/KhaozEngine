@@ -39,6 +39,8 @@ internal static class VisualImageFixtures
         "hdr-flat-wide" => WideFlatHdr(),
         "psd" => Psd(),
         "tga" => Tga(),
+        _ when Path.GetExtension(format) is ".png" or ".jpg" =>
+            File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "image-decode", format)),
         _ => throw new ArgumentOutOfRangeException(nameof(format)),
     };
 

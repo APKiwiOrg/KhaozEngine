@@ -56,15 +56,16 @@ namespace KhaozEngine.Render2D
         {
             _ = RuntimeImageCodec.IsNative;
             using var demandScope = DemandDiagnostics.Enter("ImageRgba.DecodeBounded");
-            ImageDecodeInfo info = ImageDecodeAdmission.Probe(encoded);
+            ImageDecodeHeader header = ImageDecodeAdmission.ReadHeader(encoded);
+            ImageDecodeInfo info = header.Info;
             try
             {
                 long pixels = (long)info.Width * info.Height;
                 if (DemandDiagnostics.Check(null, "ImageRgba.MaxImagePixels.1", "MaxImagePixels", 0, pixels, maxPixels, pixels > maxPixels, CapacityDemandLifetime.Transient, allowanceSource: allowanceSource) || DemandDiagnostics.Check(null, "ImageRgba.MaxImageBufferPixels.1", "MaxImageBufferPixels", 0, pixels, Array.MaxLength / 4, pixels > Array.MaxLength / 4, CapacityDemandLifetime.Transient))
                     throw new ImageDecodeRefusal(ImageDecodeStatus.CapacityExceeded, "Image decode allowance exceeded.");
-                long workspace = ImageDecodeAdmission.WorkspaceBytes(encoded);
+                long workspace = header.WorkspaceBytes;
                 maxPeakBytes = Math.Min(maxPeakBytes, long.MaxValue - workspace) + workspace;
-                long peak = ImageDecodeAdmission.Demand(info, workspace);
+                long peak = header.PeakBytes;
                 if (ImageDecodeAdmission.CheckPeak(peak, maxPeakBytes, allowanceSource))
                     throw new ImageDecodeRefusal(ImageDecodeStatus.CapacityExceeded, "Image decode allowance exceeded.");
                 ImageRgba image = RuntimeImageCodec.Decode(encoded, info, maxPeakBytes, maxPixels);

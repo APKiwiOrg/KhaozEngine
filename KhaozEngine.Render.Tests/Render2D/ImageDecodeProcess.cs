@@ -38,15 +38,40 @@ internal static class ImageDecodeProcess
     private static void PrintRaster(string? provider, string format, bool bounded)
     {
         byte[] encoded = VisualImageFixtures.Encode(format, bounded);
-        ImageRgba image = bounded ? DecodeAtDeclaredAllowance(encoded) : ImageRgba.Decode(encoded);
+        ImageRgba image = bounded ? VerifyDeclaredAllowance(encoded) : ImageRgba.Decode(encoded);
         Assert.Equal(provider != "managed", RuntimeImageCodec.IsNative);
         Console.WriteLine($"{image.Width}x{image.Height}:{Convert.ToBase64String(image.Pixels)}");
     }
 
     private static ImageRgba DecodeAtDeclaredAllowance(byte[] encoded)
     {
-        var header = ImageDecodeAdmission.Probe(encoded);
-        return ImageRgba.DecodeBounded(encoded, ImageDecodeAdmission.BaseDemand(header), checked(header.Width * header.Height));
+        var header = ImageDecodeAdmission.ReadHeader(encoded);
+        return ImageRgba.DecodeBounded(encoded, header.PeakBytes - header.WorkspaceBytes,
+            checked(header.Info.Width * header.Info.Height));
+    }
+
+    private static ImageRgba VerifyDeclaredAllowance(byte[] encoded)
+    {
+        var header = ImageDecodeAdmission.ReadHeader(encoded);
+        var info = header.Info;
+        long peak = header.PeakBytes;
+        long allowance = peak - header.WorkspaceBytes;
+        int pixels = checked(info.Width * info.Height);
+        int before = ImageDecodeAdmission.PixelDecodeEntries;
+        var refusal = Assert.Throws<ImageDecodeRefusal>(() => ImageRgba.DecodeBounded(encoded, allowance - 1, pixels));
+        Assert.Equal(ImageDecodeStatus.CapacityExceeded, refusal.Status);
+        Assert.Null(refusal.RequiredPeakBytes);
+        Assert.Equal(before, ImageDecodeAdmission.PixelDecodeEntries);
+
+        ImageRgba image = ImageRgba.DecodeBounded(encoded, allowance, pixels);
+        if (RuntimeImageCodec.IsNative)
+        {
+            var replay = new byte[image.Pixels.Length];
+            var measured = NativeVisualImageCodec.DecodeInto(encoded, replay, info.Width, info.Height, peak, pixels);
+            Assert.InRange(measured.CombinedBytes, (ulong)replay.Length, (ulong)peak);
+            Assert.Equal(image.Pixels, replay);
+        }
+        return image;
     }
 
     private static void VerifyStartupIcon()
@@ -140,8 +165,7 @@ internal static class ImageDecodeProcess
         var info = NativeVisualImageCodec.Probe(encoded);
         byte[] rgba = new byte[info.RgbaBytes];
         var peak = NativeVisualImageCodec.DecodeInto(encoded, rgba, info.Width, info.Height);
-        long allowance = ImageDecodeAdmission.Demand(new(info.Width, info.Height, 0, encoded.Length),
-            ImageDecodeAdmission.WorkspaceBytes(encoded));
+        long allowance = ImageDecodeAdmission.ReadHeader(encoded).PeakBytes;
         Console.WriteLine($"{info.Width}x{info.Height} {encoded.Length} {peak.NativeBytes} {peak.CombinedBytes} " +
             $"{allowance} {Convert.ToHexString(SHA256.HashData(encoded))} {Convert.ToHexString(SHA256.HashData(rgba))}");
     }

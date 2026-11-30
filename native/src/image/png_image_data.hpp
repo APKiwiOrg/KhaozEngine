@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -35,6 +37,37 @@ inline uint32_t png_image_data_size(std::span<const uint8_t> chunks) noexcept {
         chunks = chunks.subspan(static_cast<size_t>(length) + framing_bytes);
     }
     return 0;
+}
+
+struct PngInflateLayout {
+    uint32_t width;
+    uint32_t height;
+    uint32_t bits_per_pixel;
+    bool interlaced;
+};
+
+inline uint32_t png_inflated_size(PngInflateLayout layout) noexcept {
+    const uint64_t bits_per_pixel = layout.bits_per_pixel;
+    const auto scanlines = [bits_per_pixel](uint64_t columns, uint64_t rows) {
+        return columns == 0 ? uint64_t{0} : ((columns * bits_per_pixel + 7) / 8 + 1) * rows;
+    };
+    uint64_t bytes = 0;
+    if (layout.interlaced) {
+        constexpr std::array<uint32_t, 7> column_origins{0, 4, 0, 2, 0, 1, 0};
+        constexpr std::array<uint32_t, 7> row_origins{0, 0, 4, 0, 2, 0, 1};
+        constexpr std::array<uint32_t, 7> column_steps{8, 8, 4, 4, 2, 2, 1};
+        constexpr std::array<uint32_t, 7> row_steps{8, 8, 8, 4, 4, 2, 2};
+        const auto extent = [](uint32_t size, uint32_t origin, uint32_t step) {
+            return size > origin ? (size - origin + step - 1) / step : uint32_t{0};
+        };
+        for (size_t pass = 0; pass < column_origins.size(); ++pass) {
+            bytes += scanlines(extent(layout.width, column_origins[pass], column_steps[pass]),
+                               extent(layout.height, row_origins[pass], row_steps[pass]));
+        }
+    } else {
+        bytes = scanlines(layout.width, layout.height);
+    }
+    return bytes <= static_cast<uint64_t>(std::numeric_limits<int>::max()) ? static_cast<uint32_t>(bytes) : 0;
 }
 
 } // namespace khaoz::image

@@ -217,8 +217,11 @@ and publishes pixels only on success. Bounded decode charges live allocations, i
 headers, both blocks during realloc and the used part of the caller's RGBA destination. The result
 reports the measured native and combined byte peaks, plus the attempted peak on budget refusal.
 The domain uses memory input and has no dependency on video or graphics initialization.
-PNG decode allocates the exact concatenated IDAT byte count before copying the chunks. The
-`image.JpegWorkspace` CTest entry checks the fixed JPEG state against the shared
+PNG decode allocates the exact concatenated IDAT byte count before copying the chunks. It sizes the
+initial inflate buffer for the packed scanlines in each pass and frees it before palette or channel
+conversion. Progressive JPEG frees its coefficient planes after the final transform and before
+resampling. The managed [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) model these allocation
+stages. The `image.JpegWorkspace` CTest entry checks the fixed JPEG state against the shared
 `KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES` reserve on each RID.
 Top-down BI_RGB and BI_BITFIELDS BMPs use budgeted scratch storage to reverse their rows before
 decode. For 32-bit BI_RGB, the native path preserves the fourth byte as alpha whenever any pixel

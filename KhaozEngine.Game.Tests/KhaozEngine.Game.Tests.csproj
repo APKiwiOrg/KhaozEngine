@@ -98,4 +98,7 @@
     <Compile Include="../test-shared/PathPublicationDigest.cs" Link="Fixtures/PathPublicationDigest.cs" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
+  <ItemGroup>
+    <Using Include="KhaozEngine.Physics.Geometry" />
+  </ItemGroup>
 </Project>

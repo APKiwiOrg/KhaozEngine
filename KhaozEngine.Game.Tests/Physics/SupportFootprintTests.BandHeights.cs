@@ -105,7 +105,7 @@ public partial class SupportFootprintTests
         scene.Install(new TriangleMeshShape([new(-2, 0, -2), new(2, 0, -2), new(2, 0, 2), new(-2, 0, 2)],
             [0, 1, 2, 0, 2, 3]), new(new(0, 0.125f, 0), rotation));
         // Preserve the historical question derived between the legacy coefficient-box endpoint contacts.
-        Assert.True(InstalledPoseOperator.TryCreate(new BepuPhysics.RigidPose(new(0, 0.125f, 0), rotation), out var legacy));
+        Assert.True(BepuInstalledPose.TryCreate(new BepuPhysics.RigidPose(new(0, 0.125f, 0), rotation), out var legacy));
         OracleFace Sample(double xy)
         {
             V Transform(float x, float z) => new(R.From(legacy.X.X.Bounds.Lower) * R.From(x) + R.From(legacy.Z.X.Bounds.Lower) * R.From(z),

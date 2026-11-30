@@ -2,6 +2,7 @@
   <PropertyGroup>
     <!-- FloatUlp steps without a JIT-visible subnormal constant (#1832, KEFP001). -->
     <KhaozFloatUlp>true</KhaozFloatUlp>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PackageId>KhaozEngine.Physics</PackageId>
     <Version>$(KhaozEngineVersion)</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -13,10 +14,15 @@
     <InternalsVisibleTo Include="KhaozEngine.MapDoc.Physics.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.MapDoc.Render3D" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Bepu" />
+    <InternalsVisibleTo Include="KhaozEngine.Physics.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt" />
+    <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.TileWorld.Physics" />
     <InternalsVisibleTo Include="KhaozEngine.Locomotion" />
     <InternalsVisibleTo Include="KhaozEngine.Movement" />
     <InternalsVisibleTo Include="KhaozEngine.NetWorld" />
+    <InternalsVisibleTo Include="KhaozEngine.Benchmarks" />
+    <InternalsVisibleTo Include="KhaozEngine.FloatingPoint.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Movement.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Server.Tests" />

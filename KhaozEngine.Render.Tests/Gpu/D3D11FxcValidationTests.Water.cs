@@ -26,7 +26,7 @@ public sealed partial class D3D11FxcValidationTests
         Assert.Equal(locations, D3D11Fxc.ReflectVertexInputs(compiled.VertexDxbc, id)
             .Where(input => input.Name == "TEXCOORD").Select(input => input.Index));
         if (id is "water.triangle" or "water.clipmap-triangle")
-            BundledWaterOpticsEmissionTests.VerifyOptimizedDxbcQuotient(Disassemble(compiled.FragmentDxbc));
+            WaterOpticsQuotientDxbc.RejectTwoBitShift(Disassemble(compiled.FragmentDxbc));
     }
 
     [Theory]

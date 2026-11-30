@@ -78,7 +78,7 @@ public sealed class WaterOpticsCompilePhaseTests(ITestOutputHelper output)
         string disassembly = D3D11FxcValidationTests.Disassemble(fragment);
         File.WriteAllText(Path.Combine(directory, "fragment.dxbc.txt"), disassembly);
         if (id is "water.triangle" or "water.clipmap-triangle")
-            BundledWaterOpticsEmissionTests.VerifyOptimizedDxbcQuotient(disassembly);
+            WaterOpticsQuotientDxbc.Verify(disassembly);
         string json = JsonSerializer.Serialize(new
         {
             schema = "water-bundle-fxc-phases-v1",

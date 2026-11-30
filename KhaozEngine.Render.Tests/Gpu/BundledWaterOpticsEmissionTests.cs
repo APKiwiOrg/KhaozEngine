@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
@@ -33,9 +32,37 @@ public sealed class BundledWaterOpticsEmissionTests
     public void EmbeddedTriangleRetainsOrderedInterpolationAndRestoringQuotient(string id)
     {
         var stage = Render3DShaderBundle.Get(id).Fragment;
-        VerifyText(Normalize(stage.Hlsl));
-        VerifyText(Normalize(stage.Msl));
-        VerifySpirv(stage.Spirv.Span);
+        foreach (string text in new[] { stage.Hlsl, stage.Msl })
+        {
+            VerifyText(Normalize(text));
+            string raw = Normalize(text, preserveNames: true);
+            WaterOpticsQuotientText.Verify(Function(raw, "opticsDiv"), Function(raw, "opticsRound"));
+        }
+        WaterOpticsQuotientSpirv.Verify(stage.Spirv.Span);
+    }
+
+    [Theory]
+    [InlineData("water.triangle", "hlsl")]
+    [InlineData("water.triangle", "msl")]
+    [InlineData("water.triangle", "spirv")]
+    [InlineData("water.clipmap-triangle", "hlsl")]
+    [InlineData("water.clipmap-triangle", "msl")]
+    [InlineData("water.clipmap-triangle", "spirv")]
+    public void EmissionRejectsATwoBitQuotientShift(string id, string carrier)
+    {
+        var fragment = Render3DShaderBundle.Get(id).Fragment;
+        if (carrier == "spirv")
+        {
+            byte[] changed = WaterOpticsQuotientSpirv.WithTwoBitShift(fragment.Spirv.Span);
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => WaterOpticsQuotientSpirv.Verify(changed));
+            return;
+        }
+
+        string source = Normalize(carrier == "hlsl" ? fragment.Hlsl : fragment.Msl, preserveNames: true);
+        string divide = Function(source, "opticsDiv");
+        string shift = Assert.Single(Regex.Matches(divide, @"uintsig_\d+=sig_\d+<<1;")).Value;
+        string mutant = divide.Replace(shift, shift.Replace("<<1", "<<2", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => WaterOpticsQuotientText.Verify(mutant, Function(source, "opticsRound")));
     }
 
     [Theory]
@@ -91,9 +118,8 @@ public sealed class BundledWaterOpticsEmissionTests
     {
         string interpolate = Function(source, "opticsInterpolate");
         Assert.Contains("if(step<23)", interpolate);
-        Assert.Contains("result=opticsAdd(left,right);", interpolate);
-        Assert.Contains("result=opticsMul(left,right);", interpolate);
-        Assert.Contains("result=opticsDiv(left,right);", interpolate);
+        Assert.Contains("if(operation==0){result=opticsAdd(left,right);}else{" +
+            "if(operation==1){result=opticsMul(left,right);}else{result=opticsDiv(left,right);}}", interpolate);
         Assert.Equal("depthBits", ReturnExpressions(interpolate).Last());
         Assert.DoesNotMatch(@"\buint\w*\[16\]", interpolate);
         VerifySchedule(interpolate);
@@ -170,69 +196,9 @@ public sealed class BundledWaterOpticsEmissionTests
         }
     }
 
-    static void VerifySpirv(ReadOnlySpan<byte> spirv)
+    static string Normalize(string text, bool preserveNames = false)
     {
-        var code = Decode(spirv);
-        var constants = code.Where(i => i.Op == 43 && i.Args.Length == 3).ToDictionary(i => i.Args[1], i => i.Args[2]);
-        var schedule = Assert.Single(code, i => i.Op == 251 && i.Args.Length == 48);
-        Assert.Equal(Enumerable.Range(0, 23).Select(i => (uint)i), schedule.Args.Skip(2).Where((_, i) => i % 2 == 0));
-        var scheduleBound = Assert.Single(code, i => i.Op == 176 && i.Args[2] == schedule.Args[0] && constants.GetValueOrDefault(i.Args[3]) == 23);
-        int scheduleStart = code.IndexOf(scheduleBound);
-        var scheduleLoop = code.Take(scheduleStart).Last(i => i.Op == 246);
-        Assert.Equal(2u, scheduleLoop.Args[2]);
-        int scheduleEnd = code.FindIndex(scheduleStart, i => i.Op == 248 && i.Args[0] == scheduleLoop.Args[0]);
-        Assert.True(scheduleEnd > scheduleStart);
-        Instruction[] slice = code.GetRange(scheduleStart, scheduleEnd - scheduleStart).ToArray();
-        Assert.DoesNotContain(slice, i => i.Op is 134 or 135 or 136 or 140 or 141);
-
-        var quotientBound = Assert.Single(slice, i => i.Op is 176 or 177 && constants.GetValueOrDefault(i.Args[3]) == 27);
-        int quotientStart = code.IndexOf(quotientBound);
-        var quotientLoop = code.Take(quotientStart).Last(i => i.Op == 246);
-        Assert.Equal(2u, quotientLoop.Args[2]);
-        int quotientEnd = code.FindIndex(quotientStart, i => i.Op == 248 && i.Args[0] == quotientLoop.Args[0]);
-        Assert.InRange(quotientEnd, quotientStart + 1, scheduleEnd - 1);
-        var restoring = code.GetRange(quotientStart, quotientEnd - quotientStart);
-        var compare = Assert.Single(restoring, i => i.Op == 174); // OpUGreaterThanEqual.
-        Assert.Contains(restoring, i => i.Op == 130 && i.Args[2..].SequenceEqual(compare.Args[2..]));
-        Assert.Contains(restoring, i => i.Op == 196 && constants.GetValueOrDefault(i.Args[3]) == 1); // Quotient shift.
-        Assert.Contains(restoring, i => i.Op == 197 && constants.GetValueOrDefault(i.Args[3]) == 1); // Quotient bit.
-        var sticky = code[quotientEnd + 1];
-        Assert.Equal(171u, sticky.Op);
-        Assert.Equal(compare.Args[2], sticky.Args[2]);
-        Assert.Equal(0u, constants[sticky.Args[3]]);
-        Assert.Contains(code.Skip(quotientEnd).Take(scheduleEnd - quotientEnd),
-            i => i.Op == 199 && constants.GetValueOrDefault(i.Args[3]) == 7); // Guard, round and sticky feed the final pack.
-    }
-
-    static List<Instruction> Decode(ReadOnlySpan<byte> bytes)
-    {
-        var words = MemoryMarshal.Cast<byte, uint>(bytes);
-        Assert.Equal(0x07230203u, words[0]);
-        var instructions = new List<Instruction>();
-        for (int offset = 5; offset < words.Length;)
-        {
-            int size = (int)(words[offset] >> 16);
-            Assert.InRange(size, 1, words.Length - offset);
-            instructions.Add(new(words[offset] & 65535u, words[(offset + 1)..(offset + size)].ToArray()));
-            offset += size;
-        }
-        return instructions;
-    }
-
-    internal static void VerifyOptimizedDxbcQuotient(string text)
-    {
-        var loops = Regex.Matches(text, @"(?ms)^\s*loop\s*\r?\n(?:(?!\b(?:loop|endloop)\b).)*\bendloop\b");
-        Assert.NotEmpty(loops);
-        Assert.Contains(loops.Cast<Match>(), loop =>
-            Regex.IsMatch(loop.Value, @"\b(?:ilt|ige|ult|uge|ieq|ine)\b[^\r\n]*\bl\((?:26|27|0x0*1[ab])[,)]")
-            && loop.Value.Contains("ishl", StringComparison.Ordinal)
-            && Regex.IsMatch(loop.Value, @"\b(?:ult|uge)\b")
-            && !Regex.IsMatch(loop.Value, @"\b(?:div|rcp)\b"));
-    }
-
-    static string Normalize(string text)
-    {
-        text = Regex.Replace(text, @"\b([a-zA-Z]\w*?)_\d+\b", "$1");
+        if (!preserveNames) text = Regex.Replace(text, @"\b([a-zA-Z]\w*?)_\d+\b", "$1");
         text = Regex.Replace(text, @"\bint\((-?\d+)\)", "$1");
         text = Regex.Replace(text, @"(?<=\d)[UL]\b|\s+", "");
         return text;
@@ -240,7 +206,7 @@ public sealed class BundledWaterOpticsEmissionTests
 
     static string Function(string text, string name)
     {
-        Match signature = Regex.Match(text, @"(?:uint|int|bool)" + name + @"\([^{}]*\)\{");
+        Match signature = Regex.Match(text, @"(?:uint|int|bool)" + name + @"(?:_\d+)?\([^{}]*\)\{");
         Assert.True(signature.Success, name);
         int start = signature.Index + signature.Length;
         int depth = 1;
@@ -256,5 +222,4 @@ public sealed class BundledWaterOpticsEmissionTests
         Regex.Matches(function, @"return([^;]+);").Select(m => m.Groups[1].Value).ToArray();
 
     static int Int(string value) => int.Parse(value, CultureInfo.InvariantCulture);
-    sealed record Instruction(uint Op, uint[] Args);
 }

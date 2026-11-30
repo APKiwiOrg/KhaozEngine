@@ -53,8 +53,6 @@ namespace KhaozEngine.Tests.Gpu
             model.EnsureTileGroundRelief(hex: false);
             model.EnsureTileGroundRelief(hex: true);
             CaptureClipmapPipeline(device, framebuffer.Outputs, commands);
-            CaptureBoundedWaterPipeline(scene);
-            CaptureTriangleOpticsPipelines(device, framebuffer.Outputs);
             // The point-shadow pass is allocated lazily, so a scene that is never asked for one builds none of its
             // four pipelines and the three caster programs would read here as uncaptured.
             Assert.True(scene.EnsurePointShadowAtlas(PointShadowAtlas.MinFaceResolution, 1));
@@ -109,6 +107,37 @@ namespace KhaozEngine.Tests.Gpu
                 problems.Add($"{missing}: no actual renderer pipeline was captured.");
 
             Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+        }
+
+        [Theory]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
+        [InlineData("water.bounded")]
+        public void BundledWaterVertexInputsMatchTheActualPipelineAttributes(string id)
+        {
+            using var device = new FakeGpuDevice();
+            var factory = (FakeGpuResourceFactory)device.Factory;
+            using var target = factory.CreateTexture(GpuTextureDescription.Texture2D(
+                64, 64, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+            using var framebuffer = factory.CreateFramebuffer(null, target);
+            if (id == "water.bounded")
+            {
+                using var scene = new Scene3D(device, framebuffer.Outputs);
+                CaptureBoundedWaterPipeline(scene);
+            }
+            else
+                CaptureTriangleOpticsPipelines(device, framebuffer.Outputs);
+
+            var request = Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == id);
+            VulkanVertexInput.Build(request.Description.VertexLayouts, out VulkanVertexAttribute[] attributes);
+            var reflected = new OceanSpirvMetadata(request.Program!.Vertex.Spirv.Span).VertexInputs();
+            Assert.NotEmpty(reflected);
+            Assert.Equal(reflected, attributes.Select(a => (a.Location, a.Format)));
+
+            var wrong = (VulkanVertexAttribute[])attributes.Clone();
+            wrong[0] = wrong[0] with { Format = wrong[0].Format == GpuVertexElementFormat.Float3
+                ? GpuVertexElementFormat.Float2 : GpuVertexElementFormat.Float3 };
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Assert.Equal(reflected, wrong.Select(a => (a.Location, a.Format))));
         }
 
         [Fact]

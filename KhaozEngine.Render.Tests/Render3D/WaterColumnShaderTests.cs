@@ -36,6 +36,16 @@ public sealed class WaterColumnShaderTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CopiedColourRejectsAChangedPixelOrMip(bool mip)
+    {
+        var fragment = Render3DShaderBundle.Get("water.triangle").Fragment.Spirv.Span;
+        byte[] changed = OceanSpirvMetadata.WithChangedPixelFetch(fragment, 15, mip);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => new OceanSpirvMetadata(changed).AssertTexelFetch(15));
+    }
+
+    [Theory]
     [InlineData(false, false, "water.surface")]
     [InlineData(false, true, "water.triangle")]
     [InlineData(true, false, "water.clipmap")]

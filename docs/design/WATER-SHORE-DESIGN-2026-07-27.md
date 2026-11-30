@@ -51,18 +51,15 @@ in the first metre of depth, and nothing here reacts to 100 m of water.
 **Outside the rectangle reads as DEEP**, not as the clamped edge value. That is what makes it
 affordable to bake a coastal strip at a useful resolution instead of a whole ocean at a useless one.
 
-### Binding order, which is where this could have gone silently wrong
+### Metal bindings and sampling order
 
-Two Metal-only rules stack, and both are already written up on `ShaderSources.WaterFft.cs`: every
-stage's resources must be a PREFIX of the resource layout, and within a stage the cross-compiler
-numbers them by FIRST REFERENCE across the emitted bodies. The depth field is read by both stages, so
-the prefix rule allows it anywhere ahead of the fragment-only scene depth.
+The [water bundle](../SHADERS.md#water-surface) declares the bathymetry texture and sampler in set 0
+before the ocean array and sampler. Metal uses the reflected argument indices in the
+[bundle metadata](../SHADERS.md#the-bundle) to bind them.
 
-It sits ahead of the OCEAN maps for the second rule. The taper is per cascade and is applied inside the
-vertex stage's cascade loop, so the vertex needs the depth before it reads the first cascade. Keeping
-the ocean first would have meant reading the depth halfway through that loop under a `cascade == 0`
-guard: correct, and unreadable. Bathymetry first lets both stages sample in plain top-of-main order,
-which is a rule a reader can check at a glance and a test can assert on the source text.
+The per-cascade taper needs the bathymetry depth before the vertex reads any displacement cascade.
+The shared vertex tap therefore samples bathymetry once for each position before calling the FFT
+displacement helper. The fragment also samples bathymetry before evaluating the ocean slopes and foam.
 
 ## Shoaling: tanh(kd), deliberately backwards
 

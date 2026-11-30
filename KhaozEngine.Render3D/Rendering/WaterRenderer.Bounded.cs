@@ -18,7 +18,7 @@ internal sealed partial class WaterRenderer
     IGpuResourceLayout? _boundedLayout;
     IGpuBuffer? _boundedTransforms;
     byte[] _boundedTransformImage = Array.Empty<byte>();
-    int _boundedCapacity, _boundedGeneration;
+    int _boundedCapacity;
     readonly Dictionary<MeshHandle, DomainGpu> _boundedDomains = new();
     internal object DomainBufferIdentityForTests(MeshHandle mesh) => TestObservationIdentity.For(_boundedDomains[mesh].Buffer);
     sealed class DomainGpu(IGpuBuffer buffer, bool ownsBuffer = true)
@@ -26,7 +26,6 @@ internal sealed partial class WaterRenderer
         internal readonly IGpuBuffer Buffer = buffer;
         internal bool OwnsBuffer = ownsBuffer;
         internal IGpuResourceSet? Set;
-        internal int Generation;
     }
     [StructLayout(LayoutKind.Sequential)]
     struct BoundedTransform
@@ -106,17 +105,7 @@ internal sealed partial class WaterRenderer
         OceanMaps ocean, ShoreMaps shore, bool atmosphere, uint columnNoisePhase)
     {
         if (draws.IsEmpty) return;
-        EnsureBoundedPipeline();
-        if (_boundedCapacity < draws.Length)
-        {
-            int capacity = Math.Max(draws.Length, Math.Max(4, _boundedCapacity * 2));
-            var image = new byte[checked(capacity * (int)BoundedSlotBytes)];
-            var buffer = _gd.Factory.CreateBuffer(new GpuBufferDescription((uint)image.Length, GpuBufferUsage.UniformBuffer));
-            var previous = _boundedTransforms;
-            (_boundedCapacity, _boundedTransformImage, _boundedTransforms) = (capacity, image, buffer);
-            _boundedGeneration++;
-            _retired.Retire(previous);
-        }
+        PrepareBoundedResources(draws);
         for (int i = 0; i < draws.Length; i++)
         {
             var draw = draws[i].Surface;
@@ -131,6 +120,60 @@ internal sealed partial class WaterRenderer
             PackSlot(firstSlot + i, in ubo);
         }
     }
+    void PrepareBoundedResources(ReadOnlySpan<BoundedWaterDraw> draws)
+    {
+        EnsureBoundedPipeline();
+        if (draws.Length > _boundedCapacity)
+        {
+            StageBoundedResources(draws, Math.Max(draws.Length, Math.Max(4, _boundedCapacity * 2)));
+            return;
+        }
+
+        foreach (var draw in draws)
+        {
+            if (_boundedDomains[draw.Surface.Mesh].Set is not null) continue;
+            StageBoundedResources(draws, _boundedCapacity);
+            return;
+        }
+    }
+
+    void StageBoundedResources(ReadOnlySpan<BoundedWaterDraw> draws, int capacity)
+    {
+        bool grow = capacity > _boundedCapacity;
+        using var construction = new ResourceConstruction();
+        var image = _boundedTransformImage;
+        var buffer = _boundedTransforms;
+        var candidates = new Dictionary<DomainGpu, (IGpuResourceSet Next, IGpuResourceSet? Previous)>();
+        if (grow)
+        {
+            image = new byte[checked(capacity * (int)BoundedSlotBytes)];
+            buffer = construction.Own(_gd.Factory.CreateBuffer(new GpuBufferDescription((uint)image.Length, GpuBufferUsage.UniformBuffer)));
+            foreach (var domain in _boundedDomains.Values)
+                if (domain.Set is not null) StageSet(domain);
+        }
+        foreach (var draw in draws)
+        {
+            var domain = _boundedDomains[draw.Surface.Mesh];
+            if (domain.Set is null && !candidates.ContainsKey(domain)) StageSet(domain);
+        }
+
+        construction.Commit();
+        var previous = _boundedTransforms;
+        (_boundedCapacity, _boundedTransformImage, _boundedTransforms) = (capacity, image, buffer);
+        foreach (var (domain, candidate) in candidates)
+            domain.Set = candidate.Next;
+        foreach (var candidate in candidates.Values)
+            _retired.Retire(candidate.Previous);
+        if (grow) _retired.Retire(previous);
+
+        void StageSet(DomainGpu domain)
+        {
+            var set = construction.Own(_gd.Factory.CreateResourceSet(new GpuResourceSetDescription(_boundedLayout!,
+                new GpuBufferRange(buffer!, 0, BoundedSlotBytes), domain.Buffer)));
+            candidates.Add(domain, (set, domain.Set));
+        }
+    }
+
     static bool BoundedWantsOcean(ReadOnlySpan<BoundedWaterDraw> draws, WaterSettings settings)
     {
         foreach (var draw in draws)
@@ -145,17 +188,8 @@ internal sealed partial class WaterRenderer
         for (int i = 0; i < draws.Length; i++)
         {
             var draw = draws[i]; var domain = _boundedDomains[draw.Surface.Mesh];
-            if (domain.Set is null || domain.Generation != _boundedGeneration)
-            {
-                var set = _gd.Factory.CreateResourceSet(new GpuResourceSetDescription(_boundedLayout!,
-                    new GpuBufferRange(_boundedTransforms!, 0, BoundedSlotBytes), domain.Buffer));
-                var previous = domain.Set;
-                domain.Set = set;
-                domain.Generation = _boundedGeneration;
-                _retired.Retire(previous);
-            }
             cl.SetGraphicsResourceSet(0, _set!, checked((uint)(firstSlot + i) * SlotBytes));
-            cl.SetGraphicsResourceSet(1, domain.Set, checked((uint)i * BoundedSlotBytes));
+            cl.SetGraphicsResourceSet(1, domain.Set!, checked((uint)i * BoundedSlotBytes));
             cl.SetVertexBuffer(0, draw.Vertices); cl.SetIndexBuffer(draw.Indices, draw.IndexFormat);
             cl.DrawIndexed(checked((uint)draw.IndexCount), 1, 0, 0, 0);
         }

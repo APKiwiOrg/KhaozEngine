@@ -49,18 +49,23 @@ void opticsNarrowProduct(inout uint4 positive, inout uint4 negative, uint a, uin
     else opticsNarrowAdd(positive,value);
 }
 
+void opticsOrientationTerm(uint2 a, uint2 b, uint2 p, int term, out uint left, out uint right, out bool minus)
+{
+    if (term == 0) { left = b.x; right = p.y; minus = false; }
+    else if (term == 1) { left = b.x; right = a.y; minus = true; }
+    else if (term == 2) { left = a.x; right = p.y; minus = true; }
+    else if (term == 3) { left = b.y; right = p.x; minus = true; }
+    else if (term == 4) { left = b.y; right = a.x; minus = false; }
+    else { left = a.y; right = p.x; minus = false; }
+}
+
 public int opticsOrientNarrow(uint2 a, uint2 b, uint2 p, int baseShift) {
     uint4 positive = uint4(0u), negative = uint4(0u);
     // Retain one product body with the same term and accumulator order as the wide path.
     [loop] for (int term = 0; term < 6; term++) {
         uint left, right;
         bool minus;
-        if (term == 0) { left = b.x; right = p.y; minus = false; }
-        else if (term == 1) { left = b.x; right = a.y; minus = true; }
-        else if (term == 2) { left = a.x; right = p.y; minus = true; }
-        else if (term == 3) { left = b.y; right = p.x; minus = true; }
-        else if (term == 4) { left = b.y; right = a.x; minus = false; }
-        else { left = a.y; right = p.x; minus = false; }
+        opticsOrientationTerm(a, b, p, term, left, right, minus);
         opticsNarrowProduct(positive,negative,left,right,minus,baseShift);
     }
     for (int i = 3; i >= 0; i--) {
@@ -76,12 +81,7 @@ public int opticsOrientWide(uint2 a, uint2 b, uint2 p) {
     [loop] for (int term = 0; term < 6; term++) {
         uint left, right;
         bool minus;
-        if (term == 0) { left = b.x; right = p.y; minus = false; }
-        else if (term == 1) { left = b.x; right = a.y; minus = true; }
-        else if (term == 2) { left = a.x; right = p.y; minus = true; }
-        else if (term == 3) { left = b.y; right = p.x; minus = true; }
-        else if (term == 4) { left = b.y; right = a.x; minus = false; }
-        else { left = a.y; right = p.x; minus = false; }
+        opticsOrientationTerm(a, b, p, term, left, right, minus);
         uint ae = (left >> 23u) & 255u, be = (right >> 23u) & 255u;
         uint am = (left & 0x7fffffu) | (ae == 0u ? 0u : 0x800000u);
         uint bm = (right & 0x7fffffu) | (be == 0u ? 0u : 0x800000u);

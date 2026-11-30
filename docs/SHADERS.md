@@ -629,3 +629,16 @@ A bundled compute pipeline records one `compute` stage with its program id, vari
 workgroup dimensions.
 
 The frontend marker identifies the compiled source route. The JSON envelope has its own format version.
+
+### Factory request observation
+
+The managed Direct3D 11, Vulkan and Metal factories have an internal shader request observer for render
+tests. Each graphics or compute request goes through it once, including GLSL calls that forward default
+compile options. Registration is scoped to the test and restored on exit. An active observer sees the
+backend, compile route, options, program id and variant where available, and the entry point and digest
+of each target payload before the backend compiles, checks a cache or queues work. The observer is unset
+by default, so ordinary factory calls do not calculate request digests.
+
+The bundled-only trace checks the requested program key and target payload against shipped embedded
+entries. It records refusals before throwing, so a caught GLSL request still fails the trace. This covers
+eager and discarded shader requests before they contribute to a pipeline's construction identity.

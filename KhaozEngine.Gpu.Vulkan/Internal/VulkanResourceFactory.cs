@@ -279,6 +279,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
         {
+            GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, vertGlsl, fragGlsl, vertexOptions);
             RequirePrecise(vertexOptions, GpuShaderStages.Vertex);
             return new VulkanShaderSet(_modules, vertGlsl, fragGlsl, bytesCache: _spirvBytes, compileCache: _compileCache, options: vertexOptions);
         }
@@ -287,13 +288,18 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
+            GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
             RequirePrecise(new GpuShaderCompileOptions(program.VertexPreciseMath), GpuShaderStages.Vertex);
             return VulkanShaderSet.FromSpirv(_modules, program);
         }
 
         /// <inheritdoc/>
         public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
-            => VulkanComputeShader.FromSpirv(_modules, program);
+        {
+            ArgumentNullException.ThrowIfNull(program);
+            GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
+            return VulkanComputeShader.FromSpirv(_modules, program);
+        }
 
         /// <inheritdoc/>
         /// <remarks>The compute twin, with the workgroup size read out of the module itself rather than taken
@@ -308,6 +314,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
         {
+            GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, computeGlsl, options);
             RequirePrecise(options, GpuShaderStages.Compute);
             return new VulkanComputeShader(_modules, computeGlsl, bytesCache: _spirvBytes, compileCache: _compileCache, options: options);
         }

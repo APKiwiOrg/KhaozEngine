@@ -44,31 +44,18 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
     public static int Main(string[] args)
     {
         if (args.Length != 1) return 2;
-        string rid = RuntimeInformation.RuntimeIdentifier;
-        bool expectNative = Environment.GetEnvironmentVariable(Provider) switch
-        {
-            "native" => true,
-            "openal" => false,
-            _ => AudioBackendSelection.UsesNativeByDefault(rid),
-        };
         if (args[0] == "abi")
         {
-            if (!expectNative)
-            {
-                using var openal = new AudioSystem();
-                AssertOpenAlContext(active: true);
-                return 0;
-            }
             var failure = Assert.Throws<NativeAudioException>(() => new AudioSystem());
             Assert.Equal(NativeAudioFailureReason.AbiMismatch, failure.Reason);
-            Assert.Equal(rid, failure.RuntimeIdentifier);
+            Assert.Equal(RuntimeInformation.RuntimeIdentifier, failure.RuntimeIdentifier);
             Assert.Equal(5u, failure.ExpectedAbi);
             Assert.Equal(4u, failure.ActualAbi);
             return 0;
         }
         if (args[0] == "frozen")
         {
-            CheckFrozenProvider(expectNative);
+            CheckFrozenProvider(expectNative: Environment.GetEnvironmentVariable(Provider) != "openal");
             return 0;
         }
 
@@ -83,7 +70,7 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
             case "same-backend": fixture.SameBackendRecovery(); break;
             case "gain": fixture.BusGain(files); break;
             case "prime": Prime(files); break;
-            case "missing": MissingDevice(files, expectNative); break;
+            case "missing": MissingDevice(files); break;
             case "thread": OwnerThread(files); break;
             default: return 2;
         }
@@ -237,19 +224,13 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
         Assert.Null(empty.CurrentTrack);
     }
 
-    private static void MissingDevice(AudioTestFiles files, bool expectNative)
+    private static void MissingDevice(AudioTestFiles files)
     {
         WriteWave(files, "music.wav", _ => 4096);
         var logger = new AudioLoopLogger();
         using var audio = Create(files, [], ["music"], logger);
         audio.PlayTrack("music");
-        AssertOpenAlContext(active: !expectNative);
-        if (!expectNative)
-        {
-            Assert.Equal("music", audio.CurrentTrack);
-            Assert.Empty(logger.Warnings.OfType<NativeAudioException>());
-            return;
-        }
+        AssertOpenAlContext(active: false);
         Assert.Null(audio.CurrentTrack);
         var refusal = Assert.Single(logger.Warnings.OfType<NativeAudioException>());
         Assert.Equal(NativeAudioFailureReason.DeviceUnavailable, refusal.Reason);

@@ -1,24 +1,21 @@
 using System;
 using System.Runtime.InteropServices;
 using KhaozEngine.Diagnostics;
+using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Audio;
 
 internal static class AudioBackendSelection
 {
-    private static readonly string[] QualifiedNativeRids = ["osx-arm64"];
     private static readonly Lazy<bool> NativeProvider = new(
         () => Environment.GetEnvironmentVariable("KE_AUDIO_PROVIDER") switch
         {
             "native" => true,
             "openal" => false,
-            _ => UsesNativeByDefault(RuntimeInformation.RuntimeIdentifier),
+            _ => NativeLibraryGate.IsSupportedRid(RuntimeInformation.RuntimeIdentifier),
         });
 
     internal static bool UseNative => NativeProvider.Value;
-
-    internal static bool UsesNativeByDefault(string runtimeIdentifier)
-        => Array.IndexOf(QualifiedNativeRids, runtimeIdentifier) >= 0;
 
     internal static (IMusicBackend Music, ISfxBackend Sfx, IDisposable? Context) Open(ILogger logger)
     {

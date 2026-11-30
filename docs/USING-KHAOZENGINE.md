@@ -20651,7 +20651,7 @@ Rules:
 
 `AudioSystem` streams WAV, OGG and MP3 music and plays one-shot and protected-loop SFX with optional
 3D positioning. Use `LoadContent(directory)` and call `Update()` per frame. Stock audio uses the
-[native desktop provider](../KhaozEngine.Audio/README.md#native-desktop-provider) on `osx-arm64`
+[native desktop provider](../KhaozEngine.Audio/README.md#native-desktop-provider) on the supported desktop RIDs
 and OpenAL elsewhere. Set `KE_AUDIO_PROVIDER=native` or `KE_AUDIO_PROVIDER=openal` before creating
 the first audio system to choose the provider explicitly. Native output uses silent backends when
 no output device is available and throws `NativeAudioException` for runtime compatibility failures.

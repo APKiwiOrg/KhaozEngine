@@ -92,9 +92,11 @@ The WAV reader checks RIFF chunk boundaries throughout the file and reports trun
 ## Native desktop provider
 
 A stock `AudioSystem` uses the [native mixer and output follower](../native/README.md#native-audio-output)
-on `osx-arm64` and OpenAL elsewhere. Set `KE_AUDIO_PROVIDER=native` to choose native output or
-`KE_AUDIO_PROVIDER=openal` to choose OpenAL before constructing the first `AudioSystem`. The process
-keeps that selection for stock systems. Native output opens no OpenAL context. Explicit
+on `osx-arm64`, `win-x64`, `linux-x64` and `linux-arm64`. Other RIDs default to OpenAL.
+If an output device misbehaves with native audio, set `KE_AUDIO_PROVIDER=openal` to switch back to
+OpenAL. Set `KE_AUDIO_PROVIDER=native` to choose native output explicitly. Set either override before
+constructing the first `AudioSystem`. The process keeps that selection for stock systems.
+Native output opens no OpenAL context. Explicit
 `OpenAlMusicBackend` calls and caller-supplied backends use their own resources.
 
 The native provider uses one context for music and SFX. It looks for music in OGG, MP3, WAV order

@@ -221,7 +221,8 @@ class NativeCiTests(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         lint = workflow.split("\n  native-lint:\n", 1)[1].split("\n  ci-passed:\n", 1)[0]
         self.assertIn("DOMAINS: ${{ needs.scope.outputs.native-domains }}", lint)
-        self.assertIn("--build-arg DOMAINS", lint)
+        build = next((step for step in lint.split("\n      - ") if "uses: docker/build-push-action@" in step), "")
+        self.assertIn("build-args: DOMAINS=${{ env.DOMAINS }}", build)
         image = SANITIZER_IMAGE.read_text(encoding="utf-8")
         self.assertIn("ARG DOMAINS", image.splitlines())
         install = next(line.strip().removeprefix("&& ").removesuffix("\\").strip()

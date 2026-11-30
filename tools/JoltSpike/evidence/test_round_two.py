@@ -205,6 +205,8 @@ class RoundTwoContracts(unittest.TestCase):
 
     def test_smoke_grade_survives_cancelled_cloth_step(self):
         api = OfflineActions()
+        api.repo = "owner/repo"
+        api.run.update(conclusion="cancelled", html_url="")
         for rid in sorted(VALID):
             name = f"Test: native-smoke-{rid}"
             files = {"NativeSmoke.dll": b"managed", "KhaozEngine.Physics.Jolt.dll": b"adapter",
@@ -225,6 +227,16 @@ class RoundTwoContracts(unittest.TestCase):
             evidence = api.artifacts(api.run, api.job_rows)
             collector.verify_package_run(evidence, (RECIPE, api.assets), smoke=True)
             self.assertEqual(evidence.proof["smoke-osx-arm64"]["smoke_step_exit"], 0)
+            with (patch.object(collector, "recipe_blob",
+                               side_effect=lambda _, path: Path(path).read_bytes()),
+                  patch.object(collector, "validate_feed", return_value=(RECIPE, api.assets)),
+                  patch.object(api, "attribution",
+                               side_effect=collector.EvidenceError("incomplete_run", "Incomplete timing roster"))):
+                receipt = collector.collect(api, 12, [])
+            bar = receipt["bars"][3]
+            self.assertEqual(bar["status"], "Hold")
+            self.assertEqual(bar["package_smoke"]["status"], "Pass")
+            self.assertEqual(receipt["runs"]["12"]["artifacts"]["smoke-osx-arm64"]["smoke_step_exit"], 0)
 
     def test_executed_campaign_recipe_is_verified_against_approval(self):
         api = OfflineActions()
@@ -317,8 +329,8 @@ class RoundTwoContracts(unittest.TestCase):
                 return [{**jobs[index], "status": "completed", "head_sha": HEAD, "app": {"slug": "github-actions"}}]
 
         result = collector.attribution(Timeline(), RUN)
+        self.assertEqual(result["terminal_queue_overlap_seconds"], 40)
         self.assertEqual(result["direct_extension_seconds"], 5)
-        self.assertEqual(result["contention_upper_bound_seconds"], 40)
         self.assertEqual(result["known_background_overlap"]["seconds"], 0)
 
     def test_physics_flag_deltas_preserve_each_approved_batch_size(self):

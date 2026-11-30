@@ -15,11 +15,12 @@ def cost_proof_error(error):
     return error if isinstance(error, EvidenceError) else EvidenceError("missing_proof", str(error))
 
 
-def verify_cost(evidence, workload, rid, variant, recipe):
+def verify_cost(evidence, workload, rid, variant, recipe, observed=None):
     name = f"cost-{workload}-{rid}-{variant}"
     job = f"Test: {name}"
     samples = evidence.campaign["samples"]
-    observed = {}
+    if observed is None:
+        observed = {}
     failures = []
 
     def attempt(check, *args):

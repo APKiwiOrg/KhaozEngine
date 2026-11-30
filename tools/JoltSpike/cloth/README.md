@@ -71,8 +71,10 @@ The hosted scoring pass builds the same fixture with `--fallback-host-scoring`, 
 the archived phase instrumentation.
 
 The mixed and full fallback cost cohorts use a two-support owner and layered peers at every
-wearer count. The mixed owner retains the paired proxy and detail on the stationary handoff.
-Its accepted proxy poses the bound material normal and tangent for the archived upload.
+wearer count. On the stationary handoff the mixed owner submits the archive's distinct
+fitted proxy and detailed endpoint for certification. If the transfer intersects support,
+the previous accepted Jolt display remains in place. Its accepted proxy poses the bound
+material normal and tangent for the archived upload.
 The caller closes the preparation interval before consuming geometry for the receipt.
 
 Separate smoke controls compare the candidate bind and a live reference cloth request at

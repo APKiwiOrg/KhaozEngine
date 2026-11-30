@@ -56,8 +56,19 @@ class CollectorTests(unittest.TestCase):
         result = collector.within_run_attribution(json.loads(TIMELINE))
         self.assertEqual(result["raw_wall_seconds"], 130)
         self.assertEqual(result["direct_extension_seconds"], 25)
-        self.assertEqual(result["contention_upper_bound_seconds"], 40)
-        self.assertEqual(result["attributed_upper_bound_seconds"], 65)
+        self.assertEqual(result["terminal_queue_overlap_seconds"], 40)
+        self.assertEqual(result["s0_terminal_queue_estimate_seconds"], 65)
+
+
+    def test_early_spike_contention_cannot_be_hidden_by_an_early_baseline_start(self):
+        result = collector.within_run_attribution([
+            {"id": 1, "spike": True, "pool": "linux", "created": 0, "start": 0, "end": 360},
+            {"id": 2, "spike": False, "pool": "linux", "created": 0, "start": 360, "end": 420},
+            {"id": 3, "spike": False, "pool": "macos", "created": 420, "start": 420, "end": 520},
+            {"id": 4, "spike": False, "pool": "windows", "created": 0, "start": 0, "end": 40},
+        ])
+        self.assertGreaterEqual(result["attributed_upper_bound_seconds"], 360)
+        self.assertEqual(result["s0_terminal_queue_estimate_seconds"], 0)
 
 
 if __name__ == "__main__":

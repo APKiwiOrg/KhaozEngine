@@ -113,12 +113,16 @@ def within_run_attribution(timeline, superseded=()):
             "missing_pool", "The runner pool or queue interval is unknown")
     contention = overlap(critical, [*spike, *superseded])
     direct = end - start - without
+    baseline_floor = max(max(0, min(job["end"], job.get("hold_end", job["end"]))
+                             - max(job["start"], job.get("hold_start", job["start"]))) for job in baseline)
     return {
         "raw_wall_seconds": end - start,
         "baseline_window_seconds": without,
         "direct_extension_seconds": direct,
-        "contention_upper_bound_seconds": contention,
-        "attributed_upper_bound_seconds": direct + contention,
+        "terminal_queue_overlap_seconds": contention,
+        "s0_terminal_queue_estimate_seconds": direct + contention,
+        "baseline_execution_floor_seconds": baseline_floor,
+        "attributed_upper_bound_seconds": end - start - baseline_floor if baseline_floor else None,
         "spike_runner_minutes": sum(job.get("hold_end", job["end"]) -
                                     job.get("hold_start", job["start"]) for job in spike) / 60,
         "critical_job_ids": [job["id"] for job in critical],
@@ -165,7 +169,7 @@ def attribution(api, spike_run, smoke_jobs=frozenset()):
     runs = [run for run in runs if run["head_repository"]["id"] == spike_run["head_repository"]["id"]]
     selected, other = select_pr_runs(spike_run, runs, number)
     spike_event = api.event_sha(spike_run, number)
-    suites, timeline = set(), []
+    suites, timeline, selected_jobs, history = set(), [], {}, {}
     for run in selected:
         suite_path = f"check-suites/{run['check_suite_id']}"
         suite = api.get(suite_path)
@@ -174,7 +178,10 @@ def attribution(api, spike_run, smoke_jobs=frozenset()):
         require(suite_head in (api.head, spike_event),
                 "incomplete_run", f"PR run {run['id']} uses a different source or merge revision")
         jobs = api.jobs(run)
-        known = [job["name"] for job in all_attempt_jobs(api, run)] if run["run_attempt"] > 1 else []
+        selected_jobs[run["id"]] = {job["id"] for job in jobs}
+        if run["run_attempt"] > 1:
+            history[run["id"]] = all_attempt_jobs(api, run)
+        known = [job["name"] for job in history.get(run["id"], ())]
         require_complete_jobs(run, jobs, known, smoke_jobs if run["id"] == spike_run["id"] else frozenset())
         checks = api.pages(f"{suite_path}/check-runs?filter=all&per_page=100", "check_runs")
         by_id = {check["id"]: check for check in checks if check["app"]["slug"] == "github-actions"}
@@ -189,15 +196,24 @@ def attribution(api, spike_run, smoke_jobs=frozenset()):
     critical = terminal_baseline_jobs(timeline)
     require(all(job.get("pool") and job.get("created") is not None for job in critical),
             "missing_pool", "The terminal baseline job lacks a queue interval or runner pool")
-    superseded, background = additional_occupancy(api, selected, other, critical)
+    queues = [job for job in timeline if not job["spike"] and job["created"] is not None and job["pool"]]
+    superseded, background = additional_occupancy(api, selected, other, queues, selected_jobs, history)
     result = within_run_attribution(timeline, superseded)
     result["check_suite_heads"] = sorted(suites)
-    result["superseded_spike_occupancy"] = {"seconds": overlap(critical, superseded), "jobs": superseded}
-    result["known_background_overlap"] = background
+    terminal_superseded = [{**job, "overlap_seconds": shared}
+                           for job in superseded if (shared := overlap(critical, [job]))]
+    result["superseded_spike_occupancy"] = {"seconds": overlap(critical, superseded), "jobs": terminal_superseded}
+    upstream = [job for job in queues if job not in critical]
+    result["other_baseline_queue_overlap_seconds"] = overlap(
+        upstream, [*superseded, *(job for job in timeline if job["spike"])])
+    terminal_background = [{**job, "overlap_seconds": shared}
+                           for job in background["jobs"] if (shared := overlap(critical, [job]))]
+    result["known_background_overlap"] = {**background, "seconds": overlap(critical, terminal_background),
+                                         "jobs": terminal_background}
     return result
 
 
-def additional_occupancy(api, selected, known, critical):
+def additional_occupancy(api, selected, known, critical, selected_jobs=None, history=None):
     started = min(job["created"] for job in critical)
     ended = max(job["hold_start"] for job in critical)
     if ended <= started:
@@ -209,12 +225,19 @@ def additional_occupancy(api, selected, known, critical):
     opening, closing = date(started - 86400), date(ended)
     unknown = []
     nearby = timeline_page(api, f"actions/runs?created={opening}..{closing}&per_page=100", "workflow_runs")
-    excluded = {run["id"] for run in selected}
-    runs = {run["id"]: run for run in [*nearby, *known] if run["id"] not in excluded}
+    excluded = {run["id"] for run in selected if run["run_attempt"] == 1}
+    runs = {run["id"]: run for run in [*nearby, *known, *selected] if run["id"] not in excluded}
+    if selected_jobs is None:
+        selected_jobs = {run["id"]: {job["id"] for job in api.jobs(run)} for run in selected
+                         if run["id"] not in excluded}
+    history = history or {}
     occupants, spike_occupants = [], []
     for run in runs.values():
         spike = workflow_path(run) in (WORKFLOW_PATH, CAMPAIGN_PATH)
-        for job in all_attempt_jobs(api, run):
+        jobs = history[run["id"]] if run["id"] in history else all_attempt_jobs(api, run)
+        for job in jobs:
+            if job["id"] in selected_jobs.get(run["id"], ()):
+                continue
             if job["conclusion"] == "skipped" or not job["runner_name"] or not job["started_at"]:
                 continue
             if not job["completed_at"]:

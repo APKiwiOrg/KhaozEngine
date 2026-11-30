@@ -298,6 +298,31 @@ def cloth_attribution(scoring, attribution, samples):
         if cloth_sample_accepted(row):
             verify_cloth_payload(row)
     cloth_samples(attribution, other, "missing_attribution")
+    accepted = {key for key, row in other.items() if cloth_sample_accepted(row)}
+    return cloth_coverage(same, accepted, other.keys() - accepted)
+
+
+def cloth_coverage(scoring, accepted=frozenset(), refused=frozenset()):
+    scoring_accepted = {key for key, row in scoring.items() if cloth_sample_accepted(row)}
+    attributable = scoring_accepted & accepted
+    missing = scoring_accepted - attributable
+    groups = defaultdict(lambda: dict(scoring_accepted=0, attributable=0, refused=0, missing=0))
+    for rate, control, frame, phase, wearers in sorted(scoring):
+        key = rate, control, frame, phase, wearers
+        group = groups[f"{rate}/{control}/{wearers}/{phase}"]
+        group["scoring_accepted"] += key in scoring_accepted
+        group["attributable"] += key in attributable
+        group["refused"] += key in refused
+        group["missing"] += key in missing
+    return {
+        "scoring_accepted_frames": sorted(map(list, scoring_accepted)),
+        "scoring_refused_frames": sorted(map(list, scoring.keys() - scoring_accepted)),
+        "attribution_accepted_frames": sorted(map(list, accepted)),
+        "attributable_frames": sorted(map(list, attributable)),
+        "refused_frames": sorted(map(list, refused)),
+        "missing_frames": sorted(map(list, missing)),
+        "by_group": dict(groups),
+    }
 
 
 def cloth_score(result, samples):
@@ -313,10 +338,13 @@ def cloth_score(result, samples):
 
     groups = defaultdict(dict)
     single = defaultdict(list)
+    screen_refusals = defaultdict(list)
     for row in observations:
         rate, control, frame, phase, wearers = cloth_key(row, "control", "posedWearers")
         if control == "single-cape":
-            require(not cloth_refused(row), "missing_tests", f"{rate} Hz frame {frame}: single-cape screen refused")
+            if cloth_refused(row):
+                screen_refusals[rate].append(frame)
+                continue
             nonnegative(row["window"] or {}, CLOTH_CPU, "missing_cost_window")
             single[rate].append(row["window"]["callerCpuNanoseconds"])
             continue
@@ -331,13 +359,22 @@ def cloth_score(result, samples):
     passes = [wearers for wearers in WEARER_RUNGS if rungs[str(wearers)]["status"] == "Pass"]
     highest = max(passes, default=0)
     neighbor = next((size for size in WEARER_RUNGS if size > highest), None)
-    return {"rungs": rungs, "singleCapeCpuNanoseconds": {str(rate): timing(values) for rate, values in single.items()},
-            "highestPassingWearers": highest, "firstFailingNeighbor": neighbor, "searchCeiling": WEARER_RUNGS[-1]}
+    screen = {str(rate): {
+        "status": "Hold" if screen_refusals[rate] else "Pass",
+        "refused": sorted(screen_refusals[rate]),
+        "accepted": len(single[rate]),
+        "callerCpuNanoseconds": timing(single[rate]) if single[rate] else None,
+    } for rate in CLOTH_RATES}
+    return {"rungs": rungs, "singleCape": screen, "highestPassingWearers": highest,
+            "firstFailingNeighbor": neighbor, "searchCeiling": WEARER_RUNGS[-1]}
 
 
 def score_cloth_rung(wearers, frames):
     added, marginal = defaultdict(list), defaultdict(list)
     excluded, failures = [], []
+    allocations = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    refused = defaultdict(list)
+    reference_exclusions = defaultdict(list)
     budget = min(16, max(1, wearers // 2))
     for (rate, frame, phase), peers in frames.items():
         location = f"{wearers} wearers, {rate} Hz frame {frame}"
@@ -352,13 +389,18 @@ def score_cloth_rung(wearers, frames):
                 "wrong_fixture", f"{location}: the candidate changed the wearable mix")
         if reference_endpoint_refusal(mixed):
             excluded.append((rate, frame, phase))
+            reference_exclusions[(rate, phase)].append(frame)
             continue
         if cloth_refused(mixed):
-            failures.append(f"{location}: candidate refused")
+            refused[(rate, phase)].append(frame)
+            failures.append(("cloth_refusal", f"{location}: candidate refused"))
             continue
         nonnegative(mixed["window"] or {}, CLOTH_CPU, "missing_cost_window")
         if mixed["window"]["callerManagedBytes"] != 0 or mixed["window"]["processManagedBytes"] != 0:
-            failures.append(f"{location}: warm cloth preparation allocated managed bytes")
+            failures.append(("cloth_budget", f"{location}: warm cloth preparation allocated managed bytes"))
+        for control, row in peers.items():
+            for metric in ("callerManagedBytes", "processManagedBytes"):
+                allocations[(rate, phase)][control][metric].append(row["window"][metric])
         cpu = mixed["window"]["callerCpuNanoseconds"]
         added[(rate, phase)].append(cpu - body["window"]["callerCpuNanoseconds"])
         marginal[(rate, phase)].append(cpu - fallback["window"]["callerCpuNanoseconds"])
@@ -366,11 +408,22 @@ def score_cloth_rung(wearers, frames):
     require({(rate, phase) for rate, _, phase in frames} == phases,
             "missing_tests", f"{wearers} wearers: cloth observations omit approved phases")
     summary = {}
-    for (rate, phase), values in sorted(added.items()):
-        full = timing(values)
-        tail = timing(marginal[(rate, phase)])
-        if full["median"] > 2_000_000 or (phase != "replacement" and full["p95"] > 2_000_000):
-            failures.append(f"{wearers} wearers, {rate} Hz {phase}: added CPU exceeds the 2 ms budget")
-        summary[f"{rate}/{phase}"] = {"addedCpuNanoseconds": full, "marginalCpuNanoseconds": tail}
-    return {"status": "Hold" if failures else "Pass", "firstFailure": failures[0] if failures else None,
+    for rate, phase in sorted(phases):
+        key = rate, phase
+        values = added[key]
+        full = timing(values) if values else None
+        tail = timing(marginal[key]) if values else None
+        if full and (full["median"] > 2_000_000 or (phase != "replacement" and full["p95"] > 2_000_000)):
+            failures.append(("cloth_budget", f"{wearers} wearers, {rate} Hz {phase}: added caller CPU exceeds the 2 ms budget"))
+        summary[f"{rate}/{phase}"] = {
+            "accepted": len(values),
+            "refused": sorted(refused[key]),
+            "referenceEndpointExclusions": sorted(reference_exclusions[key]),
+            "addedCallerCpuNanoseconds": full,
+            "marginalCallerCpuNanoseconds": tail,
+            "managedBytes": {control: {field: timing(samples) for field, samples in metrics.items()}
+                             for control, metrics in allocations[key].items()},
+        }
+    reason, detail = failures[0] if failures else (None, None)
+    return {"status": "Hold" if failures else "Pass", "firstFailure": detail, "firstFailureReason": reason,
             "phases": summary, "referenceEndpointExclusions": excluded}

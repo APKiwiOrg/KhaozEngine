@@ -12,8 +12,10 @@ share exact predicates and output rules while each adapter authenticates its own
 The native build needs CMake 3.28 or newer, Ninja and a C++20 compiler. The spike was developed with
 CMake 4.5.1, Ninja 1.13.2 and LLVM 23.1.6 tools. It builds from [vendored sources](third_party/README.md)
 without fetching dependencies. Jolt builds as a hidden static CPU library in float precision, with
-cross-platform determinism, SSE2 on x64 and NEON on arm64. The build disables compute, profiling,
-debug rendering and floating-point contraction. macOS targets 15.0 with the system libc++ and
+cross-platform determinism, SSE2 on x64 and NEON on arm64. The build disables compute,
+debug rendering and floating-point contraction. The spike's Release packages use the
+`KHAOZ_COST_PROBES=ON` default, which enables Jolt's external profiler for diagnostic evidence.
+The separate cost scoring build sets `KHAOZ_COST_PROBES=OFF`. macOS targets 15.0 with the system libc++ and
 extensive hardening. Windows uses the static C++ runtime. Hosted Linux builds use a glibc 2.28
 environment and link libstdc++ and libgcc statically.
 
@@ -73,8 +75,10 @@ checks moving supports and non-neighbor folds. Supports are proven in ascending 
 order, so the order of the caller's support list never changes a tick. The native support list is sorted the
 same way. One traversal of each interval gathers every crossing face and support pair and every closing
 contact before any correction, so a correction for one support cannot hide another support's hit. Each
-gathered crossing becomes a contact row in the position and velocity solves, and a crossing that cannot
-become one refuses the fit. The bounded face solver projects the active
+gathered crossing requires a position row or the fit refuses. The velocity solve retains interior
+sweep witnesses and adds fresh closing contacts after position reproof. A hit at the closing endpoint
+can lose its velocity response if position correction moves it out of that closing sample range.
+The bounded face solver projects the active
 capsule contact inequalities together through the detailed mapping to free material nodes.
 It limits total node displacement to 4 mm, checks skin and strains and proves the resulting
 sweep under shared candidate and subdivision budgets. The fit can visit at most 32,768 strain edges across all projection passes. The projection uses the closest face or edge witness and validates
@@ -107,10 +111,10 @@ Stock cloth friction is zero. Face contact uses individual normals, support moti
 loads. Every interior sweep witness survives position reproof and transfers its impulse even when the
 closing surfaces have separated. Box, hull and mesh face contacts use the closest represented facet.
 Clearance missing at the opening supplies no friction. The ABI writes velocity changes to the pending
-particles. The 1 mm
-tangential cap applies to particle displacement and velocity changes. Particle friction projects its
-displacement onto the max distance and backstop bound and scales its velocity change by the share of the
-displacement that survived. A displacement that cannot be brought inside the bound is dropped, and the
+particles. Particle friction caps its requested tangential displacement at 1 mm, then projects
+the displacement onto the max distance and backstop bound and scales its velocity change by the
+share that survived. Backstop projection can produce an applied delta above 1 mm because the
+path does not recheck the cap after projection. A displacement that cannot be brought inside the bound is dropped, and the
 final check refuses a tick whose material is still outside. The ABI exposes
 the pre-friction position, normal response and applied deltas for qualification receipts.
 
@@ -118,10 +122,13 @@ A material triangle constrains its two tangent lengths and their cosine independ
 air drag projects the gravity-predicted velocity along rest-area weighted current face
 normals and decays the projected velocity at the coefficient divided by density. Contact discovery bounds include this prediction.
 
-The ordinary headless suite checks the complete frozen gate result and generation retention. The spike workflow's
-`Test: cloth-qualification` job runs the four cape rows with `KE_JOLT_CLOTH_QUALIFY=1`. That
-route requires zero refusals across warm-up and measurement and a passing frozen score.
-Its receipt records the first refusal, failed gates, and material and contact captures at loaded bearing, re-entry deadlines, withdrawal and final plumb.
+The ordinary headless suite checks the complete frozen gate result and generation retention.
+The strict check runs four detailed cape drape rows (flat and raised, direct and batch) on each RID
+with `KE_JOLT_CLOTH_QUALIFY=1`. It runs after package smoke in the same macOS 15 job and in
+dedicated qualification jobs on Linux x64, Linux arm64 and Windows x64. The strict route
+requires zero refusals across warm-up and measurement and a passing frozen score for those
+four rows. Its receipt records the first refusal, failed gates, and material and contact
+captures at loaded bearing, re-entry deadlines, withdrawal and final plumb.
 On refusal, `ReturnedVisible` is the restored raw surface and `AttemptedMaterial` retains the
 projection that failed validation.
 
@@ -164,9 +171,11 @@ transfer at the SweepWork gate and Jolt exhausts its narrow candidate budget. Mo
 cloth requires an admitted layered fit and its fixed-tick and display support histories.
 
 The primary cohort's stationary handoff retrieves the archive's paired proxy and detailed
-surface on that frame alone. At 144 Hz the candidate publishes the certified endpoint. At
-60 Hz the endpoint exceeds the visible material strain limit and the candidate retains its
-previous publication. Geometry comparisons and digests follow the caller interval.
+surface on that frame alone. In the short smoke, the 144 Hz transfer publishes and the 60 Hz
+reference endpoint exceeds the visible material strain limit. In the long campaign, the archive
+certifies the fitted endpoints at both rates. The transfer from the last accepted Jolt display
+intersects support at both rates and the candidate retains its previous publication.
+Geometry comparisons and digests follow the caller interval.
 
 The caller clock runs from posed input through upload preparation. The separate probe-free
 scoring pass reads caller wall ticks, caller thread CPU and managed allocation. In the

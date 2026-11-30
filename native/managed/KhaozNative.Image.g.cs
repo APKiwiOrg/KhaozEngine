@@ -91,4 +91,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_IMAGE_RECORD_VERSION 1u")]
     public const uint KHAOZ_IMAGE_RECORD_VERSION = 1U;
+
+    [NativeTypeName("#define KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES 20480u")]
+    public const uint KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES = 20480U;
 }

@@ -47,7 +47,7 @@ namespace KhaozEngine.Render2D
         /// <summary>Decode an encoded image (PNG/JPG/...) from memory to RGBA on the CPU. No GPU device needed.</summary>
         public static ImageRgba Decode(ReadOnlySpan<byte> fileBytes) => RuntimeImageCodec.Decode(fileBytes);
 
-        /// <summary>Refuses unsupported headers and capacity excess before copying or decoding pixels.</summary>
+        /// <summary>Checks the header and caller limits before pixel decode, with a fixed workspace reserve for JPEG.</summary>
         public static ImageRgba DecodeBounded(ReadOnlySpan<byte> encoded, long maxPeakBytes, int maxPixels) =>
             DecodeBounded(encoded, maxPeakBytes, maxPixels, null);
 
@@ -62,7 +62,9 @@ namespace KhaozEngine.Render2D
                 long pixels = (long)info.Width * info.Height;
                 if (DemandDiagnostics.Check(null, "ImageRgba.MaxImagePixels.1", "MaxImagePixels", 0, pixels, maxPixels, pixels > maxPixels, CapacityDemandLifetime.Transient, allowanceSource: allowanceSource) || DemandDiagnostics.Check(null, "ImageRgba.MaxImageBufferPixels.1", "MaxImageBufferPixels", 0, pixels, Array.MaxLength / 4, pixels > Array.MaxLength / 4, CapacityDemandLifetime.Transient))
                     throw new ImageDecodeRefusal(ImageDecodeStatus.CapacityExceeded, "Image decode allowance exceeded.");
-                long peak = ImageDecodeAdmission.Demand(info);
+                long workspace = ImageDecodeAdmission.WorkspaceBytes(encoded);
+                maxPeakBytes = Math.Min(maxPeakBytes, long.MaxValue - workspace) + workspace;
+                long peak = ImageDecodeAdmission.Demand(info, workspace);
                 if (ImageDecodeAdmission.CheckPeak(peak, maxPeakBytes, allowanceSource))
                     throw new ImageDecodeRefusal(ImageDecodeStatus.CapacityExceeded, "Image decode allowance exceeded.");
                 ImageRgba image = RuntimeImageCodec.Decode(encoded, info, maxPeakBytes, maxPixels);

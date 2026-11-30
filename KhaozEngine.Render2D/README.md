@@ -117,11 +117,12 @@ The graphics backend stays behind `KhaozEngine.Gpu`. Windowing and input come fr
 ## Visual image decoding
 
 `ImageRgba.Load` and `Decode` read JPEG, PNG, BMP, TGA, PSD, GIF and HDR into tightly packed, top-left,
-straight RGBA8. StbImageSharp is the default on all managed hosts. To qualify the native stb_image provider
-on a supported desktop RID, set `KE_RUNTIME_IMAGE_CODEC=native` before the first decode. Set it to
-`managed` to select StbImageSharp explicitly. Selection is shared by texture, material, startup icon
-and [report preview](../KhaozEngine.BugReports.Client/README.md#report-previews) paths, including decodes
-before window or graphics initialization.
+straight RGBA8. The native stb_image codec is the default on `osx-arm64`, `win-x64`, `linux-x64`
+and `linux-arm64`. Other RIDs default to StbImageSharp. Set `KE_RUNTIME_IMAGE_CODEC=managed` before the
+first decode to select StbImageSharp, or set it to `native` to request native explicitly. The selection
+is frozen at first use and shared by texture, material, startup icon and
+[report preview](../KhaozEngine.BugReports.Client/README.md#report-previews) paths, including decodes on
+workers and before window or graphics initialization.
 The native codec decodes flat and run-length encoded Radiance RGBE. The managed codec decodes
 run-length encoded Radiance RGBE and reports `ImageDecodeException` with
 `ImageDecodeStatus.Unsupported` for flat scanlines.
@@ -129,8 +130,9 @@ run-length encoded Radiance RGBE and reports `ImageDecodeException` with
 `DecodeBounded` admits PNG and JPEG by header dimensions, pixel count and peak allowance before pixel
 decode. The native codec also checks live workspace allocations against that allowance, including any
 overlapping allocations during growth and the caller's RGBA destination. The native codec sizes split PNG
-image data from the encoded chunks before allocating it. Some inputs, including small JPEGs, need a
-higher allowance with the native codec. A selected native codec with an unavailable or incompatible library reports
+image data from the encoded chunks before allocating it. JPEG adds the same fixed workspace reserve to
+the header estimate and the caller's peak allowance on both codecs. An unavailable or incompatible
+native library reports
 `ImageDecodeStatus.BackendUnavailable` and structured `BackendFailure` details through `ImageDecodeException`
 for `Load`, `Decode` and report JPEG previews, or `ImageDecodeRefusal` for `DecodeBounded`.
 

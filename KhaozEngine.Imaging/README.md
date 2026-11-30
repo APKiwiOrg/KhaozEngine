@@ -10,7 +10,8 @@ snapshot-diff tool share.
 
 For visual texture, icon and material decoding to RGBA8, see
 [Render2D visual image decoding](../KhaozEngine.Render2D/README.md#visual-image-decoding).
-Imaging's PNG readers, writers and JPEG thumbnail decoder run with the BCL alone.
+Imaging's PNG readers, writers and JPEG thumbnail decoder run with the BCL alone on every RID. The
+Render2D default and codec selection apply when callers use the Render2D facade.
 
 ## PngWriter
 

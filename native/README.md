@@ -217,7 +217,9 @@ and publishes pixels only on success. Bounded decode charges live allocations, i
 headers, both blocks during realloc and the used part of the caller's RGBA destination. The result
 reports the measured native and combined byte peaks, plus the attempted peak on budget refusal.
 The domain uses memory input and has no dependency on video or graphics initialization.
-PNG decode allocates the exact concatenated IDAT byte count before copying the chunks.
+PNG decode allocates the exact concatenated IDAT byte count before copying the chunks. The
+`image.JpegWorkspace` CTest entry checks the fixed JPEG state against the shared
+`KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES` reserve on each RID.
 Top-down BI_RGB and BI_BITFIELDS BMPs use budgeted scratch storage to reverse their rows before
 decode. For 32-bit BI_RGB, the native path preserves the fourth byte as alpha whenever any pixel
 has a nonzero alpha byte. An entirely zero alpha channel becomes opaque, matching StbImageSharp.
@@ -244,7 +246,8 @@ separate reference to the checked module so the runtime can release a losing con
 
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
 `[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. An unset
-`KE_NATIVE_TESTS` skips them. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
+`KE_NATIVE_TESTS` skips them. Source test runs with no staged library use the explicit managed
+image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
 the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
 values fail the case as invalid configuration. A deferred theory with no data rows fails the case.
 

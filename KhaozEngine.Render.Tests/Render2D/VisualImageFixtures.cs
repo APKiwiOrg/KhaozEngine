@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.IO.Compression;
 using KhaozEngine.Imaging;
 using KhaozEngine.Render2D;
 
@@ -22,6 +23,7 @@ internal static class VisualImageFixtures
         "png" when bounded => Png.Encode(Raster(96, 80), 96, 80),
         "png" => Png.Encode(Sample(), Width, Height),
         "png-realloc" => PngWithSplitImageData(),
+        "png-expansion" => PngWithExtraInflatedData(),
         "jpeg" => JpegWriter.Encode(Raster(96, 80), 96, 80, 90),
         "jpeg-tiny" => JpegWriter.Encode(Sample(), Width, Height, 90),
         "bmp" => Bmp(),
@@ -57,6 +59,30 @@ internal static class VisualImageFixtures
         WriteImageData(rebuilt, zlibStart.AsSpan(2002));
         WriteImageData(rebuilt, png.AsSpan(dataOffset + 2, dataLength - 2));
         rebuilt.Write(png.AsSpan(dataOffset + dataLength + 4));
+        return rebuilt.ToArray();
+    }
+
+    private static byte[] PngWithExtraInflatedData()
+    {
+        const int dataOffset = 41;
+        byte[] pixels = Sample();
+        byte[] png = Png.Encode(pixels, Width, Height);
+        int originalLength = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(dataOffset - 8));
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
+        {
+            for (int row = 0; row < Height; row++)
+            {
+                zlib.WriteByte(0);
+                zlib.Write(pixels.AsSpan(row * Width * 4, Width * 4));
+            }
+            zlib.Write(new byte[4096]);
+        }
+
+        using var rebuilt = new MemoryStream();
+        rebuilt.Write(png.AsSpan(0, dataOffset - 8));
+        WriteImageData(rebuilt, compressed.ToArray());
+        rebuilt.Write(png.AsSpan(dataOffset + originalLength + 4));
         return rebuilt.ToArray();
     }
 

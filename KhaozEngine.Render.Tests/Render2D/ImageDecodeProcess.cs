@@ -13,13 +13,13 @@ namespace KhaozEngine.Tests.Render2D;
 
 internal static class ImageDecodeProcess
 {
-    internal static Task<string> Run(string provider, string scenario, string? format = null) =>
+    internal static Task<string> Run(string? provider, string scenario, string? format = null) =>
         ImageCodecTestProcess.Run(typeof(ImageDecodeProcess).Assembly, provider, scenario == "stale-abi",
             format is null ? [scenario] : [scenario, format]);
 
     public static int Main(string[] args)
     {
-        string provider = Environment.GetEnvironmentVariable(CodecVariable) ?? "managed";
+        string? provider = Environment.GetEnvironmentVariable(CodecVariable);
         switch (args[0])
         {
             case "window-platform": return KhaozEngine.Tests.Windowing.PlatformReplayProcess.MainScenario(args[1]);
@@ -35,18 +35,18 @@ internal static class ImageDecodeProcess
         return 0;
     }
 
-    private static void PrintRaster(string provider, string format, bool bounded)
+    private static void PrintRaster(string? provider, string format, bool bounded)
     {
         byte[] encoded = VisualImageFixtures.Encode(format, bounded);
         ImageRgba image = bounded ? DecodeAtDeclaredAllowance(encoded) : ImageRgba.Decode(encoded);
-        Assert.Equal(provider == "native", RuntimeImageCodec.IsNative);
+        Assert.Equal(provider != "managed", RuntimeImageCodec.IsNative);
         Console.WriteLine($"{image.Width}x{image.Height}:{Convert.ToBase64String(image.Pixels)}");
     }
 
     private static ImageRgba DecodeAtDeclaredAllowance(byte[] encoded)
     {
         var header = ImageDecodeAdmission.Probe(encoded);
-        return ImageRgba.DecodeBounded(encoded, ImageDecodeAdmission.Demand(header), checked(header.Width * header.Height));
+        return ImageRgba.DecodeBounded(encoded, ImageDecodeAdmission.BaseDemand(header), checked(header.Width * header.Height));
     }
 
     private static void VerifyStartupIcon()
@@ -76,7 +76,7 @@ internal static class ImageDecodeProcess
         }
     }
 
-    private static void VerifyStaleAbi(string provider)
+    private static void VerifyStaleAbi(string? provider)
     {
         byte[] encoded = VisualImageFixtures.Encode("png");
         if (provider == "managed")
@@ -121,6 +121,7 @@ internal static class ImageDecodeProcess
         var row = Assert.Single(demand.For("MaxPeakBytes"), e => CapacityDemandProbe.Read<bool>(e, "Refused"));
         Assert.Equal("ImageRgba.MaxPeakBytes.1", CapacityDemandProbe.Read<string>(row, "Site"));
         Assert.Equal((decimal)required, CapacityDemandProbe.Read<decimal>(row, "Requested"));
+        Assert.Equal(VisualImageFixtures.Sample(), ImageRgba.Decode(encoded).Pixels);
     }
 
     private static void VerifyManagedFlatHdrRefusal(string format)
@@ -139,7 +140,8 @@ internal static class ImageDecodeProcess
         var info = NativeVisualImageCodec.Probe(encoded);
         byte[] rgba = new byte[info.RgbaBytes];
         var peak = NativeVisualImageCodec.DecodeInto(encoded, rgba, info.Width, info.Height);
-        long allowance = ImageDecodeAdmission.Demand(new(info.Width, info.Height, 0, encoded.Length));
+        long allowance = ImageDecodeAdmission.Demand(new(info.Width, info.Height, 0, encoded.Length),
+            ImageDecodeAdmission.WorkspaceBytes(encoded));
         Console.WriteLine($"{info.Width}x{info.Height} {encoded.Length} {peak.NativeBytes} {peak.CombinedBytes} " +
             $"{allowance} {Convert.ToHexString(SHA256.HashData(encoded))} {Convert.ToHexString(SHA256.HashData(rgba))}");
     }

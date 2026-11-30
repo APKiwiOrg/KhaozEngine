@@ -51,10 +51,12 @@ public class ImageDecodeParityTests
         Assert.Equal(managed, native);
     }
 
-    [NativeFact]
-    public async Task NativeFlatHdrConvertsEveryScanlineWithOpaqueAlpha()
+    [NativeTheory]
+    [InlineData(null)]
+    [InlineData("native")]
+    public async Task NativeFlatHdrConvertsEveryScanlineWithOpaqueAlpha(string? provider)
     {
-        string native = await ImageDecodeProcess.Run("native", "decode", "hdr-flat");
+        string native = await ImageDecodeProcess.Run(provider, "decode", "hdr-flat");
         Assert.Equal("3x2:/xUV/xX/Ff8VFf//KxsH/yxQdP88PDz/", native);
     }
 
@@ -66,6 +68,7 @@ public class ImageDecodeParityTests
 
     [NativeTheory]
     [InlineData("jpeg")]
+    [InlineData("jpeg-tiny")]
     [InlineData("png")]
     [InlineData("png-realloc")]
     public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format)
@@ -78,14 +81,15 @@ public class ImageDecodeParityTests
     [NativeFact]
     public async Task ComposedStartupIconAndWorkerDecodeShareTheFrozenProvider()
     {
-        string result = await ImageDecodeProcess.Run("native", "startup-icon");
+        string result = await ImageDecodeProcess.Run(null, "startup-icon");
         Assert.Equal(Convert.ToBase64String(VisualImageFixtures.Sample()), result);
     }
 
     [NativeTheory]
+    [InlineData(null)]
     [InlineData("managed")]
     [InlineData("native")]
-    public async Task StaleAbiRefusesExplicitNativeAndLeavesManagedUsable(string provider)
+    public async Task StaleAbiRefusesNativeSelectionAndLeavesManagedUsable(string? provider)
     {
         await ImageDecodeProcess.Run(provider, "stale-abi");
     }
@@ -160,7 +164,7 @@ public class ImageDecodeParityTests
 
     [NativeFact]
     public Task NativeBudgetRefusalPublishesEvaluatedDemand() =>
-        ImageDecodeProcess.Run("native", "bounded-refusal", "jpeg-tiny");
+        ImageDecodeProcess.Run("native", "bounded-refusal", "png-expansion");
 
     [NativeFact]
     public Task BoundedHeaderRejectionDoesNotEnterTheNativePixelPath() =>

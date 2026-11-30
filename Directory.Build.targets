@@ -32,6 +32,11 @@
     <DeterministicSourcePaths Condition="'$(DeterministicSourcePaths)' == ''">true</DeterministicSourcePaths>
   </PropertyGroup>
 
+  <!-- Project-reference test builds use the managed image comparator until native assets are staged. -->
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(RunSettingsFilePath)' == '' and '$(KE_RUNTIME_IMAGE_CODEC)' == '' and '$(KhaozNativeLibPath)' == '' and '$(KE_NATIVE_TESTS)' != '1'">
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)test-shared/ManagedImageCodec.runsettings</RunSettingsFilePath>
+  </PropertyGroup>
+
   <!-- THE LINUX NATIVE LOAD PATH lives in the Foundation package's build folder, because a consumer
        needs the same rule and build/ files do not flow across a ProjectReference (#722). The engine's
        own projects consume it from source here, so the rule exists once. Import the native file

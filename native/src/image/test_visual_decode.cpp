@@ -1,4 +1,5 @@
 #include "khaoz/khaoz_image.h"
+#include "visual_decode.hpp"
 #include "visual_decode_memory.hpp"
 
 #include <array>
@@ -39,6 +40,10 @@ khaoz_image_limits unrestricted() {
 }
 
 } // namespace
+
+TEST_CASE("JPEG fixed workspace fits the bounded decode allowance" * doctest::test_suite("image_jpeg_workspace")) {
+    CHECK(khaoz::image::jpeg_workspace_bytes() <= KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES);
+}
 
 TEST_CASE("Image probe stops before PNG pixel data") {
     constexpr size_t length_through_idat_header = 41;

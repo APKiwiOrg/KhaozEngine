@@ -112,6 +112,8 @@ khaoz_status read_header(std::span<const uint8_t> encoded, khaoz_image_info& inf
 
 } // namespace
 
+size_t jpeg_workspace_bytes() noexcept { return sizeof(stbi__jpeg); }
+
 khaoz_status probe(const uint8_t* encoded, int length, khaoz_image_info& info) noexcept {
     DecodeMemory memory(unbounded);
     BmpCompatibility bmp;

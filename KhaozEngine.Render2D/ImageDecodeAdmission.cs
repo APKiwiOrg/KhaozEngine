@@ -2,6 +2,7 @@ using DemandDiagnostics = KhaozEngine.Diagnostics.CapacityDemandDiagnostics;
 using KhaozEngine.Diagnostics;
 using System;
 using System.Buffers.Binary;
+using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Render2D;
 
@@ -41,7 +42,7 @@ public static class ImageDecodeAdmission
             if (channels == 0 || encoded[24] is not (1 or 2 or 4 or 8 or 16) || encoded[26] != 0 || encoded[27] != 0 || encoded[28] > 1)
                 throw Invalid("PNG header is invalid.");
         }
-        else if (encoded.Length >= 4 && encoded[0] == 255 && encoded[1] == 216)
+        else if (IsJpeg(encoded))
         {
             int offset = 2;
             while (true)
@@ -71,7 +72,17 @@ public static class ImageDecodeAdmission
         return new(width, height, channels, encoded.Length);
     }
 
-    internal static long Demand(ImageDecodeInfo info) => checked(256L + 2L * info.EncodedBytes + 12L * info.Width * info.Height);
+    private static bool IsJpeg(ReadOnlySpan<byte> encoded) =>
+        encoded.Length >= 4 && encoded[0] == 255 && encoded[1] == 216;
+
+    internal static long WorkspaceBytes(ReadOnlySpan<byte> encoded) =>
+        IsJpeg(encoded) ? KhaozNative.KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES : 0;
+
+    internal static long BaseDemand(ImageDecodeInfo info) =>
+        checked(256L + 2L * info.EncodedBytes + 12L * info.Width * info.Height);
+
+    internal static long Demand(ImageDecodeInfo info, long workspaceBytes) =>
+        checked(BaseDemand(info) + workspaceBytes);
 
     internal static bool CheckPeak(decimal peak, long maxPeakBytes, object? allowanceSource) =>
         DemandDiagnostics.Check(null, "ImageRgba.MaxPeakBytes.1", "MaxPeakBytes", 0, peak, maxPeakBytes,

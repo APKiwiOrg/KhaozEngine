@@ -409,6 +409,13 @@ If the native allocator refuses an allocation, the same gate reports the attempt
 including the RGBA destination and any realloc overlap. Both checks use the caller's allowance
 and its originating profile fields.
 
+The header estimate is `256 + 2 * encodedBytes + 12 * width * height + workspaceBytes`. For JPEG,
+`workspaceBytes` is the native ABI constant `KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES` (20,480 bytes).
+The native JPEG parser uses this fixed reserve even for tiny images. PNG uses zero. The gate
+adds the same reserve to the supplied `maxPeakBytes`, saturating at `long.MaxValue`. The effective
+allowance applies to both codecs and caps the native allocator, preserving the caller's
+variable-size allowance while accounting for the fixed workspace.
+
 | Source | Site expression | Limit expression |
 | --- | --- | --- |
 | KhaozEngine.Render2D/ImageDecodeAdmission.cs | `"ImageRgba.MaxPeakBytes.1"` | `"MaxPeakBytes"` |

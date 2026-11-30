@@ -140,7 +140,10 @@ public sealed class WaterPipelineIsolationTests
                 var pipeline = Assert.IsType<FakePipeline>(draw.Pipeline);
                 bool triangle = h.Planes[i].Optics.Field == h.Triangles;
                 Assert.Equal(triangle, Triangle(pipeline.Request!.Value.FragmentGlsl));
-                Assert.Equal(clipmap ? ShaderSources.WaterClipmapVert : ShaderSources.WaterVert, pipeline.Request.Value.VertexGlsl);
+                if (triangle)
+                    Assert.Equal(clipmap ? ShaderSources.WaterClipmapVert : ShaderSources.WaterVert, pipeline.Request.Value.VertexGlsl);
+                else
+                    Assert.Equal(clipmap ? "water.clipmap" : "water.surface", pipeline.Request.Value.ProgramId);
                 Assert.Equal((uint)i * 1280, draw.Sets[0].DynamicOffset);
                 var set = Assert.IsType<FakeResourceSet>(draw.Sets[0].Set);
                 if (h.Planes[i].Optics.IsBound)
@@ -195,21 +198,28 @@ public sealed class WaterPipelineIsolationTests
         Assert.NotSame(previous, h.Commands.IndexedDraws[0].Pipeline);
     }
 
-    [Fact]
-    public void FailedOutputReplacementRetriesDuringPreparationBeforeNewTargetsCanDraw()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedOutputReplacementRetriesDuringPreparationBeforeNewTargetsCanDraw(bool deferred)
     {
         using var h = new Host();
         h.Planes = [h.Plane(h.Triangles)]; h.Prepare(); h.Draw();
         FakePipeline previous = Assert.IsType<FakePipeline>(h.Commands.IndexedDraws[0].Pipeline);
         h.Targets.Resize(96, 64, false, 1, false, true);
-        h.Factory.ThrowOnPipelineCreate = h.Factory.GraphicsPipelines.Count + 2;
-        Assert.Throws<InvalidOperationException>(() => h.Renderer.SetOutputs(h.Targets.ColorDepthFB.Outputs));
+        var refusal = new InvalidOperationException();
+        if (deferred) h.Factory.PipelineReadinessFailure = d => ReferenceEquals(d.ShaderSet, previous.Request!.Value.Description.ShaderSet)
+            ? refusal : null;
+        else h.Factory.PipelineCreationFailure = d => ReferenceEquals(d.ShaderSet, previous.Request!.Value.Description.ShaderSet)
+            ? refusal : null;
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() => h.Renderer.SetOutputs(h.Targets.ColorDepthFB.Outputs)));
         Assert.False(previous.Disposed);
         Assert.Equal(WaterFrameRefusal.OpticsInputsChangedOrUnprepared, Assert.Throws<WaterFrameStateException>(h.Draw).Reason);
-        h.Factory.ThrowOnPipelineCreate = 0;
+        h.Factory.PipelineReadinessFailure = h.Factory.PipelineCreationFailure = null;
         h.Prepare(); h.Draw();
         FakePipeline retried = Assert.IsType<FakePipeline>(h.Commands.IndexedDraws[0].Pipeline);
         Assert.NotSame(previous, retried);
+        Assert.True(retried.DeviceReady);
         Assert.Equal(h.Targets.ColorDepthFB.Outputs.Colour, retried.Request!.Value.Description.Outputs.Colour);
         Assert.False(previous.Disposed);
         h.Retired.BeginFrame(); h.Retired.BeginFrame();
@@ -270,8 +280,7 @@ public sealed class WaterPipelineIsolationTests
         }
         Prepare(WaterGridMode.CameraFocused);
         Prepare(WaterGridMode.Clipmap);
-        FakeShaderSet[] programs = factory.ShaderSets.Where(s => s.FragmentGlsl == ShaderSources.WaterFrag
-            || Triangle(s.FragmentGlsl)).ToArray();
+        FakeShaderSet[] programs = factory.ShaderSets.Where(s => IsWater(s.Program?.Id, s.FragmentGlsl)).ToArray();
         Assert.Equal(4, programs.Length);
         int requests = factory.ShaderRequests.Count;
         scene.Post.Hdr.Enabled = !scene.Post.Hdr.Enabled;
@@ -280,9 +289,11 @@ public sealed class WaterPipelineIsolationTests
         scene.UnloadWaterOpticsField(triangle);
         scene.Dispose();
         Assert.All(programs, p => Assert.Equal(1, p.DisposeCount));
-        Assert.All(factory.Pipelines.Where(p => p.Request is { } r
-            && (r.FragmentGlsl == ShaderSources.WaterFrag || Triangle(r.FragmentGlsl))), p => Assert.Equal(1, p.DisposeCount));
+        Assert.All(factory.Pipelines.Where(p => p.Request is { } r && IsWater(r.ProgramId, r.FragmentGlsl)),
+            p => Assert.Equal(1, p.DisposeCount));
     }
+
+    static bool IsWater(string? id, string fragment) => id is "water.surface" or "water.clipmap" || Triangle(fragment);
 
     [Theory]
     [InlineData(false)]

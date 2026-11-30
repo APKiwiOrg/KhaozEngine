@@ -86,6 +86,16 @@ internal sealed class OceanSpirvMetadata
         Assert.Empty(Of(ImageRead));
     }
 
+    internal void AssertSampledTexture2D(uint binding, bool arrayed)
+    {
+        const uint UniformConstant = 0, Dim2D = 1, Sampled = 1;
+        uint[] variable = Assert.Single(Of(Variable), words => words[2] == UniformConstant
+            && HasDecoration(words[1], Binding) && DecorationOf(words[1], Binding) == binding);
+        uint type = PointeeType(variable[0]);
+        uint[] image = Assert.Single(Of(TypeImage), words => words[0] == type);
+        Assert.Equal((Dim2D, arrayed ? 1u : 0u, Sampled), (image[2], image[4], image[6]));
+    }
+
     int VectorBytes(uint id)
     {
         var vector = Of(TypeVector).Single(words => words[0] == id);

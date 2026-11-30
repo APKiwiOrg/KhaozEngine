@@ -634,6 +634,22 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(sky.SunEnabled ? 1 : 0, enabled.SkyDiscHalo[0].Z);
         }
 
+        [Theory]
+        [InlineData("water.surface")]
+        [InlineData("water.clipmap")]
+        public void WaterBlock_MatchesTheEmbeddedStages(string id)
+        {
+            Type host = typeof(WaterRenderer.WaterUbo);
+            var members = host.GetFields().Select(field => (field.Name,
+                (uint)Marshal.OffsetOf(host, field.Name), (nuint)Marshal.SizeOf(field.FieldType)))
+                .OrderBy(member => member.Item2).ToArray();
+            var program = Render3DShaderBundle.Get(id);
+            BackgroundUboLayoutTests.VerifyUniformBlock<WaterRenderer.WaterUbo>(
+                program.Vertex.Spirv.Span, 6, 1136, members);
+            BackgroundUboLayoutTests.VerifyUniformBlock<WaterRenderer.WaterUbo>(
+                program.Fragment.Spirv.Span, 6, 1136, members);
+        }
+
         [Fact]
         public void WaterFrag_DeclaresAllMembers()
         {

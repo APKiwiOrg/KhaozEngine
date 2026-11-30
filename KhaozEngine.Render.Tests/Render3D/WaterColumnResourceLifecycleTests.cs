@@ -13,6 +13,32 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class WaterColumnResourceLifecycleTests
 {
     [Fact]
+    public void EagerWaterReadinessRefusalReleasesThePartialRendererAndAllowsRetry()
+    {
+        using var device = new FakeGpuDevice();
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        var output = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
+        var refusal = new GpuCompiledShaderUnsupportedException(
+            GpuCompiledShaderRefusal.CompiledProgramsUnavailable, "water.surface", "", factory.GetType());
+        factory.PipelineReadinessFailure = _ => refusal;
+        Assert.Same(refusal, Assert.Throws<GpuCompiledShaderUnsupportedException>(() =>
+            new WaterRenderer(device, output, retired)));
+        Assert.True(Assert.Single(factory.Pipelines).Disposed);
+        Assert.Equal(1, Assert.Single(factory.ShaderSets).DisposeCount);
+        Assert.NotEmpty(factory.Textures);
+        Assert.All(factory.Textures, texture => Assert.True(texture.Disposed));
+        Assert.NotEmpty(factory.Buffers);
+        Assert.All(factory.Buffers, buffer => Assert.True(buffer.Disposed));
+
+        factory.PipelineReadinessFailure = null;
+        using var water = new WaterRenderer(device, output, retired);
+        var active = Assert.Single(factory.Pipelines, pipeline => !pipeline.Disposed);
+        Assert.True(active.DeviceReady);
+        Assert.Equal("water.surface", active.Request!.Value.ProgramId);
+    }
+
+    [Fact]
     public void FreshSceneBorrowsShadowsWithoutWaterAllocationsOrRetirements()
     {
         using var device = new FakeGpuDevice();

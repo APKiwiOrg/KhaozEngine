@@ -1211,8 +1211,7 @@ overlays, ground decals and AO blob shadows.
   normal, domain warp, distance detail fade, grid layout and focus warp, absorption, reflection blend, GGX and
   legacy glint, roughness widening, foam), `RippleSpectrum` (the ripple spectrum, the footprint band-limit and the
   variance transfer) and `GerstnerWaves` (the swell, whose offset the vertex stage mirrors and whose normal and
-  fold the fragment stage mirrors), all internal, headless-tested and mirroring the GLSL `WaterVert`/`WaterFrag`
-  exactly.
+  fold the fragment stage mirrors). The bundled water surface programs share this math.
 - Water volume (`WaterPlane.FloorY`, default `null` = unbounded below): set the optional trailing constructor
   argument to the lowest world Y of the body's volume under the plane rectangle. Receivers below that floor are
   outside the body. This is a conservative slab rather than exact local containment, so a dry space inside the slab
@@ -1361,7 +1360,7 @@ overlays, ground decals and AO blob shadows.
   `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. Priming costs one GPU stall.
   Steady frames consume the previous frame's row results without a stall. `Internal.OceanSpectrum` bakes the
   spectrum. `Rendering.OceanFftProducer` selects the bundled Slang row and column variants at 32, 64, 128 or
-  256 points. The column pass writes the array sampled by the GLSL water shaders. Custom factories serving
+  256 points. The column pass writes the array sampled by the water surface programs. Custom factories serving
   this path forward `CreateComputeShader(GpuComputeProgram)`.
   See the [FFT ocean design](../docs/design/FFT-OCEAN-DESIGN-2026-07-26.md) and [attribution](../NOTICE.md).
 - Water surface grid (`WaterSettings.GridMode`, a `WaterGridMode`): `CameraFocused` (the default) is the fixed

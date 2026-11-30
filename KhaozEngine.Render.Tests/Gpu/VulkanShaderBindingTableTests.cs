@@ -138,8 +138,6 @@ namespace KhaozEngine.Tests.Gpu
                 ["TargetOutlineSkinnedFull"] = "TargetOutlineRenderer skinned full",
                 ["TargetOutlineSkinnedVisible"] = "TargetOutlineRenderer skinned visible",
 
-                ["Water"] = "WaterRenderer",
-                ["WaterClipmap"] = "WaterRenderer",
                 ["BoundedWater"] = "WaterRenderer bounded",
                 ["WaterTriangle"] = "WaterRenderer",
                 ["WaterClipmapTriangle"] = "WaterRenderer",
@@ -243,8 +241,6 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory]
-        [InlineData("Water")]
-        [InlineData("WaterClipmap")]
         [InlineData("BoundedWater")]
         [InlineData("WaterTriangle")]
         [InlineData("WaterClipmapTriangle")]
@@ -352,6 +348,8 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "ao.composite", "", "OpaqueAmbientOcclusion composite"),
             ("KhaozEngine.Render3D", "decal.ground", "", "GroundDecalRenderer"),
             ("KhaozEngine.Render3D", "decal.ground", "ambient-blob", "GroundDecalRenderer ambient blob"),
+            ("KhaozEngine.Render3D", "water.clipmap", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.surface", "", "WaterRenderer"),
         ];
 
         public static TheoryData<string, string, string, string> BundledPrograms

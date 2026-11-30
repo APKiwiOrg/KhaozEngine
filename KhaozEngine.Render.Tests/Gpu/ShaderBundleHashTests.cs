@@ -30,6 +30,7 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "ocean"),
             ("KhaozEngine.Render3D", "post"),
             ("KhaozEngine.Render3D", "sky"),
+            ("KhaozEngine.Render3D", "water"),
         ];
 
         public static TheoryData<string, string> Families

@@ -280,8 +280,12 @@ public sealed class WaterColumnCopyTests
         void NoteDraw()
         {
             string? fragment = _pipeline?.Request?.FragmentGlsl;
-            Entries.Add(new(_pipeline?.Request?.ProgramId == "decal.ground" ? "decal"
-                : fragment == ShaderSources.WaterFrag || fragment == ShaderSources.WaterTriangleFrag ? "water" : "draw"));
+            Entries.Add(new(_pipeline?.Request?.ProgramId switch
+            {
+                "decal.ground" => "decal",
+                "water.surface" or "water.clipmap" => "water",
+                _ => fragment == ShaderSources.WaterTriangleFrag ? "water" : "draw",
+            }));
         }
         public void Begin() => inner.Begin();
         public void End() => inner.End();

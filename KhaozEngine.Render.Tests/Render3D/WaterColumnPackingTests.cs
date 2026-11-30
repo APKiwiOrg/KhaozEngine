@@ -118,7 +118,8 @@ public sealed class WaterColumnPackingTests
         using var device = new FakeGpuDevice();
         using var resources = new RenderResources(device, 96, 64, false);
         using var renderer = new WaterRenderer(device, resources.ColorDepthFB.Outputs);
-        using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { CapturePayloads = true };
+        using var commands = new RecordingGpuCommandList(new NullGpuCommandList())
+            { CapturePayloads = true, CaptureBindings = true };
         var scene = new WaterSettings { SwellAmplitude = 0f, WaterColumnLight = true };
         var second = new WaterLook { WaterColor = new Color(0.7f, 0.2f, 0.1f), Clarity = 5f };
         WaterPlane[] planes =
@@ -135,6 +136,16 @@ public sealed class WaterColumnPackingTests
 
         Assert.Equal(3, commands.IndexedDraws.Count);
         RecordingGpuCommandList.Upload upload = UniformUpload(commands);
+        Assert.Equal(3, commands.Bindings.Count);
+        for (int slot = 0; slot < commands.Bindings.Count; slot++)
+        {
+            var binding = commands.Bindings[slot].Sets[0];
+            var range = Assert.IsType<GpuBufferRange>(Assert.IsType<FakeResourceSet>(binding.Set).Resources[6]);
+            Assert.Same(upload.Buffer, range.Buffer);
+            Assert.Equal(0u, range.Offset);
+            Assert.Equal(1280u, range.Size);
+            Assert.Equal((uint)slot * 1280u, binding.DynamicOffset);
+        }
         AssertCoefficients(ReadSlot(upload, 0), scene, 0u);
         Assert.Equal(new byte[48], upload.Data!.AsSpan(1280 + 1088, 48).ToArray());
         AssertCoefficients(ReadSlot(upload, 2), second.ResolveInto(new WaterSettings(), scene), 0u);

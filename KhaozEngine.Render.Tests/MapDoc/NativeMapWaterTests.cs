@@ -248,6 +248,7 @@ public sealed class NativeMapWaterTests
         Assert.Contains("RenderToLocal * vec4(vWorldPos, 1.0)", ShaderSources.BoundedWaterFrag, StringComparison.Ordinal);
         Assert.DoesNotContain("BoundedWaterDomain", ShaderSources.WaterFrag, StringComparison.Ordinal);
         Assert.DoesNotContain("BoundedWaterTransform", ShaderSources.WaterVert, StringComparison.Ordinal);
+        Assert.All(Render3DShaderBundle.Get("water.surface").Bindings, binding => Assert.Equal(0, binding.Set));
     }
 
     [Fact]

@@ -119,10 +119,6 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("TargetOutlineSkinnedVisible",
                 ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineVisibleMaskFrag);
 
-            // Render3D background and water.
-            yield return new("Water", ShaderSources.WaterVert, ShaderSources.WaterFrag);
-            // Built lazily, only for a scene that asks for the clipmap grid, but it ships and it compiles.
-            yield return new("WaterClipmap", ShaderSources.WaterClipmapVert, ShaderSources.WaterFrag);
             yield return new("BoundedWater", ShaderSources.BoundedWaterVert, ShaderSources.BoundedWaterFrag);
             yield return new("WaterTriangle", ShaderSources.WaterVert, ShaderSources.WaterTriangleFrag);
             yield return new("WaterClipmapTriangle", ShaderSources.WaterClipmapVert, ShaderSources.WaterTriangleFrag);

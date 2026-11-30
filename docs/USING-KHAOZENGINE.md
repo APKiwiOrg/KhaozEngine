@@ -6667,8 +6667,8 @@ are reported by `scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. S
     shallow shelf near the shore fades progressively.
   - The pure math (`WaterMath`, internal: the three-layer wave normal, the domain warp, the distance detail fade,
     the shallow-blend and shore-fade curves, Schlick fresnel, Blinn-Phong glint, grid tessellation sizing, plus
-    `GerstnerWaves` for the swell, whose offset `WaterVert` mirrors and whose normal and fold `WaterFrag` mirrors)
-    is headless-tested and mirrors the GLSL `WaterFrag`/`WaterVert` exactly.
+    `GerstnerWaves` for the swell) is headless-tested. The water surface programs evaluate the swell offset
+    at vertices and evaluate the analytic normal and fold at pixels.
 - `IsoCamera3D`: `Azimuth`/`Elevation`/`Target`/`OrthoSize`/`Zoom`, `Frame(target, azimuth, size)`,
   `ScreenToRay`, `ScreenToGround`, and the `View`/`Projection`/`ViewProjection` matrices.
 - `IsoCameraController`: input-agnostic gestures driving an `IsoCamera3D` (pure `System.Numerics`, headless-testable;

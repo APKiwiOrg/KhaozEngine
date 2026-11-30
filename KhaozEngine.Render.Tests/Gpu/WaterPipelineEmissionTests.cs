@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -16,47 +17,53 @@ public sealed class WaterPipelineEmissionTests
 {
     const string Evidence = "/tmp/khaozengine-water-triangles/lazy-pipelines/emission";
 
+    [Theory]
+    [InlineData("water.surface")]
+    [InlineData("water.clipmap")]
+    public void BundledOrdinaryOpticsExcludeTheIntegerQuotient(string id)
+    {
+        GpuShaderProgram program = Render3DShaderBundle.Get(id);
+        var (xors, shifts) = CountIntegerOperations(program.Fragment.Spirv.Span);
+        Assert.Equal((0, 0), (xors, shifts));
+        Assert.DoesNotContain("asuint(", program.Fragment.Hlsl);
+        Assert.DoesNotContain("as_type<uint>", program.Fragment.Msl);
+        Assert.Contains("register(t4)", program.Fragment.Hlsl);
+    }
+
+    [Theory]
+    [InlineData("water.surface")]
+    [InlineData("water.clipmap")]
+    public void BundledWaterSamplesTheOceanArrayAndTwoDimensionalSurfaceTextures(string id)
+    {
+        GpuShaderProgram program = Render3DShaderBundle.Get(id);
+        var vertex = new OceanSpirvMetadata(program.Vertex.Spirv.Span);
+        var fragment = new OceanSpirvMetadata(program.Fragment.Spirv.Span);
+        vertex.AssertSampledTexture2D(0, arrayed: false);
+        vertex.AssertSampledTexture2D(2, arrayed: true);
+        fragment.AssertSampledTexture2D(2, arrayed: true);
+        foreach (uint binding in new uint[] { 0, 4, 8, 10, 12, 15 })
+            fragment.AssertSampledTexture2D(binding, arrayed: false);
+    }
+
     [Fact]
-    public void ActualDefaultEmissionExcludesExactIntegerOpticsAndAllFourProgramsKeepTheirBindings()
+    public void LegacyTriangleEmissionUsesExactIntegerOpticsAndKeepsItsBindings()
     {
         Directory.CreateDirectory(Evidence);
         var hashes = new Dictionary<string, Dictionary<string, string>>();
         var shapes = new List<object>();
-        string[] names = ["Water", "WaterClipmap", "WaterTriangle", "WaterClipmapTriangle"];
+        string[] names = ["WaterTriangle", "WaterClipmapTriangle"];
         var programs = ShippedShaderPrograms.GraphicsPrograms().Where(p => names.Contains(p.Name)).ToArray();
-        Assert.Equal(4, programs.Length);
+        Assert.Equal(names, programs.Select(p => p.Name));
         foreach (ShippedGraphicsProgram program in programs)
         {
-            bool triangle = program.Name.EndsWith("Triangle", StringComparison.Ordinal);
             byte[] vertex = SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, program.Name);
             byte[] fragment = SpirvFrontEnd.ToSpirv(program.FragmentGlsl, GpuShaderStages.Fragment, program.Name);
             CrossCompiledPair hlsl = SpirvCrossCompile.VertexFragmentToHlsl(vertex, fragment, program.Name);
             CrossCompiledPair msl = SpirvCrossCompile.VertexFragmentToMsl(vertex, fragment, program.Name);
-            int xors = 0, shifts = 0;
-            for (int offset = 20; offset < fragment.Length;)
-            {
-                uint header = BinaryPrimitives.ReadUInt32LittleEndian(fragment.AsSpan(offset));
-                int words = (int)(header >> 16);
-                Assert.True(words > 0 && offset + words * 4 <= fragment.Length);
-                uint op = header & 65535;
-                if (op == 198) xors++;
-                if (op is 194 or 195 or 196) shifts++;
-                offset += words * 4;
-            }
-            if (triangle)
-            {
-                Assert.True(xors > 0 && shifts > 0);
-                Assert.Contains("asuint(", hlsl.FragmentSource);
-                AssertTriangleModeIsolation(program.FragmentGlsl);
-            }
-            else
-            {
-                Assert.Equal(0, xors);
-                Assert.Equal(0, shifts);
-                Assert.DoesNotContain("asuint(", hlsl.FragmentSource);
-                Assert.DoesNotContain("opticsAdd(", program.FragmentGlsl);
-                Assert.DoesNotContain("tryOpticsTriangle(", program.FragmentGlsl);
-            }
+            var (xors, shifts) = CountIntegerOperations(fragment);
+            Assert.True(xors > 0 && shifts > 0);
+            Assert.Contains("asuint(", hlsl.FragmentSource);
+            AssertTriangleModeIsolation(program.FragmentGlsl);
             Assert.Equal(17, hlsl.Reflection.ResourceLayouts[0].Elements.Length);
             Assert.Contains("register(t4)", hlsl.FragmentSource);
             Assert.Contains("register(s4)", hlsl.FragmentSource);
@@ -81,6 +88,22 @@ public sealed class WaterPipelineEmissionTests
         }
         File.WriteAllText(Path.Combine(Evidence, "hashes.json"), JsonSerializer.Serialize(hashes, new JsonSerializerOptions { WriteIndented = true }));
         File.WriteAllText(Path.Combine(Evidence, "isolation.json"), JsonSerializer.Serialize(shapes, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    static (int Xors, int Shifts) CountIntegerOperations(ReadOnlySpan<byte> fragment)
+    {
+        int xors = 0, shifts = 0;
+        for (int offset = 20; offset < fragment.Length;)
+        {
+            uint header = BinaryPrimitives.ReadUInt32LittleEndian(fragment[offset..]);
+            int words = (int)(header >> 16);
+            Assert.True(words > 0 && offset + words * 4 <= fragment.Length);
+            uint op = header & 65535;
+            if (op == 198) xors++;
+            if (op is 194 or 195 or 196) shifts++;
+            offset += words * 4;
+        }
+        return (xors, shifts);
     }
 
     static void AssertTriangleModeIsolation(string fragment)

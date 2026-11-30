@@ -147,10 +147,11 @@ internal sealed partial class WaterRenderer
             cl.DrawIndexed(checked((uint)draw.IndexCount), 1, 0, 0, 0);
         }
     }
-    void DisposeBounded()
+    void DisposeBounded(ref ResourceRelease release)
     {
-        foreach (var domain in _boundedDomains.Values) { domain.Set?.Dispose(); if (domain.OwnsBuffer) domain.Buffer.Dispose(); }
-        _boundedDomains.Clear(); _boundedTransforms?.Dispose(); _boundedPipe?.Dispose();
-        _boundedShaders?.Dispose(); _boundedLayout?.Dispose();
+        foreach (var domain in _boundedDomains.Values)
+            release.FreeEach(domain.Set, domain.OwnsBuffer ? domain.Buffer : null);
+        _boundedDomains.Clear();
+        release.FreeEach(_boundedTransforms, _boundedPipe, _boundedShaders, _boundedLayout);
     }
 }

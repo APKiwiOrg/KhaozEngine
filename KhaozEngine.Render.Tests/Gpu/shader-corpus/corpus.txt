@@ -9,7 +9,7 @@
 # corpus.veldrid-spirv.txt sibling are that comparison, taken in two processes.
 #
 # Rebuild: KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
-# Rows: 968
+# Rows: 952
 BoundedWater.fragment.hlsl f46daedf914443edc5ee0b968f21093b2d20358dc183c66a6f8f2ac119321a34 151398
 BoundedWater.fragment.msl d1e9220be733036744f12bf15f0b1fcd6d6b47eaadba65a6b2ec6824f87e9bd8 149396
 BoundedWater.fragment.spirv 0effebd2ffe52fe9ae4a7a5c69e21a5a3893b6aff6d6865d961ef4d391252faa 113752
@@ -922,14 +922,6 @@ TileGroundVisibility.layout.msl 744691788ea524d3a39929b92174ede46b9d2b69551121f0
 TileGroundVisibility.vertex.hlsl f607baf3e0948f94c8124759e36b4ddbfd70a28f1856578b94957afcea1f4df6 3045
 TileGroundVisibility.vertex.msl 823e0b4ff0e0686c33222fcd2972c7b5f077a69550381600b6f54bd24ae91d6c 1786
 TileGroundVisibility.vertex.spirv eb53e06a65592bce5479ba8ebbbb7cd2f77b04d172fe4d91cc437c407d5c1402 3112
-Water.fragment.hlsl 7b1af574f15149543e4418a8fb2d6e7cbcac5c3263bdfc3a740a4f15159c7d46 145627
-Water.fragment.msl 033ea8b14f02687f7afb081cd29fd7db9bcc7441e720c379c253bbea288feab3 144489
-Water.fragment.spirv b400d667ae26e9db0207c4f777fe0345072cd5a58c0bf49674b73fb8a59446f2 110124
-Water.layout.hlsl 3b8bbf6205a0e171170bb4e7a50be8e436fcdff74f4e1682c668aca9799ebbe5 18 in[<unnamed>:Float3]|set0[<unnamed>:TextureReadOnly:VF,<unnamed>:Sampler:VF,<unnamed>:TextureReadOnly:VF,<unnamed>:Sampler:VF,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:VF,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-Water.layout.msl 3b8bbf6205a0e171170bb4e7a50be8e436fcdff74f4e1682c668aca9799ebbe5 18 in[<unnamed>:Float3]|set0[<unnamed>:TextureReadOnly:VF,<unnamed>:Sampler:VF,<unnamed>:TextureReadOnly:VF,<unnamed>:Sampler:VF,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:VF,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-Water.vertex.hlsl 540a363e59562b96c4dbdba77812765e150f92f71a451e1e36721b761cee2b2f 15760
-Water.vertex.msl cae6565b14735ef82a698f90eddae8a4430d7824f3e70a8b1cc0b3c38a2188dc 14779
-Water.vertex.spirv c799afa6839e99915c16bef1a50855b9e5c4a11eda4c358ae616738a2878a889 14812
 WaterCausticSheet.fragment.hlsl 45037530a33c3804b9d11a7057815ed2c7ea53f30e80f5d1b4e4569d37a428d4 400
 WaterCausticSheet.fragment.msl fb8af6f97c3b37d5d1d40fcc0c0e476c79d1bb2e07569b18ba1b354c9674f3eb 304
 WaterCausticSheet.fragment.spirv 643b1194d8e39afe7b93ea78efe7e6463a2435b84393c6ed4724af1c27dbde84 324
@@ -946,14 +938,6 @@ WaterCausticSubtract.layout.msl e10a8968623a864340ff89ebe88cbb22ebf8b6b823dbfacd
 WaterCausticSubtract.vertex.hlsl ff2ebbb98e12a001428e3d1f1b543516d737d6555d5d058db7fa7934b014d6bb 1196
 WaterCausticSubtract.vertex.msl e3f600f4431c4a124714aa42bcffdde5a9f02f69a838eb52c2843359efbccf93 764
 WaterCausticSubtract.vertex.spirv 6805af522eaf9bc38c57448755eba35461c522384747f51c8f8d4f367cbe7513 1824
-WaterClipmap.fragment.hlsl 7b1af574f15149543e4418a8fb2d6e7cbcac5c3263bdfc3a740a4f15159c7d46 145627
-WaterClipmap.fragment.msl 033ea8b14f02687f7afb081cd29fd7db9bcc7441e720c379c253bbea288feab3 144489
-WaterClipmap.fragment.spirv b400d667ae26e9db0207c4f777fe0345072cd5a58c0bf49674b73fb8a59446f2 110124
-WaterClipmap.layout.hlsl e8bbecab3d3f662f1bf3bcaaffe9b53c0aa10c28c71fde26f456f9076333ee33 21 in[<unnamed>:Float3,<unnamed>:Float2,<unnamed>:Float1,<unnamed>:Float1]|set0[<unnamed>:TextureReadOnly:VF,<unnamed>:Sampler:VF,<unnamed>:TextureReadOnly:VF,<unnamed>:Sampler:VF,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:VF,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-WaterClipmap.layout.msl e8bbecab3d3f662f1bf3bcaaffe9b53c0aa10c28c71fde26f456f9076333ee33 21 in[<unnamed>:Float3,<unnamed>:Float2,<unnamed>:Float1,<unnamed>:Float1]|set0[<unnamed>:TextureReadOnly:VF,<unnamed>:Sampler:VF,<unnamed>:TextureReadOnly:VF,<unnamed>:Sampler:VF,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:VF,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F,<unnamed>:UniformBuffer:F,<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-WaterClipmap.vertex.hlsl 8d1f8cd1a800eda589164c20d59dd6a249e92e6101a888f8503481b2420283f4 18162
-WaterClipmap.vertex.msl 8c24800106a8eb32219e36e1ab7bafb1767c7fecbc215ec11840c0ea7bc38ee3 17085
-WaterClipmap.vertex.spirv 7a503c2e5b4bf9dd2424dbf220be5e911994e433f01bbd3fda7384b45e6b482e 16656
 WaterClipmapTriangle.fragment.hlsl 2841dacb99b9e23c426f9d6bd26d8f363767284c6c57fa1297fdc2858a8ff80e 243803
 WaterClipmapTriangle.fragment.msl 59c0319a4f22ae6d8e992549b308349d17bc3efbd2fd975b7174a64afe2bc98a 244079
 WaterClipmapTriangle.fragment.spirv 46b8053a499e28e3a69aac2e0d6795ac0ae3fc645a96286ca4d44849cc95ed6e 147908

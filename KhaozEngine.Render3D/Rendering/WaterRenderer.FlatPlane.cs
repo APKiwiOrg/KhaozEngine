@@ -77,11 +77,5 @@ namespace KhaozEngine.Render3D.Rendering
             }
             commands.UpdateBuffer<Vector3>(_flatVb!, 0, _flatVertices.AsSpan(0, _flatCount * FlatQuadVertices));
         }
-
-        void DisposeFlatBuffers()
-        {
-            _flatVb?.Dispose();
-            _flatIb?.Dispose();
-        }
     }
 }

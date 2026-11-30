@@ -56,7 +56,7 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The remaining GLSL atmosphere helpers serve consumers such as water and the fogged opaque passes.
+The remaining GLSL atmosphere helpers serve the triangle and bounded water paths and the fogged opaque passes.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -136,12 +136,28 @@ three cascade vectors followed by timing and foam vectors.
 
 The column shader uses store-only `WTexture2DArray<float4>` with `rgba16f`, so D3D11 needs no typed
 UAV load. For `C` cascades, the array's first `C` layers carry displacement and its next `C` layers
-carry slope, foam and Jacobian. The water shaders sample this array through the existing GLSL path.
+carry slope, foam and Jacobian. `water.surface` and `water.clipmap` sample displacement in the vertex
+stage and derivatives and foam in the fragment stage.
 The column dispatch and sampling draw share the scene's command list. When water uses mipmaps, the
 producer copies the output layers to a sampled array and builds its mip chain on that list before the draw.
 A shape change installs a replacement after both native shaders, pipeline build, spectrum upload and
 priming succeed. If preparation fails, the last completed bake stays live. Candidate textures and buffers
 are released after any queued setup work completes.
+
+### Water surface
+
+`water.surface` uses the position-only vertex stream for flat quads and the camera-focused grid.
+The renderer loads it during construction. `water.clipmap` adds the coarse-neighbour offset, cell
+size and morph weight and loads when a frame prepares a displaced clipmap plane. Both use the default
+variant and share the fragment stage. Triangle optics and bounded water still use their GLSL programs.
+
+Both bundled routes use the same 17 bindings in set 0. Bathymetry, the FFT array and the dynamic
+1136-byte Water block are visible to both stages. Each plane binds a 1280-byte range and advances
+the dynamic offset by 1280 bytes. The fragment stage uses resolved scene depth, the atmosphere LUT,
+bilinear optics, the shadow atlas, the 992-byte model frame prefix and the copied scene colour.
+The model frame and atmosphere may be borrowed. A standalone water renderer binds a 1024-byte
+frame buffer for neutral shadows. If pipeline creation or device readiness fails, output replacement
+preserves all current pipelines for retry.
 
 ## The manifest
 

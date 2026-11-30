@@ -160,12 +160,12 @@ it is enabled.
 
 ### Water
 
-`skyAlongDirection` in `WaterFrag` gets an atmosphere branch that samples the sky-view LUT, so reflections match
-the sky. `SkyMath`'s water mirror gains the same branch through `AtmosphereModel`.
+The water surface samples the sky-view LUT so reflections match the sky. The compiled routes use
+`khaoz.atmosphere`, and the CPU mirror uses `AtmosphereModel`.
 
 ### Distance fog
 
-The compiled effect and decal programs import the resource-free functions in `khaoz.atmosphere`.
+The compiled effect, decal and water surface programs import the resource-free functions in `khaoz.atmosphere`.
 Remaining GLSL fog consumers compose `AtmosphereFogGlsl` with their declared bindings.
 
 - **Transmittance.** Optical depth from the camera to the fragment through exponential height densities: the

@@ -17,20 +17,25 @@ public sealed class BackgroundUboLayoutTests
             ("HorizonRay", 64, 16), ("HorizonUp", 80, 16), ("DiscColor", 96, 128),
             ("DiscPlace", 224, 128), ("DiscHalo", 352, 128), ("DiscDirection", 480, 128));
 
-    internal static unsafe void VerifyUniformBlock<T>(string id, int bytes, uint bufferBytes,
+    internal static void VerifyUniformBlock<T>(string id, int bytes, uint bufferBytes,
         params (string Name, uint Offset, nuint Size)[] members) where T : struct
     {
         Assert.Equal(bytes, Marshal.SizeOf<T>());
         Assert.Equal(bytes, (int)bufferBytes);
-        var fragment = Render3DShaderBundle.Get(id).Fragment.Spirv.Span;
+        VerifyUniformBlock<T>(Render3DShaderBundle.Get(id).Fragment.Spirv.Span, 0, bytes, members);
+    }
+
+    internal static unsafe void VerifyUniformBlock<T>(ReadOnlySpan<byte> spirv, uint binding, int bytes,
+        params (string Name, uint Offset, nuint Size)[] members) where T : struct
+    {
         using var cross = Cross.GetApi();
         Context* context;
         Assert.Equal(Result.Success, cross.ContextCreate(&context));
         try
         {
             ParsedIr* ir;
-            fixed (byte* data = fragment)
-                Assert.Equal(Result.Success, cross.ContextParseSpirv(context, (uint*)data, (nuint)(fragment.Length / 4), &ir));
+            fixed (byte* data = spirv)
+                Assert.Equal(Result.Success, cross.ContextParseSpirv(context, (uint*)data, (nuint)(spirv.Length / 4), &ir));
             Compiler* compiler;
             Assert.Equal(Result.Success, cross.ContextCreateCompiler(context, Backend.None, ir, CaptureMode.TakeOwnership, &compiler));
             Resources* resources;
@@ -42,7 +47,7 @@ public sealed class BackgroundUboLayoutTests
             foreach (var uniform in new ReadOnlySpan<ReflectedResource>(uniforms, (int)count))
             {
                 if (cross.CompilerGetDecoration(compiler, uniform.Id, Decoration.DescriptorSet) != 0
-                    || cross.CompilerGetDecoration(compiler, uniform.Id, Decoration.Binding) != 0) continue;
+                    || cross.CompilerGetDecoration(compiler, uniform.Id, Decoration.Binding) != binding) continue;
                 Assert.Equal(0u, block);
                 block = uniform.BaseTypeId;
             }
@@ -64,7 +69,15 @@ public sealed class BackgroundUboLayoutTests
                 Assert.Equal(Result.Success, cross.CompilerGetDeclaredStructMemberSize(compiler, type, i, &memberSize));
                 Assert.Equal(member.Size, memberSize);
                 CrossType* memberType = cross.CompilerGetTypeHandle(compiler, cross.TypeGetMemberType(type, i));
-                if (member.Size > 16)
+                bool matrix = typeof(T).GetField(member.Name)?.FieldType == typeof(System.Numerics.Matrix4x4);
+                if (matrix)
+                {
+                    uint stride;
+                    Assert.Equal(Result.Success, cross.CompilerTypeStructMemberMatrixStride(compiler, type, i, &stride));
+                    Assert.Equal(16u, stride);
+                    Assert.Equal(0u, cross.TypeGetNumArrayDimensions(memberType));
+                }
+                else if (member.Size > 16)
                 {
                     // Slang can wrap a std140 array in a single-member struct.
                     CrossType* owner = type;
@@ -80,7 +93,7 @@ public sealed class BackgroundUboLayoutTests
                         memberType = cross.CompilerGetTypeHandle(compiler, cross.TypeGetMemberType(owner, index));
                     }
                     Assert.Equal(1u, cross.TypeGetNumArrayDimensions(memberType));
-                    Assert.Equal(8u, cross.TypeGetArrayDimension(memberType, 0));
+                    Assert.Equal((uint)(member.Size / 16), cross.TypeGetArrayDimension(memberType, 0));
                     uint stride;
                     Assert.Equal(Result.Success, cross.CompilerTypeStructMemberArrayStride(compiler, owner, index, &stride));
                     Assert.Equal(16u, stride);
@@ -90,7 +103,7 @@ public sealed class BackgroundUboLayoutTests
 
                 Assert.Equal(Basetype.FP32, cross.TypeGetBasetype(memberType));
                 Assert.Equal(4u, cross.TypeGetVectorSize(memberType));
-                Assert.Equal(1u, cross.TypeGetColumns(memberType));
+                Assert.Equal(matrix ? 4u : 1u, cross.TypeGetColumns(memberType));
             }
         }
         finally

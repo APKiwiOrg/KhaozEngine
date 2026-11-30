@@ -8,9 +8,11 @@
 #include <bit>
 #include <cstddef>
 #include <future>
+#include <ostream>
 #include <semaphore>
 #include <span>
 #include <stop_token>
+#include <string_view>
 #include <thread>
 #include <vector>
 

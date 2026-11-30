@@ -409,32 +409,42 @@ If the native allocator refuses an allocation, the same gate reports the attempt
 including the RGBA destination and any realloc overlap. Both checks use the caller's allowance
 and its originating profile fields.
 
-`ImageDecodeHeader.PeakBytes` adds the caller's RGBA8 destination to the largest live native
-allocation stage. Each native heap block includes the ABI allocation-header bound
-`KHAOZ_IMAGE_ALLOCATION_HEADER_BYTES` (32 bytes), checked against the native allocator type.
-Encoded input is borrowed by native decode. The managed comparator uses the same admission
-estimate before entering its decoder.
+The gate takes the larger of the native and managed live heap stages for the encoded layout.
+Each tracked allocation uses the 32-byte bookkeeping bound
+`KHAOZ_IMAGE_ALLOCATION_HEADER_BYTES`. The caller allowance remains the native allocator's
+hard cap. Fixed call stack and system allocator metadata are outside these heap estimates.
 
-- **PNG** uses the colour type and bit depth for the packed row width. Each inflated row
-  includes a filter byte. For Adam7, the inflated size sums the seven nonempty passes with
-  their own packed row widths. The inflate stage charges the concatenated IDAT buffer, bounded
-  by the encoded length, and the exact inflated scanlines. Reconstruction charges the inflated
-  scanlines, output raster and two packed filter rows. Adam7 adds the full interleaved raster
-  beside the largest pass raster and its filter rows. Grayscale reserves a possible transparency
-  channel. The conversion stage charges overlapping palette or channel conversion buffers
-  and the RGBA16 and RGBA8 rasters during 16-bit reduction.
-- **JPEG** uses the frame type, component count and sampling factors. The per-component planes
-  cover whole padded MCUs with up to 15 alignment bytes per plane. Progressive entropy decode
-  adds two bytes of coefficients per padded sample and separate plane alignment. The coefficient
-  planes are freed after the final transform. Resampling instead charges a row of width plus
-  three bytes per component and a temporary RGBA8 raster plus its trailing byte. Both stages
-  charge the fixed JPEG state using `KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES` (20,480 bytes).
+- **PNG** adds a filter byte per packed row. Adam7 sums the nonempty passes with their own row
+  widths. Native inflates only the exact scanline payload. Reconstruction holds the inflated
+  rows, its raster and two packed filter rows, and Adam7 also holds the full interleaved raster.
+  Native frees the inflated rows before palette or channel conversion. The estimate charges
+  the final format conversion, including simultaneous RGBA16 and RGBA8 during depth reduction.
+  Grayscale reserves a possible transparency channel.
+- **Managed PNG** starts IDAT storage at the larger of 4,096 bytes and the first nonempty chunk.
+  IDAT growth charges both blocks. The port also holds its read transfer array at twice the
+  largest request that grew it, including old and new arrays during growth. Inflation starts
+  from its non-interlaced row guess and doubles as needed, charging the old and new blocks.
+  The inflated allocation stays live through reconstruction and palette conversion. A
+  count-only DEFLATE pass walks the IDAT chunks before managed pixel decode. It counts surplus
+  inflated bytes as well and uses that length to price the same growth stages. Native ignores
+  bytes that would inflate beyond the scanlines, including an invalid DEFLATE remainder.
+- **JPEG** charges the whole MCU-padded component planes and alignment, the resampling rows,
+  the RGBA8 output, and the 20,480-byte fixed workspace reserve. Progressive frames add two
+  coefficient bytes per padded sample plus their own plane alignment. Native releases
+  coefficients before resampling and uses the larger of those stages. StbImageSharp retains
+  coefficients through resampling and conversion, so its stage includes both.
+- **Encoded bytes and delivery** are accounted for by their owners. Native borrows its input
+  and reserves the caller destination throughout decode. The managed estimate charges its
+  `encoded.ToArray()` as well as simultaneous unmanaged and managed RGBA at final copy.
+  Strict glTF and map material reservations reuse the shared estimate for decoder scratch
+  and reserve only their own model or defensive resource copy and retained RGBA separately.
 
-The JPEG gate adds the fixed reserve to `maxPeakBytes` with saturation at `long.MaxValue`,
-so the caller supplies the variable-size allowance. PNG uses the supplied allowance directly.
-A budget below the variant's estimate refuses before pixel decode on either provider. The
-strict glTF and map material reservations reuse the estimate for decoder scratch and charge
-their own encoded-input and retained-output costs separately.
+`ImageDecodeAdmission.PeakBytesFor` uses the layout estimate to gate both providers. The
+managed PNG pass adjusts the gate's requested bytes when surplus needs more memory.
+The JPEG gate adds the fixed workspace reserve to `maxPeakBytes`, saturating at
+`long.MaxValue`. PNG uses the supplied allowance directly. Both paths refuse a budget
+below the evaluated demand before pixel decode. CgBI PNG and JPEG frame types that the
+decoder cannot read return the typed unsupported result.
 
 | Source | Site expression | Limit expression |
 | --- | --- | --- |

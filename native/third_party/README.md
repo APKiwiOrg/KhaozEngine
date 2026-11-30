@@ -33,8 +33,9 @@ copy on Linux.
 
 The stb pin has a [build-tree patch](../src/image/stb-image.cmake) for visual decode workspace.
 PNG sizes the IDAT buffer from the encoded chunk lengths and the inflate buffer from the packed
-scanlines, including Adam7 filter rows. This avoids overlapping old and new buffers during growth
-for valid streams. PNG frees the inflated data after reconstruction. Progressive JPEG frees its
+scanlines, including Adam7 filter rows. Its inflater stops once those scanlines are present, so
+surplus output cannot grow the allocation. The native facade and patched decoder refuse CgBI,
+whose stored channels and alpha do not match straight RGBA. PNG frees the inflated data after reconstruction. Progressive JPEG frees its
 coefficient planes after the final transform so they do not overlap resampling. CMake checks each
 patch context and compiles the generated header.
 

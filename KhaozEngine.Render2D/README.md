@@ -118,24 +118,23 @@ The graphics backend stays behind `KhaozEngine.Gpu`. Windowing and input come fr
 
 `ImageRgba.Load` and `Decode` read JPEG, PNG, BMP, TGA, PSD, GIF and HDR into tightly packed, top-left,
 straight RGBA8. The native stb_image codec is the default on `osx-arm64`, `win-x64`, `linux-x64`
-and `linux-arm64`. Other RIDs default to StbImageSharp. Set `KE_RUNTIME_IMAGE_CODEC=managed` before the
-first decode to select StbImageSharp, or set it to `native` to request native explicitly. The selection
-is frozen at first use and shared by texture, material, startup icon and
+and `linux-arm64`. Other RIDs default to StbImageSharp. Set `KE_RUNTIME_IMAGE_CODEC` to `managed` or
+`native` before the first decode or codec-specific budget preflight. The selection freezes at that
+point and is shared by texture, material, startup icon and
 [report preview](../KhaozEngine.BugReports.Client/README.md#report-previews) paths, including decodes on
 workers and before window or graphics initialization.
 The native codec decodes flat and run-length encoded Radiance RGBE. The managed codec decodes
 run-length encoded Radiance RGBE and reports `ImageDecodeException` with
 `ImageDecodeStatus.Unsupported` for flat scanlines.
 
-`DecodeBounded` admits PNG and JPEG by header dimensions, pixel count and peak allowance before pixel
-decode. The native codec also checks live workspace allocations against that allowance, including any
-overlapping allocations during growth and the caller's RGBA destination. The header estimate uses PNG
-colour type, bit depth and interlace to bound inflated rows, pass buffers and conversion. JPEG uses
-frame type, component count and MCU sampling to bound planes, progressive coefficients and resampling.
-JPEG adds the fixed workspace reserve to the caller's allowance on both paths. A budget below the
-variant's working set returns `ImageDecodeStatus.CapacityExceeded` before pixel decode on either
-provider. This includes compact images whose working set exceeds the previous per-pixel estimate.
-See [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) for the byte model. An unavailable or
+`DecodeBounded` checks PNG and JPEG headers, pixel counts and peak allowance before pixel decode.
+The shared demand bounds both providers using PNG depth, colour type and interlace, or JPEG frame
+type and component sampling. Native ignores data beyond the exact inflated PNG rows, even an
+invalid DEFLATE remainder. The managed comparator counts the inflated length before decoding and
+needs room for any surplus. JPEG adds the fixed workspace reserve to the caller's allowance.
+A budget below the demand returns `ImageDecodeStatus.CapacityExceeded`. CgBI PNG and JPEG frame types
+the decoder cannot read return `ImageDecodeStatus.Unsupported`. See
+[decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) for the byte model. An unavailable or
 incompatible native library reports
 `ImageDecodeStatus.BackendUnavailable` and structured `BackendFailure` details through `ImageDecodeException`
 for `Load`, `Decode` and report JPEG previews, or `ImageDecodeRefusal` for `DecodeBounded`.

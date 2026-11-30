@@ -8,6 +8,8 @@ function(khaoz_stb_replace before after description)
     set(source "${source}" PARENT_SCOPE)
 endfunction()
 
+include("${CMAKE_CURRENT_LIST_DIR}/stb-png-prefix.cmake")
+
 function(khaoz_stb_prepare_image original generated_dir)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${original}")
     file(READ "${original}" source)
@@ -69,5 +71,6 @@ ${release}" "early PNG scanline release")
    }
    return got_data;]=])
     khaoz_stb_replace("${unpatched}" "${patched}" "early JPEG coefficient release")
+    khaoz_stb_patch_png_prefix()
     file(CONFIGURE OUTPUT "${generated_dir}/stb_image.h" CONTENT "@source@" @ONLY)
 endfunction()

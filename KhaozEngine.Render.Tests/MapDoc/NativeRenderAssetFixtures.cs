@@ -234,7 +234,7 @@ internal static partial class NativeRenderAssetFixtures
         return Pack(root, glb.AsSpan(28 + jsonLength).ToArray());
     }
 
-    internal static byte[] Glb(string variant = "valid", int width = 1, int height = 1, int seed = 0)
+    internal static byte[] Glb(string variant = "valid", int width = 1, int height = 1, int seed = 0, byte[]? imageOverride = null)
     {
         byte[] image = Png(width, height, (byte)(220 + seed % 30));
         if (variant == "large-image")
@@ -251,6 +251,7 @@ internal static partial class NativeRenderAssetFixtures
         }
         if (variant == "bad-image") image = [1, 2, 3, 4];
         if (variant == "corrupt-image") image = image[..33];
+        image = imageOverride ?? image;
         var bin = new byte[72 + image.Length];
         float[] positions = [-2, 3, 4, 2, 3, 4, -2, 5, 4, -2, 6, 4, 2, 6, 4, -2, 8, 4];
         positions[0] += seed * .01f;

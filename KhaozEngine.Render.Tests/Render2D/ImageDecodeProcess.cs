@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using KhaozEngine.Game;
 using KhaozEngine.Render2D;
+using KhaozEngine.Render3D;
+using KhaozEngine.Tests.MapDoc;
 using KhaozEngine.Tests.Native;
 using static KhaozEngine.Tests.Native.ImageCodecTestProcess;
 using Xunit;
@@ -27,7 +29,10 @@ internal static class ImageDecodeProcess
             case "startup-icon": VerifyStartupIcon(); break;
             case "header-refusal": VerifyHeaderRefusal(); break;
             case "flat-hdr-refusal": VerifyManagedFlatHdrRefusal(args[1]); break;
-            case "bounded-refusal": VerifyBudgetRefusal(VisualImageFixtures.Encode(args[1])); break;
+            case "bounded-expansion": VerifySurplus(VisualImageFixtures.Encode(args[1])); break;
+            case "native-prefix": VerifyInvalidTail(VisualImageFixtures.Encode(args[1])); break;
+            case "unsupported": VerifyUnsupported(args[1]); break;
+            case "composed-boundary": VerifyComposedBoundary(VisualImageFixtures.Encode(args[1])); break;
             case "measure": Measure(args[1], args.Length > 2 && args[2] == "bounded"); break;
             default: PrintRaster(provider, args[1], args[0] == "bounded"); break;
         }
@@ -137,16 +142,80 @@ internal static class ImageDecodeProcess
         Assert.Equal((VisualImageFixtures.Width, VisualImageFixtures.Height), (supported.Width, supported.Height));
     }
 
-    private static void VerifyBudgetRefusal(byte[] encoded)
+    private static void VerifySurplus(byte[] encoded)
     {
-        using var demand = new CapacityDemandProbe();
-        var refusal = Assert.Throws<ImageDecodeRefusal>(() => DecodeAtDeclaredAllowance(encoded));
-        Assert.Equal(ImageDecodeStatus.CapacityExceeded, refusal.Status);
-        ulong required = Assert.IsType<ulong>(refusal.RequiredPeakBytes);
-        var row = Assert.Single(demand.For("MaxPeakBytes"), e => CapacityDemandProbe.Read<bool>(e, "Refused"));
-        Assert.Equal("ImageRgba.MaxPeakBytes.1", CapacityDemandProbe.Read<string>(row, "Site"));
-        Assert.Equal((decimal)required, CapacityDemandProbe.Read<decimal>(row, "Requested"));
-        Assert.Equal(VisualImageFixtures.Sample(), ImageRgba.Decode(encoded).Pixels);
+        var header = ImageDecodeAdmission.ReadHeader(encoded);
+        int pixels = checked(header.Info.Width * header.Info.Height);
+        long allowance = header.PeakBytes;
+        if (!RuntimeImageCodec.IsNative)
+        {
+            using var probe = new CapacityDemandProbe();
+            int before = ImageDecodeAdmission.PixelDecodeEntries;
+            var refusal = Assert.Throws<ImageDecodeRefusal>(() => ImageRgba.DecodeBounded(encoded, allowance, pixels));
+            Assert.Equal(ImageDecodeStatus.CapacityExceeded, refusal.Status);
+            Assert.Equal(before, ImageDecodeAdmission.PixelDecodeEntries);
+            var row = Assert.Single(probe.For("MaxPeakBytes"), e => CapacityDemandProbe.Read<bool>(e, "Refused"));
+            Assert.Equal("ImageRgba.MaxPeakBytes.1", CapacityDemandProbe.Read<string>(row, "Site"));
+            long required = checked((long)CapacityDemandProbe.Read<decimal>(row, "Requested"));
+            Assert.True(required > allowance);
+            Assert.Equal(ImageDecodeStatus.CapacityExceeded, Assert.Throws<ImageDecodeRefusal>(() =>
+                ImageRgba.DecodeBounded(encoded, required - 1, pixels)).Status);
+            allowance = required;
+        }
+
+        ImageRgba image = ImageRgba.DecodeBounded(encoded, allowance, pixels);
+        if (RuntimeImageCodec.IsNative)
+        {
+            var scratch = new byte[image.Pixels.Length];
+            var measured = NativeVisualImageCodec.DecodeInto(encoded, scratch, image.Width, image.Height, allowance, pixels);
+            Assert.InRange(measured.CombinedBytes, (ulong)scratch.Length, (ulong)allowance);
+            Assert.Equal(image.Pixels, scratch);
+        }
+
+        Assert.Equal(VisualImageFixtures.Sample(), image.Pixels);
+        Console.WriteLine(Convert.ToBase64String(image.Pixels));
+    }
+
+    private static void VerifyInvalidTail(byte[] encoded)
+    {
+        byte[] expected = VisualImageFixtures.Sample();
+        if (RuntimeImageCodec.IsNative)
+            Assert.Equal(expected, DecodeAtDeclaredAllowance(encoded).Pixels);
+        else
+            Assert.Equal(ImageDecodeStatus.Invalid, Assert.Throws<ImageDecodeRefusal>(() =>
+                DecodeAtDeclaredAllowance(encoded)).Status);
+        Console.WriteLine(Convert.ToBase64String(expected));
+    }
+
+    private static void VerifyUnsupported(string format)
+    {
+        byte[] encoded = VisualImageFixtures.Encode(format);
+        int before = ImageDecodeAdmission.PixelDecodeEntries;
+        Assert.Equal(ImageDecodeStatus.Unsupported, Assert.Throws<ImageDecodeRefusal>(() =>
+            ImageRgba.DecodeBounded(encoded, long.MaxValue, int.MaxValue)).Status);
+        Assert.Equal(before, ImageDecodeAdmission.PixelDecodeEntries);
+
+        if (format == "png-cgbi" && RuntimeImageCodec.IsNative)
+            Assert.Equal(ImageDecodeStatus.Unsupported, Assert.Throws<ImageDecodeException>(() =>
+                NativeVisualImageCodec.Probe(encoded)).Status);
+    }
+
+    private static void VerifyComposedBoundary(byte[] encoded)
+    {
+        byte[] glb = NativeRenderAssetFixtures.Glb(imageOverride: encoded);
+        var budget = new GltfDecodeBudget(new(MaxPeakBytes: 215_200));
+        int before = ImageDecodeAdmission.PixelDecodeEntries;
+        var refusal = Assert.Throws<GltfDecodeRefusal>(() =>
+            GltfLoader.LoadPartsWithMaterialsStrict(glb, "adam7-boundary", budget));
+        Assert.Equal(GltfDecodeStatus.CapacityExceeded, refusal.Status);
+        Assert.Equal(before, ImageDecodeAdmission.PixelDecodeEntries);
+        Assert.Equal(0, budget.OwnedBytes);
+
+        var measured = GltfDecodeAdmission.Measure(glb, new(new()));
+        Assert.True(measured.Allowed);
+        var asset = GltfLoader.LoadPartsWithMaterialsStrict(glb, "adam7-admitted",
+            new(new(MaxPeakBytes: measured.PeakBytes)));
+        Assert.Equal(96 * 80 * 4, asset[0].Maps.Albedo!.Value.Rgba.Length);
     }
 
     private static void VerifyManagedFlatHdrRefusal(string format)

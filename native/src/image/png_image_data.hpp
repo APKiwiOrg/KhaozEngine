@@ -8,33 +8,57 @@
 
 namespace khaoz::image {
 
-inline uint32_t png_image_data_size(std::span<const uint8_t> chunks) noexcept {
+constexpr uint32_t png_end_chunk = 0x49454e44U;
+
+struct PngChunk {
+    uint32_t length;
+    uint32_t type;
+};
+
+inline bool take_png_chunk(std::span<const uint8_t>& chunks, PngChunk& chunk) noexcept {
+    constexpr uint32_t framing_bytes = 12;
+    if (chunks.size() < framing_bytes) {
+        return false;
+    }
     const auto read_word = [](std::span<const uint8_t> field) {
         return (uint32_t{field[0]} << 24U) | (uint32_t{field[1]} << 16U) | (uint32_t{field[2]} << 8U) |
                uint32_t{field[3]};
     };
-    constexpr uint32_t idat = 0x49444154;
-    constexpr uint32_t iend = 0x49454e44;
-    constexpr uint32_t framing_bytes = 12;
-    constexpr auto max_data_bytes = static_cast<uint32_t>(std::numeric_limits<int>::max());
+    const uint32_t length = read_word(chunks);
+    if (length > chunks.size() - framing_bytes) {
+        return false;
+    }
+    chunk = {length, read_word(chunks.subspan(4))};
+    chunks = chunks.subspan(static_cast<size_t>(length) + framing_bytes);
+    return true;
+}
 
-    uint32_t total = 0;
-    while (chunks.size() >= framing_bytes) {
-        const uint32_t length = read_word(chunks);
-        if (length > chunks.size() - framing_bytes) {
-            return 0;
+inline bool png_has_cgbi(std::span<const uint8_t> chunks) noexcept {
+    constexpr uint32_t cgbi = 0x43674249U;
+    PngChunk chunk{};
+    while (take_png_chunk(chunks, chunk) && chunk.type != png_end_chunk) {
+        if (chunk.type == cgbi) {
+            return true;
         }
-        const uint32_t type = read_word(chunks.subspan(4));
-        if (type == iend) {
+    }
+    return false;
+}
+
+inline uint32_t png_image_data_size(std::span<const uint8_t> chunks) noexcept {
+    constexpr uint32_t idat = 0x49444154U;
+    constexpr auto max_data_bytes = static_cast<uint32_t>(std::numeric_limits<int>::max());
+    uint32_t total = 0;
+    PngChunk chunk{};
+    while (take_png_chunk(chunks, chunk)) {
+        if (chunk.type == png_end_chunk) {
             return total;
         }
-        if (type == idat) {
-            if (length > (1U << 30U) || length > max_data_bytes - total) {
+        if (chunk.type == idat) {
+            if (chunk.length > (1U << 30U) || chunk.length > max_data_bytes - total) {
                 return 0;
             }
-            total += length;
+            total += chunk.length;
         }
-        chunks = chunks.subspan(static_cast<size_t>(length) + framing_bytes);
     }
     return 0;
 }

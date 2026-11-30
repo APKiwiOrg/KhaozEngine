@@ -65,7 +65,7 @@ namespace KhaozEngine.Render2D
                     throw new ImageDecodeRefusal(ImageDecodeStatus.CapacityExceeded, "Image decode allowance exceeded.");
                 long workspace = header.WorkspaceBytes;
                 maxPeakBytes = Math.Min(maxPeakBytes, long.MaxValue - workspace) + workspace;
-                long peak = header.PeakBytes;
+                long peak = ImageDecodeAdmission.PeakBytesFor(header, encoded, maxPeakBytes);
                 if (ImageDecodeAdmission.CheckPeak(peak, maxPeakBytes, allowanceSource))
                     throw new ImageDecodeRefusal(ImageDecodeStatus.CapacityExceeded, "Image decode allowance exceeded.");
                 ImageRgba image = RuntimeImageCodec.Decode(encoded, info, maxPeakBytes, maxPixels);

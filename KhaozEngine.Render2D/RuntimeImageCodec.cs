@@ -27,6 +27,9 @@ internal static class RuntimeImageCodec
         if (IsNative)
             return NativeVisualImageCodec.Decode(encoded, admitted, maxPeakBytes, maxPixels);
 
+        if (!admitted.HasValue && PngChunks.HasCgbi(encoded))
+            throw new ImageDecodeException(ImageDecodeStatus.Unsupported, "CgBI PNG channel order and premultiplied alpha are unsupported.");
+
         if (ManagedRadianceHdr.HasFlatScanlines(encoded))
             throw new ImageDecodeException(ImageDecodeStatus.Unsupported, "The managed image codec does not support flat Radiance HDR scanlines.");
 

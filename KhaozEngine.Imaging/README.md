@@ -12,9 +12,11 @@ For visual texture, icon and material decoding to RGBA8, see
 [Render2D visual image decoding](../KhaozEngine.Render2D/README.md#visual-image-decoding).
 Imaging's PNG readers, writers and JPEG thumbnail decoder run with the BCL alone on every RID. The
 Render2D default and codec selection apply when callers use the Render2D facade. Its bounded PNG
-estimate uses colour type, bit depth and Adam7 pass sizes. The JPEG estimate uses frame type, component
-sampling and a fixed workspace reserve. Both providers refuse budgets below the variant's working set,
-including images whose inflated rows or coefficient planes exceed the old per-pixel estimate.
+estimate uses colour type, bit depth and Adam7 pass sizes, and its JPEG estimate uses frame type,
+component sampling and a fixed workspace reserve. The shared demand bounds both providers.
+Native stops once the exact inflated rows are present, even when the remaining DEFLATE is invalid.
+The managed comparator counts those extra bytes and requires room to store them. The facade
+reports CgBI PNG and JPEG frame types it cannot decode as unsupported.
 See [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) for the byte model.
 
 ## PngWriter

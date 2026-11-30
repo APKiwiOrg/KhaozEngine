@@ -4,28 +4,29 @@ using static KhaozEngine.Render2D.ImageDecodeAdmission;
 
 namespace KhaozEngine.Render2D;
 
-internal readonly record struct PngDecodeLayout(int BitDepth, int ColorType, bool Interlaced)
+internal readonly record struct PngDecodeLayout(int BitDepth, int ColorType, bool Interlaced, PngCompressedLayout Compressed)
 {
     internal static ImageDecodeHeader Read(ReadOnlySpan<byte> encoded)
     {
-        if (BinaryPrimitives.ReadUInt32BigEndian(encoded[8..]) != 13 ||
-            !encoded.Slice(12, 4).SequenceEqual("IHDR"u8))
+        var chunks = encoded[PngChunks.SignatureLength..];
+        var compressed = PngCompressedLayout.Measure(chunks);
+        if (!PngChunks.TryRead(chunks, out uint type, out var ihdr) || type != PngChunks.Header || ihdr.Length != 13)
             throw Invalid("PNG has no complete IHDR.");
 
-        int width = BinaryPrimitives.ReadInt32BigEndian(encoded[16..]);
-        int height = BinaryPrimitives.ReadInt32BigEndian(encoded[20..]);
-        int depth = encoded[24];
-        int color = encoded[25];
+        int width = BinaryPrimitives.ReadInt32BigEndian(ihdr);
+        int height = BinaryPrimitives.ReadInt32BigEndian(ihdr[4..]);
+        int depth = ihdr[8];
+        int color = ihdr[9];
         int channels = color switch { 0 => 1, 2 => 3, 3 => 4, 4 => 2, 6 => 4, _ => 0 };
         if (width <= 0 || height <= 0 || channels == 0 || depth is not (1 or 2 or 4 or 8 or 16) ||
             (depth < 8 && color is not (0 or 3)) || (depth == 16 && color == 3) ||
-            encoded[26] != 0 || encoded[27] != 0 || encoded[28] > 1)
+            ihdr[10] != 0 || ihdr[11] != 0 || ihdr[12] > 1)
             throw Invalid("PNG header is invalid.");
 
-        return new(new(width, height, channels, encoded.Length), new(depth, color, encoded[28] == 1), default);
+        return new(new(width, height, channels, encoded.Length), new(depth, color, ihdr[12] == 1, compressed), default);
     }
 
-    internal long PeakBytes(ImageDecodeInfo info)
+    internal long PeakBytes(ImageDecodeInfo info, long? inflatedBytes = null)
     {
         int channels = ColorType == 3 ? 1 : info.Channels;
         int rasterChannels = ColorType is 0 or 2 ? channels + 1 : channels;
@@ -47,12 +48,29 @@ internal readonly record struct PngDecodeLayout(int BitDepth, int ColorType, boo
             (filteredBytes, reconstruct) = Pass(info.Width, info.Height, channels * BitDepth, rasterBytesPerPixel);
         }
 
-        long inflated = Allocation(filteredBytes);
-        long decode = checked(inflated + Math.Max(Allocation(info.EncodedBytes), reconstruct));
+        long exactInflate = Allocation(filteredBytes);
         long convert = rasterChannels == 4 ? raster : checked(raster + Allocation(bytesPerSample * destination));
-        if (BitDepth == 16)
-            convert = Math.Max(convert, checked(Allocation(2 * destination) + Allocation(destination)));
-        return checked(destination + Math.Max(decode, convert));
+        long reduce = BitDepth == 16 ? checked(Allocation(2 * destination) + Allocation(destination)) : 0;
+        long native = checked(destination + Math.Max(exactInflate + Math.Max(Allocation(Compressed.IdatBytes), reconstruct),
+            Math.Max(convert, reduce)));
+
+        if (inflatedBytes is long counted && counted < filteredBytes)
+            throw Invalid("PNG has fewer inflated bytes than its scanline layout requires.");
+
+        long initial = checked((DivideUp((long)info.Width * BitDepth, 8) * channels + 1) * info.Height);
+        long capacity = PngCompressedLayout.Grow(initial, inflatedBytes ?? filteredBytes);
+        long buffer = Allocation(capacity);
+        long growth = capacity == initial ? buffer : checked(Allocation(capacity / 2) + buffer);
+        long temp = PngCompressedLayout.TransferCost(Compressed.ManagedTransfer);
+        long inflate = checked(Allocation(Compressed.ManagedIdat) + growth + temp);
+        long filter = checked(buffer + reconstruct + temp);
+        long conversion = checked(convert + temp + (ColorType == 3 ? buffer : 0));
+        long copy = checked(2 * Allocation(destination));
+        // ImageResult.FromMemory holds the encoded copy and the port's stream, context and result objects.
+        const int managedObjects = 256;
+        long managed = checked(Allocation(info.EncodedBytes) + managedObjects +
+            Math.Max(Math.Max(Compressed.ManagedAssembly, inflate), Math.Max(filter, Math.Max(conversion, Math.Max(reduce + temp, copy)))));
+        return Math.Max(native, managed);
     }
 
     private static (long FilteredBytes, long Reconstruct) Adam7(ImageDecodeInfo info, int bitsPerPixel, int rasterBytesPerPixel)

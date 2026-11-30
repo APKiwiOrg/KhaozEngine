@@ -67,23 +67,29 @@ public class ImageDecodeParityTests
         ImageDecodeProcess.Run("managed", "flat-hdr-refusal", format);
 
     [NativeTheory]
-    [InlineData("jpeg")]
-    [InlineData("jpeg-tiny")]
-    [InlineData("png")]
-    [InlineData("png-realloc")]
-    [InlineData("rgba8-interlace0.png")]
-    [InlineData("rgba8-interlace1.png")]
-    [InlineData("rgba16-interlace0.png")]
-    [InlineData("rgba16-interlace1.png")]
-    [InlineData("rgb444-progressive0.jpg")]
-    [InlineData("rgb444-progressive1.jpg")]
-    [InlineData("rgb420-progressive0.jpg")]
-    [InlineData("rgb420-progressive1.jpg")]
-    [InlineData("palette2.png")]
-    public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format)
+    [InlineData("jpeg", "bounded")]
+    [InlineData("jpeg-tiny", "bounded")]
+    [InlineData("png", "bounded")]
+    [InlineData("png-realloc", "bounded")]
+    [InlineData("rgba8-interlace0.png", "bounded")]
+    [InlineData("rgba8-interlace1.png", "bounded")]
+    [InlineData("rgba16-interlace0.png", "bounded")]
+    [InlineData("rgba16-interlace1.png", "bounded")]
+    [InlineData("rgb444-progressive0.jpg", "bounded")]
+    [InlineData("rgb444-progressive1.jpg", "bounded")]
+    [InlineData("rgb420-progressive0.jpg", "bounded")]
+    [InlineData("rgb420-progressive1.jpg", "bounded")]
+    [InlineData("palette2.png", "bounded")]
+    [InlineData("png-expansion", "bounded-expansion")]
+    [InlineData("png-bad-tail", "native-prefix")]
+    [InlineData("png-cgbi", "unsupported")]
+    [InlineData("jpeg-padded", "bounded")]
+    [InlineData("jpeg-lossless-before-sof", "unsupported")]
+    [InlineData("rgba16-interlace1.png", "composed-boundary")]
+    public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format, string scenario)
     {
-        string managed = await ImageDecodeProcess.Run("managed", "bounded", format);
-        string native = await ImageDecodeProcess.Run("native", "bounded", format);
+        string managed = await ImageDecodeProcess.Run("managed", scenario, format);
+        string native = await ImageDecodeProcess.Run("native", scenario, format);
         Assert.Equal(managed, native);
     }
 
@@ -150,10 +156,12 @@ public class ImageDecodeParityTests
         Assert.Equal(VisualImageFixtures.Sample(), pixels);
     }
 
-    [NativeFact]
-    public void PngBudgetRefusalKeepsTheDestinationUntouched()
+    [NativeTheory]
+    [InlineData("png-realloc")]
+    [InlineData("png-expansion")]
+    public void PngBudgetRefusalReportsRequiredPeakAndKeepsTheDestinationUntouched(string format)
     {
-        byte[] png = VisualImageFixtures.Encode("png-realloc");
+        byte[] png = VisualImageFixtures.Encode(format);
         ImageDecodeInfo info = ImageDecodeAdmission.Probe(png);
         int count = info.Width * info.Height;
         var pixels = new byte[count * 4];
@@ -170,10 +178,6 @@ public class ImageDecodeParityTests
         Assert.Equal((ulong)required, peak.CombinedBytes);
         Assert.Equal(VisualImageFixtures.Sample(), pixels);
     }
-
-    [NativeFact]
-    public Task NativeBudgetRefusalPublishesEvaluatedDemand() =>
-        ImageDecodeProcess.Run("native", "bounded-refusal", "png-expansion");
 
     [NativeFact]
     public Task BoundedHeaderRejectionDoesNotEnterTheNativePixelPath() =>

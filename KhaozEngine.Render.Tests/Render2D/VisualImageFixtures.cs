@@ -24,6 +24,10 @@ internal static class VisualImageFixtures
         "png" => Png.Encode(Sample(), Width, Height),
         "png-realloc" => PngWithSplitImageData(),
         "png-expansion" => PngWithExtraInflatedData(),
+        "png-bad-tail" => PrefixPng(cgbi: false),
+        "png-cgbi" => PrefixPng(cgbi: true),
+        "jpeg-padded" => JpegWithInsertedMarker(false),
+        "jpeg-lossless-before-sof" => JpegWithInsertedMarker(true),
         "jpeg" => JpegWriter.Encode(Raster(96, 80), 96, 80, 90),
         "jpeg-tiny" => JpegWriter.Encode(Sample(), Width, Height, 90),
         "bmp" => Bmp(),
@@ -88,14 +92,54 @@ internal static class VisualImageFixtures
         return rebuilt.ToArray();
     }
 
-    private static void WriteImageData(Stream stream, ReadOnlySpan<byte> payload)
+    private static byte[] JpegWithInsertedMarker(bool frame)
+    {
+        byte[] jpeg = Encode("rgb444-progressive0.jpg");
+        int offset = 4 + BinaryPrimitives.ReadUInt16BigEndian(jpeg.AsSpan(4));
+        byte[] insertion = frame ? [255, 195, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0] : [0];
+        return [.. jpeg.AsSpan(0, offset), .. insertion, .. jpeg.AsSpan(offset)];
+    }
+
+    private static byte[] PrefixPng(bool cgbi)
+    {
+        const int dataOffset = 41;
+        byte[] pixels = Sample();
+        byte[] png = Png.Encode(pixels, Width, Height);
+        int originalLength = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(dataOffset - 8));
+        const byte rowSize = Width * 4;
+        const byte rawSize = (rowSize + 1) * Height;
+        using var data = new MemoryStream();
+        if (!cgbi)
+            data.Write([0x78, 0x01]);
+        data.Write([(byte)(cgbi ? 1 : 0), rawSize, 0, (byte)(255 - rawSize), 255]);
+        for (int row = 0; row < Height; row++)
+        {
+            data.WriteByte(0);
+            data.Write(pixels.AsSpan(row * rowSize, rowSize));
+        }
+        if (!cgbi)
+            data.WriteByte(7);
+
+        using var rebuilt = new MemoryStream();
+        rebuilt.Write(png.AsSpan(0, 8));
+        if (cgbi)
+            WriteChunk(rebuilt, "CgBI"u8, []);
+        rebuilt.Write(png.AsSpan(8, dataOffset - 16));
+        WriteImageData(rebuilt, data.ToArray());
+        rebuilt.Write(png.AsSpan(dataOffset + originalLength + 4));
+        return rebuilt.ToArray();
+    }
+
+    private static void WriteImageData(Stream stream, ReadOnlySpan<byte> payload) => WriteChunk(stream, "IDAT"u8, payload);
+
+    private static void WriteChunk(Stream stream, ReadOnlySpan<byte> kind, ReadOnlySpan<byte> payload)
     {
         Span<byte> word = stackalloc byte[4];
         BinaryPrimitives.WriteInt32BigEndian(word, payload.Length);
         stream.Write(word);
-        stream.Write("IDAT"u8);
+        stream.Write(kind);
         stream.Write(payload);
-        uint crc = Crc32(Crc32(uint.MaxValue, "IDAT"u8), payload);
+        uint crc = Crc32(Crc32(uint.MaxValue, kind), payload);
         BinaryPrimitives.WriteUInt32BigEndian(word, ~crc);
         stream.Write(word);
     }

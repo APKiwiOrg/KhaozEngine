@@ -32,12 +32,20 @@ public static class ImageDecodeAdmission
 
     internal static ImageDecodeHeader ReadHeader(ReadOnlySpan<byte> encoded)
     {
-        ReadOnlySpan<byte> pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
-        if (encoded.Length >= 33 && encoded.StartsWith(pngSignature))
+        if (PngChunks.Matches(encoded))
             return PngDecodeLayout.Read(encoded);
         if (encoded.Length >= 4 && encoded[0] == 255 && encoded[1] == 216)
             return JpegDecodeLayout.Read(encoded);
         throw new ImageDecodeRefusal(ImageDecodeStatus.Unsupported, "Bounded image decoding requires a PNG or JPEG header.");
+    }
+
+    internal static long PeakBytesFor(ImageDecodeHeader header, ReadOnlySpan<byte> encoded, long allowance)
+    {
+        long declared = header.PeakBytes;
+        if (declared > allowance || header.Png.BitDepth == 0 || RuntimeImageCodec.IsNative)
+            return declared;
+
+        return header.Png.PeakBytes(header.Info, PngInflatedLength.Measure(encoded));
     }
 
     internal static long Allocation(long bytes) => checked(bytes + KhaozNative.KHAOZ_IMAGE_ALLOCATION_HEADER_BYTES);
@@ -47,6 +55,9 @@ public static class ImageDecodeAdmission
     internal static bool CheckPeak(decimal peak, long maxPeakBytes, object? allowanceSource) =>
         DemandDiagnostics.Check(null, "ImageRgba.MaxPeakBytes.1", "MaxPeakBytes", 0, peak, maxPeakBytes,
             peak > maxPeakBytes, CapacityDemandLifetime.Transient, allowanceSource: allowanceSource);
+
+    internal static ImageDecodeRefusal UnsupportedCgbi() =>
+        new(ImageDecodeStatus.Unsupported, "CgBI PNG channel order and premultiplied alpha are unsupported.");
 
     internal static ImageDecodeRefusal Invalid(string detail) => new(ImageDecodeStatus.Invalid, detail);
 }

@@ -51,15 +51,6 @@ public sealed class AtmosphereRendererTests
     [InlineData("Splat", 3)]
     [InlineData("TileGround", 3)]
     [InlineData("Water", 7)]
-    [InlineData("Decal", 4)]
-    [InlineData("Particle", 6)]
-    [InlineData("Billboard", 1)]
-    [InlineData("TexturedBillboard", 3)]
-    [InlineData("TexturedBillboardMotion", 3)]
-    [InlineData("Trail", 1)]
-    [InlineData("TrailMotion", 1)]
-    [InlineData("Beam", 1)]
-    [InlineData("BeamMotion", 1)]
     public void ConsumerReflection_PinsSharedSlots(string program, int prefix)
     {
         var (vertex, fragment) = program switch
@@ -72,15 +63,6 @@ public sealed class AtmosphereRendererTests
             "Splat" => (ShaderSources.SplatVert, ShaderSources.SplatFrag),
             "TileGround" => (ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag),
             "Water" => (ShaderSources.WaterVert, ShaderSources.WaterFrag),
-            "Decal" => (ShaderSources.DecalVert, ShaderSources.DecalFrag),
-            "Particle" => (ShaderSources.ParticleVert, ShaderSources.ParticleFrag),
-            "Billboard" => (ShaderSources.BillboardVert, ShaderSources.BillboardFrag),
-            "TexturedBillboard" => (ShaderSources.BillboardVert, ShaderSources.TexturedBillboardFrag),
-            "TexturedBillboardMotion" => (ShaderSources.BillboardVert, ShaderSources.TexturedBillboardMotionFrag),
-            "Trail" => (ShaderSources.TrailVert, ShaderSources.TrailFrag),
-            "TrailMotion" => (ShaderSources.TrailVert, ShaderSources.TrailMotionFrag),
-            "Beam" => (ShaderSources.BeamVert, ShaderSources.BeamFrag),
-            "BeamMotion" => (ShaderSources.BeamVert, ShaderSources.BeamMotionFrag),
             _ => throw new ArgumentOutOfRangeException(nameof(program)),
         };
         var vertexBytes = SpirvFrontEnd.ToSpirv(vertex, GpuShaderStages.Vertex, program);
@@ -139,10 +121,6 @@ public sealed class AtmosphereRendererTests
         Assert.Equal(80u, TexturedBillboardRenderer.FramePayloadBytes);
         Assert.True(TexturedBillboardRenderer.FrameSlotBytes >= TexturedBillboardRenderer.FramePayloadBytes);
         Assert.Equal(0u, TexturedBillboardRenderer.FrameSlotBytes % 256);
-        foreach (var source in new[] { ShaderSources.BillboardVert, ShaderSources.BillboardFrag,
-            ShaderSources.TexturedBillboardFrag, ShaderSources.TrailVert, ShaderSources.TrailFrag })
-            Assert.Contains("uniform U { mat4 ViewProj; vec4 FogBlend; };", source);
-        Assert.Contains("uniform U { mat4 ViewProj; };", ShaderSources.LineVert);
     }
 
     [Theory]
@@ -370,10 +348,8 @@ public sealed class AtmosphereRendererTests
     }
 
     [Theory]
-    [InlineData(1)]
     [InlineData(3)]
     [InlineData(4)]
-    [InlineData(6)]
     [InlineData(7)]
     [InlineData(11)]
     public void ConsumerShaders_ReflectTheDenseBindingSuffix(int count)
@@ -401,10 +377,8 @@ public sealed class AtmosphereRendererTests
 
     static string ConsumerBindings(int count) => count switch
     {
-        1 => ShaderSources.AtmosphereBindingsAt1Glsl,
         3 => ShaderSources.AtmosphereBindingsAt3Glsl,
         4 => ShaderSources.AtmosphereBindingsAt4Glsl,
-        6 => ShaderSources.AtmosphereBindingsAt6Glsl,
         7 => ShaderSources.AtmosphereBindingsAt7Glsl,
         11 => ShaderSources.AtmosphereBindingsAt11Glsl,
         _ => throw new ArgumentOutOfRangeException(nameof(count)),
@@ -535,8 +509,8 @@ public sealed class AtmosphereRendererTests
         Assert.Equal(384u, AtmosphereRenderer.UboBytes);
         for (int i = 0; i < names.Length; i++)
             Assert.Equal(i * 16, (int)Marshal.OffsetOf<AtmosphereRenderer.AtmosphereUbo>(names[i]));
-        foreach (string source in new[] { ConsumerBindings(1), ConsumerBindings(3), ConsumerBindings(4),
-                ConsumerBindings(6), ConsumerBindings(7), ConsumerBindings(11) })
+        foreach (string source in new[] { ConsumerBindings(3), ConsumerBindings(4),
+                ConsumerBindings(7), ConsumerBindings(11) })
         {
             int previous = -1;
             foreach (string name in names)
@@ -599,7 +573,7 @@ public sealed class AtmosphereRendererTests
     {
         var prefix = Enumerable.Range(0, count).Select(i => new GpuResourceLayoutElement(
             "Existing" + i, GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex)).ToArray();
-        var result = AtmosphereBindings.AppendLayout(prefix);
+        var result = AtmosphereBindings.AppendLayout(prefix.ToArray());
         Assert.Equal(count + 3, result.Length);
         Assert.Equal(prefix, result.Take(count));
         Assert.Equal(GpuResourceKind.UniformBuffer, result[count].Kind);
@@ -609,15 +583,22 @@ public sealed class AtmosphereRendererTests
 
         using var device = new FakeGpuDevice();
         using var bindings = new AtmosphereBindings(device);
-        IGpuBindableResource[] resources = Enumerable.Range(0, count).Select(_ =>
-            (IGpuBindableResource)device.PointSampler).ToArray();
-        var appended = bindings.AppendResources(resources);
-        Assert.Equal(count + 3, appended.Length);
-        Assert.Equal(resources, appended.Take(count));
-        Assert.Same(bindings.Uniforms, appended[count]);
-        Assert.Same(bindings.SkyView, appended[count + 1]);
-        Assert.Same(bindings.SkySampler, appended[count + 2]);
-        Assert.Single(((FakeGpuResourceFactory)device.Factory).Textures);
+        IGpuBuffer[] resources = Enumerable.Range(0, count).Select(_ =>
+            device.Factory.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer))).ToArray();
+        try
+        {
+            var appended = bindings.AppendResources(resources.Cast<IGpuBindableResource>().ToArray());
+            Assert.Equal(count + 3, appended.Length);
+            for (int i = 0; i < count; i++) Assert.Same(resources[i], appended[i]);
+            Assert.Same(bindings.Uniforms, appended[count]);
+            Assert.Same(bindings.SkyView, appended[count + 1]);
+            Assert.Same(bindings.SkySampler, appended[count + 2]);
+            Assert.Single(((FakeGpuResourceFactory)device.Factory).Textures);
+        }
+        finally
+        {
+            foreach (var resource in resources) resource.Dispose();
+        }
     }
 
     [Fact]

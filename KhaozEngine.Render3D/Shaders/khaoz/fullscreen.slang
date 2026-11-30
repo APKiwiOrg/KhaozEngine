@@ -30,3 +30,13 @@ public FullscreenVaryings fullscreenTriangle(uint vertexId)
     o.position = float4(p * 2.0 - 1.0, 0.0, 1.0);
     return o;
 }
+
+// Like fullscreenTriangle, the imported entry helper must not pass SV_VertexID across a call on SPIR-V.
+[ForceInline]
+public float2 instancedQuadUv(uint vertexId)
+{
+    uint i = vertexIndex(vertexId);
+    float u = (i == 1u || i == 3u || i == 4u) ? 1.0 : 0.0;
+    float v = (i == 2u || i == 4u || i == 5u) ? 1.0 : 0.0;
+    return float2(u, v);
+}

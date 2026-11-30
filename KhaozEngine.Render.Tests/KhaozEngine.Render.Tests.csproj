@@ -28,6 +28,9 @@
     <RenderShaderFixture Include="../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/families/khaoz/resourceProbe.slang">
       <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
+    <RenderShaderFixture Include="../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/modelOutputs/outputs.slang">
+      <FixturePath>modelOutputs/%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
   </ItemGroup>
   <ItemGroup>
     <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/model/programs.json;../KhaozEngine.Render3D/Shaders/model/rigid.slang;../KhaozEngine.Render3D/Shaders/model/skinned.slang">

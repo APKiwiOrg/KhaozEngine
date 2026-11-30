@@ -1,0 +1,9 @@
+{
+  "programs": [
+    { "id": "model-outputs", "source": "outputs.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "opaque", "defines": { "MODEL_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_AMBIENT_SLOT": "5" } },
+        { "name": "preserver", "defines": { "KHAOZ_VISIBILITY_SLOT": "3", "KHAOZ_AMBIENT_SLOT": "-1" } }
+      ] }
+  ]
+}

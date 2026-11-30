@@ -38,11 +38,8 @@ namespace KhaozEngine.Render3D.Rendering
         const int SlotBytes = 256;
 
         readonly IGpuDevice _gd;
-        readonly IGpuShaderSet _shaders;
-        readonly ModelVisibilityShaders _visibilityShaders = new();
-        IGpuShaderSet? _motionShaders;   // OverlayUnlitMotionFrag, built only for a temporal model target
+        readonly EffectModelPipelines _pipelines;
         readonly IGpuResourceLayout _layout;
-        IGpuPipeline _pipeline;   // rebuilt by SetOutputs when the MRT sample count (MSAA) changes
         // Grown-out UBOs and their sets enter the scene retirement queue because a submitted frame may still read
         // them. This is the same lifetime rule as ModelRenderer.EnsureInstanceCapacity.
         readonly GpuRetireQueue _retired;
@@ -67,48 +64,40 @@ namespace KhaozEngine.Render3D.Rendering
         readonly List<QueuedDraw> _queue = new();
 
         internal OverlayMeshRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs)
-            : this(gd, modelOutputs,
-                GpuRetireQueue.CreateFrameCounted(gd, GpuRetireQueue.DefaultFrameDelay))
-        {
-            _ownsRetired = true;
-        }
+            : this(gd, modelOutputs, GpuRetireQueue.CreateFrameCounted(gd, GpuRetireQueue.DefaultFrameDelay), ownsRetired: true) { }
 
         public OverlayMeshRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired)
+            : this(gd, modelOutputs, retired, ownsRetired: false) { }
+
+        OverlayMeshRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired, bool ownsRetired)
         {
             _gd = gd;
-            _retired = retired;
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            _ownsRetired = ownsRetired;
+            _retired = ownsRetired ? construction.Own(retired) : retired;
             var f = gd.Factory;
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitFrag);
+            _pipelines = construction.Own(new EffectModelPipelines(f, "effects.overlay-mesh", "effects.overlay-mesh-motion", modelOutputs, out var shaders));
 
-            _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                // Dynamic-offset UBO: the set binds a 128-byte window (ViewProj + World); each draw supplies its slot's
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                // Dynamic-offset UBO: the set binds a 128-byte window (ViewProj + World). Each draw supplies its slot's
                 // byte offset. Read in the vertex stage only.
-                new GpuResourceLayoutElement("Draw", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
+                new GpuResourceLayoutElement("Draw", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true))));
 
-            _pipeline = BuildPipeline(f, modelOutputs);
+            _pipelines.Initialize(shaders, selected => BuildPipeline(f, modelOutputs, selected));
+            construction.Commit();
         }
 
-        /// <summary>Rebuild the pipeline for a new model-MRT output description (e.g. multisampled for MSAA - a
-        /// pipeline's sample count must match its framebuffer). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Rebuild the pipeline for a new model-MRT output description.</summary>
         public void SetOutputs(GpuOutputDescription modelOutputs)
         {
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _visibilityShaders.Release(_retired);
-            _retired.Retire(_pipeline);
-            _pipeline = BuildPipeline(_gd.Factory, modelOutputs);
-            if (MotionMath.IsTemporal(modelOutputs)) return;
-            // The temporal program the old pipeline used goes where this pass's grown-out buffers go.
-            _retired.Retire(_motionShaders);
-            _motionShaders = null;
+            _pipelines.Rebuild(modelOutputs, _retired, shaders => BuildPipeline(_gd.Factory, modelOutputs, shaders));
         }
 
         /// <summary>Whether the temporal program is held. For tests.</summary>
-        internal bool HoldsMotionShadersForTests => _motionShaders is not null;
+        internal bool HoldsMotionShadersForTests => _pipelines.HoldsMotionShaders;
 
-        IGpuPipeline BuildPipeline(IGpuResourceFactory f, GpuOutputDescription modelOutputs)
+        IGpuPipeline BuildPipeline(IGpuResourceFactory f, GpuOutputDescription modelOutputs, IGpuShaderSet shaders)
         {
-            // Full ModelVertex layout so the model pass's GPU vertex buffer binds unchanged. Only Position (0) and
-            // Color (2) carry meaning in the shader, and the rest are held live by its 1e-30 sink so the emitted
-            // D3D11 vertex input signature stays gap-free (see the hazard note above OverlayUnlitVert).
             var vertexLayout = new GpuVertexLayoutDescription(
                 new GpuVertexElement("Position", GpuVertexElementFormat.Float3),
                 new GpuVertexElement("Normal", GpuVertexElementFormat.Float3),
@@ -129,11 +118,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { _layout },
-                ShaderSet = _visibilityShaders.TrySelect(f, modelOutputs, ShaderSources.OverlayUnlitVert,
-                    MotionMath.IsTemporal(modelOutputs) ? ShaderSources.OverlayUnlitMotionFrag : ShaderSources.OverlayUnlitFrag, preserve: true, out IGpuShaderSet visibilityShaders)
-                    ? visibilityShaders : MotionMath.IsTemporal(modelOutputs)
-                        ? _motionShaders ??= f.CreateShadersFromSpirv(ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitMotionFrag)
-                        : _shaders,
+                ShaderSet = shaders,
                 VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout },
                 Outputs = modelOutputs,
             });
@@ -166,7 +151,7 @@ namespace KhaozEngine.Render3D.Rendering
             cl.UpdateBuffer(_ubo!, 0, (ReadOnlySpan<byte>)_image);
             foreach (QueuedDraw d in _queue)
             {
-                cl.SetPipeline(_pipeline);
+                cl.SetPipeline(_pipelines.Primary);
                 cl.SetGraphicsResourceSet(0, _set!, (uint)(d.DrawIndex * SlotBytes));   // dynamic offset selects this draw's slot
                 cl.SetVertexBuffer(0, d.Vb);
                 cl.SetIndexBuffer(d.Ib, d.IndexFormat);
@@ -217,13 +202,11 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            if (_ownsRetired) _retired.Dispose();
-            _set?.Dispose();
-            _pipeline.Dispose();
-            _layout.Dispose();
-            _shaders.Dispose(); _visibilityShaders.Dispose();
-            _motionShaders?.Dispose();
-            _ubo?.Dispose();
+            var release = new ResourceRelease();
+            if (_ownsRetired && !release.TryFree(_retired) && _retired.PendingCount > 0)
+                release.ThrowIfFailed();
+            release.FreeEach(_set, _pipelines, _layout, _ubo);
+            release.ThrowIfFailed();
         }
     }
 }

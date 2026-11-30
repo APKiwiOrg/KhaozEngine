@@ -324,27 +324,17 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
             Assert.Equal(vertexOutputs, fragmentInputs);
         }
 
-        /// <summary>
-        /// THE OVERLAY INCIDENT, ASSERTED. The overlay mesh vertex declares the full ModelVertex stream so the
-        /// model pass's own vertex buffer binds unchanged, and means only Position and Color. Normal sits at
-        /// location 1 between them, so dropping it holed the emitted signature at TEXCOORD0 then TEXCOORD2. This
-        /// one never reached a frame: the FXC gate's first Windows run caught it, and this case is what keeps it
-        /// caught on every leg rather than only on the path-gated Windows one.
-        /// </summary>
         [Fact]
         public void TheOverlayMeshVertexSink_KeepsTheEmittedInputSignatureGapFree()
         {
-            ShippedGraphicsProgram program = Program("OverlayMesh");
-            CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-                program.VertexGlsl, program.FragmentGlsl, program.Name);
+            GpuShaderProgram program = Render3DShaderBundle.Get("effects.overlay-mesh");
+            uint[] locations = [0, 1, 2, 3, 4];
+            Assert.Equal(locations, Semantics(program.Vertex.Hlsl, "OverlayVertex"));
 
-            uint[] inputs = Semantics(pair.VertexSource, "SPIRV_Cross_Input");
-
-            Assert.NotEmpty(inputs);
-            AssertContiguousFromZero(inputs, "OverlayMesh vertex inputs",
-                "The negligible-but-live sink in ShaderSources.Post.cs is what keeps this contiguous: it reads "
-                + "Normal, TexCoord and Tangent with a 1e-30 weight so SPIRV-Cross cannot drop them. Without it "
-                + "the signature is TEXCOORD0 then TEXCOORD2, which FXC and WARP miscompile silently.");
+            if (!KhaozEngineD3D11.IsPlatformSupported) return;
+            var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+            Assert.Equal(locations, D3D11Fxc.ReflectVertexInputs(compiled.VertexDxbc, program.Id)
+                .Where(input => input.Name == "TEXCOORD").Select(input => input.Index).ToArray());
         }
 
         [Theory]

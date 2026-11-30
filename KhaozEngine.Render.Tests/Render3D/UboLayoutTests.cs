@@ -1,6 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Linq;
+using System.Text.RegularExpressions;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
@@ -688,41 +690,63 @@ namespace KhaozEngine.Tests.Render3D
                     $"WaterClipmapVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's.");
         }
 
-        [Fact]
-        public void GroundDecalFrameUbo_MatchesItsPayloadAndShaderBlock()
+        [Theory]
+        [InlineData("")]
+        [InlineData("ambient-blob")]
+        public void GroundDecalFrameUbo_MatchesItsPayloadAndShaderBlock(string variant)
         {
             Assert.Equal((int)GroundDecalRenderer.FramePayloadBytes,
                 Marshal.SizeOf<GroundDecalRenderer.FrameUniforms>());
             Assert.Equal(64 + 2 * 16, (int)GroundDecalRenderer.FramePayloadBytes);
-            foreach (string member in new[] { "mat4 InvViewProj;", "vec4 TimeQ;", "vec4 RenderOrigin;" })
-                Assert.Contains(member, ShaderSources.DecalFrag);
+            Assert.Equal(0, Marshal.OffsetOf<GroundDecalRenderer.FrameUniforms>(nameof(GroundDecalRenderer.FrameUniforms.InvViewProj)).ToInt32());
+            Assert.Equal(64, Marshal.OffsetOf<GroundDecalRenderer.FrameUniforms>(nameof(GroundDecalRenderer.FrameUniforms.TimeQ)).ToInt32());
+            Assert.Equal(80, Marshal.OffsetOf<GroundDecalRenderer.FrameUniforms>(nameof(GroundDecalRenderer.FrameUniforms.RenderOrigin)).ToInt32());
+            var program = Render3DShaderBundle.Get("decal.ground", variant);
+            AssertBlock(program.Fragment.Hlsl, "DecalFrameParameters", ["float4x4 InvViewProj", "float4 TimeQ", "float4 RenderOrigin"]);
+            Assert.DoesNotContain("DecalFrameParameters", program.Vertex.Hlsl, StringComparison.Ordinal);
         }
 
-        // ---- Distortion offset-field pass UBO (DistortionRenderer) ----
-
         [Fact]
-        public void DistortionFrameUbo_MarshalSize_EqualsFrameBufferBytes_And_GlslBlock()
+        public void DistortionFrameUbo_MatchesItsAllocation()
         {
-            // GLSL Frame block: 2 mat4 (ViewProj, InvViewProj) + 4 vec4 (CamRight, CamUp, CamPosTime, Params) =
-            // 128 + 64 = 192 bytes. If the struct or the shader block drift apart, the per-frame distortion UBO
-            // upload smears the camera basis / params. The other half lives in ShaderSources.DistortionVert/Frag.
             Assert.Equal((int)DistortionRenderer.FrameBufferBytes, Marshal.SizeOf<DistortionRenderer.FrameUniforms>());
-            Assert.Equal(2 * 64 + 4 * 16, (int)DistortionRenderer.FrameBufferBytes);
+            Assert.Equal(192u, DistortionRenderer.FrameBufferBytes);
         }
 
         [Fact]
-        public void DistortionShaders_DeclareTheFrameBlockMembers_InBothStages()
+        public void ParticleFrameUboMatchesTheInstancedDrawLayout()
         {
-            // Assert every member of the Frame block is present in BOTH stages (one UBO per set, declared identically
-            // in vertex and fragment or the driver builds two conflicting layouts). Other half: ShaderSources.Distortion*.
-            foreach (var member in new[] { "mat4 ViewProj;", "mat4 InvViewProj;", "vec4 CamRight;",
-                "vec4 CamUp;", "vec4 CamPosTime;", "vec4 Params;" })
-            {
-                Assert.True(ShaderSources.DistortionVert.Contains(member),
-                    $"DistortionVert lost '{member}': the Frame UBO block drifted from DistortionRenderer.FrameUniforms.");
-                Assert.True(ShaderSources.DistortionFrag.Contains(member),
-                    $"DistortionFrag lost '{member}': the Frame UBO block drifted from DistortionVert's declaration.");
-            }
+            Assert.Equal(192, Marshal.SizeOf<ParticleRenderer.FrameUniforms>());
+            Assert.Equal(128, (int)Marshal.OffsetOf<ParticleRenderer.FrameUniforms>("CamRight"));
+            Assert.Equal(176, (int)Marshal.OffsetOf<ParticleRenderer.FrameUniforms>("Params"));
+        }
+
+        [Theory]
+        [InlineData("effects.line", "LineParameters", "float4x4 ViewProj")]
+        [InlineData("effects.billboard", "FogBlendParameters", "float4x4 ViewProj", "float4 FogBlend")]
+        [InlineData("effects.textured-billboard", "FogBlendParameters", "float4x4 ViewProj", "float4 FogBlend")]
+        [InlineData("effects.trail", "FogBlendParameters", "float4x4 ViewProj", "float4 FogBlend")]
+        [InlineData("effects.beam", "BeamParameters", "float4x4 ViewProj", "float4 Time")]
+        [InlineData("effects.overlay-mesh", "DrawParameters", "float4x4 ViewProj", "float4x4 World")]
+        [InlineData("effects.distortion", "EffectFrameParameters", "float4x4 ViewProj", "float4x4 InvViewProj",
+            "float4 CamRight", "float4 CamUp", "float4 CamPosTime", "float4 Params")]
+        [InlineData("effects.particle", "EffectFrameParameters", "float4x4 ViewProj", "float4x4 InvViewProj",
+            "float4 CamRight", "float4 CamUp", "float4 CamPosTime", "float4 Params")]
+        public void EffectStageBlocksMatchHostPacking(string id, string block, params string[] fields)
+        {
+            GpuShaderProgram program = Render3DShaderBundle.Get(id);
+            AssertBlock(program.Vertex.Hlsl, block, fields);
+            if (id is not ("effects.line" or "effects.overlay-mesh"))
+                AssertBlock(program.Fragment.Hlsl, block, fields);
+        }
+
+        static void AssertBlock(string hlsl, string block, string[] fields)
+        {
+            Assert.Contains("#pragma pack_matrix(column_major)", hlsl);
+            var body = Regex.Match(hlsl, @"struct " + block + @"_\d+\s*{([^}]*)}").Groups[1].Value;
+            string[] members = Regex.Matches(body, @"(float4(?:x4)? \w+)_\d+;")
+                .Select(m => m.Groups[1].Value).ToArray();
+            Assert.Equal(fields, members);
         }
 
         // ---- Starfield background pass UBO (StarfieldRenderer) ----

@@ -234,10 +234,15 @@ public sealed class MotionTargetWiringTests
             "ModelMotion", "ModelCpuSkinnedMotion", "ModelCpuSkinnedDissolveMotion",
             "SkinnedModelMotion", "SkinnedModelDissolveMotion", "SplatMotion", "TileGroundMotion",
             "TileGroundReliefMotion", "TileGroundReliefHexMotion",
-            "TexturedBillboardMotion", "TexturedBillboardMotion", "BeamMotion",
-            "TrailMotion", "TrailMotion", "OverlayMeshMotion", "SilhouetteMotion",
+            "SilhouetteMotion",
         };
-        Assert.Equal(programs.Select(p => p + suffix).Order().ToArray(),
+        string variant = outputs == 5 ? "/visibility4" : "";
+        string[] effects =
+        [
+            "effects.textured-billboard-motion", "effects.textured-billboard-motion", "effects.beam-motion",
+            "effects.trail-motion", "effects.trail-motion", "effects.overlay-mesh-motion",
+        ];
+        Assert.Equal(programs.Select(p => p + suffix).Concat(effects.Select(p => p + variant)).Order().ToArray(),
             on.Select(MotionTargetPrograms.Name).Order().ToArray());
 
         built = factory.GraphicsPipelines.Count;
@@ -250,7 +255,7 @@ public sealed class MotionTargetWiringTests
         Assert.NotEmpty(off);
         Assert.All(off, p => MotionTargetPrograms.AssertLayout(p, 3));
         Assert.Contains(off, p => p.VertexGlsl == ShaderSources.ModelVert && p.FragmentGlsl == ShaderSources.ModelFrag);
-        Assert.Contains(off, p => p.FragmentGlsl == ShaderSources.TexturedBillboardFrag);
+        Assert.Contains(off, p => p.ProgramId == "effects.textured-billboard");
         Assert.Contains(off, p => p.FragmentGlsl == ShaderSources.TileGroundReliefFrag);
         Assert.Contains(off, p => p.FragmentGlsl == ShaderSources.TileGroundReliefHexFrag);
     }
@@ -271,11 +276,16 @@ public sealed class MotionTargetWiringTests
         Frame(harness, Queue).Dispose();
         bool visibility = maxColorAttachments >= 5;
         Assert.Equal(!visibility, harness.Scene.TransparentMotionShadersHeldForTests);
-        string[] preserving = { ShaderSources.TexturedBillboardMotionFrag, ShaderSources.BeamMotionFrag,
-            ShaderSources.TrailMotionFrag, ShaderSources.OverlayUnlitMotionFrag, ShaderSources.SilhouetteMotionFrag };
-        string[] fragments = preserving.Select(p => visibility ? ShadowVisibilityTargets.Fragment(p, motion: true, preserve: true) : p).ToArray();
-        FakeShaderSet[] programs = factory.ShaderSets.Where(s => fragments.Contains(s.FragmentGlsl)).ToArray();
-        Assert.Equal(5, programs.Length);
+        string silhouette = visibility
+            ? ShadowVisibilityTargets.Fragment(ShaderSources.SilhouetteMotionFrag, motion: true, preserve: true)
+            : ShaderSources.SilhouetteMotionFrag;
+        string variant = visibility ? "visibility4" : "";
+        string[] preserving = ["effects.textured-billboard-motion", "effects.beam-motion",
+            "effects.trail-motion", "effects.overlay-mesh-motion"];
+        FakeShaderSet[] programs = factory.ShaderSets.Where(s => s.FragmentGlsl == silhouette
+            || (s.Program is { } program && preserving.Contains(program.Id) && program.Variant == variant)).ToArray();
+        Assert.Contains(programs, p => p.FragmentGlsl == silhouette);
+        Assert.All(preserving, id => Assert.Contains(programs, p => p.Program?.Id == id));
 
         harness.Scene.ForceTemporalForTests = false;
         Frame(harness, Queue).Dispose();

@@ -19,9 +19,9 @@ into one float and documents itself as having no spare bit: the maximum is exact
 the last integer float32 represents exactly. The fragment shader decodes it with mirror `mod`/`floor`
 math.
 
-The carrier is `vFlip.w`, and **no varying in `ShaderSources.Effects.cs` carried a `flat` qualifier**.
-There was no `flat` anywhere in the engine's Render3D shaders at all. So a value that is identical at
-every vertex of the quad was still handed to perspective-correct interpolation.
+The carrier is `vFlip.w`. The original shader handed that value to perspective-correct interpolation
+even though it is identical at every vertex of the quad. The compiled particle program marks it
+`nointerpolation` in both stages.
 
 That is exact in infinite precision and not guaranteed exact in float32. Hardware that evaluates a
 plane equation (`v0 + dvdx*x + dvdy*y`, both gradients exactly zero for a constant) reproduces the
@@ -106,10 +106,8 @@ Four options were weighed. Scores are 1-10, higher is better.
 | memory | 5 (unusable levels still allocated) | 9 | 10 | 6 |
 | **total** | **52** | **42** | **34** | **31** |
 
-Option 1 wins on the criterion the scoping doc under-weighted: the shader already knows `cols` and
-`rows` from the packed value and can read `textureSize(AtlasTex, 0)`, so it can derive the safe maximum
-LOD per atlas with no consumer involvement at all. The reference consumer adopts by version bump, and any future
-atlas consumer is correct without knowing this failure mode exists. Option 3 loses because it trades
+The shader already knows `cols` and `rows` from the packed value and reads the texture dimensions, so it
+can derive a safe maximum LOD per atlas without an extra caller input. Option 3 trades
 cross-cell bleed for the minification sparkle the chain was added to fix, which is a real regression on
 a moving camera. Option 4 loses because it pushes the problem onto every consumer's art pipeline and
 still fails deep enough into the chain.
@@ -121,24 +119,22 @@ grid-aware special case, so the atlas knowledge stays in the one place that alre
 
 Implementation of the clamp:
 
-```glsl
-vec2 tsz     = vec2(textureSize(sampler2D(AtlasTex, AtlasSamp), 0));
-vec2 cellPx  = tsz * cell;                                   // cell is already 1/vec2(cols,rows)
+```hlsl
+uint width, height;
+AtlasTex.GetDimensions(width, height);
+float2 cellPx = float2(width, height) * cell;
 float maxLod = max(log2(max(min(cellPx.x, cellPx.y), 1.0) / MinCellTexels), 0.0);
 ```
 
-then both atlas taps go through `textureLod(..., min(lod, maxLod))` with `lod` computed from the UV
-derivatives. `MinCellTexels` is 4: the fringe is then at most a quarter of a texel of contamination at
-the cell edge and the cell still minifies properly on the way down. The procedural path packs grid 0
-and discards these taps, so its output stays byte-identical.
+Both atlas taps use `SampleLevel` with a capped LOD computed from the UV derivatives. `MinCellTexels`
+is 4, which bounds the contaminated fringe to a quarter of the cell and retains minification within
+it. The procedural path packs grid 0 and ignores the flipbook result.
 
-`textureLod` rather than `textureGrad` with clamped gradients, because a manually computed LOD is
-deterministic across backends, which is what the cross-backend goldens need. In magnification the
-computed LOD is negative and clamps to 0, which is exactly what `texture()` already did, so the
-existing goldens are expected to be unchanged rather than rebaked.
+The explicit LOD keeps sampling deterministic across the golden backends. In magnification it clamps
+to 0, matching implicit base-level sampling.
 
-The motion-vector taps are clamped on the same LOD, since a warped tap that samples a blended motion
-sheet would reintroduce the same cross-cell average one level removed.
+The motion-vector taps use the same cap calculation with the motion texture's dimensions, since a
+blended motion sheet would reintroduce the same cross-cell average through the warp.
 
 ### Decision 2b: the mip policy is a value type, not a bool
 

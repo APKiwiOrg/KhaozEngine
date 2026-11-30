@@ -34,7 +34,7 @@ namespace KhaozEngine.Render3D.Rendering
 
             // Same flat-colour shaders as the line pass (position + RGBA passthrough); triangle-list topology.
             _overlay = new OverlayRenderer<FillVertex>(gd, targetOutput,
-                ShaderSources.LineVert, ShaderSources.LineFrag,
+                Render3DShaderBundle.Get("effects.line"),
                 vertexLayout, FillVertex.SizeInBytes, GpuPrimitiveTopology.TriangleList,
                 GpuBlendAttachment.AlphaBlend);
         }

@@ -7,10 +7,10 @@ different toolchains in separate processes.
   `5d839de4` while it was still referenced.
 - `corpus.khaoz-shaders-migration.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
-`corpus.txt` covers the current GLSL shaders, including the water draws. The compiled Render3D payloads
-have separate pins for [post-processing](../shader-bundle-hashes/KhaozEngine.Render3D/post.sha256.txt) and
-the [ocean FFT](../shader-bundle-hashes/KhaozEngine.Render3D/ocean.sha256.txt).
-See [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes) for the compiled bundle checks and update procedure.
+`corpus.txt` covers the current GLSL shaders, including the water draws. Slang payloads use the
+[bundle hash tables](../shader-bundle-hashes) by assembly and family, including the Render3D
+effects and decal families. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes) describes the checks
+and update procedure.
 
 The comparison had to happen this way. Section 2.3 result 4 of
 `docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md` measured that the two libraries corrupt each other

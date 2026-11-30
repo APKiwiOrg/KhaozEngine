@@ -17,6 +17,14 @@ public sealed partial class LitModelPackingTests
     [Theory]
     [InlineData("model.rigid", 0, 15, 22)]
     [InlineData("model.skinned", 1, 7, 12)]
+    [InlineData("ground.splat", 1, 6, -1)]
+    [InlineData("ground.tile", 1, 6, -1)]
+    [InlineData("ground.splat-motion", 1, 6, -1)]
+    [InlineData("ground.tile-motion", 1, 6, -1)]
+    [InlineData("ground.relief", 1, 6, -1)]
+    [InlineData("ground.relief-hex", 1, 6, -1)]
+    [InlineData("ground.relief-motion", 1, 6, -1)]
+    [InlineData("ground.relief-hex-motion", 1, 6, -1)]
     public void CompiledBlocksMatchTheHostPacking(string id, int materialSet, int waterBinding, int materialBinding)
     {
         var program = Render3DShaderBundle.Get(id);
@@ -62,10 +70,11 @@ public sealed partial class LitModelPackingTests
         fragment.AssertArray(frame, 15, (uint)ModelRenderer.MaxPointLights, 16);
         fragment.AssertArray(frame, 24, (ModelRenderer.UboBytes - frameMembers[^1].Offset) / 16, 16);
 
+        fragment.AssertWordStorage(0, waterBinding);
+        if (materialBinding < 0) return;
+
         fragment.AssertBlock(materialSet, materialBinding, (uint)Marshal.OffsetOf<ModelRenderer.MaterialParamsUbo>(
             nameof(ModelRenderer.MaterialParamsUbo.Emissive)));
-        fragment.AssertWordStorage(0, waterBinding);
-
         if (materialSet == 1)
         {
             var draw = vertex.AssertBlock(0, 3, 0, ModelRenderer.SkinnedHeaderBytes / 2);
@@ -139,6 +148,9 @@ public sealed partial class LitModelPackingTests
             Assert.Contains(Of(typeInt), type => type[0] == array[1] && type[1] == 32 && type[2] == 0);
         }
 
+        internal void AssertNoBinding(int set, int binding)
+            => Assert.DoesNotContain(Of(Variable), words => IsBinding(words[1], set, binding));
+
         internal void AssertArray(uint[] block, uint member, uint count, uint stride, bool matrix = false)
         {
             uint id = block[member + 1];
@@ -184,11 +196,26 @@ public sealed partial class LitModelPackingTests
             }
         }
 
+        internal void AssertSampledImage(int set, int binding, bool array)
+        {
+            const uint typeImage = 25, dim2D = 1, sampled = 1;
+            uint target = BoundType(set, binding);
+            var image = Of(typeImage).Single(words => words[0] == target);
+            Assert.Equal((dim2D, array ? 1u : 0u, sampled), (image[2], image[4], image[6]));
+        }
+
+        uint BoundType(int set, int binding)
+        {
+            var variable = Of(Variable).Single(words => IsBinding(words[1], set, binding));
+            return Of(TypePointer).Single(words => words[0] == variable[0])[2];
+        }
+
+        bool IsBinding(uint id, int set, int binding)
+            => Decoration(id, Set) == set && Decoration(id, Binding) == binding;
+
         uint[] Block(int set, int binding)
         {
-            var variable = Of(Variable).Single(words => Decoration(words[1], Set) == set
-                && Decoration(words[1], Binding) == binding);
-            uint pointee = Of(TypePointer).Single(words => words[0] == variable[0])[2];
+            uint pointee = BoundType(set, binding);
             return Of(TypeStruct).Single(words => words[0] == pointee);
         }
 

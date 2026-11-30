@@ -24,7 +24,9 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/decal/programs.json` | `decal.ground` (default and `ambient-blob`) | `GroundDecalRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/ground/programs.json` | [Lit ground](#lit-ground) | `ModelRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/model/programs.json` | [Lit model and motion programs](#lit-models) | `ModelRenderer`, `ModelMotionResources` |
+| `KhaozEngine.Render3D` | `Shaders/outline/programs.json` | [Silhouettes and target outlines](#silhouettes-and-target-outlines) | `SilhouetteRenderer`, `TargetOutlineRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/shadow/programs.json` | [Cascade and point shadow programs](#shadow-casters) | `ShadowMapRenderer`, `PointShadowRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/water/programs.json` | [Water surface](#water-surface) and [caustic programs](#water-caustics) | `WaterRenderer`, `WaterCausticRenderer` |
 
@@ -33,7 +35,7 @@ Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBun
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
 transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals,
-effects, lit models, shadow casters, water surfaces and caustics.
+effects, lit ground and models, silhouettes and target outlines, shadow casters, water surfaces and caustics.
 The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
 with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
@@ -50,8 +52,8 @@ the outlines as transparent content. Both programs preserve the alpha of each so
 The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
 with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
-Render3D's remaining GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves target outlines and the
-temporal resolve and its supporting passes. GLSL graphics programs go through `CreateShadersFromSpirv`.
+Render3D's GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves the temporal resolve and
+its supporting passes. GLSL graphics programs go through `CreateShadersFromSpirv`.
 The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Atmosphere and backgrounds
@@ -60,7 +62,7 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The GLSL atmosphere helpers serve the remaining GLSL receivers, including ground, foliage and pulled coverage.
+The GLSL atmosphere helpers serve remaining GLSL receivers such as foliage and pulled coverage.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -137,6 +139,39 @@ attachment records the same key-shadow sample used for lighting. The ambient dif
 albedo times indirect diffuse times fog transmission, with coverage alpha one, so AO subtracts only
 the indirect contribution.
 
+### Lit ground
+
+`ground.splat` and `ground.tile` load at model renderer construction. Their `-motion` programs load
+when a temporal framebuffer needs them. All ground programs use the [model output variants](#model-framebuffer-outputs)
+and join the model pipeline transaction before publication. Ground motion projects the same world vertex
+through both cameras and uses the current clip when the previous camera is invalid.
+
+Set 0 binds the shared frame UBO, light and cluster buffers, atmosphere at binding 3 and water volumes
+at binding 6. Set 1 holds the fragment material UBO, albedo array, normal array for splat, material sampler,
+key atlas and sampler, and the two point atlases. Motion adds the vertex MotionFrame UBO at set 2.
+Splat uses a triplanar shading normal and writes the geometric normal to the normal target. Plain tile
+interpolates weights and brightness while carrying the per-triangle material slots flat. Both take
+world-position derivatives before branching and share the lit receiver's shadows, water and fog.
+Tile relief adds a surface array after albedo for mapped normals and roughness. The
+`ground.relief` and `ground.relief-hex` programs and their motion counterparts load on demand.
+Ambient occlusion prepares both relief pipelines for the extended framebuffer when it activates.
+
+### Silhouettes and target outlines
+
+The [outline family](../KhaozEngine.Render3D/Shaders/outline/programs.json) supplies the inverted hull
+through `outline.silhouette` and `outline.silhouette-motion`. The renderer selects the default or
+`visibility3` / `visibility4` variant from the actual base model outputs. The hull blends its color
+and preserves the normal, depth, motion and visibility destinations. Its dynamic draw block and
+interior-cut texture and sampler sit in sets 0 and 1.
+
+The target outline renderer requests the four default rigid and skinned mask programs and
+`outline.composite` on construction. Mask pipelines are built against the actual mask framebuffers.
+Rigid and CPU-skinned draws bind the interior-cut map at set 2. GPU-skinned draws bind the dynamic
+linear palette at set 2. The visible mask stores unbiased depth for the composite and uses the slope
+bias for its hardware depth test. The compiled fragments take derivatives in uniform flow before
+discard and carry those gradients to the texture sample. The precise pulled coverage path uses its
+separate GLSL mask pair and pulling layout.
+
 ### Shadow casters
 
 The cascade programs cover rigid solid, dissolve and cutout, and skinned solid and dissolve. The point
@@ -178,10 +213,10 @@ three cascade vectors followed by timing and foam vectors.
 | Pass | Binding | Resource | Metal slot | D3D11 register |
 |---|---|---|---|---|
 | Both | 0 | `Params`, uniform buffer | buffer 0 | `b0` |
-| Row | 1 | `H0Buf`, read-write structured buffer for the initial spectrum | buffer 1 | `u0` |
-| Row | 2 | `WorkBuf`, read-write structured buffer for row results | buffer 2 | `u1` |
-| Column | 1 | `WorkBuf`, read-write structured buffer for row results | buffer 1 | `u0` |
-| Column | 2 | `FoamBuf`, read-write structured buffer for foam history | buffer 2 | `u1` |
+| Row | 1 | `H0Buf`, read-write byte-address buffer for 16-byte spectrum elements | buffer 1 | `u0` |
+| Row | 2 | `WorkBuf`, read-write byte-address buffer for 8-byte complex row results | buffer 2 | `u1` |
+| Column | 1 | `WorkBuf`, read-write byte-address buffer for 8-byte complex row results | buffer 1 | `u0` |
+| Column | 2 | `FoamBuf`, read-write byte-address buffer for 4-byte foam values | buffer 2 | `u1` |
 | Column | 3 | `OceanMap`, storage texture | texture 0 | `u2` |
 
 The column shader uses store-only `WTexture2DArray<float4>` with `rgba16f`, so D3D11 needs no typed
@@ -328,7 +363,7 @@ variant uses the decimal attachment slots, which gives each output a matching sh
 owners can load ordinary defaults at construction and defer motion sets until needed. It loads other keys
 from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
 [construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Each manifest lists
-the variants its programs use. Ground, foliage and pulled coverage still use `ModelVisibilityShaders`.
+the variants its programs use. Relief tile ground, foliage and pulled coverage still use `ModelVisibilityShaders`.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
@@ -405,17 +440,29 @@ reflecting the emitted code. Each binding names its Slang parameter and carries:
 | Slang resource | Kind | Metal table | HLSL file |
 |---|---|---|---|
 | `ConstantBuffer<T>` | `UniformBuffer` | Buffer | `b` |
-| `ByteAddressBuffer` or `StructuredBuffer<T>` | `StructuredBufferReadOnly` | Buffer | `t` |
-| `RWStructuredBuffer<T>` | `StructuredBufferReadWrite` | Buffer | `u` |
+| `ByteAddressBuffer` | `StructuredBufferReadOnly` | Buffer | `t` |
+| `RWByteAddressBuffer` | `StructuredBufferReadWrite` | Buffer | `u` |
 | Read-only 1D, 2D, 3D or cube texture, including array and multisample forms | `TextureReadOnly` | Texture | `t` |
 | `WTexture*` or `RWTexture*`, non-multisampled 1D, 2D or 3D, including 1D and 2D array forms | `TextureReadWrite` | Texture | `u` |
 | `SamplerState` | `Sampler` | Sampler | `s` |
 
-The build step joins slangc's SPIR-V, Metal and HLSL reflection by parameter name. Each target must
-describe the same kind and shape and assign one slot in the table or file for that kind. Array textures
-occupy one slot. Descriptor arrays, texel buffers, read-write byte-address buffers, append or consume buffers, other
-resource shapes and missing or conflicting slots are refused with `ManifestInvalid` naming the parameter.
-The vertex and fragment stages of a program must reflect the same table.
+Declare storage buffers as `ByteAddressBuffer` or `RWByteAddressBuffer` because Direct3D 11 binds
+full-range raw views for both storage buffer kinds. Use byte offsets that match the host records, as
+the lit and ocean FFT programs do.
+
+Declare each binding as its own global shader resource. Before joining slangc's SPIR-V, Metal and HLSL
+reflection, the builder checks globals and the selected entry point for structured storage. This includes
+fields nested in structs or buffer containers and elements of descriptor arrays. `StructuredStorageUnsupported`
+carries `ProgramId` and `Parameter`, with a dotted member path such as `Data.Storage` for a nested field.
+For an array, `Parameter` names the declaration. Entry-point refusals also carry `EntryPoint`. An entry-point
+parameter that would occupy a resource binding, including a uniform packed into a constant buffer, is refused
+with `ResourcePlacementUnsupported`, `ProgramId`, `Parameter` and `EntryPoint`. A refusal raised while building a
+variant also carries `Variant`, empty for a program without variants, because defines can select the declaration.
+
+The join matches globals by name. Each target must describe the same kind and shape and assign one slot
+in the table or file for that kind. Array textures occupy one slot. Descriptor arrays, nested global resources,
+texel buffers, other unsupported resource shapes and missing or conflicting slots are refused with
+`ManifestInvalid` naming the global parameter. The vertex and fragment stages must reflect the same table.
 
 `GpuShaderBundle.FromAssembly(assembly)` reads the `<AssemblyName>.khaoz.shaders.json` resource, and
 `GpuShaderBundle.Load(stream, origin)` reads any stream. Every refusal is a `ShaderValidationException`:
@@ -660,7 +707,7 @@ backend. Without it Vulkan would accept an unread element that Metal's layout-sh
 
 ### Direct3D 11 registers
 
-Writable texture and structured-buffer bindings are compute-only. Direct3D 11 graphics UAV binding is
+Writable bindings for textures and storage buffers are compute-only. Direct3D 11 graphics UAV binding is
 tracked in [#490](https://github.com/APKiwiOrg/KhaozEngine/issues/490). The build refuses a graphics program
 that declares a writable binding with `ManifestInvalid`, `ProgramId` and `Parameter`.
 
@@ -672,16 +719,11 @@ position gives throws `ShaderValidationException` with reason `D3D11RegisterMism
 `Label`, and the first such `Set` and `Binding` in set then binding order. Compute refusals also carry
 `Stage`. Without the check the pipeline would bind the wrong resource with no error. Because the bindings
 match the layouts one to one, the rule gives each binding its rank in set then binding order among the
-bindings of its register file. Read-only textures and structured buffers share `t`, and writable textures and
-structured buffers share `u`.
+bindings of its register file. Read-only textures and storage buffers share `t`, and writable textures and
+storage buffers share `u`.
 
-Declare Slang storage as `ByteAddressBuffer` for read-only access or `RWByteAddressBuffer` for read-write
-access because Direct3D 11 binds raw views. The lit model and packing entries decode values at explicit byte offsets into the existing host
-records. The builder records these reads as `StructuredBufferReadOnly` to preserve the logical layout kind.
 Use `pickPackedLane` for a runtime lane within a loaded vector, as in the point-light cluster header and slot
 tables and the water-volume words. FXC rejects runtime component indexing of a vector read from storage.
-The [ocean storage migration](https://github.com/APKiwiOrg/KhaozEngine/issues/1964) tracks the remaining
-structured storage declarations in the FFT compute programs.
 
 slangc numbers each register file in declaration order, so a program declares each file's parameters in set
 then binding order. Parameters from different files may interleave freely. The test fixture
@@ -692,8 +734,8 @@ write can meet the runtime refusal.
 
 ### Direct3D 11 varyings
 
-A `.slang` program also follows the Direct3D 11 varying rules, because FXC matches input layouts by semantic,
-assigns each stage's registers in declaration order, and Direct3D 11 links the stages by register. A user
+A `.slang` program also follows the Direct3D 11 varying rules, because FXC matches input layouts by semantic
+and packs each stage's signature into registers. Direct3D 11 links the stages by register. A user
 varying is a vertex input, vertex output or fragment input that is not a system value (`SV_`).
 
 - Every user varying carries the semantic `TEXCOORD<location>`, where the location is its Vulkan location.
@@ -713,6 +755,11 @@ varying is a vertex input, vertex output or fragment input that is not a system 
   (a struct with the position as its last field). FXC's register order for outputs split between `out`
   parameters and the return value is unverified, so the build step refuses that shape, and a position `out`
   parameter beside any user varying output, instead of guessing.
+
+FXC can pack a later scalar into a spare lane of an earlier `float3`. The shared tile ground signature
+carries jitter and the flat overlay slot in `float4` fields. Every user field then needs at least three
+lanes, so none fits in the one spare lane of an earlier register. The fragment reads both values from
+their first lanes. [Direct3D 11 signature parameters](https://learn.microsoft.com/windows/win32/api/d3d11shader/ns-d3d11shader-d3d11_signature_parameter_desc)
 
 The GLSL temporal resolve and depth store read `vUv.x` with a negligible weight of `1e-30`.
 `post.edgeTemporal` gives its interpolated UV the same weight while deriving its sampling coordinate from pixel

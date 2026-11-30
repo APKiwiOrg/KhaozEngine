@@ -49,7 +49,7 @@ public sealed class TransparentMotionPipelineTests
         using (new OverlayMeshRenderer(device, ModelTargets.Temporal))
             AssertBlends(factory, p => p.ProgramId == "effects.overlay-mesh-motion", 4, alpha);
         using (new SilhouetteRenderer(device, ModelTargets.Temporal))
-            AssertBlends(factory, p => p.FragmentGlsl == ShaderSources.SilhouetteMotionFrag, 4, alpha);
+            AssertBlends(factory, p => p.ProgramId == "outline.silhouette-motion", 4, alpha);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class TransparentMotionPipelineTests
             AssertBlends(factory, p => p.ProgramId == "effects.beam", 3, additive);
             AssertBlends(factory, p => p.ProgramId == "effects.trail", 3, additive, alpha);
             AssertBlends(factory, p => p.ProgramId == "effects.overlay-mesh", 3, alpha);
-            AssertBlends(factory, p => p.FragmentGlsl == ShaderSources.SilhouetteFrag, 3, alpha);
+            AssertBlends(factory, p => p.ProgramId == "outline.silhouette", 3, alpha);
             Assert.All(factory.GraphicsPipelines.Where(p => p.Program is null), p =>
                 Assert.DoesNotContain("oMotion", p.FragmentGlsl, StringComparison.Ordinal));
 

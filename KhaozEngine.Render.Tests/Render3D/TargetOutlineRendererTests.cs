@@ -127,14 +127,29 @@ public sealed class TargetOutlineRendererTests
         renderer.Render(commands, resources, target, Color.White, 1.25f, 0.025f, pixelated: false,
             styleIndex: 0, occluded: true);
 
-        FakeGraphicsPipelineRequest[] masks = factory.GraphicsPipelines.Where(request =>
-            request.FragmentGlsl == ShaderSources.TargetOutlineFullMaskFrag
-            || request.FragmentGlsl == ShaderSources.TargetOutlineVisibleMaskFrag
-            || request.FragmentGlsl == ShaderSources.TargetOutlineRigidFullMaskFrag
-            || request.FragmentGlsl == ShaderSources.TargetOutlineRigidVisibleMaskFrag).ToArray();
-        Assert.Equal(4, masks.Length);
-        Assert.All(masks, request => Assert.Equal(GpuFaceCull.None, request.Description.Rasterizer.CullMode));
-        Assert.Equal(2, masks.Count(request => request.VertexGlsl == ShaderSources.TargetOutlineMaskVert));
-        Assert.Equal(2, masks.Count(request => request.VertexGlsl == ShaderSources.TargetOutlineSkinnedMaskVert));
+        string[] identities =
+        [
+            "outline.rigid-full", "outline.rigid-visible", "outline.skinned-full", "outline.skinned-visible",
+        ];
+        foreach (string id in identities)
+        {
+            var mask = Assert.Single(factory.GraphicsPipelines, request => request.ProgramId == id);
+            Assert.Equal(GpuFaceCull.None, mask.Description.Rasterizer.CullMode);
+        }
+    }
+
+    [Fact]
+    public void ConstructionRequestsTheFourDefaultMasksAndTheCompositeBeforeDrawing()
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var renderer = new TargetOutlineRenderer(device,
+            new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+
+        Assert.Equal(new[]
+        {
+            "outline.composite", "outline.rigid-full", "outline.rigid-visible",
+            "outline.skinned-full", "outline.skinned-visible",
+        }, factory.ShaderRequests.Select(request => request.ProgramId).Order(StringComparer.Ordinal));
     }
 }

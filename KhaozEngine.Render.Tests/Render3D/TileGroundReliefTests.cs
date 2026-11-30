@@ -1,6 +1,5 @@
 using System;
 using System.Numerics;
-using System.Text.RegularExpressions;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
@@ -8,7 +7,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Render3D
 {
     /// <summary>The relief half of the tile-ground params block, headless: where its entries land, what makes a set a
-    /// relief material, the layer checks it packs behind, and the GLSL declarations the packing has to agree with.</summary>
+    /// relief material, and how the block matches the compiled program.</summary>
     public class TileGroundReliefTests
     {
         static TileGroundLayerImage Plain() => new() { AlbedoRgba = new byte[4] };
@@ -204,38 +203,29 @@ namespace KhaozEngine.Tests.Render3D
             }, 0.15f);
         }
 
-        [Fact]
-        public void The_relief_glsl_block_extends_the_plain_block_in_packing_order()
+        [Theory]
+        [InlineData("ground.relief")]
+        [InlineData("ground.relief-hex")]
+        [InlineData("ground.relief-motion")]
+        [InlineData("ground.relief-hex-motion")]
+        public void The_compiled_relief_block_matches_the_material_packing(string id)
         {
-            string frag = ShaderSources.TileGroundReliefFrag;
-            int Index(string declaration) => frag.IndexOf(declaration, StringComparison.Ordinal);
-            int n = TileGroundMaterialConfig.MaxMaterials;
-            int[] order =
-            {
-                Index("vec4 TintTiling[" + n + "];"), Index("vec4 Misc;"), Index("vec4 Triplanar;"),
-                Index("vec4 SteepBand[" + n + "];"), Index("vec4 Surface[" + n + "];"), Index("vec4 Blend[" + n + "];"),
-                Index("vec4 Relief;"),
-            };
-            Assert.True(order[0] >= 0, "TileGroundReliefFrag lost its params block.");
-            for (int i = 1; i < order.Length; i++)
-                Assert.True(order[i] > order[i - 1],
-                    "TileGroundParams must declare TintTiling, Misc, Triplanar, SteepBand, Surface, Blend, Relief in " +
-                    "that order, the order TileGroundMaterialConfig.BuildReliefParams packs them.");
-            Assert.Contains("layout(set=1, binding=2) uniform texture2DArray SurfaceArray;", frag);
-        }
-
-        [Fact]
-        public void Every_relief_tap_samples_with_explicit_gradients()
-        {
-            // The relief taps run under data-dependent branches (the weight skip, the triplanar, companion, surface
-            // and hex branches), where an implicit texture() takes undefined derivatives.
-            string frag = ShaderSources.TileGroundReliefFrag;
-            Assert.DoesNotMatch(new Regex(@"\btexture\("), frag);
-            // The two hoisted derivatives in main's uniform flow are the only ones the fragment takes.
-            Assert.Contains("vec3 dWx = dFdx(vWorldPos) * materialGradScale();", frag);
-            Assert.Contains("vec3 dWy = dFdy(vWorldPos) * materialGradScale();", frag);
-            Assert.Single(Regex.Matches(frag, @"\bdFdx\("));
-            Assert.Single(Regex.Matches(frag, @"\bdFdy\("));
+            var program = Render3DShaderBundle.Get(id);
+            Assert.DoesNotContain("TileGroundParams", program.Vertex.Hlsl, StringComparison.Ordinal);
+            var fragment = new LitModelPackingTests.SpirvPacking(program.Fragment.Spirv.Span);
+            var members = fragment.AssertNamedBlock(1, 0,
+                [("TintTiling", 0), ("Misc", TileGroundMaterialConfig.MiscIndex * 16),
+                 ("Triplanar", TileGroundMaterialConfig.TriplanarIndex * 16),
+                 ("SteepBand", TileGroundMaterialConfig.SteepBandIndex * 16),
+                 ("Surface", TileGroundMaterialConfig.SurfaceIndex * 16),
+                 ("Blend", TileGroundMaterialConfig.BlendIndex * 16),
+                 ("Relief", TileGroundMaterialConfig.ReliefIndex * 16)]);
+            fragment.AssertArray(members, 0, TileGroundMaterialConfig.MaxMaterials, 16);
+            fragment.AssertArray(members, 3, TileGroundMaterialConfig.MaxMaterials, 16);
+            fragment.AssertArray(members, 4, TileGroundMaterialConfig.MaxMaterials, 16);
+            fragment.AssertArray(members, 5, TileGroundMaterialConfig.MaxMaterials, 16);
+            fragment.AssertSampledImage(1, 1, array: true);
+            fragment.AssertSampledImage(1, 2, array: true);
         }
     }
 }

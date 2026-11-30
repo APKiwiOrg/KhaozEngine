@@ -47,10 +47,10 @@ public sealed class D3D11LinkageRulesTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Texture2D<float4>", "RWTexture2D<float4>", "uint2(0, 0)", GpuResourceKind.TextureReadOnly)]
-    [InlineData("StructuredBuffer<float4>", "RWStructuredBuffer<float4>", "0", GpuResourceKind.StructuredBufferReadOnly)]
+    [InlineData("Texture2D<float4>", "RWTexture2D<float4>", "Storage[uint2(0, 0)]", GpuResourceKind.TextureReadOnly)]
+    [InlineData("ByteAddressBuffer", "RWByteAddressBuffer", "asfloat(Storage.Load4(0))", GpuResourceKind.StructuredBufferReadOnly)]
     public void Graphics_admits_read_only_resources_and_refuses_writable_resources(
-        string readOnlyType, string writableType, string index, GpuResourceKind kind)
+        string readOnlyType, string writableType, string read, GpuResourceKind kind)
     {
         using var readable = new MemoryStream(BuildSource(Source(readOnlyType, "")));
         var binding = Assert.Single(GpuShaderBundle.Load(readable, "linkage").Get("linkage").Bindings);
@@ -65,8 +65,8 @@ public sealed class D3D11LinkageRulesTests : IDisposable
         string Source(string resourceType, string imageFormat) => $$"""
             [[vk::binding(0, 0)]]{{imageFormat}} {{resourceType}} Storage;
             [shader("vertex")] float4 vertexMain(float2 p : TEXCOORD0) : SV_Position
-            { return float4(p, 0.0, 1.0) + Storage[{{index}}]; }
-            [shader("fragment")] float fragmentMain() : SV_Depth { return Storage[{{index}}].x; }
+            { return float4(p, 0.0, 1.0) + {{read}}; }
+            [shader("fragment")] float fragmentMain() : SV_Depth { return {{read}}.x; }
             """;
     }
 

@@ -1,9 +1,9 @@
 {
   "parameters": [
-    {"name": "Output", "binding": {"kind": "descriptorTableSlot", "index": 3}, "type": {"kind": "resource", "baseShape": "structuredBuffer", "access": "readWrite"}},
+    {"name": "Output", "binding": {"kind": "descriptorTableSlot", "index": 3}, "type": {"kind": "resource", "baseShape": "byteAddressBuffer", "access": "readWrite"}},
     {"name": "Image", "binding": {"kind": "descriptorTableSlot", "space": 1, "index": 1}, "type": {"kind": "resource", "baseShape": "texture2D", "array": true, "access": "write"}},
     {"name": "Config", "binding": {"kind": "descriptorTableSlot", "index": 0}, "type": {"kind": "constantBuffer"}},
-    {"name": "Input", "binding": {"kind": "descriptorTableSlot", "space": 1, "index": 0}, "type": {"kind": "resource", "baseShape": "structuredBuffer"}},
+    {"name": "Input", "binding": {"kind": "descriptorTableSlot", "space": 1, "index": 0}, "type": {"kind": "resource", "baseShape": "byteAddressBuffer"}},
     {"name": "LinearSampler", "binding": {"kind": "descriptorTableSlot", "index": 2}, "type": {"kind": "samplerState"}},
     {"name": "Source", "binding": {"kind": "descriptorTableSlot", "index": 1}, "type": {"kind": "resource", "baseShape": "texture2D"}}
   ]

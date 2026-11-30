@@ -253,11 +253,12 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void CompletenessDistinguishesProgramsThatShareAVertexSource()
         {
-            var plain = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "TileGround");
-            var relief = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "TileGroundRelief");
-            FakeGraphicsPipelineRequest[] captured = [new(plain.VertexGlsl, plain.FragmentGlsl, default)];
+            var opaque = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "FoliageOpaque");
+            var cutout = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "Foliage");
+            Assert.Equal(opaque.VertexGlsl, cutout.VertexGlsl);
+            FakeGraphicsPipelineRequest[] captured = [new(opaque.VertexGlsl, opaque.FragmentGlsl, default)];
 
-            Assert.Equal(["TileGroundRelief"], MissingPrograms([plain, relief], captured));
+            Assert.Equal(["Foliage"], MissingPrograms([opaque, cutout], captured));
         }
 
         static string[] MissingPrograms(IEnumerable<ShippedGraphicsProgram> programs,

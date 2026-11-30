@@ -47,8 +47,6 @@ public sealed class OceanFftShaderValidationTests
         var spirv = new OceanSpirvMetadata(program.Compute.Spirv.Span);
 
         Assert.Equal(8192, spirv.WorkgroupBytes());
-        Assert.Equal(id == "ocean.row" ? new[] { (1, 16), (2, 8) } : [(1, 8), (2, 4)],
-            spirv.StructuredStrides());
         spirv.AssertWorkgroupBarriers();
         Assert.Matches(@"\bthreadgroup_barrier\s*\(\s*(?:metal::)?mem_flags::mem_threadgroup\s*\)", program.Compute.Msl);
         Assert.DoesNotContain("mem_device", program.Compute.Msl);
@@ -61,6 +59,19 @@ public sealed class OceanFftShaderValidationTests
             spirv.AssertStoreOnlyRgba16fArray();
             Assert.Matches(@"texture2d_array<float, access::write> OceanMap\w*\b", program.Compute.Msl);
         }
+    }
+
+    [Theory]
+    [InlineData("ocean.row", "H0Buf", "WorkBuf")]
+    [InlineData("ocean.column", "WorkBuf", "FoamBuf")]
+    public void Kernels_use_raw_storage_views(string id, string firstBuffer, string secondBuffer)
+    {
+        var bundle = GpuShaderBundle.FromAssembly(typeof(OceanFftProducer).Assembly);
+        var code = bundle.GetCompute(id, "n256").Compute;
+
+        Assert.Equal(new[] { (1, 4), (2, 4) }, new OceanSpirvMetadata(code.Spirv.Span).StorageStrides());
+        Assert.Matches($@"\bRWByteAddressBuffer\s+{firstBuffer}\w*\s*:\s*register\(u0\)", code.Hlsl);
+        Assert.Matches($@"\bRWByteAddressBuffer\s+{secondBuffer}\w*\s*:\s*register\(u1\)", code.Hlsl);
     }
 
     [Theory]

@@ -49,14 +49,11 @@ public sealed class RendererPerfPostTraceTests
         AssertBundledDraws(draws, PostProgramIds.Edge, retroOrMsaa, "post.edge");
         AssertBundledDraws(draws, PostProgramIds.EdgeTemporal, mode != "outdoors" && !retroOrMsaa, "temporal.outline-inputs");
         AssertBundledDraws(draws, PostProgramIds.TransitionCrossfade, mode != "outdoors", "display.transition");
-        foreach (var (shader, owner) in new[]
-        {
-            (ShaderSources.TemporalDepthStoreFrag, "temporal.depth-store"),
-            (ShaderSources.TargetOutlineFullMaskFrag, "outline.mask"),
-            (ShaderSources.TargetOutlineVisibleMaskFrag, "outline.visible-mask"),
-            (ShaderSources.TargetOutlineCompositeFrag, "outline.composite"),
-        })
-            Assert.All(rig.Commands.Events.Where(e => IsDraw(e, shader)), e => Assert.Equal(owner, e.Owner?.Id));
+        AssertBundledDraws(draws, "outline.skinned-full", mode != "outdoors", "outline.mask");
+        AssertBundledDraws(draws, "outline.skinned-visible", mode != "outdoors", "outline.visible-mask");
+        AssertBundledDraws(draws, "outline.composite", mode != "outdoors", "outline.composite");
+        Assert.All(rig.Commands.Events.Where(e => IsDraw(e, ShaderSources.TemporalDepthStoreFrag)),
+            e => Assert.Equal("temporal.depth-store", e.Owner?.Id));
         if (mode == "outdoors")
         {
             Assert.Equal(2, rig.Commands.Events.Count(e => e.Op == "dispatch"));

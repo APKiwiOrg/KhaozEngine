@@ -51,7 +51,7 @@ internal sealed class OceanSpirvMetadata
         return (count, offsets, foaming + VectorBytes(fields[3]));
     }
 
-    internal (int Binding, int Stride)[] StructuredStrides()
+    internal (int Binding, int Stride)[] StorageStrides()
         => Of(Variable).Where(words => words[2] == StorageBuffer
             || words[2] == Uniform && HasDecoration(PointeeType(words[0]), BufferBlock)).Select(variable =>
         {

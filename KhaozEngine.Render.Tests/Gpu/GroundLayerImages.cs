@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -7,6 +9,14 @@ namespace KhaozEngine.Tests.Gpu;
 /// frame upload shape tests and the ground motion readbacks.</summary>
 internal static class GroundLayerImages
 {
+    internal static GltfMesh FlatTileMesh()
+    {
+        GltfMesh plane = MeshPrimitives.Plane(4f, 4f);
+        var vertices = plane.Vertices.Select(vertex => new ModelVertex(vertex.Position, vertex.Normal,
+            new Vector4(1f, 0f, 0f, 0f), Vector2.Zero, new Vector4(0f, 0f, 1f, 0f))).ToArray();
+        return new GltfMesh(vertices, plane.Indices32);
+    }
+
     /// <summary>Five flat single-colour splat layers, the cheapest material the splat pipeline accepts.</summary>
     internal static List<SplatLayerImage> FlatSplatLayers(int size)
     {

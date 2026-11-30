@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
@@ -84,16 +85,28 @@ public sealed class FoliageAndGroundMotionGpuTests
         => AssertPlateMotion(Still with { WindStrength = 1f, WindDirection = Vector2.UnitX, WindFadeBladePixels = 30f },
             _ => [], clockStep: 0f, zoom: n => n == 0 ? 1f : 1.2f);
 
-    [GpuFact]
-    public void SplatTerrainAndTileGroundReportTheCamerasMotion()
+    [GpuTheory]
+    [InlineData(false, TileGroundAntiTiling.None)]
+    [InlineData(true, TileGroundAntiTiling.None)]
+    [InlineData(true, TileGroundAntiTiling.Rotate)]
+    public void SplatTerrainAndTileGroundReportTheCamerasMotion(bool relief, TileGroundAntiTiling antiTiling)
     {
         using var fx = new TemporalFixture(W, H, s =>
         {
-            s.ForceTemporalForTests = true;
+            s.Post.Quality.AntiAliasing = AntiAliasing.Off;
             s.Camera.OrthoSize = 12f;
         });
-        Scene3D.SplatMaterialHandle splat = fx.Scene.LoadSplatMaterial(4, 4, GroundLayerImages.FlatSplatLayers(4));
-        Scene3D.TileGroundMaterialHandle tile = fx.Scene.LoadTileGroundMaterial(4, 4, GroundLayerImages.FlatGroundLayers(4));
+        var layers = GroundLayerImages.FlatSplatLayers(4);
+        for (int p = 0; p < layers[0].NormalRgba.Length; p += 4)
+            layers[0].NormalRgba[p] = 205;
+        Scene3D.SplatMaterialHandle splat = fx.Scene.LoadSplatMaterial(4, 4, layers);
+        var tileLayers = GroundLayerImages.FlatGroundLayers(4);
+        if (relief)
+        {
+            tileLayers[0].FeatherBreakup = 0.5f;
+            tileLayers[0].AntiTiling = antiTiling;
+        }
+        Scene3D.TileGroundMaterialHandle tile = fx.Scene.LoadTileGroundMaterial(4, 4, tileLayers);
         MeshHandle terrain = fx.Scene.LoadMesh(Quad(tileGround: false), splat);
         MeshHandle ground = fx.Scene.LoadMesh(Quad(tileGround: true), tile);
         // Terrain left of the centre and tile ground right of it, placed so neither quad crosses the screen's centre
@@ -108,9 +121,35 @@ public sealed class FoliageAndGroundMotionGpuTests
             s.Draw(ground, groundAt);
         }
 
-        fx.Frame(Draw);
+        (int Left, int Right) ReadGroundNormals()
+        {
+            byte[] normal = GpuReadback.ToRgba(fx.Device, fx.Scene.ResolvedNormalTarget, W, H);
+            int left = 0, right = 0;
+            for (int p = 0; p < normal.Length; p += 4)
+            {
+                if (normal[p + 3] != 255) continue;
+                Assert.InRange(normal[p], (byte)127, (byte)128);
+                Assert.Equal(255, normal[p + 1]);
+                Assert.InRange(normal[p + 2], (byte)127, (byte)128);
+                if (p / 4 % W < W / 2) left++;
+                else right++;
+            }
+            return (left, right);
+        }
+
+        fx.Frame((scene, _) => Draw(scene, 0));
+        Assert.Null(fx.Scene.MotionTargetForTests);
+        var ordinary = ReadGroundNormals();
+        Assert.True(ordinary.Left > 1000 && ordinary.Right > 1000);
+
+        fx.Scene.ForceTemporalForTests = true;
+        fx.Frame((scene, frame) => Draw(scene, frame - 1));
+        Assert.Null(fx.Scene.PreviousFrameView);
+        var firstMotion = fx.Scene.ReadMotionTargetForTests();
+        Assert.True(MotionExpectation.AssertDrawnPixels(firstMotion, (_, _) => Vector2.Zero, 0f, (x, _) => x < W / 2) > 1000);
+        Assert.True(MotionExpectation.AssertDrawnPixels(firstMotion, (_, _) => Vector2.Zero, 0f, (x, _) => x >= W / 2) > 1000);
         IsoCamera3D then = MotionExpectation.Snapshot(fx.Scene.Camera);
-        fx.Frame(Draw);
+        fx.Frame((scene, frame) => Draw(scene, frame - 1));
         IsoCamera3D now = MotionExpectation.Snapshot(fx.Scene.Camera);
         Vector2 jitter = fx.Scene.CurrentFrameView.JitterPixels;
         MotionTargetReadback motion = fx.Scene.ReadMotionTargetForTests();
@@ -120,6 +159,8 @@ public sealed class FoliageAndGroundMotionGpuTests
         int left = MotionExpectation.AssertDrawnPixels(motion, Expected, .05f, (x, _) => x < W / 2);
         int right = MotionExpectation.AssertDrawnPixels(motion, Expected, .05f, (x, _) => x >= W / 2);
         Assert.True(left > 1000 && right > 1000, $"{left} terrain and {right} tile-ground pixels drew");
+        var temporal = ReadGroundNormals();
+        Assert.True(temporal.Left > 1000 && temporal.Right > 1000);
     }
 
     // One quad per ground pipeline, 5 m half-width around the mesh origin, on the same vertex contract as the quads

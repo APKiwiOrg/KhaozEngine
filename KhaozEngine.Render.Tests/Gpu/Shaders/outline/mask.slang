@@ -28,12 +28,12 @@ public bool survivesOutlineDissolve(float threshold, float complement, float3 wo
     return true;
 }
 
-public VisibleMaskTargets visibleMaskTargets(float depth)
+public VisibleMaskTargets visibleMaskTargets(float depth, float depthSlope)
 {
     VisibleMaskTargets output;
     output.coverage = float2(1.0, 0.0);
     output.depth = depth;
     // The composite reconstructs unbiased depth. Only the scene depth test needs the grazing-face bias.
-    output.testDepth = depth - (2.5e-7 + fwidth(depth));
+    output.testDepth = depth - (2.5e-7 + depthSlope);
     return output;
 }

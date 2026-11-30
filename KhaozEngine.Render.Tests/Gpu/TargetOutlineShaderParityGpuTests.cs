@@ -46,8 +46,121 @@ public sealed class TargetOutlineShaderParityGpuTests
         Assert.Equal(legacy.Color, compiled.Color);
     }
 
-    static Frame Capture(IGpuDevice native, bool bundled, bool skinned, bool occluded, float dissolve, float sceneDepth)
+    [GpuTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CombinedDissolveAndRestrictiveDepthUseTheUndiscardedPlaneSlope(bool skinned)
     {
+        using var context = GpuDeviceContext.CreateHeadless();
+        var input = new MaskInput(skinned, Occluded: true, Dissolve: 0.25f, SceneDepth: 1f)
+        {
+            Albedo = AlbedoKind.Opaque,
+            Cut = false,
+            Planar = true,
+        };
+        Frame dissolved = Capture(context.GpuDevice, bundled: true, input);
+        var restrictedInput = input with { SceneDepth = SceneDepth };
+        Frame restricted = Capture(context.GpuDevice, bundled: true, restrictedInput);
+        Frame legacy = Capture(context.GpuDevice, bundled: false, restrictedInput);
+
+        // The fixture plane rises from 0.2 to 0.8 across 48 raster columns and is flat along Y.
+        const float slope = (0.8f - 0.2f) / (0.75f * Size);
+        int biasOnly = 0, rejected = 0, dissolvedPixels = 0, comparedSurvivors = 0;
+        for (int i = 0; i < dissolved.Depth.Length; i++)
+        {
+            float z = dissolved.Depth[i];
+            bool keptByDissolve = z < 1f;
+            bool expected = keptByDissolve && z - (2.5e-7f + slope) <= SceneDepth;
+            Assert.Equal(expected ? z : 1f, restricted.Depth[i]);
+            Assert.Equal(expected, restricted.Covered(i));
+            if (expected && z > SceneDepth) biasOnly++;
+            if (keptByDissolve && !expected) rejected++;
+            if (!keptByDissolve && dissolved.Full[i] != 0) dissolvedPixels++;
+            if (HasUniformNeighborhood(dissolved, i))
+            {
+                Assert.Equal(restricted.Depth[i], legacy.Depth[i]);
+                Assert.Equal(restricted.Covered(i), legacy.Covered(i));
+                if (expected) comparedSurvivors++;
+            }
+        }
+        Assert.True(comparedSurvivors > 0);
+        Assert.True(biasOnly > 0 && rejected > 0 && dissolvedPixels > 0,
+            $"biased survivors {biasOnly}, depth rejections {rejected}, dissolve rejections {dissolvedPixels}");
+        RequireDerivativeOrder(skinned ? "outline.skinned-visible" : "outline.rigid-visible");
+    }
+
+    [GpuFact]
+    public void RigidMasksKeepTheMaterialMipAcrossAPartialInteriorCut()
+    {
+        using var context = GpuDeviceContext.CreateHeadless();
+        var input = new MaskInput(Skinned: false, Occluded: true, Dissolve: 0f, SceneDepth: 1f)
+        {
+            SplitQuadCut = true,
+            Albedo = AlbedoKind.MipProbe,
+        };
+        Frame mipped = Capture(context.GpuDevice, bundled: true, input);
+        Frame legacy = Capture(context.GpuDevice, bundled: false, input);
+        Frame opaque = Capture(context.GpuDevice, bundled: true, input with { Albedo = AlbedoKind.Opaque });
+        Frame uncut = Capture(context.GpuDevice, bundled: true, input with { Cut = false });
+        Assert.InRange(mipped.Full.Count(value => value == 255), 1, uncut.Full.Count(value => value == 255) - 1);
+        Assert.Equal(opaque.Full, mipped.Full);
+        Assert.Equal(opaque.Visible, mipped.Visible);
+        int comparedSurvivors = 0;
+        for (int i = 0; i < mipped.Full.Length; i++)
+        {
+            if (!HasUniformNeighborhood(opaque, i)) continue;
+            Assert.Equal(mipped.Full[i], legacy.Full[i]);
+            Assert.Equal(mipped.Covered(i), legacy.Covered(i));
+            if (mipped.Covered(i)) comparedSurvivors++;
+        }
+        Assert.True(comparedSurvivors > 0);
+        RequireDerivativeOrder("outline.rigid-full");
+        RequireDerivativeOrder("outline.rigid-visible");
+    }
+
+    [GpuFact]
+    public void CutEnabledRigidDissolveUsesAbsolutePosition()
+    {
+        using var context = GpuDeviceContext.CreateHeadless();
+        var input = new MaskInput(Skinned: false, Occluded: true, Dissolve: 0.25f, SceneDepth: 1f);
+        Frame legacy = Capture(context.GpuDevice, bundled: false, input);
+        Frame compiled = Capture(context.GpuDevice, bundled: true, input);
+        Frame solid = Capture(context.GpuDevice, bundled: true, input with { Dissolve = 0f });
+        Frame uncut = Capture(context.GpuDevice, bundled: true, input with { Cut = false });
+        Frame zeroOrigin = Capture(context.GpuDevice, bundled: true, input with { Origin = Vector3.Zero });
+
+        Assert.Equal(solid.Full, compiled.Full);
+        Assert.Equal(legacy.Visible, compiled.Visible);
+        Assert.Equal(legacy.Depth, compiled.Depth);
+        Assert.Equal(legacy.Color, compiled.Color);
+        Assert.InRange(compiled.Depth.Count(depth => depth < 1f), 1, solid.Depth.Count(depth => depth < 1f) - 1);
+        Assert.False(compiled.Visible.AsSpan().SequenceEqual(zeroOrigin.Visible));
+        for (int i = 0; i < compiled.Depth.Length; i++)
+            Assert.Equal(solid.Covered(i) && uncut.Covered(i), compiled.Covered(i));
+        RequireDerivativeOrder("outline.rigid-visible");
+    }
+
+    // A coverage transition in the surrounding pixels can split a legacy derivative quad.
+    static bool HasUniformNeighborhood(Frame control, int pixel)
+    {
+        var (y, x) = Math.DivRem(pixel, Size);
+        if (x is 0 or Size - 1 || y is 0 or Size - 1) return false;
+        bool covered = control.Covered(pixel);
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+                if (control.Covered(pixel + dy * Size + dx) != covered) return false;
+        return true;
+    }
+
+    static void RequireDerivativeOrder(string id) =>
+        SpirvFragmentDerivativeOrder.RequireBeforeDiscardOrReturn(OutlineShaderFixtures.Bundle.Get(id));
+
+    static Frame Capture(IGpuDevice native, bool bundled, bool skinned, bool occluded, float dissolve, float sceneDepth) =>
+        Capture(native, bundled, new MaskInput(skinned, occluded, dissolve, sceneDepth));
+
+    static Frame Capture(IGpuDevice native, bool bundled, MaskInput input)
+    {
+        var (skinned, occluded, dissolve, sceneDepth) = input;
         using var device = new OutlineShaderFixtureDevice(native, bundled);
         const int outputSize = Size / 2;
         var factory = device.Factory;
@@ -56,13 +169,10 @@ public sealed class TargetOutlineShaderParityGpuTests
         using var color = factory.CreateTexture(GpuTextureDescription.Texture2D(
             outputSize, outputSize, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using var target = factory.CreateFramebuffer(null, color);
-        using var cut = CutMap(device);
+        using var cut = CutMap(device, input.SplitQuadCut ? (byte)78 : (byte)75);
         using var outline = new TargetOutlineRenderer(device, target.Outputs);
         outline.SetInteriorCut(cut, CutUniforms);
-        using var albedo = factory.CreateTexture(GpuTextureDescription.Texture2D(
-            2, 2, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
-        device.UpdateTexture(albedo, [255, 255, 255, 255, 255, 255, 255, 255,
-            255, 255, 255, 0, 255, 255, 255, 255], 0, 0, 2, 2);
+        using var albedo = CreateAlbedo(device, input.Albedo);
         using var material = outline.CreateMaterialSet(albedo);
         using var indices = Upload(device, QuadIndices, sizeof(ushort), GpuBufferUsage.IndexBuffer);
         using var vertices = skinned
@@ -71,15 +181,15 @@ public sealed class TargetOutlineShaderParityGpuTests
 
         outline.EnsureCapacity(1);
         outline.BeginGroup(Matrix4x4.Identity);
-        var origin = new Vector3(0.125f, -0.25f, 0.5f);
+        var origin = input.Origin;
         if (skinned)
             outline.EnqueueSkinnedGpu(vertices, indices, QuadIndices.Length, GpuIndexFormat.UInt16, material,
-                [Matrix4x4.Identity, Matrix4x4.CreateTranslation(0.125f, 0.125f, 0f)], 0, Matrix4x4.Identity,
+                [Matrix4x4.Identity, input.Planar ? Matrix4x4.Identity : Matrix4x4.CreateTranslation(0.125f, 0.125f, 0f)], 0, Matrix4x4.Identity,
                 alphaCutoff: 0.5f, dissolve: dissolve, dissolveComplement: false, renderOrigin: origin);
         else
             outline.EnqueueRigid(vertices, indices, QuadIndices.Length, GpuIndexFormat.UInt16, material, 0,
-                Matrix4x4.Identity, alphaCutoff: 0.5f, dissolve: 0f, dissolveComplement: false, renderOrigin: origin,
-                cutInsideInteriors: true);
+                Matrix4x4.Identity, alphaCutoff: 0.5f, dissolve: dissolve, dissolveComplement: false, renderOrigin: origin,
+                cutInsideInteriors: input.Cut);
         using var commands = factory.CreateCommandList();
         using (GpuRecording.Open(device, commands, nameof(TargetOutlineShaderParityGpuTests)))
         {
@@ -120,5 +230,44 @@ public sealed class TargetOutlineShaderParityGpuTests
         Tangent = Vector4.UnitX,
     };
 
-    sealed record Frame(byte[] Color, byte[] Full, byte[] Visible, float[] Depth);
+    static IGpuTexture CreateAlbedo(IGpuDevice device, AlbedoKind kind)
+    {
+        if (kind == AlbedoKind.MipProbe)
+        {
+            const uint baseSize = 128, levels = 3;
+            var texture = device.Factory.CreateTexture(new GpuTextureDescription(
+                baseSize, baseSize, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled, levels, 1, 1));
+            for (uint level = 0; level < levels; level++)
+            {
+                uint size = baseSize >> (int)level;
+                byte[] texels = new byte[size * size * 4];
+                if (level == levels - 1) Array.Fill(texels, (byte)255);
+                device.UpdateTexture(texture, texels, 0, 0, size, size, level, 0);
+            }
+            return texture;
+        }
+
+        var albedo = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            2, 2, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
+        byte[] pixels = Enumerable.Repeat((byte)255, 16).ToArray();
+        if (kind == AlbedoKind.Cutout) pixels[11] = 0;
+        device.UpdateTexture(albedo, pixels, 0, 0, 2, 2);
+        return albedo;
+    }
+
+    enum AlbedoKind { Cutout, Opaque, MipProbe }
+
+    readonly record struct MaskInput(bool Skinned, bool Occluded, float Dissolve, float SceneDepth)
+    {
+        public AlbedoKind Albedo { get; init; }
+        public bool Cut { get; init; } = true;
+        public bool SplitQuadCut { get; init; }
+        public bool Planar { get; init; }
+        public Vector3 Origin { get; init; } = new(0.125f, -0.25f, 0.5f);
+    }
+
+    sealed record Frame(byte[] Color, byte[] Full, byte[] Visible, float[] Depth)
+    {
+        internal bool Covered(int pixel) => MemoryMarshal.Cast<byte, Half>(Visible)[2 * pixel] > (Half)0;
+    }
 }

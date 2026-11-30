@@ -32,7 +32,7 @@ float4 fragmentMain([[vk::location(0)]] float2 inputUv : TEXCOORD0) : SV_Target0
     float width = Composite.Params.z + Composite.Mode.y;
     float backgroundDepth = Composite.Params.w;
     bool throughGeometry = Composite.Mode.w > 0.5;
-    float sceneAtDestination = SceneDepth.Sample(PointSamp, uv);
+    float sceneAtDestination = SceneDepth.SampleLevel(PointSamp, uv, 0.0);
     bool destinationIsBackground = abs(sceneAtDestination - backgroundDepth) < 0.00001;
     float coverage = 0.0;
     int radius = int(ceil(width + 0.5));

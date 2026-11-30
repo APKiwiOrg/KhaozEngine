@@ -106,6 +106,19 @@ public sealed class OutlineShaderFixtureTests
         }
     }
 
+    [Theory, MemberData(nameof(Keys))]
+    public void OutlineFixtureDerivativesPrecedeDiscardAndReturn(string id, string variant)
+    {
+        SpirvFragmentDerivativeOrder.RequireBeforeDiscardOrReturn(OutlineShaderFixtures.Bundle.Get(id, variant));
+    }
+
+    [Fact]
+    public void OutlineCompositeUsesImplicitLodOnlyForTheCenterMipChain()
+    {
+        Assert.Equal(1, SpirvFragmentDerivativeOrder.ImplicitLodSampleCount(
+            OutlineShaderFixtures.Bundle.Get("outline.composite")));
+    }
+
     [Fact]
     public void OutlineFixtureContainsEveryRoute()
     {

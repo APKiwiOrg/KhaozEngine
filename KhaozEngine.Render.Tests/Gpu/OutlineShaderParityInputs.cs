@@ -27,11 +27,11 @@ internal static class OutlineShaderParityInputs
         return buffer;
     }
 
-    internal static IGpuTexture CutMap(IGpuDevice device)
+    internal static IGpuTexture CutMap(IGpuDevice device, byte ceiling = 75)
     {
         var cut = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
-        device.UpdateTexture(cut, [0, 30, 0, 75], 0, 0, 1, 1);
+        device.UpdateTexture(cut, [0, 30, 0, ceiling], 0, 0, 1, 1);
         return cut;
     }
 

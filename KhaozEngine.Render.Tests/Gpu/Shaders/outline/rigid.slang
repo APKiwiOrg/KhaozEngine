@@ -44,22 +44,32 @@ bool rejectedByInteriorCut(float3 worldPosition)
         && interiorCut(InteriorCut, Draw.InteriorCutWindow, Draw.InteriorCutHeights, worldPosition);
 }
 
+bool survivesRigidAlpha(float2 uv, float2 uvDx, float2 uvDy)
+{
+    return !(Draw.Params.x > 0.0 && Albedo.SampleGrad(AlbedoSamp, uv, uvDx, uvDy).a < Draw.Params.x);
+}
+
 [shader("fragment")]
 float fullMask(
     [[vk::location(0)]] float2 uv : TEXCOORD0,
     [[vk::location(1)]] float3 worldPosition : TEXCOORD1) : SV_Target0
 {
+    float2 uvDx = ddx(uv);
+    float2 uvDy = ddy(uv);
     if (rejectedByInteriorCut(worldPosition)) discard;
-    if (!survivesAlpha(Draw.Params.x, Albedo, AlbedoSamp, uv)) discard;
+    if (!survivesRigidAlpha(uv, uvDx, uvDy)) discard;
     return 1.0;
 }
 
 [shader("fragment")]
 VisibleMaskTargets visibleMask(MaskVaryings input)
 {
+    float depthSlope = fwidth(input.position.z);
+    float2 uvDx = ddx(input.uv);
+    float2 uvDy = ddy(input.uv);
     if (rejectedByInteriorCut(input.worldPosition)) discard;
-    if (!survivesAlpha(Draw.Params.x, Albedo, AlbedoSamp, input.uv)) discard;
+    if (!survivesRigidAlpha(input.uv, uvDx, uvDy)) discard;
     float3 dissolvePosition = Draw.Params.w > 0.5 ? input.worldPosition + Draw.RenderOrigin.xyz : input.worldPosition;
     if (!survivesOutlineDissolve(Draw.Params.y, Draw.Params.z, dissolvePosition)) discard;
-    return visibleMaskTargets(input.position.z);
+    return visibleMaskTargets(input.position.z, depthSlope);
 }

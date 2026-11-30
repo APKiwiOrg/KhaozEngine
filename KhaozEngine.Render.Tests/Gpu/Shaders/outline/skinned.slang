@@ -50,7 +50,8 @@ float fullMask([[vk::location(0)]] float2 uv : TEXCOORD0) : SV_Target0
 [shader("fragment")]
 VisibleMaskTargets visibleMask(MaskVaryings input)
 {
+    float depthSlope = fwidth(input.position.z);
     if (!survivesAlpha(Draw.Params.x, Albedo, Samp, input.uv)) discard;
     if (!survivesOutlineDissolve(Draw.Params.y, Draw.Params.z, input.worldPosition)) discard;
-    return visibleMaskTargets(input.position.z);
+    return visibleMaskTargets(input.position.z, depthSlope);
 }

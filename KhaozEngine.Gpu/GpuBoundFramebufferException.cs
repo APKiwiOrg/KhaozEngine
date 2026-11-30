@@ -14,4 +14,25 @@ public sealed class GpuBoundFramebufferException : InvalidOperationException
 
     /// <summary>The name of the refused <see cref="IGpuCommandList"/> member.</summary>
     public string? Command { get; init; }
+
+    /// <summary>The pipeline colour output count when colour counts differ.</summary>
+    public int? PipelineColourCount { get; init; }
+
+    /// <summary>The framebuffer colour attachment count when colour counts differ.</summary>
+    public int? FramebufferColourCount { get; init; }
+
+    /// <summary>The zero-based colour attachment whose format differs, or null for depth.</summary>
+    public uint? ColourAttachmentIndex { get; init; }
+
+    /// <summary>The pipeline format at the incompatible attachment, or null when absent.</summary>
+    public GpuPixelFormat? PipelineFormat { get; init; }
+
+    /// <summary>The framebuffer format at the incompatible attachment, or null when absent.</summary>
+    public GpuPixelFormat? FramebufferFormat { get; init; }
+
+    /// <summary>The set slot that samples the framebuffer attachment.</summary>
+    public uint? Slot { get; init; }
+
+    /// <summary>The binding within the set that samples the framebuffer attachment.</summary>
+    public uint? Binding { get; init; }
 }

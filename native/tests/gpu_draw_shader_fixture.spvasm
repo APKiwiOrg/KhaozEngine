@@ -2,7 +2,9 @@
                OpMemoryModel Logical GLSL450
                OpEntryPoint Vertex %vert "vert" %vertex_index %position
                OpEntryPoint Fragment %frag "frag" %color
+               OpEntryPoint Fragment %frag_dual "fragd" %color
                OpExecutionMode %frag OriginUpperLeft
+               OpExecutionMode %frag_dual OriginUpperLeft
                OpDecorate %vertex_index BuiltIn VertexIndex
                OpDecorate %position BuiltIn Position
                OpDecorate %color Location 0
@@ -10,6 +12,8 @@
                OpMemberDecorate %uniform_type 0 Offset 0
                OpDecorate %uniform DescriptorSet 0
                OpDecorate %uniform Binding 0
+               OpDecorate %extra DescriptorSet 0
+               OpDecorate %extra Binding 1
        %void = OpTypeVoid
          %fn = OpTypeFunction %void
        %uint = OpTypeInt 32 0
@@ -24,6 +28,7 @@
    %position = OpVariable %output Output
       %color = OpVariable %output Output
     %uniform = OpVariable %uniform_ptr Uniform
+      %extra = OpVariable %uniform_ptr Uniform
       %uzero = OpConstant %uint 0
        %uone = OpConstant %uint 1
        %utwo = OpConstant %uint 2
@@ -51,5 +56,15 @@
       %value = OpAccessChain %vec_ptr %uniform %uzero
       %pixel = OpLoad %vec %value
                OpStore %color %pixel
+               OpReturn
+               OpFunctionEnd
+  %frag_dual = OpFunction %void None %fn
+         %df = OpLabel
+         %av = OpAccessChain %vec_ptr %uniform %uzero
+         %bv = OpAccessChain %vec_ptr %extra %uzero
+          %a = OpLoad %vec %av
+          %b = OpLoad %vec %bv
+     %merged = OpVectorShuffle %vec %a %b 0 5 6 3
+               OpStore %color %merged
                OpReturn
                OpFunctionEnd

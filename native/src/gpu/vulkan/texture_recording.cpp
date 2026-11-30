@@ -66,7 +66,7 @@ void recording::upload_texture(const std::shared_ptr<texture>& target, texture_p
 void recording::retain_texture(const std::shared_ptr<texture>& resource) {
     retain(resource);
     if (resource->staging != nullptr)
-        buffers.push_back(resource->staging);
+        buffers.insert(resource->staging);
 }
 
 void recording::copy_texture(const texture& source, texture_plane source_plane, const texture& target,

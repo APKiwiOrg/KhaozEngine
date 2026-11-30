@@ -31625,6 +31625,19 @@ recording needs its own framebuffer bind. A depth clear against a colour-only ta
 `DepthAttachmentMissing` and `Command = "ClearDepthStencil"` on all three backends. Bind a target with the
 required attachment before retrying.
 
+On the native Vulkan candidate, bind the pipeline and framebuffer in either order. The draw checks the
+pair before opening rendering. A different number of colour attachments throws
+`GpuBoundFramebufferException` with `PipelineOutputsIncompatible`, `Command`, `PipelineColourCount`
+and `FramebufferColourCount`. A format mismatch carries `Command`, `ColourAttachmentIndex`,
+`PipelineFormat` and `FramebufferFormat`. The colour index is null for depth and a format is null
+for an absent attachment. Sampling a bound framebuffer attachment throws the same exception family
+with `AttachmentSampled`, `Command`, `Slot` and `Binding`.
+
+The draw also checks the resource sets the pipeline declares. A missing required set throws
+`GpuRecordingStateException` with `ResourceSetNotBound`. A set whose layout differs from the pipeline
+layout at its slot throws `ResourceSetIncompatible`. Both carry `Backend`, `Command` and `Slot`.
+The candidate performs these checks in every validation mode.
+
 ### Backend diagnostic settings refusals
 
 The native D3D11, Metal and Vulkan providers require their own frozen diagnostic settings for

@@ -26,7 +26,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_graphics_resource_set(khaoz_gpu_h
         if (set_id != 0)
             set = registry().get<resource_set>(owner, set_id, KHAOZ_GPU_KIND_RESOURCE_SET);
         const auto dynamic_count = set == nullptr ? 0u : set->layout->dynamic_uniform_count();
-        if (dynamic_count > 1)
+        if (dynamic_offset != 0 && dynamic_count > 1)
             refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "A set supports one dynamic uniform");
         if (set != nullptr && dynamic_offset != 0 && dynamic_count == 0) {
             khaoz_gpu_refusal details{};

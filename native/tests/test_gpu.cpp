@@ -619,62 +619,10 @@ TEST_SUITE("GpuWait") {
 }
 
 #ifndef _WIN32
-#include "gpu_fixture_control.hpp"
-
-#include <dlfcn.h>
+#include "gpu_wait_control.hpp"
 #include <volk.h>
 
 namespace {
-
-class wait_control {
-  public:
-    wait_control() : module_(dlopen(std::getenv("KHAOZ_NATIVE_VULKAN_LOADER"), RTLD_NOW | RTLD_LOCAL)) {
-        REQUIRE(module_ != nullptr);
-    }
-
-    ~wait_control() { dlclose(module_); }
-
-    void invoke(gpu_fixture_command command) const {
-        // POSIX defines dlsym conversion to the named function's declared type.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        const auto control = reinterpret_cast<void (*)(gpu_fixture_command)>(dlsym(module_, "gpu_fixture_control"));
-        REQUIRE(control != nullptr);
-        control(command);
-    }
-
-    gpu_fixture_pipeline_info pipeline_info() const {
-        const auto address = dlsym(module_, "gpu_fixture_last_pipeline");
-        // POSIX defines dlsym conversion to the named function's declared type.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        const auto read = reinterpret_cast<void (*)(gpu_fixture_pipeline_info*)>(address);
-        REQUIRE(read != nullptr);
-        gpu_fixture_pipeline_info info{};
-        read(&info);
-        return info;
-    }
-
-    gpu_fixture_depth_rendering depth_rendering() const {
-        return observe<gpu_fixture_depth_rendering>("gpu_fixture_last_depth_rendering");
-    }
-
-    gpu_fixture_attachment_initialization attachment_initialization() const {
-        return observe<gpu_fixture_attachment_initialization>("gpu_fixture_last_attachment_initialization");
-    }
-
-  private:
-    template <class T> T observe(const char* name) const {
-        const auto address = dlsym(module_, name);
-        // POSIX defines dlsym conversion to the named function's declared type.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        const auto read = reinterpret_cast<void (*)(T*)>(address);
-        REQUIRE(read != nullptr);
-        T info{};
-        read(&info);
-        return info;
-    }
-
-    void* module_;
-};
 
 khaoz_gpu_handle pipeline_fixture_program(const headless& device,
                                           std::span<const khaoz_gpu_shader_binding> bindings = {}) {

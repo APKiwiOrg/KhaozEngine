@@ -30,7 +30,7 @@ VkImageMemoryBarrier2 barrier(VkImage image, VkImageSubresourceRange range, layo
 } // namespace
 
 size_t image_layout_tracker::subresource_hash::operator()(const subresource& key) const noexcept {
-    auto value = std::hash<VkImage>{}(key.image);
+    size_t value{};
     for (const auto component : {key.aspect, key.mip, key.layer}) {
         value ^= std::hash<uint32_t>{}(component) + 0x9e3779b9u + (value << 6u) + (value >> 2u);
     }
@@ -60,19 +60,20 @@ void image_layout_tracker::finish_initialization(VkCommandBuffer commands, const
 void image_layout_tracker::transition(VkCommandBuffer commands, const tracked_image_range& image, image_use use) {
     barriers_.clear();
     const auto& range = image.range;
+    auto& cells = layouts_[image.handle];
     constexpr VkImageAspectFlags depth_stencil = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
     for (auto remaining = range.aspectMask; remaining != 0;) {
         const auto aspect = (remaining & depth_stencil) == depth_stencil ? depth_stencil : std::bit_floor(remaining);
         remaining &= ~aspect;
         for (uint32_t mip = range.baseMipLevel; mip - range.baseMipLevel < range.levelCount; ++mip) {
             for (uint32_t layer = range.baseArrayLayer; layer - range.baseArrayLayer < range.layerCount; ++layer) {
-                const subresource key{image.handle, aspect, mip, layer};
-                auto current = layouts_.find(key);
-                const auto before = current == layouts_.end() ? image.resting : current->second.current;
+                const subresource key{aspect, mip, layer};
+                auto current = cells.find(key);
+                const auto before = current == cells.end() ? image.resting : current->second.current;
                 if (before == use.layout && !use.order_same_layout)
                     continue;
-                if (current == layouts_.end())
-                    layouts_.emplace(key, layout_state{before, image.resting});
+                if (current == cells.end())
+                    cells.emplace(key, layout_state{before, image.resting});
                 barriers_.push_back(barrier(image.handle, {aspect, mip, 1, layer, 1}, {before, use.layout}));
             }
         }
@@ -80,21 +81,24 @@ void image_layout_tracker::transition(VkCommandBuffer commands, const tracked_im
     emit(commands, static_cast<uint32_t>(barriers_.size()), barriers_.data());
     for (const auto& change : barriers_) {
         const auto& cell = change.subresourceRange;
-        layouts_.at({change.image, cell.aspectMask, cell.baseMipLevel, cell.baseArrayLayer}).current = use.layout;
+        cells.at({cell.aspectMask, cell.baseMipLevel, cell.baseArrayLayer}).current = use.layout;
     }
 }
 
 bool image_layout_tracker::needs_layout(VkImage image, VkImageLayout layout) const {
-    return std::ranges::any_of(
-        layouts_, [&](const auto& entry) { return entry.first.image == image && entry.second.current != layout; });
+    const auto found = layouts_.find(image);
+    return found != layouts_.end() &&
+           std::ranges::any_of(found->second, [&](const auto& cell) { return cell.second.current != layout; });
 }
 
 void image_layout_tracker::restore(VkCommandBuffer commands) {
     barriers_.clear();
-    for (const auto& [key, state] : layouts_) {
-        if (state.current != state.resting) {
-            barriers_.push_back(
-                barrier(key.image, {key.aspect, key.mip, 1, key.layer, 1}, {state.current, state.resting}));
+    for (const auto& [image, cells] : layouts_) {
+        for (const auto& [key, state] : cells) {
+            if (state.current != state.resting) {
+                barriers_.push_back(
+                    barrier(image, {key.aspect, key.mip, 1, key.layer, 1}, {state.current, state.resting}));
+            }
         }
     }
     emit(commands, static_cast<uint32_t>(barriers_.size()), barriers_.data());

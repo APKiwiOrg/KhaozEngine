@@ -1,0 +1,5 @@
+{
+  "programs": [
+    { "id": "draw-uniform", "source": "drawUniform.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

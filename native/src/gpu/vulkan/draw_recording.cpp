@@ -47,7 +47,8 @@ void require_set_layout(const graphics_set_binding& binding, const resource_layo
     if (binding.set != nullptr && binding.set->layout->handle == expected.handle)
         return;
     khaoz_gpu_refusal details{};
-    details.reason = abi_u32(KHAOZ_GPU_REASON_DRAW_SET_LAYOUT);
+    details.reason =
+        abi_u32(binding.set == nullptr ? KHAOZ_GPU_REASON_DRAW_SET_MISSING : KHAOZ_GPU_REASON_DRAW_SET_INCOMPATIBLE);
     details.binding = slot;
     throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details,
                         "The draw requires a resource set matching the pipeline layout"};
@@ -83,8 +84,6 @@ void require_dynamic_window(const device& owner, const bound_buffer& window, uni
 } // namespace
 
 void recording::set_pipeline(const std::shared_ptr<const graphics_pipeline>& pipeline) {
-    if (rendering_.target != nullptr)
-        require_outputs(pipeline->outputs, *rendering_.target);
     if (draw_.pipeline == pipeline)
         return;
 
@@ -109,17 +108,17 @@ void recording::set_graphics_resource_set(uint32_t slot, const std::shared_ptr<c
     auto& binding = draw_.sets[slot];
     if (binding.set == set && binding.offset == offset)
         return;
-    if (set != nullptr) {
+    if (set != nullptr && binding.set != set) {
         retain(set);
         for (const auto& resource : set->resources) {
             if (const auto* buffer = std::get_if<bound_buffer>(&resource))
-                buffers.push_back(buffer->target);
+                buffers.insert(buffer->target);
         }
     }
     binding = {set, offset, true};
 }
 
-void recording::draw(const khaoz_gpu_draw_desc& request) {
+void recording::prepare_draw() {
     if (draw_.pipeline == nullptr)
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_GRAPHICS_PIPELINE_NOT_BOUND,
                "The draw requires a graphics pipeline");
@@ -131,25 +130,34 @@ void recording::draw(const khaoz_gpu_draw_desc& request) {
 
     const auto count = static_cast<uint32_t>(pipeline.layout->sets.size());
     std::vector<const texture*> sampled;
+    size_t offset_count{};
     for (uint32_t slot = 0; slot < count; ++slot) {
         const auto& binding = draw_.sets[slot];
         const auto& expected = *pipeline.layout->sets[slot];
         if (binding.set == nullptr && expected.bindings.empty())
             continue;
         require_set_layout(binding, expected, slot);
+        if (binding.dirty)
+            offset_count += expected.dynamic_uniform_count();
         for (uint32_t i = 0; i < binding.set->resources.size(); ++i) {
             const auto& resource = binding.set->resources[i];
             if (expected.bindings[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
                 require_dynamic_window(owner_, std::get<bound_buffer>(resource), {slot, i, binding.offset});
             if (const auto* image = std::get_if<std::shared_ptr<texture>>(&resource)) {
-                if (is_attachment(target, **image))
-                    refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
-                           "The draw samples a bound framebuffer attachment");
+                if (is_attachment(target, **image)) {
+                    khaoz_gpu_refusal details{};
+                    details.reason = abi_u32(KHAOZ_GPU_REASON_DRAW_ATTACHMENT_SAMPLED);
+                    details.binding = slot;
+                    details.shader_stage = i;
+                    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                                        "The draw samples a bound framebuffer attachment"};
+                }
                 if (layouts_.needs_layout((*image)->handle, (*image)->resting))
                     sampled.push_back(image->get());
             }
         }
     }
+    draw_.offsets.reserve(offset_count);
     if (rendering_.active && !sampled.empty())
         finish_rendering();
     for (const auto* image : sampled) {
@@ -157,9 +165,12 @@ void recording::draw(const khaoz_gpu_draw_desc& request) {
     }
     prepare_rendering();
     flush_graphics_sets(count);
+}
+
+void recording::draw(const khaoz_gpu_draw_desc& request) {
+    prepare_draw();
     owner_.api.vkCmdDraw(commands, request.vertex_count, request.instance_count, request.first_vertex,
                          request.first_instance);
-    draw_.drew = true;
 }
 
 void recording::flush_graphics_sets(uint32_t count) {
@@ -172,19 +183,19 @@ void recording::flush_graphics_sets(uint32_t count) {
 
         const auto first = slot;
         std::array<VkDescriptorSet, graphics_draw_state::set_slots> sets{};
-        std::array<uint32_t, graphics_draw_state::set_slots> offsets{};
-        uint32_t dynamic_count{};
+        auto& offsets = draw_.offsets;
+        offsets.clear();
         do {
             auto& binding = draw_.sets[slot];
             sets[slot - first] = binding.set->handle();
-            if (binding.set->layout->dynamic_uniform_count() != 0)
-                offsets[dynamic_count++] = binding.offset;
+            offsets.insert(offsets.end(), binding.set->layout->dynamic_uniform_count(), binding.offset);
             binding.dirty = false;
             ++slot;
         } while (slot < count && draw_.sets[slot].dirty && draw_.sets[slot].set != nullptr);
 
         owner_.api.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, draw_.pipeline->layout->handle,
-                                           first, slot - first, sets.data(), dynamic_count, offsets.data());
+                                           first, slot - first, sets.data(), static_cast<uint32_t>(offsets.size()),
+                                           offsets.data());
     }
 }
 

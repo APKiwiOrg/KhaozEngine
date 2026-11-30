@@ -48,7 +48,7 @@ void recording::set_framebuffer(const std::shared_ptr<const framebuffer>& target
 void recording::clear_active_attachment(const VkClearAttachment& clear, VkExtent2D extent) {
     const VkClearRect rect{{{}, extent}, 0, 1};
     owner_.api.vkCmdClearAttachments(commands, 1, &clear, 1, &rect);
-    // MoltenVK clears can replace the Metal argument buffer (KhronosGroup/MoltenVK#2872).
+    // MoltenVK clears can replace descriptor state. https://github.com/KhronosGroup/MoltenVK/issues/2872
     if (owner_.physical.moltenvk) {
         for (auto& binding : draw_.sets)
             binding.dirty = true;

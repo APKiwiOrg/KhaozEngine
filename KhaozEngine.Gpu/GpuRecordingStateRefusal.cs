@@ -25,4 +25,10 @@ public enum GpuRecordingStateRefusal
     /// <summary>Refuses Dispatch without a compute pipeline bound in the current recording.
     /// Carries Backend and Command, naming Dispatch.</summary>
     ComputePipelineNotBound,
+
+    /// <summary>Refuses a draw when the pipeline requires a resource set at an unbound slot.</summary>
+    ResourceSetNotBound,
+
+    /// <summary>Refuses a draw when the bound resource set layout differs from the pipeline layout at that slot.</summary>
+    ResourceSetIncompatible,
 }

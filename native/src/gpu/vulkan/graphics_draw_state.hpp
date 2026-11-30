@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace khaoz::vulkan {
 
@@ -19,7 +20,7 @@ struct graphics_draw_state {
     static constexpr uint32_t set_slots = 32;
     std::shared_ptr<const graphics_pipeline> pipeline;
     std::array<graphics_set_binding, set_slots> sets;
-    bool drew{};
+    std::vector<uint32_t> offsets;
 };
 
 } // namespace khaoz::vulkan

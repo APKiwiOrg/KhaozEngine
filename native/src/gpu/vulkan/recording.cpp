@@ -8,15 +8,26 @@ namespace {
 constexpr VkAccessFlags2 graphics_reads = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
                                           VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT;
 
-void order_graphics_before_copy(const VolkDeviceTable& api, VkCommandBuffer commands) {
-    auto access = info<VkMemoryBarrier2>(VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
+void order_graphics_before_copy(const VolkDeviceTable& api, VkCommandBuffer commands, const buffer& target,
+                                const VkBufferCopy& write) {
+    constexpr auto graphics_usage = gpu::abi_u32(KHAOZ_GPU_BUFFER_UNIFORM) |
+                                    gpu::abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ) |
+                                    gpu::abi_u32(KHAOZ_GPU_BUFFER_VERTEX) | gpu::abi_u32(KHAOZ_GPU_BUFFER_INDEX);
+    if ((target.usage & graphics_usage) == 0)
+        return;
+
+    auto access = info<VkBufferMemoryBarrier2>(VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2);
     access.srcStageMask = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
     access.srcAccessMask = graphics_reads;
     access.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
     access.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    access.srcQueueFamilyIndex = access.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    access.buffer = target.handle;
+    access.offset = write.dstOffset;
+    access.size = write.size;
     auto dependency = info<VkDependencyInfo>(VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
-    dependency.memoryBarrierCount = 1;
-    dependency.pMemoryBarriers = &access;
+    dependency.bufferMemoryBarrierCount = 1;
+    dependency.pBufferMemoryBarriers = &access;
     api.vkCmdPipelineBarrier2(commands, &dependency);
 }
 
@@ -47,7 +58,7 @@ recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
 
 recording::~recording() { owner_.api.vkDestroyCommandPool(owner_.handle, pool_, nullptr); }
 
-void recording::retain(std::shared_ptr<const void> resource) { retained_resources_.push_back(std::move(resource)); }
+void recording::retain(std::shared_ptr<const void> resource) { retained_resources_.insert(std::move(resource)); }
 
 void recording::end() {
     finish_rendering();
@@ -58,10 +69,9 @@ void recording::end() {
 void recording::copy(const std::shared_ptr<buffer>& source, uint32_t source_offset,
                      const std::shared_ptr<buffer>& target, uint32_t target_offset, uint32_t length) {
     finish_rendering();
-    buffers.insert(buffers.end(), {source, target});
-    if (draw_.drew)
-        order_graphics_before_copy(owner_.api, commands);
+    buffers.insert({source, target});
     const VkBufferCopy range{source_offset, target_offset, length};
+    order_graphics_before_copy(owner_.api, commands, *target, range);
     owner_.api.vkCmdCopyBuffer(commands, source->handle, target->handle, 1, &range);
 
     transfer_barrier();

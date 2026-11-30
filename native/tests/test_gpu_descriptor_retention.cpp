@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <initializer_list>
 #include <limits>
 #include <mutex>
 #include <thread>
@@ -28,8 +29,9 @@ struct VkDevice_T {
     VkCommandPool_T command_pool;
     VkCommandBuffer_T commands;
     VkPipelineLayout_T pipeline_layout;
-    VkPipeline_T pipeline;
-    bool pipeline_live{};
+    std::array<VkPipeline_T, 2> pipelines;
+    std::array<bool, 2> pipelines_live{};
+    size_t next_pipeline{};
     std::atomic_uint64_t completed{};
     size_t next_set{};
     std::atomic<uint32_t> live_sets{};
@@ -95,13 +97,17 @@ VKAPI_ATTR void VKAPI_CALL write_set(VkDevice, uint32_t, const VkWriteDescriptor
 VKAPI_ATTR VkResult VKAPI_CALL create_pipeline(VkDevice device, VkPipelineCache, uint32_t,
                                                const VkGraphicsPipelineCreateInfo*, const VkAllocationCallbacks*,
                                                VkPipeline* out) {
-    device->pipeline_live = true;
-    *out = &device->pipeline;
+    const auto index = device->next_pipeline++;
+    device->pipelines_live.at(index) = true;
+    *out = &device->pipelines.at(index);
     return VK_SUCCESS;
 }
 
-VKAPI_ATTR void VKAPI_CALL destroy_pipeline(VkDevice device, VkPipeline, const VkAllocationCallbacks*) {
-    device->pipeline_live = false;
+VKAPI_ATTR void VKAPI_CALL destroy_pipeline(VkDevice device, VkPipeline pipeline, const VkAllocationCallbacks*) {
+    for (size_t i = 0; i < device->pipelines.size(); ++i) {
+        if (&device->pipelines[i] == pipeline)
+            device->pipelines_live[i] = false;
+    }
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL allocate_commands(VkDevice device, const VkCommandBufferAllocateInfo*,
@@ -222,13 +228,13 @@ struct sampler_binding {
     khaoz_gpu_handle sampler_id{};
 };
 
-khaoz_gpu_handle record_set(const retirement_device& device, khaoz_gpu_handle set_id) {
+khaoz_gpu_handle record_sets(const retirement_device& device, std::initializer_list<khaoz_gpu_handle> sets) {
     const auto owner = device.id;
     khaoz_gpu_handle commands{};
     REQUIRE(khaoz_gpu_commands_create(owner, &commands, nullptr) == KHAOZ_OK);
     REQUIRE(khaoz_gpu_commands_begin(owner, commands, nullptr) == KHAOZ_OK);
-    if (set_id != 0)
-        REQUIRE(khaoz_gpu_commands_set_graphics_resource_set(owner, commands, set_id, 0, 0, nullptr) == KHAOZ_OK);
+    for (const auto set : sets)
+        REQUIRE(khaoz_gpu_commands_set_graphics_resource_set(owner, commands, set, 0, 0, nullptr) == KHAOZ_OK);
     REQUIRE(khaoz_gpu_commands_end(owner, commands, nullptr) == KHAOZ_OK);
     return commands;
 }
@@ -254,23 +260,27 @@ TEST_SUITE("GpuDescriptorRetirement") {
             pipeline = registry().add(device.id, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE, value);
             retained = value;
             REQUIRE(khaoz_gpu_commands_set_pipeline(device.id, commands, pipeline, nullptr) == KHAOZ_OK);
+            const auto replacement =
+                std::make_shared<graphics_pipeline>(owner->api, owner->handle, layout, VK_NULL_HANDLE, request);
+            const auto replacement_id = registry().add(device.id, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE, replacement);
+            REQUIRE(khaoz_gpu_commands_set_pipeline(device.id, commands, replacement_id, nullptr) == KHAOZ_OK);
         }
         REQUIRE(khaoz_gpu_commands_end(device.id, commands, nullptr) == KHAOZ_OK);
         REQUIRE(khaoz_gpu_resource_destroy(device.id, pipeline, nullptr) == KHAOZ_OK);
         CHECK_FALSE(retained.expired());
-        CHECK(device.driver.pipeline_live);
+        CHECK(device.driver.pipelines_live[0]);
         REQUIRE(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr) == KHAOZ_OK);
         uint32_t completed{};
         REQUIRE(khaoz_gpu_device_wait(device.id, 0, &completed, nullptr) == KHAOZ_OK);
         CHECK(completed == 0);
         CHECK_FALSE(retained.expired());
-        CHECK(device.driver.pipeline_live);
+        CHECK(device.driver.pipelines_live[0]);
 
         device.driver.completed = 1;
         REQUIRE(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr) == KHAOZ_OK);
         CHECK(completed == 1);
         CHECK(retained.expired());
-        CHECK_FALSE(device.driver.pipeline_live);
+        CHECK_FALSE(device.driver.pipelines_live[0]);
     }
 
     TEST_CASE("DescriptorSetAndResourcesRetireWithRecording") {
@@ -284,24 +294,28 @@ TEST_SUITE("GpuDescriptorRetirement") {
         REQUIRE(binding.allocate(device.id, set_id) == KHAOZ_OK);
         std::weak_ptr<resource_set> retained =
             registry().get<resource_set>(device.id, set_id, KHAOZ_GPU_KIND_RESOURCE_SET);
-        const auto commands = record_set(device, set_id);
-        REQUIRE(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr) == KHAOZ_OK);
-
-        for (const auto handle : {binding.layout, binding.sampler_id, set_id, commands})
+        const sampler_binding second(device.id);
+        khaoz_gpu_handle replacement{};
+        REQUIRE(second.allocate(device.id, replacement) == KHAOZ_OK);
+        const auto commands = record_sets(device, {set_id, replacement});
+        for (const auto handle : {binding.layout, binding.sampler_id, set_id})
             REQUIRE(khaoz_gpu_resource_destroy(device.id, handle, nullptr) == KHAOZ_OK);
+        CHECK_FALSE(retained.expired());
+        CHECK_FALSE(lease.expired());
+        REQUIRE(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr) == KHAOZ_OK);
         uint32_t completed{};
         REQUIRE(khaoz_gpu_device_wait(device.id, 1u, &completed, nullptr) == KHAOZ_OK);
         CHECK(completed == 0);
         CHECK_FALSE(retained.expired());
         CHECK_FALSE(lease.expired());
-        CHECK(device.driver.live_sets == 1u);
+        CHECK(device.driver.live_sets == 2u);
 
         device.driver.completed = 1;
         REQUIRE(khaoz_gpu_device_wait(device.id, 1u, &completed, nullptr) == KHAOZ_OK);
         CHECK(completed == 1);
         CHECK(retained.expired());
         CHECK(lease.expired());
-        CHECK(device.driver.live_sets == 0u);
+        CHECK(device.driver.live_sets == 1u);
     }
 
     TEST_CASE("RetiringASetLeavesQueueOperationsAvailable") {
@@ -314,8 +328,8 @@ TEST_SUITE("GpuDescriptorRetirement") {
         const sampler_binding binding(device.id);
         khaoz_gpu_handle set{};
         REQUIRE(binding.allocate(device.id, set) == KHAOZ_OK);
-        const auto first = record_set(device, set);
-        const auto next = record_set(device, 0);
+        const auto first = record_sets(device, {set});
+        const auto next = record_sets(device, {});
         khaoz_gpu_handle fence{};
         REQUIRE(khaoz_gpu_fence_create(device.id, &fence, nullptr) == KHAOZ_OK);
         REQUIRE(khaoz_gpu_submit(device.id, first, &fence, 1, nullptr) == KHAOZ_OK);
@@ -369,8 +383,8 @@ TEST_SUITE("GpuDescriptorRetirement") {
         const sampler_binding binding(device.id);
         khaoz_gpu_handle set{};
         REQUIRE(binding.allocate(device.id, set) == KHAOZ_OK);
-        const auto first = record_set(device, set);
-        const auto next = record_set(device, 0);
+        const auto first = record_sets(device, {set});
+        const auto next = record_sets(device, {});
         REQUIRE(khaoz_gpu_submit(device.id, first, nullptr, 0, nullptr) == KHAOZ_OK);
         REQUIRE(khaoz_gpu_resource_destroy(device.id, set, nullptr) == KHAOZ_OK);
         driver.completed = 1;
@@ -406,8 +420,8 @@ TEST_SUITE("GpuDescriptorRetirement") {
         khaoz_gpu_handle later_set{};
         REQUIRE(binding.allocate(device.id, first_set) == KHAOZ_OK);
         REQUIRE(binding.allocate(device.id, later_set) == KHAOZ_OK);
-        const auto first = record_set(device, first_set);
-        const auto later = record_set(device, later_set);
+        const auto first = record_sets(device, {first_set});
+        const auto later = record_sets(device, {later_set});
         khaoz_gpu_handle later_fence{};
         REQUIRE(khaoz_gpu_fence_create(device.id, &later_fence, nullptr) == KHAOZ_OK);
         REQUIRE(khaoz_gpu_submit(device.id, first, nullptr, 0, nullptr) == KHAOZ_OK);
@@ -456,8 +470,8 @@ TEST_SUITE("GpuDescriptorRetirement") {
         const sampler_binding binding(device.id);
         khaoz_gpu_handle set{};
         REQUIRE(binding.allocate(device.id, set) == KHAOZ_OK);
-        const auto first = record_set(device, set);
-        const auto later = record_set(device, 0);
+        const auto first = record_sets(device, {set});
+        const auto later = record_sets(device, {});
         REQUIRE(khaoz_gpu_submit(device.id, first, nullptr, 0, nullptr) == KHAOZ_OK);
         REQUIRE(khaoz_gpu_resource_destroy(device.id, set, nullptr) == KHAOZ_OK);
 

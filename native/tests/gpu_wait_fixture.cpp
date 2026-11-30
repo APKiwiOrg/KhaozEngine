@@ -26,6 +26,13 @@ std::vector<VkSemaphore> gates;
 size_t released{};
 std::mutex control;
 std::condition_variable changed;
+struct buffer_write_observer {
+    VkCommandBuffer command{};
+    std::vector<VkBufferMemoryBarrier2> barriers;
+    gpu_fixture_buffer_write result{};
+    bool armed{};
+};
+buffer_write_observer write_observer;
 bool lose_submit{};
 bool fail_idle{};
 bool hold_wait{};
@@ -484,12 +491,52 @@ VKAPI_ATTR void VKAPI_CALL clear_color_image(VkCommandBuffer command, VkImage im
     find<PFN_vkCmdClearColorImage>(held_device, "vkCmdClearColorImage")(command, image, layout, clear, count, ranges);
 }
 
+VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDependencyInfo* dependency) {
+    {
+        std::lock_guard lock(control);
+        if (write_observer.armed && dependency->bufferMemoryBarrierCount != 0) {
+            const std::span barriers(dependency->pBufferMemoryBarriers, dependency->bufferMemoryBarrierCount);
+            write_observer.command = command;
+            write_observer.barriers.assign(barriers.begin(), barriers.end());
+        }
+    }
+    find<PFN_vkCmdPipelineBarrier2>(held_device, "vkCmdPipelineBarrier2")(command, dependency);
+}
+
+// Vulkan fixes the source and destination parameter types for this entry.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source, VkBuffer target, uint32_t count,
+                                       const VkBufferCopy* regions) {
+    {
+        std::lock_guard lock(control);
+        if (write_observer.armed && count != 0) {
+            const auto& write = regions[0];
+            const bool ordered = command == write_observer.command &&
+                                 std::ranges::any_of(write_observer.barriers, [&](const auto& barrier) {
+                                     return barrier.buffer == target && barrier.offset == write.dstOffset &&
+                                            barrier.size == write.size &&
+                                            (barrier.srcStageMask & VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT) != 0 &&
+                                            (barrier.srcAccessMask & VK_ACCESS_2_UNIFORM_READ_BIT) != 0 &&
+                                            (barrier.dstStageMask & VK_PIPELINE_STAGE_2_COPY_BIT) != 0 &&
+                                            (barrier.dstAccessMask & VK_ACCESS_2_TRANSFER_WRITE_BIT) != 0;
+                                 });
+            write_observer.result = {write.dstOffset, write.size, ordered};
+            write_observer.armed = false;
+        }
+    }
+    find<PFN_vkCmdCopyBuffer>(held_device, "vkCmdCopyBuffer")(command, source, target, count, regions);
+}
+
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
     const std::string_view symbol{name};
     if (device != VK_NULL_HANDLE)
         held_device = device;
     if (symbol == "vkQueueSubmit2")
         return entry_point<PFN_vkVoidFunction>(submit);
+    if (symbol == "vkCmdPipelineBarrier2")
+        return entry_point<PFN_vkVoidFunction>(pipeline_barrier);
+    if (symbol == "vkCmdCopyBuffer")
+        return entry_point<PFN_vkVoidFunction>(copy_buffer);
     if (symbol == "vkDestroyImageView")
         return entry_point<PFN_vkVoidFunction>(destroy_image_view);
     if (symbol == "vkCmdClearColorImage")
@@ -613,7 +660,16 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::attachment_profile:
         next_attachment_profile = true;
         break;
+    case gpu_fixture_command::observe_next_buffer_write:
+        write_observer = {};
+        write_observer.armed = true;
+        break;
     }
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_buffer_write(gpu_fixture_buffer_write* out) {
+    std::lock_guard lock(control);
+    *out = write_observer.result;
 }
 
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_shader_modes(shader_modes* modes) {

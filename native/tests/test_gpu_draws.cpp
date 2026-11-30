@@ -17,6 +17,8 @@ using pixel = std::array<uint8_t, 4>;
 constexpr pixel red{255, 0, 0, 255};
 constexpr pixel green{0, 255, 0, 255};
 constexpr pixel blue{0, 0, 255, 255};
+constexpr pixel yellow{255, 255, 0, 255};
+enum class uniform_mode : uint8_t { static_uniform, dynamic_uniform, two_dynamic_uniforms };
 constexpr std::array<float, 4> red_uniform{1, 0, 0, 1};
 constexpr std::array<float, 4> green_uniform{0, 1, 0, 1};
 
@@ -26,26 +28,31 @@ khaoz_gpu_device_desc sync_request() {
     return request;
 }
 
-khaoz_gpu_handle fullscreen_program(khaoz_gpu_handle owner) {
+khaoz_gpu_handle fullscreen_program(khaoz_gpu_handle owner, bool dual) {
     constexpr auto bytes = static_cast<uint32_t>(draw_shader_words.size() * sizeof(uint32_t));
     const khaoz_gpu_shader_stage_desc vertex{
         sizeof(vertex), KHAOZ_GPU_DESCRIPTOR_VERSION, draw_shader_words.data(), "vert", bytes, 4, 0};
     auto fragment = vertex;
-    fragment.entry_point = "frag";
-    const khaoz_gpu_shader_binding uniform{sizeof(uniform), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0,
-                                           abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER)};
+    fragment.entry_point = dual ? "fragd" : "frag";
+    fragment.entry_point_bytes = dual ? 5u : 4u;
+    const std::array uniforms{khaoz_gpu_shader_binding{sizeof(khaoz_gpu_shader_binding), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                       0, 0, abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER)},
+                              khaoz_gpu_shader_binding{sizeof(khaoz_gpu_shader_binding), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                       0, 1, abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER)}};
     const khaoz_gpu_shader_program_desc desc{
-        sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &vertex, &fragment, &uniform, 1};
+        sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &vertex, &fragment, uniforms.data(), dual ? 2u : 1u};
     khaoz_gpu_handle program{};
     ok(khaoz_gpu_shader_program_create(owner, &desc, &program, nullptr));
     return program;
 }
 
-khaoz_gpu_handle uniform_layout(khaoz_gpu_handle owner) {
-    const khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                                    abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER),
-                                                    abi_u32(KHAOZ_GPU_SHADER_FRAGMENT), 1};
-    const khaoz_gpu_resource_layout_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &element, 1};
+khaoz_gpu_handle uniform_layout(khaoz_gpu_handle owner, uniform_mode mode) {
+    const khaoz_gpu_resource_layout_element element{
+        sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION, abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER),
+        abi_u32(KHAOZ_GPU_SHADER_FRAGMENT), mode == uniform_mode::static_uniform ? 0u : 1u};
+    const std::array elements{element, element};
+    const khaoz_gpu_resource_layout_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, elements.data(),
+                                              mode == uniform_mode::two_dynamic_uniforms ? 2u : 1u};
     khaoz_gpu_handle layout{};
     ok(khaoz_gpu_resource_layout_create(owner, &desc, &layout, nullptr));
     return layout;
@@ -62,7 +69,8 @@ struct fullscreen_fixture {
     khaoz_gpu_handle constants{};
     khaoz_gpu_handle set{};
 
-    fullscreen_fixture() {
+    explicit fullscreen_fixture(uniform_mode mode = uniform_mode::dynamic_uniform) {
+        const bool dual = mode == uniform_mode::two_dynamic_uniforms;
         khaoz_gpu_texture_desc image{sizeof(image),
                                      KHAOZ_GPU_DESCRIPTOR_VERSION,
                                      width,
@@ -79,19 +87,23 @@ struct fullscreen_fixture {
         const khaoz_gpu_framebuffer_desc frame{sizeof(frame), KHAOZ_GPU_DESCRIPTOR_VERSION, &target, 1, 0};
         ok(khaoz_gpu_framebuffer_create(device.id, &frame, &framebuffer, nullptr));
 
-        const auto layout = uniform_layout(device.id);
+        const auto layout = uniform_layout(device.id, mode);
         const khaoz_gpu_buffer_desc buffer{sizeof(buffer), KHAOZ_GPU_DESCRIPTOR_VERSION,
                                            second_window + sizeof(red_uniform), abi_u32(KHAOZ_GPU_BUFFER_UNIFORM)};
         ok(khaoz_gpu_buffer_create(device.id, &buffer, &constants, nullptr));
-        const khaoz_gpu_resource_binding uniform{sizeof(uniform), KHAOZ_GPU_DESCRIPTOR_VERSION, constants, 0,
-                                                 sizeof(red_uniform)};
-        const khaoz_gpu_resource_set_desc bindings{sizeof(bindings), KHAOZ_GPU_DESCRIPTOR_VERSION, layout, &uniform, 1};
+        const std::array uniforms{
+            khaoz_gpu_resource_binding{sizeof(khaoz_gpu_resource_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, constants, 0,
+                                       sizeof(red_uniform)},
+            khaoz_gpu_resource_binding{sizeof(khaoz_gpu_resource_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, constants,
+                                       second_window, sizeof(green_uniform)}};
+        const khaoz_gpu_resource_set_desc bindings{sizeof(bindings), KHAOZ_GPU_DESCRIPTOR_VERSION, layout,
+                                                   uniforms.data(), dual ? 2u : 1u};
         ok(khaoz_gpu_resource_set_create(device.id, &bindings, &set, nullptr));
 
         khaoz_gpu_graphics_pipeline_desc graphics{};
         graphics.size = sizeof(graphics);
         graphics.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-        graphics.program = fullscreen_program(device.id);
+        graphics.program = fullscreen_program(device.id, dual);
         graphics.layouts = &layout;
         graphics.layout_count = 1;
         const khaoz_gpu_pipeline_attachment color{
@@ -120,10 +132,12 @@ struct fullscreen_fixture {
         ok(khaoz_gpu_commands_set_graphics_resource_set(device.id, commands, set, 0, offset, nullptr));
     }
 
-    void draw(khaoz_gpu_handle commands) const {
+    khaoz_status record_draw(khaoz_gpu_handle commands, khaoz_gpu_refusal* refusal) const {
         const khaoz_gpu_draw_desc request{sizeof(request), KHAOZ_GPU_DESCRIPTOR_VERSION, 3, 1, 0, 0};
-        ok(khaoz_gpu_commands_draw(device.id, commands, &request, nullptr));
+        return khaoz_gpu_commands_draw(device.id, commands, &request, refusal);
     }
+
+    void draw(khaoz_gpu_handle commands) const { ok(record_draw(commands, nullptr)); }
 
     void verify_pixels(khaoz_gpu_handle commands, std::span<const pixel, size_t{width} * height> expected) {
         ok(khaoz_gpu_commands_copy_texture(device.id, commands, target, staging, nullptr, nullptr));
@@ -186,4 +200,92 @@ TEST_SUITE("GpuDevice") {
         const std::array expected{green, green, red, green, green, red};
         fixture.verify_pixels(commands, expected);
     }
+
+    TEST_CASE("OrdinarySetBindSuppliesZeroForEveryDynamicUniform") {
+        fullscreen_fixture fixture(uniform_mode::two_dynamic_uniforms);
+        const auto commands = fixture.begin();
+        fixture.bind(commands, 0);
+        fixture.draw(commands);
+        const std::array expected{yellow, yellow, yellow, yellow, yellow, yellow};
+        fixture.verify_pixels(commands, expected);
+    }
+
+    TEST_CASE("DrawRefusesInvalidDynamicOffsets") {
+        auto mode = uniform_mode::dynamic_uniform;
+        uint32_t offset{};
+        khaoz_gpu_reason reason{};
+        SUBCASE("no dynamic element") {
+            mode = uniform_mode::static_uniform;
+            offset = second_window;
+            reason = KHAOZ_GPU_REASON_DRAW_DYNAMIC_ELEMENT;
+        }
+        SUBCASE("misaligned within the allocation") {
+            offset = 1;
+            reason = KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT;
+        }
+        SUBCASE("aligned past the allocation") {
+            offset = 2 * second_window;
+            reason = KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE;
+        }
+
+        fullscreen_fixture fixture(mode);
+        const auto commands = fixture.begin();
+        khaoz_gpu_refusal refusal{};
+        const auto bound =
+            khaoz_gpu_commands_set_graphics_resource_set(fixture.device.id, commands, fixture.set, 0, offset, &refusal);
+        if (mode == uniform_mode::static_uniform) {
+            REQUIRE(bound == KHAOZ_ERROR_INVALID_ARGUMENT);
+        } else {
+            ok(bound);
+            REQUIRE(fixture.record_draw(commands, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.shader_stage == 0u);
+            CHECK(refusal.expected_owner == 0u);
+            CHECK(refusal.actual_owner == sizeof(red_uniform));
+            CHECK(refusal.subject == second_window + sizeof(red_uniform));
+            if (reason == KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT)
+                CHECK(refusal.limit == second_window);
+        }
+        CHECK(refusal.reason == abi_u32(reason));
+        CHECK(refusal.binding == 0u);
+        CHECK(refusal.invalid_value == offset);
+        const auto valid_offset = mode == uniform_mode::static_uniform ? 0u : second_window;
+        fixture.bind(commands, valid_offset);
+        fixture.draw(commands);
+        const auto colour = valid_offset == 0 ? red : green;
+        const std::array expected{colour, colour, colour, colour, colour, colour};
+        fixture.verify_pixels(commands, expected);
+    }
 }
+
+#ifndef _WIN32
+#include "gpu_wait_control.hpp"
+
+TEST_SUITE("GpuWait") {
+    TEST_CASE("LaterSubmissionCannotOverwriteAnEarlierDrawUniform") {
+        const wait_control control;
+        control.invoke(gpu_fixture_command::require_sync_validation);
+        fullscreen_fixture fixture;
+        const auto first = fixture.begin();
+        fixture.bind(first, second_window);
+        fixture.draw(first);
+        ok(khaoz_gpu_commands_end(fixture.device.id, first, nullptr));
+        const auto complete = fixture.device.fence();
+        ok(khaoz_gpu_submit(fixture.device.id, first, &complete, 1, nullptr));
+
+        uint32_t signaled{};
+        ok(khaoz_gpu_fence_signaled(fixture.device.id, complete, &signaled, nullptr));
+        REQUIRE(signaled == 0u);
+
+        control.invoke(gpu_fixture_command::observe_next_buffer_write);
+        const auto second = fixture.device.recording();
+        ok(khaoz_gpu_commands_update_buffer(fixture.device.id, second, fixture.constants, second_window,
+                                            red_uniform.data(), sizeof(red_uniform), nullptr));
+        const auto write = control.buffer_write();
+        CHECK(write.offset == second_window);
+        CHECK(write.length == sizeof(red_uniform));
+        CHECK(write.ordered);
+        const std::array expected{green, green, green, green, green, green};
+        fixture.verify_pixels(second, expected);
+    }
+}
+#endif

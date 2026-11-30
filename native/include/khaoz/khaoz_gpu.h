@@ -91,7 +91,7 @@ enum khaoz_gpu_reason {
     /* required_usage: pipeline value, invalid_value: framebuffer value. UINT32_MAX denotes absent depth. */
     KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER = 63,
     /* binding: set slot. */
-    KHAOZ_GPU_REASON_DRAW_SET_LAYOUT = 64,
+    KHAOZ_GPU_REASON_DRAW_SET_INCOMPATIBLE = 64,
     /* invalid_value: requested set slot or scissor index. */
     KHAOZ_GPU_REASON_DRAW_SET_SLOT = 65,
     KHAOZ_GPU_REASON_SCISSOR_INDEX = 66,
@@ -101,7 +101,11 @@ enum khaoz_gpu_reason {
     /* binding: set, shader_stage: binding, invalid_value: dynamic offset, limit: alignment. */
     /* expected_owner: descriptor offset, actual_owner: descriptor size, subject: buffer size. */
     KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT = 69,
-    KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE = 70
+    KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE = 70,
+    /* binding: missing set slot. */
+    KHAOZ_GPU_REASON_DRAW_SET_MISSING = 71,
+    /* binding: set slot, shader_stage: resource index within the set. */
+    KHAOZ_GPU_REASON_DRAW_ATTACHMENT_SAMPLED = 72
 };
 
 enum khaoz_gpu_pipeline_limit {

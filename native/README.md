@@ -129,9 +129,11 @@ and stencil share a layout transition and have separate store actions.
 
 Non-indexed draws support programs driven by vertex and instance IDs. A framebuffer bind sets
 a full viewport and scissor. An explicit scissor changes the rectangle for subsequent draws.
-The graphics pipeline and framebuffer must agree on attachment formats and count. Resource
-set binds are deferred until a draw. Declared dynamic uniforms can select a window within the
-bound buffer with a per-draw byte offset. Recordings retain pipelines, sets and attachments until
+Draw preparation checks the pipeline and framebuffer output signatures and the pipeline's
+resource sets. It refuses sampling a bound framebuffer attachment. Resource set binds are
+deferred until draw and emit one zero offset per dynamic uniform for an ordinary bind.
+A nonzero byte offset selects a window within the set's single dynamic uniform. Buffer transfers
+order the written range after prior graphics reads on the queue. Recordings retain pipelines, sets and attachments until
 their submission completes. Indexed draws, vertex buffer binds, depth transfers, multisampling,
 generated mipmaps, compute and timestamps are unavailable.
 

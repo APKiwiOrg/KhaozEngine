@@ -19,7 +19,6 @@ internal sealed unsafe partial class CppGpuCommands
         ArgumentNullException.ThrowIfNull(p);
         var pipeline = Require<CppGpuPipeline>(p, "pipeline", "a native Vulkan graphics pipeline bind", "graphics pipeline");
         status = khaoz_gpu_commands_set_pipeline(owner, commands, pipeline.HandleForBinding, &refusal);
-        CheckPipelineOutputs(in refusal, nameof(p));
         CheckRendering(status, in refusal, nameof(SetPipeline), context, "pipeline");
     }
 
@@ -91,24 +90,32 @@ internal sealed unsafe partial class CppGpuCommands
         };
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_draw(Owner.Handle, Handle, &desc, &refusal);
-        CheckDraw(in refusal);
+        CheckDraw(in refusal, nameof(Draw));
         CheckRendering(status, in refusal, nameof(Draw), "Drawing");
     }
 
-    static void CheckDraw(in khaoz_gpu_refusal refusal)
+    static void CheckDraw(in khaoz_gpu_refusal refusal, string command)
     {
-        CheckPipelineOutputs(in refusal, null);
         switch ((khaoz_gpu_reason)refusal.reason)
         {
             case KHAOZ_GPU_REASON_GRAPHICS_PIPELINE_NOT_BOUND:
-                throw new GpuRecordingStateException(GpuRecordingStateRefusal.GraphicsPipelineNotBound, Message(nameof(Draw)))
-                { Backend = GpuBackendKind.VulkanNative, Command = nameof(Draw) };
-            case KHAOZ_GPU_REASON_DRAW_SET_LAYOUT:
-                throw new InvalidOperationException(Message(nameof(Draw)));
+                throw new GpuRecordingStateException(GpuRecordingStateRefusal.GraphicsPipelineNotBound, Message(command))
+                { Backend = GpuBackendKind.VulkanNative, Command = command };
+            case KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER:
+                throw IncompatibleOutputs(in refusal, command);
+            case KHAOZ_GPU_REASON_DRAW_ATTACHMENT_SAMPLED:
+                throw new GpuBoundFramebufferException(GpuBoundFramebufferRefusal.AttachmentSampled, Message(command))
+                { Command = command, Slot = refusal.binding, Binding = refusal.shader_stage };
+            case KHAOZ_GPU_REASON_DRAW_SET_MISSING:
+            case KHAOZ_GPU_REASON_DRAW_SET_INCOMPATIBLE:
+                throw new GpuRecordingStateException(refusal.reason == (uint)KHAOZ_GPU_REASON_DRAW_SET_MISSING
+                    ? GpuRecordingStateRefusal.ResourceSetNotBound : GpuRecordingStateRefusal.ResourceSetIncompatible,
+                    Message(command))
+                { Backend = GpuBackendKind.VulkanNative, Command = command, Slot = refusal.binding };
             case KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT:
                 ulong composed = refusal.expected_owner + refusal.invalid_value;
                 throw new GpuDynamicBindingRangeException(GpuDynamicBindingRefusal.OffsetMisaligned,
-                    "dynamicUniform", composed, Message(nameof(Draw)))
+                    "dynamicUniform", composed, Message(command))
                 {
                     Set = refusal.binding,
                     Binding = refusal.shader_stage,
@@ -122,7 +129,7 @@ internal sealed unsafe partial class CppGpuCommands
                 };
             case KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE:
                 throw new GpuDynamicBindingRangeException(GpuDynamicBindingRefusal.WindowOutsideSegment,
-                    "range", refusal.actual_owner, Message(nameof(Draw)))
+                    "range", refusal.actual_owner, Message(command))
                 {
                     RangeOffset = refusal.expected_owner,
                     DynamicOffset = refusal.invalid_value,
@@ -132,15 +139,13 @@ internal sealed unsafe partial class CppGpuCommands
         }
     }
 
-    static void CheckPipelineOutputs(in khaoz_gpu_refusal refusal, string? parameter)
+    static GpuBoundFramebufferException IncompatibleOutputs(in khaoz_gpu_refusal refusal, string command)
     {
-        if (refusal.reason != (uint)KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER) return;
         bool countMismatch = refusal.binding == uint.MaxValue - 1;
-        throw new GpuPipelineOutputsException(GpuPipelineOutputsRefusal.FramebufferIncompatible,
-            Message(parameter is null ? nameof(Draw) : nameof(SetPipeline)), parameter)
+        return new GpuBoundFramebufferException(GpuBoundFramebufferRefusal.PipelineOutputsIncompatible, Message(command))
         {
-            PipelineKind = "graphics",
-            ColourOutputCount = countMismatch ? (int)refusal.required_usage : null,
+            Command = command,
+            PipelineColourCount = countMismatch ? (int)refusal.required_usage : null,
             FramebufferColourCount = countMismatch ? (int)refusal.invalid_value : null,
             ColourAttachmentIndex = refusal.binding < uint.MaxValue - 1 ? refusal.binding : null,
             PipelineFormat = countMismatch || refusal.required_usage == uint.MaxValue ? null : (GpuPixelFormat)refusal.required_usage,

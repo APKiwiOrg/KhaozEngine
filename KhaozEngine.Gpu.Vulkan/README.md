@@ -1987,10 +1987,12 @@ clears fold into dynamic-rendering load operations and an open pass clears its a
 in command order. Color attachments can be copied to staging for readback.
 
 The candidate records non-indexed draws for programs driven by vertex and instance IDs.
-The framebuffer supplies the full viewport and default scissor. Pipeline bind and draw validate
-the framebuffer's output formats. Resource set binds are deferred until the next draw, which
-applies the declared dynamic uniform's byte offset within the bound buffer. Pipeline, resource
-set and framebuffer ownership follows the recording's submission through completion.
+The framebuffer supplies the full viewport and default scissor. The draw validates the current
+pipeline and framebuffer output formats, resource-set layouts and sampled attachments.
+Resource set binds are deferred until the next draw. An ordinary bind passes a zero offset
+for each dynamic uniform. A nonzero byte offset applies to the set's single dynamic uniform.
+A transfer into a graphics buffer orders the written range after earlier draws on the queue.
+Pipeline, resource set and framebuffer ownership follows the recording through completion.
 
 
 See [docs/DEPENDENCY-SEAMS.md](../docs/DEPENDENCY-SEAMS.md), "Out-of-package graphics backends", for the

@@ -34,6 +34,12 @@ struct gpu_fixture_attachment_initialization {
     uint32_t layer_count;
 };
 
+struct gpu_fixture_buffer_write {
+    uint64_t offset;
+    uint64_t length;
+    bool ordered;
+};
+
 enum class gpu_fixture_command : uint8_t {
     lose_next_submit,
     fail_next_idle,
@@ -63,4 +69,5 @@ enum class gpu_fixture_command : uint8_t {
     limit_pipeline_descriptors,
     disable_bgra8_blending,
     attachment_profile,
+    observe_next_buffer_write,
 };

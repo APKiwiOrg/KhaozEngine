@@ -1,5 +1,7 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Native;
 using Xunit;
@@ -79,43 +81,96 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void PipelineBindRefusesIncompatibleFramebufferBeforeChangingState()
+    public void DrawChecksFramebufferOutputsAndAcceptsEitherBindOrder()
     {
         using var device = Open();
         var factory = device.Factory;
+        const GpuPixelFormat otherFormat = GpuPixelFormat.B8G8R8A8UNorm;
+        const GpuPixelFormat depthFormat = GpuPixelFormat.R32Float;
+        Assert.Contains(GpuTextureUsage.RenderTarget, device.Capabilities.GetAttachmentUsages(otherFormat)!);
+        Assert.Contains(GpuTextureUsage.DepthStencil, device.Capabilities.GetAttachmentUsages(depthFormat)!);
         using var first = factory.CreateTexture(new(2, 2, DrawFormat, GpuTextureUsage.RenderTarget));
-        using var second = factory.CreateTexture(new(2, 2, DrawFormat, GpuTextureUsage.RenderTarget));
-        using var compatible = factory.CreateFramebuffer(null, first);
-        using var incompatible = factory.CreateFramebuffer(null, first, second);
+        using var other = factory.CreateTexture(new(2, 2, otherFormat, GpuTextureUsage.RenderTarget));
+        using var extra = factory.CreateTexture(new(2, 2, DrawFormat, GpuTextureUsage.RenderTarget));
+        using var depth = factory.CreateTexture(new(2, 2, depthFormat, GpuTextureUsage.DepthStencil));
+        using var firstFrame = factory.CreateFramebuffer(null, first);
+        using var otherFrame = factory.CreateFramebuffer(null, other);
+        using var extraFrame = factory.CreateFramebuffer(null, first, extra);
+        using var depthFrame = factory.CreateFramebuffer(depth, first);
+
+        using var source = factory.CreateTexture(new(1, 1, DrawFormat, GpuTextureUsage.Sampled));
+        device.UpdateTexture(source, [255, 0, 0, 255], 0, 0, 1, 1);
         using var shaders = factory.CreateShaders(LoadCompiledProgram());
         using var layout = PipelineLayout(factory, GpuResourceKind.TextureReadOnly);
-        using var pipeline = factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
+        var desc = PipelineDescription(shaders, layout);
+        using var firstPipeline = factory.CreateGraphicsPipeline(desc);
+        desc.Outputs = new(null, otherFormat);
+        using var otherPipeline = factory.CreateGraphicsPipeline(desc);
+        using var set = factory.CreateResourceSet(new(layout, source, device.PointSampler));
         using var commands = factory.CreateCommandList();
 
         commands.Begin();
-        commands.SetFramebuffer(incompatible);
-        var mismatch = Assert.Throws<GpuPipelineOutputsException>(() => commands.SetPipeline(pipeline));
-        Assert.Equal(GpuPipelineOutputsRefusal.FramebufferIncompatible, mismatch.Reason);
-        Assert.Equal("p", mismatch.ParamName);
-        Assert.Equal(1, mismatch.ColourOutputCount);
-        Assert.Equal(2, mismatch.FramebufferColourCount);
-        var unbound = Assert.Throws<GpuRecordingStateException>(() => commands.Draw(3));
-        Assert.Equal(GpuRecordingStateRefusal.GraphicsPipelineNotBound, unbound.Reason);
-        commands.SetFramebuffer(compatible);
-        commands.SetPipeline(pipeline);
-        commands.SetFramebuffer(incompatible);
-        Assert.Throws<GpuPipelineOutputsException>(() => commands.Draw(3));
+        commands.SetGraphicsResourceSet(0, set);
+        commands.SetFramebuffer(firstFrame);
+        commands.SetPipeline(firstPipeline);
+        commands.Draw(3);
+
+        commands.SetPipeline(otherPipeline);
+        var colour = IncompatibleDrawOutputs(commands);
+        Assert.Null(colour.PipelineColourCount);
+        Assert.Null(colour.FramebufferColourCount);
+        Assert.Equal(0u, colour.ColourAttachmentIndex);
+        Assert.Equal(otherFormat, colour.PipelineFormat);
+        Assert.Equal(DrawFormat, colour.FramebufferFormat);
+        commands.SetFramebuffer(otherFrame);
+        commands.Draw(3);
+
+        commands.SetFramebuffer(firstFrame);
+        commands.SetPipeline(firstPipeline);
+        commands.Draw(3);
+        commands.SetFramebuffer(extraFrame);
+        var count = IncompatibleDrawOutputs(commands);
+        Assert.Equal(1, count.PipelineColourCount);
+        Assert.Equal(2, count.FramebufferColourCount);
+        Assert.Null(count.ColourAttachmentIndex);
+        Assert.Null(count.PipelineFormat);
+        Assert.Null(count.FramebufferFormat);
+        commands.SetFramebuffer(depthFrame);
+        var absentDepth = IncompatibleDrawOutputs(commands);
+        Assert.Null(absentDepth.ColourAttachmentIndex);
+        Assert.Null(absentDepth.PipelineFormat);
+        Assert.Equal(depthFormat, absentDepth.FramebufferFormat);
+
+        commands.SetFramebuffer(firstFrame);
+        commands.Draw(3);
         commands.End();
+        device.Submit(commands);
+        device.WaitForIdle();
         AssertValidated(device);
     }
 
-    [NativeFact]
-    public void DrawRefusesASetWithTheWrongLayoutBeforeRendering()
+    static GpuBoundFramebufferException IncompatibleDrawOutputs(IGpuCommandList commands)
     {
-        using var device = Open();
+        var refusal = Assert.Throws<GpuBoundFramebufferException>(() => commands.Draw(3));
+        Assert.Equal(GpuBoundFramebufferRefusal.PipelineOutputsIncompatible, refusal.Reason);
+        Assert.Equal(nameof(IGpuCommandList.Draw), refusal.Command);
+        return refusal;
+    }
+
+    [NativeTheory]
+    [InlineData("on", "missing")]
+    [InlineData("on", "layout")]
+    [InlineData("on", "attachment")]
+    [InlineData("off", "missing")]
+    [InlineData("off", "layout")]
+    [InlineData("off", "attachment")]
+    public void DrawRefusesInvalidBoundResources(string mode, string scenario)
+    {
+        using var device = OpenWithDrawValidation(mode);
         var factory = device.Factory;
         using var source = factory.CreateTexture(new(1, 1, DrawFormat, GpuTextureUsage.Sampled));
-        using var target = factory.CreateTexture(new(2, 2, DrawFormat, GpuTextureUsage.RenderTarget));
+        device.UpdateTexture(source, [255, 0, 0, 255], 0, 0, 1, 1);
+        using var target = factory.CreateTexture(new(2, 2, DrawFormat, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var framebuffer = factory.CreateFramebuffer(null, target);
         using var shaders = factory.CreateShaders(LoadCompiledProgram());
         using var layout = PipelineLayout(factory, GpuResourceKind.TextureReadOnly);
@@ -124,18 +179,95 @@ public sealed partial class CandidateTests
         using var other = factory.CreateResourceLayout(new(
             new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
         using var incorrect = factory.CreateResourceSet(new(other, device.PointSampler));
+        using var feedback = factory.CreateResourceSet(new(layout, target, device.PointSampler));
         using var commands = factory.CreateCommandList();
 
         commands.Begin();
         commands.SetFramebuffer(framebuffer);
         commands.SetPipeline(pipeline);
-        commands.SetGraphicsResourceSet(0, incorrect);
-        Assert.Throws<InvalidOperationException>(() => commands.Draw(3));
+        if (scenario == "attachment")
+        {
+            commands.SetGraphicsResourceSet(0, feedback);
+            var refusal = Assert.Throws<GpuBoundFramebufferException>(() => commands.Draw(3));
+            Assert.Equal(GpuBoundFramebufferRefusal.AttachmentSampled, refusal.Reason);
+            Assert.Equal(nameof(IGpuCommandList.Draw), refusal.Command);
+            Assert.Equal(0u, refusal.Slot);
+            Assert.Equal(0u, refusal.Binding);
+        }
+        else
+        {
+            if (scenario == "layout")
+                commands.SetGraphicsResourceSet(0, incorrect);
+            var refusal = Assert.Throws<GpuRecordingStateException>(() => commands.Draw(3));
+            Assert.Equal(scenario == "missing" ? GpuRecordingStateRefusal.ResourceSetNotBound
+                : GpuRecordingStateRefusal.ResourceSetIncompatible, refusal.Reason);
+            Assert.Equal(GpuBackendKind.VulkanNative, refusal.Backend);
+            Assert.Equal(nameof(IGpuCommandList.Draw), refusal.Command);
+            Assert.Equal(0u, refusal.Slot);
+        }
         commands.SetGraphicsResourceSet(0, correct);
         commands.Draw(3);
         commands.End();
         device.Submit(commands);
         device.WaitForIdle();
+        Assert.Equal(mode == "on", device.ValidationState.Armed);
+        Assert.Equal(0u, device.ValidationState.Errors);
+    }
+
+    static CppGpuDevice OpenWithDrawValidation(string mode)
+    {
+        string? previous = Environment.GetEnvironmentVariable(VulkanValidation.EnvVarName);
+        try
+        {
+            Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, mode);
+            return Assert.IsType<CppGpuDevice>(Open());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, previous);
+        }
+    }
+
+    [NativeFact]
+    public void FullscreenDrawRestoresDynamicStateAcrossSwitches()
+    {
+        using var device = Open();
+        var factory = device.Factory;
+        using var source = factory.CreateTexture(new(1, 2, DrawFormat, GpuTextureUsage.Sampled));
+        device.UpdateTexture(source, [255, 0, 0, 255, 0, 255, 0, 255], 0, 0, 1, 2);
+        using var first = factory.CreateTexture(new(2, 2, DrawFormat, GpuTextureUsage.RenderTarget));
+        using var second = factory.CreateTexture(new(4, 2, DrawFormat, GpuTextureUsage.RenderTarget));
+        using var firstFrame = factory.CreateFramebuffer(null, first);
+        using var secondFrame = factory.CreateFramebuffer(null, second);
+        using var shaders = factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(factory, GpuResourceKind.TextureReadOnly);
+        var desc = PipelineDescription(shaders, layout);
+        using var firstPipeline = factory.CreateGraphicsPipeline(desc);
+        using var secondPipeline = factory.CreateGraphicsPipeline(desc);
+        using var set = factory.CreateResourceSet(new(layout, source, device.PointSampler));
+        using var commands = factory.CreateCommandList();
+
+        commands.Begin();
+        commands.SetFramebuffer(firstFrame);
+        commands.SetPipeline(firstPipeline);
+        commands.SetGraphicsResourceSet(0, set);
+        commands.SetScissorRect(0, 0, 0, 1, 1);
+        commands.Draw(3);
+        commands.SetFullScissorRects();
+        commands.Draw(3);
+        commands.SetScissorRect(0, 0, 0, 1, 1);
+        commands.SetPipeline(secondPipeline);
+        commands.SetFramebuffer(secondFrame);
+        commands.Draw(3);
+        commands.End();
+        device.Submit(commands);
+
+        Assert.Equal(new byte[] { 255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255 },
+            GpuReadback.ToRgba(device, first, 2, 2));
+        Assert.Equal(new byte[] {
+            255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255,
+            0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255 },
+            GpuReadback.ToRgba(device, second, 4, 2));
         AssertValidated(device);
     }
 }

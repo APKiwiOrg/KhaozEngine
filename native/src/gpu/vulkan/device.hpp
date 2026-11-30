@@ -19,6 +19,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <unordered_set>
 
 namespace khaoz::vulkan {
 
@@ -69,7 +70,7 @@ class recording {
     void recycle_uploads() noexcept;
 
     VkCommandBuffer commands{};
-    std::vector<std::shared_ptr<buffer>> buffers;
+    std::unordered_set<std::shared_ptr<buffer>> buffers;
 
   private:
     uint32_t stage(std::span<const std::byte> data, uint32_t alignment);
@@ -78,6 +79,7 @@ class recording {
     void clear_active_attachment(const VkClearAttachment& clear, VkExtent2D extent);
     void begin_rendering();
     void prepare_rendering();
+    void prepare_draw();
     void finish_rendering();
     void flush_graphics_sets(uint32_t count);
 
@@ -86,7 +88,7 @@ class recording {
     rendering_state rendering_;
     graphics_draw_state draw_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
-    std::vector<std::shared_ptr<const void>> retained_resources_;
+    std::unordered_set<std::shared_ptr<const void>> retained_resources_;
     uint32_t upload_offset_{};
     VkCommandPool pool_{};
 };

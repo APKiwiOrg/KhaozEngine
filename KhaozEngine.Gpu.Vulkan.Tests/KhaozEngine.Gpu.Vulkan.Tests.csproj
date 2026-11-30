@@ -5,6 +5,7 @@
     <OutputType>Exe</OutputType>
     <GenerateProgramFile>false</GenerateProgramFile>
     <RootNamespace>KhaozEngine.Tests.Gpu.VulkanCandidate</RootNamespace>
+    <KhaozShaderManifest>Shaders/programs.json</KhaozShaderManifest>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

@@ -29,7 +29,6 @@ class image_layout_tracker {
 
   private:
     struct subresource {
-        VkImage image;
         VkImageAspectFlags aspect;
         uint32_t mip;
         uint32_t layer;
@@ -49,7 +48,8 @@ class image_layout_tracker {
     void emit(VkCommandBuffer commands, uint32_t count, const VkImageMemoryBarrier2* barriers) const;
 
     const VolkDeviceTable& api_;
-    std::unordered_map<subresource, layout_state, subresource_hash> layouts_;
+    using subresource_layouts = std::unordered_map<subresource, layout_state, subresource_hash>;
+    std::unordered_map<VkImage, subresource_layouts> layouts_;
     std::vector<VkImageMemoryBarrier2> barriers_;
 };
 

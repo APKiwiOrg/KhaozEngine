@@ -221,7 +221,7 @@ public sealed partial class SkinnedMeshViewTests
         if (id?.StartsWith("model.", StringComparison.Ordinal) == true) return "colour";
         if (id?.StartsWith("shadow.cascade", StringComparison.Ordinal) == true) return "cascade";
         if (id?.StartsWith("shadow.point", StringComparison.Ordinal) == true) return "point";
-        if (request?.VertexGlsl is ShaderSources.TargetOutlineSkinnedMaskVert or ShaderSources.TargetOutlineMaskVert)
+        if (id is "outline.skinned-full" or "outline.skinned-visible" or "outline.rigid-full" or "outline.rigid-visible")
             return "outline";
         return "unknown";
     }

@@ -35,24 +35,9 @@ namespace KhaozEngine.Tests.Gpu
             // the motion attachment. VulkanShippedVertexLayoutTests builds one to capture them.
             yield return new("FoliageMotion", ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, 15);
             yield return new("FoliageOpaqueMotion", ShaderSources.FoliageMotionVert, ShaderSources.FoliageOpaqueMotionFrag, 10);
-            // The silhouette's base pair is not in this catalog (a gap that predates this plan, see its issue). Its
-            // temporal variant is, with the pipeline and layout rows the binding tests need.
-            yield return new("SilhouetteMotion", ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag);
 
             yield return new("FoliageDepth", ShaderSources.FoliageDepthVert, ShaderSources.ShadowDepthFrag);
             yield return new("FoliageDepthCutout", ShaderSources.FoliageDepthVert, ShaderSources.FoliageDepthCutoutFrag);
-
-            // Render3D target outlines. Rigid masks cut interiors, skinned masks stay uncut, and both share a composite.
-            yield return new("TargetOutlineRigidFull",
-                ShaderSources.TargetOutlineMaskVert, ShaderSources.TargetOutlineRigidFullMaskFrag);
-            yield return new("TargetOutlineRigidVisible",
-                ShaderSources.TargetOutlineMaskVert, ShaderSources.TargetOutlineRigidVisibleMaskFrag);
-            yield return new("TargetOutlineComposite",
-                ShaderSources.FullscreenVert, ShaderSources.TargetOutlineCompositeFrag);
-            yield return new("TargetOutlineSkinnedFull",
-                ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineFullMaskFrag);
-            yield return new("TargetOutlineSkinnedVisible",
-                ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineVisibleMaskFrag);
 
             // Render3D background and water.
             yield return new("Water", ShaderSources.WaterVert, ShaderSources.WaterFrag);

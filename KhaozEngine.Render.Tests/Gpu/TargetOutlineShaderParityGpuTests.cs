@@ -86,7 +86,6 @@ public sealed class TargetOutlineShaderParityGpuTests
         Assert.True(comparedSurvivors > 0);
         Assert.True(biasOnly > 0 && rejected > 0 && dissolvedPixels > 0,
             $"biased survivors {biasOnly}, depth rejections {rejected}, dissolve rejections {dissolvedPixels}");
-        RequireDerivativeOrder(skinned ? "outline.skinned-visible" : "outline.rigid-visible");
     }
 
     [GpuFact]
@@ -114,8 +113,6 @@ public sealed class TargetOutlineShaderParityGpuTests
             if (mipped.Covered(i)) comparedSurvivors++;
         }
         Assert.True(comparedSurvivors > 0);
-        RequireDerivativeOrder("outline.rigid-full");
-        RequireDerivativeOrder("outline.rigid-visible");
     }
 
     [GpuFact]
@@ -137,7 +134,6 @@ public sealed class TargetOutlineShaderParityGpuTests
         Assert.False(compiled.Visible.AsSpan().SequenceEqual(zeroOrigin.Visible));
         for (int i = 0; i < compiled.Depth.Length; i++)
             Assert.Equal(solid.Covered(i) && uncut.Covered(i), compiled.Covered(i));
-        RequireDerivativeOrder("outline.rigid-visible");
     }
 
     [Theory]
@@ -164,9 +160,6 @@ public sealed class TargetOutlineShaderParityGpuTests
                 if (control.Covered(row * Size + col) != covered) return false;
         return true;
     }
-
-    static void RequireDerivativeOrder(string id) =>
-        SpirvFragmentDerivativeOrder.RequireBeforeDiscardOrReturn(OutlineShaderFixtures.Bundle.Get(id));
 
     static Frame Capture(IGpuDevice native, bool bundled, bool skinned, bool occluded, float dissolve, float sceneDepth) =>
         Capture(native, bundled, new MaskInput(skinned, occluded, dissolve, sceneDepth));

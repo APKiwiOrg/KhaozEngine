@@ -3,6 +3,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Render3D.Internal;
 using Vortice.D3DCompiler;
 using Vortice.Direct3D11.Shader;
 using Xunit;
@@ -11,8 +12,8 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class D3D11FxcValidationTests
 {
-    [OutlineFxcTheory, MemberData(nameof(OutlineShaderFixtureTests.Keys), MemberType = typeof(OutlineShaderFixtureTests))]
-    public void OutlineFixtureLinksFxcVaryingsAndTargets(string id, string variant)
+    [OutlineFxcTheory, MemberData(nameof(OutlineShaderBundleTests.Keys), MemberType = typeof(OutlineShaderBundleTests))]
+    public void BundledOutlineLinksFxcVaryingsAndTargets(string id, string variant)
     {
         if (OperatingSystem.IsWindows())
             VerifyOutlineFxcLinkage(id, variant);
@@ -22,7 +23,7 @@ public sealed partial class D3D11FxcValidationTests
     [SupportedOSPlatform("windows")]
     static void VerifyOutlineFxcLinkage(string id, string variant)
     {
-        var program = OutlineShaderFixtures.Bundle.Get(id, variant);
+        var program = Render3DShaderBundle.Get(id, variant);
         var route = OutlineShaderFixtures.Find(id, variant);
         var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
         using var vertex = Compiler.Reflect<ID3D11ShaderReflection>(compiled.VertexDxbc);

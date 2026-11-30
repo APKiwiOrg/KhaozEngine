@@ -31,6 +31,7 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "model"),
             ("KhaozEngine.Render3D", "shadow"),
             ("KhaozEngine.Render3D", "ocean"),
+            ("KhaozEngine.Render3D", "outline"),
             ("KhaozEngine.Render3D", "post"),
             ("KhaozEngine.Render3D", "sky"),
         ];

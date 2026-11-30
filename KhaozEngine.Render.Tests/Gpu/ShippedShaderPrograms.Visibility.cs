@@ -21,14 +21,11 @@ public static partial class ShippedShaderPrograms
         {
             bool lit = program.Name is "Foliage" or "PreparedFoliage" or "PreparedFoliageMotion" or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion"
                 or "FoliageOpaque" or "FoliageOpaqueMotion" or "FoliageMotion";
-            bool preserve = program.Name == "SilhouetteMotion";
-            if (!lit && !preserve) continue;
+            if (!lit) continue;
             yield return new(program.Name + "Visibility", program.VertexGlsl,
                 ShadowVisibilityTargets.Fragment(program.FragmentGlsl,
-                    program.Name.Contains("Motion", StringComparison.Ordinal), preserve), program.WaterVolumeBinding);
+                    program.Name.Contains("Motion", StringComparison.Ordinal)), program.WaterVolumeBinding);
         }
-        yield return new("SilhouetteVisibility", ShaderSources.SilhouetteVert,
-            ShadowVisibilityTargets.Fragment(ShaderSources.SilhouetteFrag, false, preserve: true));
         foreach (ShippedGraphicsProgram program in TemporalDetailPrograms()) yield return program;
     }
 }

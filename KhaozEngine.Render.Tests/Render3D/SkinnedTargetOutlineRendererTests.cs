@@ -421,25 +421,16 @@ public sealed class SkinnedTargetOutlineRendererTests
     static bool IsRigidMask(RecordingGpuCommandList.IndexedDraw draw) =>
         IsRigidFull(draw) || IsRigidVisible(draw);
 
-    static bool IsRigidFull(RecordingGpuCommandList.IndexedDraw draw) => IsPipeline(draw,
-        ShaderSources.TargetOutlineMaskVert, ShaderSources.TargetOutlineRigidFullMaskFrag);
-    static bool IsSkinnedFull(RecordingGpuCommandList.IndexedDraw draw) => IsPipeline(draw,
-        ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineFullMaskFrag);
-    static bool IsRigidVisible(RecordingGpuCommandList.IndexedDraw draw) => IsPipeline(draw,
-        ShaderSources.TargetOutlineMaskVert, ShaderSources.TargetOutlineRigidVisibleMaskFrag);
-    static bool IsSkinnedVisible(RecordingGpuCommandList.IndexedDraw draw) => IsPipeline(draw,
-        ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineVisibleMaskFrag);
+    static bool IsRigidFull(RecordingGpuCommandList.IndexedDraw draw) => IsPipeline(draw, "outline.rigid-full");
+    static bool IsSkinnedFull(RecordingGpuCommandList.IndexedDraw draw) => IsPipeline(draw, "outline.skinned-full");
+    static bool IsRigidVisible(RecordingGpuCommandList.IndexedDraw draw) => IsPipeline(draw, "outline.rigid-visible");
+    static bool IsSkinnedVisible(RecordingGpuCommandList.IndexedDraw draw) => IsPipeline(draw, "outline.skinned-visible");
 
-    static bool IsPipeline(RecordingGpuCommandList.IndexedDraw draw, string vertex, string fragment) =>
-        draw.Pipeline is FakePipeline { Request: { } request }
-        && request.VertexGlsl == vertex && request.FragmentGlsl == fragment;
+    static bool IsPipeline(RecordingGpuCommandList.IndexedDraw draw, string id) =>
+        (draw.Pipeline as FakePipeline)?.Request?.ProgramId == id;
 
     static bool IsOutlineMask(RecordingGpuCommandList.IndexedDraw draw) =>
-        draw.Pipeline is FakePipeline { Request: { } request }
-        && (request.FragmentGlsl == ShaderSources.TargetOutlineFullMaskFrag
-            || request.FragmentGlsl == ShaderSources.TargetOutlineVisibleMaskFrag
-            || request.FragmentGlsl == ShaderSources.TargetOutlineRigidFullMaskFrag
-            || request.FragmentGlsl == ShaderSources.TargetOutlineRigidVisibleMaskFrag);
+        IsRigidMask(draw) || IsSkinnedFull(draw) || IsSkinnedVisible(draw);
 
     static SkinnedGltfMesh Tube() =>
         SkinnedMeshBuilder.BuildTube(0.25f, 2f, 4, 6, 3, Axis.Z);
@@ -556,7 +547,7 @@ public sealed class SkinnedTargetOutlineRendererTests
             uint[] paletteOffsets = binds.Binds.Where(bind => bind.Slot == 2 && bind.Pipeline is FakePipeline
             {
                 Request: { } request
-            } && request.VertexGlsl == ShaderSources.TargetOutlineSkinnedMaskVert)
+            } && (request.ProgramId is "outline.skinned-full" or "outline.skinned-visible"))
                 .Select(bind => bind.DynamicOffset).ToArray();
             return new FrameRecord(tally.Tally, baseline?.Tally ?? new GpuCommandTally(),
                 recording.Uploads.ToArray(), recording.Reads.ToArray(), maskDraws, paletteOffsets,

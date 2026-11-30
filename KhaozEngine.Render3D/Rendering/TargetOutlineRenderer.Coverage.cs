@@ -33,10 +33,10 @@ internal sealed partial class TargetOutlineRenderer
                     ShaderSources.TargetOutlineFullMaskFrag, new(PreciseMath: true));
                 visible = factory.CreateShadersFromSpirv(ShaderSources.CoverageOutlineVert,
                     ShaderSources.TargetOutlineVisibleMaskFrag, new(PreciseMath: true));
-                if (_fullFramebuffer is not null && _visibleFramebuffer is not null)
+                if (_targets is { } targets)
                 {
-                    fullPipeline = BuildCoverageMaskPipeline(factory, full, _fullFramebuffer.Outputs, true, resources.Layout);
-                    visiblePipeline = BuildCoverageMaskPipeline(factory, visible, _visibleFramebuffer.Outputs, false, resources.Layout);
+                    fullPipeline = BuildCoverageMaskPipeline(factory, full, targets.FullFramebuffer.Outputs, true, resources.Layout);
+                    visiblePipeline = BuildCoverageMaskPipeline(factory, visible, targets.VisibleFramebuffer.Outputs, false, resources.Layout);
                 }
                 resources.Reserve(count);
             }
@@ -81,11 +81,12 @@ internal sealed partial class TargetOutlineRenderer
         if (_queue.Exists(static draw => draw.Geometry == QueuedGeometry.Coverage)) _coveragePull.Upload(commands);
     }
 
-    void BuildCoverageMaskPipelines(IGpuResourceFactory factory)
+    (IGpuPipeline? Full, IGpuPipeline? Visible) BuildCoverageMaskPipelines(
+        IGpuResourceFactory factory, ResourceConstruction construction, IGpuFramebuffer full, IGpuFramebuffer visible)
     {
-        if (_coverageRefused || _coveragePull is null || _fullFramebuffer is null || _visibleFramebuffer is null) return;
-        _coverageFullPipeline = BuildCoverageMaskPipeline(factory, _coverageFullShaders, _fullFramebuffer.Outputs, true, _coveragePull.Layout);
-        _coverageVisiblePipeline = BuildCoverageMaskPipeline(factory, _coverageVisibleShaders, _visibleFramebuffer.Outputs, false, _coveragePull.Layout);
+        if (_coverageRefused || _coveragePull is null) return (null, null);
+        return (construction.Own(BuildCoverageMaskPipeline(factory, _coverageFullShaders, full.Outputs, true, _coveragePull.Layout)),
+            construction.Own(BuildCoverageMaskPipeline(factory, _coverageVisibleShaders, visible.Outputs, false, _coveragePull.Layout)));
     }
 
     IGpuPipeline BuildCoverageMaskPipeline(IGpuResourceFactory factory, IGpuShaderSet shaders,

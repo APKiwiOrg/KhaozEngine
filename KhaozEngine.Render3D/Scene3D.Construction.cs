@@ -39,8 +39,8 @@ namespace KhaozEngine.Render3D
             _water = construction.Own(CreateWaterRenderer(gd));
             _depthLines = construction.Own(new Rendering.DepthLineRenderer(gd, _res.ColorDepthFB.Outputs));
             _overlayMeshes = construction.Own(new Rendering.OverlayMeshRenderer(gd, _res.ModelFB.Outputs, _retired));
-            _silhouettes = construction.Own(new Rendering.SilhouetteRenderer(gd, _res.ModelFB.Outputs));
-            _targetOutlines = construction.Own(new Rendering.TargetOutlineRenderer(gd, targetOutput));
+            _silhouettes = construction.Own(new Rendering.SilhouetteRenderer(gd, _res.ModelFB.Outputs, _retired));
+            _targetOutlines = construction.Own(new Rendering.TargetOutlineRenderer(gd, targetOutput, _retired));
             postShaders.Dispose();
             shadow0.CommitAtlas();
             construction.Commit();

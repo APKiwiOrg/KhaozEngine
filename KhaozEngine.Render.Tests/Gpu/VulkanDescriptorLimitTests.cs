@@ -155,7 +155,6 @@ namespace KhaozEngine.Tests.Gpu
 
                 // Render3D/Rendering/OverlayMeshRenderer.cs:54
                 ["OverlayMesh"] = L(U("Draw", V, dynamic: true)),
-                // Render3D/Rendering/SilhouetteRenderer.cs:50-54, both stages read one dynamic-offset window.
                 ["Silhouette"] = L(U("Draw", VF, dynamic: true)),
                 // OverlayRenderer retains the debug layout and appends atmosphere for billboard pipelines only.
                 ["Overlay"] = L(U("U", V)),

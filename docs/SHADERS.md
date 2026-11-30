@@ -49,8 +49,8 @@ the outlines as transparent content. Both programs preserve the alpha of each so
 The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
 with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
-Render3D's remaining GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves target outlines and the
-temporal resolve and its supporting passes. GLSL graphics programs go through `CreateShadersFromSpirv`.
+Render3D's GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves the temporal resolve and
+its supporting passes. GLSL graphics programs go through `CreateShadersFromSpirv`.
 The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Atmosphere and backgrounds
@@ -59,7 +59,7 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The GLSL atmosphere helpers still serve water and GLSL receivers such as ground, foliage and pulled coverage.
+The GLSL atmosphere helpers still serve water and GLSL receivers such as foliage and pulled coverage.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -152,6 +152,22 @@ world-position derivatives before branching and share the lit receiver's shadows
 Tile relief adds a surface array after albedo for mapped normals and roughness. The
 `ground.relief` and `ground.relief-hex` programs and their motion counterparts load on demand.
 Ambient occlusion prepares both relief pipelines for the extended framebuffer when it activates.
+
+### Silhouettes and target outlines
+
+The [outline family](../KhaozEngine.Render3D/Shaders/outline/programs.json) supplies the inverted hull
+through `outline.silhouette` and `outline.silhouette-motion`. The renderer selects the default or
+`visibility3` / `visibility4` variant from the actual base model outputs. The hull blends its color
+and preserves the normal, depth, motion and visibility destinations. Its dynamic draw block and
+interior-cut texture and sampler sit in sets 0 and 1.
+
+The target outline renderer requests the four default rigid and skinned mask programs and
+`outline.composite` on construction. Mask pipelines are built against the actual mask framebuffers.
+Rigid and CPU-skinned draws bind the interior-cut map at set 2. GPU-skinned draws bind the dynamic
+linear palette at set 2. The visible mask stores unbiased depth for the composite and uses the slope
+bias for its hardware depth test. The compiled fragments take derivatives in uniform flow before
+discard and carry those gradients to the texture sample. The precise pulled coverage path uses its
+separate GLSL mask pair and pulling layout.
 
 ### Shadow casters
 

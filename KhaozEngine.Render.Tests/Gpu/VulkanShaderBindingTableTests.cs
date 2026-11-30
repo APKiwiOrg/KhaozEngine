@@ -62,7 +62,6 @@ namespace KhaozEngine.Tests.Gpu
                 ["FoliageOpaque"] = "ModelRenderer foliage opaque",
                 ["FoliageMotion"] = "ModelRenderer foliage motion",
                 ["FoliageOpaqueMotion"] = "ModelRenderer foliage opaque motion",
-                ["SilhouetteMotion"] = "SilhouetteRenderer",
 
                 // Visibility adds fragment outputs and preserves each program's resource layout.
                 ["FoliageVisibility"] = "ModelRenderer foliage",
@@ -73,17 +72,10 @@ namespace KhaozEngine.Tests.Gpu
                 ["FoliageOpaqueVisibility"] = "ModelRenderer foliage opaque",
                 ["FoliageMotionVisibility"] = "ModelRenderer foliage motion",
                 ["FoliageOpaqueMotionVisibility"] = "ModelRenderer foliage opaque motion",
-                ["SilhouetteVisibility"] = "SilhouetteRenderer",
-                ["SilhouetteMotionVisibility"] = "SilhouetteRenderer",
 
                 ["FoliageDepth"] = "FoliageShadowRenderer depth",
                 ["FoliageDepthCutout"] = "FoliageShadowRenderer cutout depth",
 
-                ["TargetOutlineRigidFull"] = "TargetOutlineRenderer rigid full",
-                ["TargetOutlineRigidVisible"] = "TargetOutlineRenderer rigid visible",
-                ["TargetOutlineComposite"] = "TargetOutlineRenderer composite",
-                ["TargetOutlineSkinnedFull"] = "TargetOutlineRenderer skinned full",
-                ["TargetOutlineSkinnedVisible"] = "TargetOutlineRenderer skinned visible",
 
                 ["Water"] = "WaterRenderer",
                 ["WaterClipmap"] = "WaterRenderer",
@@ -291,6 +283,15 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "effects.trail", "visibility3", "TrailRenderer"),
             ("KhaozEngine.Render3D", "effects.trail-motion", "", "TrailRenderer"),
             ("KhaozEngine.Render3D", "effects.trail-motion", "visibility4", "TrailRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette", "", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette", "visibility3", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette-motion", "", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette-motion", "visibility4", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.rigid-full", "", "TargetOutlineRenderer rigid full"),
+            ("KhaozEngine.Render3D", "outline.rigid-visible", "", "TargetOutlineRenderer rigid visible"),
+            ("KhaozEngine.Render3D", "outline.skinned-full", "", "TargetOutlineRenderer skinned full"),
+            ("KhaozEngine.Render3D", "outline.skinned-visible", "", "TargetOutlineRenderer skinned visible"),
+            ("KhaozEngine.Render3D", "outline.composite", "", "TargetOutlineRenderer composite"),
             ("KhaozEngine.Render3D", PostProgramIds.Blit, "", "PixelPostProcess blit"),
             ("KhaozEngine.Render3D", PostProgramIds.Edge, "", "PixelPostProcess edge"),
             ("KhaozEngine.Render3D", PostProgramIds.EdgeTemporal, "", "PixelPostProcess temporal edge"),

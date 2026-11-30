@@ -20,7 +20,6 @@ public sealed class MotionShaderTextTests
         ["SkinnedModelDissolveMotionFrag"] = (ShaderSources.SkinnedModelDissolveMotionFrag,
             ShaderSources.SkinnedModelDissolveFrag, ""),
         ["ModelDissolveMotionFrag"] = (ShaderSources.ModelDissolveMotionFrag, ShaderSources.ModelDissolveFrag, ""),
-        ["SilhouetteMotionFrag"] = (ShaderSources.SilhouetteMotionFrag, ShaderSources.SilhouetteFrag, ""),
     };
 
     public static TheoryData<string> Names()

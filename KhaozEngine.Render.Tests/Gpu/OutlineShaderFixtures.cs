@@ -10,8 +10,6 @@ internal static class OutlineShaderFixtures
     internal sealed record Route(string Id, string Variant, string Vertex, string Fragment,
         int VertexInputs, int FragmentVaryings);
 
-    internal static GpuShaderBundle Bundle { get; } = GpuShaderBundle.FromAssembly(typeof(OutlineShaderFixtures).Assembly);
-
     internal static IReadOnlyList<Route> Routes { get; } =
     [
         new("outline.silhouette", "", ShaderSources.SilhouetteVert, ShaderSources.SilhouetteFrag, 2, 1),

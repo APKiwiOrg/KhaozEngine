@@ -8,6 +8,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-01
 
+- Entity silhouettes and rigid and skinned target outlines load compiled Slang shaders on Vulkan, Metal
+  and Direct3D 11. Silhouettes preserve motion and visibility buffers, and target masks calculate their
+  depth slope and material gradients before discarding pixels. [Shader programs](docs/SHADERS.md#silhouettes-and-target-outlines)
 - Width-bounded swing guides form a collision sheet from their roots to their virtual tips. Capsules and
   lower-layer chains can contact the cloth between guides. A detected crossing keeps its opening side
   while the row solves guide lengths and local contact. [Attachment motion](docs/design/ATTACHMENT-MOTION-DESIGN.md)

@@ -35,16 +35,18 @@ internal sealed class EffectModelPipelines : IDisposable
     internal bool HoldsMotionShaders => _motion is not null;
 
     internal void Initialize(IGpuShaderSet shaders, Func<IGpuShaderSet, IGpuPipeline> primary,
-        Func<IGpuShaderSet, IGpuPipeline>? secondary = null)
-        => _active = EffectPipelineSet.Build(shaders, primary, secondary);
+        Func<IGpuShaderSet, IGpuPipeline>? secondary = null, Action<IDisposable>? releaseOnRollback = null)
+        => _active = EffectPipelineSet.Build(shaders, primary, secondary, releaseOnRollback);
 
     internal void Rebuild(in GpuOutputDescription outputs, GpuRetireQueue? retired, Func<IGpuShaderSet, IGpuPipeline> primary,
         Func<IGpuShaderSet, IGpuPipeline>? secondary = null)
     {
-        using var construction = new ResourceConstruction();
+        var rollback = ConstructionRollback.ReleaseThrough(retired);
+        using var construction = new ResourceConstruction(releaseOnRollback: rollback);
         IGpuShaderSet? pendingMotion = _motion;
         var candidate = _variants.Select(outputs, _ordinaryId, _motionId, () => _ordinary!,
-            () => pendingMotion ??= construction.Own(Create(_motionId)), shaders => EffectPipelineSet.Build(shaders, primary, secondary));
+            () => pendingMotion ??= construction.Own(Create(_motionId)),
+            shaders => EffectPipelineSet.Build(shaders, primary, secondary, rollback), rollback);
         construction.Commit();
         _motion = pendingMotion;
         var release = new ResourceRelease();

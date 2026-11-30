@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Tests.Gpu;
 
 internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool bundled) : IGpuDevice, IGpuResourceFactory
 {
-    readonly Dictionary<IGpuShaderSet, OutlineShaderFixtures.Route> _compiledSets = [];
+    readonly Dictionary<IGpuShaderSet, GpuShaderProgram> _compiledSets = [];
     readonly HashSet<(string Id, string Variant)> _compiledPipelines = [];
 
     internal IReadOnlySet<(string Id, string Variant)> CompiledPipelines => _compiledPipelines;
@@ -57,18 +57,24 @@ internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool bundled
         return device.Factory.CreateResourceSet(d);
     }
 
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment)
+    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) =>
+        device.Factory.CreateShadersFromSpirv(vertex, fragment);
+
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
-        var route = bundled
-            ? OutlineShaderFixtures.Routes.SingleOrDefault(route => route.Vertex == vertex && route.Fragment == fragment)
-            : null;
-        if (route is null) return device.Factory.CreateShadersFromSpirv(vertex, fragment);
-        var set = device.Factory.CreateShaders(OutlineShaderFixtures.Bundle.Get(route.Id, route.Variant));
-        _compiledSets.Add(set, route);
+        if (!program.Id.StartsWith("outline.", StringComparison.Ordinal)) return device.Factory.CreateShaders(program);
+        if (!bundled)
+        {
+            var legacy = OutlineShaderFixtures.Find(program.Id, program.Variant);
+            return device.Factory.CreateShadersFromSpirv(legacy.Vertex, legacy.Fragment);
+        }
+
+        Xunit.Assert.Same(Render3DShaderBundle.Get(program.Id, program.Variant), program);
+        var set = device.Factory.CreateShaders(program);
+        _compiledSets.Add(set, program);
         return set;
     }
 
-    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => device.Factory.CreateShaders(program);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => device.Factory.CreateComputeShaderFromSpirv(source);
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
     {

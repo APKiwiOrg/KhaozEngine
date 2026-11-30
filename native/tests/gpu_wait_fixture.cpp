@@ -503,6 +503,19 @@ VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDep
     find<PFN_vkCmdPipelineBarrier2>(held_device, "vkCmdPipelineBarrier2")(command, dependency);
 }
 
+bool orders_uniform_copy(const VkBufferMemoryBarrier2& barrier, VkBuffer target, const VkBufferCopy& write) {
+    constexpr auto fragment_stages = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT |
+                                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    constexpr auto copy_stages =
+        VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    constexpr auto uniform_reads = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_MEMORY_READ_BIT;
+    constexpr auto transfer_writes = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+    return barrier.buffer == target && barrier.offset == write.dstOffset && barrier.size == write.size &&
+           barrier.srcQueueFamilyIndex == barrier.dstQueueFamilyIndex &&
+           (barrier.srcStageMask & fragment_stages) != 0 && (barrier.srcAccessMask & uniform_reads) != 0 &&
+           (barrier.dstStageMask & copy_stages) != 0 && (barrier.dstAccessMask & transfer_writes) != 0;
+}
+
 // Vulkan fixes the source and destination parameter types for this entry.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source, VkBuffer target, uint32_t count,
@@ -513,12 +526,7 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
             const auto& write = regions[0];
             const bool ordered = command == write_observer.command &&
                                  std::ranges::any_of(write_observer.barriers, [&](const auto& barrier) {
-                                     return barrier.buffer == target && barrier.offset == write.dstOffset &&
-                                            barrier.size == write.size &&
-                                            (barrier.srcStageMask & VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT) != 0 &&
-                                            (barrier.srcAccessMask & VK_ACCESS_2_UNIFORM_READ_BIT) != 0 &&
-                                            (barrier.dstStageMask & VK_PIPELINE_STAGE_2_COPY_BIT) != 0 &&
-                                            (barrier.dstAccessMask & VK_ACCESS_2_TRANSFER_WRITE_BIT) != 0;
+                                     return orders_uniform_copy(barrier, target, write);
                                  });
             write_observer.result = {write.dstOffset, write.size, ordered};
             write_observer.armed = false;

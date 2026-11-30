@@ -1,9 +1,14 @@
+#if defined(DRAW_SAMPLED)
+[[vk::binding(0, 2)]] SamplerState pointSampler;
+[[vk::binding(1, 2)]] Texture2D<float4> source;
+#else
 struct Tint
 {
     float4 colour;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Tint> tint;
+#endif
 
 uint vertexIndex(uint vertexId)
 {
@@ -27,5 +32,9 @@ float4 vertexMain(uint vertexId : SV_VertexID) : SV_Position
 [shader("fragment")]
 float4 fragmentMain() : SV_Target0
 {
+#if defined(DRAW_SAMPLED)
+    return source.SampleLevel(pointSampler, float2(0.5, 0.5), 0.0);
+#else
     return tint.colour;
+#endif
 }

@@ -1,5 +1,7 @@
 {
   "programs": [
-    { "id": "draw-uniform", "source": "drawUniform.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+    { "id": "draw-uniform", "source": "drawUniform.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "draw-sampled", "source": "drawUniform.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "", "defines": { "DRAW_SAMPLED": "1" } }] }
   ]
 }

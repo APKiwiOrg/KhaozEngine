@@ -58,34 +58,24 @@ khaoz_gpu_handle uniform_layout(khaoz_gpu_handle owner, uniform_mode mode) {
     return layout;
 }
 
+struct draw_target {
+    khaoz_gpu_handle texture{};
+    khaoz_gpu_handle staging{};
+    khaoz_gpu_handle framebuffer{};
+};
+
 struct fullscreen_fixture {
     headless device{sync_request()};
     static constexpr uint32_t width = 3;
     static constexpr uint32_t height = 2;
-    khaoz_gpu_handle target{};
-    khaoz_gpu_handle staging{};
-    khaoz_gpu_handle framebuffer{};
+    draw_target output;
     khaoz_gpu_handle pipeline{};
     khaoz_gpu_handle constants{};
     khaoz_gpu_handle set{};
 
     explicit fullscreen_fixture(uniform_mode mode = uniform_mode::dynamic_uniform) {
         const bool dual = mode == uniform_mode::two_dynamic_uniforms;
-        khaoz_gpu_texture_desc image{sizeof(image),
-                                     KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                     width,
-                                     height,
-                                     1,
-                                     1,
-                                     rgba,
-                                     abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET),
-                                     1,
-                                     0};
-        target = device.texture(image);
-        image.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
-        staging = device.texture(image);
-        const khaoz_gpu_framebuffer_desc frame{sizeof(frame), KHAOZ_GPU_DESCRIPTOR_VERSION, &target, 1, 0};
-        ok(khaoz_gpu_framebuffer_create(device.id, &frame, &framebuffer, nullptr));
+        output = create_target();
 
         const auto layout = uniform_layout(device.id, mode);
         const khaoz_gpu_buffer_desc buffer{sizeof(buffer), KHAOZ_GPU_DESCRIPTOR_VERSION,
@@ -117,14 +107,38 @@ struct fullscreen_fixture {
         ok(khaoz_gpu_graphics_pipeline_create(device.id, &graphics, &pipeline, nullptr));
     }
 
+    draw_target create_target() const {
+        khaoz_gpu_texture_desc image{sizeof(image),
+                                     KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                     width,
+                                     height,
+                                     1,
+                                     1,
+                                     rgba,
+                                     abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET),
+                                     1,
+                                     0};
+        draw_target target;
+        target.texture = device.texture(image);
+        image.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
+        target.staging = device.texture(image);
+        const khaoz_gpu_framebuffer_desc frame{sizeof(frame), KHAOZ_GPU_DESCRIPTOR_VERSION, &target.texture, 1, 0};
+        ok(khaoz_gpu_framebuffer_create(device.id, &frame, &target.framebuffer, nullptr));
+        return target;
+    }
+
+    void bind_target(khaoz_gpu_handle commands, const draw_target& target) const {
+        ok(khaoz_gpu_commands_set_framebuffer(device.id, commands, target.framebuffer, nullptr, nullptr));
+        ok(khaoz_gpu_commands_set_pipeline(device.id, commands, pipeline, nullptr));
+    }
+
     khaoz_gpu_handle begin() const {
         const auto commands = device.recording();
         ok(khaoz_gpu_commands_update_buffer(device.id, commands, constants, 0, red_uniform.data(), sizeof(red_uniform),
                                             nullptr));
         ok(khaoz_gpu_commands_update_buffer(device.id, commands, constants, second_window, green_uniform.data(),
                                             sizeof(green_uniform), nullptr));
-        ok(khaoz_gpu_commands_set_framebuffer(device.id, commands, framebuffer, nullptr, nullptr));
-        ok(khaoz_gpu_commands_set_pipeline(device.id, commands, pipeline, nullptr));
+        bind_target(commands, output);
         return commands;
     }
 
@@ -139,15 +153,21 @@ struct fullscreen_fixture {
 
     void draw(khaoz_gpu_handle commands) const { ok(record_draw(commands, nullptr)); }
 
-    void verify_pixels(khaoz_gpu_handle commands, std::span<const pixel, size_t{width} * height> expected) {
-        ok(khaoz_gpu_commands_copy_texture(device.id, commands, target, staging, nullptr, nullptr));
+    void copy_to_staging(khaoz_gpu_handle commands, const draw_target& target) const {
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, target.texture, target.staging, nullptr, nullptr));
+    }
+
+    void submit_and_wait(khaoz_gpu_handle commands) const {
         ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
         ok(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr));
         uint32_t completed{};
         ok(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr));
         REQUIRE(completed == 1);
+    }
+
+    void check_pixels(const draw_target& target, std::span<const pixel, size_t{width} * height> expected) const {
         khaoz_gpu_texture_mapping mapped{};
-        ok(khaoz_gpu_texture_try_map(device.id, staging, 0, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
+        ok(khaoz_gpu_texture_try_map(device.id, target.staging, 0, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
         REQUIRE(mapped.data != nullptr);
         const auto pixels = std::span(static_cast<const uint8_t*>(mapped.data), mapped.size_bytes);
         const size_t pitch = mapped.row_pitch;
@@ -163,7 +183,13 @@ struct fullscreen_fixture {
                 CHECK(std::ranges::equal(actual, expected[y * width + x]));
             }
         }
-        ok(khaoz_gpu_texture_unmap(device.id, staging, nullptr));
+        ok(khaoz_gpu_texture_unmap(device.id, target.staging, nullptr));
+    }
+
+    void verify_pixels(khaoz_gpu_handle commands, std::span<const pixel, size_t{width} * height> expected) {
+        copy_to_staging(commands, output);
+        submit_and_wait(commands);
+        check_pixels(output, expected);
         device.verify_and_close();
     }
 };
@@ -265,6 +291,7 @@ TEST_SUITE("GpuWait") {
         const wait_control control;
         control.invoke(gpu_fixture_command::require_sync_validation);
         fullscreen_fixture fixture;
+        const auto later_output = fixture.create_target();
         const auto first = fixture.begin();
         fixture.bind(first, second_window);
         fixture.draw(first);
@@ -283,9 +310,19 @@ TEST_SUITE("GpuWait") {
         const auto write = control.buffer_write();
         CHECK(write.offset == second_window);
         CHECK(write.length == sizeof(red_uniform));
-        CHECK(write.ordered);
-        const std::array expected{green, green, green, green, green, green};
-        fixture.verify_pixels(second, expected);
+        REQUIRE(write.ordered);
+        fixture.bind_target(second, later_output);
+        fixture.bind(second, second_window);
+        fixture.draw(second);
+        fixture.copy_to_staging(second, fixture.output);
+        fixture.copy_to_staging(second, later_output);
+        fixture.submit_and_wait(second);
+
+        const std::array earlier{green, green, green, green, green, green};
+        const std::array later{red, red, red, red, red, red};
+        fixture.check_pixels(fixture.output, earlier);
+        fixture.check_pixels(later_output, later);
+        fixture.device.verify_and_close();
     }
 }
 #endif

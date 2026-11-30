@@ -362,7 +362,7 @@ because it requires no pipeline binding.
 | `khaoz.motion` | Defines the motion frame block, previous-clip and bone transforms, and UV motion encoding. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
 | `khaoz.shadowcaster` | Shares caster vertex inputs, skinning and dissolve tests. |
-| `khaoz.shadowvisibility` | Evaluates shadow visibility and shadowed atmosphere fog. |
+| `khaoz.shadowvisibility` | Shares cascade projection and PCF between lit models and the water column. Evaluates shadow visibility and shadowed atmosphere fog. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |
 | `khaoz.watervolumes` | Decodes water volume records and evaluates underwater key lighting and caustics. |
 

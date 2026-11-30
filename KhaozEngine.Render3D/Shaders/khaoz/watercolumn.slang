@@ -23,11 +23,7 @@ bool waterColumnProject(WaterColumnFrame frame, int i, float3 position, float3 n
     uv = float2(0.0);
     depth = 0.0;
     if (clip.w <= 0.0) return false;
-    float3 projected = clip.xyz / clip.w;
-    uv = projected.xy * 0.5 + 0.5;
-    uv.y = 1.0 - uv.y;
-    depth = projected.z;
-    return !(uv.x < margin || uv.x > 1.0 - margin || uv.y < margin || uv.y > 1.0 - margin || depth < 0.0 || depth > 1.0);
+    return !projectCascadeOutsideBounds(clip, margin, uv, depth);
 }
 
 float waterColumnCompare(Texture2D<float4> atlas, SamplerState shadowSampler, int cascade, int count, float2 uv, float depth, float texelStep, bool surface)

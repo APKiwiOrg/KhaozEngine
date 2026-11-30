@@ -399,7 +399,9 @@ created only for the first opted-in column frame, so scenes and frames without w
 resources. Later replacements retain deferred retirement. The colour source is released in the existing water
 disposal stage, after its water sets, preserving the later scene disposal stages.
 
-The compiled water column reads the model frame's shadow prefix and uses the shared cascade PCF helper.
+The compiled water column reads the model frame's shadow prefix. Both compiled receivers use the same
+clip-space projection, Y flip, atlas margin and depth checks, and cascade PCF. Each receiver transforms
+its own offset sample into clip space and rejects non-positive W before projecting.
 The Slang and remaining GLSL receivers follow the same cascade coverage and blend policy. The water
 refraction module provides the refractive index and sun-travel function. The [bundle tables](SHADERS.md#bundle-hashes)
 pin the SPIR-V, MSL and HLSL payloads for compiled programs. The GLSL source and emission tables pin

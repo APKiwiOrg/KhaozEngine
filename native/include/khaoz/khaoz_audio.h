@@ -165,6 +165,12 @@ enum khaoz_audio_device_backend_code {
     KHAOZ_AUDIO_DEVICE_ALSA = 5
 };
 
+typedef struct khaoz_audio_output_status {
+    uint64_t generation;
+    khaoz_audio_device_backend backend;
+    uint32_t reserved;
+} khaoz_audio_output_status;
+
 typedef struct khaoz_audio_status {
     uint64_t frames_mixed;
     uint64_t sink_frames;
@@ -203,6 +209,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_music_stop(khaoz_audio_context con
 /* Pass a null descriptor for a status query. Output loss does not reset playback state or PCM counters. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_update(khaoz_audio_context context, const khaoz_audio_update_desc* desc,
                                                      khaoz_audio_status* status);
+/* The generation advances once per successful output start and stays current during device loss. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_query_output(khaoz_audio_context context,
+                                                           khaoz_audio_output_status* status);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_clip_load(khaoz_audio_context context,
                                                         const khaoz_audio_decoder_desc* desc,
                                                         khaoz_audio_clip_result* result);

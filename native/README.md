@@ -108,16 +108,18 @@ and disables SDL camera and sensor subsystems.
 
 `khaoz_audio_create_default` starts the mixer and follows the default playback device.
 `khaoz_audio_update` reports device availability and the output backend along with playback state
-and PCM counters. `khaoz_audio_create` continues to create a device-free context.
+and PCM counters. `khaoz_audio_query_output` returns the backend and the generation of the last
+successful start in one snapshot. `khaoz_audio_create` continues to create a device-free context.
 The output prefers WASAPI on Windows, Core Audio on macOS and PulseAudio-compatible playback
-on Linux, falling back to the ALSA default PCM on Linux. The ALSA default name resolves when the
-device opens. Endpoint loss or stop triggers another open.
+on Linux, falling back to the ALSA default PCM. The follower checks changes to the ALSA routing
+configuration while the incumbent device runs, since its virtual default PCM name stays the same.
+A change reopens the route. Endpoint loss or stop also triggers another open.
 
-The follower opens and closes output on its own thread. It quiesces the old callback before
-the new device consumes the same bounded ring. The callback requests 48 kHz interleaved float
-stereo and copies or zero-fills frames. Miniaudio handles device-format conversion.
-The device path leaves the retained PCM and mixer state intact. A failed open is retried while
-the context lives. Destroy joins the follower and releases the device before destroying the mixer.
+The follower opens and closes output on its own thread. WASAPI, ALSA and PulseAudio stop before
+device uninitialization so a blocked backend loop wakes and its callback exits. A candidate receives
+silence until its start succeeds. It then consumes the retained PCM at 48 kHz interleaved float
+stereo, with miniaudio handling device-format conversion. The context retries a failed open
+while it lives. Destroy joins the follower and releases the device before destroying the mixer.
 
 ## ABI ownership
 

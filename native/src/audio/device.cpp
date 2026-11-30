@@ -1,4 +1,6 @@
+#include "alsa_route_probe.hpp"
 #include "audio_context.hpp"
+#include "playback_routes.hpp"
 
 #include <miniaudio.h>
 
@@ -25,31 +27,28 @@ std::optional<ma_device_id> default_playback(ma_context& context) noexcept {
     const auto result = ma_context_enumerate_devices(
         &context,
         [](ma_context*, ma_device_type type, const ma_device_info* info, void* destination) -> ma_bool32 {
-            if (type == ma_device_type_capture) {
-                return MA_FALSE;
-            }
-            if (info->isDefault != MA_FALSE) {
-                *static_cast<std::optional<ma_device_id>*>(destination) = info->id;
-                return MA_FALSE;
-            }
-            return MA_TRUE;
+            return continue_playback_search(type == ma_device_type_playback, info->isDefault != MA_FALSE, info->id,
+                                            *static_cast<std::optional<ma_device_id>*>(destination))
+                       ? MA_TRUE
+                       : MA_FALSE;
         },
         &id);
     return result == MA_SUCCESS ? id : std::nullopt;
 }
 
 class DesktopOutput final : public OutputDevice {
-    Mixer& mixer_;
+    OutputSink* sink_ = nullptr;
     ma_context context_{};
     ma_device device_;
     std::optional<ma_device_id> endpoint_;
+    std::optional<std::string> alsa_route_;
     std::atomic<bool> interrupted_{false};
     bool context_open_ = false;
     bool device_open_ = false;
 
     static void render(ma_device* device, void* output, const void*, ma_uint32 frames) noexcept {
         auto& current = *static_cast<DesktopOutput*>(device->pUserData);
-        current.mixer_.consume({static_cast<float*>(output), static_cast<size_t>(frames) * KHAOZ_AUDIO_MIX_CHANNELS});
+        current.sink_->consume({static_cast<float*>(output), static_cast<size_t>(frames) * KHAOZ_AUDIO_MIX_CHANNELS});
     }
 
     static void notify(const ma_device_notification* event) noexcept {
@@ -65,8 +64,9 @@ class DesktopOutput final : public OutputDevice {
             return false;
         }
 
-        // ALSA exposes a virtual default PCM name which is resolved when it opens.
-        if (backend != ma_backend_alsa) {
+        if (backend == ma_backend_alsa) {
+            alsa_route_ = read_alsa_route(context_);
+        } else {
             endpoint_ = default_playback(context_);
             if (!endpoint_) {
                 return false;
@@ -88,14 +88,18 @@ class DesktopOutput final : public OutputDevice {
     }
 
   public:
-    explicit DesktopOutput(Mixer& mixer) : mixer_(mixer) {}
-    ~DesktopOutput() override { close(); }
+    ~DesktopOutput() override {
+        quiesce();
+        close();
+    }
 
-    khaoz_audio_device_backend open() noexcept override {
+    khaoz_audio_device_backend open(OutputSink& sink) noexcept override {
+        sink_ = &sink;
         for (const auto& backend : backends) {
             if (open_backend(backend.driver)) {
                 return backend.reported;
             }
+            quiesce();
             close();
         }
         return KHAOZ_AUDIO_DEVICE_UNAVAILABLE;
@@ -105,11 +109,18 @@ class DesktopOutput final : public OutputDevice {
         if (interrupted_.load(std::memory_order_acquire) || ma_device_get_state(&device_) != ma_device_state_started) {
             return true;
         }
-        if (!endpoint_) {
-            return false;
+        if (context_.backend == ma_backend_alsa) {
+            return alsa_route_changed(alsa_route_, read_alsa_route(context_));
         }
         const auto latest = default_playback(context_);
-        return !latest || ma_device_id_equal(&*latest, &*endpoint_) == MA_FALSE;
+        return !latest || !endpoint_ || ma_device_id_equal(&*latest, &*endpoint_) == MA_FALSE;
+    }
+
+    void quiesce() noexcept override {
+        // In this pin, only synchronous backends supply a wake callback. Stop calls it before the worker joins.
+        if (device_open_ && context_.callbacks.onDeviceDataLoopWakeup != nullptr) {
+            ma_device_stop(&device_);
+        }
     }
 
     void close() noexcept override {
@@ -122,6 +133,7 @@ class DesktopOutput final : public OutputDevice {
             context_open_ = false;
         }
         endpoint_.reset();
+        alsa_route_.reset();
     }
 };
 
@@ -129,7 +141,7 @@ class DesktopOutput final : public OutputDevice {
 
 std::shared_ptr<AudioContext> make_default_audio_context() {
     auto context = std::make_shared<AudioContext>(WorkerMode::threaded);
-    context->output = std::make_unique<OutputFollower>(std::make_unique<DesktopOutput>(context->mixer));
+    context->output = std::make_unique<OutputFollower>(context->mixer, std::make_unique<DesktopOutput>());
     context->output->start();
     return context;
 }

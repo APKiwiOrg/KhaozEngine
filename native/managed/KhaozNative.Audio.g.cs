@@ -213,6 +213,18 @@ internal enum khaoz_audio_device_backend_code
     KHAOZ_AUDIO_DEVICE_ALSA = 5,
 }
 
+internal partial struct khaoz_audio_output_status
+{
+    [NativeTypeName("uint64_t")]
+    public ulong generation;
+
+    [NativeTypeName("khaoz_audio_device_backend")]
+    public uint backend;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
 internal partial struct khaoz_audio_status
 {
     [NativeTypeName("uint64_t")]
@@ -305,6 +317,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_audio_update(khaoz_audio_context context, [NativeTypeName("const khaoz_audio_update_desc *")] khaoz_audio_update_desc* desc, khaoz_audio_status* status);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_audio_query_output(khaoz_audio_context context, khaoz_audio_output_status* status);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

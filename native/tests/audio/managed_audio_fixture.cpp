@@ -28,7 +28,7 @@ bool no_device_requested() noexcept {
 
 std::shared_ptr<khaoz::audio::AudioContext> khaoz::audio::make_default_audio_context() {
     auto context = std::make_shared<AudioContext>(WorkerMode::manual, can_detach);
-    auto output = std::make_unique<tests::ModeledOutput>(context->mixer);
+    auto output = std::make_unique<tests::ModeledOutput>();
 #if defined(_WIN32)
     output->requested = KHAOZ_AUDIO_DEVICE_WASAPI;
 #elif defined(__linux__)
@@ -39,7 +39,7 @@ std::shared_ptr<khaoz::audio::AudioContext> khaoz::audio::make_default_audio_con
     }
     fixture.output = output.get();
     fixture.context = context;
-    context->output = std::make_unique<OutputFollower>(std::move(output));
+    context->output = std::make_unique<OutputFollower>(context->mixer, std::move(output));
     context->output->poll();
     return context;
 }
@@ -57,6 +57,8 @@ extern "C" KHAOZ_API uint32_t KHAOZ_CALL khaoz_audio_fixture_step(float* samples
 
 extern "C" KHAOZ_API void KHAOZ_CALL khaoz_audio_fixture_output(khaoz_audio_device_backend backend) {
     if (const auto context = fixture.context.lock()) {
+        if (backend == fixture.output->requested)
+            ++fixture.output->route_epoch;
         fixture.output->requested = backend;
         context->output->poll();
     }

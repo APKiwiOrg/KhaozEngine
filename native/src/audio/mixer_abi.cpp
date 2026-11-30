@@ -137,6 +137,15 @@ khaoz_status KHAOZ_CALL khaoz_audio_update(khaoz_audio_context context, const kh
     });
 }
 
+khaoz_status KHAOZ_CALL khaoz_audio_query_output(khaoz_audio_context context, khaoz_audio_output_status* status) {
+    return control(context, status, [](AudioContext& active, khaoz_audio_output_status& output) -> khaoz_status {
+        if (active.output) {
+            output = active.output->status();
+        }
+        return KHAOZ_OK;
+    });
+}
+
 khaoz_status KHAOZ_CALL khaoz_audio_clip_load(khaoz_audio_context context, const khaoz_audio_decoder_desc* desc,
                                               khaoz_audio_clip_result* result) {
     return control(context, result, [&](AudioContext& active, khaoz_audio_clip_result& output) -> khaoz_status {

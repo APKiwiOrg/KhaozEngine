@@ -7,6 +7,7 @@ khaoz_audio_destroy
 khaoz_audio_music_start
 khaoz_audio_music_stop
 khaoz_audio_update
+khaoz_audio_query_output
 khaoz_audio_clip_load
 khaoz_audio_clip_unload
 khaoz_audio_one_shot

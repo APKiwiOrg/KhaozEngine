@@ -22,6 +22,9 @@ public sealed class AudioDeviceFollowerTests(ITestOutputHelper output)
     public async Task NativeOutputRecoversWithTheSamePlayback() => output.WriteLine(await NativeAudioProbe.Run("restart"));
 
     [NativeFact]
+    public Task NativeSameBackendRecoveryReportsOnce() => NativeAudioProbe.Run("same-backend");
+
+    [NativeFact]
     public Task NativePrimeChecksTheFirstMusicExtensionAndRejectsEmptyTracks() => NativeAudioProbe.Run("prime");
 
     [NativeFact]

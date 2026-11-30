@@ -68,6 +68,7 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
             case "capacity": fixture.Capacity(files); break;
             case "release": fixture.Release(files); break;
             case "restart": fixture.Restart(files); break;
+            case "same-backend": fixture.SameBackendRecovery(); break;
             case "gain": fixture.BusGain(files); break;
             case "prime": Prime(files); break;
             case "missing": MissingDevice(files); break;
@@ -151,6 +152,21 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
         Assert.Equal(0.0625f + 1f / 4096, Step()[0]);
         Assert.Equal(0.03125f + 257f / 4096, Step()[0]);
         Console.WriteLine($"{RuntimeInformation.RuntimeIdentifier} modeled output. {string.Join(" ", logger.Entries.Select(entry => entry.Message))}");
+    }
+
+    private void SameBackendRecovery()
+    {
+        var logger = new AudioLoopLogger();
+        using var audio = new AudioSystem(logger: logger);
+        uint backend = OperatingSystem.IsWindows() ? 2u : OperatingSystem.IsMacOS() ? 3u : 4u;
+        int InfoReports() => logger.Entries.Count(entry => entry.Level == LogLevel.Info);
+        int initial = InfoReports();
+        Assert.True(initial > 0);
+        Output(backend);
+        audio.Update();
+        Assert.Equal(initial + 1, InfoReports());
+        audio.Update();
+        Assert.Equal(initial + 1, InfoReports());
     }
 
     private void BusGain(AudioTestFiles files)

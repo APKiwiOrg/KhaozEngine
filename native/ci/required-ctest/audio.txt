@@ -5,3 +5,4 @@ audio.Mp3Stream
 audio.Mixer
 audio.MixerThreadedCancellation
 audio.OutputFollower
+audio.OutputFollowerWorker

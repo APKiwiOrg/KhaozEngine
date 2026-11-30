@@ -1,8 +1,10 @@
-target_sources(khaoz_native_tests PRIVATE audio_streaming.cpp audio_mp3_stream.cpp audio_mixer.cpp)
+target_sources(khaoz_native_tests PRIVATE audio_streaming.cpp audio_mp3_stream.cpp audio_mixer.cpp audio_output_worker.cpp)
 khaoz_add_doctest(audio.Mixer 13 --test-suite=audio-mixer)
 khaoz_add_doctest(audio.MixerThreadedCancellation 1 --test-suite=audio-mixer-worker)
 set_tests_properties(audio.MixerThreadedCancellation PROPERTIES TIMEOUT 90)
-khaoz_add_doctest(audio.OutputFollower 1 --test-suite=audio-output)
+khaoz_add_doctest(audio.OutputFollower 4 --test-suite=audio-output)
+khaoz_add_doctest(audio.OutputFollowerWorker 1 --test-suite=audio-output-worker)
+set_tests_properties(audio.OutputFollowerWorker PROPERTIES TIMEOUT 30)
 khaoz_add_doctest(audio.Mp3Stream 2 --test-suite=audio-mp3)
 khaoz_add_doctest(audio.Streaming 1 --test-suite=audio-streaming)
 

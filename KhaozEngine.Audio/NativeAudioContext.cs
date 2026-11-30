@@ -12,6 +12,7 @@ internal sealed unsafe class NativeAudioContext : SafeHandle
 {
     private readonly ILogger _logger;
     private khaoz_audio_device_backend_code _backend;
+    private ulong _outputGeneration;
 
     private NativeAudioContext(ILogger logger) : base(0, ownsHandle: true) => _logger = logger;
 
@@ -53,8 +54,8 @@ internal sealed unsafe class NativeAudioContext : SafeHandle
                     $"Creating the native mixer returned status {created}.");
             owner.SetHandle(unchecked((nint)token.token));
 
-            var status = owner.Update(null);
-            if (status.device_available == 0)
+            var status = owner.QueryOutput();
+            if ((khaoz_audio_device_backend_code)status.backend is KHAOZ_AUDIO_DEVICE_UNAVAILABLE or KHAOZ_AUDIO_DEVICE_DISABLED)
                 throw Refuse(runtime, NativeAudioFailureReason.DeviceUnavailable, "No default playback device is available.");
 
             owner.RecordOutput(status);
@@ -76,14 +77,23 @@ internal sealed unsafe class NativeAudioContext : SafeHandle
         string detail, Exception? inner = null)
         => new(reason, runtime.RuntimeIdentifier, runtime.ExpectedAbi, runtime.ActualAbi, detail, inner);
 
-    internal void PollOutput() => RecordOutput(Update(null));
+    internal void PollOutput() => RecordOutput(QueryOutput());
 
-    private void RecordOutput(khaoz_audio_status status)
+    private khaoz_audio_output_status QueryOutput()
     {
-        var backend = (khaoz_audio_device_backend_code)status.device_backend;
-        if (backend == _backend) return;
+        using var lease = Borrow();
+        khaoz_audio_output_status output;
+        Require(khaoz_audio_query_output(lease.Token, &output), "query the audio output");
+        return output;
+    }
+
+    private void RecordOutput(khaoz_audio_output_status status)
+    {
+        var backend = (khaoz_audio_device_backend_code)status.backend;
+        if (backend == _backend && status.generation == _outputGeneration) return;
         _backend = backend;
-        if (status.device_available == 0)
+        _outputGeneration = status.generation;
+        if (backend == KHAOZ_AUDIO_DEVICE_UNAVAILABLE)
             _logger.Warn("Native audio lost its default output. Playback state is retained.");
         else
             _logger.Info($"Audio output is now {Name}.");

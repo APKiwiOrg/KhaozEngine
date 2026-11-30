@@ -103,7 +103,8 @@ runtime refusal throws `NativeAudioException` with a `Reason`, `RuntimeIdentifie
 
 After a successful open, the follower can replace a lost or changed default output while
 keeping admitted loops, gains, pause state and queued PCM. The audio system keeps accepting
-controls while the output is absent. Frames already handed to the OS can be lost during unplug.
+controls while the output is absent. A successful reopen is reported on the next `Update`, including
+switches between devices on the same backend. Frames already handed to the OS can be lost during unplug.
 
 ## Refusals
 

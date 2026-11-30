@@ -115,9 +115,9 @@ OutputBlock render(Mixer& mixer) {
 TEST_CASE("A default output loss retains queued samples and admits controls until replacement" *
           doctest::test_suite("audio-output")) {
     Mixer mixer(WorkerMode::manual);
-    auto modeled = std::make_unique<tests::ModeledOutput>(mixer);
+    auto modeled = std::make_unique<tests::ModeledOutput>();
     auto& device = *modeled;
-    OutputFollower follower(std::move(modeled));
+    OutputFollower follower(mixer, std::move(modeled));
     follower.poll();
     auto before = status(mixer);
     follower.report(before);
@@ -185,6 +185,72 @@ TEST_CASE("A default output loss retains queued samples and admits controls unti
     CHECK(frame[0] == 0.375F);
     CHECK(frame[1] == 0);
     CHECK(device.closed_before_open);
+}
+
+TEST_CASE("A capture endpoint preceding the default playback endpoint is skipped" *
+          doctest::test_suite("audio-output")) {
+    struct Endpoint {
+        bool playback;
+        bool is_default;
+        int id;
+    };
+    const std::array endpoints{Endpoint{true, false, 1}, Endpoint{false, true, 2}, Endpoint{true, true, 3}};
+    std::optional<int> selected;
+    for (const auto& endpoint : endpoints) {
+        if (!continue_playback_search(endpoint.playback, endpoint.is_default, endpoint.id, selected))
+            break;
+    }
+    CHECK(selected == 3);
+}
+
+TEST_CASE("An ALSA default route change reopens a still-running output" * doctest::test_suite("audio-output")) {
+    Mixer mixer(WorkerMode::manual);
+    auto modeled = std::make_unique<tests::ModeledOutput>();
+    auto& device = *modeled;
+    device.requested = KHAOZ_AUDIO_DEVICE_ALSA;
+    device.alsa_route = "pcm.default: speakers";
+    OutputFollower follower(mixer, std::move(modeled));
+    follower.poll();
+    auto before = status(mixer);
+    follower.report(before);
+    REQUIRE(before.device_backend == KHAOZ_AUDIO_DEVICE_ALSA);
+    REQUIRE(device.opened_route() == "pcm.default: speakers");
+    device.alsa_route = "pcm.default: headset";
+    follower.poll();
+    CHECK(follower.status().backend == KHAOZ_AUDIO_DEVICE_ALSA);
+    CHECK(device.opened_route() == "pcm.default: headset");
+    CHECK(device.closed_before_open);
+}
+
+TEST_CASE("A rejected output candidate leaves the next mixed frame queued" * doctest::test_suite("audio-output")) {
+    Mixer mixer(WorkerMode::manual);
+    auto modeled = std::make_unique<tests::ModeledOutput>();
+    auto& device = *modeled;
+    OutputFollower follower(mixer, std::move(modeled));
+    follower.poll();
+    const auto loop = play(mixer, play_desc(load(mixer)), true);
+    khaoz_audio_asset_result asset{};
+    REQUIRE(mixer.music_start(OpenResult{std::make_unique<RampPcm>()}, 1, asset) == KHAOZ_OK);
+    REQUIRE(mixer.step_mix());
+    std::array<float, 2> frame{};
+    device.consume(frame);
+    CHECK(frame[0] == 0.25F);
+    const auto before = follower.status().generation;
+    device.requested = KHAOZ_AUDIO_DEVICE_PULSE_AUDIO;
+    device.fail_next_start = true;
+    follower.poll();
+    CHECK(device.rejected_prefill[0] == 0.0F);
+    CHECK(device.rejected_prefill[1] == 0.0F);
+    CHECK(status(mixer).sink_frames == 1);
+    CHECK(status(mixer).sink_silence_frames == 0);
+    CHECK(follower.status().generation == before);
+    follower.poll();
+    CHECK(follower.status().generation == before + 1);
+    device.consume(frame);
+    CHECK(frame[0] == 0.25F + 1.0F / 1024);
+    CHECK(frame[1] == -0.5F + 1.0F / 1024);
+    CHECK(status(mixer).sink_frames == 2);
+    CHECK(active(mixer, loop) == KHAOZ_OK);
 }
 
 TEST_CASE("Saturated one-shots steal lowest priority in rotating order" * doctest::test_suite("audio-mixer")) {

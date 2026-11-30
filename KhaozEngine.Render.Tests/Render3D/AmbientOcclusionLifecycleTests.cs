@@ -51,13 +51,14 @@ public sealed class AmbientOcclusionLifecycleTests
     }
 
     [Theory]
-    [InlineData("ao.composite", "", null, false)]
-    [InlineData("decal.ground", "ambient-blob", null, false)]
-    [InlineData("ao.composite", "", "ao.horizon", false)]
-    [InlineData("decal.ground", "ambient-blob", "ao.composite", false)]
-    [InlineData("decal.ground", "ambient-blob", null, true)]
+    [InlineData("ao.composite", "", null, false, false)]
+    [InlineData("decal.ground", "ambient-blob", null, false, false)]
+    [InlineData("ao.composite", "", "ao.horizon", false, false)]
+    [InlineData("decal.ground", "ambient-blob", "ao.composite", false, false)]
+    [InlineData("decal.ground", "ambient-blob", null, true, false)]
+    [InlineData("decal.ground", "ambient-blob", null, true, true)]
     public void AoPipelineRefusalFreesTheCandidateAndAllowsAnOrdinaryFrameBeforeRetry(
-        string id, string variant, string? refusedDisposal, bool refuseReadinessAndLogging)
+        string id, string variant, string? refusedDisposal, bool refuseReadiness, bool refuseLogging)
     {
         using var rig = new HeadlessSceneRig();
         var factory = rig.Factory;
@@ -82,25 +83,24 @@ public sealed class AmbientOcclusionLifecycleTests
                 cleanupPipeline = Assert.Single(factory.Pipelines.Skip(pipelines), p => p.Request?.ProgramId == refusedDisposal);
                 cleanupPipeline.OnDispose = () => ThrowPipelineDisposalFailure(new InvalidOperationException());
             }
-            clock.RefuseTimestamp = refuseReadinessAndLogging;
+            clock.RefuseTimestamp = refuseLogging;
             return failure;
         }
-        if (refuseReadinessAndLogging) factory.PipelineReadinessFailure = RefusePipeline;
+        if (refuseReadiness) factory.PipelineReadinessFailure = RefusePipeline;
         else factory.PipelineCreationFailure = RefusePipeline;
 
         rig.Scene.Post.AmbientOcclusion.Enabled = true;
         commands.Clear();
+        commands.Steps = [];
         using (var logs = new LogManager(new LoggerOptions { Synchronous = true, Clock = clock }))
         using (Log.Use(logs))
             rig.Frame(commands: commands);
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, rig.Scene.EffectiveAmbientOcclusion);
         Assert.Same(failure, rig.Scene.AmbientOcclusionFailure);
-        if (refuseReadinessAndLogging)
-        {
-            Assert.True(clock.TimestampRefused);
+        if (refuseLogging) Assert.True(clock.TimestampRefused);
+        if (refuseReadiness)
             Assert.True(Assert.Single(factory.Pipelines.Skip(pipelines),
                 pipeline => pipeline.Request?.ProgramId == "decal.ground/ambient-blob").Disposed);
-        }
         Assert.Equal(0, rig.Scene.AmbientOcclusionTextureBytes);
         Assert.NotEmpty(factory.Textures.Skip(textures));
         Assert.NotEmpty(factory.Buffers.Skip(buffers));
@@ -126,6 +126,7 @@ public sealed class AmbientOcclusionLifecycleTests
             cleanupPipeline.OnDispose = null;
             cleanupPipeline.Dispose();
         }
+        Assert.NotEmpty(commands.Steps);
         Assert.Same(ordinaryTarget, commands.Steps[^1].Framebuffer);
         Assert.False(ordinaryTarget.Disposed);
 

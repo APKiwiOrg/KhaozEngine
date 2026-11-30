@@ -414,7 +414,9 @@ Each tracked allocation uses the 32-byte bookkeeping bound
 `KHAOZ_IMAGE_ALLOCATION_HEADER_BYTES`. The caller allowance remains the native allocator's
 hard cap. Fixed call stack and system allocator metadata are outside these heap estimates.
 
-- **PNG** adds a filter byte per packed row. Adam7 sums the nonempty passes with their own row
+- **PNG** first validates complete chunk framing through IEND. The declared length of each
+  chunk must fit the input. The model, count and decoders use that envelope, and trailing bytes
+  beyond IEND do not contribute to decoder scratch. PNG adds a filter byte per packed row. Adam7 sums the nonempty passes with their own row
   widths. Native inflates only the exact scanline payload. Reconstruction holds the inflated
   rows, its raster and two packed filter rows, and Adam7 also holds the full interleaved raster.
   Native frees the inflated rows before palette or channel conversion. The estimate charges
@@ -436,8 +438,10 @@ hard cap. Fixed call stack and system allocator metadata are outside these heap 
 - **Encoded bytes and delivery** are accounted for by their owners. Native borrows its input
   and reserves the caller destination throughout decode. The managed estimate charges its
   `encoded.ToArray()` as well as simultaneous unmanaged and managed RGBA at final copy.
-  Strict glTF and map material reservations reuse the shared estimate for decoder scratch
-  and reserve only their own model or defensive resource copy and retained RGBA separately.
+  Strict glTF and map material reservations pass the evaluated decoder demand into decode
+  so the managed count runs once per image. glTF associates the demand with the encoded image
+  digest and retains that table through mesh admission and decode. Composed loaders account
+  for their own model or defensive resource copy and retained RGBA separately.
 
 `ImageDecodeAdmission.PeakBytesFor` uses the layout estimate to gate both providers. The
 managed PNG pass adjusts the gate's requested bytes when surplus needs more memory.

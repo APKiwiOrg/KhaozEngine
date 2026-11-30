@@ -49,16 +49,24 @@ internal static class PngChunks
     }
 }
 
-internal readonly record struct PngCompressedLayout(long IdatBytes, long ManagedIdat, long ManagedTransfer, long ManagedAssembly)
+internal readonly record struct PngCompressedLayout(int EnvelopeBytes, long IdatBytes, long ManagedIdat,
+    long ManagedTransfer, long ManagedAssembly)
 {
     internal static PngCompressedLayout Measure(ReadOnlySpan<byte> chunks)
     {
+        int inputBytes = PngChunks.SignatureLength + chunks.Length;
         long bytes = 0, capacity = 0, transfer = 0, peak = 0;
-        while (PngChunks.TryRead(chunks, out uint type, out var payload) && type != PngChunks.End)
+        bool cgbi = false;
+        while (PngChunks.TryRead(chunks, out uint type, out var payload))
         {
             chunks = chunks[(payload.Length + PngChunks.ChunkOverhead)..];
-            if (type == PngChunks.Cgbi)
-                throw UnsupportedCgbi();
+            if (type == PngChunks.End)
+            {
+                if (cgbi)
+                    throw UnsupportedCgbi();
+                return new(inputBytes - chunks.Length, bytes, capacity, transfer, peak);
+            }
+            cgbi |= type == PngChunks.Cgbi;
             if (type != PngChunks.ImageData || payload.IsEmpty)
                 continue;
 
@@ -76,7 +84,7 @@ internal readonly record struct PngCompressedLayout(long IdatBytes, long Managed
                 peak = Math.Max(peak, Allocation(capacity) + old + TransferCost(transfer));
             }
         }
-        return new(bytes, capacity, transfer, peak);
+        throw Invalid("PNG has an incomplete chunk or no IEND.");
     }
 
     internal static long Grow(long capacity, long required)

@@ -39,12 +39,23 @@ public sealed class GltfDecodeAdmission
     public IReadOnlyList<GltfAccessorFact> Accessors { get; }
     public IReadOnlyList<ImageDecodeInfo> Images { get; }
 
+    readonly GltfImageDemands _imageDemands;
+
+    internal ImageDecodeDemand ImageDemand(string identity)
+    {
+        if (!_imageDemands.TryGetValue(identity, out var evaluated))
+            throw Invalid("Material image bytes differ from the evaluated GLB image.");
+        return evaluated;
+    }
+
     GltfDecodeAdmission(bool allowed, long peak, long owned = 0, long corners = 0, long indices = 0,
-        int parts = 0, GltfAccessorFact[]? accessors = null, ImageDecodeInfo[]? images = null, GltfDecodeCapacity? capacity = null)
+        int parts = 0, GltfAccessorFact[]? accessors = null, ImageDecodeInfo[]? images = null, GltfDecodeCapacity? capacity = null,
+        GltfImageDemands imageDemands = default)
     {
         Allowed = allowed; Capacity = capacity; PeakBytes = peak; OwnedBytes = owned;
         ExpandedVertexReferences = corners; IndexCount = indices; PartCount = parts;
         Accessors = Array.AsReadOnly(accessors ?? []); Images = Array.AsReadOnly(images ?? []);
+        _imageDemands = imageDemands;
     }
 
     public static GltfDecodeAdmission Measure(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget)
@@ -147,6 +158,7 @@ public sealed class GltfDecodeAdmission
         if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxIndices.1", "MaxIndices", 0, indices, budget.Limits.MaxIndices, indices > budget.Limits.MaxIndices, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxIndices), indices, budget.Limits.MaxIndices);
         long pixels = 0, encodedImages = 0, imageScratch = 0;
         var images = new List<ImageDecodeInfo>();
+        var imageDemands = new GltfImageDemands();
         foreach (int id in materials)
         {
             if (id < 0) continue;
@@ -165,10 +177,10 @@ public sealed class GltfDecodeAdmission
             3L * (Unsafe.SizeOf<MeshWeldKey>() + 20) + 128);
         long arrayHeaders = checked(24L * (64 + 32L * materials.Count + 10L * facts.Length + nodeCount + 3L * images.Count));
         long peak = checked(metadata + owned + corners * (256 + weldPerCorner) + indices * 16 +
-            nodeCount * 64L + imageScratch + encodedImages + arrayHeaders);
+            nodeCount * 64L + imageScratch + encodedImages + arrayHeaders + imageDemands.WorkspaceBytes);
         remaining = budget.RemainingBytes;
         return new(!DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.2", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, peak, budget.Limits.MaxPeakBytes, !(peak <= remaining), CapacityDemandLifetime.Transient, allowanceSource: budget.Limits), peak, owned, corners, indices, materials.Count, facts, images.ToArray(),
-            !DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.3", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, peak, budget.Limits.MaxPeakBytes, !(peak <= remaining), CapacityDemandLifetime.Transient, allowanceSource: budget.Limits) ? null : new(nameof(GltfDecodeLimits.MaxPeakBytes), (decimal)budget.Limits.MaxPeakBytes - remaining + peak, budget.Limits.MaxPeakBytes));
+            !DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.3", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, peak, budget.Limits.MaxPeakBytes, !(peak <= remaining), CapacityDemandLifetime.Transient, allowanceSource: budget.Limits) ? null : new(nameof(GltfDecodeLimits.MaxPeakBytes), (decimal)budget.Limits.MaxPeakBytes - remaining + peak, budget.Limits.MaxPeakBytes), imageDemands);
 
         void AddImage(JsonElement material, string channel)
         {
@@ -183,14 +195,21 @@ public sealed class GltfDecodeAdmission
                 content = Buffer(root, view.GetProperty("buffer").GetInt32(), binary)
                     .Slice(Int(view, "byteOffset", 0), view.GetProperty("byteLength").GetInt32());
             }
-            ImageDecodeHeader imageHeader = ImageDecodeAdmission.ReadHeader(content.Span);
-            ImageDecodeInfo info = imageHeader.Info;
+            string identity = GltfLoader.EmbeddedImageIdentity(content.Span);
+            bool measured = imageDemands.TryGetValue(identity, out var evaluated);
+            ImageDecodeHeader imageHeader = measured ? default : ImageDecodeAdmission.ReadHeader(content.Span);
+            ImageDecodeInfo info = measured ? evaluated.Info : imageHeader.Info;
             long p = checked((long)info.Width * info.Height);
             if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxImagePixels.1", "MaxImagePixels", 0, p, budget.Limits.MaxImagePixels, p > budget.Limits.MaxImagePixels, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxImagePixels), p, budget.Limits.MaxImagePixels);
             if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxImageBufferPixels.1", "MaxImageBufferPixels", 0, p, Array.MaxLength / 4, p > Array.MaxLength / 4, CapacityDemandLifetime.Transient)) throw Refused("MaxImageBufferPixels", p, Array.MaxLength / 4);
             if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxImages.1", "MaxImages", images.Count, 1, budget.Limits.MaxImages, images.Count >= budget.Limits.MaxImages, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxImages), (long)images.Count + 1, budget.Limits.MaxImages);
             pixels = checked(pixels + p); encodedImages = checked(encodedImages + content.Length);
-            imageScratch = checked(imageScratch + ImageDecodeAdmission.PeakBytesFor(imageHeader, content.Span, budget.RemainingBytes) - 4 * p);
+            if (!measured)
+            {
+                evaluated = ImageDecodeAdmission.Evaluate(imageHeader, content.Span, budget.RemainingBytes);
+                imageDemands.Add(identity, evaluated);
+            }
+            imageScratch = checked(imageScratch + evaluated.PeakBytes - 4 * p);
             images.Add(info);
         }
     }

@@ -109,7 +109,7 @@ public sealed class MapRenderAssets : IDisposable
                         ? MapRenderDecodeCapacity.Refuse(MapRenderDecodeCapacity.Convert(capacity)) : Capacity();
                     if (DemandDiagnostics.Check(budget, "MapRenderAssets.MaxDecodedBytes.1", "MaxDecodedBytes", owned, demand.OwnedBytes, limits.MaxDecodedBytes, demand.OwnedBytes > limits.MaxDecodedBytes - owned, CapacityDemandLifetime.Inventory, allowanceSource: limits)) throw MapRenderDecodeCapacity.Refuse(nameof(MapRenderAssetLimits.MaxDecodedBytes), (decimal)owned + demand.OwnedBytes, limits.MaxDecodedBytes);
                     if (DemandDiagnostics.Check(budget, "MapRenderAssets.MaxParts.1", "MaxParts", partCount, demand.PartCount, limits.MaxParts, demand.PartCount > limits.MaxParts - partCount, CapacityDemandLifetime.Inventory, allowanceSource: limits)) throw MapRenderDecodeCapacity.Refuse(nameof(MapRenderAssetLimits.MaxParts), (long)partCount + demand.PartCount, limits.MaxParts);
-                    var parts = NativeMapAssetLoader.LoadParts(asset, closure, budget, lod == 0 ? null : resourceId);
+                    var parts = NativeMapAssetLoader.LoadParts(asset, closure, budget, lod == 0 ? null : resourceId, demand);
                     owned = checked(owned + demand.OwnedBytes); partCount = checked(partCount + parts.Count);
                     MapRenderDecodeCapacity.Reserve(budget, 0, demand.OwnedBytes);
                     try { lods.Add(new(lod, resourceId, parts) { DecodePeakBytes = demand.PeakBytes }); }

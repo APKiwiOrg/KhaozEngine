@@ -83,9 +83,15 @@ public class ImageDecodeParityTests
     [InlineData("png-expansion", "bounded-expansion")]
     [InlineData("png-bad-tail", "native-prefix")]
     [InlineData("png-cgbi", "unsupported")]
+    [InlineData("png-truncated-idat", "invalid-envelope")]
+    [InlineData("png-truncated-ancillary", "invalid-envelope")]
+    [InlineData("png-missing-iend", "invalid-envelope")]
+    [InlineData("png-trailing-bytes", "after-iend")]
     [InlineData("jpeg-padded", "bounded")]
     [InlineData("jpeg-lossless-before-sof", "unsupported")]
     [InlineData("rgba16-interlace1.png", "composed-boundary")]
+    [InlineData("map-material", "composed-count")]
+    [InlineData("map-tiers", "composed-count")]
     public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format, string scenario)
     {
         string managed = await ImageDecodeProcess.Run("managed", scenario, format);
@@ -157,10 +163,14 @@ public class ImageDecodeParityTests
     }
 
     [NativeTheory]
-    [InlineData("png-realloc")]
-    [InlineData("png-expansion")]
-    public void PngBudgetRefusalReportsRequiredPeakAndKeepsTheDestinationUntouched(string format)
+    [InlineData("png-realloc", "allocator")]
+    [InlineData("png-expansion", "allocator")]
+    [InlineData("png-expansion", "facade")]
+    public Task PngBudgetRefusalReportsRequiredPeak(string format, string entryPoint)
     {
+        if (entryPoint == "facade")
+            return ImageDecodeProcess.Run("native", "facade-native-refusal", format);
+
         byte[] png = VisualImageFixtures.Encode(format);
         ImageDecodeInfo info = ImageDecodeAdmission.Probe(png);
         int count = info.Width * info.Height;
@@ -177,6 +187,7 @@ public class ImageDecodeParityTests
         var peak = NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height, required, count);
         Assert.Equal((ulong)required, peak.CombinedBytes);
         Assert.Equal(VisualImageFixtures.Sample(), pixels);
+        return Task.CompletedTask;
     }
 
     [NativeFact]

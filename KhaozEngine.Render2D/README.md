@@ -128,6 +128,8 @@ run-length encoded Radiance RGBE and reports `ImageDecodeException` with
 `ImageDecodeStatus.Unsupported` for flat scanlines.
 
 `DecodeBounded` checks PNG and JPEG headers, pixel counts and peak allowance before pixel decode.
+For PNG it validates each chunk through a complete IEND. It returns `ImageDecodeStatus.Invalid` for
+a chunk length beyond the available bytes or a missing IEND. Bytes after IEND are ignored.
 The shared demand bounds both providers using PNG depth, colour type and interlace, or JPEG frame
 type and component sampling. Native ignores data beyond the exact inflated PNG rows, even an
 invalid DEFLATE remainder. The managed comparator counts the inflated length before decoding and

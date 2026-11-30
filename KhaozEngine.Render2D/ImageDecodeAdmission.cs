@@ -25,6 +25,8 @@ public readonly record struct ImageDecodeInfo(int Width, int Height, int Channel
 public static class ImageDecodeAdmission
 {
     [ThreadStatic] static int _pixelDecodeEntries;
+    [ThreadStatic] static int _managedPngCountPasses;
+    internal static int ManagedPngCountPasses => _managedPngCountPasses;
     internal static int PixelDecodeEntries => _pixelDecodeEntries;
     internal static void EnterPixelDecode() => _pixelDecodeEntries++;
 
@@ -39,13 +41,17 @@ public static class ImageDecodeAdmission
         throw new ImageDecodeRefusal(ImageDecodeStatus.Unsupported, "Bounded image decoding requires a PNG or JPEG header.");
     }
 
+    internal static ImageDecodeDemand Evaluate(ImageDecodeHeader header, ReadOnlySpan<byte> encoded, long allowance) =>
+        new(header.Info, header.DecodeBytes, header.WorkspaceBytes, PeakBytesFor(header, encoded, allowance));
+
     internal static long PeakBytesFor(ImageDecodeHeader header, ReadOnlySpan<byte> encoded, long allowance)
     {
         long declared = header.PeakBytes;
         if (declared > allowance || header.Png.BitDepth == 0 || RuntimeImageCodec.IsNative)
             return declared;
 
-        return header.Png.PeakBytes(header.Info, PngInflatedLength.Measure(encoded));
+        _managedPngCountPasses++;
+        return header.Png.PeakBytes(header.Info, PngInflatedLength.Measure(encoded[..header.DecodeBytes]));
     }
 
     internal static long Allocation(long bytes) => checked(bytes + KhaozNative.KHAOZ_IMAGE_ALLOCATION_HEADER_BYTES);
@@ -65,6 +71,9 @@ public static class ImageDecodeAdmission
 
 internal readonly record struct ImageDecodeHeader(ImageDecodeInfo Info, PngDecodeLayout Png, JpegDecodeLayout Jpeg)
 {
+    internal int DecodeBytes => Png.BitDepth == 0 ? Info.EncodedBytes : Png.Compressed.EnvelopeBytes;
     internal long WorkspaceBytes => Png.BitDepth == 0 ? KhaozNative.KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES : 0;
     internal long PeakBytes => Png.BitDepth == 0 ? Jpeg.PeakBytes(Info) : Png.PeakBytes(Info);
 }
+
+internal readonly record struct ImageDecodeDemand(ImageDecodeInfo Info, int DecodeBytes, long WorkspaceBytes, long PeakBytes);

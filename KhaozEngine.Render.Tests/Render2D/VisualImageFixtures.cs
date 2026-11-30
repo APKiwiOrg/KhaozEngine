@@ -25,6 +25,10 @@ internal static class VisualImageFixtures
         "png-realloc" => PngWithSplitImageData(),
         "png-expansion" => PngWithExtraInflatedData(),
         "png-bad-tail" => PrefixPng(cgbi: false),
+        "png-truncated-idat" => PngWithTruncatedChunk("IDAT"u8),
+        "png-truncated-ancillary" => PngWithTruncatedChunk("tEXt"u8),
+        "png-missing-iend" => Encode("png")[..^12],
+        "png-trailing-bytes" => [.. Encode("png"), .. new byte[512]],
         "png-cgbi" => PrefixPng(cgbi: true),
         "jpeg-padded" => JpegWithInsertedMarker(false),
         "jpeg-lossless-before-sof" => JpegWithInsertedMarker(true),
@@ -98,6 +102,12 @@ internal static class VisualImageFixtures
         int offset = 4 + BinaryPrimitives.ReadUInt16BigEndian(jpeg.AsSpan(4));
         byte[] insertion = frame ? [255, 195, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0] : [0];
         return [.. jpeg.AsSpan(0, offset), .. insertion, .. jpeg.AsSpan(offset)];
+    }
+
+    private static byte[] PngWithTruncatedChunk(ReadOnlySpan<byte> chunk)
+    {
+        byte[] png = Encode("png");
+        return [.. png.AsSpan(0, png.Length - 12), 0, 0, 0, 32, .. chunk, 0, 0, 0, 0];
     }
 
     private static byte[] PrefixPng(bool cgbi)

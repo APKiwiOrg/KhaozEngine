@@ -68,7 +68,7 @@ internal readonly record struct PngDecodeLayout(int BitDepth, int ColorType, boo
         long copy = checked(2 * Allocation(destination));
         // ImageResult.FromMemory holds the encoded copy and the port's stream, context and result objects.
         const int managedObjects = 256;
-        long managed = checked(Allocation(info.EncodedBytes) + managedObjects +
+        long managed = checked(Allocation(Compressed.EnvelopeBytes) + managedObjects +
             Math.Max(Math.Max(Compressed.ManagedAssembly, inflate), Math.Max(filter, Math.Max(conversion, Math.Max(reduce + temp, copy)))));
         return Math.Max(native, managed);
     }

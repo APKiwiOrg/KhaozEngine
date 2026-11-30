@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using KhaozEngine.Game;
+using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.MapDoc;
@@ -28,11 +29,15 @@ internal static class ImageDecodeProcess
             case "stale-abi": VerifyStaleAbi(provider); break;
             case "startup-icon": VerifyStartupIcon(); break;
             case "header-refusal": VerifyHeaderRefusal(); break;
+            case "facade-native-refusal": VerifyNativeFacadeRefusal(VisualImageFixtures.Encode(args[1])); break;
             case "flat-hdr-refusal": VerifyManagedFlatHdrRefusal(args[1]); break;
             case "bounded-expansion": VerifySurplus(VisualImageFixtures.Encode(args[1])); break;
             case "native-prefix": VerifyInvalidTail(VisualImageFixtures.Encode(args[1])); break;
             case "unsupported": VerifyUnsupported(args[1]); break;
+            case "invalid-envelope": VerifyInvalidEnvelope(VisualImageFixtures.Encode(args[1])); break;
+            case "after-iend": VerifyBytesAfterEnd(VisualImageFixtures.Encode(args[1])); break;
             case "composed-boundary": VerifyComposedBoundary(VisualImageFixtures.Encode(args[1])); break;
+            case "composed-count": VerifyMapCounts(args[1]); break;
             case "measure": Measure(args[1], args.Length > 2 && args[2] == "bounded"); break;
             default: PrintRaster(provider, args[1], args[0] == "bounded"); break;
         }
@@ -142,6 +147,26 @@ internal static class ImageDecodeProcess
         Assert.Equal((VisualImageFixtures.Width, VisualImageFixtures.Height), (supported.Width, supported.Height));
     }
 
+    private static void VerifyNativeFacadeRefusal(byte[] encoded)
+    {
+        var header = ImageDecodeAdmission.ReadHeader(encoded);
+        var info = header.Info;
+        int pixels = checked(info.Width * info.Height);
+        var measured = NativeVisualImageCodec.DecodeInto(encoded, new byte[pixels * 4], info.Width, info.Height);
+        long allowance = checked((long)measured.CombinedBytes - 1);
+        var evaluated = new ImageDecodeDemand(info, header.DecodeBytes, header.WorkspaceBytes, allowance);
+
+        using var probe = new CapacityDemandProbe();
+        var refusal = Assert.Throws<ImageDecodeRefusal>(() =>
+            ImageRgba.DecodeBounded(encoded, allowance, pixels, null, evaluated));
+        Assert.Equal(ImageDecodeStatus.CapacityExceeded, refusal.Status);
+        ulong required = Assert.IsType<ulong>(refusal.RequiredPeakBytes);
+        Assert.True(required > (ulong)allowance);
+        var row = Assert.Single(probe.For("MaxPeakBytes"), e => CapacityDemandProbe.Read<bool>(e, "Refused"));
+        Assert.Equal("ImageRgba.MaxPeakBytes.1", CapacityDemandProbe.Read<string>(row, "Site"));
+        Assert.Equal((decimal)required, CapacityDemandProbe.Read<decimal>(row, "Requested"));
+    }
+
     private static void VerifySurplus(byte[] encoded)
     {
         var header = ImageDecodeAdmission.ReadHeader(encoded);
@@ -187,6 +212,23 @@ internal static class ImageDecodeProcess
         Console.WriteLine(Convert.ToBase64String(expected));
     }
 
+    private static void VerifyInvalidEnvelope(byte[] encoded)
+    {
+        int before = ImageDecodeAdmission.PixelDecodeEntries;
+        Assert.Equal(ImageDecodeStatus.Invalid, Assert.Throws<ImageDecodeRefusal>(() =>
+            ImageRgba.DecodeBounded(encoded, long.MaxValue, int.MaxValue)).Status);
+        Assert.Equal(before, ImageDecodeAdmission.PixelDecodeEntries);
+    }
+
+    private static void VerifyBytesAfterEnd(byte[] encoded)
+    {
+        byte[] original = VisualImageFixtures.Encode("png");
+        var header = ImageDecodeAdmission.ReadHeader(original);
+        ImageRgba image = ImageRgba.DecodeBounded(encoded, header.PeakBytes, header.Info.Width * header.Info.Height);
+        Assert.Equal(VisualImageFixtures.Sample(), image.Pixels);
+        Console.WriteLine(Convert.ToBase64String(image.Pixels));
+    }
+
     private static void VerifyUnsupported(string format)
     {
         byte[] encoded = VisualImageFixtures.Encode(format);
@@ -213,9 +255,38 @@ internal static class ImageDecodeProcess
 
         var measured = GltfDecodeAdmission.Measure(glb, new(new()));
         Assert.True(measured.Allowed);
+        int counts = ImageDecodeAdmission.ManagedPngCountPasses;
         var asset = GltfLoader.LoadPartsWithMaterialsStrict(glb, "adam7-admitted",
             new(new(MaxPeakBytes: measured.PeakBytes)));
         Assert.Equal(96 * 80 * 4, asset[0].Maps.Albedo!.Value.Rgba.Length);
+        Assert.Equal(RuntimeImageCodec.IsNative ? 0 : 1, ImageDecodeAdmission.ManagedPngCountPasses - counts);
+    }
+
+    private static void VerifyMapCounts(string kind)
+    {
+        var closure = NativeRenderAssetFixtures.Create();
+        int expected;
+        int before;
+        if (kind == "map-material")
+        {
+            before = ImageDecodeAdmission.ManagedPngCountPasses;
+            var materials = MapRenderMaterials.Load(closure, ["paint"], new(new()));
+            using var lease = (IDisposable)materials;
+            Assert.NotNull(materials["paint"].Maps.Albedo);
+            expected = 1;
+        }
+        else
+        {
+            var proofs = MapRenderExtentValidator.Validate(closure, ["prop-a"], new(new())).Proofs!;
+            before = ImageDecodeAdmission.ManagedPngCountPasses;
+            var result = MapRenderAssets.LoadSelected(closure, ["prop-a"], proofs, new(new()));
+            Assert.Equal(MapRenderAssetStatus.Complete, result.Status);
+            using var assets = result.Assets!;
+            expected = 1 + closure.GetAsset("prop-a").LodResourceIds.Count;
+            Assert.Equal(expected, assets.ById["prop-a"].Lods.Count);
+        }
+
+        Assert.Equal(RuntimeImageCodec.IsNative ? 0 : expected, ImageDecodeAdmission.ManagedPngCountPasses - before);
     }
 
     private static void VerifyManagedFlatHdrRefusal(string format)

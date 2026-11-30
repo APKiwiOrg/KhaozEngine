@@ -12,7 +12,12 @@ public static partial class GltfLoader
         GltfDecodeBudget budget)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identity);
-        var admission = GltfDecodeAdmission.Measure(glb, budget);
+        return LoadPartsWithMaterialsStrict(glb, identity, budget, GltfDecodeAdmission.Measure(glb, budget));
+    }
+
+    internal static IReadOnlyList<GltfMeshPart> LoadPartsWithMaterialsStrict(ReadOnlyMemory<byte> glb, string identity,
+        GltfDecodeBudget budget, GltfDecodeAdmission admission)
+    {
         var capacity = admission.Capacity;
         if (!admission.Allowed || !budget.TryReserve(admission.OwnedBytes, admission.PeakBytes - admission.OwnedBytes, out capacity))
             throw new GltfDecodeRefusal(GltfDecodeStatus.CapacityExceeded, capacity?.Message ?? "glTF decode allowance exceeded for " + identity) { Capacity = capacity };
@@ -20,7 +25,7 @@ public static partial class GltfLoader
         try
         {
             var result = TranslateModelErrors(identity,
-                () => BuildParts(LoadModel(glb, identity), identity, readMaps: material => StrictMaps(material, budget), admitted: true));
+                () => BuildParts(LoadModel(glb, identity), identity, readMaps: material => StrictMaps(material, budget, admission), admitted: true));
             success = true;
             return result;
         }
@@ -31,7 +36,7 @@ public static partial class GltfLoader
         }
     }
 
-    static GltfMaterialMaps StrictMaps(SharpGLTF.Schema2.Material? material, GltfDecodeBudget budget)
+    static GltfMaterialMaps StrictMaps(SharpGLTF.Schema2.Material? material, GltfDecodeBudget budget, GltfDecodeAdmission admission)
     {
         // Admission refuses the emissive texture and every material extension, so a strict material glows only
         // through its core emissiveFactor. The decoded arrays stay owned by this load, because the budget accounts
@@ -46,8 +51,12 @@ public static partial class GltfLoader
                 throw new GltfDecodeRefusal(GltfDecodeStatus.Invalid, "Referenced material image is unavailable.");
             try
             {
-                ImageRgba image = ImageRgba.DecodeBounded(source.Content.Span, budget.Limits.MaxPeakBytes, budget.Limits.MaxImagePixels, budget.Limits);
-                return new(image.Pixels, image.Width, image.Height, ImageIdentity(source, assetDirectory: null));
+                string identity = ImageIdentity(source, assetDirectory: null);
+                string keyForDemand = string.IsNullOrEmpty(source.SourcePath) ? identity : EmbeddedImageIdentity(source.Content.Span);
+                var evaluated = admission.ImageDemand(keyForDemand);
+                ImageRgba image = ImageRgba.DecodeBounded(source.Content.Span, budget.Limits.MaxPeakBytes,
+                    budget.Limits.MaxImagePixels, budget.Limits, evaluated);
+                return new(image.Pixels, image.Width, image.Height, identity);
             }
             catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal((GltfDecodeStatus)ex.Status, ex.Message); }
         }

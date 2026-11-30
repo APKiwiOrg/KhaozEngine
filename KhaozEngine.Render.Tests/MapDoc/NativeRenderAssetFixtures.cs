@@ -278,6 +278,12 @@ internal static partial class NativeRenderAssetFixtures
             { ["EXT_texture_webp"] = new JsonObject { ["source"] = 1 } };
             root["images"]!.AsArray().Add(new JsonObject { ["uri"] = "data:image/webp;base64,UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA" });
         }
+        if (variant == "duplicate-images")
+        {
+            string images = root["images"]!.ToJsonString();
+            string members = root.ToJsonString()[..^1];
+            return Pack(members + ",\"images\":" + images + "}", bin);
+        }
         if (variant == "two-images")
         {
             root["images"]!.AsArray().Add(new JsonObject { ["uri"] = "data:image/png;base64," + Convert.ToBase64String(Png(2, 3)) });
@@ -290,9 +296,11 @@ internal static partial class NativeRenderAssetFixtures
         return Pack(root, bin);
     }
 
-    internal static byte[] Pack(JsonObject root, byte[] bin)
+    internal static byte[] Pack(JsonObject root, byte[] bin) => Pack(root.ToJsonString(), bin);
+
+    static byte[] Pack(string members, byte[] bin)
     {
-        byte[] json = Encoding.UTF8.GetBytes(root.ToJsonString());
+        byte[] json = Encoding.UTF8.GetBytes(members);
         int j = (json.Length + 3) & ~3, b = (bin.Length + 3) & ~3;
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);

@@ -91,8 +91,8 @@ public class ImageDecodeParityTests
     [InlineData("jpeg-lossless-before-sof", "unsupported")]
     [InlineData("rgba16-interlace1.png", "composed-boundary")]
     [InlineData("webp-fallback", "texture-override")]
-    [InlineData("snapshot", "two-images")]
-    [InlineData("release", "two-images")]
+    [InlineData("duplicate-images", "invalid-document")]
+    [InlineData("two-images", "budget-release")]
     [InlineData("map-material", "composed-count")]
     [InlineData("map-tiers", "composed-count")]
     public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format, string scenario)

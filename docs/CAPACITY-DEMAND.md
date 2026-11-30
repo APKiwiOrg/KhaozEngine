@@ -440,7 +440,9 @@ hard cap. Fixed call stack and system allocator metadata are outside these heap 
   `encoded.ToArray()` as well as simultaneous unmanaged and managed RGBA at final copy.
   Strict glTF and map material reservations pass the evaluated decoder demand into decode
   so the managed count runs once per logical image in a strict glTF load. Admission and decode
-  use the same GLB snapshot and look up each texture's demand by its image index.
+  use the same GLB document and look up each texture's demand by its image index. The caller keeps
+  the input unchanged throughout the call. The model loader borrows the caller's array segment or
+  copies non-array-backed input once for its stream. SharpGLTF reads the chunks into its own arrays.
   Managed PNG evaluation uses the fixed decode ceiling. Reservation checks the live balance. Composed loaders account
   for their own model or defensive resource copy and retained RGBA separately.
 

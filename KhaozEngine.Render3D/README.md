@@ -2584,7 +2584,10 @@ Frame uniforms remain dynamic. The legacy `DrawFoliage` and `DrawGroundCover` pa
 `GltfDecodeBudget.TryReserve(ownedBytes, temporaryBytes, out capacity)` preserves a refused peak's
 limit name, aggregate requested amount and allowance without charging the reservation.
 `GltfDecodeAdmission.Capacity` and `GltfDecodeRefusal.Capacity` retain byte, vertex, index and image
-refusals as `GltfDecodeCapacity`. Strict loads take a private snapshot of caller-provided GLB bytes.
+refusals as `GltfDecodeCapacity`. Keep the input bytes unchanged until
+`LoadPartsWithMaterialsStrict` returns. Admission reads the caller's memory, and the model loader
+borrows array-backed input or makes one copy for its stream when the input has no backing array.
+Strict admission returns `Invalid` for duplicate JSON property names before model or image decode.
 Admission evaluates each referenced logical image once. Decode retrieves its demand by image index
 from the same document. A referenced texture with `EXT_texture_webp`, `KHR_texture_basisu` or
 `MSFT_texture_dds` returns `Unsupported` at admission, including when it has a core fallback.

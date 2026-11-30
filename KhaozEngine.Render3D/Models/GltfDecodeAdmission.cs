@@ -58,16 +58,11 @@ public sealed class GltfDecodeAdmission
         _imageDemands = imageDemands;
     }
 
-    public static GltfDecodeAdmission Measure(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget) =>
-        Measure(glb, budget, reservedSnapshotBytes: 0);
-
-    internal static long SnapshotBytes(int length) => 24L + length;
-
-    internal static GltfDecodeAdmission Measure(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget, long reservedSnapshotBytes)
+    public static GltfDecodeAdmission Measure(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget)
     {
         ArgumentNullException.ThrowIfNull(budget);
         using var demandScope = DemandDiagnostics.Enter(budget, "GltfDecodeAdmission.Measure");
-        try { return Scan(glb, budget, reservedSnapshotBytes); }
+        try { return Scan(glb, budget); }
         catch (GltfDecodeRefusal ex) when (ex.Status == GltfDecodeStatus.CapacityExceeded) { return new(false, long.MaxValue, capacity: ex.Capacity); }
         catch (OverflowException) { return new(false, long.MaxValue); }
         catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal((GltfDecodeStatus)ex.Status, ex.Message); }
@@ -75,21 +70,17 @@ public sealed class GltfDecodeAdmission
         { throw new GltfDecodeRefusal(GltfDecodeStatus.Invalid, "Invalid binary glTF metadata: " + ex.Message); }
     }
 
-    static GltfDecodeAdmission Scan(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget, long reservedSnapshotBytes)
+    static GltfDecodeAdmission Scan(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget)
     {
         ReadOnlyMemory<byte> jsonBytes = JsonChunk(glb, out ReadOnlyMemory<byte> binary);
+        long tokens = 0;
+        var reader = new Utf8JsonReader(jsonBytes.Span);
+        while (reader.Read()) tokens = checked(tokens + 1);
+        long metadata = checked(512L + glb.Length * 2L + jsonBytes.Length * 6L + tokens * 32);
         long remaining = budget.RemainingBytes;
-        long metadata = SnapshotBytes(glb.Length) - reservedSnapshotBytes;
-        if (metadata <= remaining)
-        {
-            long tokens = 0;
-            var reader = new Utf8JsonReader(jsonBytes.Span);
-            while (reader.Read()) tokens = checked(tokens + 1);
-            metadata = checked(512L + glb.Length * 2L + jsonBytes.Length * 6L + tokens * 32 - reservedSnapshotBytes);
-        }
         if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.1", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, metadata, budget.Limits.MaxPeakBytes, metadata > remaining, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) return new(false, metadata, capacity: new(nameof(GltfDecodeLimits.MaxPeakBytes),
             (decimal)budget.Limits.MaxPeakBytes - remaining + metadata, budget.Limits.MaxPeakBytes));
-        using var json = JsonDocument.Parse(jsonBytes);
+        using var json = JsonDocument.Parse(jsonBytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
         JsonElement root = json.RootElement;
         if (root.GetProperty("asset").GetProperty("version").GetString() != "2.0")
             throw new GltfDecodeRefusal(GltfDecodeStatus.Unsupported, "Only glTF 2.0 is supported.");

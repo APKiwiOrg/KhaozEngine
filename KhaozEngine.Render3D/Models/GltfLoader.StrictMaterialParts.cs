@@ -12,17 +12,8 @@ public static partial class GltfLoader
         GltfDecodeBudget budget)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identity);
-        ArgumentNullException.ThrowIfNull(budget);
-        long charge = GltfDecodeAdmission.SnapshotBytes(glb.Length);
-        if (!budget.TryReserve(0, charge, out var capacity))
-            throw new GltfDecodeRefusal(GltfDecodeStatus.CapacityExceeded, capacity!.Message) { Capacity = capacity };
-        try
-        {
-            ReadOnlyMemory<byte> snapshot = glb.ToArray();
-            var admission = GltfDecodeAdmission.Measure(snapshot, budget, charge);
-            return LoadPartsWithMaterialsStrict(snapshot, identity, budget, admission);
-        }
-        finally { budget.ReleaseTemporary(charge); }
+        var admission = GltfDecodeAdmission.Measure(glb, budget);
+        return LoadPartsWithMaterialsStrict(glb, identity, budget, admission);
     }
 
     internal static IReadOnlyList<GltfMeshPart> LoadPartsWithMaterialsStrict(ReadOnlyMemory<byte> glb, string identity,

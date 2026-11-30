@@ -40,6 +40,11 @@ struct gpu_fixture_buffer_write {
     bool ordered;
 };
 
+struct gpu_fixture_geometry_lifetime {
+    bool vertex_live;
+    bool index_live;
+};
+
 enum class gpu_fixture_command : uint8_t {
     lose_next_submit,
     fail_next_idle,
@@ -70,4 +75,7 @@ enum class gpu_fixture_command : uint8_t {
     disable_bgra8_blending,
     attachment_profile,
     observe_next_buffer_write,
+    observe_next_vertex_write,
+    observe_next_index_write,
+    observe_geometry_lifetime,
 };

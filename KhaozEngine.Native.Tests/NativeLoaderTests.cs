@@ -260,6 +260,14 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_draw_desc.instance_count),
                 nameof(khaoz_gpu_draw_desc.first_vertex),
                 nameof(khaoz_gpu_draw_desc.first_instance)]);
+            CheckGpuLayout<khaoz_gpu_draw_indexed_desc>(native, ref member,
+                [nameof(khaoz_gpu_draw_indexed_desc.size),
+                nameof(khaoz_gpu_draw_indexed_desc.version),
+                nameof(khaoz_gpu_draw_indexed_desc.index_count),
+                nameof(khaoz_gpu_draw_indexed_desc.instance_count),
+                nameof(khaoz_gpu_draw_indexed_desc.first_index),
+                nameof(khaoz_gpu_draw_indexed_desc.vertex_offset),
+                nameof(khaoz_gpu_draw_indexed_desc.first_instance)]);
             Assert.Equal(0u, native(member));
         }
         finally

@@ -123,6 +123,11 @@ public sealed partial class CandidateTests
         Assert.Equal(0u, colour.ColourAttachmentIndex);
         Assert.Equal(otherFormat, colour.PipelineFormat);
         Assert.Equal(DrawFormat, colour.FramebufferFormat);
+        var indexedColour = Assert.Throws<GpuBoundFramebufferException>(() => commands.DrawIndexed(3, 1, 0, 0, 0));
+        Assert.Equal(GpuBoundFramebufferRefusal.PipelineOutputsIncompatible, indexedColour.Reason);
+        Assert.Equal(nameof(IGpuCommandList.DrawIndexed), indexedColour.Command);
+        Assert.Equal(otherFormat, indexedColour.PipelineFormat);
+        Assert.Equal(DrawFormat, indexedColour.FramebufferFormat);
         commands.SetFramebuffer(otherFrame);
         commands.Draw(3);
 
@@ -159,13 +164,16 @@ public sealed partial class CandidateTests
     }
 
     [NativeTheory]
-    [InlineData("on", "missing")]
-    [InlineData("on", "layout")]
-    [InlineData("on", "attachment")]
-    [InlineData("off", "missing")]
-    [InlineData("off", "layout")]
-    [InlineData("off", "attachment")]
-    public void DrawRefusesInvalidBoundResources(string mode, string scenario)
+    [InlineData("on", "missing", false)]
+    [InlineData("on", "layout", false)]
+    [InlineData("on", "attachment", false)]
+    [InlineData("off", "missing", false)]
+    [InlineData("off", "layout", false)]
+    [InlineData("off", "attachment", false)]
+    [InlineData("on", "missing", true)]
+    [InlineData("on", "layout", true)]
+    [InlineData("on", "attachment", true)]
+    public void DrawRefusesInvalidBoundResources(string mode, string scenario, bool indexed)
     {
         const uint slot = 2;
         const uint binding = 1;
@@ -190,16 +198,24 @@ public sealed partial class CandidateTests
         using var incorrect = factory.CreateResourceSet(new(other, device.PointSampler));
         using var feedback = factory.CreateResourceSet(new(layout, device.PointSampler, target));
         using var commands = factory.CreateCommandList();
+        using var indices = indexed ? factory.CreateBuffer(new(8, GpuBufferUsage.IndexBuffer)) : null;
+        string command = indexed ? nameof(IGpuCommandList.DrawIndexed) : nameof(IGpuCommandList.Draw);
+        Action draw = indexed ? () => commands.DrawIndexed(3, 1, 0, 0, 0) : () => commands.Draw(3);
 
         commands.Begin();
+        if (indices is not null)
+        {
+            commands.UpdateBuffer<ushort>(indices, 0, [0, 1, 2, 0]);
+            commands.SetIndexBuffer(indices, GpuIndexFormat.UInt16);
+        }
         commands.SetFramebuffer(framebuffer);
         commands.SetPipeline(pipeline);
         if (scenario == "attachment")
         {
             commands.SetGraphicsResourceSet(slot, feedback);
-            var refusal = Assert.Throws<GpuBoundFramebufferException>(() => commands.Draw(3));
+            var refusal = Assert.Throws<GpuBoundFramebufferException>(draw);
             Assert.Equal(GpuBoundFramebufferRefusal.AttachmentSampled, refusal.Reason);
-            Assert.Equal(nameof(IGpuCommandList.Draw), refusal.Command);
+            Assert.Equal(command, refusal.Command);
             Assert.Equal(slot, refusal.Slot);
             Assert.Equal(binding, refusal.Binding);
         }
@@ -207,15 +223,15 @@ public sealed partial class CandidateTests
         {
             if (scenario == "layout")
                 commands.SetGraphicsResourceSet(slot, incorrect);
-            var refusal = Assert.Throws<GpuRecordingStateException>(() => commands.Draw(3));
+            var refusal = Assert.Throws<GpuRecordingStateException>(draw);
             Assert.Equal(scenario == "missing" ? GpuRecordingStateRefusal.ResourceSetNotBound
                 : GpuRecordingStateRefusal.ResourceSetIncompatible, refusal.Reason);
             Assert.Equal(GpuBackendKind.VulkanNative, refusal.Backend);
-            Assert.Equal(nameof(IGpuCommandList.Draw), refusal.Command);
+            Assert.Equal(command, refusal.Command);
             Assert.Equal(slot, refusal.Slot);
         }
         commands.SetGraphicsResourceSet(slot, correct);
-        commands.Draw(3);
+        draw();
         commands.End();
         device.Submit(commands);
         device.WaitForIdle();

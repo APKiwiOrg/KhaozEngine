@@ -78,6 +78,13 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE = 70,
     KHAOZ_GPU_REASON_DRAW_SET_MISSING = 71,
     KHAOZ_GPU_REASON_DRAW_ATTACHMENT_SAMPLED = 72,
+    KHAOZ_GPU_REASON_DRAW_VERTEX_NOT_BOUND = 73,
+    KHAOZ_GPU_REASON_DRAW_INDEX_NOT_BOUND = 74,
+    KHAOZ_GPU_REASON_VERTEX_SLOT = 75,
+    KHAOZ_GPU_REASON_GEOMETRY_BUFFER_USAGE = 76,
+    KHAOZ_GPU_REASON_GEOMETRY_OFFSET = 77,
+    KHAOZ_GPU_REASON_INDEX_FORMAT = 78,
+    KHAOZ_GPU_REASON_DRAW_INDEX_RANGE = 79,
 }
 
 internal enum khaoz_gpu_pipeline_limit
@@ -955,6 +962,36 @@ internal partial struct khaoz_gpu_draw_desc
     public uint first_instance;
 }
 
+internal enum khaoz_gpu_index_format
+{
+    KHAOZ_GPU_INDEX_UINT16 = 0,
+    KHAOZ_GPU_INDEX_UINT32 = 1,
+}
+
+internal partial struct khaoz_gpu_draw_indexed_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_index;
+
+    [NativeTypeName("int32_t")]
+    public int vertex_offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_instance;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -1004,6 +1041,18 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_commands_draw([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("const khaoz_gpu_draw_desc *")] khaoz_gpu_draw_desc* draw, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_set_vertex_buffer([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("khaoz_gpu_handle")] ulong buffer, [NativeTypeName("uint32_t")] uint slot, [NativeTypeName("uint32_t")] uint offset, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_set_index_buffer([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("khaoz_gpu_handle")] ulong buffer, [NativeTypeName("uint32_t")] uint format, [NativeTypeName("uint32_t")] uint offset, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_draw_indexed([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("const khaoz_gpu_draw_indexed_desc *")] khaoz_gpu_draw_indexed_desc* draw, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

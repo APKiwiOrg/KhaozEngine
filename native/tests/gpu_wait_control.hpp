@@ -41,6 +41,10 @@ class wait_control {
         return observe<gpu_fixture_buffer_write>("gpu_fixture_last_buffer_write");
     }
 
+    gpu_fixture_geometry_lifetime geometry_lifetime() const {
+        return observe<gpu_fixture_geometry_lifetime>("gpu_fixture_geometry_lifetime_state");
+    }
+
   private:
     template <class T> T observe(const char* name) const {
         const auto address = dlsym(module_, name);

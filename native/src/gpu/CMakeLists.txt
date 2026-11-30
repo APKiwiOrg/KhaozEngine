@@ -14,7 +14,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
     vulkan/attachment_support.cpp vulkan/framebuffer.cpp vulkan/rendering.cpp
-    vulkan/draw_api.cpp vulkan/draw_recording.cpp
+    vulkan/draw_api.cpp vulkan/draw_recording.cpp vulkan/geometry_api.cpp vulkan/geometry_recording.cpp
     vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp)
@@ -30,7 +30,7 @@ if(BUILD_TESTING)
             --case-sensitive=true --test-suite=GpuDescriptorRetirement "--test-case=${case}")
     endforeach()
 
-    add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp ../../tests/test_gpu_draws.cpp
+    add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
         ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp
         ../../tests/test_gpu_descriptor_pools.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
         vulkan/image_layout_tracker.cpp vulkan/shader_module_cache.cpp)
@@ -83,7 +83,7 @@ if(BUILD_TESTING)
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
         FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
         DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets
-        OrdinarySetBindSuppliesZeroForEveryDynamicUniform
+        OrdinarySetBindSuppliesZeroForEveryDynamicUniform IndexedGeometryReadsBothIndexWidths GeometryDepthTestKeepsNearDrawInEitherOrder
         SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
         GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
@@ -113,6 +113,7 @@ if(BUILD_TESTING)
             GraphicsPipelineRefusesMultisamplingOnCapableAdapter
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
+            LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw
             LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
             PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
             ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation

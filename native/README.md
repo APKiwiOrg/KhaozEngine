@@ -127,15 +127,19 @@ retain their textures and use mip zero and layer zero. Rendering opens on the fi
 pending clears at a framebuffer change, before a transfer or at command-list end. Combined depth
 and stencil share a layout transition and have separate store actions.
 
-Non-indexed draws support programs driven by vertex and instance IDs. A framebuffer bind sets
-a full viewport and scissor. An explicit scissor changes the rectangle for subsequent draws.
-Draw preparation checks the pipeline and framebuffer output signatures and the pipeline's
-resource sets. It refuses sampling a bound framebuffer attachment. Resource set binds are
-deferred until draw and emit one zero offset per dynamic uniform for an ordinary bind.
-A nonzero byte offset selects a window within the set's single dynamic uniform. Buffer transfers
-order the written range after prior graphics reads on the queue. Recordings retain pipelines, sets and attachments until
-their submission completes. Indexed draws, vertex buffer binds, depth transfers, multisampling,
-generated mipmaps, compute and timestamps are unavailable.
+Graphics pipelines accept packed float vertex attributes, declared or computed strides and
+per-vertex or per-instance stepping. Vertex and index binds record byte offsets, with 16-bit and
+32-bit index formats. Indexed and non-indexed draws forward their instance counts and starts.
+Indexed draws also carry a first index and signed base vertex.
+
+A framebuffer bind sets a full viewport and scissor. Draw preparation checks output signatures,
+required resource sets and geometry buffers before recording. It refuses sampling a bound
+framebuffer attachment. Deferred resource set binds emit one zero offset per dynamic uniform
+for an ordinary bind. A nonzero byte offset selects a window within the set's single dynamic
+uniform. Buffer transfers order the written range after earlier graphics reads, including
+vertex and index input. Recordings retain geometry buffers, pipelines, sets and attachments
+through submission completion. Depth transfers, multisampling, generated mipmaps, compute and
+timestamps are unavailable.
 
 Submission and recording operations serialize per device. Every drain flushes pending setup,
 snapshots the submitted timeline and releases the device lock before waiting. The timeout

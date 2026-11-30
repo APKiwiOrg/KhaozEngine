@@ -31638,6 +31638,13 @@ The draw also checks the resource sets the pipeline declares. A missing required
 layout at its slot throws `ResourceSetIncompatible`. Both carry `Backend`, `Command` and `Slot`.
 The candidate performs these checks in every validation mode.
 
+Bind the vertex buffers for the graphics pipeline's input slots before drawing. The native Vulkan
+candidate throws `GpuRecordingStateException` with `VertexBufferNotBound`, `Backend`, `Command`
+and `Slot` when a required vertex slot is unbound. An indexed draw also needs an index buffer.
+Without it the candidate reports `IndexBufferNotBound`, `Backend` and `Command`.
+The candidate supports `SetIndexBuffer(buffer, format, offsetBytes)` with a byte offset aligned
+to the index width. Backends using the default overload support offset zero.
+
 ### Backend diagnostic settings refusals
 
 The native D3D11, Metal and Vulkan providers require their own frozen diagnostic settings for

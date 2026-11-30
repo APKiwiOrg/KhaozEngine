@@ -56,12 +56,6 @@ internal sealed unsafe partial class CppGpuCommands(CppGpuDevice owner, ulong ha
         Check(status, in refusal, nameof(CopyBuffer), refusal.subject == target.Handle ? nameof(dst) : nameof(src));
     }
 
-    public void SetVertexBuffer(uint slot, IGpuBuffer b) => throw Unsupported(nameof(SetVertexBuffer));
-    public void SetVertexBuffer(uint slot, IGpuBuffer b, uint offsetBytes) => throw Unsupported(nameof(SetVertexBuffer));
-    public void SetIndexBuffer(IGpuBuffer b, GpuIndexFormat fmt) => throw Unsupported(nameof(SetIndexBuffer));
-    public void DrawIndexed(uint indexCount, uint instanceCount, uint indexStart, int vertexOffset, uint instanceStart)
-        => throw Unsupported(nameof(DrawIndexed));
-
     public void GenerateMipmaps(IGpuTexture texture) => throw Unsupported(nameof(GenerateMipmaps));
     public void ResolveTexture(IGpuTexture src, IGpuTexture dst) => throw Unsupported(nameof(ResolveTexture));
     public void ResolveTexture(IGpuTexture src, IGpuTexture dst, bool preserveSource) => throw Unsupported(nameof(ResolveTexture));

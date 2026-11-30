@@ -27,7 +27,8 @@ internal static unsafe class CppNativeExports
         nameof(khaoz_gpu_commands_clear_color), nameof(khaoz_gpu_commands_clear_depth),
         nameof(khaoz_gpu_commands_set_pipeline), nameof(khaoz_gpu_commands_set_graphics_resource_set),
         nameof(khaoz_gpu_commands_set_scissor), nameof(khaoz_gpu_commands_set_full_scissor),
-        nameof(khaoz_gpu_commands_draw),
+        nameof(khaoz_gpu_commands_draw), nameof(khaoz_gpu_commands_draw_indexed),
+        nameof(khaoz_gpu_commands_set_vertex_buffer), nameof(khaoz_gpu_commands_set_index_buffer),
     ];
 
     internal static void Require()

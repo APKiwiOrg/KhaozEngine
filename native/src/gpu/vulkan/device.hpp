@@ -2,6 +2,7 @@
 
 #include "descriptor_pools.hpp"
 #include "framebuffer.hpp"
+#include "geometry_bindings.hpp"
 #include "graphics_draw_state.hpp"
 #include "graphics_pipeline.hpp"
 #include "image_layout_tracker.hpp"
@@ -54,7 +55,10 @@ class recording {
     void set_full_scissor();
     void set_pipeline(const std::shared_ptr<const graphics_pipeline>& pipeline);
     void set_graphics_resource_set(uint32_t slot, const std::shared_ptr<const resource_set>& set, uint32_t offset);
+    void set_vertex_buffer(uint32_t slot, const std::shared_ptr<buffer>& resource, uint32_t offset);
+    void set_index_buffer(const std::shared_ptr<buffer>& resource, VkIndexType format, uint32_t offset);
     void draw(const khaoz_gpu_draw_desc& draw);
+    void draw_indexed(const khaoz_gpu_draw_indexed_desc& draw);
     void copy(const std::shared_ptr<buffer>& source, uint32_t source_offset, const std::shared_ptr<buffer>& target,
               uint32_t target_offset, uint32_t length);
     void upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length);
@@ -79,7 +83,9 @@ class recording {
     void clear_active_attachment(const VkClearAttachment& clear, VkExtent2D extent);
     void begin_rendering();
     void prepare_rendering();
-    void prepare_draw();
+    void prepare_draw(const khaoz_gpu_draw_indexed_desc* indexed = nullptr);
+    void require_geometry(const khaoz_gpu_draw_indexed_desc* indexed) const;
+    void flush_geometry();
     void finish_rendering();
     void flush_graphics_sets(uint32_t count);
 
@@ -87,6 +93,7 @@ class recording {
     image_layout_tracker layouts_;
     rendering_state rendering_;
     graphics_draw_state draw_;
+    geometry_bindings geometry_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
     std::unordered_set<std::shared_ptr<const void>> retained_resources_;
     uint32_t upload_offset_{};

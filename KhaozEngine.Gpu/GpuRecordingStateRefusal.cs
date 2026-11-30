@@ -31,4 +31,10 @@ public enum GpuRecordingStateRefusal
 
     /// <summary>Refuses a draw when the bound resource set layout differs from the pipeline layout at that slot.</summary>
     ResourceSetIncompatible,
+
+    /// <summary>Refuses a draw when a vertex input slot required by the pipeline is unbound.</summary>
+    VertexBufferNotBound,
+
+    /// <summary>Refuses an indexed draw when no index buffer is bound.</summary>
+    IndexBufferNotBound,
 }

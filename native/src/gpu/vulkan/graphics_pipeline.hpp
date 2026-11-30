@@ -42,7 +42,7 @@ class pipeline_layout_cache {
 struct graphics_pipeline_outputs {
     std::vector<uint32_t> colors;
     std::optional<uint32_t> depth;
-    bool requires_geometry{};
+    std::vector<uint32_t> vertex_slots;
 };
 
 class graphics_pipeline {

@@ -287,7 +287,11 @@ std::shared_ptr<graphics_pipeline> create_graphics_pipeline(device& owner, const
     formats.stencilAttachmentFormat = targets.stencil;
 
     graphics_pipeline_outputs output;
-    output.requires_geometry = !vertices.bindings.empty();
+    for (const auto& attribute : vertices.attributes)
+        output.vertex_slots.push_back(attribute.binding);
+    std::ranges::sort(output.vertex_slots);
+    const auto duplicates = std::ranges::unique(output.vertex_slots);
+    output.vertex_slots.erase(duplicates.begin(), duplicates.end());
     if (desc.has_depth != 0)
         output.depth = desc.depth_format;
     for (const auto& color : std::span(desc.colors, desc.color_count))

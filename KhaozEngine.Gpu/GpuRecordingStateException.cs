@@ -18,6 +18,6 @@ public sealed class GpuRecordingStateException : InvalidOperationException
     /// <summary>The operation that was refused.</summary>
     public string? Command { get; init; }
 
-    /// <summary>The resource set slot involved in a draw refusal.</summary>
+    /// <summary>The resource set or vertex input slot involved in a draw refusal.</summary>
     public uint? Slot { get; init; }
 }

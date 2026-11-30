@@ -26,13 +26,23 @@ std::vector<VkSemaphore> gates;
 size_t released{};
 std::mutex control;
 std::condition_variable changed;
+enum class buffer_read : uint8_t { uniform, vertex, index };
+
 struct buffer_write_observer {
     VkCommandBuffer command{};
     std::vector<VkBufferMemoryBarrier2> barriers;
     gpu_fixture_buffer_write result{};
+    buffer_read read{};
     bool armed{};
 };
 buffer_write_observer write_observer;
+struct geometry_lifetime_observer {
+    VkBuffer vertex{};
+    VkBuffer index{};
+    gpu_fixture_geometry_lifetime lifetime{};
+    bool armed{};
+};
+geometry_lifetime_observer geometry_observer;
 bool lose_submit{};
 bool fail_idle{};
 bool hold_wait{};
@@ -503,17 +513,31 @@ VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDep
     find<PFN_vkCmdPipelineBarrier2>(held_device, "vkCmdPipelineBarrier2")(command, dependency);
 }
 
-bool orders_uniform_copy(const VkBufferMemoryBarrier2& barrier, VkBuffer target, const VkBufferCopy& write) {
-    constexpr auto fragment_stages = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT |
-                                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+bool orders_buffer_copy(const VkBufferMemoryBarrier2& barrier, VkBuffer target, const VkBufferCopy& write,
+                        buffer_read read) {
+    auto read_stages = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    auto read_access = VK_ACCESS_2_MEMORY_READ_BIT;
+    switch (read) {
+    case buffer_read::uniform:
+        read_stages |= VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        read_access |= VK_ACCESS_2_UNIFORM_READ_BIT;
+        break;
+    case buffer_read::vertex:
+        read_stages |= VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT;
+        read_access |= VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT;
+        break;
+    case buffer_read::index:
+        read_stages |= VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT;
+        read_access |= VK_ACCESS_2_INDEX_READ_BIT;
+        break;
+    }
     constexpr auto copy_stages =
         VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    constexpr auto uniform_reads = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_MEMORY_READ_BIT;
     constexpr auto transfer_writes = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
     return barrier.buffer == target && barrier.offset == write.dstOffset && barrier.size == write.size &&
-           barrier.srcQueueFamilyIndex == barrier.dstQueueFamilyIndex &&
-           (barrier.srcStageMask & fragment_stages) != 0 && (barrier.srcAccessMask & uniform_reads) != 0 &&
-           (barrier.dstStageMask & copy_stages) != 0 && (barrier.dstAccessMask & transfer_writes) != 0;
+           barrier.srcQueueFamilyIndex == barrier.dstQueueFamilyIndex && (barrier.srcStageMask & read_stages) != 0 &&
+           (barrier.srcAccessMask & read_access) != 0 && (barrier.dstStageMask & copy_stages) != 0 &&
+           (barrier.dstAccessMask & transfer_writes) != 0;
 }
 
 // Vulkan fixes the source and destination parameter types for this entry.
@@ -526,13 +550,51 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
             const auto& write = regions[0];
             const bool ordered = command == write_observer.command &&
                                  std::ranges::any_of(write_observer.barriers, [&](const auto& barrier) {
-                                     return orders_uniform_copy(barrier, target, write);
+                                     return orders_buffer_copy(barrier, target, write, write_observer.read);
                                  });
             write_observer.result = {write.dstOffset, write.size, ordered};
             write_observer.armed = false;
         }
     }
     find<PFN_vkCmdCopyBuffer>(held_device, "vkCmdCopyBuffer")(command, source, target, count, regions);
+}
+
+// Vulkan fixes the adjacent first-binding and binding-count types.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+VKAPI_ATTR void VKAPI_CALL bind_vertex_buffers(VkCommandBuffer command, uint32_t first, uint32_t count,
+                                               const VkBuffer* buffers, const VkDeviceSize* offsets) {
+    {
+        std::lock_guard lock(control);
+        if (geometry_observer.armed && first == 0 && count != 0) {
+            geometry_observer.vertex = buffers[0];
+            geometry_observer.lifetime.vertex_live = true;
+        }
+    }
+    find<PFN_vkCmdBindVertexBuffers>(held_device, "vkCmdBindVertexBuffers")(command, first, count, buffers, offsets);
+}
+
+VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer buffer, VkDeviceSize offset,
+                                             VkIndexType format) {
+    {
+        std::lock_guard lock(control);
+        if (geometry_observer.armed) {
+            geometry_observer.index = buffer;
+            geometry_observer.lifetime.index_live = true;
+            geometry_observer.armed = false;
+        }
+    }
+    find<PFN_vkCmdBindIndexBuffer>(held_device, "vkCmdBindIndexBuffer")(command, buffer, offset, format);
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* allocator) {
+    {
+        std::lock_guard lock(control);
+        if (buffer == geometry_observer.vertex)
+            geometry_observer.lifetime.vertex_live = false;
+        if (buffer == geometry_observer.index)
+            geometry_observer.lifetime.index_live = false;
+    }
+    find<PFN_vkDestroyBuffer>(device, "vkDestroyBuffer")(device, buffer, allocator);
 }
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
@@ -545,6 +607,12 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(pipeline_barrier);
     if (symbol == "vkCmdCopyBuffer")
         return entry_point<PFN_vkVoidFunction>(copy_buffer);
+    if (symbol == "vkCmdBindVertexBuffers")
+        return entry_point<PFN_vkVoidFunction>(bind_vertex_buffers);
+    if (symbol == "vkCmdBindIndexBuffer")
+        return entry_point<PFN_vkVoidFunction>(bind_index_buffer);
+    if (symbol == "vkDestroyBuffer")
+        return entry_point<PFN_vkVoidFunction>(destroy_buffer);
     if (symbol == "vkDestroyImageView")
         return entry_point<PFN_vkVoidFunction>(destroy_image_view);
     if (symbol == "vkCmdClearColorImage")
@@ -669,10 +737,26 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         next_attachment_profile = true;
         break;
     case gpu_fixture_command::observe_next_buffer_write:
+    case gpu_fixture_command::observe_next_vertex_write:
+    case gpu_fixture_command::observe_next_index_write:
         write_observer = {};
         write_observer.armed = true;
+        if (command == gpu_fixture_command::observe_next_vertex_write)
+            write_observer.read = buffer_read::vertex;
+        if (command == gpu_fixture_command::observe_next_index_write)
+            write_observer.read = buffer_read::index;
+        break;
+    case gpu_fixture_command::observe_geometry_lifetime:
+        geometry_observer = {};
+        geometry_observer.armed = true;
         break;
     }
+}
+
+extern "C" __attribute__((visibility("default"))) void
+gpu_fixture_geometry_lifetime_state(gpu_fixture_geometry_lifetime* out) {
+    std::lock_guard lock(control);
+    *out = geometry_observer.lifetime;
 }
 
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_buffer_write(gpu_fixture_buffer_write* out) {

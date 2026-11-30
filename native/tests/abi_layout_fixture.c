@@ -241,6 +241,14 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_draw_desc, instance_count),
         offsetof(khaoz_gpu_draw_desc, first_vertex),
         offsetof(khaoz_gpu_draw_desc, first_instance),
+        sizeof(khaoz_gpu_draw_indexed_desc),
+        offsetof(khaoz_gpu_draw_indexed_desc, size),
+        offsetof(khaoz_gpu_draw_indexed_desc, version),
+        offsetof(khaoz_gpu_draw_indexed_desc, index_count),
+        offsetof(khaoz_gpu_draw_indexed_desc, instance_count),
+        offsetof(khaoz_gpu_draw_indexed_desc, first_index),
+        offsetof(khaoz_gpu_draw_indexed_desc, vertex_offset),
+        offsetof(khaoz_gpu_draw_indexed_desc, first_instance),
     };
     return member < sizeof(layout) / sizeof(layout[0]) ? layout[member] : 0;
 }

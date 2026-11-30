@@ -101,6 +101,14 @@ internal sealed unsafe partial class CppGpuCommands
             case KHAOZ_GPU_REASON_GRAPHICS_PIPELINE_NOT_BOUND:
                 throw new GpuRecordingStateException(GpuRecordingStateRefusal.GraphicsPipelineNotBound, Message(command))
                 { Backend = GpuBackendKind.VulkanNative, Command = command };
+            case KHAOZ_GPU_REASON_DRAW_VERTEX_NOT_BOUND:
+                throw new GpuRecordingStateException(GpuRecordingStateRefusal.VertexBufferNotBound, Message(command))
+                { Backend = GpuBackendKind.VulkanNative, Command = command, Slot = refusal.binding };
+            case KHAOZ_GPU_REASON_DRAW_INDEX_NOT_BOUND:
+                throw new GpuRecordingStateException(GpuRecordingStateRefusal.IndexBufferNotBound, Message(command))
+                { Backend = GpuBackendKind.VulkanNative, Command = command };
+            case KHAOZ_GPU_REASON_DRAW_INDEX_RANGE:
+                throw new ArgumentOutOfRangeException("indexCount", refusal.invalid_value, Message(command));
             case KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER:
                 throw IncompatibleOutputs(in refusal, command);
             case KHAOZ_GPU_REASON_DRAW_ATTACHMENT_SAMPLED:

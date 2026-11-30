@@ -315,6 +315,13 @@ namespace KhaozEngine.Gpu
         void SetVertexBuffer(uint slot, IGpuBuffer b, uint offsetBytes);
         /// <summary>Bind the index buffer with element format <paramref name="fmt"/>.</summary>
         void SetIndexBuffer(IGpuBuffer b, GpuIndexFormat fmt);
+        /// <summary>Bind the index buffer at a byte offset on a backend that supports offset index bindings.</summary>
+        void SetIndexBuffer(IGpuBuffer b, GpuIndexFormat fmt, uint offsetBytes)
+        {
+            if (offsetBytes != 0)
+                throw new NotSupportedException("This backend does not support offset index buffer bindings.");
+            SetIndexBuffer(b, fmt);
+        }
         /// <summary>Set scissor rect for output <paramref name="index"/>.</summary>
         void SetScissorRect(uint index, uint x, uint y, uint w, uint h);
         /// <summary>Reset scissor to the full framebuffer for all outputs.</summary>

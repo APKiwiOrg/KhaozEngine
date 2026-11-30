@@ -1986,13 +1986,18 @@ entire attachment. Framebuffers use mip zero and layer zero of their attachments
 clears fold into dynamic-rendering load operations and an open pass clears its attachments
 in command order. Color attachments can be copied to staging for readback.
 
-The candidate records non-indexed draws for programs driven by vertex and instance IDs.
-The framebuffer supplies the full viewport and default scissor. The draw validates the current
-pipeline and framebuffer output formats, resource-set layouts and sampled attachments.
-Resource set binds are deferred until the next draw. An ordinary bind passes a zero offset
-for each dynamic uniform. A nonzero byte offset applies to the set's single dynamic uniform.
-A transfer into a graphics buffer orders the written range after earlier draws on the queue.
-Pipeline, resource set and framebuffer ownership follows the recording through completion.
+The candidate records indexed and non-indexed instanced draws with the pipeline's vertex
+layouts. It accepts vertex and index byte offsets and either index width. The indexed call
+also carries a first index and signed base vertex. Both draw forms validate the current
+framebuffer output, resource sets, sampled attachments and required vertex slots. An indexed
+draw also needs an index buffer. Both missing-geometry refusals identify the draw command,
+and a missing vertex buffer identifies its slot.
+
+The framebuffer supplies the full viewport and default scissor. Resource set binds are
+deferred until the next draw. An ordinary bind passes a zero offset for each dynamic uniform.
+A nonzero byte offset applies to the set's single dynamic uniform. A transfer into a graphics
+buffer orders the written range after earlier draws on the queue. Geometry buffer, pipeline,
+resource set and framebuffer ownership follows the recording through completion.
 
 
 See [docs/DEPENDENCY-SEAMS.md](../docs/DEPENDENCY-SEAMS.md), "Out-of-package graphics backends", for the

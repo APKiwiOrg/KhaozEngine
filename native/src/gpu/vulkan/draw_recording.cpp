@@ -118,14 +118,14 @@ void recording::set_graphics_resource_set(uint32_t slot, const std::shared_ptr<c
     binding = {set, offset, true};
 }
 
-void recording::prepare_draw() {
+void recording::prepare_draw(const khaoz_gpu_draw_indexed_desc* indexed) {
     if (draw_.pipeline == nullptr)
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_GRAPHICS_PIPELINE_NOT_BOUND,
                "The draw requires a graphics pipeline");
     const auto& target = require_framebuffer();
     const auto& pipeline = *draw_.pipeline;
     require_outputs(pipeline.outputs, target);
-    if (pipeline.outputs.requires_geometry || pipeline.layout->sets.size() > draw_.sets.size())
+    if (pipeline.layout->sets.size() > draw_.sets.size())
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "The draw requires unimplemented bindings");
 
     const auto count = static_cast<uint32_t>(pipeline.layout->sets.size());
@@ -157,6 +157,7 @@ void recording::prepare_draw() {
             }
         }
     }
+    require_geometry(indexed);
     draw_.offsets.reserve(offset_count);
     if (rendering_.active && !sampled.empty())
         finish_rendering();
@@ -164,6 +165,7 @@ void recording::prepare_draw() {
         transition_texture(*image, {image->aspects, 0, image->desc.mip_levels, 0, image->layers}, {image->resting});
     }
     prepare_rendering();
+    flush_geometry();
     flush_graphics_sets(count);
 }
 
@@ -171,6 +173,12 @@ void recording::draw(const khaoz_gpu_draw_desc& request) {
     prepare_draw();
     owner_.api.vkCmdDraw(commands, request.vertex_count, request.instance_count, request.first_vertex,
                          request.first_instance);
+}
+
+void recording::draw_indexed(const khaoz_gpu_draw_indexed_desc& request) {
+    prepare_draw(&request);
+    owner_.api.vkCmdDrawIndexed(commands, request.index_count, request.instance_count, request.first_index,
+                                request.vertex_offset, request.first_instance);
 }
 
 void recording::flush_graphics_sets(uint32_t count) {

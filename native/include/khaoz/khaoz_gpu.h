@@ -105,7 +105,20 @@ enum khaoz_gpu_reason {
     /* binding: missing set slot. */
     KHAOZ_GPU_REASON_DRAW_SET_MISSING = 71,
     /* binding: set slot, shader_stage: resource index within the set. */
-    KHAOZ_GPU_REASON_DRAW_ATTACHMENT_SAMPLED = 72
+    KHAOZ_GPU_REASON_DRAW_ATTACHMENT_SAMPLED = 72,
+    /* binding: missing vertex slot. */
+    KHAOZ_GPU_REASON_DRAW_VERTEX_NOT_BOUND = 73,
+    KHAOZ_GPU_REASON_DRAW_INDEX_NOT_BOUND = 74,
+    /* invalid_value: requested vertex slot, limit: highest bindable slot. */
+    KHAOZ_GPU_REASON_VERTEX_SLOT = 75,
+    /* invalid_value: buffer usage flags, required_usage: vertex or index usage. */
+    KHAOZ_GPU_REASON_GEOMETRY_BUFFER_USAGE = 76,
+    /* invalid_value: requested byte offset. */
+    KHAOZ_GPU_REASON_GEOMETRY_OFFSET = 77,
+    /* invalid_value: requested index format. */
+    KHAOZ_GPU_REASON_INDEX_FORMAT = 78,
+    /* invalid_value: index count, binding: first index, limit: remaining buffer bytes. */
+    KHAOZ_GPU_REASON_DRAW_INDEX_RANGE = 79
 };
 
 enum khaoz_gpu_pipeline_limit {
@@ -566,6 +579,18 @@ typedef struct khaoz_gpu_draw_desc {
     uint32_t first_instance;
 } khaoz_gpu_draw_desc;
 
+enum khaoz_gpu_index_format { KHAOZ_GPU_INDEX_UINT16 = 0, KHAOZ_GPU_INDEX_UINT32 = 1 };
+
+typedef struct khaoz_gpu_draw_indexed_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t index_count;
+    uint32_t instance_count;
+    uint32_t first_index;
+    int32_t vertex_offset;
+    uint32_t first_instance;
+} khaoz_gpu_draw_indexed_desc;
+
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* desc, khaoz_gpu_handle* device,
                                                           khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle device,
@@ -604,6 +629,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_full_scissor(khaoz_gpu_
                                                                       khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_draw(khaoz_gpu_handle device, khaoz_gpu_handle commands,
                                                           const khaoz_gpu_draw_desc* draw, khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_vertex_buffer(khaoz_gpu_handle device,
+                                                                       khaoz_gpu_handle commands,
+                                                                       khaoz_gpu_handle buffer, uint32_t slot,
+                                                                       uint32_t offset, khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_index_buffer(khaoz_gpu_handle device,
+                                                                      khaoz_gpu_handle commands,
+                                                                      khaoz_gpu_handle buffer, uint32_t format,
+                                                                      uint32_t offset, khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_draw_indexed(khaoz_gpu_handle device, khaoz_gpu_handle commands,
+                                                                  const khaoz_gpu_draw_indexed_desc* draw,
+                                                                  khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle device, khaoz_gpu_device_info* info,
                                                             khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,

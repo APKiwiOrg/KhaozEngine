@@ -1,7 +1,9 @@
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import unittest
+from unittest.mock import patch
 
 
 spec = importlib.util.spec_from_file_location("collector", Path(__file__).with_name("collect-ci.py"))
@@ -69,6 +71,20 @@ class CollectorTests(unittest.TestCase):
         ])
         self.assertGreaterEqual(result["attributed_upper_bound_seconds"], 360)
         self.assertEqual(result["s0_terminal_queue_estimate_seconds"], 0)
+
+    def test_api_read_retries_server_errors_but_not_client_errors(self):
+        server_error = subprocess.CompletedProcess([], 1, b"", b"gh: Server Error (HTTP 502)\n")
+        missing = subprocess.CompletedProcess([], 1, b"", b"gh: Not Found (HTTP 404)\n")
+        listing = subprocess.CompletedProcess([], 0, b'{"total_count": 8}', b"")
+        with patch.object(collector.time, "sleep"):
+            with patch.object(collector.subprocess, "run", side_effect=[server_error, listing]):
+                self.assertEqual(json.loads(collector.gh("repos/o/r/actions/runs/1/jobs")), {"total_count": 8})
+            with patch.object(collector.subprocess, "run", side_effect=[missing, listing]):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    collector.gh("repos/o/r/actions/runs/1/jobs")
+            with patch.object(collector.subprocess, "run", side_effect=[server_error] * 4 + [listing]):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    collector.gh("repos/o/r/actions/runs/1/jobs")
 
 
 if __name__ == "__main__":

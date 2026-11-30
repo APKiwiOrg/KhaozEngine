@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using KhaozEngine.Audio;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Tests.Native;
+using Silk.NET.OpenAL;
 using Xunit;
 using AudioTestFiles = KhaozEngine.Tests.NativePcmDecoderTests.AudioTestFiles;
 
@@ -28,13 +29,13 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
         _library = NativeLibrary.Load(path);
     }
 
-    internal static Task<string> Run(string scenario)
+    internal static Task<string> Run(string scenario, string? provider = "native")
     {
-        bool badAbi = scenario is "abi" or "frozen";
+        bool badAbi = scenario == "abi";
         string fixture = NativeTestProcess.LibraryFile(badAbi ? "khaoz_native_stale_abi_fixture" : "khaoz_native_audio_fixture");
         return NativeTestProcess.Run(typeof(NativeAudioProbe).Assembly, new Dictionary<string, string?>
         {
-            [Provider] = scenario == "frozen" ? null : "native",
+            [Provider] = provider,
             [NoDevice] = scenario == "missing" ? "1" : null,
             ["ALSOFT_DRIVERS"] = "null",
         }, Path.Combine(AppContext.BaseDirectory, "AudioTestAssets", fixture), scenario);
@@ -43,20 +44,31 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
     public static int Main(string[] args)
     {
         if (args.Length != 1) return 2;
+        string rid = RuntimeInformation.RuntimeIdentifier;
+        bool expectNative = Environment.GetEnvironmentVariable(Provider) switch
+        {
+            "native" => true,
+            "openal" => false,
+            _ => AudioBackendSelection.UsesNativeByDefault(rid),
+        };
         if (args[0] == "abi")
         {
+            if (!expectNative)
+            {
+                using var openal = new AudioSystem();
+                AssertOpenAlContext(active: true);
+                return 0;
+            }
             var failure = Assert.Throws<NativeAudioException>(() => new AudioSystem());
             Assert.Equal(NativeAudioFailureReason.AbiMismatch, failure.Reason);
-            Assert.Equal(RuntimeInformation.RuntimeIdentifier, failure.RuntimeIdentifier);
+            Assert.Equal(rid, failure.RuntimeIdentifier);
             Assert.Equal(5u, failure.ExpectedAbi);
             Assert.Equal(4u, failure.ActualAbi);
             return 0;
         }
         if (args[0] == "frozen")
         {
-            using var injected = new AudioSystem(new FakeMusicBackend());
-            Environment.SetEnvironmentVariable(Provider, "native");
-            using var stock = new AudioSystem();
+            CheckFrozenProvider(expectNative);
             return 0;
         }
 
@@ -71,11 +83,33 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
             case "same-backend": fixture.SameBackendRecovery(); break;
             case "gain": fixture.BusGain(files); break;
             case "prime": Prime(files); break;
-            case "missing": MissingDevice(files); break;
+            case "missing": MissingDevice(files, expectNative); break;
             case "thread": OwnerThread(files); break;
             default: return 2;
         }
         return 0;
+    }
+
+    private static void CheckFrozenProvider(bool expectNative)
+    {
+        using var injected = new AudioSystem(new FakeMusicBackend());
+        Environment.SetEnvironmentVariable(Provider, expectNative ? "openal" : "native");
+        using var files = new AudioTestFiles(prefix: "");
+        WriteWave(files, "shot.wav", _ => 4096);
+        using var stock = Create(files, ["shot"]);
+        AssertOpenAlContext(active: !expectNative);
+        if (expectNative)
+        {
+            using var fixture = new NativeAudioProbe();
+            stock.PlaySfx("shot");
+            Assert.Equal(0.125f, fixture.Step()[0]);
+        }
+    }
+
+    private static void AssertOpenAlContext(bool active)
+    {
+        using var alc = ALContext.GetApi(soft: true);
+        Assert.Equal(active, alc.GetCurrentContext() != null);
     }
 
     private void Priority(AudioTestFiles files)
@@ -203,15 +237,25 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
         Assert.Null(empty.CurrentTrack);
     }
 
-    private static void MissingDevice(AudioTestFiles files)
+    private static void MissingDevice(AudioTestFiles files, bool expectNative)
     {
         WriteWave(files, "music.wav", _ => 4096);
         var logger = new AudioLoopLogger();
         using var audio = Create(files, [], ["music"], logger);
         audio.PlayTrack("music");
+        AssertOpenAlContext(active: !expectNative);
+        if (!expectNative)
+        {
+            Assert.Equal("music", audio.CurrentTrack);
+            Assert.Empty(logger.Warnings.OfType<NativeAudioException>());
+            return;
+        }
         Assert.Null(audio.CurrentTrack);
         var refusal = Assert.Single(logger.Warnings.OfType<NativeAudioException>());
         Assert.Equal(NativeAudioFailureReason.DeviceUnavailable, refusal.Reason);
+        Assert.Equal(RuntimeInformation.RuntimeIdentifier, refusal.RuntimeIdentifier);
+        Assert.Equal(5u, refusal.ExpectedAbi);
+        Assert.Equal(5u, refusal.ActualAbi);
         Console.WriteLine($"{refusal.RuntimeIdentifier} modeled unavailable output selected silent audio.");
     }
 

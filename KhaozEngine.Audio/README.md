@@ -91,9 +91,10 @@ The WAV reader checks RIFF chunk boundaries throughout the file and reports trun
 
 ## Native desktop provider
 
-Set `KE_AUDIO_PROVIDER=native` before constructing the first `AudioSystem` to opt into the
-[native mixer and output follower](../native/README.md#native-audio-output).
-The process keeps its initial provider selection. The default provider is OpenAL. Explicit
+A stock `AudioSystem` uses the [native mixer and output follower](../native/README.md#native-audio-output)
+on `osx-arm64` and OpenAL elsewhere. Set `KE_AUDIO_PROVIDER=native` to choose native output or
+`KE_AUDIO_PROVIDER=openal` to choose OpenAL before constructing the first `AudioSystem`. The process
+keeps that selection for stock systems. Native output opens no OpenAL context. Explicit
 `OpenAlMusicBackend` calls and caller-supplied backends use their own resources.
 
 The native provider uses one context for music and SFX. It looks for music in OGG, MP3, WAV order
@@ -146,7 +147,7 @@ listener-relative loop. A positional loop captures the bus attenuation profile a
 returns false for flat loops. Request volume is finite and clamps to 0..1. Pitch is finite and clamps to a
 minimum of 0.01. Blank keys and non-finite request values or positions throw argument errors.
 
-`LoopCapacity` reports four for stock OpenAL and null backends. Once all slots are active, reserved,
+`LoopCapacity` reports four for the built-in backends. Once all slots are active, reserved,
 quarantined or retired, a new request returns `Capacity` without changing existing loops or one-shots.
 There is no borrowing, expansion, fallback, queued restart or hidden reacquisition. Other start outcomes
 are `NotLoaded`, `Unsupported`, `BackendFailure` and `Disposed`. Only `Started` carries a handle. The

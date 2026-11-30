@@ -27,14 +27,21 @@ public sealed class AudioDeviceFollowerTests(ITestOutputHelper output)
     [NativeFact]
     public Task NativePrimeChecksTheFirstMusicExtensionAndRejectsEmptyTracks() => NativeAudioProbe.Run("prime");
 
-    [NativeFact]
-    public async Task NativeDeviceAbsenceTakesTheSilentRoute() => output.WriteLine(await NativeAudioProbe.Run("missing"));
+    [NativeTheory]
+    [InlineData("native")]
+    [InlineData(null)]
+    public async Task NativeDeviceAbsenceTakesTheSilentRoute(string? provider) =>
+        output.WriteLine(await NativeAudioProbe.Run("missing", provider));
 
-    [NativeFact]
-    public Task NativeAbiMismatchKeepsItsDiagnostic() => NativeAudioProbe.Run("abi");
+    [NativeTheory]
+    [InlineData("native")]
+    [InlineData(null)]
+    public Task NativeAbiMismatchKeepsItsDiagnostic(string? provider) => NativeAudioProbe.Run("abi", provider);
 
-    [NativeFact]
-    public Task AudioProviderStaysFrozenAfterTheFirstSystem() => NativeAudioProbe.Run("frozen");
+    [NativeTheory]
+    [InlineData(null)]
+    [InlineData("openal")]
+    public Task AudioProviderStaysFrozenAfterTheFirstSystem(string? provider) => NativeAudioProbe.Run("frozen", provider);
 
     [Fact]
     public void NothingIsCheckedUntilAnIntervalHasPassed()

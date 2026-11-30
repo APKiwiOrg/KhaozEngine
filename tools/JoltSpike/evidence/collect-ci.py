@@ -95,10 +95,12 @@ class Actions:
                 (expected == self.head or expected == actual),
                 "foreign_head", "The receipt names a different PR or merge revision")
         parents = [parent["sha"] for parent in self.get(f"git/commits/{actual}")["parents"]]
-        require(len(parents) == 2 and parents[1] == self.head and
-                parents[0] == manifest.get("pr_base_sha", parents[0]) and
-                pr_entry(run, number)["base"]["ref"] == "main",
+        require(len(parents) == 2 and parents[1] == self.head and pr_entry(run, number)["base"]["ref"] == "main",
                 "foreign_head", "The receipt's PR merge parents differ from the recorded event")
+        # The event's base.sha can lag the main tip GitHub merged against, so it must be an ancestor, not equal.
+        recorded = manifest.get("pr_base_sha", parents[0])
+        require(recorded == parents[0] or self.get(f"compare/{recorded}...{parents[0]}?per_page=1")["status"] == "ahead",
+                "foreign_head", "The receipt's PR merge base does not descend from the recorded event base")
         require(self.get(f"compare/{parents[0]}...main?per_page=1")["status"] in ("ahead", "identical"),
                 "foreign_head", "The recorded PR event base is outside current main history")
 
@@ -711,7 +713,7 @@ def collect(api, pr_id, campaign_ids, approval=None):
     }
 
 
-def markdown(receipt):
+def markdown(receipt, machine=None):
     def cell(value):
         return str(value).replace("|", "\\|").replace("\n", " ")
 
@@ -743,8 +745,8 @@ def markdown(receipt):
     return ("# M3 Jolt spike evidence\n\n"
             f"Source SHA `{receipt['push_sha']}`\n\n"
             f"Separate PR check-suite SHA(s) {', '.join(merge) if merge else 'none recorded'}\n\n"
-            + "\n".join(rows) + "\n\n## Machine-readable receipt\n\n"
-            + "```json\n" + json.dumps(receipt, indent=2) + "\n```\n")
+            + "\n".join(rows) + "\n"
+            + (f"\nMachine-readable receipt `{machine[0]}`, SHA-256 `{machine[1]}`\n" if machine else ""))
 
 
 def belongs_to_bar(bar, artifact, run):
@@ -785,8 +787,13 @@ def main():
     try:
         approval = json.loads(args.approval.read_bytes()) if args.approval else None
         receipt = collect(Actions(args.repo, args.head), args.run, args.campaign_run, approval)
-        output = markdown(receipt) if args.output.suffix == ".md" else json.dumps(receipt, indent=2) + "\n"
-        args.output.write_text(output, encoding="utf-8")
+        data = json.dumps(receipt, indent=2) + "\n"
+        if args.output.suffix == ".md":
+            machine = args.output.with_suffix(".json")
+            machine.write_text(data, encoding="utf-8")
+            args.output.write_text(markdown(receipt, (machine.name, sha256(data.encode()))), encoding="utf-8")
+        else:
+            args.output.write_text(data, encoding="utf-8")
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
     return int(any(row["status"] == "Hold" for row in receipt["bars"]))

@@ -8,8 +8,9 @@ within their retention period.
 python3 tools/JoltSpike/evidence/collect-ci.py --repo APKiwiOrg/KhaozEngine --head "$head" --run "$pr_run" --output "$receipt"
 ```
 
-A `.md` output contains the evidence table and detailed receipt. A `.json` output contains the
-structured receipt. Add `--approval "$approval_file"` and one `--campaign-run <run-id>` per
+A `.md` output contains the evidence table and writes the structured receipt beside it as `.json`,
+recording that file's SHA-256, because a full campaign receipt runs to hundreds of megabytes. A `.json`
+output contains only the structured receipt. Add `--approval "$approval_file"` and one `--campaign-run <run-id>` per
 approved campaign window. Held bars give exit 1 with the first failure or missing proof.
 Collection rejects a foreign run head or workflow.
 

@@ -12,8 +12,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   shadow visibility and ambient diffuse variants. Relief programs still load on demand.
   [Shader programs](docs/SHADERS.md#lit-ground)
 - Entity silhouettes and rigid and skinned target outlines load compiled Slang shaders on Vulkan, Metal
-  and Direct3D 11. Silhouettes preserve motion and visibility buffers, and target masks calculate their
-  depth slope and material gradients before discarding pixels. [Shader programs](docs/SHADERS.md#silhouettes-and-target-outlines)
+  and Direct3D 11. Silhouettes preserve motion and visibility buffers. Both visible masks compute the
+  depth slope before discard. Rigid masks pass UV gradients calculated before the interior cut to the alpha
+  sample after the cut. Skinned masks sample alpha in uniform flow before discard.
+  [Shader programs](docs/SHADERS.md#silhouettes-and-target-outlines)
 - Beams, overlay meshes, textured billboards and trails retain shader sets for GPU retirement if a later
   shader acquisition fails and the immediate rollback release throws.
 - Width-bounded swing guides form a collision sheet from their roots to their virtual tips. Capsules and

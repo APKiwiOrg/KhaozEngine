@@ -168,10 +168,11 @@ The target outline renderer requests `outline.rigid-full`, `outline.rigid-visibl
 `outline.skinned-visible` and `outline.composite` on construction. Mask pipelines are built against the
 actual mask framebuffers.
 Rigid and CPU-skinned draws bind the interior-cut map at set 2. GPU-skinned draws bind the dynamic
-linear palette at set 2. The visible mask stores unbiased depth for the composite and uses the slope
-bias for its hardware depth test. The compiled fragments take derivatives in uniform flow before
-discard and carry those gradients to the texture sample. The precise pulled coverage path uses its
-separate GLSL mask pair and pulling layout.
+linear palette at set 2. The rigid masks compute UV gradients before the interior cut and pass them
+to the alpha sample after the cut. The skinned masks sample alpha in uniform flow before any discard.
+Both visible masks compute the depth slope before discarding pixels. They store unbiased depth for
+the composite and use the slope bias for the hardware depth test. The precise pulled coverage path
+uses its separate GLSL mask pair and pulling layout.
 
 ### Shadow casters
 
@@ -324,8 +325,9 @@ variant uses the decimal attachment slots, which gives each output a matching sh
 `CompiledModelOutputShaders` calls the owner's default factory for the empty variant so model and effect
 owners can load ordinary defaults at construction and defer motion sets until needed. It loads other keys
 from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
-[construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Each manifest lists
-the variants its programs use. Relief tile ground, foliage and pulled coverage still use `ModelVisibilityShaders`.
+[construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Both tile relief
+modes use this compiled selector. Each manifest lists the variants its programs use. Foliage and pulled
+coverage still use `ModelVisibilityShaders`.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the

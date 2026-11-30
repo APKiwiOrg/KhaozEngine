@@ -1,5 +1,6 @@
 """Check required native results and the selected domain through the lint wiring."""
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
@@ -187,28 +189,64 @@ class NativeHandoffTests(unittest.TestCase):
             (root / "inventory.json").write_text(json.dumps(entries))
             write_package()
             check(package, root, "1.2.3")
-            write_package("ref/net10.0/Unlisted.dll")
-            with self.assertRaises(ValueError):
-                check(package, root, "1.2.3")
+            for extra in ("ref/net10.0/Unlisted.dll", "/LiB/net10.0/Unlisted.dll", "%6cib/net10.0/Unlisted.dll",
+                          "RUNTIMES/linux-x64/native/Unlisted.so", "/runtimes/linux-x64/native/Unlisted.so"):
+                with self.subTest(extra=extra), self.assertRaises(ValueError):
+                    write_package(extra)
+                    check(package, root, "1.2.3")
 
-    def test_synthetic_pr_merge_matches_the_run_and_canonical_merge_ref(self):
+    def test_historical_pr_checkout_survives_a_moved_merge_ref(self):
+        with self.pr_checkout_fixture() as (verify, run, historical, _):
+            self.assertTrue(verify(run, historical))
+            self.assertFalse(verify(run, {**historical, "tree": "1" * 40}))
+            self.assertFalse(verify(run, {**historical, "native_inputs": "2" * 40}))
+
+    def test_pr_stage_refuses_another_checkout_from_the_same_parents(self):
+        with self.pr_checkout_fixture() as (verify, run, historical, newer):
+            self.assertFalse(verify(run, newer))
+
+    def test_pr_stage_refuses_incomplete_run_attempt_evidence(self):
+        for changes in ({"job_attempt": 1}, {"checkout_seen": False}, {"head_is_parent": False}):
+            with self.subTest(changes=changes), self.pr_checkout_fixture(**changes) as (verify, run, source, _):
+                self.assertFalse(verify(run, source))
+
+    @staticmethod
+    @contextmanager
+    def pr_checkout_fixture(*, job_attempt=2, checkout_seen=True, head_is_parent=True):
         resolver = runpy.run_path(str(SCRIPTS.parents[1] / "scripts/resolve-native-stage.py"))
-        from unittest.mock import patch
-        verified = resolver["verified_checkout"]
-        head, base, merge, tree, native = (letter * 40 for letter in "abcde")
+        verify = resolver["verified_checkout"]
+        head, base, merge, tree, native, other, other_tree = (letter * 40 for letter in "abcdef0")
         source = {"commit": merge, "tree": tree, "native_inputs": native}
+        newer = {"commit": other, "tree": other_tree, "native_inputs": native}
         run = {"event": "pull_request", "headSha": head, "databaseId": 12}
-        details = {"event": "pull_request", "head_sha": head,
+        attempt = {"event": "pull_request", "head_sha": head, "id": 12, "run_attempt": 2,
+                   "path": ".github/workflows/product-ci.yml", "status": "completed", "conclusion": "success",
                    "pull_requests": [{"number": 8, "head": {"sha": head}, "base": {"sha": base}}]}
-        evidence = {"actions/runs/12": details, "git/ref/pull/8/merge": {"object": {"type": "commit", "sha": merge}}}
-        with patch.dict(verified.__globals__, {"checkout_identity": lambda _: (source, [base, head]),
-                                               "github_object": evidence.__getitem__}):
-            self.assertTrue(verified(run, source))
-            self.assertFalse(verified({**run, "event": "push"}, source))
-            self.assertFalse(verified(run, {**source, "tree": native}))
-            self.assertFalse(verified(run, {**source, "native_inputs": tree}))
-            evidence["git/ref/pull/8/merge"]["object"]["sha"] = base
-            self.assertFalse(verified(run, source))
+        checkout = "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        setup = "Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68"
+        job = {"id": 98, "run_id": 12, "run_attempt": job_attempt, "head_sha": head, "name": "Package: native",
+               "status": "completed", "conclusion": "success",
+               "steps": [{"number": 1, "name": "Set up job"},
+                         {"number": 2, "name": checkout, "status": "completed", "conclusion": "success"},
+                         {"number": 3, "name": setup}]}
+        responses = {
+            "actions/runs/12": attempt,
+            "actions/runs/12/attempts/2": attempt,
+            "actions/runs/12/attempts/2/jobs?per_page=100": {"total_count": 1, "jobs": [job]},
+            "git/ref/pull/8/merge": {"object": {"type": "commit", "sha": other}},
+        }
+        git_log = "[command]/usr/bin/git log -1 --format=%H"
+        log_rows = ["##[group]" + checkout, "##[endgroup]", "Syncing repository: APKiwiOrg/KhaozEngine"]
+        if checkout_seen:
+            log_rows.extend((git_log, merge))
+        log_rows.extend(("##[group]" + setup, git_log, other if checkout_seen else merge))
+        logs = {"actions/jobs/98/logs": "\n".join("2026-11-30T07:52:04.4712766Z " + row for row in log_rows)}
+        parents = [base, head] if head_is_parent else [base, other]
+        identities = {merge: (source, parents), other: (newer, [base, head])}
+        with patch.dict(verify.__globals__, {"checkout_identity": identities.__getitem__,
+                                              "github_object": responses.__getitem__,
+                                              "github_text": logs.__getitem__}):
+            yield verify, run, source, newer
 
     def test_receipt_binds_package_bytes_and_checkout_identity(self):
         inspector = runpy.run_path(str(SCRIPTS / "check-native-package.py"))
@@ -255,6 +293,14 @@ class NativeHandoffTests(unittest.TestCase):
             self.assertFalse((root / "install.json").exists())
             self.assertEqual(list((root / "lavapipe-debs").glob("*.deb")), [])
 
+    def test_lavapipe_refuses_corrupt_warm_cache_before_apt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result, _ = self.lavapipe(root, warm=True, bad_hash=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse((root / "apt-invoked").exists())
+            self.assertFalse((root / "downloads").exists())
+
     def test_lavapipe_cache_hit_uses_no_downloads(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -295,10 +341,10 @@ class NativeHandoffTests(unittest.TestCase):
         cache = root / "lavapipe-debs"
         cache.mkdir()
         expected = []
-        for package, version, digest, url in rows:
+        for index, (package, version, digest, url) in enumerate(rows):
             deb = cache / url.rsplit("/", 1)[1]
             if warm:
-                deb.write_text(url)
+                deb.write_text("damaged" if bad_hash and index == 0 else url)
             if not loader_matches or package != "libvulkan1":
                 expected.append(str(deb))
         for name in ("lvp_icd.json", "VkLayer_khronos_validation.json"):
@@ -326,13 +372,15 @@ if tool == "curl":
         print(url, file=log)
 elif tool == "sha256sum":
     url = Path(args[0]).read_text()
-    print(("0" * 64 if os.environ["BAD_HASH"] == "1" else by_url[url]) + "  " + args[0])
+    digest = "0" * 64 if os.environ["BAD_HASH"] == "1" else by_url.get(url, "0" * 64)
+    print(digest + "  " + args[0])
 elif tool == "dpkg-query":
     if os.environ["LOADER_MATCHES"] != "1":
         sys.exit(1)
     version = next(row[1] for row in rows if row[0] == "libvulkan1")
     print("installed " + version, end="")
 elif tool == "apt-get":
+    (root / "apt-invoked").touch()
     assert "-S" not in args and not any(arg.startswith(("--snapshot", "APT::Snapshot", "Dir::Etc::")) for arg in args)
     if "install" in args:
         local = [arg for arg in args[args.index("install") + 1:] if not arg.startswith("-")]
@@ -346,7 +394,7 @@ elif tool == "dpkg":
             path.write_text(f"#!{sys.executable}\n" + stub)
             path.chmod(0o700)
         environment = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(root),
-                       "GITHUB_ENV": str(root / "github-env"), "BAD_HASH": str(int(bad_hash)),
+                       "GITHUB_ENV": str(root / "github-env"), "BAD_HASH": str(int(bad_hash and not warm)),
                        "LOADER_MATCHES": str(int(loader_matches))}
         result = subprocess.run(["sh", str(SCRIPTS / "ci-install-lavapipe.sh")], env=environment,
                                 text=True, capture_output=True)

@@ -83,19 +83,79 @@ def checkout_identity(commit):
     return {"commit": commit, "tree": tree, "native_inputs": native}, parents
 
 
-def matches_pull_request_checkout(run, commit, parents):
-    if len(parents) != 2 or parents[1] != run["headSha"]:
-        return False
-    info = github_object(f"actions/runs/{run['databaseId']}")
-    if info["event"] != "pull_request" or info["head_sha"] != run["headSha"]:
-        return False
-    for pull in info["pull_requests"]:
-        if pull["head"]["sha"] != parents[1] or pull["base"]["sha"] != parents[0]:
-            continue
-        ref = github_object(f"git/ref/pull/{int(pull['number'])}/merge")
-        if ref["object"]["type"] == "commit" and ref["object"]["sha"] == commit:
-            return True
-    return False
+def github_text(path):
+    # Job logs contain runner escape sequences. They are parsed without displaying them.
+    return subprocess.check_output(["gh", "api", "--allow-escape-sequences", f"repos/{REPO}/{path}"], text=True)
+
+
+def checkout_log_sha(log, checkout_step, next_step):
+    rows = []
+    for line in log.splitlines():
+        record = re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z (.*)", line)
+        if record:
+            rows.append(record[1])
+    starts = [index for index, row in enumerate(rows) if row == f"##[group]{checkout_step}"]
+    if len(starts) != 1:
+        return None
+    start = starts[0]
+    end = next((index for index in range(start + 1, len(rows)) if rows[index].startswith("##[group]Run ")), None)
+    if end is None or rows[end] != f"##[group]{next_step}":
+        return None
+    checkout = rows[start + 1:end]
+    if f"Syncing repository: {REPO}" not in checkout:
+        return None
+    values = [checkout[index + 1] for index in range(len(checkout) - 1)
+              if checkout[index] == "[command]/usr/bin/git log -1 --format=%H"]
+    if len(values) == 1 and re.fullmatch(r"[0-9a-f]{40}", values[0]):
+        return values[0]
+    return None
+
+
+def matches_run(metadata, run):
+    expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": "pull_request",
+                "path": f".github/workflows/{WORKFLOW}", "status": "completed", "conclusion": "success"}
+    return all(metadata.get(key) == value for key, value in expected.items())
+
+
+def pull_request_checkout(run):
+    run_id = run["databaseId"]
+    if type(run_id) is not int or run_id <= 0:
+        return None
+    path = f"actions/runs/{run_id}"
+    info = github_object(path)
+    attempt = info.get("run_attempt")
+    if not matches_run(info, run) or type(attempt) is not int or attempt <= 0:
+        return None
+
+    attempt_path = f"{path}/attempts/{attempt}"
+    selected = github_object(attempt_path)
+    if not matches_run(selected, run) or selected.get("run_attempt") != attempt:
+        return None
+    listing = github_object(f"{attempt_path}/jobs?per_page=100")
+    if listing["total_count"] != len(listing["jobs"]):
+        return None
+    package_jobs = [job for job in listing["jobs"] if job["name"] == "Package: native"]
+    if len(package_jobs) != 1:
+        return None
+    job = package_jobs[0]
+    expected = {"run_id": run_id, "run_attempt": attempt, "head_sha": run["headSha"],
+                "status": "completed", "conclusion": "success"}
+    if any(job.get(key) != value for key, value in expected.items()):
+        return None
+    job_id = job.get("id")
+    if type(job_id) is not int or job_id <= 0:
+        return None
+
+    checkout = [step for step in job["steps"] if step["number"] == 2]
+    following = [step for step in job["steps"] if step["number"] == 3]
+    if len(checkout) != 1 or len(following) != 1:
+        return None
+    step = checkout[0]
+    if (step["status"] != "completed" or step["conclusion"] != "success"
+            or not re.fullmatch(r"Run actions/checkout@[0-9a-f]{40}", step["name"])
+            or not re.fullmatch(r"Run actions/setup-dotnet@[0-9a-f]{40}", following[0]["name"])):
+        return None
+    return checkout_log_sha(github_text(f"actions/jobs/{job_id}/logs"), step["name"], following[0]["name"])
 
 
 def verified_checkout(run, origin):
@@ -103,10 +163,12 @@ def verified_checkout(run, origin):
     head = run.get("headSha", "")
     if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (commit, head)):
         return False
-    if commit != head and run["event"] != "pull_request":
+    pull_request = run["event"] == "pull_request"
+    expected = pull_request_checkout(run) if pull_request else head
+    if commit != expected:
         return False
     actual, parents = checkout_identity(commit)
-    return origin == actual and (commit == head or matches_pull_request_checkout(run, commit, parents))
+    return origin == actual and (not pull_request or (len(parents) == 2 and head in parents))
 
 
 def download(run_id, selector, artifact, destination):

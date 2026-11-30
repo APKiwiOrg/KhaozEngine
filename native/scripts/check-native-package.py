@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
@@ -24,16 +25,20 @@ def verify_receipt(package, receipt, source):
         raise ValueError("The archive digest or source provenance does not match the package receipt")
 
 
+def asset_paths(archive, *roots):
+    return sorted(name for name in archive.namelist() if unquote(name).lstrip("/").lower().startswith(roots))
+
+
 def check(package, stage, version):
     entries = read_inventory(stage)
     with ZipFile(package) as archive:
         native = {f"runtimes/{rid}/native/{library}": rid for rid, library in LIBRARIES.items()}
-        actual = [name for name in archive.namelist() if name.startswith("runtimes/")]
-        if sorted(actual) != sorted(native):
+        actual = asset_paths(archive, "runtimes/")
+        if actual != sorted(native):
             raise ValueError(f"Unexpected native package assets: {actual}")
 
         managed = "lib/net10.0/KhaozEngine.Native.dll"
-        payload = sorted(name for name in archive.namelist() if name.startswith(("lib/", "ref/")))
+        payload = asset_paths(archive, "lib/", "ref/")
         if payload != [managed, "lib/net10.0/KhaozEngine.Native.xml"]:
             raise ValueError(f"Unexpected managed package assets: {payload}")
         nuspec = ET.fromstring(archive.read("KhaozEngine.Native.nuspec"))

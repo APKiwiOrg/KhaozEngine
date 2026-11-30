@@ -48,7 +48,7 @@ internal sealed partial class WaterCausticRenderer
     IGpuFramebuffer? _fieldFramebuffer, _mapFramebuffer;
     // The map the lit sets still name until the scene reports their replacement succeeded.
     IGpuTexture? _replacedMap;
-    List<IDisposable>? _failedAtlasReleases;
+    List<IDisposable>? _failedReplacementReleases;
 
     internal IGpuTexture? MapTexture => _map;
     internal IGpuTexture? FieldTexture => _field;
@@ -138,13 +138,13 @@ internal sealed partial class WaterCausticRenderer
         catch
         {
             var release = new ResourceRelease();
-            release.FreeEach(sheetSet, mapFramebuffer, fieldFramebuffer);
+            ReleaseRejectedChildren(ref release, sheetSet, mapFramebuffer, fieldFramebuffer);
             if (field is not null || map is not null)
             {
                 // Vulkan queues initial texture transitions. If the drain fails, retire behind a later submission.
                 GpuRetireQueue? retire = release.TryRun(_gd.WaitForIdle) ? null : _retired;
-                release.FreeOrKeep(map, retire, ref _failedAtlasReleases);
-                release.FreeOrKeep(field, retire, ref _failedAtlasReleases);
+                release.FreeOrKeep(map, retire, ref _failedReplacementReleases);
+                release.FreeOrKeep(field, retire, ref _failedReplacementReleases);
             }
             ResourceConstruction.TryRelease(release.ThrowIfFailed);
             throw;
@@ -184,13 +184,23 @@ internal sealed partial class WaterCausticRenderer
         var firstInstance = new int[slots];
         var instanceCount = new int[slots];
         IGpuResourceFactory f = _gd.Factory;
-        using var construction = new ResourceConstruction();
-        IGpuBuffer buffer = construction.Own(f.CreateBuffer(new GpuBufferDescription((uint)slots * SlotBytes, GpuBufferUsage.UniformBuffer)));
-        var range = new GpuBufferRange(buffer, 0, SlotBytes);
-        IGpuResourceSet fieldSet = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(_fieldLayout, range)));
-        IGpuResourceSet subtractSet = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(_subtractLayout, range)));
-        IGpuResourceSet? sheetSet = _field is not null ? construction.Own(CreateSheetSet(buffer, _field)) : null;
-        construction.Commit();
+        IGpuBuffer? buffer = null;
+        IGpuResourceSet? fieldSet = null, subtractSet = null, sheetSet = null;
+        try
+        {
+            buffer = f.CreateBuffer(new GpuBufferDescription((uint)slots * SlotBytes, GpuBufferUsage.UniformBuffer));
+            var range = new GpuBufferRange(buffer, 0, SlotBytes);
+            fieldSet = f.CreateResourceSet(new GpuResourceSetDescription(_fieldLayout, range));
+            subtractSet = f.CreateResourceSet(new GpuResourceSetDescription(_subtractLayout, range));
+            if (_field is not null) sheetSet = CreateSheetSet(buffer, _field);
+        }
+        catch
+        {
+            var release = new ResourceRelease();
+            ReleaseRejectedChildren(ref release, sheetSet, subtractSet, fieldSet, buffer);
+            ResourceConstruction.TryRelease(release.ThrowIfFailed);
+            throw;
+        }
 
         _retired.Retire(_fieldSet, _subtractSet, _sheetSet);
         _retired.Retire(_uniformBuffer);
@@ -202,6 +212,12 @@ internal sealed partial class WaterCausticRenderer
         _firstInstance = firstInstance;
         _instanceCount = instanceCount;
         _slots = slots;
+    }
+
+    void ReleaseRejectedChildren(ref ResourceRelease release, params ReadOnlySpan<IDisposable?> resources)
+    {
+        foreach (var resource in resources)
+            release.FreeOrKeep(resource, null, ref _failedReplacementReleases);
     }
 
     // Keep what is already written: a body reserves its worst case before writing behind the earlier bodies.
@@ -232,7 +248,7 @@ internal sealed partial class WaterCausticRenderer
         release.Free(ref _map);
         release.Free(ref _replacedMap);
         release.Free(ref _field);
-        release.Retry(_failedAtlasReleases);
+        release.Retry(_failedReplacementReleases);
         release.Free(ref _instanceBuffer);
         if (release.TryFree(_uniformBuffer)) _uniformBuffer = null!;
         if (release.TryFree(_fieldSampler)) _fieldSampler = null!;

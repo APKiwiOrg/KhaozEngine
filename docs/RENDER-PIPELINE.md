@@ -610,8 +610,9 @@ repeats the sizing, a no-op unless settings changed after preparation made anoth
 always has a column. A larger atlas replaces the lit sets through `ModelRenderer.SetCausticMap`. A failed replacement
 keeps the current sets, keeps the map they name alive and retries on the next frame. Replaced atlases leave through the
 scene's retire queue. Rejected atlases drain creation-time texture setup before releasing their textures, or retire them
-behind the queue if the drain fails. Atlases never shrink, including after every body opts out, and go in the water
-disposal stage. Caustic teardown attempts all releases and keeps failed handles for retry. Sizing
+behind the queue if the drain fails. The renderer keeps any rejected atlas or slot resources whose release fails
+and retries those releases at teardown. Atlases never shrink, including after every body opts out, and go in the
+water disposal stage. Caustic teardown attempts all releases and keeps failed handles for retry. Sizing
 ignores the window, so the frame can use fewer layers than the atlas holds. The window block and `CausticAtlas.y` carry
 the capacity, because both address the atlas by its width.
 

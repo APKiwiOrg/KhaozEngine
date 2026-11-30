@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using KhaozEngine.Platform;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Windowing;
@@ -17,6 +18,57 @@ public partial class InputAccumulatorTests
     [InlineData("focus")]
     [InlineData("buffers")]
     public Task Native_provider_publishes_ordered_edges_and_recovers_batches(string scenario) => Run(scenario);
+
+    [NativeFact]
+    public Task Native_gestures_follow_focus_order_and_window_ownership() => Run("gestures");
+
+    internal static void ReplayNativeGestures()
+    {
+        using var primary = CreateWindow("gesture source");
+        using var other = CreateWindow("other gesture window");
+        uint first = Window("gesture source");
+        uint second = Window("other gesture window");
+        Vector2 anchor = new(28, 28.5f);
+        PointerGestureSample[] samples =
+        [
+            new(PointerGestureKind.PreciseScroll, PointerGestureSource.MacOSNative,
+                PointerGestureInputPhase.Began, anchor, new(0.25f, -0.75f), commandDown: true),
+            new(PointerGestureKind.PreciseScroll, PointerGestureSource.MacOSNative,
+                PointerGestureInputPhase.Changed, anchor, new(0f, -0.5f), commandDown: true, isMomentum: true),
+            new(PointerGestureKind.PreciseScroll, PointerGestureSource.MacOSNative,
+                PointerGestureInputPhase.Ended, anchor, commandDown: true, isMomentum: true),
+            new(PointerGestureKind.Magnify, PointerGestureSource.MacOSNative,
+                PointerGestureInputPhase.Changed, anchor, scaleFactor: 1.25f, commandDown: true),
+        ];
+
+        var failure = primary.NativeGestureFailure;
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            Assert.Equal(NativeGestureFailureStage.Install, Assert.IsType<NativeGestureFailure>(failure).Stage);
+        else
+            Assert.Null(failure);
+
+        Focus(first);
+        foreach (var sample in samples)
+            Gesture(new(first, sample));
+        Gesture(new(second, samples[0]));
+        primary.Run(frame =>
+        {
+            Assert.Equal(samples, frame.Input.Gestures.Samples);
+            Assert.Equal(0f, frame.Input.ScrollDelta);
+            Assert.Empty(other.NativeInput.Gestures.Samples);
+            primary.Close();
+        });
+
+        primary.Dispose();
+        Assert.Equal(failure, primary.NativeGestureFailure);
+        Focus(second);
+        Gesture(new(second, samples[3]));
+        other.Run(frame =>
+        {
+            Assert.Equal(samples[3], Assert.Single(frame.Input.Gestures.Samples));
+            other.Close();
+        });
+    }
 
     internal static void ReplayNativeFocus()
     {
@@ -312,6 +364,26 @@ public partial class GamepadStateTests
 
 public sealed partial class AppWindowDisposalTests
 {
+    [NativeFact]
+    public Task Native_clipboard_registration_belongs_to_the_latest_live_owner() => Run("clipboard");
+
+    internal static void ReplayNativeClipboard()
+    {
+        using var first = CreateWindow("first clipboard owner");
+        string firstText = "Khaoz \u00e9\U0001f33f" + new string('x', 300);
+        Assert.True(ClipboardInterop.WriteRegisteredText(firstText));
+        Assert.Equal((true, firstText), ClipboardInterop.ReadRegisteredText());
+
+        using var second = CreateWindow("second clipboard owner");
+        first.Dispose();
+        const string secondText = "second owner";
+        Assert.True(ClipboardInterop.WriteRegisteredText(secondText));
+        Assert.Equal((true, secondText), ClipboardInterop.ReadRegisteredText());
+
+        second.Dispose();
+        Assert.False(ClipboardInterop.ReadRegisteredText().Produced);
+    }
+
     [NativeFact]
     public Task Native_disposal_is_owner_bound_and_last_window_shuts_down_the_session() => Run("disposal");
 

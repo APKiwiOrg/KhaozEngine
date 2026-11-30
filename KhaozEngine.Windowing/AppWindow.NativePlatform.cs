@@ -78,6 +78,7 @@ public sealed partial class AppWindow
         _accumulator.OnFocusChanged(HasNativeFlag(metrics, khaoz_platform_window_flag.KHAOZ_PLATFORM_WINDOW_FOCUSED));
         _accumulator.EnableTextInput();
         _accumulator.EnablePointerGestures();
+        ReadNativeGestureFailure();
 
         if (fit is { } sizing)
         {

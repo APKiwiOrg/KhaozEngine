@@ -1,4 +1,4 @@
-#include "khaoz/khaoz_core.h"
+#include "platform/platform_state.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -33,6 +33,16 @@ struct WheelSample {
     int32_t copies;
 };
 
+struct GestureSample {
+    uint32_t window;
+    uint32_t kind;
+    uint32_t phase;
+    uint32_t momentum;
+    float dx;
+    float dy;
+    float scale;
+};
+
 struct PadSample {
     uint32_t id;
     int16_t left_y;
@@ -41,6 +51,24 @@ struct PadSample {
 } // namespace
 
 extern "C" {
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_gesture(const GestureSample* input) {
+    khaoz_platform_event sample{};
+    sample.kind = KHAOZ_PLATFORM_EVENT_GESTURE;
+    sample.code = input->kind;
+    sample.gesture_phase = input->phase;
+    sample.gesture_source = KHAOZ_PLATFORM_GESTURE_SOURCE_MACOS_NATIVE;
+    sample.modifiers = KHAOZ_PLATFORM_MOD_SUPER;
+    sample.momentum = input->momentum;
+    sample.x = 14.0f;
+    sample.y = 19.0f;
+    sample.dx = input->dx;
+    sample.dy = input->dy;
+    sample.pixel_scale_x = 2.0f;
+    sample.pixel_scale_y = 1.5f;
+    sample.scale_factor = input->scale;
+    return khaoz::platform::post_gesture(khaoz::platform::runtime().gesture_type(), input->window, sample) ? 1 : 0;
+}
 
 KHAOZ_API uint32_t KHAOZ_CALL ke_platform_fixture_initialized() { return SDL_WasInit(0); }
 

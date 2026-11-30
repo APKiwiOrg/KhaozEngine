@@ -541,19 +541,13 @@ replication carries no tick, so `ReceiveServerTick` with `RequestUnreliableDelta
 `WorldConfigurationException` with `ServerTickWithUnreliableReplication` at construction. `IncompatibleMembers`
 carries both names as a copied read-only snapshot.
 
-**Runtime window/taskbar icon.** Set `WindowIconPath` to a PNG (the simple case) or `WindowIcons` to an explicit
-list of decoded `ImageRgba` (16/32/48 px so GLFW picks per DPI; `WindowIcons` wins over `WindowIconPath`). `GameApp`
-applies it during construction while the window is still hidden, then shows the window, so on Windows the taskbar
-button is created with the icon already set. This sets the title-bar + taskbar icon at runtime. On Windows those are
-two different slots: the title bar + Alt-Tab come from `WM_SETICON` (what `glfwSetWindowIcon` sets), while the
-**taskbar button** reads the window *class* icon - which GLFW leaves at its generic default (a .NET
-`<ApplicationIcon>` is not the `GLFW_ICON` resource GLFW looks for). `SetIcon` closes that gap by also copying the
-icon onto the class icon (via `Platform.WindowsWindowIcon`), which is what actually fixes the taskbar button. The
-Windows `.exe` icon shown when the app is not running is a separate per-game `<ApplicationIcon>` in the desktop
-csproj, independent of this API. Under the hood `GameApp` decodes the PNG via `Render2D.ImageRgba` and hands
-already-decoded `WindowIcon`s to `AppWindow.SetIcon(...)`, which a non-`GameApp` host can also call directly (then
-call `AppWindow.Show()` once the icon is set); the `KhaozEngine.Windowing` package itself stays decode-free (no
-Render2D dependency).
+**Runtime window/taskbar icon.** Set `WindowIconPath` to a PNG or pass decoded `ImageRgba` sizes such as
+16, 32 and 48 pixels in `WindowIcons`. An explicit list takes precedence over the path. `GameApp` calls
+`AppWindow.SetIcon` while the window is hidden, then shows it. On Windows this sets the large and small
+`WM_SETICON` images for the title bar and Alt-Tab, and the window class images for the taskbar button.
+The Windows executable icon is configured separately through `<ApplicationIcon>`. A host using
+`AppWindow` directly can pass decoded `WindowIcon` images and call `Show()` afterward.
+See the [windowing package](../KhaozEngine.Windowing/README.md#native-desktop-provider) for SDL provider details.
 
 **Windows taskbar identity (AppUserModelID).** On Windows 10/11 the taskbar groups and pins a running app's button
 by the process's explicit AppUserModelID; a .NET apphost that never sets one gets an unstable process-derived
@@ -23581,9 +23575,8 @@ The renderer-free foundation, one line each (all pure .NET / `System.Numerics`, 
   strict JSON by design. Consumed by Content/Persistence/Ecs.
 - **`KhaozEngine.App`** also carries `LocalizationManager` (discover cultures + set the thread culture, absorbed from the retired `KhaozEngine.Localization` in 9.0.0) and, from 9.14.0, `IStringCatalog`/`ResourceStringCatalog` for resolving UI strings by key against the current UI culture over a `ResourceManager`. `Get(key)` returns the key itself when absent (never throws), `Format`/`TryGet` build on it (`Format` never throws either: a template its arguments cannot satisfy comes back unformatted, via the static `IStringCatalog.SafeFormat` every implementation routes through), and `LocalizationManager.Catalog` hands out a catalog over the same resources the manager was built with.
 - **`KhaozEngine.Platform`**: `Clipboard` (cross-platform text + image, best-effort, never throws). Text get/set
-  uses the GLFW provider `AppWindow` registers at startup (the working Windows/Linux/macOS path), so a windowed
-  game gets a working text clipboard for free; a windowless/headless tool registers none and has text only on
-  macOS (via `NSPasteboard`).
+  uses the desktop provider `AppWindow` registers at startup, GLFW by default or SDL under the native
+  provider. A windowless tool can use the macOS `NSPasteboard` fallback.
 - **`KhaozEngine.Primitives`** also carries `ObjectPool<T>` (O(1) rent/return, swap-removal compaction, absorbed from the retired `KhaozEngine.Pooling` in 9.0.0). Rent through `TryRent` and its `PoolRental<T>` handle, not the older `Rent()`/`Return(item)` pair - see "Pooling: rent through the rental handle" below.
 - **`KhaozEngine.Collision`**: deterministic `CircleCollision` + `SpatialHashGrid` (bit-identical for lockstep).
 - **`KhaozEngine.Determinism`**: `DeterministicFpScope` - forces a canonical CPU floating-point environment

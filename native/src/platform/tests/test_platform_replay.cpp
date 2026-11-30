@@ -6,11 +6,18 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <limits>
 #include <memory>
 #include <ostream>
 #include <string_view>
 #include <thread>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 // The dummy driver supports relative mode but does not assign keyboard focus.
 extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
@@ -522,5 +529,167 @@ TEST_CASE("WindowAbiControllerReconnect") {
     CHECK(state->buttons_down == 0);
     CHECK(state->left_y == 0);
 }
+
+TEST_CASE("WindowAbiClipboardCapacity") {
+    select_driver();
+    Window window;
+    window.create("clipboard");
+    khaoz_platform_result result{};
+    constexpr char contents[] = "gesture \xc3\xa9";
+    REQUIRE(khaoz_platform_window_clipboard_write(window.handle, contents, &result) == KHAOZ_OK);
+    std::array<char, sizeof(contents)> buffer{};
+    buffer.fill('!');
+    uint32_t bytes = 0;
+    CHECK(khaoz_platform_window_clipboard_read(window.handle, buffer.data(), buffer.size() - 1, &bytes, &result) ==
+          KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+    CHECK(result.reason == KHAOZ_PLATFORM_REASON_CAPACITY);
+    CHECK(std::ranges::all_of(buffer, [](char value) { return value == '!'; }));
+    REQUIRE(bytes == buffer.size());
+    REQUIRE(khaoz_platform_window_clipboard_read(window.handle, buffer.data(), bytes, &bytes, &result) == KHAOZ_OK);
+    CHECK(std::string_view(buffer.data(), bytes - 1) == contents);
+    CHECK(buffer.back() == '\0');
+}
+
+TEST_CASE("WindowAbiDesktopDriver") {
+    const char* driver = SDL_getenv("KE_NATIVE_DESKTOP_TEST_DRIVER");
+    REQUIRE(driver != nullptr);
+    select_driver(driver);
+    Window target;
+    Window other;
+    target.create("desktop gesture target");
+    other.create("desktop gesture other");
+    const std::string_view name(driver);
+    CHECK(std::string_view(SDL_GetCurrentVideoDriver()) == name);
+
+    khaoz_platform_native_handles handles{};
+    REQUIRE(khaoz_platform_window_native_handles(target.handle, &handles) == KHAOZ_OK);
+    CHECK(handles.window != nullptr);
+    if (name == "x11" || name == "wayland") {
+        const uint32_t kind = name == "x11" ? KHAOZ_PLATFORM_WINDOW_KIND_X11 : KHAOZ_PLATFORM_WINDOW_KIND_WAYLAND;
+        CHECK(handles.kind == kind);
+        CHECK(handles.display != nullptr);
+        SDL_Event wheel{};
+        wheel.wheel.type = SDL_EVENT_MOUSE_WHEEL;
+        wheel.wheel.windowID = target.route("desktop gesture target");
+        wheel.wheel.y = 0.5f;
+        REQUIRE(SDL_PushEvent(&wheel));
+        pump();
+        Batch<> batch;
+        REQUIRE(batch.poll(target) == KHAOZ_OK);
+        const auto events = std::span(batch.events).first(batch.result.event_count);
+        const auto sample =
+            std::ranges::find(events, uint32_t{KHAOZ_PLATFORM_EVENT_WHEEL}, &khaoz_platform_event::kind);
+        REQUIRE(sample != events.end());
+        CHECK(sample->code == KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE);
+        CHECK(sample->dy == 0.5f);
+    }
+    khaoz_platform_gesture_status status{};
+    REQUIRE(khaoz_platform_window_gesture_status(target.handle, &status) == KHAOZ_OK);
+    CHECK(status.failure == KHAOZ_PLATFORM_GESTURE_FAILURE_NONE);
+    CHECK(status.installed == (name == "cocoa" || name == "windows" ? 1u : 0u));
+
+    khaoz_platform_gesture_status wrong_owner{};
+    khaoz_status wrong_thread = KHAOZ_OK;
+    std::thread thread([&] { wrong_thread = khaoz_platform_window_detach_gestures(target.handle, &wrong_owner); });
+    thread.join();
+    CHECK(wrong_thread == KHAOZ_ERROR_WRONG_OWNER);
+    CHECK(wrong_owner.result.reason == KHAOZ_PLATFORM_REASON_WRONG_OWNER);
+
+#ifdef _WIN32
+    const HWND hwnd = static_cast<HWND>(handles.window);
+    REQUIRE(SDL_SetKeyboardFocus(SDL_GetWindowFromID(target.route("desktop gesture target"))));
+    POINT anchor{23, 29};
+    REQUIRE(ClientToScreen(hwnd, &anchor) != 0);
+    const LPARAM coords = MAKELPARAM(anchor.x, anchor.y);
+    SendMessageW(hwnd, WM_MOUSEHWHEEL, MAKEWPARAM(MK_CONTROL, WHEEL_DELTA / 2), coords);
+    pump();
+    Batch<> batch;
+    REQUIRE(batch.poll(target) == KHAOZ_OK);
+    const auto events = std::span(batch.events).first(batch.result.event_count);
+    const auto samples =
+        std::ranges::count(events, uint32_t{KHAOZ_PLATFORM_EVENT_GESTURE}, &khaoz_platform_event::kind);
+    REQUIRE(samples == 1);
+    const auto gesture = std::ranges::find(events, uint32_t{KHAOZ_PLATFORM_EVENT_GESTURE}, &khaoz_platform_event::kind);
+    CHECK(gesture->gesture_source == KHAOZ_PLATFORM_GESTURE_SOURCE_MODIFIER_WHEEL_COMPATIBILITY);
+    CHECK(gesture->x == 23.0f);
+    CHECK(gesture->y == 29.0f);
+    CHECK(gesture->dx == -0.5f);
+    const auto wheel = std::ranges::find(events, uint32_t{KHAOZ_PLATFORM_EVENT_WHEEL}, &khaoz_platform_event::kind);
+    REQUIRE(wheel != events.end());
+    CHECK(wheel->code == KHAOZ_PLATFORM_WHEEL_NATIVE_GESTURE);
+    CHECK(wheel->dx != 0.0f);
+
+    REQUIRE(batch.poll(other) == KHAOZ_OK);
+    CHECK(std::ranges::none_of(std::span(batch.events).first(batch.result.event_count), [](const auto& event) {
+        return event.kind == KHAOZ_PLATFORM_EVENT_GESTURE || event.kind == KHAOZ_PLATFORM_EVENT_WHEEL;
+    }));
+#endif
+
+    REQUIRE(khaoz_platform_window_detach_gestures(target.handle, &status) == KHAOZ_OK);
+    CHECK(status.installed == 0);
+    CHECK(status.failure == KHAOZ_PLATFORM_GESTURE_FAILURE_NONE);
+    REQUIRE(khaoz_platform_window_detach_gestures(target.handle, &status) == KHAOZ_OK);
+    REQUIRE(khaoz_platform_window_gesture_status(other.handle, &status) == KHAOZ_OK);
+    CHECK(status.installed == (name == "cocoa" || name == "windows" ? 1u : 0u));
+
+#ifdef _WIN32
+    SendMessageW(hwnd, WM_MOUSEHWHEEL, MAKEWPARAM(MK_CONTROL, WHEEL_DELTA / 2), coords);
+    pump();
+    REQUIRE(batch.poll(target) == KHAOZ_OK);
+    const auto after = std::span(batch.events).first(batch.result.event_count);
+    REQUIRE(std::ranges::count(after, uint32_t{KHAOZ_PLATFORM_EVENT_GESTURE}, &khaoz_platform_event::kind) == 0);
+    const auto fallback = std::ranges::find(after, uint32_t{KHAOZ_PLATFORM_EVENT_WHEEL}, &khaoz_platform_event::kind);
+    REQUIRE(fallback != after.end());
+    CHECK(fallback->code == KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE);
+#endif
+}
+
+#ifdef _WIN32
+TEST_CASE("WindowAbiWin32IconPair") {
+    REQUIRE(SDL_getenv("KE_NATIVE_DESKTOP_TEST_DRIVER") != nullptr);
+    select_driver("windows");
+    Window target;
+    Window survivor;
+    target.create("window icon");
+    survivor.create("icon survivor");
+    khaoz_platform_native_handles handles{};
+    REQUIRE(khaoz_platform_window_native_handles(target.handle, &handles) == KHAOZ_OK);
+    const HWND hwnd = static_cast<HWND>(handles.window);
+    const UINT dpi = GetDpiForWindow(hwnd);
+    const auto width = GetSystemMetricsForDpi(SM_CXICON, dpi);
+    const auto height = GetSystemMetricsForDpi(SM_CYICON, dpi);
+    const auto small_width = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+    const auto small_height = GetSystemMetricsForDpi(SM_CYSMICON, dpi);
+    const std::vector<uint8_t> large(static_cast<size_t>(width) * static_cast<size_t>(height) * 4, 255);
+    const std::vector<uint8_t> small(static_cast<size_t>(small_width) * static_cast<size_t>(small_height) * 4, 255);
+    const std::array<khaoz_platform_icon_image, 2> images{
+        khaoz_platform_icon_image{small.data(), small_width, small_height, static_cast<uint32_t>(small.size())},
+        khaoz_platform_icon_image{large.data(), width, height, static_cast<uint32_t>(large.size())}};
+    const khaoz_platform_icon_set set{sizeof(set), KHAOZ_PLATFORM_RECORD_VERSION, images.data(), 2};
+    khaoz_platform_result result{};
+    REQUIRE(khaoz_platform_window_set_icon(target.handle, &set, &result) == KHAOZ_OK);
+
+    const auto icon_size = [](ULONG_PTR icon) {
+        ICONINFO info{};
+        REQUIRE(GetIconInfo(std::bit_cast<HICON>(icon), &info) != 0);
+        BITMAP bitmap{};
+        const int copied = GetObjectW(info.hbmColor, sizeof(bitmap), &bitmap);
+        DeleteObject(info.hbmColor);
+        DeleteObject(info.hbmMask);
+        REQUIRE(copied == sizeof(bitmap));
+        return std::pair{static_cast<int>(bitmap.bmWidth), static_cast<int>(bitmap.bmHeight)};
+    };
+    CHECK(icon_size(static_cast<ULONG_PTR>(SendMessageW(hwnd, WM_GETICON, ICON_BIG, 0))) == std::pair{width, height});
+    CHECK(icon_size(static_cast<ULONG_PTR>(SendMessageW(hwnd, WM_GETICON, ICON_SMALL, 0))) ==
+          std::pair{small_width, small_height});
+
+    REQUIRE(khaoz_platform_window_destroy(target.handle, &result) == KHAOZ_OK);
+    target.handle = nullptr;
+    REQUIRE(khaoz_platform_window_native_handles(survivor.handle, &handles) == KHAOZ_OK);
+    const HWND remaining = static_cast<HWND>(handles.window);
+    CHECK(icon_size(GetClassLongPtrW(remaining, GCLP_HICON)) == std::pair{width, height});
+    CHECK(icon_size(GetClassLongPtrW(remaining, GCLP_HICONSM)) == std::pair{small_width, small_height});
+}
+#endif
 
 TEST_SUITE_END();

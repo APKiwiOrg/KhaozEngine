@@ -58,7 +58,8 @@ public sealed partial class AppWindow
             _device = _gpu.GpuDevice;
             _cl = _device.Factory.CreateCommandList();
             ApplyFrameCap();
-            if (!UsesNativeWindow)
+            if (UsesNativeWindow) RegisterNativeClipboard();
+            else
             {
                 SilkWindow.FramebufferResize += s => _device.ResizeSwapchain((uint)s.X, (uint)s.Y);
                 _input = SilkWindow.CreateInput();

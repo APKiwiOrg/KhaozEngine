@@ -4,7 +4,7 @@ khaoz_add_doctest(platform.OffscreenWindow 1 --test-suite=platform --test-case=O
 khaoz_add_doctest(platform.UnavailableVideoDriver 1 --test-suite=platform --test-case=UnavailableVideoDriver)
 
 foreach(case IN ITEMS WindowAbiLifecycle WindowAbiOffscreenHandles WindowAbiOrderedRetainedBatch WindowAbiFocusRepeatCapture
-                      WindowAbiOverflowResynchronizes WindowAbiControllerReconnect)
+                      WindowAbiOverflowResynchronizes WindowAbiControllerReconnect WindowAbiClipboardCapacity)
     khaoz_add_doctest(platform.${case} 1 --test-suite=platform --test-case=${case})
 endforeach()
 
@@ -25,6 +25,7 @@ target_link_libraries(khaoz_native_sdl_dependency_probe PRIVATE SDL3::SDL3-stati
 # Replay the shipping objects with one SDL instance shared by the ABI and fixture entry points.
 add_library(khaoz_native_platform_fixture SHARED managed_platform_fixture.cpp)
 target_link_libraries(khaoz_native_platform_fixture PRIVATE khaoz_native_objects SDL3::SDL3-static khaoz_native_warnings)
+target_include_directories(khaoz_native_platform_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(khaoz_native_platform_fixture PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)
 set_target_properties(khaoz_native_platform_fixture PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"

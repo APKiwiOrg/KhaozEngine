@@ -517,20 +517,11 @@ namespace KhaozEngine.Windowing
         public static bool ProcessHasConsole
             => KhaozEngine.Platform.WindowsConsole.HasConsole;
 
-        /// <summary>
-        /// Set the runtime window/taskbar icon from one or more already-decoded RGBA8 images (supply 16/32/48...
-        /// and GLFW picks per DPI; a single image is fine). Safe to call any time after construction - the native
-        /// handle exists from the ctor on. Passing nothing (or an empty list) is a no-op.
-        /// <para><b>Platform:</b> Windows and Linux/X11 apply it to the title bar + taskbar at runtime.
-        /// On macOS GLFW ignores window icons, so this is a deliberate no-op (never throws).
-        /// Use <see cref="SetMacDockIcon"/> for the Cocoa Dock icon. The Windows
-        /// .exe icon shown when the app is not running is a per-consumer <c>&lt;ApplicationIcon&gt;</c>, independent
-        /// of this API.</para>
-        /// </summary>
+        /// <summary>Sets runtime window and taskbar icons from decoded RGBA8 images on Windows and X11.</summary>
         public void SetIcon(params WindowIcon[] icons)
         {
-            // macOS: glfwSetWindowIcon is unsupported on Cocoa. Skip entirely so it can never raise a GLFW error.
-            if (UsesNativeWindow || OperatingSystem.IsMacOS()) return;
+            if (OperatingSystem.IsMacOS() || icons is null || icons.Length == 0) return;
+            if (UsesNativeWindow) { SetNativeIcon(icons); return; }
             var raw = ToRawImages(icons);
             if (raw.Length == 0) return;
             SilkWindow.SetWindowIcon(raw); // WM_SETICON: title bar + Alt-Tab. Does NOT touch the taskbar button.
@@ -686,7 +677,7 @@ namespace KhaozEngine.Windowing
         {
             if (UsesNativeWindow && !BeginNativeDisposal()) return;
             ExceptionDispatchInfo? error = null;
-            try { _nativeGestures?.Dispose(); }
+            try { if (UsesNativeWindow) DetachNativeGestures(); else _nativeGestures?.Dispose(); }
             catch (Exception failure) { error ??= ExceptionDispatchInfo.Capture(failure); }
             System.Threading.Interlocked.Exchange(ref _clipboardRegistration, null)?.Dispose();
             try { _rumble?.StopAll(); } catch { } // leave no motor buzzing after teardown

@@ -16,10 +16,11 @@ struct RelativeModeChange {
 
 bool PostedInput::install() {
     if (motion_type_ == SDL_EVENT_FIRST) {
-        const auto type = SDL_RegisterEvents(1);
+        const auto type = SDL_RegisterEvents(2);
         if (type == 0)
-            return SDL_SetError("Cannot reserve the platform motion event");
+            return SDL_SetError("Cannot reserve platform input events");
         motion_type_ = static_cast<SDL_EventType>(type);
+        gesture_type_ = static_cast<SDL_EventType>(type + 1);
     }
     SDL_SetEventFilter(stamp, this);
     return true;

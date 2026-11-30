@@ -194,14 +194,11 @@ public sealed partial class AppWindow
             case KHAOZ_PLATFORM_EVENT_WHEEL:
                 Vector2 delta = new(e.dx, e.dy);
                 _accumulator.OnScroll(delta);
-                if (!_pointerCaptured)
+                if (!_pointerCaptured && e.code == (uint)khaoz_platform_wheel_delivery.KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE)
                     _accumulator.OnPointerGesture(NativeGestureNormalization.Wheel(delta, EventPosition(e), CommandDown(e)));
                 break;
             case KHAOZ_PLATFORM_EVENT_GESTURE:
-                if (!_pointerCaptured)
-                    _accumulator.OnPointerGesture(new PointerGestureSample((PointerGestureKind)e.code,
-                        (PointerGestureSource)e.gesture_source, (PointerGestureInputPhase)e.gesture_phase,
-                        EventPosition(e), new Vector2(e.dx, e.dy), e.scale_factor, CommandDown(e), e.momentum != 0));
+                if (!_pointerCaptured) RecordNativeGesture(e);
                 break;
         }
     }

@@ -32,11 +32,13 @@ internal static class PlatformReplayProcess
         switch (scenario)
         {
             case "focus": InputAccumulatorTests.ReplayNativeFocus(); break;
+            case "gestures": InputAccumulatorTests.ReplayNativeGestures(); break;
             case "buffers": InputAccumulatorTests.ReplayNativeBuffers(); break;
             case "capture": InputAccumulatorPointsTests.ReplayNativeCapture(); break;
             case "capture-unsupported": InputAccumulatorPointsTests.ReplayNativeCaptureUnavailable(); break;
             case "gamepad": GamepadStateTests.ReplayNativeReconnect(); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
+            case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(); break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
@@ -100,6 +102,20 @@ internal static class PlatformReplayProcess
         Assert.Equal(1, WritePad(new PadSample(id, leftY, down)));
     internal static void DetachPad(uint id) => Assert.Equal(1, RemovePad(id));
 
+    internal static void Gesture(in GestureSample sample) => Assert.Equal(1, PostGesture(sample));
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly struct GestureSample(uint window, PointerGestureSample sample)
+    {
+        public readonly uint Window = window;
+        public readonly uint Kind = (uint)sample.Kind;
+        public readonly uint Phase = (uint)sample.Phase;
+        public readonly uint Momentum = sample.IsMomentum ? 1u : 0u;
+        public readonly float Dx = sample.ScrollDelta.X;
+        public readonly float Dy = sample.ScrollDelta.Y;
+        public readonly float Scale = sample.ScaleFactor;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     readonly struct KeySample(uint window, ScanCode code, bool repeat)
     {
@@ -142,6 +158,9 @@ internal static class PlatformReplayProcess
     }
 
     const string Fixture = "khaoz_platform_replay";
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_gesture", CallingConvention = CallingConvention.Cdecl)]
+    static extern int PostGesture(in GestureSample sample);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_initialized", CallingConvention = CallingConvention.Cdecl)]
     internal static extern uint Initialized();

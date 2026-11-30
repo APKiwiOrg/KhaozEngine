@@ -176,6 +176,18 @@ enum khaoz_platform_event_kind {
     KHAOZ_PLATFORM_EVENT_GESTURE = 13
 };
 
+enum khaoz_platform_wheel_delivery {
+    KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE = 0,
+    KHAOZ_PLATFORM_WHEEL_NATIVE_GESTURE = 1
+};
+
+enum khaoz_platform_gesture_failure {
+    KHAOZ_PLATFORM_GESTURE_FAILURE_NONE = 0,
+    KHAOZ_PLATFORM_GESTURE_FAILURE_INSTALL = 1,
+    KHAOZ_PLATFORM_GESTURE_FAILURE_REMOVE = 2,
+    KHAOZ_PLATFORM_GESTURE_FAILURE_CALLBACK = 3
+};
+
 enum khaoz_platform_gesture_kind {
     KHAOZ_PLATFORM_GESTURE_WHEEL = 0,
     KHAOZ_PLATFORM_GESTURE_PRECISE_SCROLL = 1,
@@ -225,6 +237,26 @@ typedef struct khaoz_platform_native_handles {
     void* display;
 } khaoz_platform_native_handles;
 
+typedef struct khaoz_platform_gesture_status {
+    khaoz_platform_result result;
+    uint32_t installed;
+    uint32_t failure;
+} khaoz_platform_gesture_status;
+
+typedef struct khaoz_platform_icon_image {
+    const uint8_t* rgba;
+    int32_t width;
+    int32_t height;
+    uint32_t byte_count;
+} khaoz_platform_icon_image;
+
+typedef struct khaoz_platform_icon_set {
+    uint32_t size;
+    uint32_t version;
+    const khaoz_platform_icon_image* images;
+    uint32_t image_count;
+} khaoz_platform_icon_set;
+
 typedef struct khaoz_platform_window_settings {
     uint32_t size;
     uint32_t version;
@@ -263,7 +295,8 @@ typedef struct khaoz_platform_metrics {
     uint32_t flags;
 } khaoz_platform_metrics;
 
-/* Positions use window coordinates, pixel scales convert to framebuffer pixels, and text ranges exclude NUL. */
+/* Positions use window coordinates and pixel scales convert to framebuffer pixels. */
+/* Text ranges exclude NUL. Wheel records use khaoz_platform_wheel_delivery in code. */
 typedef struct khaoz_platform_event {
     uint32_t kind;
     uint32_t code;
@@ -359,6 +392,24 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_set_fullscreen(khaoz_pla
                                                                        khaoz_platform_result* result);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_set_capture(khaoz_platform_window* window, uint32_t captured,
                                                                     khaoz_platform_result* result);
+
+/* Report attachment and the first hook failure. Detach is idempotent and also runs on destroy. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_gesture_status(khaoz_platform_window* window,
+                                                                       khaoz_platform_gesture_status* status);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_detach_gestures(khaoz_platform_window* window,
+                                                                        khaoz_platform_gesture_status* status);
+
+/* Text is UTF-8 and NUL-terminated. The read count includes NUL. Capacity refusal copies nothing. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_clipboard_read(khaoz_platform_window* window, char* text,
+                                                                       uint32_t capacity, uint32_t* required,
+                                                                       khaoz_platform_result* result);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_clipboard_write(khaoz_platform_window* window, const char* text,
+                                                                        khaoz_platform_result* result);
+
+/* Apply tightly packed RGBA8 window icons on Win32 and X11. Other drivers leave the icon unchanged. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_set_icon(khaoz_platform_window* window,
+                                                                 const khaoz_platform_icon_set* icons,
+                                                                 khaoz_platform_result* result);
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_platform_window_displays(khaoz_platform_window* window, uint32_t* display_ids,
                                                                  uint32_t capacity, uint32_t* required,

@@ -70,8 +70,18 @@ the cursor restore SDL emits during an explicit release. Pointer modifiers are s
 posts each event. Mouse coordinates use window points, with event-time scales for
 conversion to framebuffer pixels. Captured movement carries relative deltas while the pointer
 position stays anchored.
-Two-axis wheel records are independent of native gesture samples. The gamepad sample carries
-engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
+Two-axis wheel records are independent of native gesture samples. Cocoa and Win32 hooks run on the UI owner
+thread and enqueue window-scoped gesture records in SDL event order. Wheel records identify whether they need
+a fallback gesture sample. Cocoa preserves precise scrolling, phase, momentum and magnification, while Win32
+preserves message-time wheel anchors and Control state. A window gesture status query reports attachment and
+the first typed failure. Hooks detach before SDL destroys their window.
+
+Clipboard calls use SDL text transport on the UI owner thread. Clipboard reads return the number of UTF-8
+bytes including NUL and copy nothing if the caller's buffer is too small. Win32 window icons and class icons
+use individually selected large and small images. The shared class owns independent icon handles so they
+remain valid if the window that set them closes. X11 applies a single size through SDL.
+
+The gamepad sample carries engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
 
 The owner-thread presentation query borrows a tagged Cocoa window, Win32 window, X11
 display and window, or Wayland display and surface. The values stay valid while the SDL

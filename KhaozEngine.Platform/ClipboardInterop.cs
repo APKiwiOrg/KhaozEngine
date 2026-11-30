@@ -113,12 +113,15 @@ internal static class ClipboardInterop
     {
         return DispatchSetText(
             text,
-            () => WriteToProvider(Volatile.Read(ref textProvider)?.Write, text),
+            () => WriteRegisteredText(text),
             OperatingSystem.IsMacOS(),
             MacPasteboardBackend.TrySetText,
             OperatingSystem.IsAndroid() || OperatingSystem.IsIOS(),
             TrySetClipboardTextMobile);
     }
+
+    internal static bool WriteRegisteredText(string text) =>
+        WriteToProvider(Volatile.Read(ref textProvider)?.Write, text);
 
     public static bool TrySetClipboardImagePng(byte[] pngBytes)
     {

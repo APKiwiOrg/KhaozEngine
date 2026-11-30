@@ -357,6 +357,13 @@ jobs:
           OFFLINE
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
+      - name: Test X11 and Wayland in separate desktop sessions
+        if: runner.os == 'Linux' && contains(format(';{0};', env.DOMAINS), ';platform;')
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth weston libwayland-egl1
+          python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/tests/khaoz_native_tests"
       - name: Build and test macOS
         if: runner.os == 'macOS'
         env:
@@ -369,6 +376,8 @@ jobs:
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             (cd "$build/source/native" && ctest --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
+            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/tests/khaoz_native_tests" \
+              --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiDesktopDriver
             otool -L "$build/src/platform/tests/khaoz_native_sdl_dependency_probe"
             ninja -C "$build" -t commands khaoz_native_sdl_dependency_probe | tail -1
           fi
@@ -394,6 +403,9 @@ jobs:
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS"
 
           if (($env:DOMAINS -split ';') -contains 'platform') {
+            $env:KE_NATIVE_DESKTOP_TEST_DRIVER = 'windows'
+            & (Join-Path $build "tests/khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiDesktopDriver
+            & (Join-Path $build "tests/khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32IconPair
             dumpbin /NOLOGO /DEPENDENTS (Join-Path $build "src/platform/tests/khaoz_native_sdl_dependency_probe.exe")
             ninja -C $build -t commands khaoz_native_sdl_dependency_probe | Select-Object -Last 1
           }

@@ -250,6 +250,7 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
         if (event.wheel.which == SDL_TOUCH_MOUSEID)
             break;
         auto wheel = pointer_event(KHAOZ_PLATFORM_EVENT_WHEEL, event_modifiers);
+        wheel.code = gestures.installed() ? KHAOZ_PLATFORM_WHEEL_NATIVE_GESTURE : KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE;
         const float direction = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
         wheel.dx = direction * event.wheel.x;
         wheel.dy = direction * event.wheel.y;
@@ -263,6 +264,11 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
     default:
         break;
     }
+}
+
+void Window::route_gesture(const khaoz_platform_event& event) {
+    if (focused && !captured_)
+        enqueue(event);
 }
 
 } // namespace khaoz::platform

@@ -3,8 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-/// <summary>Composes one live identity-box leaf's closed-path proof and distance encoding.
-/// The caller retains the owner's read gate. This does not certify other world candidates.</summary>
+/// <summary>Encodes the closed-path proof for one installed identity box as a distance under the caller's read gate.</summary>
 internal static class CapsuleBoxSweepProof
 {
     internal static CapsuleSweepResult Sweep(Vector3 originPosition, Vector3 boxHalf,

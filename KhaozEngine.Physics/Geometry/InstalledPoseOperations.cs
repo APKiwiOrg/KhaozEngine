@@ -3,10 +3,10 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-/// <summary>Operation correspondence only. Each primitive encloses its real expression and
-/// binary32 evaluation. These non-affine rounded point boxes never establish finite topology.</summary>
+/// <summary>Encloses real and binary32 pose operations for correspondence checks.</summary>
 internal static class InstalledPoseOperations
 {
+    // Rounding each operation produces point enclosures unsuitable as an affine map for topology.
     internal static GeometryInterval Add(GeometryInterval a, GeometryInterval b) => a.Add(b).EncloseSingleRounding();
     internal static GeometryInterval Subtract(GeometryInterval a, GeometryInterval b) => a.Subtract(b).EncloseSingleRounding();
     internal static GeometryInterval Multiply(GeometryInterval a, GeometryInterval b) => a.Multiply(b).EncloseSingleRounding();

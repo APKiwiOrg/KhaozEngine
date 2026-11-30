@@ -9,8 +9,7 @@ internal static class SupportPolygons
     /// <summary>Element ids are leaf * <see cref="FaceStride"/> + face.</summary>
     internal const int FaceStride = CapsuleFeatureTopology.MaximumFaces;
 
-    /// <summary>Every face of an admitted leaf, with edges and the outward normal from the leaf's common
-    /// installed operator rather than from independently rounded world vertices.</summary>
+    /// <summary>Builds each admitted leaf face with edges and an outward normal from its common installed operator.</summary>
     internal static void Polygons(StaticHandle owner, CapsuleFeaturePolyhedron leaf, SupportPolygonPool pool,
         List<SupportPolygon> output, bool footprint = false)
     {
@@ -26,6 +25,7 @@ internal static class SupportPolygons
                 polygon.Set(i, footprint ? leaf.FootprintVertex(indices[i]) : leaf.Vertices[indices[i]],
                     leaf.EdgeDirection(indices[i], indices[(i + 1) % indices.Length], footprint));
             }
+            // Derive the normal from the source edges so rounding the world vertices independently cannot change it.
             polygon.Finish(footprint ? FeaturePoint.Cross(leaf.EdgeDirection(indices[0], indices[1], true),
                 leaf.EdgeDirection(indices[0], indices[2], true), exactZeroProducts: true) : leaf.Normals[face]);
             output.Add(polygon);

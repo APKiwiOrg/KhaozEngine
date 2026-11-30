@@ -33,8 +33,7 @@ internal sealed class InstalledSupportWorldFace
     internal SupportVerticalDomain VerticalDomain { get; }
     internal InstalledSupportMemberFacts MemberFacts { get; }
 
-    /// <summary>Element ids of the later faces of the same leaf that share a captured edge with this face and whose
-    /// meeting with it, this face first, <see cref="SupportNeighborhoodJoins.CertifiesTopologyMeeting"/> proved.</summary>
+    /// <summary>Later same-leaf element ids whose shared edge certifies a meeting with this face first.</summary>
     internal ReadOnlySpan<int> TopologyMeetings => _topologyMeetings;
 
     internal InstalledSupportWorldFace(SupportPolygon polygon, int[] topologyMeetings)

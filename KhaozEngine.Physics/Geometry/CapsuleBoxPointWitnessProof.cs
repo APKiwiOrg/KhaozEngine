@@ -3,8 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-/// <summary>Exact sign of capsule distance to an installed identity box at a supplied point.
-/// It does not prove that this point belongs to a swept path, or that every world candidate was examined.</summary>
+/// <summary>Classifies the capsule separation from one installed identity box at a supplied point.</summary>
 internal static class CapsuleBoxPointWitnessProof
 {
     internal static GeometrySign Classify(Vector3 originPosition, Vector3 boxHalf,
@@ -31,8 +30,7 @@ internal static class CapsuleBoxPointWitnessProof
         return BoundedGeometryArithmetic.CompareSquaredDistances(local, closest, [radius], [0d]);
     }
 
-    /// <summary>Classifies every point in the supplied enclosure. A straddling enclosure is unresolved.
-    /// Exact tangency requires every distance contribution to be independently proved.</summary>
+    /// <summary>Classifies capsule separation over the entire supplied enclosure.</summary>
     internal static GeometrySign ClassifyEnclosure(Vector3 originPosition, Vector3 boxHalf,
         GeometryVector centre, float radius, float halfCylinderLength)
     {
@@ -79,6 +77,7 @@ internal static class CapsuleBoxPointWitnessProof
         if (!comparison.IsResolved) return GeometrySign.Unresolved;
         if (comparison.Upper < 0) return GeometrySign.Negative;
         if (comparison.Lower > 0) return GeometrySign.Positive;
+        // A straddling enclosure needs exact distance contributions to certify tangency.
         return exactContributions
             ? BoundedGeometryArithmetic.CompareSquaredDistances(exactLocal, exactClosest, [radius], [0d])
             : GeometrySign.Unresolved;

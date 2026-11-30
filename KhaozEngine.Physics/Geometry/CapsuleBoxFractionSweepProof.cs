@@ -3,8 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-/// <summary>Closed-path fraction proof against one installed identity box under its owner's read gate.
-/// No world candidate coverage, distance encoding or accepted placement is implied.</summary>
+/// <summary>Bounds the first contact fraction on a closed path against one installed identity box under its owner's read gate.</summary>
 internal static class CapsuleBoxFractionSweepProof
 {
     internal const uint PolicyVersion = 1;

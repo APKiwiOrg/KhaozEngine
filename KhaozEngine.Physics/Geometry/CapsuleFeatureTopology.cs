@@ -36,8 +36,7 @@ internal static class CapsuleFeatureTopology
         return CapsuleFeatureStatus.Complete;
     }
 
-    /// <summary>One local vertex through a proved installed pose, with the coordinate bounds and finite checks every
-    /// captured vertex passes.</summary>
+    /// <summary>Transforms one local vertex through a proved installed pose within the supported coordinate bounds.</summary>
     internal static CapsuleFeatureStatus TransformVertex(Vector3 point, in Pose seamPose,
         in InstalledPoseOperator transform, out FeaturePoint world, bool exactZeroProducts = false)
     {

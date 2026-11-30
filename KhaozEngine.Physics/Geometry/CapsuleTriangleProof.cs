@@ -3,9 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-/// <summary>A finite open triangle uses the convex distance strata without solid occupancy.
-/// Initial contact is a separate one-sided contact question. Later raw sweeps use the pinned
-/// GJK triangle support, which is two-sided unless the engine's directional filter excludes it.</summary>
+/// <summary>Certifies a capsule sweep against a finite open triangle with a separate front-face check for initial contact.</summary>
 internal static class CapsuleTriangleProof
 {
     internal static CapsuleSweepResult Sweep(in InstalledSweepLeaf triangle, InstalledSweepLeaf? continuation, float degenerateEpsilon, Vector3 centre,
@@ -15,6 +13,7 @@ internal static class CapsuleTriangleProof
         if (!work.Primitive() || !triangle.Geometry.IsTriangle || !Nondegenerate(triangle.Geometry, degenerateEpsilon) ||
             (triangle.SourceError is not null && (continuation is not { } paired || !Nondegenerate(paired.Geometry, degenerateEpsilon))) || filter.Layers != 0) return default;
         bool culled = false;
+        // Later raw sweeps use two-sided GJK triangle support unless the directional filter excludes the triangle.
         bool directionProved = displacement == Vector3.Zero || !filter.CullBackFaces || Direction(triangle, displacement, out culled);
         // A directionally excluded triangle only needs complete initial exclusion. Prove
         // that closed stationary query in both models before publishing a culled Clear.

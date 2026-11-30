@@ -5,7 +5,6 @@ using System.Numerics;
 namespace KhaozEngine.Physics.Geometry;
 
 internal readonly record struct PhysicsContactSample(Vector3 Normal, float Depth, int FeatureId);
-internal readonly record struct PhysicsLeafContacts(long Generation, ColliderLeafKey Leaf, ReadOnlyMemory<PhysicsContactSample> Samples);
 
 internal sealed class CapsuleContactProof
 {

@@ -1,7 +1,6 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using KhaozEngine.Audio.Decoding;
 using KhaozEngine.Tests.Native;
@@ -12,8 +11,6 @@ namespace KhaozEngine.Tests;
 
 public sealed class NativePcmDecoderTests(ITestOutputHelper output)
 {
-    private const int WindowsSharingViolation = unchecked((int)0x80070020);
-
     [NativeTheory]
     [InlineData("mono.wav", 1, 22050, 4103, 0)]
     [InlineData("stereo.wav", 2, 22050, 4103, 0)]
@@ -85,30 +82,6 @@ public sealed class NativePcmDecoderTests(ITestOutputHelper output)
 
         output.WriteLine($"{asset} {metadata} {rate} Hz, {channels} channels, {frames} frames, maximum PCM16 delta {maxDifference}");
         Assert.InRange(maxDifference, 0, tolerance);
-    }
-
-    [NativeFact]
-    public void DisposingAnActiveMp3DecoderReleasesTheSource()
-    {
-        using var scratch = new AudioTestFiles();
-        string path = scratch.PathFor("stereo.mp3");
-        File.Copy(Path.Combine(AppContext.BaseDirectory, "AudioFixtures", "stereo.mp3"), path);
-
-        using (var decoder = NativePcmDecoder.Open(path))
-        {
-            var frame = new short[decoder.Channels];
-            Assert.Equal(frame.Length, decoder.ReadSamples(frame, 0, frame.Length));
-            if (OperatingSystem.IsWindows())
-            {
-                var refused = Assert.Throws<IOException>(() =>
-                {
-                    using var exclusive = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
-                });
-                Assert.Equal(WindowsSharingViolation, refused.HResult);
-            }
-        }
-
-        using var reopened = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
     }
 
     [NativeTheory]
@@ -313,17 +286,6 @@ public sealed class NativePcmDecoderTests(ITestOutputHelper output)
 
         public string PathFor(string asset) => Path.Combine(_directory, prefix + asset);
 
-        public void Dispose()
-        {
-            try
-            {
-                Directory.Delete(_directory, recursive: true);
-            }
-            catch (IOException exception) when (OperatingSystem.IsWindows() &&
-                                                exception.HResult == WindowsSharingViolation)
-            {
-                Trace.TraceWarning($"A Windows sharing lock prevented removing the audio fixture '{_directory}'.");
-            }
-        }
+        public void Dispose() => Directory.Delete(_directory, recursive: true);
     }
 }

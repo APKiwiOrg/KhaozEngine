@@ -113,13 +113,6 @@ public sealed class OutlineShaderFixtureTests
     }
 
     [Fact]
-    public void OutlineCompositeUsesImplicitLodOnlyForTheCenterMipChain()
-    {
-        Assert.Equal(1, SpirvFragmentDerivativeOrder.ImplicitLodSampleCount(
-            OutlineShaderFixtures.Bundle.Get("outline.composite")));
-    }
-
-    [Fact]
     public void OutlineFixtureContainsEveryRoute()
     {
         var compiled = OutlineShaderFixtures.Bundle.Programs

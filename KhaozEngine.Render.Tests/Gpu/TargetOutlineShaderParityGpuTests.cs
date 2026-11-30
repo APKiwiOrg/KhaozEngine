@@ -140,15 +140,28 @@ public sealed class TargetOutlineShaderParityGpuTests
         RequireDerivativeOrder("outline.rigid-visible");
     }
 
+    [Theory]
+    [InlineData(0, 0, 1)]
+    [InlineData(Size - 1, Size - 1, -1)]
+    public void BackgroundCornersAreComparableUntilNearbyCoverageSplitsTheNeighborhood(int x, int y, int inward)
+    {
+        var control = new Frame([], [], new byte[Size * Size * 4], []);
+        int corner = y * Size + x;
+        Assert.True(HasUniformNeighborhood(control, corner));
+
+        int neighbor = corner + inward * (Size + 1);
+        MemoryMarshal.Cast<byte, Half>(control.Visible.AsSpan())[2 * neighbor] = (Half)1;
+        Assert.False(HasUniformNeighborhood(control, corner));
+    }
+
     // A coverage transition in the surrounding pixels can split a legacy derivative quad.
     static bool HasUniformNeighborhood(Frame control, int pixel)
     {
         var (y, x) = Math.DivRem(pixel, Size);
-        if (x is 0 or Size - 1 || y is 0 or Size - 1) return false;
         bool covered = control.Covered(pixel);
-        for (int dy = -1; dy <= 1; dy++)
-            for (int dx = -1; dx <= 1; dx++)
-                if (control.Covered(pixel + dy * Size + dx) != covered) return false;
+        for (int row = Math.Max(0, y - 1); row <= Math.Min(Size - 1, y + 1); row++)
+            for (int col = Math.Max(0, x - 1); col <= Math.Min(Size - 1, x + 1); col++)
+                if (control.Covered(row * Size + col) != covered) return false;
         return true;
     }
 

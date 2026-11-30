@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import time
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
@@ -43,7 +44,13 @@ def packaged_sources(run, head, packages):
 
 
 def gh(*args):
-    return subprocess.check_output(["gh", "api", *args])
+    for delay in (5, 20, 60, None):
+        result = subprocess.run(["gh", "api", *args], capture_output=True, check=False)
+        if result.returncode == 0:
+            return result.stdout
+        if delay is None or not re.search(rb"HTTP 5\d\d|error connecting", result.stderr):
+            raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+        time.sleep(delay)
 
 
 class Actions:

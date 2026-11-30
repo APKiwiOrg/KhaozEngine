@@ -297,6 +297,8 @@ public sealed class ModelMotionPipelineTests
     [InlineData(true, null)]
     [InlineData(true, "model.rigid")]
     [InlineData(true, "model.skinned")]
+    [InlineData(true, "ground.splat")]
+    [InlineData(true, "ground.tile")]
     public void ARefusedOutputReplacementKeepsLiveAmbientAndMotionUntilRetry(bool readiness, string? refusedDisposal)
     {
         using var device = new FakeGpuDevice();
@@ -307,15 +309,25 @@ public sealed class ModelMotionPipelineTests
         using var model = new ModelRenderer(device, ModelTargets.Temporal, 64, 1, retired);
         model.ReplaceAmbientOutput(ambientOutputs, enabled: true);
         var motion = model.Motion;
-        var commands = new NullGpuCommandList();
+        using var commands = new NullGpuCommandList();
         IGpuPipeline? bound = null;
         commands.PipelineBinding = pipeline => bound = pipeline;
-        model.BindPass(commands);
-        var live = Assert.IsType<FakePipeline>(bound);
+        bool ground = refusedDisposal is "ground.splat" or "ground.tile";
+        using var material = new FakeResourceSet();
+        FakePipeline DrawPipeline()
+        {
+            if (ground)
+                return Assert.IsType<FakePipeline>(ModelMotionBindTests.RecordGroundDraw(
+                    device, model, material, splat: refusedDisposal == "ground.splat").Pipeline);
+            model.BindPass(commands);
+            return Assert.IsType<FakePipeline>(bound);
+        }
+        var live = DrawPipeline();
         var liveShaders = Assert.IsType<FakeShaderSet>(live.Request!.Value.Description.ShaderSet);
 
+        string refusedProgram = ground ? refusedDisposal! : "model.skinned";
         var refusal = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, "Model layout refused.")
-            { Label = "model.skinned", Set = 0, Binding = 0 };
+            { Label = refusedProgram, Set = 0, Binding = 0 };
         var candidateOutputs = refusedDisposal is null ? ModelTargets.Base : new GpuOutputDescription(
             GpuPixelFormat.D32FloatS8UInt, [.. ModelTargets.Base.Colour, GpuPixelFormat.R8UNorm]);
         FakePipeline? cleanupPipeline = null;
@@ -323,7 +335,8 @@ public sealed class ModelMotionPipelineTests
         bool releasedInOrder = false;
         Exception? Refuse(GpuPipelineDescription pipeline)
         {
-            if (pipeline.ShaderSet is not FakeShaderSet { Program.Id: "model.skinned" }) return null;
+            if (pipeline.ShaderSet is not FakeShaderSet { Program: { } program } || program.Id != refusedProgram)
+                return null;
             if (refusedDisposal is not null)
             {
                 cleanupPipeline = Assert.Single(factory.Pipelines, p => p.Request?.ProgramId == refusedDisposal + "/visibility3");
@@ -343,8 +356,7 @@ public sealed class ModelMotionPipelineTests
         Assert.Same(refusal, Assert.Throws<ShaderValidationException>(() => model.SetOutputs(candidateOutputs)));
         Assert.Same(motion, model.Motion);
         Assert.True(model.AmbientOutputActive);
-        model.BindPass(commands);
-        Assert.Same(live, bound);
+        Assert.Same(live, DrawPipeline());
         Assert.False(live.Disposed);
         Assert.False(liveShaders.Disposed);
         if (refusedDisposal is null)
@@ -354,12 +366,12 @@ public sealed class ModelMotionPipelineTests
             Assert.NotNull(cleanupPipeline);
             Assert.NotNull(cleanupShader);
             Assert.False(cleanupPipeline.Disposed);
+            Assert.False(cleanupShader.Disposed);
             retired.BeginFrame();
             Assert.True(cleanupPipeline.Disposed);
             Assert.True(cleanupShader.Disposed);
             Assert.True(releasedInOrder);
-            model.BindPass(commands);
-            Assert.Same(live, bound);
+            Assert.Same(live, DrawPipeline());
         }
 
         factory.PipelineReadinessFailure = null;
@@ -367,8 +379,11 @@ public sealed class ModelMotionPipelineTests
         model.SetOutputs(candidateOutputs);
         Assert.Null(model.Motion);
         Assert.False(model.AmbientOutputActive);
-        model.BindPass(commands);
-        Assert.Equal("model.rigid", Assert.IsType<FakePipeline>(bound).Request!.Value.Program!.Id);
+        var replacement = DrawPipeline();
+        Assert.NotSame(live, replacement);
+        Assert.True(replacement.DeviceReady);
+        string replacementId = ground ? refusedProgram : "model.rigid";
+        Assert.Equal(replacementId + (refusedDisposal is null ? "" : "/visibility3"), replacement.Request!.Value.ProgramId);
     }
 
     [Fact]

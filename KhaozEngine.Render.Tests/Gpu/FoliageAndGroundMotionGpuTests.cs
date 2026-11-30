@@ -135,6 +135,10 @@ public sealed class FoliageAndGroundMotionGpuTests
 
         fx.Scene.ForceTemporalForTests = true;
         fx.Frame((scene, frame) => Draw(scene, frame - 1));
+        Assert.Null(fx.Scene.PreviousFrameView);
+        var firstMotion = fx.Scene.ReadMotionTargetForTests();
+        Assert.True(MotionExpectation.AssertDrawnPixels(firstMotion, (_, _) => Vector2.Zero, 0f, (x, _) => x < W / 2) > 1000);
+        Assert.True(MotionExpectation.AssertDrawnPixels(firstMotion, (_, _) => Vector2.Zero, 0f, (x, _) => x >= W / 2) > 1000);
         IsoCamera3D then = MotionExpectation.Snapshot(fx.Scene.Camera);
         fx.Frame((scene, frame) => Draw(scene, frame - 1));
         IsoCamera3D now = MotionExpectation.Snapshot(fx.Scene.Camera);

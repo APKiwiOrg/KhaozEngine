@@ -71,6 +71,8 @@ public sealed partial class D3D11FxcValidationTests
         Assert.Equal(Enumerable.Range(0, count).Select(location => $"TEXCOORD{location}").Append("SV_POSITION"),
             fragment.Select(field => field.Semantic));
         Assert.Equal(vertex, fragment);
+        Assert.All(fragment.Where(field => field.Semantic.StartsWith("TEXCOORD", StringComparison.Ordinal)),
+            field => Assert.Contains(field.Type, new[] { "float3", "float4" }));
 
         if (OperatingSystem.IsWindows()) VerifyGroundFxcLinkage(program, count);
     }

@@ -43,10 +43,11 @@ struct TileGroundVaryings
     [[vk::location(1)]] float3 normal : TEXCOORD1;
     [[vk::location(2)]] float4 weights : TEXCOORD2;
     [[vk::location(3)]] nointerpolation float4 slots : TEXCOORD3;
-    [[vk::location(4)]] float jitter : TEXCOORD4;
+    // Full-width carriers prevent FXC from packing later scalars into earlier float3 registers.
+    [[vk::location(4)]] float4 jitter : TEXCOORD4;
     [[vk::location(5)]] float4 tint : TEXCOORD5;
     [[vk::location(6)]] float4 emissive : TEXCOORD6;
-    [[vk::location(7)]] nointerpolation float overlaySlot : TEXCOORD7;
+    [[vk::location(7)]] nointerpolation float4 overlaySlot : TEXCOORD7;
 #ifdef KHAOZ_MOTION
     [[vk::location(8)]] float4 currentClip : TEXCOORD8;
     [[vk::location(9)]] float4 previousClip : TEXCOORD9;
@@ -64,10 +65,10 @@ TileGroundVaryings vertexMain(GroundVertex input)
     output.normal = normalize(mul((float3x3)model, input.normal));
     output.weights = input.weights;
     output.slots = float4(input.uv, input.tangent.xy);
-    output.jitter = input.tangent.z;
+    output.jitter = float4(input.tangent.z, 0.0, 0.0, 0.0);
     output.tint = input.tint;
     output.emissive = input.emissive;
-    output.overlaySlot = input.tangent.w;
+    output.overlaySlot = float4(input.tangent.w, 0.0, 0.0, 0.0);
 #ifdef KHAOZ_MOTION
     output.currentClip = mul(MotionFrame.CurViewProj, world);
     output.previousClip = previousMotionClip(MotionFrame, output.currentClip, world);
@@ -125,7 +126,8 @@ GroundTargets fragmentMain(TileGroundVaryings input)
 
     float4 corners = input.weights;
     float sum = corners.x + corners.y + corners.z + corners.w;
-    bool overlay = input.overlaySlot > 0.5;
+    float overlaySlot = input.overlaySlot.x;
+    bool overlay = overlaySlot > 0.5;
     float overlayWeight = overlay ? saturate(1.0 - sum) : 0.0;
     if (overlay) sum = max(1.0, sum);
     corners = sum > 1e-5 ? corners / sum : float4(1.0, 0.0, 0.0, 0.0);
@@ -133,7 +135,7 @@ GroundTargets fragmentMain(TileGroundVaryings input)
     int maxSlot = min(TileMaterialCount - 1, max(0, int(TileGroundParams.Misc.y + 0.5) - 1));
     int4 cornerSlots = clamp(int4(input.slots + 0.5), 0, maxSlot);
     int slots[5] = { cornerSlots.x, cornerSlots.y, cornerSlots.z, cornerSlots.w,
-        clamp(int(input.overlaySlot - 0.5), 0, maxSlot) };
+        clamp(int(overlaySlot - 0.5), 0, maxSlot) };
 
     float ny = abs(normal.y);
     float4 triplanarParams = TileGroundParams.Triplanar;
@@ -181,7 +183,7 @@ GroundTargets fragmentMain(TileGroundVaryings input)
 #endif
         albedo += weight * colour;
     }
-    albedo *= input.jitter * input.tint.rgb;
+    albedo *= input.jitter.x * input.tint.rgb;
 
     float visibility;
     float3 ambient;

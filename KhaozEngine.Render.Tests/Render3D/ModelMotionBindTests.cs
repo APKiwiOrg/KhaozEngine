@@ -105,13 +105,13 @@ public sealed class ModelMotionBindTests
     }
 
     // One ground draw on its own list, after its pass bind, the way Scene3D records the splat and tile-ground passes.
-    static RecordingGpuCommandList.DrawBindings RecordGroundDraw(FakeGpuDevice device, ModelRenderer model,
+    internal static RecordingGpuCommandList.DrawBindings RecordGroundDraw(FakeGpuDevice device, ModelRenderer model,
         IGpuResourceSet material, bool splat)
     {
         model.UploadInstances(new NullGpuCommandList(), new ModelRenderer.InstanceData[1]);
         using IGpuBuffer vb = device.Factory.CreateBuffer(new GpuBufferDescription(64, GpuBufferUsage.VertexBuffer));
         using IGpuBuffer ib = device.Factory.CreateBuffer(new GpuBufferDescription(6, GpuBufferUsage.IndexBuffer));
-        var cl = new RecordingGpuCommandList(new NullGpuCommandList()) { CaptureBindings = true };
+        using var cl = new RecordingGpuCommandList(new NullGpuCommandList()) { CaptureBindings = true };
 
         if (splat)
         {

@@ -667,8 +667,8 @@ write can meet the runtime refusal.
 
 ### Direct3D 11 varyings
 
-A `.slang` program also follows the Direct3D 11 varying rules, because FXC matches input layouts by semantic,
-assigns each stage's registers in declaration order, and Direct3D 11 links the stages by register. A user
+A `.slang` program also follows the Direct3D 11 varying rules, because FXC matches input layouts by semantic
+and packs each stage's signature into registers. Direct3D 11 links the stages by register. A user
 varying is a vertex input, vertex output or fragment input that is not a system value (`SV_`).
 
 - Every user varying carries the semantic `TEXCOORD<location>`, where the location is its Vulkan location.
@@ -688,6 +688,11 @@ varying is a vertex input, vertex output or fragment input that is not a system 
   (a struct with the position as its last field). FXC's register order for outputs split between `out`
   parameters and the return value is unverified, so the build step refuses that shape, and a position `out`
   parameter beside any user varying output, instead of guessing.
+
+FXC can pack a later scalar into a spare lane of an earlier `float3`. The plain tile ground signature
+carries jitter and the flat overlay slot in `float4` fields. Every user field then needs at least three
+lanes, so none fits in the one spare lane of an earlier register. The fragment reads both values from
+their first lanes. [Direct3D 11 signature parameters](https://learn.microsoft.com/windows/win32/api/d3d11shader/ns-d3d11shader-d3d11_signature_parameter_desc)
 
 The GLSL temporal resolve and depth store read `vUv.x` with a negligible weight of `1e-30`.
 `post.edgeTemporal` gives its interpolated UV the same weight while deriving its sampling coordinate from pixel

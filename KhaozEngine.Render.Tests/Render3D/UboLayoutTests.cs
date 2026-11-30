@@ -211,8 +211,7 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void SplatParamsData_SizeInBytes_MatchesSevenMaterialVectors()
         {
-            // The SplatParams tail in the SplatFrag `U` block is TintTiling[5] + Roughness + Misc = 5 + 1 + 1 = 7
-            // vec4 = 112 bytes. The 5 comes from SplatMaterialConfig.LayerCount.
+            // The fragment material block stores a tint and tiling vector per layer, followed by roughness and misc.
             int expected = (SplatMaterialConfig.LayerCount + 2) * 16;
             Assert.Equal((int)SplatParamsData.SizeInBytes, expected);
         }

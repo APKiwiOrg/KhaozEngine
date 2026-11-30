@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
@@ -190,7 +192,9 @@ class NativeHandoffTests(unittest.TestCase):
             write_package()
             check(package, root, "1.2.3")
             for extra in ("ref/net10.0/Unlisted.dll", "/LiB/net10.0/Unlisted.dll", "%6cib/net10.0/Unlisted.dll",
-                          "RUNTIMES/linux-x64/native/Unlisted.so", "/runtimes/linux-x64/native/Unlisted.so"):
+                          "RUNTIMES/linux-x64/native/Unlisted.so", "/runtimes/linux-x64/native/Unlisted.so",
+                          "./lib/net10.0/Unlisted.dll", "extra/../lib/net10.0/Unlisted.dll",
+                          "extra//Unlisted.dll", "extra\\Unlisted.dll"):
                 with self.subTest(extra=extra), self.assertRaises(ValueError):
                     write_package(extra)
                     check(package, root, "1.2.3")
@@ -212,7 +216,7 @@ class NativeHandoffTests(unittest.TestCase):
 
     @staticmethod
     @contextmanager
-    def pr_checkout_fixture(*, job_attempt=2, checkout_seen=True, head_is_parent=True):
+    def pr_checkout_fixture(*, job_attempt=2, checkout_seen=True, head_is_parent=True, stage_setup=None):
         resolver = runpy.run_path(str(SCRIPTS.parents[1] / "scripts/resolve-native-stage.py"))
         verify = resolver["verified_checkout"]
         head, base, merge, tree, native, other, other_tree = (letter * 40 for letter in "abcdef0")
@@ -243,10 +247,117 @@ class NativeHandoffTests(unittest.TestCase):
         logs = {"actions/jobs/98/logs": "\n".join("2026-11-30T07:52:04.4712766Z " + row for row in log_rows)}
         parents = [base, head] if head_is_parent else [base, other]
         identities = {merge: (source, parents), other: (newer, [base, head])}
-        with patch.dict(verify.__globals__, {"checkout_identity": identities.__getitem__,
-                                              "github_object": responses.__getitem__,
-                                              "github_text": logs.__getitem__}):
+        hooks = {"checkout_identity": identities.__getitem__, "github_object": responses.__getitem__,
+                 "github_text": logs.__getitem__}
+        if stage_setup:
+            hooks.update(stage_setup(run, source, responses, logs, job))
+        with patch.dict(verify.__globals__, hooks):
             yield verify, run, source, newer
+
+    def test_pr_stage_rejects_a_rid_upload_from_another_attempt(self):
+        self.check_hosted_pr_stage("previous-attempt")
+
+    def test_pr_stage_rejects_a_digest_mismatch_with_the_same_inventory(self):
+        self.check_hosted_pr_stage("modified-archive")
+
+    def test_pr_stage_skips_a_missing_upload_digest(self):
+        self.check_hosted_pr_stage("missing-digest")
+
+    def test_pr_stage_uses_each_exact_producer_archive(self):
+        self.check_hosted_pr_stage()
+
+    def check_hosted_pr_stage(self, fault=None):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            def setup(run, source, responses, logs, package_job):
+                return self.stub_pr_stage(root, fault, run, source, responses, logs, package_job)
+
+            with self.pr_checkout_fixture(stage_setup=setup) as (verify, _, source, _):
+                resolver = verify.__globals__
+                cache = root / "cache" / "stage"
+                if fault:
+                    with self.assertRaises(resolver["StageUnavailable"]):
+                        resolver["hosted_stage"](cache, [], source)
+                    self.assertFalse(cache.exists())
+                else:
+                    self.assertEqual(resolver["hosted_stage"](cache, [], source), cache)
+                    self.assertTrue((cache / "inventory.json").is_file())
+
+    @staticmethod
+    def stub_pr_stage(root, fault, run, source, responses, logs, package_job):
+        from native_stage import write_inventory
+        from test_native_pack import fixture
+
+        full = root / "fixture-stage"
+        entries = fixture(full, domains=[])
+        for entry in entries.values():
+            entry["source"] = source
+        package = root / "fixture-package"
+        package.mkdir()
+        write_inventory(package, entries)
+        parts = root / "fixture-parts"
+        producers = [("khaoz-native-package", package, package_job)]
+        jobs = responses["actions/runs/12/attempts/2/jobs?per_page=100"]
+        for index, (rid, entry) in enumerate(entries.items()):
+            artifact = f"khaoz-native-stage-{rid}"
+            part = parts / artifact
+            part.mkdir(parents=True)
+            for folder in ("lib", "symbols"):
+                shutil.copytree(full / folder / rid, part / folder / rid)
+            write_inventory(part, {rid: entry})
+            job = {**package_job, "id": 120 + index, "name": f"Build: native-{rid}", "steps": []}
+            if rid == "linux-arm64" and fault == "previous-attempt":
+                job["run_attempt"] = 1
+            jobs["jobs"].append(job)
+            producers.append((artifact, part, job))
+        jobs["total_count"] = len(jobs["jobs"])
+
+        archive_bytes = {}
+        upload = "Run actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
+        stamp = "2026-11-30T07:52:04.4712766Z "
+        for index, (name, directory, job) in enumerate(producers):
+            buffer = BytesIO()
+            with ZipFile(buffer, "w") as archive:
+                for file in sorted(directory.rglob("*")):
+                    if file.is_file():
+                        archive.write(file, file.relative_to(directory))
+            value = buffer.getvalue()
+            artifact_id = 200 + index
+            digest = hashlib.sha256(value).hexdigest()
+            archive_bytes[artifact_id] = value
+            job["steps"].append({"number": 10, "name": upload, "status": "completed", "conclusion": "success"})
+            rows = []
+            if name == "khaoz-native-stage-linux-x64":
+                extra = "native-gpu-fixtures-linux-x64"
+                job["steps"].insert(0, {"number": 8, "name": upload, "status": "completed", "conclusion": "success"})
+                rows.extend(("##[group]" + upload, "with:", f"  name: {extra}", "##[endgroup]",
+                             "SHA256 digest of uploaded artifact is " + "a" * 64,
+                             f"Artifact {extra} has been successfully uploaded! Final size is 12 bytes. Artifact ID is 198",
+                             "##[group]Run native managed tests", "##[endgroup]"))
+            rows.extend(("##[group]" + upload, "with:", f"  name: {name}", "##[endgroup]"))
+            if fault != "missing-digest" or name != "khaoz-native-stage-linux-arm64":
+                rows.append(f"SHA256 digest of uploaded artifact is {digest}")
+            rows.append(f"Artifact {name} has been successfully uploaded! Final size is {len(value)} bytes. "
+                        f"Artifact ID is {artifact_id}")
+            log = f"actions/jobs/{job['id']}/logs"
+            logs[log] = logs.get(log, "") + "\n" + "\n".join(stamp + row for row in rows)
+            if fault == "modified-archive" and name == "khaoz-native-stage-linux-arm64":
+                with ZipFile(buffer, "a") as archive:
+                    archive.comment = b"different uploaded bytes with identical inventory"
+                archive_bytes[artifact_id] = buffer.getvalue()
+
+        def download_by_name(run_id, selector, name, destination):
+            if fault is None:
+                raise AssertionError("Verified PR reuse must select artifacts by producer ID")
+            shutil.copytree(package if selector == "--name" else parts, destination)
+            return SimpleNamespace(returncode=0)
+
+        def download_by_id(artifact_id, destination):
+            destination.write_bytes(archive_bytes[artifact_id])
+
+        return {"successful_runs": lambda: [run], "trusted_run": lambda _: True,
+                "download": download_by_name, "github_archive": download_by_id}
 
     def test_receipt_binds_package_bytes_and_checkout_identity(self):
         inspector = runpy.run_path(str(SCRIPTS / "check-native-package.py"))

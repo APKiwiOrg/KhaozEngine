@@ -6,10 +6,10 @@ import hashlib
 import json
 from pathlib import Path
 import sys
-from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
+from native_archive import canonical_entries
 from native_source import source_identity
 from native_stage import LIBRARIES, read_inventory, sha256
 
@@ -25,20 +25,21 @@ def verify_receipt(package, receipt, source):
         raise ValueError("The archive digest or source provenance does not match the package receipt")
 
 
-def asset_paths(archive, *roots):
-    return sorted(name for name in archive.namelist() if unquote(name).lstrip("/").lower().startswith(roots))
+def asset_paths(names, *roots):
+    return sorted(name for name in names if name.lower().startswith(roots))
 
 
 def check(package, stage, version):
     entries = read_inventory(stage)
     with ZipFile(package) as archive:
+        names = [entry.filename for entry in canonical_entries(archive)]
         native = {f"runtimes/{rid}/native/{library}": rid for rid, library in LIBRARIES.items()}
-        actual = asset_paths(archive, "runtimes/")
+        actual = asset_paths(names, "runtimes/")
         if actual != sorted(native):
             raise ValueError(f"Unexpected native package assets: {actual}")
 
         managed = "lib/net10.0/KhaozEngine.Native.dll"
-        payload = asset_paths(archive, "lib/", "ref/")
+        payload = asset_paths(names, "lib/", "ref/")
         if payload != [managed, "lib/net10.0/KhaozEngine.Native.xml"]:
             raise ValueError(f"Unexpected managed package assets: {payload}")
         nuspec = ET.fromstring(archive.read("KhaozEngine.Native.nuspec"))
@@ -46,9 +47,9 @@ def check(package, stage, version):
                 or nuspec.findtext("./{*}metadata/{*}version") != version
                 or nuspec.findtext("./{*}metadata/{*}readme") != "README.md"
                 or nuspec.findall(".//{*}dependency")
-                or "README.md" not in archive.namelist()):
+                or "README.md" not in names):
             raise ValueError("The nuspec or managed payload does not match KhaozEngine.Native")
-        if any(name.endswith((".pdb", ".debug")) or ".dSYM/" in name for name in archive.namelist()):
+        if any(name.endswith((".pdb", ".debug")) or ".dSYM/" in name for name in names):
             raise ValueError("Debug symbols belong in the stage artifact")
         print("### KhaozEngine.Native")
         print()

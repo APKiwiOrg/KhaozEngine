@@ -824,3 +824,5 @@ by default, so ordinary factory calls do not calculate request digests.
 The bundled-only trace checks the requested program key and target payload against shipped embedded
 entries. It records refusals before throwing, so a caught GLSL request still fails the trace. This covers
 eager and discarded shader requests before they contribute to a pipeline's construction identity.
+The textured mesh snapshot runs under this guard through capture and device drain. The test pins the
+backend and requires the default graphics programs from Render3D, including eager terrain, outline and water requests.

@@ -192,10 +192,10 @@ three cascade vectors followed by timing and foam vectors.
 | Pass | Binding | Resource | Metal slot | D3D11 register |
 |---|---|---|---|---|
 | Both | 0 | `Params`, uniform buffer | buffer 0 | `b0` |
-| Row | 1 | `H0Buf`, read-write structured buffer for the initial spectrum | buffer 1 | `u0` |
-| Row | 2 | `WorkBuf`, read-write structured buffer for row results | buffer 2 | `u1` |
-| Column | 1 | `WorkBuf`, read-write structured buffer for row results | buffer 1 | `u0` |
-| Column | 2 | `FoamBuf`, read-write structured buffer for foam history | buffer 2 | `u1` |
+| Row | 1 | `H0Buf`, read-write byte-address buffer for 16-byte spectrum elements | buffer 1 | `u0` |
+| Row | 2 | `WorkBuf`, read-write byte-address buffer for 8-byte complex row results | buffer 2 | `u1` |
+| Column | 1 | `WorkBuf`, read-write byte-address buffer for 8-byte complex row results | buffer 1 | `u0` |
+| Column | 2 | `FoamBuf`, read-write byte-address buffer for 4-byte foam values | buffer 2 | `u1` |
 | Column | 3 | `OceanMap`, storage texture | texture 0 | `u2` |
 
 The column shader uses store-only `WTexture2DArray<float4>` with `rgba16f`, so D3D11 needs no typed
@@ -380,17 +380,29 @@ reflecting the emitted code. Each binding names its Slang parameter and carries:
 | Slang resource | Kind | Metal table | HLSL file |
 |---|---|---|---|
 | `ConstantBuffer<T>` | `UniformBuffer` | Buffer | `b` |
-| `StructuredBuffer<T>` | `StructuredBufferReadOnly` | Buffer | `t` |
-| `RWStructuredBuffer<T>` | `StructuredBufferReadWrite` | Buffer | `u` |
+| `ByteAddressBuffer` | `StructuredBufferReadOnly` | Buffer | `t` |
+| `RWByteAddressBuffer` | `StructuredBufferReadWrite` | Buffer | `u` |
 | Read-only 1D, 2D, 3D or cube texture, including array and multisample forms | `TextureReadOnly` | Texture | `t` |
 | `WTexture*` or `RWTexture*`, non-multisampled 1D, 2D or 3D, including 1D and 2D array forms | `TextureReadWrite` | Texture | `u` |
 | `SamplerState` | `Sampler` | Sampler | `s` |
 
-The build step joins slangc's SPIR-V, Metal and HLSL reflection by parameter name. Each target must
-describe the same kind and shape and assign one slot in the table or file for that kind. Array textures
-occupy one slot. Descriptor arrays, texel buffers, byte-address buffers, append or consume buffers, other
-resource shapes and missing or conflicting slots are refused with `ManifestInvalid` naming the parameter.
-The vertex and fragment stages of a program must reflect the same table.
+Declare storage buffers as `ByteAddressBuffer` or `RWByteAddressBuffer` because Direct3D 11 binds
+full-range raw views for both storage buffer kinds. Use byte offsets that match the host records, as
+the lit and ocean FFT programs do.
+
+Declare each binding as its own global shader resource. Before joining slangc's SPIR-V, Metal and HLSL
+reflection, the builder checks globals and the selected entry point for structured storage. This includes
+fields nested in structs or buffer containers and elements of descriptor arrays. `StructuredStorageUnsupported`
+carries `ProgramId` and `Parameter`, with a dotted member path such as `Data.Storage` for a nested field.
+For an array, `Parameter` names the declaration. Entry-point refusals also carry `EntryPoint`. An entry-point
+parameter that would occupy a resource binding, including a uniform packed into a constant buffer, is refused
+with `ResourcePlacementUnsupported`, `ProgramId`, `Parameter` and `EntryPoint`. A refusal raised while building a
+variant also carries `Variant`, empty for a program without variants, because defines can select the declaration.
+
+The join matches globals by name. Each target must describe the same kind and shape and assign one slot
+in the table or file for that kind. Array textures occupy one slot. Descriptor arrays, nested global resources,
+texel buffers, other unsupported resource shapes and missing or conflicting slots are refused with
+`ManifestInvalid` naming the global parameter. The vertex and fragment stages must reflect the same table.
 
 `GpuShaderBundle.FromAssembly(assembly)` reads the `<AssemblyName>.khaoz.shaders.json` resource, and
 `GpuShaderBundle.Load(stream, origin)` reads any stream. Every refusal is a `ShaderValidationException`:
@@ -635,7 +647,7 @@ backend. Without it Vulkan would accept an unread element that Metal's layout-sh
 
 ### Direct3D 11 registers
 
-Writable texture and structured-buffer bindings are compute-only. Direct3D 11 graphics UAV binding is
+Writable bindings for textures and storage buffers are compute-only. Direct3D 11 graphics UAV binding is
 tracked in [#490](https://github.com/APKiwiOrg/KhaozEngine/issues/490). The build refuses a graphics program
 that declares a writable binding with `ManifestInvalid`, `ProgramId` and `Parameter`.
 
@@ -647,16 +659,11 @@ position gives throws `ShaderValidationException` with reason `D3D11RegisterMism
 `Label`, and the first such `Set` and `Binding` in set then binding order. Compute refusals also carry
 `Stage`. Without the check the pipeline would bind the wrong resource with no error. Because the bindings
 match the layouts one to one, the rule gives each binding its rank in set then binding order among the
-bindings of its register file. Read-only textures and structured buffers share `t`, and writable textures and
-structured buffers share `u`.
+bindings of its register file. Read-only textures and storage buffers share `t`, and writable textures and
+storage buffers share `u`.
 
-Declare Slang storage as `ByteAddressBuffer` for read-only access or `RWByteAddressBuffer` for read-write
-access because Direct3D 11 binds raw views. The lit model and packing entries decode values at explicit byte offsets into the existing host
-records. The builder records these reads as `StructuredBufferReadOnly` to preserve the logical layout kind.
 Use `pickPackedLane` for a runtime lane within a loaded vector, as in the point-light cluster header and slot
 tables and the water-volume words. FXC rejects runtime component indexing of a vector read from storage.
-The [ocean storage migration](https://github.com/APKiwiOrg/KhaozEngine/issues/1964) tracks the remaining
-structured storage declarations in the FFT compute programs.
 
 slangc numbers each register file in declaration order, so a program declares each file's parameters in set
 then binding order. Parameters from different files may interleave freely. The test fixture

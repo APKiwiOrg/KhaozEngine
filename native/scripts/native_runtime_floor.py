@@ -19,6 +19,8 @@ def linux(rid, library):
     dependencies = re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", dynamic)
     if len(dependencies) != dynamic.count("(NEEDED)"):
         raise ValueError("Could not read every ELF dependency")
+    if "libc.so.6" not in dependencies:
+        raise ValueError("Expected an ELF libc.so.6 dependency")
     if any(re.match(r"lib(?:stdc\+\+|gcc_s)\.so(?:\.|$)", name) for name in dependencies):
         raise ValueError(f"Unexpected dynamic C++ runtime import: {dependencies}")
     versions = tool("readelf", "-VW", library)
@@ -36,25 +38,38 @@ def linux(rid, library):
     return {"dependencies": dependencies, "highest_glibc": ".".join(map(str, newest))}
 
 
+def load_field(load, name, pattern):
+    values = re.findall(rf"^[ \t]*{name}[ \t]+({pattern})[ \t]*$", load, re.M)
+    if len(values) != 1:
+        raise ValueError(f"Expected one Mach-O {name} field")
+    return values[0]
+
+
 def macos(library):
-    loads = re.split(r"^Load command \d+$", tool("otool", "-l", library), flags=re.M)[1:]
+    loads = re.split(r"^Load command \d+[ \t]*$", tool("otool", "-l", library), flags=re.M)[1:]
     dependencies = []
     builds = []
+    dylib_loads = {"LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB",
+                   "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB"}
     for load in loads:
-        command = re.search(r"^\s*cmd (\S+)", load, re.M)[1]
-        if command in {"LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB",
-                       "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB"}:
-            dependencies.append(re.search(r"^\s*name (.+?) \(offset \d+\)$", load, re.M)[1])
+        command = load_field(load, "cmd", r"LC_[A-Z0-9_]+")
+        if command in dylib_loads | {"LC_ID_DYLIB"}:
+            fields = re.findall(r"^[ \t]*name[ \t]+(.+?) \(offset (\d+)\)[ \t]*$", load, re.M)
+            size = int(load_field(load, "cmdsize", r"\d+"))
+            if len(fields) != 1 or not 24 <= int(fields[0][1]) < size:
+                raise ValueError(f"Invalid Mach-O dylib name: {command}")
+            if command in dylib_loads:
+                dependencies.append(fields[0][0])
         elif command == "LC_BUILD_VERSION":
-            builds.append((re.search(r"^\s*platform (\S+)", load, re.M)[1],
-                           re.search(r"^\s*minos (\S+)", load, re.M)[1]))
-        elif command in {"LC_RPATH", "LC_LOAD_DYLINKER", "LC_DYLD_ENVIRONMENT"}:
+            builds.append((load_field(load, "platform", r"\S+"), load_field(load, "minos", r"\S+")))
+        elif "DYLIB" in command or command in {"LC_RPATH", "LC_LOAD_DYLINKER", "LC_DYLD_ENVIRONMENT"}:
             raise ValueError(f"Unexpected Mach-O dynamic search or load command: {command}")
     if len(builds) != 1 or builds[0][0].lower() not in {"1", "macos"} or builds[0][1] != "15.0":
         raise ValueError(f"Expected a macOS 15.0 build version, got {builds}")
-    if "/usr/lib/libc++.1.dylib" not in dependencies or any(
+    required = {"/usr/lib/libc++.1.dylib", "/usr/lib/libSystem.B.dylib"}
+    if not required <= set(dependencies) or any(
             not dependency.startswith(("/usr/lib/", "/System/")) for dependency in dependencies):
-        raise ValueError(f"Expected system libc++ and system dependencies, got {dependencies}")
+        raise ValueError(f"Expected system libc++, libSystem and system dependencies, got {dependencies}")
     return {"dependencies": dependencies, "minimum_os": builds[0][1]}
 
 

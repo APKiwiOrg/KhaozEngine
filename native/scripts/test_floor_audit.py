@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from native_isa import audit_target_flags
-from native_runtime_floor import linux
+from native_runtime_floor import linux, macos
 
 CASES = {
     "linux-x64": (("-march=x86-64", "-msse2", "-mfpmath=sse", "-m64"),
@@ -96,10 +96,56 @@ class FloorAuditTests(unittest.TestCase):
             with self.subTest(dependency=dependency, glibc=glibc), self.assertRaises(ValueError):
                 self.inspect_linux("linux-x64", dependency=dependency, glibc=glibc)
 
+    def test_linux_requires_libc_beside_an_allowed_extension(self):
+        def imports(*names):
+            return "\n".join(f"(NEEDED) Shared library: [{name}]" for name in names)
+
+        for dependencies in (("libc.so.6", "libpthread.so.0"), ("libpthread.so.0",)):
+            with self.subTest(dependencies=dependencies), patch("native_runtime_floor.tool", side_effect=[
+                    imports(*dependencies), "Version needs section\n Name: GLIBC_2.28", ""]):
+                if "libc.so.6" in dependencies:
+                    self.assertEqual(linux("linux-x64", "fixture.so")["dependencies"], list(dependencies))
+                else:
+                    with self.assertRaises(ValueError):
+                        linux("linux-x64", "fixture.so")
+
+    def test_macos_requires_libsystem_beside_libcxx(self):
+        system = "/usr/lib/libSystem.B.dylib"
+        baseline = self.macho_loads((("LC_LOAD_DYLIB", system),))
+        with patch("native_runtime_floor.tool", return_value=baseline):
+            self.assertIn(system, macos("fixture.dylib")["dependencies"])
+        with patch("native_runtime_floor.tool", return_value=self.macho_loads(())), self.assertRaises(ValueError):
+            macos("fixture.dylib")
+
+    def test_macos_accounts_for_every_dylib_load_directive(self):
+        system = ("LC_LOAD_DYLIB", "/usr/lib/libSystem.B.dylib")
+        extension = "/usr/lib/libz.1.dylib"
+        for command in ("LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB",
+                        "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB"):
+            with self.subTest(command=command), patch("native_runtime_floor.tool",
+                    return_value=self.macho_loads((system, (command, extension)))):
+                self.assertIn(extension, macos("fixture.dylib")["dependencies"])
+        for invalid in (("LC_LOAD_FUTURE_DYLIB", extension), ("LC_LOAD_DYLIB", None)):
+            with self.subTest(invalid=invalid), patch("native_runtime_floor.tool",
+                    return_value=self.macho_loads((system, invalid))), self.assertRaises(ValueError):
+                macos("fixture.dylib")
+
+    @staticmethod
+    def macho_loads(extra):
+        commands = [("LC_LOAD_DYLIB", "/usr/lib/libc++.1.dylib"), *extra]
+        loads = [
+            f"Load command {index}\n    cmd {command}\ncmdsize 64\n"
+            + (f"   name {name} (offset 24)\n" if name else "")
+            for index, (command, name) in enumerate(commands)
+        ]
+        loads.append(f"Load command {len(loads)}\n    cmd LC_BUILD_VERSION\ncmdsize 32\n platform macos\n minos 15.0\n")
+        return "fixture.dylib:\n" + "".join(loads)
+
     @staticmethod
     def inspect_linux(rid, note="", dependency="libc.so.6", glibc="2.28"):
+        dependencies = {"libc.so.6", dependency}
         with patch("native_runtime_floor.tool", side_effect=[
-                f"(NEEDED) Shared library: [{dependency}]",
+                "\n".join(f"(NEEDED) Shared library: [{name}]" for name in sorted(dependencies)),
                 f"Version needs section\n Name: GLIBC_{glibc}", note]):
             return linux(rid, "fixture.so")
 

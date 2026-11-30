@@ -33,7 +33,7 @@
     </RenderShaderFixture>
   </ItemGroup>
   <ItemGroup>
-    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/interiorcut.slang;../KhaozEngine.Render3D/Shaders/khaoz/lighting.slang;../KhaozEngine.Render3D/Shaders/khaoz/litpacking.slang;../KhaozEngine.Render3D/Shaders/khaoz/material.slang;../KhaozEngine.Render3D/Shaders/khaoz/shadowvisibility.slang;../KhaozEngine.Render3D/Shaders/khaoz/watervolumes.slang">
+    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/interiorcut.slang;../KhaozEngine.Render3D/Shaders/khaoz/litpacking.slang;../KhaozEngine.Render3D/Shaders/khaoz/material.slang;../KhaozEngine.Render3D/Shaders/khaoz/shadowvisibility.slang;../KhaozEngine.Render3D/Shaders/khaoz/watervolumes.slang">
       <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
     <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/ground.slang;../KhaozEngine.Render3D/Shaders/khaoz/motion.slang">
@@ -43,18 +43,25 @@
       <FixturePath>groundOracle/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
   </ItemGroup>
+  <Import Project="Gpu/PointShadowOracle.targets" />
   <Target Name="StageRenderShaderFixtures" BeforeTargets="_KhaozRecordShaderInputs"
           Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
       <_StagedRenderShaderFixture Include="@(RenderShaderFixture->'$(RenderShaderFixtureDirectory)%(FixturePath)')" />
+      <_StagedPointShadowOracleLighting Include="@(_PointShadowOracleLighting->'$(RenderShaderFixtureDirectory)%(FixturePath)')" />
+      <_RenderShaderFixtureCopy Include="@(RenderShaderFixture)" Exclude="@(_PointShadowOracleLighting)" />
       <_StaleRenderShaderFixture Include="$(RenderShaderFixtureDirectory)**/*" Exclude="@(_StagedRenderShaderFixture)" />
       <KhaozShaderSource Remove="@(KhaozShaderSource)" />
-      <KhaozShaderSource Include="@(RenderShaderFixture)" />
+      <KhaozShaderSource Include="@(RenderShaderFixture);@(_StagedPointShadowOracleLighting)" />
       <KhaozShaderManifestPart Remove="@(KhaozShaderManifestPart)" />
       <FileWrites Include="@(_StagedRenderShaderFixture)" />
     </ItemGroup>
     <Delete Files="@(_StaleRenderShaderFixture)" />
-    <Copy SourceFiles="@(RenderShaderFixture)" DestinationFiles="@(_StagedRenderShaderFixture)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_RenderShaderFixtureCopy)"
+          DestinationFiles="@(_RenderShaderFixtureCopy->'$(RenderShaderFixtureDirectory)%(FixturePath)')"
+          SkipUnchangedFiles="true" />
+    <StagePointShadowOracleLighting Source="@(_PointShadowOracleLighting->'%(FullPath)')"
+                                   Destination="@(_StagedPointShadowOracleLighting->'%(FullPath)')" />
   </Target>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

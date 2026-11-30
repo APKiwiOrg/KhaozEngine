@@ -1,0 +1,30 @@
+{
+  "programs": [
+    { "id": "pointShadowOracle.ground-splat", "source": "splat.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "", "defines": {"KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.ground-splat-motion", "source": "splat.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "visibility4", "defines": {"KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.ground-tile", "source": "tile.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "", "defines": {"KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.ground-tile-motion", "source": "tile.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "visibility4", "defines": {"KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.model-cpu-skinned-dissolve-motion", "source": "rigid.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "visibility4", "defines": {"KHAOZ_MOTION": "1", "KHAOZ_CPU_SKINNED": "1", "KHAOZ_DISSOLVE": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.model-cpu-skinned-motion", "source": "rigid.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "visibility4", "defines": {"KHAOZ_MOTION": "1", "KHAOZ_CPU_SKINNED": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.model-rigid", "source": "rigid.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "", "defines": {"KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.model-rigid-dissolve", "source": "rigid.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "", "defines": {"KHAOZ_DISSOLVE": "1", "KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.model-rigid-motion", "source": "rigid.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "visibility4", "defines": {"KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.model-skinned", "source": "skinned.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "", "defines": {"KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.model-skinned-dissolve", "source": "skinned.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "", "defines": {"KHAOZ_DISSOLVE": "1", "KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.model-skinned-dissolve-motion", "source": "skinned.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "visibility4", "defines": {"KHAOZ_MOTION": "1", "KHAOZ_DISSOLVE": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] },
+    { "id": "pointShadowOracle.model-skinned-motion", "source": "skinned.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{"name": "visibility4", "defines": {"KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_TEST_POINT_SHADOW_UNGATED": "1"}}] }
+  ]
+}

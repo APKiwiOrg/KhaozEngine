@@ -1,0 +1,45 @@
+<Project>
+  <ItemGroup>
+    <_PointShadowOracleLighting Include="../KhaozEngine.Render3D/Shaders/khaoz/lighting.slang">
+      <FixturePath>khaoz/lighting.slang</FixturePath>
+    </_PointShadowOracleLighting>
+    <RenderShaderFixture Include="@(_PointShadowOracleLighting)" />
+    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/dissolve.slang">
+      <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
+    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/model/rigid.slang;../KhaozEngine.Render3D/Shaders/model/skinned.slang;../KhaozEngine.Render3D/Shaders/ground/splat.slang;../KhaozEngine.Render3D/Shaders/ground/tile.slang;../KhaozEngine.Render3D/Shaders/ground/targets.slang;../KhaozEngine.Render3D/Shaders/ground/tileVertex.slang">
+      <FixturePath>pointShadowOracle/%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
+  </ItemGroup>
+  <UsingTask TaskName="StagePointShadowOracleLighting" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source Required="true" />
+      <Destination Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        const string gate = "if (att > 0.0 && ndl > 0.0 && pointLight.ShadowParams.x >= 0.0)";
+        const string ungated = "if (att > 0.0 && pointLight.ShadowParams.x >= 0.0)";
+        string source = File.ReadAllText(Source);
+        int position = source.IndexOf(gate, StringComparison.Ordinal);
+        if (position < 0 || source.IndexOf(gate, position + gate.Length, StringComparison.Ordinal) >= 0)
+        {
+            Log.LogError("The point shadow fixture requires exactly one receiver gate in {0}.", Source);
+            return false;
+        }
+
+        string control = "\n#if defined(KHAOZ_TEST_POINT_SHADOW_UNGATED)\n" + ungated
+            + "\n#else\n" + gate + "\n#endif";
+        string staged = source.Substring(0, position) + control + source.Substring(position + gate.Length);
+        if (!File.Exists(Destination) || File.ReadAllText(Destination) != staged)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Destination));
+            File.WriteAllText(Destination, staged);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+</Project>

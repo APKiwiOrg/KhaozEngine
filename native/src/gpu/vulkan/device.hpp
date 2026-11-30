@@ -2,6 +2,7 @@
 
 #include "descriptor_pools.hpp"
 #include "framebuffer.hpp"
+#include "graphics_draw_state.hpp"
 #include "graphics_pipeline.hpp"
 #include "image_layout_tracker.hpp"
 #include "loader.hpp"
@@ -26,6 +27,7 @@ struct adapter {
     VkPhysicalDeviceProperties properties{};
     uint32_t queue_family{};
     bool llvmpipe{};
+    bool moltenvk{};
     bool portability_subset{};
     bool shader_float_controls{};
     std::array<uint8_t, 16> persistent_id{};
@@ -47,6 +49,11 @@ class recording {
     void set_framebuffer(const std::shared_ptr<const framebuffer>& target, attachment_stores stores);
     void clear_color(const khaoz_gpu_color_clear_desc& clear);
     void clear_depth(float depth);
+    void set_scissor(const khaoz_gpu_scissor_desc& scissor);
+    void set_full_scissor();
+    void set_pipeline(const std::shared_ptr<const graphics_pipeline>& pipeline);
+    void set_graphics_resource_set(uint32_t slot, const std::shared_ptr<const resource_set>& set, uint32_t offset);
+    void draw(const khaoz_gpu_draw_desc& draw);
     void copy(const std::shared_ptr<buffer>& source, uint32_t source_offset, const std::shared_ptr<buffer>& target,
               uint32_t target_offset, uint32_t length);
     void upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length);
@@ -67,11 +74,17 @@ class recording {
   private:
     uint32_t stage(std::span<const std::byte> data, uint32_t alignment);
     void transfer_barrier();
+    const framebuffer& require_framebuffer() const;
+    void clear_active_attachment(const VkClearAttachment& clear, VkExtent2D extent);
+    void begin_rendering();
+    void prepare_rendering();
     void finish_rendering();
+    void flush_graphics_sets(uint32_t count);
 
     device& owner_;
     image_layout_tracker layouts_;
     rendering_state rendering_;
+    graphics_draw_state draw_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
     std::vector<std::shared_ptr<const void>> retained_resources_;
     uint32_t upload_offset_{};

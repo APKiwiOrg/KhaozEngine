@@ -22,6 +22,8 @@ gpu.Device.WrongOwner
 gpu.Device.StaleHandle
 gpu.Device.RecordedBufferSurvivesDisposal
 gpu.Device.FramebufferClearsFlushBeforeCopyAndEnd
+gpu.Device.FullscreenDrawRespectsScissorAndMidpassClear
+gpu.Device.DrawSelectsDifferentDynamicUniformWindows
 gpu.Device.SelectorCanCreateAnotherDevice
 gpu.Device.TextureSubresourceTransfer
 gpu.Device.TextureCopyAllowsSizeCompatibleFormats

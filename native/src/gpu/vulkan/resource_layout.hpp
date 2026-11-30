@@ -34,6 +34,7 @@ class resource_layout {
 
     const std::vector<layout_binding> bindings;
     const descriptor_counts counts;
+    uint32_t dynamic_uniform_count() const noexcept { return counts[1]; }
     VkDescriptorSetLayout handle{};
 
   private:

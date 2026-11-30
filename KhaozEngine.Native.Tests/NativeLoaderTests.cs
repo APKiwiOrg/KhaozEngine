@@ -245,6 +245,21 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_color_clear_desc.green),
                 nameof(khaoz_gpu_color_clear_desc.blue),
                 nameof(khaoz_gpu_color_clear_desc.alpha)]);
+            CheckGpuLayout<khaoz_gpu_scissor_desc>(native, ref member,
+                [nameof(khaoz_gpu_scissor_desc.size),
+                nameof(khaoz_gpu_scissor_desc.version),
+                nameof(khaoz_gpu_scissor_desc.index),
+                nameof(khaoz_gpu_scissor_desc.x),
+                nameof(khaoz_gpu_scissor_desc.y),
+                nameof(khaoz_gpu_scissor_desc.width),
+                nameof(khaoz_gpu_scissor_desc.height)]);
+            CheckGpuLayout<khaoz_gpu_draw_desc>(native, ref member,
+                [nameof(khaoz_gpu_draw_desc.size),
+                nameof(khaoz_gpu_draw_desc.version),
+                nameof(khaoz_gpu_draw_desc.vertex_count),
+                nameof(khaoz_gpu_draw_desc.instance_count),
+                nameof(khaoz_gpu_draw_desc.first_vertex),
+                nameof(khaoz_gpu_draw_desc.first_instance)]);
             Assert.Equal(0u, native(member));
         }
         finally

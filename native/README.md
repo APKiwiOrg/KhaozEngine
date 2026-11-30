@@ -123,10 +123,17 @@ uses the same attachment usage flags as texture creation and capability reportin
 the transfer destination needed for the initial clear. Attachment creation queues a clear to
 transparent black or zero depth and stencil in the device's setup recording.
 The clear covers every mip and layer and returns the image to its resting layout. Framebuffers
-retain their textures and use mip zero and layer zero. Clear-only recording uses dynamic rendering
-and flushes pending clears at a framebuffer change, before a transfer or at command-list end.
-Combined depth and stencil share a layout transition and have separate store actions.
-Depth copies and uploads, multisampled images, generated mipmaps, draws, compute and timestamps are unavailable.
+retain their textures and use mip zero and layer zero. Rendering opens on the first draw and flushes
+pending clears at a framebuffer change, before a transfer or at command-list end. Combined depth
+and stencil share a layout transition and have separate store actions.
+
+Non-indexed draws support programs driven by vertex and instance IDs. A framebuffer bind sets
+a full viewport and scissor. An explicit scissor changes the rectangle for subsequent draws.
+The graphics pipeline and framebuffer must agree on attachment formats and count. Resource
+set binds are deferred until a draw. Declared dynamic uniforms can select a window within the
+bound buffer with a per-draw byte offset. Recordings retain pipelines, sets and attachments until
+their submission completes. Indexed draws, vertex buffer binds, depth transfers, multisampling,
+generated mipmaps, compute and timestamps are unavailable.
 
 Submission and recording operations serialize per device. Every drain flushes pending setup,
 snapshots the submitted timeline and releases the device lock before waiting. The timeout

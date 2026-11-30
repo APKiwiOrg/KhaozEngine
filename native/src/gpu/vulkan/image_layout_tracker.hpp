@@ -24,6 +24,7 @@ class image_layout_tracker {
     void initialize(VkCommandBuffer commands, const tracked_image_range& image) const;
     void finish_initialization(VkCommandBuffer commands, const tracked_image_range& image, VkImageLayout initial) const;
     void transition(VkCommandBuffer commands, const tracked_image_range& image, image_use use);
+    bool needs_layout(VkImage image, VkImageLayout layout) const;
     void restore(VkCommandBuffer commands);
 
   private:

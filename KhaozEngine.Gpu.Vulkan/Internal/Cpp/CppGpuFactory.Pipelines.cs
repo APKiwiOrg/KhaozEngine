@@ -194,4 +194,20 @@ internal sealed unsafe partial class CppGpuFactory
 }
 
 internal sealed class CppGpuPipeline(CppGpuDevice owner, ulong handle)
-    : CppGpuResource(owner, handle, "graphics pipeline"), IGpuPipeline;
+    : CppGpuResource(owner, handle, "graphics pipeline"), IGpuPipeline
+{
+    internal ulong HandleForBinding
+    {
+        get
+        {
+            ulong handle = HandleOrZero;
+            return handle != 0 ? handle : throw new GpuResourceOwnershipDisposedException(
+                GpuResourceOwnershipRefusal.NativeHandleReleased, "VkPipeline", "The graphics pipeline is disposed.")
+            {
+                NativeHandleKind = "VkPipeline",
+                ResourceKind = "graphics pipeline",
+                Context = "binding graphics pipeline",
+            };
+        }
+    }
+}

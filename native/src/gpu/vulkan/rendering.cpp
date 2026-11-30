@@ -2,18 +2,13 @@
 #include "texture.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace khaoz::vulkan {
 namespace {
 
 using namespace khaoz::gpu;
-
-void require_framebuffer(const rendering_state& state) {
-    if (state.target == nullptr)
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FRAMEBUFFER_NOT_BOUND,
-               "The command requires a framebuffer");
-}
 
 VkRenderingAttachmentInfo attachment(const texture& image, VkImageLayout layout, bool clear, bool discard) {
     auto info = khaoz::vulkan::info<VkRenderingAttachmentInfo>(VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO);
@@ -26,41 +21,119 @@ VkRenderingAttachmentInfo attachment(const texture& image, VkImageLayout layout,
 
 } // namespace
 
+const framebuffer& recording::require_framebuffer() const {
+    if (rendering_.target == nullptr)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FRAMEBUFFER_NOT_BOUND,
+               "The command requires a framebuffer");
+    return *rendering_.target;
+}
+
 void recording::set_framebuffer(const std::shared_ptr<const framebuffer>& target, attachment_stores stores) {
     if (rendering_.target == target && rendering_.stores == stores)
         return;
-    rendering_state next{target, stores, std::vector<std::optional<VkClearColorValue>>(target->colors.size()), {}};
+    rendering_state next{
+        .target = target,
+        .stores = stores,
+        .colors = std::vector<std::optional<VkClearColorValue>>(target->colors.size()),
+        .depth = {},
+        .scissor = {{}, target->extent},
+        .viewport_dirty = true,
+        .scissor_dirty = true,
+    };
     retain(target);
     finish_rendering();
     rendering_ = std::move(next);
 }
 
+void recording::clear_active_attachment(const VkClearAttachment& clear, VkExtent2D extent) {
+    const VkClearRect rect{{{}, extent}, 0, 1};
+    owner_.api.vkCmdClearAttachments(commands, 1, &clear, 1, &rect);
+    // MoltenVK clears can replace the Metal argument buffer (KhronosGroup/MoltenVK#2872).
+    if (owner_.physical.moltenvk) {
+        for (auto& binding : draw_.sets)
+            binding.dirty = true;
+    }
+}
+
 void recording::clear_color(const khaoz_gpu_color_clear_desc& clear) {
-    require_framebuffer(rendering_);
+    const auto& target = require_framebuffer();
     if (clear.index >= rendering_.colors.size()) {
         khaoz_gpu_refusal details{};
         details.reason = abi_u32(KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX);
         details.invalid_value = clear.index;
         throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The color attachment index is out of range"};
     }
-    rendering_.colors[clear.index] = VkClearColorValue{.float32 = {clear.red, clear.green, clear.blue, clear.alpha}};
+    const VkClearColorValue value{.float32 = {clear.red, clear.green, clear.blue, clear.alpha}};
+    if (rendering_.active) {
+        clear_active_attachment({abi_u32(VK_IMAGE_ASPECT_COLOR_BIT), clear.index, {.color = value}}, target.extent);
+    } else {
+        rendering_.colors[clear.index] = value;
+    }
 }
 
 void recording::clear_depth(float depth) {
-    require_framebuffer(rendering_);
-    if (rendering_.target->depth == nullptr)
+    const auto& target = require_framebuffer();
+    if (target.depth == nullptr)
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_DEPTH_ATTACHMENT_MISSING,
                "The framebuffer has no depth attachment");
     if (!(depth >= 0 && depth <= 1))
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The clear depth is out of range");
-    rendering_.depth = depth;
+    if (rendering_.active) {
+        clear_active_attachment({target.depth->aspects, 0, {.depthStencil = {depth, 0}}}, target.extent);
+    } else {
+        rendering_.depth = depth;
+    }
+}
+
+void recording::set_scissor(const khaoz_gpu_scissor_desc& scissor) {
+    if (scissor.index != 0) {
+        khaoz_gpu_refusal details{};
+        details.reason = abi_u32(KHAOZ_GPU_REASON_SCISSOR_INDEX);
+        details.invalid_value = scissor.index;
+        throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The scissor index must be zero"};
+    }
+    constexpr auto limit = static_cast<uint64_t>(std::numeric_limits<int32_t>::max());
+    if (uint64_t{scissor.x} + scissor.width > limit || uint64_t{scissor.y} + scissor.height > limit)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_SCISSOR_COORDINATE,
+               "The scissor exceeds the signed coordinate range");
+    rendering_.scissor = {{static_cast<int32_t>(scissor.x), static_cast<int32_t>(scissor.y)},
+                          {scissor.width, scissor.height}};
+    rendering_.scissor_dirty = true;
+}
+
+void recording::set_full_scissor() {
+    rendering_.scissor = {{}, require_framebuffer().extent};
+    rendering_.scissor_dirty = true;
+}
+
+void recording::prepare_rendering() {
+    if (!rendering_.active)
+        begin_rendering();
+    if (rendering_.viewport_dirty) {
+        const auto extent = rendering_.target->extent;
+        const auto height = static_cast<float>(extent.height);
+        const VkViewport viewport{0, height, static_cast<float>(extent.width), -height, 0, 1};
+        owner_.api.vkCmdSetViewport(commands, 0, 1, &viewport);
+        rendering_.viewport_dirty = false;
+    }
+    if (rendering_.scissor_dirty) {
+        owner_.api.vkCmdSetScissor(commands, 0, 1, &rendering_.scissor);
+        rendering_.scissor_dirty = false;
+    }
 }
 
 void recording::finish_rendering() {
-    if (!rendering_.depth &&
-        std::ranges::none_of(rendering_.colors, [](const auto& clear) { return clear.has_value(); }))
-        return;
+    if (!rendering_.active && (rendering_.depth || std::ranges::any_of(rendering_.colors, [](const auto& clear) {
+                                   return clear.has_value();
+                               })))
+        begin_rendering();
+    if (rendering_.active) {
+        owner_.api.vkCmdEndRendering(commands);
+        rendering_.active = false;
+    }
+}
 
+void recording::begin_rendering() {
     const auto& target = *rendering_.target;
     std::vector<VkRenderingAttachmentInfo> colors;
     colors.reserve(target.colors.size());
@@ -100,7 +173,7 @@ void recording::finish_rendering() {
     }
 
     owner_.api.vkCmdBeginRendering(commands, &render);
-    owner_.api.vkCmdEndRendering(commands);
+    rendering_.active = true;
     for (auto& clear : rendering_.colors)
         clear.reset();
     rendering_.depth.reset();

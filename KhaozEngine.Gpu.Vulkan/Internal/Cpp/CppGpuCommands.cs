@@ -56,18 +56,9 @@ internal sealed unsafe partial class CppGpuCommands(CppGpuDevice owner, ulong ha
         Check(status, in refusal, nameof(CopyBuffer), refusal.subject == target.Handle ? nameof(dst) : nameof(src));
     }
 
-    public void SetPipeline(IGpuPipeline p) => throw Unsupported(nameof(SetPipeline));
-    public void SetGraphicsResourceSet(uint slot, IGpuResourceSet set) => throw Unsupported(nameof(SetGraphicsResourceSet));
-    public void SetGraphicsResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset)
-        => throw Unsupported(nameof(SetGraphicsResourceSet));
-
     public void SetVertexBuffer(uint slot, IGpuBuffer b) => throw Unsupported(nameof(SetVertexBuffer));
     public void SetVertexBuffer(uint slot, IGpuBuffer b, uint offsetBytes) => throw Unsupported(nameof(SetVertexBuffer));
     public void SetIndexBuffer(IGpuBuffer b, GpuIndexFormat fmt) => throw Unsupported(nameof(SetIndexBuffer));
-    public void SetScissorRect(uint index, uint x, uint y, uint w, uint h) => throw Unsupported(nameof(SetScissorRect));
-    public void SetFullScissorRects() => throw Unsupported(nameof(SetFullScissorRects));
-    public void Draw(uint vertexCount, uint instanceCount, uint vertexStart, uint instanceStart) => throw Unsupported(nameof(Draw));
-    public void Draw(uint vertexCount) => throw Unsupported(nameof(Draw));
     public void DrawIndexed(uint indexCount, uint instanceCount, uint indexStart, int vertexOffset, uint instanceStart)
         => throw Unsupported(nameof(DrawIndexed));
 

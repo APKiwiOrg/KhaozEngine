@@ -1982,9 +1982,15 @@ formats from its output description and shares a pipeline layout with the same o
 The candidate reports single-sample color and depth attachment usage combinations under
 `GpuCapabilities.AttachmentUsages`. Its graphics pipelines also require one sample. Texture
 creation queues a transparent black color clear or a zero depth and stencil clear over the
-entire attachment. Framebuffers use mip zero and layer zero of their attachments. Clear-only
-recordings fold clears into the dynamic-rendering load operations and preserve the requested
-store actions. Color attachments can be copied to staging for readback.
+entire attachment. Framebuffers use mip zero and layer zero of their attachments. Deferred
+clears fold into dynamic-rendering load operations and an open pass clears its attachments
+in command order. Color attachments can be copied to staging for readback.
+
+The candidate records non-indexed draws for programs driven by vertex and instance IDs.
+The framebuffer supplies the full viewport and default scissor. Pipeline bind and draw validate
+the framebuffer's output formats. Resource set binds are deferred until the next draw, which
+applies the declared dynamic uniform's byte offset within the bound buffer. Pipeline, resource
+set and framebuffer ownership follows the recording's submission through completion.
 
 
 See [docs/DEPENDENCY-SEAMS.md](../docs/DEPENDENCY-SEAMS.md), "Out-of-package graphics backends", for the

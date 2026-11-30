@@ -20,4 +20,16 @@ public sealed class GpuPipelineOutputsException : ArgumentException
 
     /// <summary>The pipeline kind reported by the refusing validator, when relevant to the reason.</summary>
     public string? PipelineKind { get; init; }
+
+    /// <summary>The colour attachment count on the incompatible framebuffer.</summary>
+    public int? FramebufferColourCount { get; init; }
+
+    /// <summary>The zero-based colour attachment whose format differs.</summary>
+    public uint? ColourAttachmentIndex { get; init; }
+
+    /// <summary>The pipeline format at the incompatible attachment, or null when absent.</summary>
+    public GpuPixelFormat? PipelineFormat { get; init; }
+
+    /// <summary>The framebuffer format at the incompatible attachment, or null when absent.</summary>
+    public GpuPixelFormat? FramebufferFormat { get; init; }
 }

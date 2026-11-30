@@ -3,6 +3,24 @@
 #include <algorithm>
 
 namespace khaoz::vulkan {
+namespace {
+
+constexpr VkAccessFlags2 graphics_reads = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                                          VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT;
+
+void order_graphics_before_copy(const VolkDeviceTable& api, VkCommandBuffer commands) {
+    auto access = info<VkMemoryBarrier2>(VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
+    access.srcStageMask = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
+    access.srcAccessMask = graphics_reads;
+    access.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    access.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    auto dependency = info<VkDependencyInfo>(VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
+    dependency.memoryBarrierCount = 1;
+    dependency.pMemoryBarriers = &access;
+    api.vkCmdPipelineBarrier2(commands, &dependency);
+}
+
+} // namespace
 
 recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
     auto desc = info<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
@@ -41,6 +59,8 @@ void recording::copy(const std::shared_ptr<buffer>& source, uint32_t source_offs
                      const std::shared_ptr<buffer>& target, uint32_t target_offset, uint32_t length) {
     finish_rendering();
     buffers.insert(buffers.end(), {source, target});
+    if (draw_.drew)
+        order_graphics_before_copy(owner_.api, commands);
     const VkBufferCopy range{source_offset, target_offset, length};
     owner_.api.vkCmdCopyBuffer(commands, source->handle, target->handle, 1, &range);
 
@@ -51,8 +71,10 @@ void recording::transfer_barrier() {
     auto access = info<VkMemoryBarrier2>(VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
     access.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
     access.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    access.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_HOST_BIT;
-    access.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_HOST_READ_BIT;
+    access.dstStageMask =
+        VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_HOST_BIT | VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
+    access.dstAccessMask =
+        VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_HOST_READ_BIT | graphics_reads;
     auto dependency = info<VkDependencyInfo>(VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
     dependency.memoryBarrierCount = 1;
     dependency.pMemoryBarriers = &access;

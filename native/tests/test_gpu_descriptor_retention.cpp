@@ -142,6 +142,8 @@ VKAPI_ATTR VkResult VKAPI_CALL wait_semaphore(VkDevice device, const VkSemaphore
 
 VKAPI_ATTR VkResult VKAPI_CALL wait_idle(VkDevice) { return VK_SUCCESS; }
 
+VKAPI_ATTR void VKAPI_CALL bind_pipeline(VkCommandBuffer, VkPipelineBindPoint, VkPipeline) {}
+
 VKAPI_ATTR void VKAPI_CALL destroy_device(VkDevice, const VkAllocationCallbacks*) {}
 
 class retirement_device {
@@ -177,6 +179,7 @@ class retirement_device {
         api.vkDestroyPipelineLayout = destroy<VkPipelineLayout>;
         api.vkCreateGraphicsPipelines = create_pipeline;
         api.vkDestroyPipeline = destroy_pipeline;
+        api.vkCmdBindPipeline = bind_pipeline;
         id = khaoz::gpu::registry().add(0, KHAOZ_GPU_KIND_DEVICE, owner);
         owner->bind_token(id);
     }
@@ -220,15 +223,12 @@ struct sampler_binding {
 };
 
 khaoz_gpu_handle record_set(const retirement_device& device, khaoz_gpu_handle set_id) {
-    using khaoz::gpu::registry;
-    using namespace khaoz::vulkan;
     const auto owner = device.id;
     khaoz_gpu_handle commands{};
     REQUIRE(khaoz_gpu_commands_create(owner, &commands, nullptr) == KHAOZ_OK);
     REQUIRE(khaoz_gpu_commands_begin(owner, commands, nullptr) == KHAOZ_OK);
     if (set_id != 0)
-        commands_for(owner, commands)
-            ->active->retain(registry().get<resource_set>(owner, set_id, KHAOZ_GPU_KIND_RESOURCE_SET));
+        REQUIRE(khaoz_gpu_commands_set_graphics_resource_set(owner, commands, set_id, 0, 0, nullptr) == KHAOZ_OK);
     REQUIRE(khaoz_gpu_commands_end(owner, commands, nullptr) == KHAOZ_OK);
     return commands;
 }
@@ -241,7 +241,9 @@ TEST_SUITE("GpuDescriptorRetirement") {
         using khaoz::gpu::registry;
         retirement_device device;
         const auto owner = device_for(device.id);
-        const auto commands = record_set(device, 0);
+        khaoz_gpu_handle commands{};
+        REQUIRE(khaoz_gpu_commands_create(device.id, &commands, nullptr) == KHAOZ_OK);
+        REQUIRE(khaoz_gpu_commands_begin(device.id, commands, nullptr) == KHAOZ_OK);
         khaoz_gpu_handle pipeline{};
         std::weak_ptr<graphics_pipeline> retained;
         {
@@ -251,8 +253,9 @@ TEST_SUITE("GpuDescriptorRetirement") {
                 std::make_shared<graphics_pipeline>(owner->api, owner->handle, layout, VK_NULL_HANDLE, request);
             pipeline = registry().add(device.id, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE, value);
             retained = value;
-            commands_for(device.id, commands)->active->retain(value);
+            REQUIRE(khaoz_gpu_commands_set_pipeline(device.id, commands, pipeline, nullptr) == KHAOZ_OK);
         }
+        REQUIRE(khaoz_gpu_commands_end(device.id, commands, nullptr) == KHAOZ_OK);
         REQUIRE(khaoz_gpu_resource_destroy(device.id, pipeline, nullptr) == KHAOZ_OK);
         CHECK_FALSE(retained.expired());
         CHECK(device.driver.pipeline_live);

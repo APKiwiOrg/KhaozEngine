@@ -28,6 +28,10 @@ struct rendering_state {
     attachment_stores stores;
     std::vector<std::optional<VkClearColorValue>> colors;
     std::optional<float> depth;
+    VkRect2D scissor{};
+    bool viewport_dirty{};
+    bool scissor_dirty{};
+    bool active{};
 };
 
 } // namespace khaoz::vulkan

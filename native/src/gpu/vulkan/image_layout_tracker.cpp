@@ -1,5 +1,6 @@
 #include "image_layout_tracker.hpp"
 
+#include <algorithm>
 #include <bit>
 
 namespace khaoz::vulkan {
@@ -81,6 +82,11 @@ void image_layout_tracker::transition(VkCommandBuffer commands, const tracked_im
         const auto& cell = change.subresourceRange;
         layouts_.at({change.image, cell.aspectMask, cell.baseMipLevel, cell.baseArrayLayer}).current = use.layout;
     }
+}
+
+bool image_layout_tracker::needs_layout(VkImage image, VkImageLayout layout) const {
+    return std::ranges::any_of(
+        layouts_, [&](const auto& entry) { return entry.first.image == image && entry.second.current != layout; });
 }
 
 void image_layout_tracker::restore(VkCommandBuffer commands) {

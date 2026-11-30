@@ -3,6 +3,7 @@
 #include "resource_layout.hpp"
 #include "shader_program.hpp"
 
+#include <optional>
 #include <span>
 
 namespace khaoz::vulkan {
@@ -38,16 +39,24 @@ class pipeline_layout_cache {
     std::map<std::vector<VkDescriptorSetLayout>, std::shared_ptr<const pipeline_layout>> layouts_;
 };
 
+struct graphics_pipeline_outputs {
+    std::vector<uint32_t> colors;
+    std::optional<uint32_t> depth;
+    bool requires_geometry{};
+};
+
 class graphics_pipeline {
   public:
     graphics_pipeline(const VolkDeviceTable& api, VkDevice device, std::shared_ptr<const pipeline_layout> layout,
-                      VkPipelineCache cache, const VkGraphicsPipelineCreateInfo& desc);
+                      VkPipelineCache cache, const VkGraphicsPipelineCreateInfo& desc,
+                      graphics_pipeline_outputs output = {});
     ~graphics_pipeline();
     graphics_pipeline(const graphics_pipeline&) = delete;
     graphics_pipeline& operator=(const graphics_pipeline&) = delete;
 
     VkPipeline handle{};
     const std::shared_ptr<const pipeline_layout> layout;
+    const graphics_pipeline_outputs outputs;
 
   private:
     const VolkDeviceTable& api_;
@@ -58,7 +67,8 @@ class graphics_pipeline_compiler {
   public:
     graphics_pipeline_compiler(const VolkDeviceTable& api, const VkDevice& device) : api_(api), device_(device) {}
     std::shared_ptr<graphics_pipeline> compile(std::shared_ptr<const pipeline_layout> layout,
-                                               const VkGraphicsPipelineCreateInfo& desc);
+                                               const VkGraphicsPipelineCreateInfo& desc,
+                                               graphics_pipeline_outputs outputs);
     void clear() noexcept;
 
   private:

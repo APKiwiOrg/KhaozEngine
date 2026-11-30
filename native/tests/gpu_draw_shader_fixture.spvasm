@@ -1,0 +1,55 @@
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %vert "vert" %vertex_index %position
+               OpEntryPoint Fragment %frag "frag" %color
+               OpExecutionMode %frag OriginUpperLeft
+               OpDecorate %vertex_index BuiltIn VertexIndex
+               OpDecorate %position BuiltIn Position
+               OpDecorate %color Location 0
+               OpDecorate %uniform_type Block
+               OpMemberDecorate %uniform_type 0 Offset 0
+               OpDecorate %uniform DescriptorSet 0
+               OpDecorate %uniform Binding 0
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+      %float = OpTypeFloat 32
+        %vec = OpTypeVector %float 4
+  %index_ptr = OpTypePointer Input %uint
+     %output = OpTypePointer Output %vec
+%uniform_type = OpTypeStruct %vec
+%uniform_ptr = OpTypePointer Uniform %uniform_type
+    %vec_ptr = OpTypePointer Uniform %vec
+%vertex_index = OpVariable %index_ptr Input
+   %position = OpVariable %output Output
+      %color = OpVariable %output Output
+    %uniform = OpVariable %uniform_ptr Uniform
+      %uzero = OpConstant %uint 0
+       %uone = OpConstant %uint 1
+       %utwo = OpConstant %uint 2
+       %half = OpConstant %float 0.5
+        %one = OpConstant %float 1
+        %two = OpConstant %float 2
+       %vert = OpFunction %void None %fn
+          %v = OpLabel
+        %idx = OpLoad %uint %vertex_index
+      %shift = OpShiftLeftLogical %uint %idx %uone
+         %ix = OpBitwiseAnd %uint %shift %utwo
+         %iy = OpBitwiseAnd %uint %idx %utwo
+         %fx = OpConvertUToF %float %ix
+         %fy = OpConvertUToF %float %iy
+        %sx2 = OpFMul %float %fx %two
+        %sy2 = OpFMul %float %fy %two
+         %sx = OpFSub %float %sx2 %one
+         %sy = OpFSub %float %sy2 %one
+        %pos = OpCompositeConstruct %vec %sx %sy %half %one
+               OpStore %position %pos
+               OpReturn
+               OpFunctionEnd
+       %frag = OpFunction %void None %fn
+          %f = OpLabel
+      %value = OpAccessChain %vec_ptr %uniform %uzero
+      %pixel = OpLoad %vec %value
+               OpStore %color %pixel
+               OpReturn
+               OpFunctionEnd

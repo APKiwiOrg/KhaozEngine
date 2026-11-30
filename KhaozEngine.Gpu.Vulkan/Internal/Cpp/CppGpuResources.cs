@@ -11,16 +11,18 @@ internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, 
     ulong _handle = handle;
 
     protected CppGpuDevice Owner { get; } = owner;
+    protected ulong HandleOrZero => Volatile.Read(ref _handle);
     internal ulong Handle
     {
         get
         {
-            ulong handle = Volatile.Read(ref _handle);
+            ulong handle = HandleOrZero;
             return handle != 0 ? handle : throw Disposed("GPU operation", kind, "The GPU resource is disposed.");
         }
     }
 
-    internal static T Require<T>(object resource, string paramName, string operation) where T : CppGpuResource
+    internal static T Require<T>(object resource, string paramName, string operation, string? resourceKind = null)
+        where T : CppGpuResource
     {
         ArgumentNullException.ThrowIfNull(resource, paramName);
         return resource as T ?? throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.ForeignBackend,
@@ -29,6 +31,7 @@ internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, 
             ExpectedBackend = GpuBackendKind.VulkanNative,
             ActualType = resource.GetType(),
             ExpectedType = typeof(T),
+            ResourceKind = resourceKind,
             Context = operation,
         };
     }

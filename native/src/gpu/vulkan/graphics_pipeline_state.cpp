@@ -286,6 +286,13 @@ std::shared_ptr<graphics_pipeline> create_graphics_pipeline(device& owner, const
     formats.depthAttachmentFormat = targets.depth;
     formats.stencilAttachmentFormat = targets.stencil;
 
+    graphics_pipeline_outputs output;
+    output.requires_geometry = !vertices.bindings.empty();
+    if (desc.has_depth != 0)
+        output.depth = desc.depth_format;
+    for (const auto& color : std::span(desc.colors, desc.color_count))
+        output.colors.push_back(color.format);
+
     auto layout = owner.pipeline_layouts.get_or_create(std::move(sets));
     auto create = info<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
     create.pNext = &formats;
@@ -300,7 +307,7 @@ std::shared_ptr<graphics_pipeline> create_graphics_pipeline(device& owner, const
     create.pColorBlendState = &blend;
     create.pDynamicState = &dynamic;
     create.layout = layout->handle;
-    return owner.pipelines.compile(std::move(layout), create);
+    return owner.pipelines.compile(std::move(layout), create, std::move(output));
 }
 
 } // namespace khaoz::vulkan

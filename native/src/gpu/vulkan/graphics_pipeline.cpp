@@ -42,8 +42,8 @@ void pipeline_layout_cache::clear() noexcept {
 
 graphics_pipeline::graphics_pipeline(const VolkDeviceTable& api, VkDevice device,
                                      std::shared_ptr<const pipeline_layout> shared_layout, VkPipelineCache cache,
-                                     const VkGraphicsPipelineCreateInfo& desc)
-    : layout(std::move(shared_layout)), api_(api), device_(device) {
+                                     const VkGraphicsPipelineCreateInfo& desc, graphics_pipeline_outputs output)
+    : layout(std::move(shared_layout)), outputs(std::move(output)), api_(api), device_(device) {
     const auto result = api_.vkCreateGraphicsPipelines(device_, cache, 1, &desc, nullptr, &handle);
     if (result != VK_SUCCESS && handle != VK_NULL_HANDLE)
         api_.vkDestroyPipeline(device_, handle, nullptr);
@@ -53,7 +53,8 @@ graphics_pipeline::graphics_pipeline(const VolkDeviceTable& api, VkDevice device
 graphics_pipeline::~graphics_pipeline() { api_.vkDestroyPipeline(device_, handle, nullptr); }
 
 std::shared_ptr<graphics_pipeline> graphics_pipeline_compiler::compile(std::shared_ptr<const pipeline_layout> layout,
-                                                                       const VkGraphicsPipelineCreateInfo& desc) {
+                                                                       const VkGraphicsPipelineCreateInfo& desc,
+                                                                       graphics_pipeline_outputs outputs) {
     std::lock_guard lock(mutex_);
     if (!attempted_cache_) {
         const auto request = info<VkPipelineCacheCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
@@ -64,7 +65,7 @@ std::shared_ptr<graphics_pipeline> graphics_pipeline_compiler::compile(std::shar
             cache_ = cache;
         attempted_cache_ = true;
     }
-    return std::make_shared<graphics_pipeline>(api_, device_, std::move(layout), cache_, desc);
+    return std::make_shared<graphics_pipeline>(api_, device_, std::move(layout), cache_, desc, std::move(outputs));
 }
 
 void graphics_pipeline_compiler::clear() noexcept {

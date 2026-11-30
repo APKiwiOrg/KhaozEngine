@@ -16,23 +16,25 @@ internal static class WaterOpticsQuotientDxbc
         Compare = 16, Difference = 32, QuotientBit = 64, Sticky = 128, Tail = 256,
         Mantissa = 512, Half = 1024, Odd = 2048, Rounded = 4096, Fraction = 8192,
         Packed = 16384, Selected = 32768, LostSelection = 65536,
+        Divisor = 131072, QuotientStep = 262144, StickyOne = 524288,
     }
 
     internal static void Verify(string listing) => Prove(listing, static _ => true);
 
     internal static void RejectCorruptedQuotient(string listing) => Prove(listing, proof =>
     {
-        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Verify(WithTwoBitShift(listing, proof)));
+        foreach (var update in proof.QuotientUpdates)
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Verify(WithTwoBitShift(listing, update)));
         var overwritten = listing.Insert(proof.Latch.Start, $"\n  mov {proof.Slot}, l(0)\n");
         Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Verify(overwritten));
         return true;
     });
 
-    internal static string WithTwoBitShift(string listing) => Prove(listing, proof => WithTwoBitShift(listing, proof));
+    internal static string WithTwoBitShift(string listing) =>
+        Prove(listing, proof => WithTwoBitShift(listing, Assert.Single(proof.QuotientUpdates)));
 
-    static string WithTwoBitShift(string listing, Proof proof)
+    static string WithTwoBitShift(string listing, Doubling doubling)
     {
-        var doubling = proof.Quotient;
         var instruction = doubling.Instruction;
         int end = instruction.Start + instruction.Text.Length;
         if (doubling.ScaleOperand is not { } operand)
@@ -52,7 +54,8 @@ internal static class WaterOpticsQuotientDxbc
         internal string? Input => Instruction.ReadRegister(InputOperand, Lane);
     }
 
-    sealed record Proof(Doubling Quotient, Instruction Latch, string Slot);
+    sealed record Proof(Doubling[] QuotientUpdates, Instruction Latch, string Slot);
+    sealed record SlotWrite(string Selector, uint Number, string Register, Instruction Instruction, int Lane, int ResultOperand);
 
     static T Prove<T>(string listing, Func<Proof, T> validate)
     {
@@ -100,28 +103,42 @@ internal static class WaterOpticsQuotientDxbc
         Assert.DoesNotContain(body, i => i.Op is "div" or "rcp");
         var shifts = body.SelectMany(i => i.DestinationLanes().Select(lane => MatchDoubling(i, lane)))
             .OfType<Doubling>().Where(candidate => candidate.Input is not null).ToArray();
-        var slots = LiveInputs(code[(enclosing.Start + 1)..loop.Start]);
+        var indexedSlots = IndexedWrites(resultPath);
+        var slots = indexedSlots.Count == 0
+            ? LiveInputs(code[(enclosing.Start + 1)..loop.Start])
+            : indexedSlots.Values.Select(slot => slot.Register).ToHashSet(StringComparer.Ordinal);
+        var comparisons = body.Where(i => i.Op == "uge").SelectMany(i => i.DestinationLanes().Select(lane =>
+            (Remainder: i.ReadRegister(1, lane), Divisor: i.ReadRegister(2, lane)))).Distinct().ToArray();
 
         int recurrenceMatches = 0;
         var proofs = new List<Proof>();
-        foreach (var quotient in shifts)
-        foreach (var remainder in shifts)
+        foreach (var quotient in shifts.GroupBy(candidate => candidate.Input!))
+        foreach (var remainder in shifts.Where(candidate => candidate.Input != quotient.Key))
+        foreach (var (remainderInput, divisor) in comparisons)
         {
-            if (quotient == remainder || quotient.Input == remainder.Input) continue;
-            var flow = new Flow { [quotient.Input!] = Value.Quotient, [remainder.Input!] = Value.Remainder };
+            if (remainderInput is null || divisor is null || remainderInput == divisor
+                || quotient.Key == remainderInput || quotient.Key == divisor) continue;
+            var updates = quotient.ToArray();
+            var flow = new Flow
+            {
+                [quotient.Key] = Value.Quotient,
+                [remainderInput] = Value.Remainder,
+                [divisor] = Value.Divisor,
+            };
             foreach (var instruction in body)
-                flow.Apply(instruction, quotient, remainder);
+                flow.Apply(instruction, updates, remainder);
 
-            if (!Includes(flow[quotient.Input!], Value.QuotientShift | Value.QuotientBit)
-                || !Includes(flow[remainder.Input!], Value.RemainderShift | Value.Difference)) continue;
+            if (!Includes(flow[quotient.Key], Value.QuotientStep)
+                || !Includes(flow[remainderInput], Value.RemainderShift | Value.Difference)) continue;
 
             recurrenceMatches++;
-            flow = new Flow(slots) { [quotient.Input!] = Value.Quotient, [remainder.Input!] = Value.Remainder };
+            flow = new Flow(slots, indexedSlots) { [quotient.Key] = Value.Quotient, [remainderInput] = Value.Remainder };
             foreach (var instruction in resultPath)
                 flow.Apply(instruction);
-            string? firstSlot = slots.FirstOrDefault(slot => Includes(flow[slot], Value.Selected | Value.Packed));
-            if (firstSlot is not null && slots.All(slot => !Includes(flow[slot], Value.LostSelection)))
-                proofs.Add(new(quotient, code[enclosing.End], firstSlot));
+            string[] written = slots.Where(slot => Includes(flow[slot], Value.Selected | Value.Packed)).ToArray();
+            if (written.Length != 0 && (indexedSlots.Count == 0 || written.Length == slots.Count)
+                && slots.All(slot => !Includes(flow[slot], Value.LostSelection)))
+                proofs.Add(new(updates, code[enclosing.End], written[0]));
         }
         reportExcerpt($"Doubling lanes {shifts.Length}, coupled backedges {recurrenceMatches}, verified slots {proofs.Count}\n" + excerpt);
         return Assert.Single(proofs.Distinct());
@@ -161,6 +178,44 @@ internal static class WaterOpticsQuotientDxbc
             .Concat(text[^tail..]));
     }
 
+    static Dictionary<(Instruction, int), SlotWrite> IndexedWrites(IEnumerable<Instruction> instructions)
+    {
+        var comparisons = new Dictionary<string, (string Selector, uint Number)>(StringComparer.Ordinal);
+        var writes = new List<SlotWrite>();
+        foreach (var instruction in instructions)
+        {
+            int[] lanes = instruction.DestinationLanes().ToArray();
+            if (instruction.Op == "movc")
+            {
+                foreach (int lane in lanes)
+                {
+                    string destination = instruction.WriteRegister(lane);
+                    if (instruction.ReadRegister(1, lane) is not { } predicate) continue;
+                    if (instruction.ReadRegister(3, lane) == destination
+                        && comparisons.TryGetValue(predicate, out var comparison))
+                        writes.Add(new(comparison.Selector, comparison.Number, destination, instruction, lane, 2));
+                    if (instruction.ReadRegister(2, lane) == destination)
+                        writes.Add(new(predicate, 0, destination, instruction, lane, 3));
+                }
+            }
+            foreach (int lane in lanes)
+            {
+                string destination = instruction.WriteRegister(lane);
+                comparisons.Remove(destination);
+                if (instruction.Op == "ieq" && instruction.ReadRegister(1, lane) is { } selector
+                    && instruction.LiteralValue(2, lane) is uint number && number is > 0 and < 16)
+                    comparisons[destination] = (selector, number);
+            }
+        }
+
+        var indexed = writes.GroupBy(write => write.Selector)
+            .SingleOrDefault(group => group.Where(write => write.Number != 0).Select(write => write.Number).Distinct().Count() >= 2);
+        if (indexed is null) return [];
+        Assert.Equal(Enumerable.Range(0, 16).Select(number => (uint)number), indexed.Select(write => write.Number).Order());
+        Assert.Equal(16, indexed.Select(write => write.Register).Distinct().Count());
+        return indexed.ToDictionary(write => (write.Instruction, write.Lane));
+    }
+
     static HashSet<string> LiveInputs(IEnumerable<Instruction> prefix)
     {
         var inputs = new HashSet<string>(StringComparer.Ordinal);
@@ -178,9 +233,11 @@ internal static class WaterOpticsQuotientDxbc
         return inputs;
     }
 
-    sealed class Flow(HashSet<string>? interpolationSlots = null)
+    sealed class Flow(HashSet<string>? interpolationSlots = null,
+        Dictionary<(Instruction, int), SlotWrite>? indexedSlots = null)
     {
         Dictionary<string, Value> _values = [];
+        int _skippedAlternative;
         readonly Stack<(Value Condition, Dictionary<string, Value> Before, Dictionary<string, Value>? Taken)> _branches = [];
 
         internal Value this[string lane]
@@ -189,8 +246,15 @@ internal static class WaterOpticsQuotientDxbc
             set => _values[lane] = value;
         }
 
-        internal void Apply(Instruction instruction, Doubling? quotient = null, Doubling? remainder = null)
+        internal void Apply(Instruction instruction, Doubling[]? quotient = null, Doubling? remainder = null)
         {
+            if (_skippedAlternative != 0)
+            {
+                if (instruction.Op is "if_nz" or "if_z") _skippedAlternative++;
+                else if (instruction.Op == "endif") _skippedAlternative--;
+                return;
+            }
+
             switch (instruction.Op)
             {
                 case "if_nz":
@@ -202,6 +266,11 @@ internal static class WaterOpticsQuotientDxbc
                     {
                         _branches.Push((preceding.Condition, preceding.Before, _values));
                         _values = new(preceding.Before);
+                    }
+                    else if (interpolationSlots is not null)
+                    {
+                        // The trace begins inside the division arm, after its opening conditional.
+                        _skippedAlternative = 1;
                     }
                     return;
                 case "endif":
@@ -233,43 +302,75 @@ internal static class WaterOpticsQuotientDxbc
                 Value predicate = control | (select ? sources[0] : Value.None);
                 Value result = input & ~Value.LostSelection;
                 if (op is not ("mov" or "movc"))
-                    result &= ~(Value.Quotient | Value.QuotientShift | Value.QuotientBit | Value.Selected | Value.Packed);
-                if (quotient is not null && instruction == quotient.Instruction && lane == quotient.Lane
-                    && Includes(Read(instruction, quotient.InputOperand, lane), Value.Quotient))
+                    result &= ~(Value.Quotient | Value.QuotientShift | Value.QuotientBit | Value.QuotientStep
+                        | Value.StickyOne | Value.Selected | Value.Packed);
+                var doubling = quotient?.SingleOrDefault(update => instruction == update.Instruction && lane == update.Lane);
+                if (doubling is not null && Includes(Read(instruction, doubling.InputOperand, lane), Value.Quotient))
                 {
                     result |= Value.QuotientShift;
-                    if (quotient.BitOperand is int bitOperand)
+                    if (doubling.BitOperand is int bitOperand)
                     {
                         Value bit = Read(instruction, bitOperand, lane);
-                        if (Includes(bit, Value.QuotientBit)
-                            || Includes(bit, Value.Compare) && (op == "bfi" || instruction.Arguments[bitOperand].StartsWith('-')))
+                        if (instruction.LiteralAt(bitOperand, lane, 1))
                             result |= Value.QuotientBit;
+                        else if (Includes(bit, Value.QuotientBit)
+                            || Includes(bit, Value.Compare) && (op == "bfi" || instruction.Arguments[bitOperand].StartsWith('-')))
+                            result |= Value.QuotientBit | Value.QuotientStep;
                     }
                 }
                 if (remainder is not null && instruction == remainder.Instruction && lane == remainder.Lane
                     && Includes(Read(instruction, remainder.InputOperand, lane), Value.Remainder))
                     result |= Value.RemainderShift;
-                if (op is "ult" or "uge" or "ieq" or "ine" && Includes(input, Value.Remainder)) result |= Value.Compare;
-                if (op is "iadd" or "ineg" && Includes(input, Value.Remainder)) result |= Value.Difference;
+                if (op == "uge" && Includes(sources[0], Value.Remainder) && Includes(sources[1], Value.Divisor)
+                    || op is "ieq" or "ine" && Includes(input, Value.Remainder) && instruction.LaneLiteral(lane, 0))
+                    result |= Value.Compare;
+                if (op == "iadd" && Includes(input, Value.Remainder | Value.Divisor)
+                    && (Includes(sources[0], Value.Divisor) && instruction.Arguments[1].StartsWith('-')
+                        || Includes(sources[1], Value.Divisor) && instruction.Arguments[2].StartsWith('-')))
+                    result |= Value.Difference;
                 if ((op == "and" && instruction.LaneLiteral(lane, 1) || op == "ineg") && Includes(input, Value.Compare))
                     result |= Value.QuotientBit;
                 bool insertsLowBit = op == "bfi" && instruction.LiteralAt(1, lane, 1) && instruction.LiteralAt(2, lane, 0);
                 if ((op is "or" or "iadd" || insertsLowBit)
                     && (instruction.LaneLiteral(lane, 1) || Includes(input, Value.QuotientBit) || insertsLowBit)
                     && Includes(input, Value.QuotientShift) && Includes(predicate | input, Value.Compare))
-                    result |= Value.QuotientShift | Value.QuotientBit;
+                    result |= Value.QuotientShift | Value.QuotientBit | Value.QuotientStep;
+                if (select && Includes(sources[0], Value.Compare) && (input & Value.QuotientShift) != 0)
+                {
+                    result &= ~Value.QuotientStep;
+                    if (Includes(data[0], Value.QuotientShift | Value.QuotientBit)
+                        && (data[1] & (Value.QuotientShift | Value.QuotientBit)) == Value.QuotientShift)
+                        result |= Value.QuotientStep;
+                }
+                if (op == "or" && Includes(input, Value.Quotient) && instruction.LaneLiteral(lane, 1))
+                    result |= Value.StickyOne;
                 if (op is "or" or "movc" or "iadd" && Includes(input, Value.Quotient)
-                    && Includes(predicate | input, Value.Compare)) result |= Value.Sticky;
+                    && Includes(predicate | input, Value.Compare)
+                    || select && Includes(sources[0], Value.Remainder)
+                        && Includes(data[0], Value.StickyOne) && Includes(data[1], Value.Quotient))
+                    result |= Value.Sticky;
                 if (op == "and" && instruction.LaneLiteral(lane, 7) && Includes(input, Value.Sticky)) result |= Value.Tail;
                 if (op == "ushr" && instruction.LaneLiteral(lane, 3) && Includes(input, Value.Sticky)) result |= Value.Mantissa;
                 if (op is "ult" or "uge" or "ieq" && instruction.LaneLiteral(lane, 4) && Includes(input, Value.Tail)) result |= Value.Half;
-                if (op == "and" && instruction.LaneLiteral(lane, 1) && Includes(input, Value.Mantissa)) result |= Value.Odd;
+                if (op == "and" && instruction.LaneLiteral(lane, 1) && Includes(input, Value.Mantissa)
+                    || op == "ubfe" && instruction.LiteralAt(1, lane, 1) && instruction.LiteralAt(2, lane, 3)
+                        && Includes(sources[2], Value.Sticky))
+                    result |= Value.Odd;
                 if (op is "iadd" or "movc" && Includes(input | predicate, Value.Mantissa | Value.Half | Value.Odd))
                     result |= Value.Rounded;
                 if (op == "and" && instruction.LaneLiteral(lane, 0x7fffff) && Includes(input, Value.Rounded)) result |= Value.Fraction;
                 if (op == "or" && Includes(input, Value.Fraction)
-                    || op == "bfi" && instruction.LaneLiteral(lane, 23) && Includes(input, Value.Rounded)) result |= Value.Packed;
-                if ((select || op == "mov" && _branches.Count != 0) && Includes(input, Value.Packed))
+                    || op == "bfi" && instruction.LiteralAt(1, lane, 23) && instruction.LiteralAt(2, lane, 0)
+                        && Includes(sources[2], Value.Rounded))
+                    result |= Value.Packed;
+                if (indexedSlots?.GetValueOrDefault((instruction, lane)) is { } slot)
+                {
+                    result &= ~Value.Selected;
+                    if (Includes(Read(instruction, slot.ResultOperand, lane), Value.Packed))
+                        result |= Value.Selected;
+                }
+                else if (indexedSlots?.Count is not > 0
+                    && (select || op == "mov" && _branches.Count != 0) && Includes(input, Value.Packed))
                     result |= Value.Selected;
                 if (interpolationSlots?.Contains(destination) == true)
                 {
@@ -325,7 +426,16 @@ internal static class WaterOpticsQuotientDxbc
             Enumerable.Range(1, Arguments.Length - 1).Any(operand => LiteralAt(operand, lane, value));
 
         internal bool LiteralAt(int operand, int lane, uint value) =>
-            Terms(Arguments[operand]) is { } terms && Constant(terms[OperandLane(terms.Length, lane)].Trim(), value);
+            LiteralValue(operand, lane) == value;
+
+        internal uint? LiteralValue(int operand, int lane)
+        {
+            if (Terms(Arguments[operand]) is not { } terms) return null;
+            string token = terms[OperandLane(terms.Length, lane)].Trim();
+            return token.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+                ? uint.TryParse(token[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint hex) ? hex : null
+                : uint.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out uint number) ? number : null;
+        }
 
         internal string WithLiteralAt(int operand, int lane, string replacement)
         {
@@ -348,12 +458,5 @@ internal static class WaterOpticsQuotientDxbc
 
         static string[]? Terms(string operand) =>
             Immediate.Match(operand) is { Success: true } match ? match.Groups[1].Value.Split(',') : null;
-
-        static bool Constant(string token, uint value)
-        {
-            if (token.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-                return uint.TryParse(token[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint hex) && hex == value;
-            return uint.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out uint number) && number == value;
-        }
     }
 }

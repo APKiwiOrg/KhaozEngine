@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -74,5 +75,18 @@ public sealed class WaterOpticsQuotientDxbcTests
         WaterOpticsQuotientDxbc.Verify(shader);
         Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => WaterOpticsQuotientDxbc.Verify(
             WaterOpticsQuotientDxbc.WithTwoBitShift(shader)));
+    }
+
+    [Fact]
+    public void HostedFxcQuotientReachesIndexedInterpolationSlots()
+    {
+        WaterOpticsQuotientDxbc.RejectCorruptedQuotient(HostedListing());
+    }
+
+    static string HostedListing()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "water-optics-dxbc", "triangle.fxcasm");
+        // The log captures the inner loop and the remainder of the interpolation body.
+        return "ps_5_0\nloop\n" + File.ReadAllText(path).ReplaceLineEndings("\n") + "endloop\n";
     }
 }

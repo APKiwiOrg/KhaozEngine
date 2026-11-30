@@ -117,6 +117,18 @@ internal sealed unsafe partial class CppGpuFactory
     {
         switch ((khaoz_gpu_reason)refusal.reason)
         {
+            case KHAOZ_GPU_REASON_VERTEX_INPUT_MISSING:
+            case KHAOZ_GPU_REASON_VERTEX_INPUT_TYPE:
+                var reason = (khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_VERTEX_INPUT_MISSING
+                    ? ShaderValidationRefusal.VertexInputMissing : ShaderValidationRefusal.VertexInputTypeMismatch;
+                throw new ShaderValidationException(reason, Message(nameof(CreateGraphicsPipeline)))
+                { Label = label, Stage = GpuShaderStages.Vertex, Location = refusal.binding };
+            case KHAOZ_GPU_REASON_VERTEX_SLOT:
+                throw new ArgumentOutOfRangeException("slot", refusal.invalid_value, Message(nameof(CreateGraphicsPipeline)));
+            case KHAOZ_GPU_REASON_VERTEX_ATTRIBUTE_ALIGNMENT:
+                throw new ArgumentOutOfRangeException("offset", refusal.invalid_value, Message(nameof(CreateGraphicsPipeline)));
+            case KHAOZ_GPU_REASON_VERTEX_STRIDE_ALIGNMENT:
+                throw new ArgumentOutOfRangeException("stride", refusal.invalid_value, Message(nameof(CreateGraphicsPipeline)));
             case KHAOZ_GPU_REASON_PIPELINE_BINDINGS:
                 throw new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch,
                     Message(nameof(CreateGraphicsPipeline)))
@@ -158,6 +170,8 @@ internal sealed unsafe partial class CppGpuFactory
                     KHAOZ_GPU_PIPELINE_FIELD_DEPTH_CLAMP => VulkanFeatureChain.DepthClamp,
                     KHAOZ_GPU_PIPELINE_FIELD_INDEPENDENT_BLEND => VulkanFeatureChain.IndependentBlend,
                     KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT => "Multisampling",
+                    KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_STRIDE => "minVertexInputBindingStrideAlignment",
+                    KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_ATTRIBUTE => "vertexAttributeAccessBeyondStride",
                     _ => VulkanFeatureChain.FillModeNonSolid,
                 });
         }

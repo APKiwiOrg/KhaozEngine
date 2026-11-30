@@ -3,6 +3,7 @@
     { "id": "draw-uniform", "source": "drawUniform.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "draw-sampled", "source": "drawUniform.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
       "variants": [{ "name": "", "defines": { "DRAW_SAMPLED": "1" } }] },
-    { "id": "draw-geometry", "source": "drawGeometry.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+    { "id": "draw-geometry", "source": "drawGeometry.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "" }, { "name": "integer", "defines": { "INTEGER_INPUT": "1" } }] }
   ]
 }

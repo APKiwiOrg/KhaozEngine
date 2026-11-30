@@ -1986,12 +1986,18 @@ entire attachment. Framebuffers use mip zero and layer zero of their attachments
 clears fold into dynamic-rendering load operations and an open pass clears its attachments
 in command order. Color attachments can be copied to staging for readback.
 
-The candidate records indexed and non-indexed instanced draws with the pipeline's vertex
-layouts. It accepts vertex and index byte offsets and either index width. The indexed call
-also carries a first index and signed base vertex. Both draw forms validate the current
-framebuffer output, resource sets, sampled attachments and required vertex slots. An indexed
-draw also needs an index buffer. Both missing-geometry refusals identify the draw command,
-and a missing vertex buffer identifies its slot.
+The candidate checks the compiled vertex entry point's input locations and numeric types
+during pipeline creation. The draw requires the streams the entry point uses. Vertex buffers
+accept byte offsets. Managed index binds start at byte zero and accept either index width.
+Use `DrawIndexed`'s first index to select an index subrange. Both draw forms validate the
+current framebuffer output, resource sets, sampled attachments and required vertex slots.
+
+Vertex offsets and strides must align to the vertex format's component size. On portability
+adapters a stride must also meet the adapter's stride alignment and cover its attributes.
+The candidate checks non-indexed vertex windows and both forms' instance windows against
+the bound stream. Indexed vertex values, after applying the signed base vertex, must address
+valid elements in every per-vertex stream. The caller supplies valid indices, including
+indices written by the GPU.
 
 The framebuffer supplies the full viewport and default scissor. Resource set binds are
 deferred until the next draw. An ordinary bind passes a zero offset for each dynamic uniform.

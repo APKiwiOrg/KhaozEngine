@@ -2,7 +2,11 @@ struct Vertex
 {
     [[vk::location(0)]] float3 position : TEXCOORD0;
     [[vk::location(1)]] float3 tint : TEXCOORD1;
+#if INTEGER_INPUT
+    [[vk::location(2)]] uint4 instance : TEXCOORD2;
+#else
     [[vk::location(2)]] float4 instance : TEXCOORD2;
+#endif
 };
 
 struct Raster

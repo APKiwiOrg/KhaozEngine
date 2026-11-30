@@ -12,6 +12,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/adapter.cpp vulkan/device.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
+    vulkan/vertex_shader_inputs.cpp vulkan/vertex_pipeline_input.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
     vulkan/attachment_support.cpp vulkan/framebuffer.cpp vulkan/rendering.cpp
     vulkan/draw_api.cpp vulkan/draw_recording.cpp vulkan/geometry_api.cpp vulkan/geometry_recording.cpp
@@ -84,6 +85,8 @@ if(BUILD_TESTING)
         FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
         DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets
         OrdinarySetBindSuppliesZeroForEveryDynamicUniform IndexedGeometryReadsBothIndexWidths GeometryDepthTestKeepsNearDrawInEitherOrder
+        GeometryAdmissionChecksComponentAlignment VertexBufferBindRequiresComponentAlignment
+        NativeIndexBindChecksAlignmentAndEndOffset NativeIndexedDrawChecksTheBoundIndexWindow NativeIndexedDrawChecksDescriptorHeader
         SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
         GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
@@ -114,6 +117,7 @@ if(BUILD_TESTING)
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw
+            PipelineAdmissionChecksPortableVertexSlotsAndStrideRules
             LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
             PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
             ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation

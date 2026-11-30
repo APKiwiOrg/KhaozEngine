@@ -78,4 +78,5 @@ enum class gpu_fixture_command : uint8_t {
     observe_next_vertex_write,
     observe_next_index_write,
     observe_geometry_lifetime,
+    vertex_layout_profile,
 };

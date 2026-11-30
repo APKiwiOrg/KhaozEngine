@@ -167,4 +167,10 @@ public enum ShaderValidationRefusal
 
     /// <summary>Refuses a bundled Metal buffer index outside 0 through 15.</summary>
     MetalBundleBufferIndexOutOfRange,
+
+    /// <summary>Refuses a vertex shader input location missing from the pipeline layout.</summary>
+    VertexInputMissing,
+
+    /// <summary>Refuses a vertex shader input whose numeric class differs from the vertex attribute format.</summary>
+    VertexInputTypeMismatch,
 }

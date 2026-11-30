@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "portability_subset.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -95,8 +96,14 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
                     }),
           "Could not enumerate device extensions");
     result.portability_subset = std::ranges::any_of(extensions, [](const auto& extension) {
-        return std::strcmp(extension.extensionName, "VK_KHR_portability_subset") == 0;
+        return std::strcmp(extension.extensionName, portability_subset_extension) == 0;
     });
+    if (result.portability_subset) {
+        portability_subset_properties portability;
+        extended.pNext = &portability;
+        api.vkGetPhysicalDeviceProperties2(candidate, &extended);
+        result.vertex_stride_alignment = std::max(portability.min_vertex_input_binding_stride_alignment, 1u);
+    }
     return result;
 }
 

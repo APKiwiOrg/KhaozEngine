@@ -50,7 +50,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// <summary><see cref="IGpuCommandList.SetVertexBuffer(uint,IGpuBuffer,uint)"/>. The no-offset overload
         /// records this same opcode with an offset of zero, exactly as the incumbent forwarded it.</summary>
         SetVertexBuffer = 9,
-        /// <summary><see cref="IGpuCommandList.SetIndexBuffer(IGpuBuffer, GpuIndexFormat)"/>.</summary>
+        /// <summary><see cref="IGpuCommandList.SetIndexBuffer"/>.</summary>
         SetIndexBuffer = 10,
         /// <summary><see cref="IGpuCommandList.SetScissorRect"/>.</summary>
         SetScissorRect = 11,

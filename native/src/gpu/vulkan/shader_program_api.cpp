@@ -58,6 +58,8 @@ std::shared_ptr<shader_program> create_program(device& owner, const khaoz_gpu_sh
         program->bindings.push_back(item);
     }
 
+    program->vertex_inputs = reflect_vertex_inputs(vertex.words, vertex.entry_point,
+                                                   owner.physical.properties.limits.maxVertexInputAttributes);
     program->vertex = compile_stage(owner.shader_modules, std::move(vertex));
     program->fragment = compile_stage(owner.shader_modules, std::move(fragment));
     return program;

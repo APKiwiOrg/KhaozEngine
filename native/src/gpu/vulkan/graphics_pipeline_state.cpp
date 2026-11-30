@@ -39,35 +39,6 @@ void require_limits(bool valid) {
                "The graphics pipeline exceeds the adapter limits");
 }
 
-struct vertex_input {
-    std::vector<VkVertexInputBindingDescription> bindings;
-    std::vector<VkVertexInputAttributeDescription> attributes;
-
-    vertex_input(const VkPhysicalDeviceLimits& limits, const khaoz_gpu_graphics_pipeline_desc& desc) {
-        require_data(desc.vertex_bindings, desc.vertex_binding_count);
-        require_data(desc.vertex_attributes, desc.vertex_attribute_count);
-        require_limits(desc.vertex_binding_count <= limits.maxVertexInputBindings &&
-                       desc.vertex_attribute_count <= limits.maxVertexInputAttributes);
-        for (const auto& item : std::span(desc.vertex_bindings, desc.vertex_binding_count)) {
-            const auto& binding = descriptor(&item);
-            require_limits(binding.stride <= limits.maxVertexInputBindingStride && binding.per_instance <= 1);
-            bindings.push_back(
-                {static_cast<uint32_t>(bindings.size()), binding.stride,
-                 binding.per_instance != 0 ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX});
-        }
-        for (const auto& item : std::span(desc.vertex_attributes, desc.vertex_attribute_count)) {
-            const auto& attribute = descriptor(&item);
-            require_limits(attribute.binding < bindings.size() &&
-                           attribute.offset <= limits.maxVertexInputAttributeOffset);
-            const auto format = select(attribute.format, KHAOZ_GPU_PIPELINE_FIELD_VERTEX_FORMAT,
-                                       std::array{VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32G32_SFLOAT,
-                                                  VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT});
-            attributes.push_back(
-                {static_cast<uint32_t>(attributes.size()), attribute.binding, format, attribute.offset});
-        }
-    }
-};
-
 VkBlendFactor blend_factor(uint32_t value) {
     return select(value, KHAOZ_GPU_PIPELINE_FIELD_BLEND_FACTOR,
                   std::array{VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_SRC_COLOR,
@@ -226,8 +197,7 @@ VkPipelineShaderStageCreateInfo stage(VkShaderStageFlagBits kind, const shader_s
 std::shared_ptr<graphics_pipeline> create_graphics_pipeline(device& owner, const shader_program& program,
                                                             pipeline_set_layouts sets,
                                                             const khaoz_gpu_graphics_pipeline_desc& desc) {
-    const auto& limits = owner.physical.properties.limits;
-    const vertex_input vertices(limits, desc);
+    vertex_pipeline_input vertices{owner.physical, desc, program.vertex_inputs};
     const outputs targets(owner, desc);
     const auto rasterization = raster(owner, desc);
     const std::array stages{stage(VK_SHADER_STAGE_VERTEX_BIT, program.vertex),
@@ -287,11 +257,7 @@ std::shared_ptr<graphics_pipeline> create_graphics_pipeline(device& owner, const
     formats.stencilAttachmentFormat = targets.stencil;
 
     graphics_pipeline_outputs output;
-    for (const auto& attribute : vertices.attributes)
-        output.vertex_slots.push_back(attribute.binding);
-    std::ranges::sort(output.vertex_slots);
-    const auto duplicates = std::ranges::unique(output.vertex_slots);
-    output.vertex_slots.erase(duplicates.begin(), duplicates.end());
+    output.vertex_streams = std::move(vertices.streams);
     if (desc.has_depth != 0)
         output.depth = desc.depth_format;
     for (const auto& color : std::span(desc.colors, desc.color_count))

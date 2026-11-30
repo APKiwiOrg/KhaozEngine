@@ -2,6 +2,7 @@
 
 #include "resource_layout.hpp"
 #include "shader_program.hpp"
+#include "vertex_pipeline_input.hpp"
 
 #include <optional>
 #include <span>
@@ -42,7 +43,7 @@ class pipeline_layout_cache {
 struct graphics_pipeline_outputs {
     std::vector<uint32_t> colors;
     std::optional<uint32_t> depth;
-    std::vector<uint32_t> vertex_slots;
+    std::vector<vertex_stream> vertex_streams;
 };
 
 class graphics_pipeline {

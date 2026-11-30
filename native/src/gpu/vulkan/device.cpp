@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "portability_subset.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,8 +14,6 @@ using gpu::refuse;
 
 // Volk's bootstrap entry points are global while its instance and device tables are populated.
 std::mutex loader_setup;
-
-constexpr const char* portability_subset = "VK_KHR_portability_subset";
 
 bool has_extension(const std::vector<VkExtensionProperties>& extensions, const char* name) {
     return std::ranges::any_of(extensions,
@@ -173,9 +172,10 @@ void device::create_device() {
     desc.pEnabledFeatures = &enabled_features;
     desc.queueCreateInfoCount = 1;
     desc.pQueueCreateInfos = &queue;
+    const char* extension = portability_subset_extension;
     if (physical.portability_subset) {
         desc.enabledExtensionCount = 1;
-        desc.ppEnabledExtensionNames = &portability_subset;
+        desc.ppEnabledExtensionNames = &extension;
     }
     create_handle(
         handle, [&](auto* out) { return instance_api_.vkCreateDevice(physical.handle, &desc, nullptr, out); },

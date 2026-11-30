@@ -130,7 +130,14 @@ and stencil share a layout transition and have separate store actions.
 Graphics pipelines accept packed float vertex attributes, declared or computed strides and
 per-vertex or per-instance stepping. Vertex and index binds record byte offsets, with 16-bit and
 32-bit index formats. Indexed and non-indexed draws forward their instance counts and starts.
-Indexed draws also carry a first index and signed base vertex.
+Indexed draws also carry a first index and signed base vertex. Pipeline creation checks the
+named vertex entry point's user inputs by location and numeric class. It keeps only the
+matched attributes and streams. Vertex attributes, strides and bound offsets are component
+aligned. Portability adapters impose their additional stride and attribute-end limits.
+
+Draws check non-indexed vertex windows and all instance windows within the bound buffers.
+The device leaves robust buffer access disabled. Indexed vertex values plus the signed base
+vertex must address valid elements in each per-vertex stream, even for GPU-written indices.
 
 A framebuffer bind sets a full viewport and scissor. Draw preparation checks output signatures,
 required resource sets and geometry buffers before recording. It refuses sampling a bound

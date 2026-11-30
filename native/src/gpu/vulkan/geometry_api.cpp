@@ -33,15 +33,15 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_vertex_buffer(khaoz_gpu_handle ow
         const auto list = commands_for(owner, commands);
         const auto resource = buffer_for(owner, id);
         require_usage(*resource, KHAOZ_GPU_BUFFER_VERTEX);
-        if (slot >= geometry_bindings::vertex_slots) {
+        if (slot >= portable_vertex_slots) {
             khaoz_gpu_refusal details{};
             details.reason = abi_u32(KHAOZ_GPU_REASON_VERTEX_SLOT);
             details.invalid_value = slot;
-            details.limit = geometry_bindings::vertex_slots - 1;
+            details.limit = portable_vertex_slots - 1;
             throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The vertex slot exceeds the portable range"};
         }
-        if (offset >= resource->size)
-            binding_argument(KHAOZ_GPU_REASON_GEOMETRY_OFFSET, offset, "The vertex offset is outside the buffer");
+        if (offset >= resource->size || offset % vertex_component_bytes != 0)
+            binding_argument(KHAOZ_GPU_REASON_GEOMETRY_OFFSET, offset, "The vertex offset is invalid for the buffer");
         if (list->active != nullptr && !list->sealed)
             list->active->set_vertex_buffer(slot, resource, offset);
     });

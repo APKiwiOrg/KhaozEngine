@@ -7,6 +7,7 @@
 #include <bit>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace {
 
@@ -72,6 +73,21 @@ struct geometry_mesh {
     khaoz_gpu_index_format format{};
 };
 
+struct geometry_vertex_layout {
+    std::vector<khaoz_gpu_vertex_binding> bindings{
+        {sizeof(khaoz_gpu_vertex_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(vertex), 0},
+        {sizeof(khaoz_gpu_vertex_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(instance), 1},
+    };
+    std::array<khaoz_gpu_vertex_attribute, 3> attributes{{
+        {sizeof(khaoz_gpu_vertex_attribute), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0,
+         abi_u32(KHAOZ_GPU_VERTEX_FORMAT_FLOAT3)},
+        {sizeof(khaoz_gpu_vertex_attribute), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, offsetof(vertex, tint),
+         abi_u32(KHAOZ_GPU_VERTEX_FORMAT_FLOAT3)},
+        {sizeof(khaoz_gpu_vertex_attribute), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 0,
+         abi_u32(KHAOZ_GPU_VERTEX_FORMAT_FLOAT4)},
+    }};
+};
+
 class geometry_fixture {
   public:
     headless device{sync_request()};
@@ -110,27 +126,23 @@ class geometry_fixture {
     }
 
     khaoz_gpu_handle pipeline(std::optional<uint32_t> depth = {}) const {
-        const std::array bindings{
-            khaoz_gpu_vertex_binding{sizeof(khaoz_gpu_vertex_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(vertex), 0},
-            khaoz_gpu_vertex_binding{sizeof(khaoz_gpu_vertex_binding), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(instance),
-                                     1}};
-        constexpr auto float3 = abi_u32(KHAOZ_GPU_VERTEX_FORMAT_FLOAT3);
-        const std::array attributes{
-            khaoz_gpu_vertex_attribute{sizeof(khaoz_gpu_vertex_attribute), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, float3},
-            khaoz_gpu_vertex_attribute{sizeof(khaoz_gpu_vertex_attribute), KHAOZ_GPU_DESCRIPTOR_VERSION, 0,
-                                       offsetof(vertex, tint), float3},
-            khaoz_gpu_vertex_attribute{sizeof(khaoz_gpu_vertex_attribute), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 0,
-                                       abi_u32(KHAOZ_GPU_VERTEX_FORMAT_FLOAT4)}};
+        khaoz_gpu_handle result{};
+        ok(create_pipeline({}, result, nullptr, depth));
+        return result;
+    }
+
+    khaoz_status create_pipeline(const geometry_vertex_layout& layout, khaoz_gpu_handle& result,
+                                 khaoz_gpu_refusal* refusal, std::optional<uint32_t> depth = {}) const {
         const khaoz_gpu_pipeline_attachment color{
             sizeof(color), KHAOZ_GPU_DESCRIPTOR_VERSION, rgba, 0, 0, 0, 0, 0, 0, 0};
         khaoz_gpu_graphics_pipeline_desc desc{};
         desc.size = sizeof(desc);
         desc.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
         desc.program = program_;
-        desc.vertex_bindings = bindings.data();
-        desc.vertex_binding_count = static_cast<uint32_t>(bindings.size());
-        desc.vertex_attributes = attributes.data();
-        desc.vertex_attribute_count = static_cast<uint32_t>(attributes.size());
+        desc.vertex_bindings = layout.bindings.data();
+        desc.vertex_binding_count = static_cast<uint32_t>(layout.bindings.size());
+        desc.vertex_attributes = layout.attributes.data();
+        desc.vertex_attribute_count = static_cast<uint32_t>(layout.attributes.size());
         desc.colors = &color;
         desc.color_count = 1;
         desc.depth_clip = 1;
@@ -142,9 +154,7 @@ class geometry_fixture {
             desc.depth_format = *depth;
             desc.depth_compare = abi_u32(KHAOZ_GPU_COMPARE_LESS);
         }
-        khaoz_gpu_handle result{};
-        ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &result, nullptr));
-        return result;
+        return khaoz_gpu_graphics_pipeline_create(device.id, &desc, &result, refusal);
     }
 
     khaoz_gpu_handle buffer(uint32_t bytes, khaoz_gpu_buffer_usage usage) const {
@@ -193,6 +203,13 @@ class geometry_fixture {
         const khaoz_gpu_draw_indexed_desc draw{
             sizeof(draw), KHAOZ_GPU_DESCRIPTOR_VERSION, 6, 2, first_index, base_vertex, first_instance};
         ok(khaoz_gpu_commands_draw_indexed(device.id, commands, &draw, nullptr));
+    }
+
+    void finish_pixels(khaoz_gpu_handle commands, const geometry_target& output) const {
+        copy_to_staging(commands, output);
+        submit(commands);
+        wait();
+        check_pixels(output, instances_expected);
     }
 
     void copy_to_staging(khaoz_gpu_handle commands, const geometry_target& target) const {
@@ -257,6 +274,128 @@ TEST_SUITE("GpuDevice") {
         fixture.device.verify_and_close();
     }
 
+    TEST_CASE("GeometryAdmissionChecksComponentAlignment") {
+        geometry_fixture fixture;
+        geometry_vertex_layout layout;
+        auto reason = KHAOZ_GPU_REASON_VERTEX_ATTRIBUTE_ALIGNMENT;
+        uint32_t value{};
+        SUBCASE("attribute offset") {
+            layout.attributes[1].offset += 2;
+            value = layout.attributes[1].offset;
+        }
+        SUBCASE("stream stride") {
+            layout.bindings[1].stride += 2;
+            value = layout.bindings[1].stride;
+            reason = KHAOZ_GPU_REASON_VERTEX_STRIDE_ALIGNMENT;
+        }
+        khaoz_gpu_refusal refusal{};
+        khaoz_gpu_handle result{};
+        REQUIRE(fixture.create_pipeline(layout, result, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(reason));
+        CHECK(refusal.binding == 1u);
+        CHECK(refusal.invalid_value == value);
+
+        const auto output = fixture.target();
+        const auto commands = fixture.device.recording();
+        const auto mesh = fixture.mesh(commands, KHAOZ_GPU_INDEX_UINT16);
+        fixture.bind_frame(commands, output, fixture.pipeline());
+        fixture.bind_mesh(commands, mesh);
+        fixture.draw_mesh(commands);
+        fixture.finish_pixels(commands, output);
+        fixture.device.verify_and_close();
+    }
+
+    TEST_CASE("VertexBufferBindRequiresComponentAlignment") {
+        geometry_fixture fixture;
+        const auto output = fixture.target();
+        const auto commands = fixture.device.recording();
+        const auto mesh = fixture.mesh(commands, KHAOZ_GPU_INDEX_UINT16);
+        fixture.bind_frame(commands, output, fixture.pipeline());
+        khaoz_gpu_refusal refusal{};
+        constexpr uint32_t unaligned_offset = sizeof(instance) + 2;
+        REQUIRE(khaoz_gpu_commands_set_vertex_buffer(fixture.device.id, commands, mesh.instances, 1, unaligned_offset,
+                                                     &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_GEOMETRY_OFFSET));
+        CHECK(refusal.invalid_value == unaligned_offset);
+
+        fixture.bind_mesh(commands, mesh);
+        fixture.draw_mesh(commands);
+        fixture.finish_pixels(commands, output);
+        fixture.device.verify_and_close();
+    }
+
+    TEST_CASE("NativeIndexBindChecksAlignmentAndEndOffset") {
+        uint32_t invalid_offset = index_offset + 2;
+        SUBCASE("offset is unaligned") {}
+        SUBCASE("offset is at the end") { invalid_offset = sizeof(indices32); }
+
+        geometry_fixture fixture;
+        const auto output = fixture.target();
+        const auto commands = fixture.device.recording();
+        const auto mesh = fixture.mesh(commands, KHAOZ_GPU_INDEX_UINT32);
+        fixture.bind_frame(commands, output, fixture.pipeline());
+        khaoz_gpu_refusal refusal{};
+        REQUIRE(khaoz_gpu_commands_set_index_buffer(fixture.device.id, commands, mesh.indices, abi_u32(mesh.format),
+                                                    invalid_offset, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_GEOMETRY_OFFSET));
+        CHECK(refusal.invalid_value == invalid_offset);
+
+        fixture.bind_mesh(commands, mesh);
+        fixture.draw_mesh(commands);
+        fixture.finish_pixels(commands, output);
+        fixture.device.verify_and_close();
+    }
+
+    TEST_CASE("NativeIndexedDrawChecksTheBoundIndexWindow") {
+        geometry_fixture fixture;
+        const auto output = fixture.target();
+        const auto commands = fixture.device.recording();
+        const auto mesh = fixture.mesh(commands, KHAOZ_GPU_INDEX_UINT16);
+        fixture.bind_frame(commands, output, fixture.pipeline());
+        fixture.bind_mesh(commands, mesh);
+        khaoz_gpu_draw_indexed_desc draw{sizeof(draw),  KHAOZ_GPU_DESCRIPTOR_VERSION, 8, 2, first_index, base_vertex,
+                                         first_instance};
+        khaoz_gpu_refusal refusal{};
+        REQUIRE(khaoz_gpu_commands_draw_indexed(fixture.device.id, commands, &draw, &refusal) ==
+                KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DRAW_INDEX_RANGE));
+        CHECK(refusal.binding == first_index);
+        CHECK(refusal.invalid_value == 8u);
+        CHECK(refusal.limit == sizeof(indices16) - index_offset);
+
+        draw.index_count = 7;
+        ok(khaoz_gpu_commands_draw_indexed(fixture.device.id, commands, &draw, nullptr));
+        fixture.finish_pixels(commands, output);
+        fixture.device.verify_and_close();
+    }
+
+    TEST_CASE("NativeIndexedDrawChecksDescriptorHeader") {
+        bool invalid_size = true;
+        SUBCASE("descriptor size") {}
+        SUBCASE("descriptor version") { invalid_size = false; }
+
+        geometry_fixture fixture;
+        const auto output = fixture.target();
+        const auto commands = fixture.device.recording();
+        const auto mesh = fixture.mesh(commands, KHAOZ_GPU_INDEX_UINT16);
+        fixture.bind_frame(commands, output, fixture.pipeline());
+        fixture.bind_mesh(commands, mesh);
+        khaoz_gpu_draw_indexed_desc draw{sizeof(draw),  KHAOZ_GPU_DESCRIPTOR_VERSION, 6, 2, first_index, base_vertex,
+                                         first_instance};
+        if (invalid_size)
+            draw.size -= static_cast<uint32_t>(sizeof(uint32_t));
+        else
+            ++draw.version;
+        khaoz_gpu_refusal refusal{};
+        REQUIRE(khaoz_gpu_commands_draw_indexed(fixture.device.id, commands, &draw, &refusal) ==
+                KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+
+        fixture.draw_mesh(commands);
+        fixture.finish_pixels(commands, output);
+        fixture.device.verify_and_close();
+    }
+
     TEST_CASE("GeometryDepthTestKeepsNearDrawInEitherOrder") {
         geometry_fixture fixture;
         const auto depth = fixture.depth_format();
@@ -300,6 +439,53 @@ TEST_SUITE("GpuDevice") {
 #include "gpu_wait_control.hpp"
 
 TEST_SUITE("GpuWait") {
+    TEST_CASE("PipelineAdmissionChecksPortableVertexSlotsAndStrideRules") {
+        wait_control control;
+        control.invoke(gpu_fixture_command::vertex_layout_profile);
+        geometry_fixture fixture;
+        geometry_vertex_layout layout;
+        auto reason = KHAOZ_GPU_REASON_PIPELINE_FEATURE;
+        uint32_t binding{};
+        uint32_t value{};
+        auto status = KHAOZ_ERROR_UNSUPPORTED;
+        SUBCASE("stride below the minimum") {
+            layout.bindings[0].stride = 0;
+            binding = abi_u32(KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_STRIDE);
+        }
+        SUBCASE("stride is not a multiple of the alignment") {
+            layout.bindings[0].stride = 36;
+            binding = abi_u32(KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_STRIDE);
+        }
+        SUBCASE("attribute end exceeds stride") {
+            layout.bindings[0].stride = 16;
+            binding = abi_u32(KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_ATTRIBUTE);
+        }
+        SUBCASE("pipeline vertex slot is not bindable") {
+            layout.bindings.resize(17, layout.bindings[0]);
+            layout.attributes[1].binding = 16;
+            reason = KHAOZ_GPU_REASON_VERTEX_SLOT;
+            status = KHAOZ_ERROR_INVALID_ARGUMENT;
+            value = 16;
+        }
+        khaoz_gpu_handle result{};
+        khaoz_gpu_refusal refusal{};
+        REQUIRE(fixture.create_pipeline(layout, result, &refusal) == status);
+        CHECK(refusal.reason == abi_u32(reason));
+        CHECK(refusal.binding == binding);
+        CHECK(refusal.invalid_value == value);
+        if (reason == KHAOZ_GPU_REASON_VERTEX_SLOT)
+            CHECK(refusal.limit == 15u);
+
+        const auto output = fixture.target();
+        const auto commands = fixture.device.recording();
+        const auto mesh = fixture.mesh(commands, KHAOZ_GPU_INDEX_UINT16);
+        fixture.bind_frame(commands, output, fixture.pipeline());
+        fixture.bind_mesh(commands, mesh);
+        fixture.draw_mesh(commands);
+        fixture.finish_pixels(commands, output);
+        fixture.device.verify_and_close();
+    }
+
     TEST_CASE("LaterGeometryWritesPreserveAnEarlierIndexedDraw") {
         bool change_vertices = true;
         SUBCASE("vertex input read") {}

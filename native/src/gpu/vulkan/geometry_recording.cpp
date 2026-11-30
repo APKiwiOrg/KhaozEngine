@@ -23,7 +23,23 @@ void recording::set_index_buffer(const std::shared_ptr<buffer>& resource, VkInde
     geometry_.index_format = format;
 }
 
-void recording::require_geometry(const khaoz_gpu_draw_indexed_desc* indexed) const {
+namespace {
+
+bool fetch_fits(const vertex_stream& stream, uint32_t available, uint64_t last) {
+    return stream.attribute_end <= available &&
+           (stream.stride == 0 || last <= (available - stream.attribute_end) / stream.stride);
+}
+
+[[noreturn]] void geometry_refusal(khaoz_gpu_reason reason, uint32_t slot, const char* message) {
+    khaoz_gpu_refusal details{};
+    details.reason = abi_u32(reason);
+    details.binding = slot;
+    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, message};
+}
+
+} // namespace
+
+void recording::require_geometry(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed) const {
     if (indexed != nullptr) {
         const auto& index = geometry_.index;
         if (index.resource == nullptr)
@@ -42,19 +58,24 @@ void recording::require_geometry(const khaoz_gpu_draw_indexed_desc* indexed) con
             throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The indexed draw exceeds the bound buffer"};
         }
     }
-    for (const auto slot : draw_.pipeline->outputs.vertex_slots) {
-        if (slot < geometry_.vertices.size() && geometry_.vertices[slot].resource != nullptr)
+    for (const auto& stream : draw_.pipeline->outputs.vertex_streams) {
+        const auto& binding = geometry_.vertices[stream.slot];
+        if (binding.resource == nullptr)
+            geometry_refusal(KHAOZ_GPU_REASON_DRAW_VERTEX_NOT_BOUND, stream.slot, "The draw requires a vertex buffer");
+        if (draw.vertex_count == 0 || draw.instance_count == 0)
             continue;
-        khaoz_gpu_refusal details{};
-        details.reason = abi_u32(KHAOZ_GPU_REASON_DRAW_VERTEX_NOT_BOUND);
-        details.binding = slot;
-        throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The draw requires a vertex buffer"};
+        const auto last = stream.per_instance  ? uint64_t{draw.first_instance} + draw.instance_count - 1
+                          : indexed == nullptr ? uint64_t{draw.first_vertex} + draw.vertex_count - 1
+                                               : 0;
+        if (!fetch_fits(stream, binding.resource->size - binding.offset, last))
+            geometry_refusal(KHAOZ_GPU_REASON_VERTEX_FETCH_RANGE, stream.slot,
+                             "The draw exceeds the bound vertex stream");
     }
 }
 
 void recording::flush_geometry() {
-    std::array<VkBuffer, geometry_bindings::vertex_slots> handles{};
-    std::array<VkDeviceSize, geometry_bindings::vertex_slots> offsets{};
+    std::array<VkBuffer, portable_vertex_slots> handles{};
+    std::array<VkDeviceSize, portable_vertex_slots> offsets{};
     uint32_t slot{};
     while (slot < geometry_.vertices.size()) {
         if (!geometry_.vertices[slot].dirty) {

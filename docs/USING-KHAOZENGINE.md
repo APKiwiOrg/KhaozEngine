@@ -31642,8 +31642,17 @@ Bind the vertex buffers for the graphics pipeline's input slots before drawing. 
 candidate throws `GpuRecordingStateException` with `VertexBufferNotBound`, `Backend`, `Command`
 and `Slot` when a required vertex slot is unbound. An indexed draw also needs an index buffer.
 Without it the candidate reports `IndexBufferNotBound`, `Backend` and `Command`.
-The candidate supports `SetIndexBuffer(buffer, format, offsetBytes)` with a byte offset aligned
-to the index width. Backends using the default overload support offset zero.
+`SetIndexBuffer(buffer, format)` binds from the start of the buffer. Use `DrawIndexed`'s
+`indexStart` to select a subrange of indices. Each index plus the signed base vertex must
+refer to an element inside every bound per-vertex stream, including when the GPU writes the
+indices.
+
+When creating a graphics pipeline, the candidate matches the vertex entry point's user
+inputs to the layout by location and numeric class. A missing input or a mismatched type throws
+`ShaderValidationException` with `VertexInputMissing` or `VertexInputTypeMismatch`,
+`Label`, `Stage` and `Location`. Unused layout streams need no bind. A draw whose
+non-indexed vertex window or whose instance window exceeds the bound stream throws
+`GpuRecordingStateException` with `VertexFetchOutOfRange`, `Backend`, `Command` and `Slot`.
 
 ### Backend diagnostic settings refusals
 

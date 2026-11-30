@@ -20,15 +20,13 @@ internal sealed unsafe partial class CppGpuCommands
         CheckGeometryBind(status, in refusal, nameof(SetVertexBuffer), context);
     }
 
-    public void SetIndexBuffer(IGpuBuffer b, GpuIndexFormat fmt) => SetIndexBuffer(b, fmt, 0);
-
-    public void SetIndexBuffer(IGpuBuffer b, GpuIndexFormat fmt, uint offsetBytes)
+    public void SetIndexBuffer(IGpuBuffer b, GpuIndexFormat fmt)
     {
         const string context = "a native Vulkan index buffer bind";
         var buffer = RequireGeometryBuffer(b, context);
         var format = fmt == GpuIndexFormat.UInt16 ? KHAOZ_GPU_INDEX_UINT16 : KHAOZ_GPU_INDEX_UINT32;
         khaoz_gpu_refusal refusal;
-        int status = khaoz_gpu_commands_set_index_buffer(Owner.Handle, Handle, buffer.Handle, (uint)format, offsetBytes,
+        int status = khaoz_gpu_commands_set_index_buffer(Owner.Handle, Handle, buffer.Handle, (uint)format, 0,
             &refusal);
         CheckGeometryBind(status, in refusal, nameof(SetIndexBuffer), context);
     }

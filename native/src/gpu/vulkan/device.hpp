@@ -31,6 +31,7 @@ struct adapter {
     bool llvmpipe{};
     bool moltenvk{};
     bool portability_subset{};
+    uint32_t vertex_stride_alignment{1};
     bool shader_float_controls{};
     std::array<uint8_t, 16> persistent_id{};
     const char* rejection{};
@@ -83,8 +84,8 @@ class recording {
     void clear_active_attachment(const VkClearAttachment& clear, VkExtent2D extent);
     void begin_rendering();
     void prepare_rendering();
-    void prepare_draw(const khaoz_gpu_draw_indexed_desc* indexed = nullptr);
-    void require_geometry(const khaoz_gpu_draw_indexed_desc* indexed) const;
+    void prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed = nullptr);
+    void require_geometry(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed) const;
     void flush_geometry();
     void finish_rendering();
     void flush_graphics_sets(uint32_t count);

@@ -11,8 +11,6 @@ public sealed partial class CandidateTests
 {
     const uint VertexBytes = 32;
     const uint InstanceBytes = 16;
-    const uint IndexOffset = 4;
-    const uint FirstIndex = 1;
     const uint FirstInstance = 1;
     const int BaseVertex = -1;
 
@@ -33,7 +31,7 @@ public sealed partial class CandidateTests
         commands.SetPipeline(pipeline);
         mesh.BindVertices(commands);
         mesh.BindIndex(commands);
-        RecordIndexedGeometry(commands);
+        mesh.Draw(commands);
         commands.End();
         device.Submit(commands);
 
@@ -62,7 +60,7 @@ public sealed partial class CandidateTests
         else
             mesh.BindIndex(commands);
 
-        var refusal = Assert.Throws<GpuRecordingStateException>(() => RecordIndexedGeometry(commands));
+        var refusal = Assert.Throws<GpuRecordingStateException>(() => mesh.Draw(commands));
         Assert.Equal(missing == "index" ? GpuRecordingStateRefusal.IndexBufferNotBound
             : GpuRecordingStateRefusal.VertexBufferNotBound, refusal.Reason);
         Assert.Equal(nameof(IGpuCommandList.DrawIndexed), refusal.Command);
@@ -71,21 +69,32 @@ public sealed partial class CandidateTests
 
         mesh.BindVertices(commands);
         mesh.BindIndex(commands);
-        RecordIndexedGeometry(commands);
+        mesh.Draw(commands);
         commands.End();
         device.Submit(commands);
         AssertGeometryPixels(device, output);
         AssertValidated(device);
     }
 
-    [NativeFact]
-    public void BoundGeometryBuffersKeepTheMappedSubmitRefusal()
+    [NativeTheory]
+    [InlineData(GpuBufferUsage.VertexBuffer)]
+    [InlineData(GpuBufferUsage.IndexBuffer)]
+    public void BoundGeometryBuffersKeepTheMappedSubmitRefusal(GpuBufferUsage role)
     {
         using var device = Open();
-        using var geometry = device.Factory.CreateBuffer(new(16, GpuBufferUsage.VertexBuffer | GpuBufferUsage.Staging));
+        using var mesh = new IndexedDrawBuffers(device, GpuIndexFormat.UInt16, role);
+        using var pipeline = CreateGeometryPipeline(device.Factory);
+        using var output = device.Factory.CreateTexture(new(4, 2, DrawFormat, GpuTextureUsage.RenderTarget));
+        using var frame = device.Factory.CreateFramebuffer(null, output);
         using var commands = device.Factory.CreateCommandList();
+        var geometry = role == GpuBufferUsage.VertexBuffer ? mesh.Vertices : mesh.Indices;
+
         commands.Begin();
-        commands.SetVertexBuffer(0, geometry);
+        commands.SetFramebuffer(frame);
+        commands.SetPipeline(pipeline);
+        mesh.BindVertices(commands);
+        mesh.BindIndex(commands);
+        mesh.Draw(commands);
         commands.End();
 
         device.Map(geometry, GpuMapMode.Write);
@@ -99,7 +108,7 @@ public sealed partial class CandidateTests
         }
 
         device.Submit(commands);
-        device.WaitForIdle();
+        AssertGeometryPixels(device, output);
         AssertValidated(device);
     }
 
@@ -162,8 +171,6 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
-    static void RecordIndexedGeometry(IGpuCommandList commands) => commands.DrawIndexed(6, 2, FirstIndex, BaseVertex, FirstInstance);
-
     static void AssertGeometryPixels(IGpuDevice device, IGpuTexture output)
     {
         Assert.Equal(new byte[]
@@ -173,8 +180,8 @@ public sealed partial class CandidateTests
         }, GpuReadback.ToRgba(device, output, 4, 2));
     }
 
-    static GpuShaderProgram GeometryProgram()
-        => GpuShaderBundle.FromAssembly(typeof(CandidateTests).Assembly).Get("draw-geometry");
+    static GpuShaderProgram GeometryProgram(string variant = "")
+        => GpuShaderBundle.FromAssembly(typeof(CandidateTests).Assembly).Get("draw-geometry", variant);
 
     static IGpuPipeline CreateGeometryPipeline(IGpuResourceFactory factory, GpuPixelFormat? depth = null)
     {
@@ -205,34 +212,39 @@ public sealed partial class CandidateTests
 
     sealed class IndexedDrawBuffers : System.IDisposable
     {
-        readonly IGpuBuffer _indices;
         readonly GpuIndexFormat _format;
+        public IGpuBuffer Indices { get; }
         public IGpuBuffer Vertices { get; }
         public IGpuBuffer Instances { get; }
 
-        public IndexedDrawBuffers(IGpuDevice device, GpuIndexFormat format)
+        public IndexedDrawBuffers(IGpuDevice device, GpuIndexFormat format, GpuBufferUsage stagingRole = 0)
         {
             _format = format;
             var factory = device.Factory;
+            var vertexUsage = Usage(GpuBufferUsage.VertexBuffer, stagingRole);
+            var indexUsage = Usage(GpuBufferUsage.IndexBuffer, stagingRole);
             GeometryVertex[] quad = [new(4, 4), new(-1, -1), new(-1, 1), new(0, -1), new(0, 1), new(4, 4)];
             Vector4[] tints = [new(4, 1, 1, 1), new(4, 1, 1, 1), new(0, 1, 0, 0), new(1, 0, 1, 0)];
-            Vertices = factory.CreateBuffer(new((uint)quad.Length * VertexBytes, GpuBufferUsage.VertexBuffer));
+            Vertices = factory.CreateBuffer(new((uint)quad.Length * VertexBytes, vertexUsage));
             Instances = factory.CreateBuffer(new((uint)tints.Length * InstanceBytes, GpuBufferUsage.VertexBuffer));
             device.UpdateBuffer<GeometryVertex>(Vertices, 0, quad);
             device.UpdateBuffer<Vector4>(Instances, 0, tints);
             if (format == GpuIndexFormat.UInt16)
             {
                 ushort[] indices = [5, 5, 5, 1, 2, 3, 3, 2, 4, 5];
-                _indices = factory.CreateBuffer(new((uint)indices.Length * sizeof(ushort), GpuBufferUsage.IndexBuffer));
-                device.UpdateBuffer<ushort>(_indices, 0, indices);
+                Indices = factory.CreateBuffer(new((uint)indices.Length * sizeof(ushort), indexUsage));
+                device.UpdateBuffer<ushort>(Indices, 0, indices);
             }
             else
             {
                 uint[] indices = [5, 5, 1, 2, 3, 3, 2, 4, 5];
-                _indices = factory.CreateBuffer(new((uint)indices.Length * sizeof(uint), GpuBufferUsage.IndexBuffer));
-                device.UpdateBuffer<uint>(_indices, 0, indices);
+                Indices = factory.CreateBuffer(new((uint)indices.Length * sizeof(uint), indexUsage));
+                device.UpdateBuffer<uint>(Indices, 0, indices);
             }
         }
+
+        static GpuBufferUsage Usage(GpuBufferUsage role, GpuBufferUsage stagingRole)
+            => role == stagingRole ? role | GpuBufferUsage.Staging : role;
 
         public void BindVertices(IGpuCommandList commands)
         {
@@ -240,11 +252,14 @@ public sealed partial class CandidateTests
             commands.SetVertexBuffer(1, Instances, InstanceBytes);
         }
 
-        public void BindIndex(IGpuCommandList commands) => commands.SetIndexBuffer(_indices, _format, IndexOffset);
+        public void BindIndex(IGpuCommandList commands) => commands.SetIndexBuffer(Indices, _format);
+
+        public void Draw(IGpuCommandList commands)
+            => commands.DrawIndexed(6, 2, _format == GpuIndexFormat.UInt16 ? 3u : 2u, BaseVertex, FirstInstance);
 
         public void Dispose()
         {
-            _indices.Dispose();
+            Indices.Dispose();
             Instances.Dispose();
             Vertices.Dispose();
         }

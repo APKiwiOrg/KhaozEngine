@@ -118,7 +118,7 @@ void recording::set_graphics_resource_set(uint32_t slot, const std::shared_ptr<c
     binding = {set, offset, true};
 }
 
-void recording::prepare_draw(const khaoz_gpu_draw_indexed_desc* indexed) {
+void recording::prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed) {
     if (draw_.pipeline == nullptr)
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_GRAPHICS_PIPELINE_NOT_BOUND,
                "The draw requires a graphics pipeline");
@@ -157,7 +157,7 @@ void recording::prepare_draw(const khaoz_gpu_draw_indexed_desc* indexed) {
             }
         }
     }
-    require_geometry(indexed);
+    require_geometry(draw, indexed);
     draw_.offsets.reserve(offset_count);
     if (rendering_.active && !sampled.empty())
         finish_rendering();
@@ -170,13 +170,13 @@ void recording::prepare_draw(const khaoz_gpu_draw_indexed_desc* indexed) {
 }
 
 void recording::draw(const khaoz_gpu_draw_desc& request) {
-    prepare_draw();
+    prepare_draw({request.vertex_count, request.instance_count, request.first_vertex, request.first_instance});
     owner_.api.vkCmdDraw(commands, request.vertex_count, request.instance_count, request.first_vertex,
                          request.first_instance);
 }
 
 void recording::draw_indexed(const khaoz_gpu_draw_indexed_desc& request) {
-    prepare_draw(&request);
+    prepare_draw({request.index_count, request.instance_count, 0, request.first_instance}, &request);
     owner_.api.vkCmdDrawIndexed(commands, request.index_count, request.instance_count, request.first_index,
                                 request.vertex_offset, request.first_instance);
 }

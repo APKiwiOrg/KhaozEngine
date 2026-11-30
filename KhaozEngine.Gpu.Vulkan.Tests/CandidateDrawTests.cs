@@ -171,8 +171,11 @@ public sealed partial class CandidateTests
     [InlineData("off", "layout", false)]
     [InlineData("off", "attachment", false)]
     [InlineData("on", "missing", true)]
+    [InlineData("off", "missing", true)]
     [InlineData("on", "layout", true)]
+    [InlineData("off", "layout", true)]
     [InlineData("on", "attachment", true)]
+    [InlineData("off", "attachment", true)]
     public void DrawRefusesInvalidBoundResources(string mode, string scenario, bool indexed)
     {
         const uint slot = 2;

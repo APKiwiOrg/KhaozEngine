@@ -37,4 +37,7 @@ public enum GpuRecordingStateRefusal
 
     /// <summary>Refuses an indexed draw when no index buffer is bound.</summary>
     IndexBufferNotBound,
+
+    /// <summary>Refuses a draw whose vertex or instance fetch exceeds the bound vertex stream.</summary>
+    VertexFetchOutOfRange,
 }

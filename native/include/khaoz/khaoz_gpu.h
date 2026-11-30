@@ -118,7 +118,16 @@ enum khaoz_gpu_reason {
     /* invalid_value: requested index format. */
     KHAOZ_GPU_REASON_INDEX_FORMAT = 78,
     /* invalid_value: index count, binding: first index, limit: remaining buffer bytes. */
-    KHAOZ_GPU_REASON_DRAW_INDEX_RANGE = 79
+    KHAOZ_GPU_REASON_DRAW_INDEX_RANGE = 79,
+    /* binding: vertex shader input location. */
+    KHAOZ_GPU_REASON_VERTEX_INPUT_MISSING = 80,
+    KHAOZ_GPU_REASON_VERTEX_INPUT_TYPE = 81,
+    /* binding: vertex stream slot. */
+    KHAOZ_GPU_REASON_VERTEX_FETCH_RANGE = 82,
+    /* binding: vertex attribute location, invalid_value: offset in bytes. */
+    KHAOZ_GPU_REASON_VERTEX_ATTRIBUTE_ALIGNMENT = 83,
+    /* binding: vertex stream slot, invalid_value: stride in bytes. */
+    KHAOZ_GPU_REASON_VERTEX_STRIDE_ALIGNMENT = 84
 };
 
 enum khaoz_gpu_pipeline_limit {
@@ -477,7 +486,9 @@ enum khaoz_gpu_pipeline_field {
     KHAOZ_GPU_PIPELINE_FIELD_PIXEL_FORMAT = 8,
     KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT = 9,
     KHAOZ_GPU_PIPELINE_FIELD_DEPTH_CLAMP = 10,
-    KHAOZ_GPU_PIPELINE_FIELD_INDEPENDENT_BLEND = 11
+    KHAOZ_GPU_PIPELINE_FIELD_INDEPENDENT_BLEND = 11,
+    KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_STRIDE = 12,
+    KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_ATTRIBUTE = 13
 };
 
 typedef struct khaoz_gpu_vertex_binding {

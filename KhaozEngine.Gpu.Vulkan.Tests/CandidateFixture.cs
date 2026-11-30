@@ -34,6 +34,7 @@ internal sealed class CandidateFixture : IDisposable
         LimitPipelineDescriptors = 25,
         DisableBgra8Blending = 26,
         AttachmentProfile = 27,
+        VertexLayoutProfile = 32,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

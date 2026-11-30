@@ -682,6 +682,16 @@ there on `build` and on a rid-agnostic `publish`, no-op on Windows, macOS and `p
 because `Foundation` is not in this package's dependency closure, so a project that references this one and no
 umbrella would otherwise get nothing. One physical rule file, so the two copies cannot drift.
 
+## Native Vulkan vertex input
+
+The candidate matches the compiled vertex entry point's inputs to layout attributes by
+location and numeric class. Only matched streams need a vertex buffer bind. The candidate
+checks non-indexed vertex windows and instance windows against the bound streams.
+
+Every index in an indexed draw, plus the signed base vertex, must select valid elements from
+the bound per-vertex streams. The same contract applies to GPU-written index data. Use the
+draw's first index to select a subrange of the index buffer.
+
 ## Refusals
 
 `GpuBackendProviderMissingException`, `GpuBackendRetiredException` and `GpuNoUsableBackendException`
@@ -720,6 +730,8 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetIncompatible` | Refuses a native Vulkan candidate draw with an incompatible resource-set layout. | `Backend`, `Command`, `Slot` |
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.VertexBufferNotBound` | Refuses a native Vulkan candidate draw with a required vertex input slot unbound. | `Backend`, `Command`, `Slot` |
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.IndexBufferNotBound` | Refuses a native Vulkan candidate indexed draw with no index buffer. | `Backend`, `Command` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.VertexFetchOutOfRange` | Refuses a native Vulkan candidate draw whose non-indexed vertex or instance window exceeds its stream. | `Backend`, `Command`, `Slot` |
+| `ShaderValidationException`, `ShaderValidationRefusal.VertexInputMissing` or `VertexInputTypeMismatch` | Refuses native Vulkan graphics pipeline creation if a vertex input is missing or has the wrong numeric class. | `Label`, `Stage`, `Location` |
 | `GpuDynamicBindingException`, `GpuDynamicBindingRefusal.DynamicElementMissing` | Refuses a nonzero dynamic offset on a set with no dynamic layout element, on all three native backends. | `ParamName`, `Backend`, `Set`, `DynamicOffset` |
 | `GpuCompiledShaderUnsupportedException`, `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` | Refuses compiled graphics or compute when the factory inherits the default `CreateShaders` or `CreateComputeShader` implementation. | `ProgramId`, `Variant` (empty for the default variant), `FactoryType` |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleCorrupt` | Refuses a shader bundle that is not JSON or has a malformed field, a resource kind that is not a `GpuResourceKind` member name or a repeated program variant. Also refuses a program whose bindings in a set do not run from 0 without a gap, or that puts two bindings on one set and binding. | `Label` (the bundle origin or resource name) and `InnerException` for a malformed bundle. For a program's bindings, `Label` (the program id), `Set` and `Binding` (the first binding out of place in set then binding order). |

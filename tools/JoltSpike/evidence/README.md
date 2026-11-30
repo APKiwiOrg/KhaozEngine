@@ -11,14 +11,18 @@ python3 tools/JoltSpike/evidence/collect-ci.py --repo APKiwiOrg/KhaozEngine --he
 A `.md` output contains the evidence table and writes the structured receipt beside it as `.json`,
 recording that file's SHA-256, because a full campaign receipt runs to hundreds of megabytes. A `.json`
 output contains only the structured receipt. Add `--approval "$approval_file"` and one `--campaign-run <run-id>` per
-approved campaign window. Held bars give exit 1 with the first failure or missing proof.
-Collection rejects a foreign run head or workflow.
+approved campaign window. Held bars give exit 1. The table shows the first failure or
+missing proof and the structured receipt retains the independent results. A foreign run
+head or workflow cannot supply evidence.
 
 The PR caller is `m3-jolt-spike.yml`. The campaign push caller is `m3-jolt-campaign.yml`.
 Both use the same-commit `m3-jolt-package.yml` for the four native builds and feed. The package
 workflow takes the checkout SHA and campaign admission record, and exports the feed identity
-and version. Collection requires the complete selected attempt.
-Campaign attempts may include the expected inactive lane's skipped jobs.
+and version. PR artifacts are evaluated against their own producer jobs. Package and smoke
+have a separate result from PR timing, which requires the complete check set. A completed
+macOS smoke artifact can pass even when the later strict cloth step is interrupted. Campaign
+qualification requires the complete selected campaign attempt, allowing the expected inactive
+lane's skipped jobs. A missing campaign only holds the bar that requires its approved window.
 
 Each artifact joins the exact source tree, event revision, producer job and run attempt.
 The receipt records the verified ZIP, packaged runtime, managed assembly and recipe hashes.
@@ -27,13 +31,22 @@ comparison. The cost receipts keep allocators, phase distributions and cold-cook
 comparisons. Artifact links lead to the full samples, TRX and physical witness data.
 
 PR elapsed time uses one coherent pull request check set and measures the span from the earliest
-running check to the last completion. The collector removes the spike jobs and adds the union of
-matching hosted runner occupancy during the terminal baseline job's queue. The expected baseline
-includes Product CI, cross-platform GPU, foliage conformance, terrain portability, tooling
-validation and Windows console. Missing workflows and runner-less or partial baseline attempts
-hold attribution. The interval union charges finished spike jobs across all attempts of
-superseded runs, including runs still in progress. A failed run-list or jobs query holds the
-grade. The receipt lists known non-spike background occupancy separately.
+running check to the last completion. The baseline includes Product CI, cross-platform GPU,
+foliage conformance, terrain portability, tooling validation and Windows console. Missing
+workflows and runner-less or partial baseline attempts hold attribution.
+
+The S0 estimate adds the direct extension to the union of matching spike runner occupancy
+during the terminal baseline queue. Occupancy includes prior attempts of selected run IDs,
+other overlapping spike runs and the observed part of in-progress jobs. The receipt reports
+known background occupancy and overlap with other observed baseline queues. A failed run-list
+or jobs query holds the timing grade.
+
+Delay can reach the terminal check through a dependency or a serialized runner before its
+own queue opens. The conservative timing bound uses the full observed span minus the longest
+baseline check's execution time within its runner interval. With the observed baseline job
+durations held fixed, even perfect overlap of baseline jobs cannot bring their span below
+that execution time. The timing grade holds whenever the evidence cannot prove a bound
+strictly below 300 seconds.
 
 ## Campaign branches and approval
 
@@ -81,28 +94,40 @@ each managed cloth probe configuration. The job stamps and uploads the scoring a
 before building or running attribution. The collector attempts to authenticate the
 available archives from each supplied run in an approved window. It retains verified
 evidence and records run failures in the receipt even when the campaign is ineligible.
-A missing, duplicate or unapproved window, or an incomplete attempt, holds the bar.
-Qualification requires both passes for each approved cost run.
+A missing, duplicate or unapproved window, or an incomplete attempt, holds its bar.
+Physics reports authenticated scoring ratios and clock distributions even when attribution
+fails. Qualification requires both passes for each approved cost run.
 
 Cloth uses the two-support owner and 31 layered peers in the 32-wearer cohort. The untimed
-receipt keeps distinct layered frame-zero controls and the 60 Hz reference endpoint refusal.
-Both measured passes cover six wearer rungs at both rates. The scoring receipt records caller
-wall ticks, thread CPU and caller and process managed bytes. Only that receipt supplies the
-added CPU median, p95 and warm allocation grades. The scorer checks both baselines even on
-an excluded reference endpoint. The attribution receipt adds native work and fixed per-frame
-phase totals with exclusive wall ticks and switch counts. A trace refusal retains its frame
-and structured reason while subsequent observations continue. The collector matches attribution
-frame identities and counts to scoring and checks that its samples cover every accepted
-observation. Each accepted attribution frame needs a measured caller window, six measured
-phase totals and native work counters. Body-only and full-fallback frames record zero native
-work. Worker CPU fields can be null when no worker measurement is available.
+control records layered frame-zero refusals and the 60 Hz reference endpoint strain refusal
+separately from campaign handoffs. The long campaign submits independently certified reference
+endpoints at both rates. A transfer that intersects support leaves the last accepted Jolt
+display in place.
 
-Qualification also needs the full renderer preparation window and the closing-contact velocity
-and backstop friction fixes. The cloth cost job allows 150 minutes for both builds and
-passes. The physics job allows 60 minutes.
+Both measured passes cover six wearer rungs at both rates. The probe-free score records caller
+wall ticks, caller thread CPU and caller and process managed bytes. The single-cape screen
+reports completed refusals and preserves the wearer search and the conditional results over
+accepted frames. Scores compare mixed to body-only and full-fallback on the same accepted
+frames and validate both baselines even on an excluded reference endpoint.
+
+The attribution pass independently accepts or refuses each frame. An accepted attribution frame
+needs a measured caller window, six measured phase totals and native work counters. Body-only
+and full-fallback frames record zero native work. Worker CPU fields can be null when no worker
+measurement is available. The collector matches frame identities and cohort digests across
+passes. It reports each pass's accepted and refused frames, the scoring-accepted frames with
+paired attribution and the scoring-accepted frames still missing proof. The 32-wearer receipt
+reports the accepted-frame distributions alongside coverage.
+
+The complete preparation CPU proof still needs renderer submission and CPU across participating
+threads. Vendor attribution measures identified scopes. The T4 execution proof belongs to the
+later renderer gate. The closing-contact velocity and backstop friction defects also hold cloth
+qualification. The cloth cost job allows 150 minutes for both builds and passes. The physics
+job allows 60 minutes.
 
 The trace campaign runs two uninterrupted trials and one restore at tick 32 for each worker mode
-on each RID. Each trace must cover the complete fixture tick count. Ordinary PRs run one packaged
+on each RID. Each trace must cover the complete fixture tick count. The determinism and restore
+grade and the package and smoke grade apply to the exact packaged probe-enabled Release build.
+The cross-RID probe-free shipping equivalent is unmeasured. Ordinary PRs run one packaged
 trace with the restore control, the selected Game, Movement and TileWorld fixture cases, and the
 installed-shape query suite against the same packaged library. The checked-in case inventory
 requires the expected unique case and theory names in every TRX. Strict cape grades cover both
@@ -110,8 +135,9 @@ underlayers and submission modes on each RID. The macOS package smoke and strict
 publish separate results on the same runner.
 
 PR artifacts identify the merge revision and the base from the run's event payload. The
-collector checks the merge parents and requires the recorded base to remain in main's
-history. For earlier receipts, the recorded merge revision supplies its first parent.
+collector checks the merge parents. The first parent must remain in main's history and descend
+from the recorded event base, which can lag the main tip used for the merge. For earlier
+receipts without a recorded event base, the first parent supplies it.
 The evidence table reports the image, version and architecture from the artifact's
 producer receipt, including artifacts held by a later validation check.
 

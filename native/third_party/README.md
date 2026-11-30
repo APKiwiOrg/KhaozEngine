@@ -25,8 +25,8 @@ reports the ordered contacts at the velocity solver boundary. Its
 [post-patch inventory](patches/jolt-solver-trace.files.sha256) covers the changed files.
 
 Run `sh native/scripts/refresh-third-party.sh --check` to verify the complete inventory and hashes
-offline, including reverse application of the patch against the upstream hashes. To restore a component, pass `jolt` or `doctest` instead. The refresh verifies the downloaded
-archive and every selected file, applies and verifies the Jolt patch, then copies the result into the checkout.
+offline, including reverse application of the Jolt patches against the upstream hashes. To restore a component, pass `jolt` or `doctest` instead. The refresh verifies the downloaded
+archive and every selected file, applies and verifies the Jolt patches, then copies the result into the checkout.
 
 ## doctest file SHA-256
 
@@ -35,7 +35,7 @@ archive and every selected file, applies and verifies the Jolt patch, then copie
 a58efc9446d70ddd5dd3b7724ebb8742882860f36f46da64d62993b02911fb6f  doctest/doctest/doctest.h
 ```
 
-## Jolt patch SHA-256
+## Jolt patch and inventory SHA-256
 
 ```text
 0f833980909b0ac0f8423f42ce1a1c9064a3ed42f2349df40f19953e37b06294  patches/jolt-rebase.patch

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -99,6 +100,24 @@ class CostCollectionContracts(unittest.TestCase):
         proof = run["artifacts"][name]["observed"]["scoring"]
         self.assertEqual(proof["approval"]["request"]["runner"]["run"], str(run_id))
         self.assertEqual(run["cost_failure"]["reason"], "missing_attribution")
+
+    def test_probe_free_physics_ratios_survive_absent_attribution(self):
+        name = "cost-physics-linux-x64-on"
+        run = SimpleNamespace(campaign={"host": "linux-x64", "determinism": "on", "window": 1, "samples": 1},
+                              proof={name: {"manifests": {"identity.json": {
+                                  "image": "ubuntu", "image_version": "1"}}}})
+        observations = [{"case": case, "backend": backend, "digest": HEAD}
+                        for case in ("tile", "active-dynamics") for backend in ("Bepu", "Jolt")]
+        timings = [{**row, "tick": 120, "wallTicks": 100 if row["backend"] == "Bepu" else 200}
+                   for row in observations]
+        scoring = {"clockFrequencyHz": 1000000000, "host": {"rid": "linux-x64"},
+                   "result": {"scoringSamples": timings, "matched": True, "observations": observations}}
+        failures = collector.grade_physics([(run, {"scoring": scoring, "attribution": {"result": {
+            "observations": observations, "matched": True, "attributionSamples": [], "coldWork": [],
+        }}})], 120, {})
+        self.assertTrue({"cost_bar", "missing_attribution"} <= {failure.reason for failure in failures})
+        self.assertEqual(run.proof[name]["scoring_summary"]["tile"]["medianRatio"], 2)
+        self.assertEqual(run.proof[name]["scoring_summary"]["active-dynamics"]["p95Ratio"], 2)
 
     def test_receipt_keeps_scoring_proofs_from_both_timed_out_runs(self):
         receipt = self.collect_receipt()

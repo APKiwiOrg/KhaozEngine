@@ -197,7 +197,7 @@ class ReviewContracts(unittest.TestCase):
         result = cloth_fixture((1, 2, 4, 8, 16, 32))
         summary = collector.cloth_score(result, 3)["rungs"]["16"]
         self.assertEqual(summary["referenceEndpointExclusions"], [(60, 1322, "handoff")])
-        self.assertEqual(summary["phases"]["144/steady"]["addedCpuNanoseconds"]["p95"], 1500000)
+        self.assertEqual(summary["phases"]["144/steady"]["addedCallerCpuNanoseconds"]["p95"], 1500000)
         observed = next(row for row in result["observations"] if
                         (row["posedWearers"], row["rateHz"], row["phase"], row["control"]) == (16, 144, "steady", "mixed"))
         observed["window"]["callerManagedBytes"] = 8

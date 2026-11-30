@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 from xml.etree import ElementTree
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZipFile
 
 from receipt_io import (
     FIXTURES, NATIVE_FILES, RUNNER_FIELDS, package_hashes, recipe_blob, sha256, source_digest,
@@ -20,11 +20,12 @@ from receipt_io import (
 
 from campaign import parse_ref
 from candidate_inventory import SUITES, trx_rows, verify_inventory
+from receipt_summaries import bar_status_text, cloth_summary, physics_summary, pr_summary
 from cost_evidence import COST_PROOF_ERRORS, cost_proof_error, verify_cost
+from cost_grading import grade_cloth, grade_physics
 from evidence_checks import (
-    EvidenceError, approval_entries, approved_runs, approved_windows, campaign_window, cloth_attribution,
-    cloth_controls, cloth_score, physics_attribution, physics_schedule, reference_endpoint_refusal,
-    require, timing, trace_recipe_ticks, verify_trace,
+    EvidenceError, approval_entries, approved_runs, approved_windows, campaign_window,
+    cloth_controls, cloth_score, physics_attribution, require, trace_recipe_ticks, verify_trace,
 )
 from pr_attribution import (
     CAMPAIGN_PATH, WORKFLOW_PATH, attribution, pr_entry, require_complete_jobs, select_pr_runs,
@@ -187,9 +188,10 @@ class RunArtifacts:
         proof.setdefault("manifests", {})[path] = manifest
         return manifest
 
-    def require_attempt(self):
+    def require_attempt(self, smoke_jobs=frozenset()):
         require(self.run["status"] == "completed", "incomplete_run", f"Run {self.run['id']} is still in progress")
-        require(self.run.get("conclusion") != "cancelled", "incomplete_run", f"Run {self.run['id']} was cancelled")
+        require(self.run.get("conclusion") != "cancelled" or smoke_jobs,
+                "incomplete_run", f"Run {self.run['id']} was cancelled")
         require(not self.duplicate_jobs, "incomplete_run", "Selected attempt repeats a job display name")
         package = {f"Build: native-{rid}" for rid in NATIVE_FILES} | {"Package: native"}
         inactive = set()
@@ -216,7 +218,8 @@ class RunArtifacts:
         extras = self.jobs.keys() - names
         require(names <= self.jobs.keys() and extras <= inactive and all(
             job["run_id"] == self.run["id"] and job.get("run_attempt", self.run["run_attempt"]) == self.run["run_attempt"]
-            and job["conclusion"] not in (None, "cancelled") for job in self.jobs.values()
+            and (job["conclusion"] not in (None, "cancelled") or job.get("id") in smoke_jobs)
+            for job in self.jobs.values()
         ), "incomplete_run", f"Run {self.run['id']} does not have the complete selected attempt")
         if self.campaign is not None:
             require(all(self.jobs[name]["conclusion"] != "skipped" for name in names),
@@ -233,8 +236,12 @@ class RunArtifacts:
         return name
 
     def success(self, name):
-        job = self.jobs.get(self.display_name(name))
+        display = self.display_name(name)
+        job = self.jobs.get(display)
         require(job and job["conclusion"] == "success", "job_failed", f"{name}: {job['conclusion'] if job else 'missing'}")
+        require(display not in self.duplicate_jobs and job["run_id"] == self.run["id"]
+                and job.get("run_attempt", self.run["run_attempt"]) == self.run["run_attempt"],
+                "incomplete_run", f"{name} does not belong to the selected attempt")
 
 
 NATIVE_TESTS = {
@@ -472,17 +479,26 @@ def failure_record(error):
     return {"reason": error.reason, "detail": str(error)}
 
 
+def bar_status(failures):
+    if not failures:
+        return {"status": "Pass"}
+    return {"status": "Hold", "reason": failures[0]["reason"], "failures": failures,
+            "first_failure_or_missing_proof": failures[0]["detail"]}
+
+
 def collect_campaign_passes(campaigns, entries, workload, read):
     expected = approved_windows(workload, entries)
     selected = [run for run in campaigns if run.campaign["workload"] == workload]
-    observed = Counter(map(campaign_window, selected))
+    counts_by_window = Counter(map(campaign_window, selected))
     distinct = {run.run["id"]: run for run in selected}.values()
     passes, proof_failures, eligibility_failures = [], [], []
     for run in distinct:
         if campaign_window(run) not in expected:
             continue
+        observed = {}
         try:
-            passes.append((run, read(run)))
+            result = read(run, observed)
+            passes.append((run, result))
         except (*COST_PROOF_ERRORS, ElementTree.ParseError) as error:
             failure = cost_proof_error(error)
             if workload == "trace":
@@ -490,106 +506,29 @@ def collect_campaign_passes(campaigns, entries, workload, read):
             else:
                 run.cost_failure = failure_record(failure)
             proof_failures.append(failure)
+            if observed:
+                passes.append((run, observed))
     for run in distinct:
         window = campaign_window(run)
         try:
             require(window in expected, "missing_campaign", f"Run {run.run['id']} is outside the approved windows")
-            require(observed[window] <= expected[window], "missing_campaign",
+            require(counts_by_window[window] <= expected[window], "missing_campaign",
                     f"Run {run.run['id']} repeats an approved window")
             run.require_attempt()
         except EvidenceError as error:
             run.campaign_failure = failure_record(error)
             eligibility_failures.append(error)
-    approved_runs(workload, entries, selected)
-    if eligibility_failures:
-        raise eligibility_failures[0]
-    if workload != "trace":
-        variants = ("on", "off") if workload == "physics" else ("on",)
-        require({(run.campaign["host"], run.campaign["determinism"]) for run in selected} ==
-                {(rid, variant) for rid in COST_HOSTS for variant in variants},
-                "missing_campaign", f"{workload}: approval must cover both hosts and required determinism variants")
-    if proof_failures:
-        raise proof_failures[0]
-    return passes
-
-
-def grade_physics(passes, warm, deltas):
-    matched = defaultdict(dict)
-    failures = []
-    for run, observed in passes:
-        campaign = run.campaign
-        rid, variant, window = campaign["host"], campaign["determinism"], campaign["window"]
-        name = f"cost-physics-{rid}-{variant}"
-        scoring = observed["scoring"]["result"]
-        physics_schedule(scoring["scoringSamples"], campaign["samples"], warm)
-        summary = physics_attribution(observed["attribution"]["result"], campaign["samples"], warm)
-        run.proof[name]["attribution_summary"] = summary
-        require(scoring["matched"] is True and observed["attribution"]["result"]["matched"] is True and
-                scoring["observations"] == observed["attribution"]["result"]["observations"],
-                "wrong_fixture", f"{rid} window {window}: scoring and attribution inputs differ")
-        frequency = observed["scoring"]["clockFrequencyHz"]
-        require(type(frequency) is int and frequency > 0, "missing_attribution", "The scoring clock frequency is missing")
-        observations = {(row["case"], row["backend"]): row["digest"] for row in scoring["observations"]}
-        for case in ("tile", "active-dynamics"):
-            require(observations.get((case, "Bepu")) and observations[(case, "Bepu")] == observations.get((case, "Jolt")),
-                    "wrong_fixture", f"{rid} {case}: Bepu and Jolt command digests differ")
-            clocks = {}
-            for backend in ("Bepu", "Jolt"):
-                raw = [row["wallTicks"] for row in scoring["scoringSamples"] if row["case"] == case and row["backend"] == backend]
-                require(all(type(value) is int and value >= 0 for value in raw),
-                        "missing_attribution", f"{rid} {case}: invalid scoring samples")
-                clocks[backend] = timing(value * 1_000_000_000 / frequency for value in raw)
-            base, candidate = clocks["Bepu"], clocks["Jolt"]
-            require(base["median"] > 0 and base["p95"] > 0, "missing_attribution", f"{rid} {case}: empty baseline")
-            p50, p95 = candidate["median"] / base["median"], candidate["p95"] / base["p95"]
-            manifest = run.proof[name]["manifests"]["identity.json"]
-            match_input = (observations[(case, "Jolt")], campaign["samples"], observed["scoring"]["host"],
-                           manifest["image"], manifest["image_version"])
-            pair = matched[(rid, campaign["samples"], window, case)]
-            require(variant not in pair, "wrong_fixture", f"{rid} {case} window {window}: flag pair repeats")
-            pair[variant] = candidate, match_input
-            run.proof[name].setdefault("scoring_summary", {})[case] = {
-                "nanoseconds": clocks, "medianRatio": p50, "p95Ratio": p95,
-            }
-            if variant == "on" and (p50 > 1 or p95 > 1.10):
-                failures.append(f"{rid} {case} window {window}: median {p50:.3f}x and p95 {p95:.3f}x Bepu")
-    for (rid, samples, window, case), variants in matched.items():
-        require(variants.keys() == {"on", "off"} and variants["on"][1] == variants["off"][1],
-                "wrong_fixture", f"{rid} {case} window {window}: flag comparison inputs or hosted images differ")
-        deltas[f"{rid}/{case}/{samples}/w{window}"] = {field: variants["on"][0][field] - variants["off"][0][field]
-                                            for field in ("median", "p95")}
-    require(not failures, "cost_bar", failures[0] if failures else "")
-
-
-def grade_cloth(passes):
-    failures = []
-    for run, observed in passes:
-        rid, variant = run.campaign["host"], run.campaign["determinism"]
-        name = f"cost-cloth-{rid}-{variant}"
-        result = observed["scoring"]["result"]
-        attribution = observed["attribution"]["result"]
-        for receipt in (result, attribution):
-            require(receipt["ownerOutfit"] == "two-support" and receipt["otherWearersOutfit"] == "layered",
-                    "wrong_fixture", "The cost campaign differs from the R39 cohort")
-        run.proof[name]["reference_endpoint_refusals"] = [
-            row for row in result["observations"] if reference_endpoint_refusal(row)
-        ]
-        run.proof[name]["attribution_refusals"] = [
-            row for row in attribution["observations"] if row.get("attributionRefusal") is not None
-        ]
-        try:
-            cloth_attribution(result, attribution, run.campaign["samples"])
-            score = cloth_score(result, run.campaign["samples"])
-            run.proof[name]["score"] = score
-            ceiling = score["rungs"][str(score["searchCeiling"])]
-            require(ceiling["status"] == "Pass", "cloth_budget", ceiling["firstFailure"])
-            require(result["wholeWindowAvailable"] and not result["unavailablePhases"],
-                    "missing_cost_window", " ".join(result["unavailablePhases"]) or "Full renderer preparation is absent")
-        except EvidenceError as error:
-            run.cost_failure = failure_record(error)
-            failures.append(error)
-    if failures:
-        raise failures[0]
+    inventory_failures = []
+    try:
+        approved_runs(workload, entries, selected)
+        if workload != "trace" and not eligibility_failures:
+            variants = ("on", "off") if workload == "physics" else ("on",)
+            require({(run.campaign["host"], run.campaign["determinism"]) for run in selected} ==
+                    {(rid, variant) for rid in COST_HOSTS for variant in variants},
+                    "missing_campaign", f"{workload}: approval must cover both hosts and required determinism variants")
+    except EvidenceError as error:
+        inventory_failures.append(error)
+    return passes, [*inventory_failures, *eligibility_failures, *proof_failures]
 
 
 def collect(api, pr_id, campaign_ids, approval=None):
@@ -606,7 +545,6 @@ def collect(api, pr_id, campaign_ids, approval=None):
         return evidence
 
     primary = load(api.workflow(pr_id, "pull_request"))
-    primary.require_attempt()
     loaded, unreadable = {}, {}
     for run_id in dict.fromkeys(campaign_ids):
         metadata = {}
@@ -621,42 +559,32 @@ def collect(api, pr_id, campaign_ids, approval=None):
             }
     campaigns = [loaded[run_id] for run_id in campaign_ids if run_id in loaded]
 
-    def read_cost(run):
+    def read_cost(run, observed):
         workload, rid, variant = (run.campaign[key] for key in ("workload", "host", "determinism"))
-        return verify_cost(run, workload, rid, variant, recipes[workload])
+        return verify_cost(run, workload, rid, variant, recipes[workload], observed)
 
-    collected = {}
     readers = {"physics": read_cost, "cloth": read_cost,
-               "trace": lambda run: verify_traces(run, recipes["trace"], expected_ticks)}
-    for workload, reader in readers.items():
-        try:
-            collected[workload] = collect_campaign_passes(campaigns, entries, workload, reader)
-        except EvidenceError as error:
-            collected[workload] = error
+               "trace": lambda run, _: verify_traces(run, recipes["trace"], expected_ticks)}
+    collected = {workload: collect_campaign_passes(campaigns, entries, workload, reader)
+                 for workload, reader in readers.items()}
     rows = []
     details = {}
 
-    def verified_passes(workload):
-        passes = collected[workload]
-        if isinstance(passes, EvidenceError):
-            raise passes
-        if unreadable:
-            failure = next(iter(unreadable.values()))["campaign_failure"]
-            raise EvidenceError(failure["reason"], failure["detail"])
-        return passes
+    def checked(check):
+        try:
+            failures = check() or []
+        except (*COST_PROOF_ERRORS, ElementTree.ParseError) as error:
+            failures = [cost_proof_error(error)]
+        return bar_status([failure_record(error) for error in failures])
 
-    def bar(number, reproduce, *checks):
-        record = {"bar": number, "status": "Pass", "reproduction": reproduce}
-        failures = []
-        for check in checks:
-            try:
-                check()
-            except (KeyError, OSError, ValueError, BadZipFile, ElementTree.ParseError,
-                    subprocess.CalledProcessError) as error:
-                failures.append({"reason": getattr(error, "reason", "missing_proof"), "detail": str(error)})
-        if failures:
-            record.update(status="Hold", reason=failures[0]["reason"], failures=failures,
-                          first_failure_or_missing_proof=failures[0]["detail"])
+    def bar(number, reproduce, *checks, campaign=None, **separate):
+        sections = {name: checked(check) for name, check in separate.items()}
+        failures = [failure_record(error) for error in collected[campaign][1]] if campaign else []
+        failures.extend(failure for section in [*sections.values(), *(checked(check) for check in checks)]
+                        for failure in section.get("failures", ()))
+        record = {"bar": number, "reproduction": reproduce, **sections, **bar_status(failures)}
+        if number in (3, 4):
+            record["build_scope"] = {"packaged": "probe-enabled", "shipping_probe_free": "unmeasured"}
         rows.append(record)
 
     def packages():
@@ -666,12 +594,16 @@ def collect(api, pr_id, campaign_ids, approval=None):
     def attribution():
         mac_smoke = primary.proof.get("smoke-osx-arm64", {})
         smoke_jobs = {mac_smoke["job_id"]} if mac_smoke.get("smoke_step_exit") == 0 else set()
+        primary.require_attempt(smoke_jobs)
         details["pr_attribution"] = result = api.attribution(primary.run, smoke_jobs)
-        require(result["attributed_upper_bound_seconds"] < 300, "pr_cost_bar",
-                f"Attributed PR wall time was {result['attributed_upper_bound_seconds']:.0f} seconds")
+        bound = result.get("attributed_upper_bound_seconds")
+        require(bound is not None, "unproven_pr_cost", "The under-300-second PR bound is unproven")
+        require(bound < 300, "pr_cost_bar", f"The conservative PR bound is {bound:.0f} seconds, at least 300 seconds")
 
     def traces():
-        passes = verified_passes("trace")
+        passes, _ = collected["trace"]
+        if not passes:
+            return
         _, reference = passes[0]
         for run, ticks in passes[1:]:
             difference = first_tick_difference(reference, ticks)
@@ -685,13 +617,16 @@ def collect(api, pr_id, campaign_ids, approval=None):
 
     bar(1, "tools/JoltSpike/evidence/test-candidate.sh", packaged_candidate)
     bar(2, "Approved physics campaign refs and tools/JoltSpike/evidence/run-cost.sh",
-        lambda: grade_physics(verified_passes("physics"), warm, details.setdefault("flag_on_minus_off_ns", {})))
-    bar(3, "Approved trace campaign refs and tools/JoltSpike/evidence/run-trace.sh", traces)
-    bar(4, "Offline build, native package and clean RID smoke jobs in m3-jolt-spike.yml", packages, attribution)
+        lambda: grade_physics(collected["physics"][0], warm, details.setdefault("flag_on_minus_off_ns", {})),
+        campaign="physics")
+    bar(3, "Approved trace campaign refs and tools/JoltSpike/evidence/run-trace.sh", traces, campaign="trace")
+    bar(4, "Offline build, native package and clean RID smoke jobs in m3-jolt-spike.yml",
+        package_smoke=packages, pr_timing=attribution)
     bar(5, "Native lint and native ASan/UBSan jobs in m3-jolt-spike.yml", lambda: verify_guards(primary))
     bar(6, "Strict cape qualification and approved cloth campaign refs",
-        lambda: grade_cloth(verified_passes("cloth")),
-        lambda: verify_cloth(primary, validate_feed(primary)), lambda: verify_cloth_control(primary), cloth_blockers)
+        lambda: grade_cloth(collected["cloth"][0]),
+        lambda: verify_cloth(primary, validate_feed(primary)), lambda: verify_cloth_control(primary), cloth_blockers,
+        campaign="cloth")
 
     runs = dict(unreadable)
     for run in [primary, *loaded.values()]:
@@ -737,7 +672,7 @@ def markdown(receipt, machine=None):
                 if number == 3 and not run["campaign"] and name == "candidate":
                     item += " (managed movement TRX: " + ", ".join(artifact["managed_movement_receipts"]) + ")"
                 evidence.append(item)
-        row = (number, bar["status"], source, "<br>".join(evidence) or "Missing",
+        row = (number, bar_status_text(bar), source, "<br>".join(evidence) or "Missing",
                bar["reproduction"], bar.get("first_failure_or_missing_proof", ""))
         rows.append("| " + " | ".join(map(cell, row)) + " |")
     suite_heads = receipt["pr_check_suite_heads"]
@@ -746,6 +681,7 @@ def markdown(receipt, machine=None):
             f"Source SHA `{receipt['push_sha']}`\n\n"
             f"Separate PR check-suite SHA(s) {', '.join(merge) if merge else 'none recorded'}\n\n"
             + "\n".join(rows) + "\n"
+            + physics_summary(receipt) + pr_summary(receipt.get("pr_attribution", {})) + cloth_summary(receipt)
             + (f"\nMachine-readable receipt `{machine[0]}`, SHA-256 `{machine[1]}`\n" if machine else ""))
 
 

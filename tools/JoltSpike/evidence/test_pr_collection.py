@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from test_collect_ci import collector, HEAD
 from test_round_one import BASE, MERGE, PR, RECIPE, RUN, RUNNER, OfflineActions
+from test_round_three import TRACE_JOBS
 
 
 ADVANCED = "e" * 40
@@ -30,6 +31,62 @@ class CollectionContracts(unittest.TestCase):
             with self.assertRaises(collector.EvidenceError) as caught:
                 collector.collect(api, 12, [], approval)
         self.assertEqual(caught.exception.reason, "missing_artifact")
+
+    def collect_trace(self, extra=(), attribution=None):
+        if attribution is None:
+            attribution = {"attributed_upper_bound_seconds": 0}
+        class OneTrace(OfflineActions):
+            repo = "owner/repo"
+
+            def workflow(self, identifier, event):
+                run = {**RUN, "id": identifier, "event": event, "html_url": ""}
+                if identifier == 13:
+                    run["head_branch"] = "m3-campaign/trace/all/on/3/w1"
+                elif identifier != 12:
+                    raise OSError("Campaign metadata unavailable")
+                return run
+
+            def jobs(self, run):
+                names = (TRACE_JOBS if run["event"] == "push" else {
+                    *(name for name in TRACE_JOBS if name.startswith("Package / ")),
+                    *(f"Test: native-smoke-{rid}" for rid in collector.NATIVE_FILES),
+                    "Test: cloth-qualification", "Test: cloth-qualification-linux-arm64",
+                    "Test: cloth-qualification-win-x64", "Test: native-lint", "Test: native-asan",
+                    "Test: packaged candidate fixtures",
+                })
+                return [{"name": name, "run_id": run["id"], "run_attempt": 2, "conclusion": "success"}
+                        for name in names]
+
+        recipes = {key: collector.sha256(Path(path).read_bytes()) for key, path in collector.FIXTURES.items()}
+        approval = {"sha": HEAD, "recipe_sha256": recipes, "campaigns": [
+            {"workload": "trace", "host": "all", "determinism": "on", "samples": 3, "windows": 1},
+        ]}
+        api = OneTrace()
+        with (patch.object(collector, "gh", api.archive),
+              patch.object(collector, "recipe_blob", side_effect=lambda _, path: Path(path).read_bytes()),
+              patch.object(collector, "verify_traces", return_value=[]),
+              patch.object(api, "attribution", return_value=attribution)):
+            return collector.collect(api, 12, [13, *extra], approval)
+
+    def test_unreadable_unrelated_campaign_does_not_hold_full_trace_inventory(self):
+        receipt = self.collect_trace(extra=[14])
+        self.assertEqual(receipt["bars"][2]["status"], "Pass")
+        self.assertIn("campaign_failure", receipt["runs"]["14"])
+
+    def test_trace_and_package_claims_name_the_probe_enabled_build_scope(self):
+        receipt = self.collect_trace()
+        for index in (2, 3):
+            with self.subTest(bar=index + 1):
+                scope = receipt["bars"][index]["build_scope"]
+                self.assertEqual(scope["packaged"], "probe-enabled")
+                self.assertEqual(scope["shipping_probe_free"], "unmeasured")
+        self.assertIn("probe-enabled", collector.markdown(receipt))
+
+    def test_pr_grade_holds_when_only_terminal_queue_estimate_is_under_budget(self):
+        result = {"s0_terminal_queue_estimate_seconds": 42}
+        receipt = self.collect_trace(attribution=result)
+        self.assertEqual(receipt["bars"][3]["pr_timing"]["reason"], "unproven_pr_cost")
+        self.assertIn("42", collector.markdown(receipt))
 
     def test_pr_merge_remains_bound_to_the_run_after_main_advances(self):
         current = {**PR, "base": {**PR["base"], "ref": "main", "sha": ADVANCED}}

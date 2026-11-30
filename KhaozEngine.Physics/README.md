@@ -40,8 +40,10 @@ Uncertified leaves with valid bounds can enter the snapshot. The index refuses s
 Adapters authenticate their source and query view. Bepu continues to validate its own installed
 shapes and trees. Contact samples come from each adapter's complete per-leaf narrow phase. The
 snapshot query counts every source sample against its work limit before applying the contact margin.
-Footprint proposals use each adapter's ordinary sweep hits. Shared selection and publication retain
-the signed contacts, incident faces, support members and joins.
+Footprint proposals use each adapter's ordinary sweep hits. When the sweep misses, Bepu
+can recover a proposal by certifying exact contact at the top of an unrotated box at the
+sweep endpoint. Shared selection and publication retain the signed contacts, incident
+faces, support members and joins.
 
 ## Support-query measurement
 

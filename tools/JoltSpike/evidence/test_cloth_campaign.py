@@ -42,6 +42,62 @@ def grade_fixture(attribution):
 
 
 class ClothCampaignContracts(unittest.TestCase):
+    def test_single_cape_refusal_retains_rung_distributions(self):
+        scoring = cloth_fixture(SIZES)
+        row = next(row for row in scoring["observations"] if row["control"] == "single-cape")
+        row["refusal"] = "SupportSweep"
+        scoring["samples"] = [sample for sample in scoring["samples"]
+                              if (sample["cohort"], sample["rateHz"], sample["frame"]) !=
+                              (row["control"], row["rateHz"], row["frame"])]
+        mixed = next(row for row in scoring["observations"] if row["control"] == "mixed" and
+                     row["posedWearers"] == 32 and row["rateHz"] == 144 and row["phase"] == "steady")
+        mixed["window"].update(callerManagedBytes=2048, processManagedBytes=4096)
+        score = collector.cloth_score(scoring, 3)
+        self.assertEqual(score["singleCape"]["144"]["status"], "Hold")
+        self.assertEqual(score["singleCape"]["144"]["refused"], [row["frame"]])
+        self.assertEqual(score["highestPassingWearers"], 16)
+        steady = score["rungs"]["32"]["phases"]["144/steady"]
+        self.assertEqual(steady["accepted"], 1)
+        self.assertEqual(steady["addedCallerCpuNanoseconds"]["median"], 2100000)
+        self.assertEqual(steady["managedBytes"]["mixed"]["processManagedBytes"]["p95"], 4096)
+
+    def test_attribution_refusal_is_missing_coverage_for_scoring_accepted_frame(self):
+        run, observed = grade_fixture(attribution_fixture())
+        attribution = observed["attribution"]["result"]
+        row = next(row for row in attribution["observations"] if row["control"] == "mixed" and
+                   row["posedWearers"] == 32 and row["rateHz"] == 144 and row["phase"] == "steady")
+        row["attributionRefusal"] = {"reason": "SwitchCountOverflow", "phase": "contact"}
+        attribution["samples"] = [sample for sample in attribution["samples"]
+                                  if (sample["cohort"], sample["wearers"], sample["rateHz"], sample["frame"]) !=
+                                  (row["control"], row["posedWearers"], row["rateHz"], row["frame"])]
+        with self.assertRaises(collector.EvidenceError) as caught:
+            collector.grade_cloth([(run, observed)])
+        self.assertEqual(caught.exception.reason, "missing_attribution")
+        proof = run.proof["cost-cloth-linux-x64-on"]
+        coverage = proof["attribution_coverage"]["by_group"]["144/mixed/32/steady"]
+        self.assertEqual(coverage, {"scoring_accepted": 1, "attributable": 0, "refused": 1, "missing": 1})
+        key = [144, "mixed", row["frame"], "steady", 32]
+        self.assertIn(key, proof["attribution_coverage"]["refused_frames"])
+        self.assertIn(key, proof["attribution_coverage"]["missing_frames"])
+        self.assertNotIn(key, proof["attribution_coverage"]["attributable_frames"])
+
+    def test_partial_cpu_proof_keeps_renderer_vendor_and_t4_boundaries_separate(self):
+        run, observed = grade_fixture(attribution_fixture())
+        scoring = observed["scoring"]["result"]
+        scoring.update(wholeWindowAvailable=False, unavailablePhases=[
+            "The headless draw prepares the upload buffer. GPU submission and T4 execution require a renderer.",
+            "Vendor work outside identified soft-body contact and constraint scopes remains unattributed.",
+        ])
+        with self.assertRaises(collector.EvidenceError) as caught:
+            collector.grade_cloth([(run, observed)])
+        self.assertEqual(caught.exception.reason, "missing_cost_window")
+        boundaries = run.proof["cost-cloth-linux-x64-on"]["proof_boundaries"]
+        self.assertEqual(boundaries["cpu_scope"], "caller_thread")
+        self.assertEqual(boundaries["required_cpu_proof"], {
+            "renderer_submission": "unmeasured", "vendor_cpu_attribution": "partial",
+        })
+        self.assertEqual(boundaries["later_gpu_gate"], {"t4_gpu_execution": "unmeasured"})
+
     def test_bar_six_grades_only_probe_free_cloth_preparation(self):
         run, observed = grade_fixture(attribution_fixture())
         passes = [(run, observed)]

@@ -119,6 +119,16 @@ class RoundThreeContracts(unittest.TestCase):
         spike, _ = self.read_occupancy(OccupancyReads(run, [latest], [earlier]))
         self.assertEqual([(row["id"], row["attempt"], row["overlap_seconds"]) for row in spike], [(100, 1, 30)])
 
+    def test_prior_attempt_of_selected_spike_run_counts_in_queue(self):
+        earlier = runner_job(100, 1, 20, 50)
+        selected = dict(RUN)
+        latest = runner_job(101, 2, 70, 80)
+        source = OccupancyReads(selected, [latest], [earlier])
+        critical = [{"created": START.timestamp() + 10, "start": START.timestamp() + 60,
+                     "hold_start": START.timestamp() + 60, "pool": "macos-arm64"}]
+        spike, _ = additional_occupancy(source, [selected], [], critical)
+        self.assertEqual([(row["id"], row["attempt"], row["overlap_seconds"]) for row in spike], [(100, 1, 30)])
+
     def test_failed_run_list_holds_instead_of_scoring_empty_occupancy(self):
         with self.assertRaises(collector.EvidenceError) as caught:
             self.read_occupancy(OccupancyReads(RUN, [], failure="runs"))

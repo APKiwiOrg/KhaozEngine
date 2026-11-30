@@ -40,3 +40,10 @@ public float2 instancedQuadUv(uint vertexId)
     float v = (i == 2u || i == 4u || i == 5u) ? 1.0 : 0.0;
     return float2(u, v);
 }
+
+// Inline across the import so a procedural mesh can use the Vulkan index without DrawParameters.
+[ForceInline]
+public uint proceduralVertexIndex(uint vertexId)
+{
+    return vertexIndex(vertexId);
+}

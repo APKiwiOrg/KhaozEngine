@@ -12,7 +12,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Render3D
 {
     /// <summary>Checks buffer layouts shared by C# and the renderer's GLSL and Slang shaders.</summary>
-    public class UboLayoutTests
+    public partial class UboLayoutTests
     {
         [Fact]
         public void AtmosphereUbo_Is384BytesWith24Std140Slots()

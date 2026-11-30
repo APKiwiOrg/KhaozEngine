@@ -9,12 +9,15 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed partial class D3D11FxcValidationTests
 {
     [Theory]
-    [InlineData("water.surface")]
-    [InlineData("water.clipmap")]
-    [InlineData("water.triangle")]
-    [InlineData("water.clipmap-triangle")]
-    [InlineData("water.bounded")]
-    public void BundledWaterProgramSurvivesFxc(string id)
+    [InlineData("water.bounded", 1)]
+    [InlineData("water.caustic-field", 0)]
+    [InlineData("water.caustic-sheet", 1)]
+    [InlineData("water.caustic-subtract", 0)]
+    [InlineData("water.clipmap", 4)]
+    [InlineData("water.clipmap-triangle", 4)]
+    [InlineData("water.surface", 1)]
+    [InlineData("water.triangle", 1)]
+    public void BundledWaterProgramSurvivesFxc(string id, int inputCount)
     {
         var program = Render3DShaderBundle.Get(id);
         if (!OperatingSystem.IsWindows()) return;
@@ -22,7 +25,7 @@ public sealed partial class D3D11FxcValidationTests
         var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
         Assert.NotEmpty(compiled.VertexDxbc);
         Assert.NotEmpty(compiled.FragmentDxbc);
-        uint[] locations = id is "water.clipmap" or "water.clipmap-triangle" ? [0, 1, 2, 3] : [0];
+        var locations = Enumerable.Range(0, inputCount).Select(location => (uint)location);
         Assert.Equal(locations, D3D11Fxc.ReflectVertexInputs(compiled.VertexDxbc, id)
             .Where(input => input.Name == "TEXCOORD").Select(input => input.Index));
         if (id is "water.triangle" or "water.clipmap-triangle")

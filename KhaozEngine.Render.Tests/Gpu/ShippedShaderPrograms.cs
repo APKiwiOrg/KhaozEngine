@@ -119,10 +119,6 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("TargetOutlineSkinnedVisible",
                 ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineVisibleMaskFrag);
 
-            // The underwater caustic passes: the surface field, the map subtract and the sun-view sheets.
-            yield return new("WaterSurfaceField", ShaderSources.WaterSurfaceFieldVert, ShaderSources.WaterSurfaceFieldFrag);
-            yield return new("WaterCausticSubtract", ShaderSources.WaterCausticSubtractVert, ShaderSources.WaterCausticSubtractFrag);
-            yield return new("WaterCausticSheet", ShaderSources.WaterCausticSheetVert, ShaderSources.WaterCausticSheetFrag);
 
             // Render3D fullscreen passes, all sharing FullscreenVert.
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);

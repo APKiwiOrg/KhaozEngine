@@ -4,6 +4,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -135,6 +136,74 @@ public sealed class WaterCausticsScenes : IDisposable
         Assert.Equal(GpuPixelFormat.R16G16B16A16Float, map.Format);
         return new CausticMapReadback(TemporalTextureIo.Read(_gpu!.GpuDevice, map), (int)map.Width, (int)map.Height,
             _scene.WaterSurfaceWindowForTests);
+    }
+
+    internal float[] ReadField()
+    {
+        var field = Assert.IsAssignableFrom<IGpuTexture>(_scene!.WaterSurfaceFieldForTests);
+        Assert.Equal(GpuPixelFormat.R16G16B16A16Float, field.Format);
+        return TemporalTextureIo.Read(_gpu!.GpuDevice, field);
+    }
+
+    internal ((float Field, float Map) Before, (float Field, float Map) After) CaptureAtlasWriteAndRestore()
+    {
+        Ensure();
+        IGpuDevice device = _gpu!.GpuDevice;
+        using var retired = GpuRetireQueue.Create(device);
+        using var caustics = new WaterCausticRenderer(device, retired);
+        var settings = new WaterSettings { UnderwaterCaustics = true, SwellAmplitude = 0f, NormalStrength = 0f };
+        WaterPlane[] planes = [new WaterPlane(0f, 0f, 0f, WaterHalf)];
+        var camera = new TopDownCamera(Vector3.Zero);
+        var plan = new WaterCausticPlan();
+        plan.Build(planes, settings, -Vector3.UnitY, camera.Eye, camera.Forward, camera.ViewProjection,
+            orthographic: true, renderOrigin: Vector3.Zero);
+        Assert.True(plan.Active);
+        Assert.True(caustics.EnsureLayers(plan.LayerCount));
+        var field = Assert.IsAssignableFrom<IGpuTexture>(caustics.FieldTexture);
+        var map = Assert.IsAssignableFrom<IGpuTexture>(caustics.MapTexture);
+
+        WriteAtlasMarker(device, _commands!, field, map);
+        var before = ReadCorners();
+        using (GpuRecording.Open(device, _commands!, nameof(CaptureAtlasWriteAndRestore)))
+            caustics.Record(_commands!, plan, planes, settings, -Vector3.UnitY, 0f, Vector3.Zero);
+        device.Submit(_commands!);
+        device.WaitForIdle();
+        return (before, ReadCorners());
+
+        (float Field, float Map) ReadCorners() =>
+            (TemporalTextureIo.Read(device, field)[0], TemporalTextureIo.Read(device, map)[0]);
+    }
+
+    static void WriteAtlasMarker(IGpuDevice device, IGpuCommandList commands, IGpuTexture fieldAtlas, IGpuTexture mapAtlas)
+    {
+        IGpuResourceFactory factory = device.Factory;
+        var bundle = GpuShaderBundle.FromAssembly(typeof(WaterCausticsScenes).Assembly);
+        using var shaders = factory.CreateShaders(bundle.Get("causticFixtures.atlas-marker"));
+        using var field = factory.CreateFramebuffer(null, fieldAtlas);
+        using var map = factory.CreateFramebuffer(null, mapAtlas);
+        using var pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
+        {
+            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+            DepthStencil = GpuDepthStencilState.Disabled,
+            Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise,
+                depthClipEnabled: true, scissorTestEnabled: false),
+            Topology = GpuPrimitiveTopology.TriangleList,
+            VertexLayouts = [],
+            ShaderSet = shaders,
+            ResourceLayouts = [],
+            Outputs = map.Outputs,
+        });
+        using (GpuRecording.Open(device, commands, nameof(WriteAtlasMarker)))
+        {
+            commands.SetFramebuffer(field);
+            commands.SetPipeline(pipeline);
+            commands.Draw(3);
+            commands.SetFramebuffer(map);
+            commands.SetPipeline(pipeline);
+            commands.Draw(3);
+        }
+        device.Submit(commands);
+        device.WaitForIdle();
     }
 
     static void Configure(Scene3D scene, WaterCausticsCase s, TopDownCamera camera, Vector3 renderOrigin, bool cut)

@@ -1,9 +1,12 @@
 {
   "programs": [
     { "id": "water.bounded", "source": "bounded.slang", "vertex": "boundedVertex", "fragment": "boundedFragment" },
-    { "id": "water.clipmap", "source": "surface.slang", "vertex": "clipmapVertex", "fragment": "surfaceFragment" },
+    { "id": "water.caustic-field", "source": "caustic-field.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "water.caustic-sheet", "source": "caustic-sheet.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "water.caustic-subtract", "source": "caustic-subtract.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "water.clipmap", "source": "ordinary.slang", "vertex": "clipmapVertex", "fragment": "surfaceFragment" },
     { "id": "water.clipmap-triangle", "source": "surface.slang", "vertex": "clipmapVertex", "fragment": "triangleFragment" },
-    { "id": "water.surface", "source": "surface.slang", "vertex": "surfaceVertex", "fragment": "surfaceFragment" },
+    { "id": "water.surface", "source": "ordinary.slang", "vertex": "surfaceVertex", "fragment": "surfaceFragment" },
     { "id": "water.triangle", "source": "surface.slang", "vertex": "surfaceVertex", "fragment": "triangleFragment" }
   ]
 }

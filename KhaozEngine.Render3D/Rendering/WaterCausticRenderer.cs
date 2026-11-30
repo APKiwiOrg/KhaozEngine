@@ -7,7 +7,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering;
 
-/// <summary>Packed <c>CausticBody</c> block (<see cref="ShaderSources"/>). Twelve vec4 in one 256-byte slot.</summary>
+/// <summary>Packs the twelve <c>CausticBody</c> vectors into one dynamic 256-byte slot.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct WaterCausticUniforms
 {

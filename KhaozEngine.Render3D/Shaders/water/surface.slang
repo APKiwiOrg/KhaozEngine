@@ -2,7 +2,6 @@ import khaoz.atmosphere;
 import khaoz.watercolumn;
 import khaoz.waterfragment;
 import khaoz.watergeometry;
-import khaoz.wateroptics;
 import khaoz.waterparameters;
 import khaoz.wateropticstriangles;
 
@@ -70,14 +69,6 @@ float4 surfaceOutput(WaterFragmentInputs data, float bedDepth)
         return waterColumnOutput(Water, WaterLitFrame, Atmosphere, AtmoSkyView, AtmoSkySampler,
             ColumnShadowAtlas, ColumnShadowSampler, ColumnSceneColor, data, lighting);
     return waterSurfaceOutput(Water, Atmosphere, AtmoSkyView, AtmoSkySampler, data.world, bedDepth, lighting);
-}
-
-[shader("fragment")]
-float4 surfaceFragment(WaterVaryings input) : SV_Target0
-{
-    WaterFragmentInputs data = prepareWaterFragment(Water, BathyTex, BathySamp, OceanMap, OceanSamp, DepthTex, input);
-    float bedDepth = opticalBedDepth(Water, OpticsTex, data.world, data.legacyDepth);
-    return surfaceOutput(data, bedDepth);
 }
 
 [shader("fragment")]

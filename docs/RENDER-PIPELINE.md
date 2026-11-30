@@ -610,7 +610,10 @@ for the latest rendered frame, and `Begin` and preparation preserve it.
 repeats the sizing, a no-op unless settings changed after preparation made another body participate, so a planned layer
 always has a column. A larger atlas replaces the lit sets through `ModelRenderer.SetCausticMap`. A failed replacement
 keeps the current sets, keeps the map they name alive and retries on the next frame. Replaced atlases leave through the
-scene's retire queue. They never shrink, including after every body opts out, and go in the water disposal stage. Sizing
+scene's retire queue. Rejected atlases drain creation-time texture setup before releasing their textures, or retire them
+behind the queue if the drain fails. The renderer keeps any rejected atlas or slot resources whose release fails
+and retries those releases at teardown. Atlases never shrink, including after every body opts out, and go in the
+water disposal stage. Caustic teardown attempts all releases and keeps failed handles for retry. Sizing
 ignores the window, so the frame can use fewer layers than the atlas holds. The window block and `CausticAtlas.y` carry
 the capacity, because both address the atlas by its width.
 
@@ -625,7 +628,7 @@ resolves to the same waves, so every rectangle of a tile river shares one layer.
 an offscreen surface still lights onscreen receivers. A sun at or below the horizon skips the pass.
 
 `Record` uploads one uniform image and one instance buffer before its first framebuffer, so a staging backend never
-reopens a target for them. Each body takes one 256-byte `CausticBody` slot through a dynamic offset. Its wave vectors
+reopens a target for them. The [bundled caustic passes](SHADERS.md#water-caustics) share one uniform slot per body. Its wave vectors
 come from `WaterWaveUniforms`, the helper the water pass packs through, so the bands track the visible ripple phase. It
 clears the field to zero and the map to 1 once per frame, as whole targets, and draws each rectangle into its layer's
 column with a scissor. It ends by restoring the full scissor. The blend on the map is one plus one on colour and alpha,
@@ -633,7 +636,7 @@ because the stock additive preset scales by source alpha, which would weight eac
 
 The field fragment evaluates `gerstnerEvaluate` at the texel's absolute still-water XZ and `waterSlope` at that XZ plus
 the swell's horizontal offset, at `EffectTimeSeconds`, the same two positions the water pass uses. It writes
-`(entryOffset.xz, slope.xz)`, with `entryOffset = offset.xz + t0.xz * offset.y / -t0.y` carrying the crest to the still
+`(entryOffset.xz, N.xz / N.y)`, with `entryOffset = offset.xz + t0.xz * offset.y / -t0.y` carrying the crest to the still
 plane. The field is world space, so detail is 1, the footprint is the lattice cell and the swell shading attenuation
 does not apply. The clipped rectangle grows by one cell here, because sheets read bilinearly at an edge that need not
 sit on the lattice.

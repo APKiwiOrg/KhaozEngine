@@ -14,6 +14,7 @@ public enum ShaderBuildFailure
     MetalIndexInStreamRange,
     ToolTimedOut,
     InvalidParallelism,
+    StructuredStorageUnsupported,
 }
 
 /// <summary>A shader build refusal carrying its reason and the identifiers a person needs to fix it.</summary>

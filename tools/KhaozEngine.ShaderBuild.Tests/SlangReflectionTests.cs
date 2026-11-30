@@ -47,19 +47,18 @@ public sealed class SlangReflectionTests
     [Fact]
     public void Byte_address_input_uses_the_existing_read_only_storage_binding()
     {
-        const string type = """{ "kind": "resource", "baseShape": "byteAddressBuffer" }""";
         var binding = Assert.Single(SlangReflection.Join(
-            Reflection("RawInput", """{ "kind": "descriptorTableSlot", "space": 1, "index": 0 }""", type),
-            Reflection("RawInput", """{ "kind": "constantBuffer", "index": 6 }""", type),
-            Reflection("RawInput", """{ "kind": "shaderResource", "index": 13 }""", type)));
+            Reflection("RawInput", """{ "kind": "descriptorTableSlot", "space": 1, "index": 0 }""", ByteAddressType),
+            Reflection("RawInput", """{ "kind": "constantBuffer", "index": 6 }""", ByteAddressType),
+            Reflection("RawInput", """{ "kind": "shaderResource", "index": 13 }""", ByteAddressType)));
 
         Assert.Equal(new BundleBinding("RawInput", 1, 0, BundleResourceKind.StructuredBufferReadOnly, 6, 13), binding);
     }
 
     [Theory]
     [InlineData(BufferType, "constantBuffer", "constantBuffer", true)]
-    [InlineData(StructuredType, "constantBuffer", "shaderResource", true)]
-    [InlineData(MutableStructuredType, "constantBuffer", "unorderedAccess", true)]
+    [InlineData(ByteAddressType, "constantBuffer", "shaderResource", true)]
+    [InlineData(MutableByteAddressType, "constantBuffer", "unorderedAccess", true)]
     [InlineData(StorageImageType, "shaderResource", "unorderedAccess", false)]
     public void Only_metal_buffer_arguments_reserve_indices_above_fifteen(
         string type, string metalTable, string hlslFile, bool isBuffer)
@@ -117,28 +116,27 @@ public sealed class SlangReflectionTests
     }
 
     [Theory]
-    [InlineData("Source", """{ "kind": "resource", "baseShape": "textureBuffer" }""")]
-    [InlineData("Input", """{ "kind": "resource", "baseShape": "byteAddressBuffer", "access": "readWrite" }""")]
-    [InlineData("Output", """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "append" }""")]
-    [InlineData("Output", """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "consume" }""")]
-    [InlineData("Image", """{ "kind": "resource", "baseShape": "texture2D", "array": true, "multisample": true, "access": "write" }""")]
-    [InlineData("Image", """{ "kind": "resource", "baseShape": "texture3D", "array": true, "access": "write" }""")]
-    [InlineData("Image", """{ "kind": "resource", "baseShape": "textureCube", "array": true, "access": "write" }""")]
-    [InlineData("Image", """{ "kind": "array", "elementCount": 1, "elementType": { "kind": "resource", "baseShape": "texture2D", "array": true, "access": "write" } }""")]
-    public void Unsupported_storage_shapes_are_refused_by_parameter(string parameter, string type)
+    [InlineData("Source", """{ "kind": "resource", "baseShape": "textureBuffer" }""", ShaderBuildFailure.ManifestInvalid)]
+    [InlineData("Output", """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "append" }""", ShaderBuildFailure.StructuredStorageUnsupported)]
+    [InlineData("Output", """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "consume" }""", ShaderBuildFailure.StructuredStorageUnsupported)]
+    [InlineData("Image", """{ "kind": "resource", "baseShape": "texture2D", "array": true, "multisample": true, "access": "write" }""", ShaderBuildFailure.ManifestInvalid)]
+    [InlineData("Image", """{ "kind": "resource", "baseShape": "texture3D", "array": true, "access": "write" }""", ShaderBuildFailure.ManifestInvalid)]
+    [InlineData("Image", """{ "kind": "resource", "baseShape": "textureCube", "array": true, "access": "write" }""", ShaderBuildFailure.ManifestInvalid)]
+    [InlineData("Image", """{ "kind": "array", "elementCount": 1, "elementType": { "kind": "resource", "baseShape": "texture2D", "array": true, "access": "write" } }""", ShaderBuildFailure.ManifestInvalid)]
+    public void Unsupported_storage_shapes_are_refused_by_parameter(string parameter, string type, ShaderBuildFailure failure)
     {
         string Changed(string target) => WithParameterField(target, parameter, "type", type);
 
         var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(Changed("spirv"), Changed("metal"), Changed("hlsl")));
 
-        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal(failure, refusal.Failure);
         Assert.Equal(parameter, refusal.Parameter);
     }
 
     [Theory]
     [InlineData("spirv", "Image", "type", """{ "kind": "resource", "baseShape": "texture2D", "array": true }""")]
     [InlineData("metal", "Image", "type", """{ "kind": "resource", "baseShape": "texture2D", "access": "write" }""")]
-    [InlineData("hlsl", "Source", "type", """{ "kind": "resource", "baseShape": "structuredBuffer" }""")]
+    [InlineData("hlsl", "Source", "type", ByteAddressType)]
     [InlineData("spirv", "Input", "binding", """{ "kind": "descriptorTableSlot", "space": -1, "index": 0 }""")]
     [InlineData("spirv", "Input", "binding", """{ "kind": "descriptorTableSlot", "space": 1, "index": 0, "count": 2 }""")]
     [InlineData("metal", "Input", "binding", """{ "kind": "shaderResource", "index": 2 }""")]
@@ -228,8 +226,8 @@ public sealed class SlangReflectionTests
             Reflection(name, """{ "kind": "shaderResource", "index": 0 }""", type));
 
     private const string BufferType = """{ "kind": "constantBuffer" }""";
-    private const string StructuredType = """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "read" }""";
-    private const string MutableStructuredType = """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "readWrite" }""";
+    private const string ByteAddressType = """{ "kind": "resource", "baseShape": "byteAddressBuffer" }""";
+    private const string MutableByteAddressType = """{ "kind": "resource", "baseShape": "byteAddressBuffer", "access": "readWrite" }""";
     private const string StorageImageType = """{ "kind": "resource", "baseShape": "texture2D", "array": true, "access": "write" }""";
 
     private static string Reflection(string name, string binding, string type)

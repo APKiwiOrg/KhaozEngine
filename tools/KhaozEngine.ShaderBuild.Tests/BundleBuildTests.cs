@@ -140,6 +140,43 @@ public sealed class BundleBuildTests : IDisposable
     }
 
     [Theory]
+    [InlineData("StructuredBuffer<uint>", "ByteAddressBuffer", GpuResourceKind.StructuredBufferReadOnly)]
+    [InlineData("RWStructuredBuffer<uint>", "RWByteAddressBuffer", GpuResourceKind.StructuredBufferReadWrite)]
+    public void Structured_storage_is_refused_where_byte_address_storage_builds(
+        string structuredType, string byteAddressType, GpuResourceKind kind)
+    {
+        Directory.CreateDirectory(_folder);
+        var manifest = Path.Combine(_folder, "programs.json");
+        File.WriteAllText(manifest, """
+            { "programs": [{ "id": "storage-probe", "source": "probe.slang", "compute": "computeMain" }] }
+            """);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithStorage(structuredType));
+        Assert.Equal((ShaderBuildFailure.StructuredStorageUnsupported, "storage-probe", "Storage"),
+            (refusal.Failure, refusal.ProgramId, refusal.Parameter));
+
+        using var stream = new MemoryStream(BuildWithStorage(byteAddressType));
+        var program = GpuShaderBundle.Load(stream, "storage-probe").GetCompute("storage-probe");
+        Assert.Equal(kind, Assert.Single(program.Bindings, binding => binding.Name == "Storage").Kind);
+
+        byte[] BuildWithStorage(string resourceType)
+        {
+            File.WriteAllText(Path.Combine(_folder, "probe.slang"), $$"""
+                [[vk::binding(0, 0)]] {{resourceType}} Storage;
+                [[vk::binding(1, 0)]] [[vk::image_format("r32ui")]] WTexture2D<uint> Result;
+
+                [shader("compute")]
+                [numthreads(1, 1, 1)]
+                void computeMain(uint3 id : SV_DispatchThreadID)
+                {
+                    Result.Store(id.xy, Storage.Load(0));
+                }
+                """);
+            return BuildWithParallelism(manifest, "1");
+        }
+    }
+
+    [Theory]
     [InlineData("preserver", new[] { 4, 4, 1, 1 })]
     [InlineData("opaque", new[] { 4, 4, 1, 2, 1, 4 })]
     public void Literal_model_outputs_keep_locations_and_float_widths_on_every_target(string variant, int[] components)

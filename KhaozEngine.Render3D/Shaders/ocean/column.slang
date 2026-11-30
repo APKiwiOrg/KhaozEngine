@@ -1,8 +1,8 @@
 import khaoz.oceanFft;
 
 [[vk::binding(0, 0)]] ConstantBuffer<OceanParams> Params;
-[[vk::binding(1, 0)]] RWStructuredBuffer<float2> WorkBuf;
-[[vk::binding(2, 0)]] RWStructuredBuffer<float> FoamBuf;
+[[vk::binding(1, 0)]] RWByteAddressBuffer WorkBuf;
+[[vk::binding(2, 0)]] RWByteAddressBuffer FoamBuf;
 [[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] WTexture2DArray<float4> OceanMap;
 
 float emit(uint c, uint cascades, uint px, uint pz, float lambda, float dt, float foamPrev,
@@ -56,8 +56,8 @@ void computeMain(uint3 localId : SV_GroupThreadID, uint3 groupId : SV_GroupID)
     uint lo = reversed(t), hi = reversed(t + Half);
     for (uint f = 0u; f < Fields; f++)
     {
-        Line[f * N + t] = WorkBuf[f * Texels + colBase + lo * N];
-        Line[f * N + t + Half] = WorkBuf[f * Texels + colBase + hi * N];
+        Line[f * N + t] = loadWork(WorkBuf, f * Texels + colBase + lo * N);
+        Line[f * N + t + Half] = loadWork(WorkBuf, f * Texels + colBase + hi * N);
     }
     GroupMemoryBarrierWithGroupSync();
 
@@ -65,7 +65,7 @@ void computeMain(uint3 localId : SV_GroupThreadID, uint3 groupId : SV_GroupID)
 
     uint fiLo = c * Texels + t * N + px;
     uint fiHi = c * Texels + (t + Half) * N + px;
-    float prevLo = FoamBuf[fiLo], prevHi = FoamBuf[fiHi];
-    FoamBuf[fiLo] = emit(c, cascades, px, t, lambda, dt, prevLo, foamGain, foamBias, foamDecay);
-    FoamBuf[fiHi] = emit(c, cascades, px, t + Half, lambda, dt, prevHi, foamGain, foamBias, foamDecay);
+    float prevLo = loadFoam(FoamBuf, fiLo), prevHi = loadFoam(FoamBuf, fiHi);
+    storeFoam(FoamBuf, fiLo, emit(c, cascades, px, t, lambda, dt, prevLo, foamGain, foamBias, foamDecay));
+    storeFoam(FoamBuf, fiHi, emit(c, cascades, px, t + Half, lambda, dt, prevHi, foamGain, foamBias, foamDecay));
 }

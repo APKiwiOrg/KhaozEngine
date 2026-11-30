@@ -3,6 +3,8 @@
 #include "audio_tokens.hpp"
 #include "mix_samples.hpp"
 
+#include <limits>
+#include <numbers>
 #include <utility>
 
 namespace khaoz::audio {
@@ -39,7 +41,8 @@ StereoFrame voice_gains(const ClipData& clip, const khaoz_audio_play_desc& setti
     if (clip.channels == mix_channels) {
         return {settings.gain, settings.gain};
     }
-    double pan = 0;
+    double lateral = 0;
+    double front = 1;
     double gain = settings.gain;
     if (settings.positional != 0) {
         const auto offset = Vec3(settings.position) - Vec3(listener.position);
@@ -48,13 +51,25 @@ StereoFrame voice_gains(const ClipData& clip, const khaoz_audio_play_desc& setti
         const auto reference = static_cast<double>(curve.reference_distance);
         const auto clamped = std::clamp(distance, reference, static_cast<double>(curve.max_distance));
         gain *= reference / (reference + static_cast<double>(curve.rolloff_factor) * (clamped - reference));
-        if (distance != 0) {
-            const auto right = Vec3(listener.forward).cross(Vec3(listener.up));
-            pan = std::clamp(offset.dot(right) / (distance * right.length()), -1.0, 1.0);
+        if (distance > std::numeric_limits<float>::epsilon()) {
+            const Vec3 forward(listener.forward);
+            const auto right = forward.cross(Vec3(listener.up));
+            lateral = offset.dot(right) / (distance * right.length());
+            front = offset.dot(forward) / (distance * forward.length());
+            if (front > 0) {
+                constexpr double side = std::numbers::pi / 2;
+                const auto azimuth = std::atan2(lateral, front);
+                const auto widened = std::clamp(1.5 * azimuth, -side, side);
+                const auto horizontal = std::hypot(lateral, front);
+                lateral = horizontal * std::sin(widened);
+                front = horizontal * std::cos(widened);
+            }
         }
     }
-    return {static_cast<float>(gain * std::sqrt((1 - pan) * 0.5)),
-            static_cast<float>(gain * std::sqrt((1 + pan) * 0.5))};
+    // Default speaker stereo uses a directional common gain measured against the incumbent loopback.
+    constexpr double front_weight = 0.09566212;
+    const auto common = 0.5 + front_weight * front;
+    return {static_cast<float>(gain * (common - 0.5 * lateral)), static_cast<float>(gain * (common + 0.5 * lateral))};
 }
 
 } // namespace

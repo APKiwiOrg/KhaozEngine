@@ -5,6 +5,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <stop_token>
 
 namespace khaoz::audio {
 
@@ -48,14 +49,15 @@ class Mp3Stream {
     std::span<const uint8_t> lookahead() noexcept;
     std::optional<Mp3FrameHeader> header_at(size_t offset) noexcept;
     bool skip_leading_id3() noexcept;
-    bool find_free_format_size(const Mp3FrameHeader& candidate, SyncFrames count) noexcept;
-    std::optional<Mp3FrameHeader> find_frame_run() noexcept;
+    bool find_free_format_size(const Mp3FrameHeader& candidate, SyncFrames count,
+                               const std::stop_token& stop = {}) noexcept;
+    std::optional<Mp3FrameHeader> find_frame_run(const std::stop_token& stop = {}) noexcept;
 
   public:
     explicit Mp3Stream(std::unique_ptr<AudioSource> source) : source_(std::move(source)) {}
 
     Mp3Frame first_frame() noexcept;
-    Mp3Frame next_frame() noexcept;
+    Mp3Frame next_frame(const std::stop_token& stop = {}) noexcept;
 };
 
 } // namespace khaoz::audio

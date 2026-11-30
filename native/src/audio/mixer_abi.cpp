@@ -104,7 +104,7 @@ khaoz_status KHAOZ_CALL khaoz_audio_music_start(khaoz_audio_context context, con
         if (!valid_desc(desc) || !valid_path(desc->path_utf8) || !khaoz::audio::valid_gain(desc->gain)) {
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         }
-        return mixer.music_start(khaoz::audio::open_decoder(desc->path_utf8), desc->gain, output);
+        return mixer.music_start(desc->path_utf8, desc->gain, output);
     });
 }
 

@@ -35,6 +35,7 @@ struct Mixer::State {
     std::condition_variable decoder_wake;
     bool closed = false;
     VoiceTable voices;
+    std::stop_source music_request{std::nostopstate};
     std::shared_ptr<MusicTrack> music;
     OutputRing output;
     MixBlock block{};
@@ -54,6 +55,11 @@ struct Mixer::State {
         }
     }
 
+    std::shared_ptr<MusicTrack> retire_music_locked() noexcept {
+        music_request.request_stop();
+        return std::move(music);
+    }
+
     void shutdown() {
         std::shared_ptr<MusicTrack> released;
         {
@@ -62,7 +68,7 @@ struct Mixer::State {
                 return;
             }
             closed = true;
-            released = std::move(music);
+            released = retire_music_locked();
         }
         mixer_wake.notify_one();
         decoder_wake.notify_one();
@@ -156,17 +162,39 @@ Mixer::~Mixer() = default;
 
 void Mixer::close() { state_->shutdown(); }
 
-khaoz_status Mixer::music_start(OpenResult opened, float gain, khaoz_audio_asset_result& result) {
+khaoz_status Mixer::music_start(MusicSource source, float gain, khaoz_audio_asset_result& result) {
     result = {};
     if (!valid_gain(gain)) {
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     }
+    const std::stop_source request;
+    std::shared_ptr<MusicTrack> released;
+    {
+        const std::lock_guard lock(state_->mutex);
+        if (state_->closed) {
+            return KHAOZ_ERROR_STALE_HANDLE;
+        }
+        released = state_->retire_music_locked();
+        state_->music_request = request;
+    }
+    released.reset();
+
+    const auto* path = std::get_if<const char*>(&source);
+    auto opened = path == nullptr ? std::get<OpenResult>(std::move(source)) : open_decoder(*path);
     const auto inspected = inspect_asset(opened, result);
     if (inspected != KHAOZ_OK) {
         return inspected;
     }
-    auto candidate = std::make_shared<MusicTrack>(std::move(opened.decoder), gain);
+    auto candidate = std::make_shared<MusicTrack>(std::move(opened.decoder), gain, request.get_token());
     const auto prime = candidate->read();
+    const std::lock_guard lock(state_->mutex);
+    if (state_->closed) {
+        return KHAOZ_ERROR_STALE_HANDLE;
+    }
+    if (request.stop_requested()) {
+        result.reason = KHAOZ_AUDIO_REASON_SUPERSEDED;
+        return KHAOZ_ERROR_FAULTED;
+    }
     if (prime.decoded.reason != KHAOZ_AUDIO_DECODE_NONE) {
         result.decode_reason = prime.decoded.reason;
         return KHAOZ_ERROR_FAULTED;
@@ -176,13 +204,7 @@ khaoz_status Mixer::music_start(OpenResult opened, float gain, khaoz_audio_asset
         return KHAOZ_ERROR_FAULTED;
     }
     candidate->append(prime);
-    {
-        const std::lock_guard lock(state_->mutex);
-        if (state_->closed) {
-            return KHAOZ_ERROR_STALE_HANDLE;
-        }
-        candidate.swap(state_->music);
-    }
+    state_->music = std::move(candidate);
     state_->decoder_wake.notify_one();
     return KHAOZ_OK;
 }
@@ -193,7 +215,7 @@ khaoz_status Mixer::music_stop() {
     if (state_->closed) {
         return KHAOZ_ERROR_STALE_HANDLE;
     }
-    released = std::move(state_->music);
+    released = state_->retire_music_locked();
     return KHAOZ_OK;
 }
 

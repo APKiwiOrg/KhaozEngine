@@ -64,6 +64,7 @@ internal enum khaoz_audio_reason_code
     KHAOZ_AUDIO_REASON_CLIP_BUDGET = 2,
     KHAOZ_AUDIO_REASON_DETACH = 3,
     KHAOZ_AUDIO_REASON_NOT_POSITIONAL = 4,
+    KHAOZ_AUDIO_REASON_SUPERSEDED = 5,
 }
 
 internal enum khaoz_audio_priority_code

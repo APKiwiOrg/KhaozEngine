@@ -67,7 +67,8 @@ enum khaoz_audio_reason_code {
     KHAOZ_AUDIO_REASON_EMPTY_ASSET = 1,
     KHAOZ_AUDIO_REASON_CLIP_BUDGET = 2,
     KHAOZ_AUDIO_REASON_DETACH = 3,
-    KHAOZ_AUDIO_REASON_NOT_POSITIONAL = 4
+    KHAOZ_AUDIO_REASON_NOT_POSITIONAL = 4,
+    KHAOZ_AUDIO_REASON_SUPERSEDED = 5
 };
 
 typedef uint32_t khaoz_audio_priority;
@@ -180,7 +181,7 @@ typedef struct khaoz_audio_voice_desc {
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_create(const khaoz_audio_context_desc* desc,
                                                      khaoz_audio_context* context);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_destroy(khaoz_audio_context context);
-/* Asset paths are borrowed only during the call. A successful start primes a bounded music block. */
+/* Replaces the incumbent before opening the borrowed path and priming a bounded music block. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_audio_music_start(khaoz_audio_context context,
                                                           const khaoz_audio_music_desc* desc,
                                                           khaoz_audio_asset_result* result);

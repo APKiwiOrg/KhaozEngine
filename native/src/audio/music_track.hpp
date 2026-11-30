@@ -26,7 +26,7 @@ class MusicTrack {
     float gain;
     bool paused = false;
 
-    MusicTrack(std::unique_ptr<Decoder> decoder, float initial_gain);
+    MusicTrack(std::unique_ptr<Decoder> decoder, float initial_gain, const std::stop_token& cancellation);
 
     bool can_decode() const noexcept { return !finished_ && capacity - count_ >= mix_block_frames; }
     MusicBlock read();

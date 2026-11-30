@@ -160,7 +160,8 @@ bool Mp3Stream::skip_leading_id3() noexcept {
     }
 }
 
-bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrames count) noexcept {
+bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrames count,
+                                      const std::stop_token& stop) noexcept {
     const auto window = lookahead();
     const auto minimum = static_cast<size_t>(count);
     if (count == SyncFrames::search && free_format_bytes_ != 0 &&
@@ -172,6 +173,9 @@ bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrame
     size_t best_headers = 0;
     const auto first_size = mp3_header_bytes + candidate.side_info_bytes;
     for (size_t size = first_size; size < mp3_max_frame_bytes && size + candidate.padding < window.size(); ++size) {
+        if (stop.stop_requested()) {
+            return false;
+        }
         const auto run = measure_run(window, candidate, size);
         const auto confirmed = count == SyncFrames::search ? run.complete : run.headers;
         if (confirmed >= minimum && run.headers >= best_headers) {
@@ -186,12 +190,16 @@ bool Mp3Stream::find_free_format_size(const Mp3FrameHeader& candidate, SyncFrame
     return true;
 }
 
-std::optional<Mp3FrameHeader> Mp3Stream::find_frame_run() noexcept {
-    while (peek(mp3_header_bytes).size() >= mp3_header_bytes) {
-        const auto header = header_at(0);
+std::optional<Mp3FrameHeader> Mp3Stream::find_frame_run(const std::stop_token& stop) noexcept {
+    while (!stop.stop_requested()) {
+        const auto bytes = peek(mp3_header_bytes);
+        if (stop.stop_requested() || bytes.size() < mp3_header_bytes) {
+            break;
+        }
+        const auto header = parse_mp3_header(bytes.first<mp3_header_bytes>());
         if (header && (format_.sample_rate == 0 || format_.compatible_with(*header))) {
             if (header->unpadded_bytes == 0) {
-                if (find_free_format_size(*header, SyncFrames::search)) {
+                if (find_free_format_size(*header, SyncFrames::search, stop)) {
                     return header;
                 }
             } else if (measure_run(lookahead(), *header, 0).complete >= static_cast<size_t>(SyncFrames::search)) {
@@ -223,12 +231,21 @@ Mp3Frame Mp3Stream::first_frame() noexcept {
     return next_frame();
 }
 
-Mp3Frame Mp3Stream::next_frame() noexcept {
+Mp3Frame Mp3Stream::next_frame(const std::stop_token& stop) noexcept {
+    if (stop.stop_requested()) {
+        return {};
+    }
     auto header = header_at(0);
+    if (stop.stop_requested()) {
+        return {};
+    }
     if (!header || !format_.compatible_with(*header) ||
         (header->frame_size(free_format_bytes_) == 0 &&
-         !find_free_format_size(*header, SyncFrames::anchored_free_format))) {
-        header = find_frame_run();
+         !find_free_format_size(*header, SyncFrames::anchored_free_format, stop))) {
+        header = find_frame_run(stop);
+    }
+    if (stop.stop_requested()) {
+        return {};
     }
     if (!header) {
         return {.reason = source_->faulted() ? KHAOZ_AUDIO_DECODE_IO_FAULT : KHAOZ_AUDIO_DECODE_NONE};

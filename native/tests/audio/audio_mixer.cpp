@@ -1,9 +1,14 @@
 #include <doctest/doctest.h>
 
+#include "audio/audio_file.hpp"
 #include "audio/mixer.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <vector>
 
 namespace {
 
@@ -159,7 +164,11 @@ TEST_CASE("A detach refusal keeps clip and loops live with a quiesced sink" * do
     const auto first = play(mixer, desc, true);
     blocked = play(mixer, desc, true);
     const auto second = blocked;
-    REQUIRE(mixer.step_mix());
+    constexpr size_t ring_blocks = 4;
+    for (size_t block = 0; block < ring_blocks; ++block) {
+        REQUIRE(mixer.step_mix());
+    }
+    REQUIRE_FALSE(mixer.step_mix());
 
     khaoz_audio_reason reason{};
     CHECK(mixer.loop_stop(second, reason) == KHAOZ_ERROR_FAULTED);
@@ -178,7 +187,7 @@ TEST_CASE("A detach refusal keeps clip and loops live with a quiesced sink" * do
     khaoz_audio_playback stale = 0;
     CHECK(mixer.play(desc, true, stale) == KHAOZ_ERROR_STALE_HANDLE);
 
-    OutputBlock queued{};
+    std::array<float, ring_blocks * std::tuple_size_v<OutputBlock>> queued{};
     mixer.consume(queued);
     CHECK(queued.front() == doctest::Approx(0.125F));
     CHECK(render(mixer).front() == 0);
@@ -228,18 +237,193 @@ TEST_CASE("Only mono SFX spatialize with the listener and captured inverse-dista
     CHECK(rotated[1] == doctest::Approx(0.125F));
 }
 
-TEST_CASE("Music start refuses unusable or empty assets before replacing playback" *
+struct SpeakerCapture {
+    khaoz_audio_vec3 position;
+    float left;
+    float right;
+};
+
+TEST_CASE("Mono SFX match the pinned OpenAL Soft stereo speaker captures" * doctest::test_suite("audio-mixer")) {
+    constexpr std::array captures{
+        SpeakerCapture{{0, 0, -8}, 0.074457765F, 0.074457765F},
+        SpeakerCapture{{2.070552361F, 0, -7.727406610F}, 0.049629822F, 0.097465247F},
+        SpeakerCapture{{4, 0, -6.928203230F}, 0.026761247F, 0.115149587F},
+        SpeakerCapture{{5.656854249F, 0, -5.656854249F}, 0.009333571F, 0.124818511F},
+        SpeakerCapture{{6.928203230F, 0, -4}, 0, 0.125F},
+        SpeakerCapture{{8, 0, 0}, 0, 0.125F},
+        SpeakerCapture{{-8, 0, 0}, 0.125F, 0},
+        SpeakerCapture{{7.727406610F, 0, 2.070552361F}, -0.000965258F, 0.119775467F},
+        SpeakerCapture{{5.656854249F, 0, 5.656854249F}, 0.009850411F, 0.098238751F},
+        SpeakerCapture{{-5.656854249F, 0, 5.656854249F}, 0.098238751F, 0.009850411F},
+        SpeakerCapture{{0, 0, 8}, 0.050542232F, 0.050542232F},
+        SpeakerCapture{{0, 8, 0}, 0.0625F, 0.0625F},
+        SpeakerCapture{{4, 4, -4}, 0.019089794F, 0.113382846F},
+        SpeakerCapture{{0, 0, -1}, 0.148915529F, 0.148915529F},
+        SpeakerCapture{{0, 0, -4}, 0.099277027F, 0.099277027F},
+        SpeakerCapture{{0, 0, -6}, 0.074457765F, 0.074457765F},
+    };
+    Mixer mixer(WorkerMode::manual);
+    auto desc = play_desc(load(mixer, Channels::mono));
+    desc.positional = 1;
+    desc.attenuation = {2, 0.5F, 6};
+    khaoz_audio_reason reason{};
+    for (const auto& capture : captures) {
+        CAPTURE(capture.position.x);
+        CAPTURE(capture.position.y);
+        CAPTURE(capture.position.z);
+        desc.position = capture.position;
+        const auto voice = play(mixer, desc, true);
+        const auto output = render(mixer);
+        CHECK(output[0] == doctest::Approx(capture.left).epsilon(0.000001));
+        CHECK(output[1] == doctest::Approx(capture.right).epsilon(0.000001));
+        REQUIRE(mixer.loop_stop(voice, reason) == KHAOZ_OK);
+    }
+    desc.positional = 0;
+    play(mixer, desc, true);
+    const auto relative = render(mixer);
+    CHECK(relative[0] == doctest::Approx(0.148915529F).epsilon(0.000001));
+    CHECK(relative[1] == doctest::Approx(0.148915529F).epsilon(0.000001));
+}
+
+class FaultyPrime final : public Decoder {
+    Mixer& mixer_;
+    khaoz_audio_music_state& observed_;
+
+  public:
+    FaultyPrime(Mixer& mixer, khaoz_audio_music_state& observed) : mixer_(mixer), observed_(observed) {}
+
+    uint32_t channels() const noexcept override { return 2; }
+    uint32_t sample_rate() const noexcept override { return 48000; }
+
+    ReadResult read(std::span<int16_t>) override {
+        khaoz_audio_status snapshot{};
+        if (mixer_.update({}, snapshot) == KHAOZ_OK) {
+            observed_ = snapshot.music_state;
+        }
+        return {.reason = KHAOZ_AUDIO_DECODE_IO_FAULT};
+    }
+};
+
+TEST_CASE("A failed music replacement stops the incumbent before returning its refusal" *
           doctest::test_suite("audio-mixer")) {
     Mixer mixer(WorkerMode::manual);
     khaoz_audio_asset_result result{};
     REQUIRE(mixer.music_start(pcm(), 0.5F, result) == KHAOZ_OK);
-    CHECK(mixer.music_start({nullptr, KHAOZ_AUDIO_DECODE_MISSING_FILE}, 1, result) == KHAOZ_ERROR_FAULTED);
-    CHECK(result.decode_reason == KHAOZ_AUDIO_DECODE_MISSING_FILE);
-    CHECK(mixer.music_start(pcm(0), 1, result) == KHAOZ_ERROR_FAULTED);
-    CHECK(result.reason == KHAOZ_AUDIO_REASON_EMPTY_ASSET);
-    CHECK(mixer.music_start(pcm(1, Channels::stereo, KHAOZ_AUDIO_DECODE_IO_FAULT), 1, result) == KHAOZ_ERROR_FAULTED);
-    CHECK(result.decode_reason == KHAOZ_AUDIO_DECODE_IO_FAULT);
     CHECK(render(mixer).front() == doctest::Approx(0.125F));
+
+    SUBCASE("missing asset") {
+        CHECK(mixer.music_start(OpenResult{nullptr, KHAOZ_AUDIO_DECODE_MISSING_FILE}, 1, result) ==
+              KHAOZ_ERROR_FAULTED);
+        CHECK(result.decode_reason == KHAOZ_AUDIO_DECODE_MISSING_FILE);
+    }
+    SUBCASE("empty asset") {
+        CHECK(mixer.music_start(pcm(0), 1, result) == KHAOZ_ERROR_FAULTED);
+        CHECK(result.reason == KHAOZ_AUDIO_REASON_EMPTY_ASSET);
+    }
+    SUBCASE("faulty prime") {
+        khaoz_audio_music_state observed = KHAOZ_AUDIO_MUSIC_PLAYING;
+        OpenResult faulty{std::make_unique<FaultyPrime>(mixer, observed)};
+        CHECK(mixer.music_start(std::move(faulty), 1, result) == KHAOZ_ERROR_FAULTED);
+        CHECK(result.decode_reason == KHAOZ_AUDIO_DECODE_IO_FAULT);
+        CHECK(observed == KHAOZ_AUDIO_MUSIC_STOPPED);
+    }
+
+    CHECK(status(mixer).music_state == KHAOZ_AUDIO_MUSIC_STOPPED);
+    CHECK(render(mixer).front() == 0);
+}
+
+enum class InterruptAction : uint8_t { replace, destroy };
+
+struct ScanProbe {
+    InterruptAction action = InterruptAction::replace;
+    bool armed = false;
+    bool interrupted = false;
+    bool past_interrupt = false;
+    bool released = false;
+    khaoz_status control_result = KHAOZ_ERROR_INTERNAL;
+};
+
+class DamagedMp3Source final : public AudioSource {
+    static constexpr size_t suffix_bytes = size_t{128} * 1024;
+    Mixer& mixer_;
+    ScanProbe& probe_;
+    std::vector<char> prefix_;
+    size_t offset_ = 0;
+
+  public:
+    DamagedMp3Source(Mixer& mixer, ScanProbe& probe, std::vector<char> prefix)
+        : mixer_(mixer), probe_(probe), prefix_(std::move(prefix)) {}
+
+    ~DamagedMp3Source() override { probe_.released = true; }
+
+    size_t read(void* destination, size_t size, size_t count) noexcept override {
+        const auto length = prefix_.size() + suffix_bytes;
+        const auto items = size == 0 ? 0 : std::min(count, (length - offset_) / size);
+        const auto bytes = items * size;
+        if (bytes == 0) {
+            return 0;
+        }
+        std::memset(destination, 0, bytes);
+        const auto start = offset_;
+        offset_ += bytes;
+        if (start < prefix_.size()) {
+            std::memcpy(destination, prefix_.data() + start, std::min(bytes, prefix_.size() - start));
+        } else if (probe_.interrupted) {
+            probe_.past_interrupt = true;
+        } else if (probe_.armed) {
+            probe_.interrupted = true;
+            if (probe_.action == InterruptAction::destroy) {
+                mixer_.close();
+                khaoz_audio_status snapshot{};
+                probe_.control_result = mixer_.update({}, snapshot);
+            } else {
+                khaoz_audio_asset_result result{};
+                probe_.control_result = mixer_.music_start(pcm(), 0.5F, result);
+            }
+        }
+        return items;
+    }
+
+    bool seek(int64_t, SeekOrigin) noexcept override { return false; }
+    int64_t tell() noexcept override { return static_cast<int64_t>(offset_); }
+    bool faulted() const noexcept override { return false; }
+};
+
+TEST_CASE("Superseding an MP3 during resync abandons the damaged suffix" * doctest::test_suite("audio-mixer")) {
+    ScanProbe probe;
+    Mixer mixer(WorkerMode::manual);
+    SUBCASE("replacement") { probe.action = InterruptAction::replace; }
+    SUBCASE("destroy") { probe.action = InterruptAction::destroy; }
+
+    std::ifstream file("fixtures/mono.mp3", std::ios::binary);
+    REQUIRE(file.is_open());
+    std::vector<char> prefix{std::istreambuf_iterator<char>{file}, {}};
+    REQUIRE_FALSE(prefix.empty());
+    auto opened = open_decoder("damaged.mp3", std::make_unique<DamagedMp3Source>(mixer, probe, std::move(prefix)));
+    khaoz_audio_asset_result result{};
+    REQUIRE(mixer.music_start(std::move(opened), 1, result) == KHAOZ_OK);
+
+    probe.armed = true;
+    for (size_t block = 0; !probe.interrupted && block < 64; ++block) {
+        mixer.step_decode();
+        if (!probe.interrupted) {
+            render(mixer);
+        }
+    }
+    REQUIRE(probe.interrupted);
+    CHECK_FALSE(probe.past_interrupt);
+    CHECK(probe.released);
+    if (probe.action == InterruptAction::replace) {
+        REQUIRE(probe.control_result == KHAOZ_OK);
+        REQUIRE(mixer.step_decode());
+        CHECK(render(mixer).back() == doctest::Approx(-0.25F));
+        CHECK(render(mixer).back() == doctest::Approx(-0.25F));
+        CHECK(status(mixer).music_state == KHAOZ_AUDIO_MUSIC_PLAYING);
+        mixer.close();
+    } else {
+        CHECK(probe.control_result == KHAOZ_ERROR_STALE_HANDLE);
+    }
+    CHECK_FALSE(mixer.step_decode());
 }
 
 TEST_CASE("Music pause, underrun and normal EOF preserve queued source PCM" * doctest::test_suite("audio-mixer")) {
@@ -286,7 +470,7 @@ TEST_CASE("A late music fault preserves decoded samples before exposing the faul
 TEST_CASE("Music resampling keeps its fractional position across decode blocks" * doctest::test_suite("audio-mixer")) {
     Mixer mixer(WorkerMode::manual);
     khaoz_audio_asset_result result{};
-    REQUIRE(mixer.music_start({std::make_unique<RampPcm>()}, 1, result) == KHAOZ_OK);
+    REQUIRE(mixer.music_start(OpenResult{std::make_unique<RampPcm>()}, 1, result) == KHAOZ_OK);
     const auto first = render(mixer);
     CHECK(first[0] == 0);
     CHECK(first[2] == doctest::Approx(0.0009765625F));
@@ -384,7 +568,10 @@ TEST_CASE("The threaded audio ABI owns tokens and controls without a device" * d
     CHECK(snapshot.device_available == 0);
     CHECK(snapshot.active_loops == 1);
     CHECK(snapshot.music_state == KHAOZ_AUDIO_MUSIC_PAUSED);
-    REQUIRE(khaoz_audio_music_stop(owner.id) == KHAOZ_OK);
+    auto missing = track;
+    missing.path_utf8 = "fixtures/missing.ogg";
+    CHECK(khaoz_audio_music_start(owner.id, &missing, &result) == KHAOZ_ERROR_FAULTED);
+    CHECK(result.decode_reason == KHAOZ_AUDIO_DECODE_MISSING_FILE);
     REQUIRE(khaoz_audio_clip_unload(owner.id, clip.clip, &reason) == KHAOZ_OK);
     CHECK(khaoz_audio_loop_stop(owner.id, loop, &reason) == KHAOZ_ERROR_STALE_HANDLE);
     REQUIRE(khaoz_audio_update(owner.id, nullptr, &snapshot) == KHAOZ_OK);

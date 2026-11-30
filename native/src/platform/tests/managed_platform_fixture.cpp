@@ -33,6 +33,14 @@ struct WheelSample {
     int32_t copies;
 };
 
+struct BoundsSample {
+    uint32_t window;
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+};
+
 struct GestureSample {
     uint32_t window;
     uint32_t kind;
@@ -93,6 +101,14 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_fullscreen(SDL_WindowID id, int ful
     return SDL_SendWindowEvent(SDL_GetWindowFromID(id),
                                fullscreen != 0 ? SDL_EVENT_WINDOW_ENTER_FULLSCREEN : SDL_EVENT_WINDOW_LEAVE_FULLSCREEN,
                                0, 0)
+               ? 1
+               : 0;
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_restore_bounds(const BoundsSample* sample) {
+    SDL_Window* window = SDL_GetWindowFromID(sample->window);
+    return SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, sample->x, sample->y) &&
+                   SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, sample->width, sample->height)
                ? 1
                : 0;
 }

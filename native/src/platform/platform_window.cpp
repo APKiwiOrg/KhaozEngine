@@ -67,7 +67,13 @@ khaoz_platform_metrics Window::metrics() {
 bool show_window(SDL_Window* window, bool activate) {
     if (!SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, activate ? "1" : "0", SDL_HINT_OVERRIDE))
         return false;
-    return SDL_ShowWindow(window);
+    const auto deferred_flags = SDL_WINDOW_HIDDEN | SDL_WINDOW_FULLSCREEN;
+    const bool deferred_fullscreen = (SDL_GetWindowFlags(window) & deferred_flags) == deferred_flags;
+    if (!SDL_ShowWindow(window))
+        return false;
+    // SDL submits a hidden fullscreen request when it shows the window.
+    return !deferred_fullscreen || SDL_SyncWindow(window) ||
+           SDL_SetError("The window did not finish its fullscreen transition on show");
 }
 
 bool set_fullscreen(SDL_Window* window, bool enabled) {
@@ -83,11 +89,12 @@ bool set_fullscreen(SDL_Window* window, bool enabled) {
     if (!SDL_SetWindowFullscreen(window, enabled))
         return false;
 
-    const auto flags = SDL_GetWindowFlags(window);
-    // SDL applies hidden requests on show. A visible leave must complete before the host restores geometry.
-    if ((flags & SDL_WINDOW_HIDDEN) == 0 && ((flags & SDL_WINDOW_FULLSCREEN) != 0) != enabled) {
-        if (!SDL_SyncWindow(window) || ((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0) != enabled)
+    // Geometry depends on the compositor's accepted fullscreen state.
+    if ((SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN) == 0) {
+        if (!SDL_SyncWindow(window))
             return SDL_SetError("The window did not complete its fullscreen transition");
+        if (((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0) != enabled)
+            return SDL_SetError("The window manager declined the fullscreen transition");
     }
     return enabled || SDL_SetWindowFullscreenMode(window, nullptr);
 }

@@ -32,18 +32,41 @@ KHAOZ_API int KHAOZ_CALL ke_platform_fixture_enable_fullscreen_controls(void) {
     return 1;
 }
 
+static SDL_Window* pending_entry;
+static bool accepts_entry;
+
 static SDL_FullscreenResult defer_entry(SDL_VideoDevice* device, SDL_Window* window, SDL_VideoDisplay* display,
                                         SDL_FullscreenOp operation) {
     (void)device;
-    (void)window;
     (void)display;
-    return operation == SDL_FULLSCREEN_OP_LEAVE ? SDL_FULLSCREEN_SUCCEEDED : SDL_FULLSCREEN_PENDING;
+    if (operation == SDL_FULLSCREEN_OP_LEAVE) {
+        pending_entry = NULL;
+        return SDL_FULLSCREEN_SUCCEEDED;
+    }
+
+    pending_entry = window;
+    return SDL_FULLSCREEN_PENDING;
 }
 
-KHAOZ_API int KHAOZ_CALL ke_platform_fixture_defer_fullscreen_entry(void) {
+static bool settle_entry(SDL_VideoDevice* device, SDL_Window* window) {
+    (void)device;
+    if (pending_entry == window) {
+        pending_entry = NULL;
+        if (accepts_entry)
+            return SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_ENTER_FULLSCREEN, 0, 0);
+    }
+    return true;
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_defer_fullscreen_entry(int accept) {
     const char* driver = SDL_GetCurrentVideoDriver();
     if (driver == NULL || SDL_strcmp(driver, "offscreen") != 0)
         return 0;
-    SDL_GetVideoDevice()->SetWindowFullscreen = defer_entry;
+
+    SDL_VideoDevice* device = SDL_GetVideoDevice();
+    accepts_entry = accept != 0;
+    pending_entry = NULL;
+    device->SetWindowFullscreen = defer_entry;
+    device->SyncWindow = settle_entry;
     return 1;
 }

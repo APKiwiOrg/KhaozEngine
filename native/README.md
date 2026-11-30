@@ -79,8 +79,9 @@ and scroll momentum hints before video initialization. If SDL selects Cocoa, the
 overrides before creating the first window, including when another part of the process created NSApp first.
 
 The fullscreen metrics flag reflects the state SDL updates on enter and leave events. The managed window
-uses it to reconcile OS changes, including after input loss. Visible mode requests synchronize with SDL
-when the driver defers a transition, so geometry can be restored after a leave completes.
+uses it to reconcile OS changes, including after input loss. Visible fullscreen requests synchronize with SDL
+before applying geometry. Showing a window with a deferred request also synchronizes so the host can read
+the accepted mode or restore the previous one if the compositor declines entry.
 
 Clipboard calls use SDL text transport on the UI owner thread. Clipboard reads return the number of UTF-8
 bytes including NUL and copy nothing if the caller's buffer is too small. A fresh SDL error accompanying

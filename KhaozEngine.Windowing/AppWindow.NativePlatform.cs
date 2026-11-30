@@ -155,6 +155,7 @@ public sealed partial class AppWindow
         khaoz_platform_result result;
         CheckNative(khaoz_platform_window_show(NativeWindow, _launch.Hints.FocusOnShow ? 1u : 0u, &result),
             result, "show window");
+        ResolveNativeFullscreenOnShow();
     }
 
     unsafe void RequestNativeForeground()

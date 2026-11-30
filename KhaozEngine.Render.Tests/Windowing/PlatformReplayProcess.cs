@@ -42,7 +42,8 @@ internal static class PlatformReplayProcess
             case "fullscreen-stale-bounds": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, resizeBeforeEntry: true); break;
             case "fullscreen-size-only": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, overridePosition: false); break;
             case "fullscreen-position-only": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, overrideSize: false); break;
-            case "fullscreen-hidden-engine": AppWindowDisposalTests.ReplayDeferredEngineFullscreen(); break;
+            case "fullscreen-hidden-engine": AppWindowDisposalTests.ReplayDeferredEngineFullscreen(accepted: true); break;
+            case "fullscreen-declined-engine": AppWindowDisposalTests.ReplayDeferredEngineFullscreen(accepted: false); break;
             case "fullscreen-engine": AppWindowDisposalTests.ReplayEngineFullscreen(); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
@@ -96,7 +97,9 @@ internal static class PlatformReplayProcess
     }
 
     internal static void Minimized(uint window, bool minimized) => Assert.Equal(1, SetMinimized(window, minimized ? 1 : 0));
-    internal static void DeferFullscreenEntry() => Assert.Equal(1, SetDeferredFullscreenEntry());
+    internal static void DeferFullscreenEntry(bool accepted) => Assert.Equal(1, SetDeferredFullscreenEntry(accepted ? 1 : 0));
+    internal static void RestoreCompositorBounds(uint window, int x, int y, int width, int height) =>
+        Assert.Equal(1, SetCompositorBounds(new BoundsSample(window, x, y, width, height)));
     internal static void EnableFullscreenControls() => Assert.Equal(1, SetupFullscreenControls());
     internal static void Fullscreen(uint window, bool fullscreen) =>
         Assert.Equal(1, SetFullscreen(window, fullscreen ? 1 : 0));
@@ -114,6 +117,16 @@ internal static class PlatformReplayProcess
     internal static void DetachPad(uint id) => Assert.Equal(1, RemovePad(id));
 
     internal static void Gesture(in GestureSample sample) => Assert.Equal(1, PostGesture(sample));
+
+    [StructLayout(LayoutKind.Sequential)]
+    readonly struct BoundsSample(uint window, int x, int y, int width, int height)
+    {
+        public readonly uint Window = window;
+        public readonly int X = x;
+        public readonly int Y = y;
+        public readonly int Width = width;
+        public readonly int Height = height;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly struct GestureSample(uint window, PointerGestureSample sample)
@@ -183,7 +196,10 @@ internal static class PlatformReplayProcess
     static extern int SetFocus(uint window);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_defer_fullscreen_entry", CallingConvention = CallingConvention.Cdecl)]
-    static extern int SetDeferredFullscreenEntry();
+    static extern int SetDeferredFullscreenEntry(int accepted);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_restore_bounds", CallingConvention = CallingConvention.Cdecl)]
+    static extern int SetCompositorBounds(in BoundsSample sample);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_enable_fullscreen_controls", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetupFullscreenControls();

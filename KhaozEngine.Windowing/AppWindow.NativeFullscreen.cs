@@ -9,7 +9,6 @@ public sealed partial class AppWindow
 {
     WindowMode _nativeModeBeforeFullscreen;
     bool _nativeFullscreenObserved;
-    bool _nativeFullscreenEntryPending;
     bool _nativeRestoreSizeOnExit;
     bool _nativeRestorePositionOnExit;
 
@@ -19,11 +18,18 @@ public sealed partial class AppWindow
         CheckNative(khaoz_platform_window_set_fullscreen(NativeWindow, fullscreen ? 1u : 0u, &result),
             result, fullscreen ? "enter fullscreen" : "leave fullscreen");
         var metrics = ReadNativeMetrics();
-        bool visible = HasNativeFlag(metrics, KHAOZ_PLATFORM_WINDOW_VISIBLE);
         // SDL includes pending fullscreen flags in its hidden-window metrics.
-        _nativeFullscreenEntryPending = fullscreen && !visible;
-        if (visible)
+        if (HasNativeFlag(metrics, KHAOZ_PLATFORM_WINDOW_VISIBLE))
             _nativeFullscreenObserved = HasNativeFlag(metrics, KHAOZ_PLATFORM_WINDOW_FULLSCREEN);
+    }
+
+    void ResolveNativeFullscreenOnShow()
+    {
+        if (_windowMode != WindowMode.ExclusiveFullscreen) return;
+        var metrics = ReadNativeMetrics();
+        _nativeFullscreenObserved = HasNativeFlag(metrics, KHAOZ_PLATFORM_WINDOW_FULLSCREEN);
+        if (!_nativeFullscreenObserved)
+            RestoreNativeFullscreenMode(metrics.bounds);
     }
 
     void RememberNativeFullscreenReturn()
@@ -38,15 +44,6 @@ public sealed partial class AppWindow
         // SDL clears fullscreen on unmap and reapplies it when the window returns.
         if (_nativeClosed || _minimized || !HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_VISIBLE)) return;
         bool fullscreen = HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FULLSCREEN);
-        if (_nativeFullscreenEntryPending)
-        {
-            if (fullscreen)
-            {
-                _nativeFullscreenEntryPending = false;
-                _nativeFullscreenObserved = true;
-            }
-            return;
-        }
         if (fullscreen == _nativeFullscreenObserved) return;
         _nativeFullscreenObserved = fullscreen;
         if (fullscreen == (_windowMode == WindowMode.ExclusiveFullscreen)) return;
@@ -58,17 +55,21 @@ public sealed partial class AppWindow
             return;
         }
 
+        RestoreNativeFullscreenMode(_nativeMetrics.bounds);
+    }
+
+    void RestoreNativeFullscreenMode(in khaoz_platform_rect bounds)
+    {
         _windowMode = _nativeModeBeforeFullscreen;
-        if (_windowMode == WindowMode.Windowed) RestoreNativeWindowedGeometry();
+        if (_windowMode == WindowMode.Windowed) RestoreNativeWindowedGeometry(bounds);
         else ApplyWindowMode(_windowMode);
         _nativeMetrics = ReadNativeMetrics();
     }
 
-    void RestoreNativeWindowedGeometry()
+    void RestoreNativeWindowedGeometry(in khaoz_platform_rect bounds)
     {
         SetNativeWindowBorder(true);
         // SDL restores compositor-owned bounds on exit. Only explicit fullscreen edits override them.
-        var bounds = _nativeMetrics.bounds;
         if (_nativeRestoreSizeOnExit) SetWindowSize(_windowedSize.X, _windowedSize.Y);
         else if (bounds.width > 0 && bounds.height > 0)
             _windowedSize = new Vector2D<int>(bounds.width, bounds.height);

@@ -372,6 +372,7 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("fullscreen-size-only")]
     [InlineData("fullscreen-position-only")]
     [InlineData("fullscreen-hidden-engine")]
+    [InlineData("fullscreen-declined-engine")]
     public Task Native_fullscreen_reports_actual_mode_and_restores_geometry(string scenario) => Run(scenario);
 
     internal static void ReplayNativeFullscreen(WindowMode previous, bool resizeBeforeEntry = false,
@@ -407,12 +408,14 @@ public sealed partial class AppWindowDisposalTests
                     if (!resizeBeforeEntry && overridePosition) window.MoveTo(43, 59);
                     Assert.Equal((original.Width, original.Height), (window.WindowWidth, window.WindowHeight));
                     Fullscreen(id, false);
+                    if (overridePosition != overrideSize)
+                        RestoreCompositorBounds(id, 57, 73, 117, 83);
                     break;
                 case 2:
                     Assert.Equal(previous, window.CurrentDisplay.WindowMode);
                     var restored = window.CurrentDisplay;
-                    var windowedBounds = (overridePosition ? 43 : 31, overridePosition ? 59 : 47,
-                        overrideSize ? 103 : 91, overrideSize ? 79 : 67);
+                    var windowedBounds = (overridePosition ? 43 : 57, overridePosition ? 59 : 73,
+                        overrideSize ? 103 : 117, overrideSize ? 79 : 83);
                     Assert.Equal(previous == WindowMode.Windowed ? windowedBounds
                         : (original.X, original.Y, original.Width, original.Height),
                         (restored.X, restored.Y, restored.Width, restored.Height));
@@ -426,14 +429,28 @@ public sealed partial class AppWindowDisposalTests
         Assert.Equal(3, step);
     }
 
-    internal static void ReplayDeferredEngineFullscreen()
+    internal static void ReplayDeferredEngineFullscreen(bool accepted)
     {
         using var window = CreateWindow("deferred fullscreen");
         EnableFullscreenControls();
-        DeferFullscreenEntry();
+        DeferFullscreenEntry(accepted);
         window.WindowMode = WindowMode.ExclusiveFullscreen;
         window.Resize(103, 79);
         window.MoveTo(43, 59);
+        window.Show();
+
+        if (!accepted)
+        {
+            Assert.Equal(WindowMode.Windowed, window.WindowMode);
+            Assert.Equal(WindowMode.Windowed, window.CurrentDisplay.WindowMode);
+            Assert.Equal((43, 59, 103, 79), (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+            window.Resize(113, 87);
+            Assert.Equal((113, 87), (window.WindowWidth, window.WindowHeight));
+            var refusal = Assert.Throws<NativeWindowException>(() => { window.WindowMode = WindowMode.ExclusiveFullscreen; });
+            Assert.Equal(WindowPlatformFailureReason.OperationFailed, refusal.Reason);
+            return;
+        }
+
         uint id = Window("deferred fullscreen");
         int step = 0;
         window.Run(_ =>
@@ -442,13 +459,9 @@ public sealed partial class AppWindowDisposalTests
             {
                 case 0:
                     Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
-                    Fullscreen(id, true);
-                    break;
-                case 1:
-                    Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
                     Fullscreen(id, false);
                     break;
-                case 2:
+                case 1:
                     var restored = window.CurrentDisplay;
                     Assert.Equal(WindowMode.Windowed, restored.WindowMode);
                     Assert.Equal((43, 59, 103, 79), (restored.X, restored.Y, restored.Width, restored.Height));
@@ -457,7 +470,7 @@ public sealed partial class AppWindowDisposalTests
                 default: throw new InvalidOperationException("Unexpected deferred fullscreen frame.");
             }
         });
-        Assert.Equal(3, step);
+        Assert.Equal(2, step);
     }
 
     internal static void ReplayEngineFullscreen()

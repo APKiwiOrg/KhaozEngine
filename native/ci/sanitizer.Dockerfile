@@ -3,7 +3,8 @@ ARG DOMAINS
 COPY scripts/install-linux-build-packages.sh /tmp/khaoz-native/scripts/
 COPY ci/linux-lint-packages/ /tmp/khaoz-native/ci/linux-lint-packages/
 RUN --mount=type=bind,from=host-ca,source=ca-certificates.crt,target=/run/bootstrap-ca.crt \
-    sed -i 's|^URIs: .*|URIs: https://snapshot.ubuntu.com/ubuntu/20261129T000000Z/|' /etc/apt/sources.list.d/ubuntu.sources \
+    printf 'Acquire::Retries "10";\n' > /etc/apt/apt.conf.d/80-khaoz-retries \
+    && sed -i 's|^URIs: .*|URIs: https://snapshot.ubuntu.com/ubuntu/20261129T000000Z/|' /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get -o Acquire::https::CaInfo=/run/bootstrap-ca.crt -o Acquire::Check-Valid-Until=false update \
     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::https::CaInfo=/run/bootstrap-ca.crt \
         install -y --no-install-recommends ca-certificates clang-18 cmake g++ git libclang-rt-18-dev ninja-build python3-venv \

@@ -5,6 +5,7 @@
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateProgramFile>false</GenerateProgramFile>
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)../KhaozEngine.Game.Tests/AllocationMeasurement.runsettings</RunSettingsFilePath>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
@@ -49,4 +50,5 @@
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>
   </Target>
+  <Import Project="../test-shared/AllocationMeasurement.props" />
 </Project>

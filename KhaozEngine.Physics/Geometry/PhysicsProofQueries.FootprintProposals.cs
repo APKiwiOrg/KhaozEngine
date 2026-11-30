@@ -12,7 +12,6 @@ internal static partial class PhysicsProofQueries
     {
         var axis = new DownwardProposal(request.AxisProposal);
         var foot = new DownwardProposal(request.FootProposal);
-        var sweep = new CapsuleSweepProofScratch();
         var sweepWork = new CapsuleSweepWork();
         int work = candidates.Length;
         ReadOnlySpan<double> low = [bounds.Lower.X, bounds.Lower.Y, bounds.Lower.Z];
@@ -28,8 +27,8 @@ internal static partial class PhysicsProofQueries
             if (CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
                 low, high, 0, footprint: true, ref work) != CapsuleFeatureStatus.Complete)
                 return false;
-            if ((axisRelevant && !axis.Collect(leaf, scratch, sweep, ref sweepWork)) ||
-                (footRelevant && !foot.Collect(leaf, scratch, sweep, ref sweepWork))) return false;
+            if ((axisRelevant && !axis.Collect(leaf, scratch, ref sweepWork)) ||
+                (footRelevant && !foot.Collect(leaf, scratch, ref sweepWork))) return false;
         }
 
         scratch.RecycleProposalGeometry();
@@ -68,13 +67,12 @@ internal static partial class PhysicsProofQueries
                 dx.Square().Add(dz.Square()).Lower <= _radiusSquared;
         }
 
-        internal bool Collect(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch,
-            CapsuleSweepProofScratch sweep, ref CapsuleSweepWork work)
+        internal bool Collect(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch, ref CapsuleSweepWork work)
         {
             bool identityBox = leaf.Represented is BoxShape && IdentityBox(leaf);
             bool needsInitialContact = false, exactLeafStart = false, earlierLeafContact = false;
             if (_initial.Intersects(leaf.Bounds) &&
-                !ClassifyStart(leaf, identityBox, sweep, ref work, out needsInitialContact)) return false;
+                !ClassifyStart(leaf, identityBox, scratch, ref work, out needsInitialContact)) return false;
             if (_invalidStart) return true;
             foreach (var polygon in scratch.Polygons)
             {
@@ -93,7 +91,7 @@ internal static partial class PhysicsProofQueries
         }
 
         bool ClassifyStart(in AdmittedColliderLeaf leaf, bool identityBox,
-            CapsuleSweepProofScratch sweep, ref CapsuleSweepWork work, out bool needsInitialContact)
+            SupportFootprintProof scratch, ref CapsuleSweepWork work, out bool needsInitialContact)
         {
             needsInitialContact = false;
             if (identityBox && leaf.Represented is BoxShape box)
@@ -105,6 +103,7 @@ internal static partial class PhysicsProofQueries
             var dimensions = new CapsuleQueryDimensions(_proposal.Probe.Radius, _proposal.Probe.Length);
             var pose = _proposal.Start.Position;
             var filter = QueryFilter.StaticsOnly with { CullBackFaces = true };
+            var sweep = scratch.ProposalSweep;
             var stationary = SweepLeaf(leaf, dimensions, pose, Vector3.Zero, filter, ref work, sweep);
             if (stationary.Status == CapsuleSweepStatus.Clear) return true;
             if (stationary.Status == CapsuleSweepStatus.Unresolved) return false;

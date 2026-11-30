@@ -362,6 +362,8 @@ The owner and its selected views expose the shared certified sweep, capsule feat
 and support footprint proofs. Contact queries reconstruct signed samples from the installed leaves and
 their finite features. Ambiguous configurations and exhausted work limits refuse without publishing a
 prefix. Footprint proposals reconstruct the first contact from the selected represented features.
+Jolt footprint queries reuse proof and geometry scratch on the querying thread. Proposal start checks
+initialize the exact sweep workspace on first use of the general sweep route.
 Ordinary cast tolerances do not supply proof evidence. An exact endpoint contact is part of
 the closed proposal path. Support and closest-feature proofs carry authored addresses as internal
 evidence alongside the public result IDs. Both backends map cooked hull faces, edges and vertices

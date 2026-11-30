@@ -24,8 +24,11 @@ internal static class WaterOpticsQuotientDxbc
     internal static void RejectCorruptedQuotient(string listing) => Prove(listing, proof =>
     {
         foreach (var update in proof.QuotientUpdates)
-            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Verify(WithTwoBitShift(listing, update)));
-        var overwritten = listing.Insert(proof.Latch.Start, $"\n  mov {proof.Slot}, l(0)\n");
+        {
+            string mutant = WithTwoBitShift(listing, update);
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Verify(mutant));
+        }
+        var overwritten = ReplaceInstruction(listing, proof.Latch, $"\n  mov {proof.Slot}, l(0)\n" + proof.Latch.Text);
         Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Verify(overwritten));
         return true;
     });
@@ -36,16 +39,21 @@ internal static class WaterOpticsQuotientDxbc
     static string WithTwoBitShift(string listing, Doubling doubling)
     {
         var instruction = doubling.Instruction;
-        int end = instruction.Start + instruction.Text.Length;
         if (doubling.ScaleOperand is not { } operand)
         {
             string lane = instruction.WriteRegister(doubling.Lane);
-            return listing.Insert(end, $"\n  ishl {lane}, {lane}, l(1)\n");
+            return ReplaceInstruction(listing, instruction, instruction.Text + $"\n  ishl {lane}, {lane}, l(1)\n");
         }
 
-        string changed = instruction.WithLiteralAt(operand, doubling.Lane, doubling.BadScale);
-        Assert.NotEqual(instruction.Text, changed);
-        return listing[..instruction.Start] + changed + listing[end..];
+        return ReplaceInstruction(listing, instruction, instruction.WithLiteralAt(operand, doubling.Lane, doubling.BadScale));
+    }
+
+    static string ReplaceInstruction(string listing, Instruction target, string replacement)
+    {
+        Assert.True(listing.AsSpan(target.Start).StartsWith(target.Text, StringComparison.Ordinal),
+            $"DXBC mutation instruction was not found at its recorded offset: {target.Op}");
+        Assert.NotEqual(target.Text, replacement);
+        return listing[..target.Start] + replacement + listing[(target.Start + target.Text.Length)..];
     }
 
     sealed record Doubling(Instruction Instruction, int Lane, int InputOperand, int? ScaleOperand,
@@ -444,8 +452,12 @@ internal static class WaterOpticsQuotientDxbc
                 terms = Enumerable.Repeat(terms[0], 4).ToArray();
             int selected = OperandLane(terms.Length, lane);
             terms[selected] = Regex.Replace(terms[selected], @"\S+", replacement);
-            var argument = Operands.Matches(Text[OperandStart..])[operand];
-            int start = OperandStart + argument.Index + argument.Value.IndexOf(Arguments[operand], StringComparison.Ordinal);
+            var arguments = Operands.Matches(Text[OperandStart..]);
+            Assert.InRange(operand, 0, arguments.Count - 1);
+            var argument = arguments[operand];
+            int operandOffset = argument.Value.IndexOf(Arguments[operand], StringComparison.Ordinal);
+            Assert.True(operandOffset >= 0, $"DXBC mutation operand {operand} was not found in {Op}.");
+            int start = OperandStart + argument.Index + operandOffset;
             return Text[..start] + $"l({string.Join(",", terms)})" + Text[(start + Arguments[operand].Length)..];
         }
 

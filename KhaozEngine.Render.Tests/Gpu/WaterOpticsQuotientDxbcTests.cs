@@ -50,31 +50,45 @@ public sealed class WaterOpticsQuotientDxbcTests
     [InlineData(Shift, "ishl r0.xy, r0.xyzw, l(1, 2, 0, 0)")]
     public void RejectsBrokenQuotientRegisterFlow(string original, string replacement)
     {
-        WaterOpticsQuotientDxbc.Verify(Listing);
-        string mutant = Listing.Replace(original, replacement, StringComparison.Ordinal);
-        Assert.NotEqual(Listing, mutant);
+        string fixture = NormalizeFixture(Listing);
+        WaterOpticsQuotientDxbc.Verify(fixture);
+        string mutant = ReplaceSequence(fixture, original, replacement);
         Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => WaterOpticsQuotientDxbc.Verify(mutant));
     }
 
     [Fact]
     public void QuotientMutationChangesOnlyItsLaneInAPackedShift()
     {
-        string mutant = WaterOpticsQuotientDxbc.WithTwoBitShift(Listing);
-        Assert.Equal(Listing.Replace(Shift, "ishl r0.xy, r0.xyzw, l(1, 2, 0, 0)", StringComparison.Ordinal), mutant);
+        string fixture = NormalizeFixture(Listing);
+        string expected = ReplaceSequence(fixture, Shift, "ishl r0.xy, r0.xyzw, l(1, 2, 0, 0)");
+        Assert.Equal(expected, WaterOpticsQuotientDxbc.WithTwoBitShift(fixture));
     }
 
     [Theory]
-    [InlineData("iadd r0.y, r0.y, r0.y\n    or r0.y, r0.y, r3.z")]
-    [InlineData("imad r0.y, r0.y, l(2), r3.z")]
-    [InlineData("bfi r0.y, l(31), l(1), r0.y, r3.z")]
-    public void AcceptsAnEquivalentQuotientDoubling(string update)
+    [InlineData("iadd r0.y, r0.y, r0.y\n    or r0.y, r0.y, r3.z", false)]
+    [InlineData("imad r0.y, r0.y, l(2), r3.z", false)]
+    [InlineData("bfi r0.y, l(31), l(1), r0.y, r3.z", false)]
+    [InlineData("imad r0.y, r0.y, l(2), r3.z", true)]
+    public void AcceptsAnEquivalentQuotientDoubling(string update, bool crlf)
     {
-        string shader = Listing.Replace(Shift + "\n    and r3.z, r3.z, l(1)\n    or r0.y, r0.y, r3.z",
-            "ishl r0.x, r0.x, l(1)\n    and r3.z, r3.z, l(1)\n    " + update, StringComparison.Ordinal);
-        Assert.NotEqual(Listing, shader);
+        string fixture = NormalizeFixture(crlf ? Listing.ReplaceLineEndings("\r\n") : Listing);
+        string shader = ReplaceSequence(fixture, Shift + "\n    and r3.z, r3.z, l(1)\n    or r0.y, r0.y, r3.z",
+            "ishl r0.x, r0.x, l(1)\n    and r3.z, r3.z, l(1)\n    " + update);
         WaterOpticsQuotientDxbc.Verify(shader);
-        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => WaterOpticsQuotientDxbc.Verify(
-            WaterOpticsQuotientDxbc.WithTwoBitShift(shader)));
+        string mutant = WaterOpticsQuotientDxbc.WithTwoBitShift(shader);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => WaterOpticsQuotientDxbc.Verify(mutant));
+    }
+
+    static string NormalizeFixture(string fixture) => fixture.ReplaceLineEndings("\n");
+
+    static string ReplaceSequence(string fixture, string target, string replacement)
+    {
+        int start = fixture.IndexOf(target, StringComparison.Ordinal);
+        Assert.True(start >= 0, $"DXBC mutation target was not found: {target}");
+        int end = start + target.Length;
+        Assert.Equal(-1, fixture.IndexOf(target, end, StringComparison.Ordinal));
+        Assert.NotEqual(target, replacement);
+        return fixture[..start] + replacement + fixture[end..];
     }
 
     [Fact]
@@ -87,6 +101,6 @@ public sealed class WaterOpticsQuotientDxbcTests
     {
         string path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "water-optics-dxbc", "triangle.fxcasm");
         // The log captures the inner loop and the remainder of the interpolation body.
-        return "ps_5_0\nloop\n" + File.ReadAllText(path).ReplaceLineEndings("\n") + "endloop\n";
+        return "ps_5_0\nloop\n" + NormalizeFixture(File.ReadAllText(path)) + "endloop\n";
     }
 }

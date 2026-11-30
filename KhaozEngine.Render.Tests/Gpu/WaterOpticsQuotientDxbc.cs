@@ -15,8 +15,10 @@ internal static class WaterOpticsQuotientDxbc
         None = 0, Quotient = 1, Remainder = 2, QuotientShift = 4, RemainderShift = 8,
         Compare = 16, Difference = 32, QuotientBit = 64, Sticky = 128, Tail = 256,
         Mantissa = 512, Half = 1024, Odd = 2048, Rounded = 4096, Fraction = 8192,
-        Packed = 16384, Selected = 32768, LostSelection = 65536,
+        Packed = 16384, Selected = 32768, Entry = 65536,
         Divisor = 131072, QuotientStep = 262144, StickyOne = 524288,
+        FiniteExponent = 1048576, DivisionResult = 2097152,
+        MustFacts = Entry | FiniteExponent | Packed | DivisionResult | Selected,
     }
 
     internal static void Verify(string listing) => Prove(listing, static _ => true);
@@ -143,9 +145,9 @@ internal static class WaterOpticsQuotientDxbc
             flow = new Flow(slots, indexedSlots) { [quotient.Key] = Value.Quotient, [remainderInput] = Value.Remainder };
             foreach (var instruction in resultPath)
                 flow.Apply(instruction);
-            string[] written = slots.Where(slot => Includes(flow[slot], Value.Selected | Value.Packed)).ToArray();
+            string[] written = slots.Where(slot => Includes(flow[slot], Value.Selected)).ToArray();
             if (written.Length != 0 && (indexedSlots.Count == 0 || written.Length == slots.Count)
-                && slots.All(slot => !Includes(flow[slot], Value.LostSelection)))
+                && flow.TargetedSlots.IsSubsetOf(written))
                 proofs.Add(new(updates, code[enclosing.End], written[0]));
         }
         reportExcerpt($"Doubling lanes {shifts.Length}, coupled backedges {recurrenceMatches}, verified slots {proofs.Count}\n" + excerpt);
@@ -248,9 +250,11 @@ internal static class WaterOpticsQuotientDxbc
         int _skippedAlternative;
         readonly Stack<(Value Condition, Dictionary<string, Value> Before, Dictionary<string, Value>? Taken)> _branches = [];
 
+        internal HashSet<string> TargetedSlots { get; } = new(StringComparer.Ordinal);
+
         internal Value this[string lane]
         {
-            get => _values.GetValueOrDefault(lane);
+            get => _values.GetValueOrDefault(lane, Value.Entry);
             set => _values[lane] = value;
         }
 
@@ -283,7 +287,7 @@ internal static class WaterOpticsQuotientDxbc
                     return;
                 case "endif":
                     if (_branches.TryPop(out var branch))
-                        foreach (var (key, value) in branch.Taken ?? branch.Before) this[key] |= value;
+                        JoinBranches(branch.Taken ?? branch.Before);
                     return;
                 case "loop":
                 case "endloop":
@@ -308,10 +312,10 @@ internal static class WaterOpticsQuotientDxbc
                 var data = select ? sources[1..] : sources;
                 Value input = data.Aggregate(Value.None, (left, right) => left | right);
                 Value predicate = control | (select ? sources[0] : Value.None);
-                Value result = input & ~Value.LostSelection;
+                Value result = input & ~Value.MustFacts;
                 if (op is not ("mov" or "movc"))
                     result &= ~(Value.Quotient | Value.QuotientShift | Value.QuotientBit | Value.QuotientStep
-                        | Value.StickyOne | Value.Selected | Value.Packed);
+                        | Value.StickyOne);
                 var doubling = quotient?.SingleOrDefault(update => instruction == update.Instruction && lane == update.Lane);
                 if (doubling is not null && Includes(Read(instruction, doubling.InputOperand, lane), Value.Quotient))
                 {
@@ -370,27 +374,64 @@ internal static class WaterOpticsQuotientDxbc
                 if (op == "or" && Includes(input, Value.Fraction)
                     || op == "bfi" && instruction.LiteralAt(1, lane, 23) && instruction.LiteralAt(2, lane, 0)
                         && Includes(sources[2], Value.Rounded))
-                    result |= Value.Packed;
-                if (indexedSlots?.GetValueOrDefault((instruction, lane)) is { } slot)
-                {
-                    result &= ~Value.Selected;
-                    if (Includes(Read(instruction, slot.ResultOperand, lane), Value.Packed))
-                        result |= Value.Selected;
-                }
-                else if (indexedSlots?.Count is not > 0
-                    && (select || op == "mov" && _branches.Count != 0) && Includes(input, Value.Packed))
-                    result |= Value.Selected;
-                if (interpolationSlots?.Contains(destination) == true)
-                {
-                    var previous = this[destination];
-                    bool keepsSelection = Includes(result, Value.Selected | Value.Packed);
-                    bool canEraseSelection = select && data.Any(value => !Includes(value, Value.Selected | Value.Packed));
-                    if ((previous & (Value.Selected | Value.LostSelection)) != 0 && (!keepsSelection || canEraseSelection))
-                        result |= Value.LostSelection;
-                }
+                    result = Value.Packed | Value.DivisionResult;
+                else if (op == "ilt" && instruction.LiteralAt(2, lane, 255))
+                    result |= Value.FiniteExponent;
+                else if (op is "mov" or "movc")
+                    result |= Forward(instruction, lane, destination);
                 writes.Add((destination, result));
             }
             foreach (var (lane, result) in writes) this[lane] = result;
+        }
+
+        void JoinBranches(Dictionary<string, Value> alternative)
+        {
+            foreach (string lane in _values.Keys.Union(alternative.Keys).ToArray())
+            {
+                Value left = this[lane];
+                Value right = alternative.GetValueOrDefault(lane, Value.Entry);
+                Value joined = ((left | right) & ~Value.MustFacts) | (left & right & Value.MustFacts);
+                if (indexedSlots?.Count == 0 && interpolationSlots!.Contains(lane)
+                    && (Includes(left, Value.DivisionResult) && Includes(right, Value.Entry)
+                        || Includes(right, Value.DivisionResult) && Includes(left, Value.Entry)))
+                {
+                    TargetedSlots.Add(lane);
+                    joined |= Value.Selected;
+                }
+                this[lane] = joined;
+            }
+        }
+
+        Value Forward(Instruction instruction, int lane, string destination)
+        {
+            Value Arm(int operand)
+            {
+                if (instruction.Arguments[operand].StartsWith('-')) return Value.None;
+                Value facts = Read(instruction, operand, lane) & Value.MustFacts;
+                return instruction.ReadRegister(operand, lane) == destination
+                    ? facts : facts & ~(Value.Entry | Value.Selected);
+            }
+
+            if (instruction.Op == "mov") return Arm(1);
+            Value whenTrue = Arm(2);
+            Value whenFalse = Arm(3);
+            Value guaranteed = whenTrue & whenFalse;
+            // FXC keeps the overflow result in the destination when the rounded exponent reaches 255.
+            if (Includes(Read(instruction, 1, lane), Value.FiniteExponent)
+                && Includes(whenTrue, Value.Packed) && Includes(whenFalse, Value.Entry))
+                guaranteed |= Value.DivisionResult;
+
+            if (interpolationSlots?.Contains(destination) != true) return guaranteed;
+            var slot = indexedSlots?.GetValueOrDefault((instruction, lane));
+            if (slot is null && indexedSlots?.Count != 0) return guaranteed;
+            bool writesTrue = Includes(whenTrue, Value.DivisionResult) && Includes(whenFalse, Value.Entry);
+            bool writesFalse = Includes(whenFalse, Value.DivisionResult) && Includes(whenTrue, Value.Entry);
+            if (writesTrue && slot?.ResultOperand is null or 2 || writesFalse && slot?.ResultOperand is null or 3)
+            {
+                TargetedSlots.Add(destination);
+                guaranteed |= Value.Selected;
+            }
+            return guaranteed;
         }
 
         Value Read(Instruction instruction, int operand, int lane) =>

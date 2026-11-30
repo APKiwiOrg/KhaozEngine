@@ -97,6 +97,17 @@ public sealed class WaterOpticsQuotientDxbcTests
         WaterOpticsQuotientDxbc.RejectCorruptedQuotient(HostedListing());
     }
 
+    [Theory]
+    [InlineData("movc r23.y, r14.x, l(0), r23.y")]
+    [InlineData("movc r23.y, r8.w, l(0), r23.y")]
+    [InlineData("if_nz r8.w\nmov r23.y, l(0)\nendif")]
+    public void RejectsConditionalOverwriteBeforeIndexedSlots(string overwrite)
+    {
+        const string select = "movc r23.y, r14.x, r11.y, r23.y";
+        string mutant = ReplaceSequence(HostedListing(), select, select + "\n" + overwrite);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => WaterOpticsQuotientDxbc.Verify(mutant));
+    }
+
     static string HostedListing()
     {
         string path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "water-optics-dxbc", "triangle.fxcasm");

@@ -111,12 +111,12 @@ What it owns today:
   `FallbackFailure` so neither stack has to be reconstructed from a log. When the request never threw,
   `InnerException` is the same object as `FallbackFailure`. A backend NAMED outright never reaches
   it: naming one turns fallback off, so its failure propagates alone.
-- **`GpuThreadingCaps` / `GpuThreadingDiagnostics`** (17.22.0) - the graphics driver's multi-threading
-  capabilities, on **Direct3D11 only**: `DriverCommandLists` and `DriverConcurrentCreates`, read straight off the
-  live device with `ID3D11Device::CheckFeatureSupport` (`D3D11_FEATURE_THREADING`) and surfaced on
-  `GpuDeviceContext.ThreadingCaps` (and `AppWindow.ThreadingCaps`). `GpuThreadingDiagnostics.Describe` renders the
-  value, `ShouldWarn` says whether it is the bad case, and `EmulatedCommandListsWarning` is the wording the engine
-  logs. All three are pure, so a game's debug overlay shows exactly what the log says.
+- **`GpuThreadingCaps` / `GpuThreadingDiagnostics`** (17.22.0) - the backend reports
+  `DriverCommandLists` and `DriverConcurrentCreates` on `GpuDeviceContext.ThreadingCaps`
+  and `AppWindow.ThreadingCaps`. Direct3D11 reads them through `D3D11_FEATURE_THREADING`.
+  The headless native Vulkan candidate reports driver command lists and leaves concurrent
+  creation unadvertised. It supports completion fences and reports timestamp queries unavailable.
+  `GpuThreadingDiagnostics` formats the value and identifies the Direct3D11 emulation warning.
   - **Why it exists.** A driver reporting `DriverCommandLists=FALSE` cannot build deferred-context command lists,
     so the D3D11 runtime emulates them by recording every call into a token stream and replaying it. That is a
     fixed cost on every recorded command, and the deleted Veldrid incumbent added an extra

@@ -558,6 +558,10 @@ uint32_t combined_depth_stencil_format(const khaoz_gpu_device_info& info) {
 
 } // namespace
 
+#ifndef _WIN32
+#include "gpu_wait_control.hpp"
+#endif
+
 TEST_SUITE("GpuWait") {
     TEST_CASE("FiniteDrainFlushesQueuedTextureSetup") {
         using khaoz::gpu::abi_u32;
@@ -586,7 +590,9 @@ TEST_SUITE("GpuWait") {
         device.verify_and_close();
     }
 
+#ifndef _WIN32
     TEST_CASE("InconclusiveWait") {
+        const wait_control control;
         headless device;
         const auto source = device.buffer(KHAOZ_GPU_BUFFER_VERTEX);
         const auto target = device.buffer(KHAOZ_GPU_BUFFER_STAGING);
@@ -596,6 +602,7 @@ TEST_SUITE("GpuWait") {
 
         const uint32_t expected = 0x12345678;
         ok(khaoz_gpu_commands_update_buffer(device.id, list, source, 0, &expected, sizeof(expected), nullptr));
+        control.invoke(gpu_fixture_command::observe_transfer_source);
         ok(khaoz_gpu_commands_copy_buffer(device.id, list, source, 0, target, 0, sizeof(expected), nullptr));
         ok(khaoz_gpu_commands_end(device.id, list, nullptr));
         ok(khaoz_gpu_submit(device.id, list, &fence, 1, nullptr));
@@ -605,6 +612,7 @@ TEST_SUITE("GpuWait") {
         uint32_t completed{};
         ok(khaoz_gpu_device_wait(device.id, 0, &completed, nullptr));
         REQUIRE(completed == 0);
+        CHECK(control.transfer_source_state() == 1u);
         uint32_t actual = ~expected;
         ok(khaoz_gpu_buffer_try_read(device.id, target, fence, 0, &actual, sizeof(actual), &completed, nullptr));
         CHECK(completed == 0);
@@ -614,12 +622,13 @@ TEST_SUITE("GpuWait") {
         ok(khaoz_gpu_buffer_try_read(device.id, target, fence, 0, &actual, sizeof(actual), &completed, nullptr));
         REQUIRE(completed == 1);
         CHECK(actual == expected);
+        CHECK(control.transfer_source_state() == 2u);
         device.verify_and_close();
     }
+#endif
 }
 
 #ifndef _WIN32
-#include "gpu_wait_control.hpp"
 #include <volk.h>
 
 namespace {

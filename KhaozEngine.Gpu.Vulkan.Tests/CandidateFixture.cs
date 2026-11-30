@@ -35,6 +35,7 @@ internal sealed class CandidateFixture : IDisposable
         DisableBgra8Blending = 26,
         AttachmentProfile = 27,
         VertexLayoutProfile = 32,
+        ObserveTransferSource = 33,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -69,6 +70,13 @@ internal sealed class CandidateFixture : IDisposable
             throw;
         }
     }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate uint ReadTransferSourceState();
+
+    internal uint TransferSourceState()
+        => Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_transfer_source_state"))();
 
     internal void Invoke(Command command) => _control(command);
 

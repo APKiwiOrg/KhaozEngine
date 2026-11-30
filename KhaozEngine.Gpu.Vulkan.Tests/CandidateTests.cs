@@ -20,10 +20,12 @@ public sealed partial class CandidateTests
     [NativeFact]
     public void HeadlessCreationUsesTheCandidate()
     {
-        using var device = Open();
+        using var device = Open(out var threading);
         Assert.Equal(GpuBackendKind.VulkanNative, device.Backend);
         Assert.NotEmpty(device.Capabilities.DeviceName);
         Assert.True(device.Capabilities.SupportsCompletionFences);
+        Assert.False(device.Capabilities.SupportsTimestamps);
+        Assert.Equal(new GpuThreadingCaps(true, false), threading);
         Assert.False(device.Capabilities.SupportsCompute);
         Assert.False(device.Capabilities.SupportsShadowMaps);
         if (Environment.GetEnvironmentVariable("KE_VULKAN_DEVICE") == "llvmpipe")
@@ -99,12 +101,13 @@ public sealed partial class CandidateTests
     [Trait("VulkanFixture", "Required")]
     public void InconclusiveWaitPreservesWorkForTheNextDrain()
     {
+        using var fixture = new CandidateFixture();
         using var device = Open();
         using var target = Staging(device);
         using var fence = device.Factory.CreateFence();
         using (var commands = device.Factory.CreateCommandList())
         {
-            RecordTransfer(device, target, commands);
+            RecordTransfer(device, target, commands, fixture);
             device.Submit(commands, fence);
         }
 
@@ -114,7 +117,9 @@ public sealed partial class CandidateTests
         Assert.False(device.TryReadBuffer(target, fence, 0, unready));
         Assert.Equal(0x68686868u, MemoryMarshal.Read<uint>(unready));
 
+        Assert.Equal(1u, fixture.TransferSourceState());
         device.WaitForIdle();
+        Assert.Equal(2u, fixture.TransferSourceState());
         Assert.Equal(Data, Read(device, target, fence));
         AssertValidated(device);
     }
@@ -131,21 +136,27 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
-    static IGpuDevice Open()
+    static IGpuDevice Open() => Open(out _);
+
+    static IGpuDevice Open(out GpuThreadingCaps? threading)
     {
         IGpuBackendProvider provider = KhaozEngineVulkan.CreateCandidate();
         Assert.IsType<CppVulkanProvider>(provider);
         GpuBackendProviders.Register(GpuBackendKind.VulkanNative, provider);
-        return GpuBackendProviders.Require(GpuBackendKind.VulkanNative).CreateHeadless().Device;
+        var creation = GpuBackendProviders.Require(GpuBackendKind.VulkanNative).CreateHeadless();
+        threading = creation.ThreadingCaps;
+        return creation.Device;
     }
 
     static IGpuBuffer Staging(IGpuDevice device) => device.Factory.CreateBuffer(new(BufferSize, GpuBufferUsage.Staging));
 
-    static void RecordTransfer(IGpuDevice device, IGpuBuffer target, IGpuCommandList commands)
+    static void RecordTransfer(IGpuDevice device, IGpuBuffer target, IGpuCommandList commands,
+        CandidateFixture? fixture = null)
     {
         using var source = device.Factory.CreateBuffer(new(BufferSize, GpuBufferUsage.VertexBuffer));
         commands.Begin();
         commands.UpdateBuffer(source, 0, Data);
+        fixture?.Invoke(CandidateFixture.Command.ObserveTransferSource);
         commands.CopyBuffer(source, 0, target, 0, sizeof(uint));
         commands.End();
     }

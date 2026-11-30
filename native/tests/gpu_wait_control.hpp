@@ -41,6 +41,14 @@ class wait_control {
         return observe<gpu_fixture_buffer_write>("gpu_fixture_last_buffer_write");
     }
 
+    uint32_t transfer_source_state() const {
+        // POSIX defines the function pointer conversion for dlsym.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto read = reinterpret_cast<uint32_t (*)()>(dlsym(module_, "gpu_fixture_transfer_source_state"));
+        REQUIRE(read != nullptr);
+        return read();
+    }
+
     gpu_fixture_geometry_lifetime geometry_lifetime() const {
         return observe<gpu_fixture_geometry_lifetime>("gpu_fixture_geometry_lifetime_state");
     }

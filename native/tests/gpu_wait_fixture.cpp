@@ -2,6 +2,7 @@
 #include "gpu/vulkan/loader.hpp"
 #include "gpu_fixture_control.hpp"
 #include "gpu_portability_profile.hpp"
+#include "gpu_transfer_source_observer.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -44,6 +45,7 @@ struct geometry_lifetime_observer {
     bool armed{};
 };
 geometry_lifetime_observer geometry_observer;
+khaoz::gpu::test::transfer_source_observer transfer_source;
 bool lose_submit{};
 bool fail_idle{};
 bool hold_wait{};
@@ -562,6 +564,8 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
                                        const VkBufferCopy* regions) {
     {
         std::lock_guard lock(control);
+        if (count != 0)
+            transfer_source.observe(source);
         if (write_observer.armed && count != 0) {
             const auto& write = regions[0];
             const bool ordered = command == write_observer.command &&
@@ -605,6 +609,7 @@ VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer b
 VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* allocator) {
     {
         std::lock_guard lock(control);
+        transfer_source.destroy(buffer);
         if (buffer == geometry_observer.vertex)
             geometry_observer.lifetime.vertex_live = false;
         if (buffer == geometry_observer.index)
@@ -765,11 +770,19 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::vertex_layout_profile:
         portability.request();
         break;
+    case gpu_fixture_command::observe_transfer_source:
+        transfer_source.arm();
+        break;
     case gpu_fixture_command::observe_geometry_lifetime:
         geometry_observer = {};
         geometry_observer.armed = true;
         break;
     }
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_transfer_source_state() {
+    std::lock_guard lock(control);
+    return transfer_source.code();
 }
 
 extern "C" __attribute__((visibility("default"))) void

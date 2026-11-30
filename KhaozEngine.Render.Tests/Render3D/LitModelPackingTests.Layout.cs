@@ -64,7 +64,7 @@ public sealed partial class LitModelPackingTests
 
         fragment.AssertBlock(materialSet, materialBinding, (uint)Marshal.OffsetOf<ModelRenderer.MaterialParamsUbo>(
             nameof(ModelRenderer.MaterialParamsUbo.Emissive)));
-        fragment.AssertStorage(0, waterBinding, 16);
+        fragment.AssertWordStorage(0, waterBinding);
 
         if (materialSet == 1)
         {
@@ -129,14 +129,14 @@ public sealed partial class LitModelPackingTests
             return block;
         }
 
-        internal void AssertStorage(int set, int binding, uint stride, params uint[] elementOffsets)
+        internal void AssertWordStorage(int set, int binding)
         {
+            const uint typeInt = 21;
             uint[] block = Block(set, binding);
             AssertOffsets(block, [0]);
             var array = Of(TypeRuntimeArray).Single(type => type[0] == block[1]);
-            Assert.Equal(stride, Decoration(array[0], ArrayStride));
-            if (elementOffsets.Length != 0)
-                AssertOffsets(Of(TypeStruct).Single(type => type[0] == array[1]), elementOffsets);
+            Assert.Equal((uint)sizeof(uint), Decoration(array[0], ArrayStride));
+            Assert.Contains(Of(typeInt), type => type[0] == array[1] && type[1] == 32 && type[2] == 0);
         }
 
         internal void AssertArray(uint[] block, uint member, uint count, uint stride, bool matrix = false)

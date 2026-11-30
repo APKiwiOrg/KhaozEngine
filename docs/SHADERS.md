@@ -543,6 +543,11 @@ position gives throws `ShaderValidationException` with reason `D3D11RegisterMism
 match the layouts one to one, the rule gives each binding its rank in set then binding order among the
 bindings of its register file. Read-only textures and structured buffers share `t`, and writable textures and
 structured buffers share `u`.
+The Direct3D 11 backend binds storage buffers through raw views. Model and lit packing entries declare
+`ByteAddressBuffer` for those reads. The builder records it as `StructuredBufferReadOnly` in the bundle
+so the logical binding and host layouts stay the same. Each read uses an explicit byte offset into the
+host's record or word layout.
+
 slangc numbers each register file in declaration order, so a program declares each file's parameters in set
 then binding order. Parameters from different files may interleave freely. The test fixture
 [`tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang`](../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang)

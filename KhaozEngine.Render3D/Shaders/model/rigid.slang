@@ -8,8 +8,8 @@ import khaoz.motion;
 import khaoz.shadowvisibility;
 
 [[vk::binding(0, 0)]] ConstantBuffer<LitFrame> U;
-[[vk::binding(1, 0)]] StructuredBuffer<PointLightRecord> PointLights;
-[[vk::binding(2, 0)]] StructuredBuffer<uint4> PointLightClusters;
+[[vk::binding(1, 0)]] ByteAddressBuffer PointLights;
+[[vk::binding(2, 0)]] ByteAddressBuffer PointLightClusters;
 [[vk::binding(3, 0)]] Texture2D<float4> Albedo;
 [[vk::binding(4, 0)]] Texture2D<float4> NormalMap;
 [[vk::binding(5, 0)]] Texture2D<float4> RoughnessMap;
@@ -22,7 +22,7 @@ import khaoz.shadowvisibility;
 [[vk::binding(12, 0)]] Texture2D<float4> SkyView;
 [[vk::binding(13, 0)]] SamplerState SkySampler;
 [[vk::binding(14, 0)]] Texture2D<float4> InteriorCut;
-[[vk::binding(15, 0)]] StructuredBuffer<uint4> WaterVolumes;
+[[vk::binding(15, 0)]] ByteAddressBuffer WaterVolumes;
 [[vk::binding(16, 0)]] Texture2D<float4> CausticMap;
 [[vk::binding(17, 0)]] SamplerState CausticSampler;
 [[vk::binding(18, 0)]] SamplerState NormalSamp;
@@ -34,7 +34,7 @@ import khaoz.shadowvisibility;
 #ifdef KHAOZ_MOTION
 [[vk::binding(0, 1)]] ConstantBuffer<MotionFrameParameters> MotionFrame;
 #ifndef KHAOZ_CPU_SKINNED
-[[vk::binding(1, 1)]] StructuredBuffer<float4x4> PreviousInstanceTransforms;
+[[vk::binding(1, 1)]] ByteAddressBuffer PreviousInstanceTransforms;
 #endif
 #endif
 
@@ -138,8 +138,8 @@ ModelVaryings vertexMain(VertexInput input)
     float4 previousWorld = float4(input.previousPosition, 1.0);
 #else
     int slot = int(input.motionSlot);
-    float4x4 previousModel = slot < 0 ? model : PreviousInstanceTransforms[max(slot, 0)];
-    float4 previousWorld = mul(previousModel, float4(input.position, 1.0));
+    float4 previousWorld = slot < 0 ? world
+        : previousInstanceWorld(PreviousInstanceTransforms, uint(max(slot, 0)), float4(input.position, 1.0));
 #endif
     output.previousClip = previousMotionClip(MotionFrame, output.currentClip, previousWorld);
 #endif

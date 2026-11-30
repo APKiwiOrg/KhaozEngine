@@ -61,12 +61,12 @@ uint waterVolumeRecordStart(uint record)
     return 28512u + record * 3u;
 }
 
-float4 readWaterVolumeVector(StructuredBuffer<uint4> volumes, uint index)
+float4 readWaterVolumeVector(ByteAddressBuffer volumes, uint index)
 {
-    return asfloat(volumes[index]);
+    return asfloat(volumes.Load4(index * 16u));
 }
 
-public WaterVolumeData readWaterVolume(StructuredBuffer<uint4> volumes, uint record)
+public WaterVolumeData readWaterVolume(ByteAddressBuffer volumes, uint record)
 {
     uint baseVector = waterVolumeRecordStart(record);
     WaterVolumeData volume;
@@ -76,14 +76,14 @@ public WaterVolumeData readWaterVolume(StructuredBuffer<uint4> volumes, uint rec
     return volume;
 }
 
-uint waterVolumeWord(StructuredBuffer<uint4> volumes, uint word)
+uint waterVolumeWord(ByteAddressBuffer volumes, uint word)
 {
-    return pickPackedLane(volumes[word >> 2u], word & 3u);
+    return pickPackedLane(volumes.Load4((word >> 2u) * 16u), word & 3u);
 }
 
-float underwaterCausticTerm(StructuredBuffer<uint4> volumes, Texture2D<float4> causticMap,
+float underwaterCausticTerm(ByteAddressBuffer volumes, Texture2D<float4> causticMap,
     SamplerState causticSampler, UnderwaterKey key, float layer, float D) {
-    float4 window = asfloat(volumes[40800u]);
+    float4 window = readWaterVolumeVector(volumes, 40800u);
     float2 uv = (key.entry.xz - window.xy) * window.z;
     float2 edge = min(uv, float2(1.0) - uv) * (1.0 / window.z);
     float fade = smoothstep(0.0, 4.0, min(edge.x, edge.y));
@@ -99,7 +99,7 @@ float underwaterCausticTerm(StructuredBuffer<uint4> volumes, Texture2D<float4> c
     return max(0.0, lerp(1.0, term, fade / (1.0 + blur * blur)));
 }
 
-public UnderwaterKey underwaterKeyForFragment(LitFrame frame, StructuredBuffer<uint4> volumes,
+public UnderwaterKey underwaterKeyForFragment(LitFrame frame, ByteAddressBuffer volumes,
     Texture2D<float4> causticMap, SamplerState causticSampler, float3 renderPos, bool clusterValid, uint clusterIndex) {
     UnderwaterKey result;
     result.submerged = false;

@@ -7,13 +7,13 @@ import khaoz.motion;
 import khaoz.shadowvisibility;
 
 [[vk::binding(0, 0)]] ConstantBuffer<LitFrame> U;
-[[vk::binding(1, 0)]] StructuredBuffer<PointLightRecord> PointLights;
-[[vk::binding(2, 0)]] StructuredBuffer<uint4> PointLightClusters;
+[[vk::binding(1, 0)]] ByteAddressBuffer PointLights;
+[[vk::binding(2, 0)]] ByteAddressBuffer PointLightClusters;
 [[vk::binding(3, 0)]] ConstantBuffer<LitSkinnedDraw> VBlock;
 [[vk::binding(4, 0)]] ConstantBuffer<AtmosphereParameters> Atmo;
 [[vk::binding(5, 0)]] Texture2D<float4> SkyView;
 [[vk::binding(6, 0)]] SamplerState SkySampler;
-[[vk::binding(7, 0)]] StructuredBuffer<uint4> WaterVolumes;
+[[vk::binding(7, 0)]] ByteAddressBuffer WaterVolumes;
 [[vk::binding(8, 0)]] Texture2D<float4> CausticMap;
 [[vk::binding(9, 0)]] SamplerState CausticSampler;
 [[vk::binding(0, 1)]] Texture2D<float4> Albedo;

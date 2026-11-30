@@ -131,7 +131,7 @@ public static class SlangReflection
 
         var kind = (shape, access) switch
         {
-            ("structuredBuffer", "read") when !array && !multisample => BundleResourceKind.StructuredBufferReadOnly,
+            ("structuredBuffer" or "byteAddressBuffer", "read") when !array && !multisample => BundleResourceKind.StructuredBufferReadOnly,
             ("structuredBuffer", "readWrite") when !array && !multisample => BundleResourceKind.StructuredBufferReadWrite,
             ("texture1D" or "texture2D" or "texture3D" or "textureCube", "read") => BundleResourceKind.TextureReadOnly,
             ("texture1D" or "texture2D" or "texture3D", "write" or "readWrite")

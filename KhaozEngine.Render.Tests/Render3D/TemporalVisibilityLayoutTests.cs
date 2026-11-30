@@ -34,11 +34,14 @@ public sealed class TemporalVisibilityLayoutTests
         var factory = (FakeGpuResourceFactory)device.Factory;
         GpuOutputDescription outputs = Layout(motion, true);
         using var model = new ModelRenderer(device, outputs, 64, 1);
-        using var silhouettes = new SilhouetteRenderer(device, outputs);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        using var silhouettes = new SilhouetteRenderer(device, outputs, retired);
         using IGpuCommandList commands = factory.CreateCommandList();
         model.UploadFoliageUniforms(commands, [default]);
         var pipelines = factory.GraphicsPipelines.Where(p => p.Description.Outputs.Colour.Length == outputs.Colour.Length).ToArray();
-        Assert.NotEmpty(pipelines);
+        string silhouetteId = motion ? "outline.silhouette-motion" : "outline.silhouette";
+        Assert.Contains(pipelines, p => p.Program?.Id == silhouetteId);
+        Assert.Contains(pipelines, p => p.Program?.Id.StartsWith("model.", StringComparison.Ordinal) == true);
         Assert.All(pipelines, p =>
         {
             int slot = motion ? 4 : 3;
@@ -47,7 +50,20 @@ public sealed class TemporalVisibilityLayoutTests
             {
                 Assert.Equal($"visibility{slot}", program.Variant);
                 Assert.Matches($@"float \w+ : SV_Target{slot};", program.Fragment.Hlsl);
-                Assert.False(p.Description.BlendAttachments[^1].BlendEnabled);
+                if (program.Id == silhouetteId)
+                {
+                    var fragment = new LitModelPackingTests.SpirvPacking(program.Fragment.Spirv.Span);
+                    Assert.Contains(((uint)slot, GpuVertexElementFormat.Float1), fragment.FragmentOutputs());
+                    Assert.Equal(outputs.Colour, p.Description.Outputs.Colour);
+                    var layouts = p.Description.ResourceLayouts.Cast<FakeResourceLayout>()
+                        .Select(layout => layout.Description).ToArray();
+                    GpuShaderBindingCheck.RequireMatches(program, layouts);
+                    Assert.Equal(GpuBlendAttachment.PreserveDestination, p.Description.BlendAttachments[^1]);
+                }
+                else
+                {
+                    Assert.False(p.Description.BlendAttachments[^1].BlendEnabled);
+                }
                 return;
             }
             Assert.Contains($"layout(location={slot}) out float oKeyVisibility;", p.FragmentGlsl);

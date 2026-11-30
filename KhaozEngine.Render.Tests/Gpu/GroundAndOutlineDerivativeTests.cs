@@ -12,7 +12,7 @@ public sealed class GroundAndOutlineDerivativeTests
 {
     static readonly GpuShaderBundle Bundle = GpuShaderBundle.FromAssembly(typeof(Scene3D).Assembly);
 
-    public static IEnumerable<object[]> FragmentKeys()
+    public static IEnumerable<object[]> GroundKeys()
     {
         foreach (string material in new[] { "splat", "tile", "relief", "relief-hex" })
         {
@@ -21,6 +21,12 @@ public sealed class GroundAndOutlineDerivativeTests
             foreach (string variant in new[] { "", "visibility4", "ambient4", "visibility4-ambient5" })
                 yield return [$"ground.{material}-motion", variant];
         }
+    }
+
+    public static IEnumerable<object[]> FragmentKeys()
+    {
+        foreach (var key in GroundKeys())
+            yield return key;
         yield return ["outline.silhouette", ""];
         yield return ["outline.silhouette", "visibility3"];
         yield return ["outline.silhouette-motion", ""];

@@ -640,7 +640,9 @@ default configuration, which is Debug. A build guard rejects any Debug output on
 Native matrix and sync builds use `scripts/build-release-tests.sh`, including reduced shard solutions.
 Engine shards do not build the outside-solution renderer tooling or its offline verifier. The explicit
 `Renderer.Perf.Tooling.Tests` target owns that process-test prerequisite.
-The Windows-only NuGet cache still excludes every KhaozEngine extraction. The
+The Windows-only NuGet cache still excludes every KhaozEngine extraction, and only runs on `main` save it,
+because a 1.2 GB copy per PR ref pushed the repository past its Actions cache limit and evicted other
+caches. PR runs restore the entry `main` saved. The
 [measurement record](verification/2026-10-18-gpu-shard-build-cost-1472.md) compares scoped builds with per-OS
 output sharing.
 
@@ -1285,8 +1287,8 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
 - **Keep a fragment shader's input interpolants CONTIGUOUS from location 0.** If a fragment declares an `in`
   interpolant it never reads, SPIRV-Cross drops it and leaves a HOLE in the pixel-input signature (e.g.
   `vWorldPos`@3 then `vTint`@5, with location 4 absent). On D3D11/WARP that gap misaligns the interpolant
-  registers and the highest live interpolant reads garbage: `SplatFrag`'s declared-but-unused `vUv`@4 corrupted
-  `vEmissive` and rendered the whole terrain flat white (since fixed), while Metal and Vulkan tolerated it.
+  registers and the highest live interpolant reads garbage. A gap in the legacy terrain splat shader rendered
+  the terrain flat white on WARP, while Metal and Vulkan tolerated it.
   Declare only the interpolants the fragment uses, contiguous from 0. If the paired vertex shader emits extra
   interpolants, number them above the fragment's live block. Disabling FXC optimization leaves the signature gap.
 - **Keep vertex input and fragment interpolant signatures contiguous.** A hole in the original cascade

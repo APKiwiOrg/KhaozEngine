@@ -23,7 +23,8 @@ namespace KhaozEngine.Tests.Render3D
                 GpuPixelFormat.R16G16B16A16Float,
                 GpuPixelFormat.R16G16B16A16Float);
 
-            using var renderer = new SilhouetteRenderer(device, outputs);
+            using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+            using var renderer = new SilhouetteRenderer(device, outputs, retired);
 
             FakeGraphicsPipelineRequest pipeline = factory.GraphicsPipelines.Single(
                 request => request.ProgramId == "outline.silhouette");

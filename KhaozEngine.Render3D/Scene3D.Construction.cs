@@ -28,9 +28,9 @@ namespace KhaozEngine.Render3D
             _billboards = construction.Own(new BillboardRenderer(gd, targetOutput, _atmosphere.Bindings));
             _transitions = construction.Own(new TransitionRenderer(gd, targetOutput, postShaders));
             _transitions.BindTargets(_res);
-            _texBillboards = construction.Own(new TexturedBillboardRenderer(gd, _res.ModelFB.Outputs, _atmosphere.Bindings));
-            _beams = construction.Own(new BeamRenderer(gd, _res.ModelFB.Outputs, _atmosphere.Bindings));
-            _trails = construction.Own(new TrailRenderer(gd, _res.ModelFB.Outputs, _atmosphere.Bindings));
+            _texBillboards = construction.Own(new TexturedBillboardRenderer(gd, _res.ModelFB.Outputs, _retired, _atmosphere.Bindings));
+            _beams = construction.Own(new BeamRenderer(gd, _res.ModelFB.Outputs, _retired, _atmosphere.Bindings));
+            _trails = construction.Own(new TrailRenderer(gd, _res.ModelFB.Outputs, _retired, _atmosphere.Bindings));
             _decalRenderer = construction.Own(new Rendering.GroundDecalRenderer(gd, _res.ColorDepthFB.Outputs, _retired, _atmosphere.Bindings));
             _particleRenderer = construction.Own(new Rendering.ParticleRenderer(gd, _res.ColorDepthFB.Outputs, _retired, _atmosphere.Bindings));
             _distortionRenderer = construction.Own(new Rendering.DistortionRenderer(gd, _retired));

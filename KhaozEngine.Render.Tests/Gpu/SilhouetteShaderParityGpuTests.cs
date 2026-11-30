@@ -38,7 +38,8 @@ public sealed class SilhouetteShaderParityGpuTests
         resources.Resize(Size, Size, mipped: false, sampleCount: 1, bloomEnabled: false, hdrColor: false,
             motion: motion, pings: false, visibility: visibility);
         using var cut = CutMap(device);
-        using var silhouette = new SilhouetteRenderer(device, resources.ModelFB.Outputs);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        using var silhouette = new SilhouetteRenderer(device, resources.ModelFB.Outputs, retired);
         silhouette.SetInteriorCut(cut, CutUniforms);
         ModelVertex[] quad = Quad();
         using var positions = Upload(device, quad, ModelVertex.SizeInBytes, GpuBufferUsage.VertexBuffer);

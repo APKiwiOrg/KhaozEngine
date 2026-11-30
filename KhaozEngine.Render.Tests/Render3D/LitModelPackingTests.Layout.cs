@@ -108,6 +108,7 @@ public sealed partial class LitModelPackingTests
         const uint TypeArray = 28, TypeRuntimeArray = 29, TypeStruct = 30, TypePointer = 32;
         const uint Constant = 43, Variable = 59, Decorate = 71, MemberDecorate = 72;
         const uint RowMajor = 4, ArrayStride = 6, MatrixStride = 7, Binding = 33, Set = 34, Offset = 35;
+        const uint Input = 1, Output = 3;
         readonly List<(uint Opcode, uint[] Operands)> _instructions = [];
 
         internal SpirvPacking(ReadOnlySpan<byte> code)
@@ -176,9 +177,15 @@ public sealed partial class LitModelPackingTests
         }
 
         internal IEnumerable<(uint Location, GpuVertexElementFormat Format)> VertexInputs()
+            => FloatInterface(Input);
+
+        internal IEnumerable<(uint Location, GpuVertexElementFormat Format)> FragmentOutputs()
+            => FloatInterface(Output);
+
+        IEnumerable<(uint Location, GpuVertexElementFormat Format)> FloatInterface(uint storageClass)
         {
-            const uint input = 1, location = 30, typeFloat = 22, typeVector = 23;
-            foreach (var variable in Of(Variable).Where(words => words[2] == input))
+            const uint location = 30, typeFloat = 22, typeVector = 23;
+            foreach (var variable in Of(Variable).Where(words => words[2] == storageClass))
             {
                 if (Decoration(variable[1], location) is not uint slot) continue;
                 uint type = Of(TypePointer).Single(words => words[0] == variable[0])[2];
@@ -191,7 +198,7 @@ public sealed partial class LitModelPackingTests
                     2 => GpuVertexElementFormat.Float2,
                     3 => GpuVertexElementFormat.Float3,
                     4 => GpuVertexElementFormat.Float4,
-                    _ => throw new InvalidOperationException("Unexpected bundled vertex input width."),
+                    _ => throw new InvalidOperationException("Unexpected bundled stage interface width."),
                 });
             }
         }

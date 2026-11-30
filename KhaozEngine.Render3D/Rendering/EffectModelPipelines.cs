@@ -17,26 +17,24 @@ internal sealed class EffectModelPipelines : IDisposable
     List<IDisposable>? _failedRetirements;
 
     internal EffectModelPipelines(IGpuResourceFactory factory, string ordinaryId, string motionId,
-        in GpuOutputDescription outputs, out IGpuShaderSet selected, Action<IDisposable>? releaseOnRollback = null)
+        in GpuOutputDescription outputs, ResourceConstruction construction, out IGpuShaderSet selected)
     {
         _factory = factory;
         _ordinaryId = ordinaryId;
         _motionId = motionId;
-        using var construction = new ResourceConstruction(releaseOnRollback: releaseOnRollback);
         _variants = construction.Own(new CompiledModelOutputShaders(factory, Render3DShaderBundle.Source));
         var ordinary = _ordinary = construction.Own(Create(ordinaryId));
         selected = _variants.Select(outputs, ordinaryId, motionId, () => ordinary,
-            () => _motion ??= construction.Own(Create(motionId)), static shaders => shaders, releaseOnRollback);
-        construction.Commit();
+            () => _motion ??= construction.Own(Create(motionId)), static shaders => shaders, construction.RollbackRelease);
     }
 
     internal IGpuPipeline Primary => _active.Primary!;
     internal IGpuPipeline Secondary => _active.Secondary!;
     internal bool HoldsMotionShaders => _motion is not null;
 
-    internal void Initialize(IGpuShaderSet shaders, Func<IGpuShaderSet, IGpuPipeline> primary,
-        Func<IGpuShaderSet, IGpuPipeline>? secondary = null, Action<IDisposable>? releaseOnRollback = null)
-        => _active = EffectPipelineSet.Build(shaders, primary, secondary, releaseOnRollback);
+    internal void Initialize(IGpuShaderSet shaders, ResourceConstruction construction,
+        Func<IGpuShaderSet, IGpuPipeline> primary, Func<IGpuShaderSet, IGpuPipeline>? secondary = null)
+        => _active = EffectPipelineSet.Acquire(shaders, construction, primary, secondary);
 
     internal void Rebuild(in GpuOutputDescription outputs, GpuRetireQueue? retired, Func<IGpuShaderSet, IGpuPipeline> primary,
         Func<IGpuShaderSet, IGpuPipeline>? secondary = null)

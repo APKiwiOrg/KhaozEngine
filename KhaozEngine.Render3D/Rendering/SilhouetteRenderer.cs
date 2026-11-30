@@ -39,14 +39,13 @@ namespace KhaozEngine.Render3D.Rendering
         byte[] _image = Array.Empty<byte>();
         readonly List<QueuedDraw> _queue = new();
 
-        public SilhouetteRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null)
+        public SilhouetteRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired)
         {
             _gd = gd;
             var f = gd.Factory;
-            var rollback = ConstructionRollback.ReleaseThrough(retired);
-            using var construction = new ResourceConstruction(gd.WaitForIdle, rollback);
-            _pipelines = construction.Own(new EffectModelPipelines(f, "outline.silhouette",
-                "outline.silhouette-motion", modelOutputs, out var shaders, releaseOnRollback: rollback));
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+            _pipelines = new EffectModelPipelines(f, "outline.silhouette", "outline.silhouette-motion",
+                modelOutputs, construction, out var shaders);
             _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Draw", GpuResourceKind.UniformBuffer,
                     GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true))));
@@ -54,7 +53,7 @@ namespace KhaozEngine.Render3D.Rendering
                 new GpuResourceLayoutElement("InteriorCut", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
             _interiorCutBinding = construction.Own(new InteriorCutBinding(gd, _interiorCutLayout));
-            _pipelines.Initialize(shaders, selected => BuildPipeline(f, modelOutputs, selected), releaseOnRollback: rollback);
+            _pipelines.Initialize(shaders, construction, selected => BuildPipeline(f, modelOutputs, selected));
             construction.Commit();
         }
 

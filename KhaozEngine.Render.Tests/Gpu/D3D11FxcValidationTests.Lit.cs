@@ -58,22 +58,20 @@ public sealed partial class D3D11FxcValidationTests
         Assert.DoesNotContain("StructuredBuffer<", hlsl, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("ground.splat", 5)]
-    [InlineData("ground.splat-motion", 7)]
-    [InlineData("ground.tile", 8)]
-    [InlineData("ground.tile-motion", 10)]
-    [InlineData("ground.relief", 8)]
-    [InlineData("ground.relief-motion", 10)]
-    [InlineData("ground.relief-hex", 8)]
-    [InlineData("ground.relief-hex-motion", 10)]
-    public void BundledGroundVaryingsAreContiguousAndMatchBetweenStages(string id, int count)
+    [Theory, MemberData(nameof(GroundAndOutlineDerivativeTests.GroundKeys), MemberType = typeof(GroundAndOutlineDerivativeTests))]
+    public void BundledGroundVaryingsAreContiguousAndMatchBetweenStages(string id, string variant)
     {
-        var program = Render3DShaderBundle.Get(id);
-        var vertex = HlslSemantics(program.Vertex.Hlsl, EntrySignature(program.Vertex).Groups["output"].Value).ToArray();
-        var fragment = HlslSemantics(program.Fragment.Hlsl, EntrySignature(program.Fragment).Groups["input"].Value).ToArray();
+        var program = Render3DShaderBundle.Get(id, variant);
+        bool splat = id is "ground.splat" or "ground.splat-motion";
+        int count = splat ? 5 : 8;
+        if (id.EndsWith("-motion", StringComparison.Ordinal)) count += 2;
+        var vertex = HlslVaryings(program.Vertex.Hlsl, EntrySignature(program.Vertex).Groups["output"].Value).ToArray();
+        var fragment = HlslVaryings(program.Fragment.Hlsl, EntrySignature(program.Fragment).Groups["input"].Value).ToArray();
         Assert.Equal(Enumerable.Range(0, count).Select(location => $"TEXCOORD{location}").Append("SV_POSITION"),
             fragment.Select(field => field.Semantic));
+        string[] flatSemantics = splat ? [] : ["TEXCOORD3", "TEXCOORD7"];
+        Assert.Equal(flatSemantics, vertex.Where(field => field.Flat).Select(field => field.Semantic));
+        Assert.Equal(flatSemantics, fragment.Where(field => field.Flat).Select(field => field.Semantic));
         Assert.Equal(vertex, fragment);
         Assert.All(fragment.Where(field => field.Semantic.StartsWith("TEXCOORD", StringComparison.Ordinal)),
             field => Assert.Contains(field.Type, new[] { "float3", "float4" }));
@@ -161,10 +159,15 @@ public sealed partial class D3D11FxcValidationTests
     }
 
     static IEnumerable<(string Type, string Semantic)> HlslSemantics(string hlsl, string structure)
+        => HlslVaryings(hlsl, structure).Select(field => (field.Type, field.Semantic));
+
+    static IEnumerable<(string Type, string Semantic, bool Flat)> HlslVaryings(string hlsl, string structure)
     {
         Match declaration = ReadHlslStruct(hlsl, structure);
-        return Regex.Matches(declaration.Groups["members"].Value, @"(\w+)\s+\w+\s*:\s*(\w+)\s*;")
-            .Select(field => (field.Groups[1].Value, field.Groups[2].Value.ToUpperInvariant()));
+        return Regex.Matches(declaration.Groups["members"].Value,
+                @"\b(?:(?<flat>nointerpolation)\s+)?(?<type>\w+)\s+\w+\s*:\s*(?<semantic>\w+)\s*;")
+            .Select(field => (field.Groups["type"].Value, field.Groups["semantic"].Value.ToUpperInvariant(),
+                field.Groups["flat"].Success));
     }
 
     static Match ReadHlslStruct(string hlsl, string structure)

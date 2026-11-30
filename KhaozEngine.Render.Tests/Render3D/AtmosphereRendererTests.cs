@@ -128,12 +128,13 @@ public sealed class AtmosphereRendererTests
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
         using var sceneBindings = new AtmosphereBindings(device);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         var bindings = borrowed ? sceneBindings : null;
         var output = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
         using (var billboards = new BillboardRenderer(device, output, bindings))
-        using (var trails = new TrailRenderer(device, ModelTargets.Base, bindings))
-        using (var beams = new BeamRenderer(device, ModelTargets.Base, bindings))
-        using (var textured = new TexturedBillboardRenderer(device, ModelTargets.Base, bindings))
+        using (var trails = new TrailRenderer(device, ModelTargets.Base, retired, bindings))
+        using (var beams = new BeamRenderer(device, ModelTargets.Base, retired, bindings))
+        using (var textured = new TexturedBillboardRenderer(device, ModelTargets.Base, retired, bindings))
         {
             using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));

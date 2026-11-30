@@ -16,7 +16,7 @@ CHECK_RESULTS = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))["check_
 LOADER_NAMES = [
     "KhaozEngine.Tests.Native.NativeLoaderTests." + name for name in (
         "LoaderRefusesUninstalledLibrary", "LoaderRefusesWhenHostResolutionFails", "LoaderRefusesStaleAbi",
-        "LoaderRefusesMissingDiagnosticExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
+        "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport", "LastErrorIsThreadLocal", "LastErrorIsValidUtf8",
         "GpuBindingsMatchNativeLayout",
         "ChildResolvesStagedLibraryFromTestOutput", "NativeGateHonorsOptIn(value: null)",
         'NativeGateHonorsOptIn(value: "0")', 'NativeGateHonorsOptIn(value: "1")',

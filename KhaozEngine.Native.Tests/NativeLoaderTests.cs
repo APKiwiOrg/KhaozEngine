@@ -26,6 +26,9 @@ public sealed class NativeLoaderTests
     public Task LoaderRefusesMissingDiagnosticExport() => RunProbe("missing-export", "khaoz_native_missing_export_fixture");
 
     [NativeFact]
+    public Task LoaderRefusesMissingAbiExport() => RunProbe("missing-abi", "khaoz_native_missing_abi_fixture");
+
+    [NativeFact]
     public Task LastErrorIsThreadLocal() => RunProbe("diagnostics", "khaoz_native_diagnostics_fixture");
 
     [NativeFact]
@@ -395,6 +398,9 @@ public sealed class NativeLoaderTests
                 break;
             case "missing-export":
                 AssertRefused(NativeProbeStatus.MissingExport, 6u);
+                break;
+            case "missing-abi":
+                AssertRefused(NativeProbeStatus.MissingExport, null);
                 break;
             case "diagnostics":
                 NativeDiagnosticProbe.Verify();

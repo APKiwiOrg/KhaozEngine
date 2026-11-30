@@ -34,13 +34,14 @@ set_tests_properties(doctest.RefusesEmptySelection PROPERTIES WILL_FAIL TRUE)
 add_library(khaoz_native_stale_abi_fixture SHARED stale_abi_fixture.cpp)
 add_library(khaoz_native_abi_layout_fixture SHARED abi_layout_fixture.c)
 add_library(khaoz_native_missing_export_fixture SHARED missing_export_fixture.c)
+add_library(khaoz_native_missing_abi_fixture SHARED missing_abi_fixture.c)
 add_library(khaoz_native_diagnostics_fixture SHARED diagnostics_fixture.cpp
     ../src/abi/abi_version.cpp ../src/abi/last_error.cpp)
 target_include_directories(khaoz_native_diagnostics_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_diagnostics_fixture PRIVATE Threads::Threads)
 
 foreach(fixture khaoz_native_stale_abi_fixture khaoz_native_abi_layout_fixture
-                khaoz_native_missing_export_fixture khaoz_native_diagnostics_fixture)
+                khaoz_native_missing_export_fixture khaoz_native_diagnostics_fixture khaoz_native_missing_abi_fixture)
     target_link_libraries(${fixture} PRIVATE khaoz_native_warnings)
     target_include_directories(${fixture} PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(${fixture} PRIVATE KHAOZ_NATIVE_FIXTURE_BUILD)

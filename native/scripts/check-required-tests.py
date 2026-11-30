@@ -16,7 +16,7 @@ REQUIRED = {
             "LoaderRefusesUninstalledLibrary",
             "LoaderRefusesWhenHostResolutionFails",
             "LoaderRefusesStaleAbi",
-            "LoaderRefusesMissingDiagnosticExport",
+            "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport",
             "LastErrorIsThreadLocal",
             "GpuBindingsMatchNativeLayout",
             "LastErrorIsValidUtf8",

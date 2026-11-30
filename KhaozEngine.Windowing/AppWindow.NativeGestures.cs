@@ -9,7 +9,7 @@ public sealed partial class AppWindow
     NativeGestureRegistration? _nativeGestures;
 
     /// <summary>First native gesture setup, teardown or callback failure, or null for normal operation and fallback.</summary>
-    public NativeGestureFailure? NativeGestureFailure => _nativeGestures?.Failure;
+    public NativeGestureFailure? NativeGestureFailure => UsesNativeWindow ? ReadNativeGestureFailure() : _nativeGestures?.Failure;
 
     void WireNativeGestures()
     {

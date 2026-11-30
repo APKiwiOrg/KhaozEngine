@@ -274,15 +274,12 @@ Windowing and input foundation for KhaozEngine.
   or `Callback`), a developer `Message` and the original `Exception` when present. Failed native installation
   remains wheel fallback, and failed removal retains callback roots. Both failures stay queryable without
   automatic logging. A platform with no native backend is normal fallback and reports no failure.
-- `AppWindow.SetIcon(params WindowIcon[])` sets the runtime window/taskbar icon. `WindowIcon` is one already-decoded,
-  tightly-packed RGBA8 image (top-left origin); pass several sizes (16/32/48...) and GLFW picks per DPI. On Windows
-  it sets the title bar + Alt-Tab (`WM_SETICON`) **and** the taskbar button: GLFW only sets `WM_SETICON`, which does
-  not reach the taskbar (the button reads the window *class* icon), so `SetIcon` also copies the icon onto the class
-  icon via `Platform.WindowsWindowIcon` - that is the actual taskbar-button fix. Linux/X11 apply it to the title bar
-  + taskbar; macOS is a no-op (GLFW ignores window icons there) and never throws. Decode-free on purpose: this
-  package takes pixels, not a PNG path, so it pulls in no image-decode dependency (the Game layer decodes via
-  `Render2D.ImageRgba`). The Windows `.exe` icon shown when the app is not running is a separate per-game
-  `<ApplicationIcon>`, independent of this API.
+- `AppWindow.SetIcon(params WindowIcon[])` accepts tightly packed RGBA8 images with a top-left origin. Apply
+  icons while the window is hidden so the Windows taskbar picks up the class icons on first show. Both desktop
+  providers set the large and small window and class icons on Windows, choosing the closest supplied sizes for
+  the window's DPI. X11 supports runtime icons. The SDL provider supplies X11 with the image closest to 48x48.
+  Cocoa and Wayland leave the application icon alone. Use `SetMacDockIcon` for the Cocoa Dock icon. The Windows
+  executable icon comes from the application's `<ApplicationIcon>` setting.
 - `AppWindow.SetMacDockIcon(byte[] pngBytes)` sets the macOS **Dock / Cmd-Tab** icon from PNG bytes (the Cocoa
   counterpart to `SetIcon`, delegating to `Platform.ApplicationIcon`). GLFW cannot set the Dock icon and an
   unbundled `dotnet run` app has no `.app` icns, so without this such a run shows the generic document icon.
@@ -450,20 +447,43 @@ Windows that cannot supply native presentation handles throw `NativeWindowHandle
 One blocking `Run` pumps SDL once per iteration and takes a separate input snapshot for each
 live window. Only the active window runs frame callbacks. The candidate feeds the same
 `InputState` and input filter as the stock provider. Committed Unicode stays available on
-empty frames. Relative capture keeps the cursor at its original hit-test position and zeros
+empty frames. On macOS, held keys repeat and AppKit delivers scroll momentum. Relative capture keeps the cursor at its original hit-test position and zeros
 motion on both capture transitions. A later cursor restore still updates the hit-test position,
 and movement uses SDL's reported deltas. If the driver refuses to enable relative mode, the pointer
 stays uncaptured until a new capture request. A focus loss releases keys, buttons and capture
-before refocus. Wheel events populate both legacy scroll axes and an event-time wheel gesture sample.
+before refocus. Wheel records always populate the legacy scroll axes. The Cocoa hook records precise scroll,
+phase, momentum and magnification. The Win32 hook preserves wheel message anchors, fractional deltas and
+Control-wheel gestures. Each hook follows its own window and leaves regular OS processing in place. The SDL
+wheel record supplies the gesture sample when there is no hook, including on X11 and Wayland. Inspect
+`NativeGestureFailure.Stage` when a Cocoa or Win32 hook fails to attach or detach.
 Gamepad edges follow the connected controller instance. A refused input batch exposes no gamepad
 sample. Rumble is a no-op.
 
 `Scaled` fits the hidden native window before creating presentation. A standalone
 `PrimaryScreenSize()` query returns `(0, 0)` until the owner thread has a live window.
-Wayland leaves placement to the compositor. While minimized or at zero drawable extent,
-the loop services events and update callbacks. On return it applies the newest valid drawable
-size before rendering or presenting. The native candidate provides ordinary wheel input.
-The stock provider supplies the OS gesture hooks, window icons and clipboard integration.
+Wayland leaves placement to the compositor. An OS fullscreen entry, including the macOS green button,
+reports `ExclusiveFullscreen` in `WindowMode` and `CurrentDisplay`. Leaving restores the previous
+mode. Windowed exits use the compositor's restored bounds, with any explicit `Resize` or `MoveTo`
+request made during fullscreen applied to that geometry. Borderless exits cover the current monitor.
+SDL synchronizes visible fullscreen requests and settles a hidden request in `Show()`. When the compositor
+or window manager stops responding, the engine waits as SDL does. If SDL declines entry, the previous
+mode and border apply and SDL releases the requested display mode. If synchronization fails, the window
+reports the observed mode and keeps track of the outstanding transition. Assigning the mode the window
+already reports cancels that request. A cancellation the backend has not confirmed is not an error,
+because the assigned mode is in effect. SDL supplies no request ID on fullscreen events. Until a
+synchronization confirms that the backend drained or cancelled the request, the next edge in its
+direction completes it and the window applies the latest assignment. After that confirmation the next
+fullscreen change belongs to the OS, so a green-button entry stays `ExclusiveFullscreen`. SDL's X11
+synchronization drops a request once it times out and never confirms, so on X11 the first
+window-manager change in a cancelled request's direction is reverted once.
+Geometry restoration checks the fullscreen flag after each border, size or position operation because
+SDL can deliver a fullscreen event inside any of them. An interrupted restore keeps each unapplied axis
+for the next windowed interval. A host callback that tries to dispose a window during a native platform
+call receives `WindowPlatformFailureReason.OperationInProgress` and can retry after the call returns. While minimized
+or at zero drawable extent, the loop services events and update callbacks. On return it applies the newest valid drawable
+size before rendering or presenting. The native provider registers SDL text clipboard transport when its
+window is ready. The newest registration handles reads and writes, and disposal clears it only when that
+window still owns it.
 
 ## Frame capture taps
 

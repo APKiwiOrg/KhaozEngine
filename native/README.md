@@ -70,8 +70,32 @@ the cursor restore SDL emits during an explicit release. Pointer modifiers are s
 posts each event. Mouse coordinates use window points, with event-time scales for
 conversion to framebuffer pixels. Captured movement carries relative deltas while the pointer
 position stays anchored.
-Two-axis wheel records are independent of native gesture samples. The gamepad sample carries
-engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
+Two-axis wheel records are independent of native gesture samples. Cocoa and Win32 hooks run on the UI owner
+thread and enqueue window-scoped gesture records in SDL event order. Wheel records identify whether they need
+a fallback gesture sample. Cocoa preserves precise scrolling, phase, momentum and magnification, while Win32
+preserves message-time wheel anchors and Control state. A window gesture status query reports attachment and
+the first typed failure. Hooks detach before SDL destroys their window. SDL receives the macOS key repeat
+and scroll momentum hints before video initialization. If SDL selects Cocoa, the platform applies process-local
+overrides before creating the first window, including when another part of the process created NSApp first.
+
+The fullscreen flag follows SDL enter and leave events. Show, fullscreen and geometry controls validate
+the owner and handle under the runtime mutex, then release the mutex for SDL. All platform ABI calls
+refuse owner-thread re-entry with `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call
+returns. This keeps the window and SDL runtime alive while a host callback runs.
+Visible fullscreen requests and deferred requests at show use SDL's synchronization result.
+`KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED` means synchronization failed and the request may still
+complete. The window then reports `KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED` until a later
+synchronization succeeds, which shows the backend drained or cancelled that request. X11 keeps the flag,
+because SDL's X11 synchronization drops a request once it times out and a later success says nothing
+about it. A settled windowed refusal clears SDL's requested display mode.
+
+Clipboard calls use SDL text transport on the UI owner thread. Clipboard reads return the number of UTF-8
+bytes including NUL and copy nothing if the caller's buffer is too small. A fresh SDL error accompanying
+an empty read returns an operation failure. Win32 window icons and class icons
+use individually selected large and small images. The shared class owns independent icon handles so they
+remain valid if the window that set them closes. X11 applies a single size through SDL.
+
+The gamepad sample carries engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
 
 The owner-thread presentation query borrows a tagged Cocoa window, Win32 window, X11
 display and window, or Wayland display and surface. The values stay valid while the SDL

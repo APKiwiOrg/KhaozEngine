@@ -11,6 +11,11 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Windowing;
 
+internal enum FullscreenReply
+{
+    Decline, Accept, Timeout, Disconnect, EnterDuringResize, StallEntry, TimeoutExit, StallExit, RefuseBeforeSync,
+}
+
 internal static class PlatformReplayProcess
 {
     internal static Task<string> Run(string scenario, string driver = "offscreen", bool fixture = true) =>
@@ -32,11 +37,33 @@ internal static class PlatformReplayProcess
         switch (scenario)
         {
             case "focus": InputAccumulatorTests.ReplayNativeFocus(); break;
+            case "gestures": InputAccumulatorTests.ReplayNativeGestures(); break;
             case "buffers": InputAccumulatorTests.ReplayNativeBuffers(); break;
             case "capture": InputAccumulatorPointsTests.ReplayNativeCapture(); break;
             case "capture-unsupported": InputAccumulatorPointsTests.ReplayNativeCaptureUnavailable(); break;
             case "gamepad": GamepadStateTests.ReplayNativeReconnect(); break;
+            case "fullscreen-windowed": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed); break;
+            case "fullscreen-borderless": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.BorderlessFullscreen); break;
+            case "fullscreen-stale-bounds": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, resizeBeforeEntry: true); break;
+            case "fullscreen-size-only": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, overridePosition: false); break;
+            case "fullscreen-position-only": AppWindowDisposalTests.ReplayNativeFullscreen(WindowMode.Windowed, overrideSize: false); break;
+            case "fullscreen-hidden-engine": AppWindowDisposalTests.ReplayDeferredEngineFullscreen(accepted: true); break;
+            case "fullscreen-declined-engine": AppWindowDisposalTests.ReplayDeferredEngineFullscreen(accepted: false); break;
+            case "fullscreen-visible-refusal": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Decline, false); break;
+            case "fullscreen-hidden-timeout": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Timeout, true); break;
+            case "fullscreen-visible-disconnect": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Disconnect, false); break;
+            case "fullscreen-late": AppWindowDisposalTests.ReplayFullscreenFailure(FullscreenReply.Timeout, true, late: true); break;
+            case "fullscreen-rollback-enter": AppWindowDisposalTests.ReplayRollbackEnter(); break;
+            case "fullscreen-superseded": AppWindowDisposalTests.ReplayCancelledRequest(entering: true, confirmed: false); break;
+            case "fullscreen-cancelled": AppWindowDisposalTests.ReplayCancelledRequest(entering: true, confirmed: true); break;
+            case "fullscreen-superseded-exit": AppWindowDisposalTests.ReplayCancelledRequest(entering: false, confirmed: false); break;
+            case "fullscreen-cancelled-exit": AppWindowDisposalTests.ReplayCancelledRequest(entering: false, confirmed: true); break;
+            case "fullscreen-refused-repeat": AppWindowDisposalTests.ReplayRefusedFullscreenRepeat(); break;
+            case "fullscreen-refused-display": AppWindowDisposalTests.ReplayRefusedDisplay(); break;
+            case "fullscreen-reentry": AppWindowDisposalTests.ReplayReentrantControl(); break;
+            case "fullscreen-engine": AppWindowDisposalTests.ReplayEngineFullscreen(); break;
             case "disposal": AppWindowDisposalTests.ReplayNativeDisposal(); break;
+            case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
             case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(); break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
@@ -87,6 +114,12 @@ internal static class PlatformReplayProcess
     }
 
     internal static void Minimized(uint window, bool minimized) => Assert.Equal(1, SetMinimized(window, minimized ? 1 : 0));
+    internal static void DeferFullscreenEntry(bool accepted) => Assert.Equal(1, SetDeferredFullscreenEntry(accepted ? FullscreenReply.Accept : FullscreenReply.Decline));
+    internal static void RestoreCompositorBounds(uint window, int x, int y, int width, int height) =>
+        Assert.Equal(1, SetCompositorBounds(new BoundsSample(window, x, y, width, height)));
+    internal static void EnableFullscreenControls() => Assert.Equal(1, SetupFullscreenControls());
+    internal static void Fullscreen(uint window, bool fullscreen) =>
+        Assert.Equal(1, SetFullscreen(window, fullscreen ? 1 : 0));
     internal static void Focus(uint window) => Assert.Equal(1, SetFocus(window));
     internal static void KeyDown(uint window, ScanCode code, bool repeat = false) =>
         Assert.Equal(1, PostKey(new KeySample(window, code, repeat)));
@@ -99,6 +132,30 @@ internal static class PlatformReplayProcess
     internal static void SetPad(uint id, bool down, short leftY) =>
         Assert.Equal(1, WritePad(new PadSample(id, leftY, down)));
     internal static void DetachPad(uint id) => Assert.Equal(1, RemovePad(id));
+
+    internal static void Gesture(in GestureSample sample) => Assert.Equal(1, PostGesture(sample));
+
+    [StructLayout(LayoutKind.Sequential)]
+    readonly struct BoundsSample(uint window, int x, int y, int width, int height)
+    {
+        public readonly uint Window = window;
+        public readonly int X = x;
+        public readonly int Y = y;
+        public readonly int Width = width;
+        public readonly int Height = height;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly struct GestureSample(uint window, PointerGestureSample sample)
+    {
+        public readonly uint Window = window;
+        public readonly uint Kind = (uint)sample.Kind;
+        public readonly uint Phase = (uint)sample.Phase;
+        public readonly uint Momentum = sample.IsMomentum ? 1u : 0u;
+        public readonly float Dx = sample.ScrollDelta.X;
+        public readonly float Dy = sample.ScrollDelta.Y;
+        public readonly float Scale = sample.ScaleFactor;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     readonly struct KeySample(uint window, ScanCode code, bool repeat)
@@ -143,6 +200,9 @@ internal static class PlatformReplayProcess
 
     const string Fixture = "khaoz_platform_replay";
 
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_gesture", CallingConvention = CallingConvention.Cdecl)]
+    static extern int PostGesture(in GestureSample sample);
+
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_initialized", CallingConvention = CallingConvention.Cdecl)]
     internal static extern uint Initialized();
 
@@ -151,6 +211,30 @@ internal static class PlatformReplayProcess
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_focus", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetFocus(uint window);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_defer_fullscreen_entry", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int SetDeferredFullscreenEntry(FullscreenReply outcome);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void ControlCallback();
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_on_sync", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void OnSync(ControlCallback? callback);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_has_display_mode", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int HasDisplayMode(uint id);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_bordered", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int Bordered(uint id);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_restore_bounds", CallingConvention = CallingConvention.Cdecl)]
+    static extern int SetCompositorBounds(in BoundsSample sample);
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_enable_fullscreen_controls", CallingConvention = CallingConvention.Cdecl)]
+    static extern int SetupFullscreenControls();
+
+    [DllImport(Fixture, EntryPoint = "ke_platform_fixture_fullscreen", CallingConvention = CallingConvention.Cdecl)]
+    static extern int SetFullscreen(uint window, int fullscreen);
 
     [DllImport(Fixture, EntryPoint = "ke_platform_fixture_minimized", CallingConvention = CallingConvention.Cdecl)]
     static extern int SetMinimized(uint window, int minimized);

@@ -11,6 +11,14 @@ public sealed class NativeGestureLifetimeTests
         PointerGestureInputPhase.Ended, new Vector2(12, 30));
 
     [Theory]
+    [InlineData(0u, null)]
+    [InlineData(1u, NativeGestureFailureStage.Install)]
+    [InlineData(2u, NativeGestureFailureStage.Remove)]
+    [InlineData(3u, NativeGestureFailureStage.Callback)]
+    public void Platform_abi_preserves_the_typed_gesture_failure(uint nativeFailure, NativeGestureFailureStage? stage) =>
+        Assert.Equal(stage, AppWindow.DecodeNativeGestureFailure(nativeFailure)?.Stage);
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Failed_or_partial_install_releases_storage_and_falls_back(bool throws)

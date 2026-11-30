@@ -1,6 +1,15 @@
 cmake_minimum_required(VERSION 3.28)
 project(khaoz_native LANGUAGES C CXX)
 
+set(KHAOZ_NATIVE_DOMAINS "" CACHE STRING "Native domains to compile in addition to core")
+if(APPLE AND "platform" IN_LIST KHAOZ_NATIVE_DOMAINS)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 20)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    set(CMAKE_OBJCXX_EXTENSIONS OFF)
+    set(CMAKE_OBJCXX_VISIBILITY_PRESET hidden)
+endif()
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
@@ -55,7 +64,6 @@ if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
-set(KHAOZ_NATIVE_DOMAINS "" CACHE STRING "Native domains to compile in addition to core")
 foreach(domain IN LISTS KHAOZ_NATIVE_DOMAINS)
     if(NOT domain MATCHES "^[a-z][a-z0-9_]*$" OR domain STREQUAL "core")
         message(FATAL_ERROR "Invalid optional native domain: ${domain}")

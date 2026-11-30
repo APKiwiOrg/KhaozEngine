@@ -115,8 +115,17 @@ khaoz_status Runtime::create(const khaoz_platform_window_settings& settings, kha
     QuitSdl rollback{first};
     if (first) {
         SDL_SetMainReady();
+#ifdef __APPLE__
+        if (!SDL_SetHintWithPriority(SDL_HINT_MAC_PRESS_AND_HOLD, "0", SDL_HINT_OVERRIDE) ||
+            !SDL_SetHintWithPriority(SDL_HINT_MAC_SCROLL_MOMENTUM, "1", SDL_HINT_OVERRIDE))
+            return sdl_failure(result);
+#endif
         if (!SDL_Init(SDL_INIT_VIDEO))
             return refuse(result, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_PLATFORM_REASON_NO_VIDEO_DRIVER, SDL_GetError());
+#ifdef __APPLE__
+        if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "cocoa") == 0)
+            configure_cocoa_input_preferences();
+#endif
         if (SDL_GetPrimaryDisplay() == 0)
             return refuse(result, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_PLATFORM_REASON_NO_DISPLAY, SDL_GetError());
         if (!SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1", SDL_HINT_OVERRIDE) ||
@@ -138,6 +147,7 @@ khaoz_status Runtime::create(const khaoz_platform_window_settings& settings, kha
     if (!inserted)
         return refuse(result, KHAOZ_ERROR_INTERNAL, KHAOZ_PLATFORM_REASON_OPERATION_FAILED, "Duplicate live window ID");
 
+    it->second.gestures.install(window.window, gesture_type());
     window.window = nullptr;
     ++next_handle_;
     if (first)
@@ -152,11 +162,16 @@ void Runtime::destroy(Window& window) {
     const auto id = SDL_GetWindowID(native);
     if (SDL_GetKeyboardFocus() == native)
         SDL_StopTextInput(native);
+    window.gestures.detach();
+    window.icons.detach(native);
+    if (windows_.size() == 1)
+        WindowIcons::restore_class_icon(native);
     SDL_DestroyWindow(native);
     windows_.erase(id);
     if (empty()) {
         gamepads_.clear();
         SDL_Quit();
+        WindowIcons::release_class_icon();
     }
 }
 
@@ -174,6 +189,13 @@ void Runtime::route(SDL_Event& event) {
         return;
     default:
         break;
+    }
+
+    if (event.type == static_cast<uint32_t>(gesture_type())) {
+        const auto found = windows_.find(event.user.windowID);
+        if (found != windows_.end())
+            found->second.route_gesture(gesture_sample(event));
+        return;
     }
 
     const auto event_modifiers = posted_input_.restore(event);
@@ -206,6 +228,10 @@ bool Runtime::drain_events() try {
         for (int i = 0; i < count; ++i)
             route(events.at(static_cast<size_t>(i)));
         remaining -= count;
+    }
+    for (auto& [id, window] : windows_) {
+        if (window.gestures.take_queue_loss())
+            window.lose_input();
     }
     return true;
 } catch (...) {

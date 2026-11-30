@@ -1,88 +1,43 @@
 #include "khaoz/khaoz_platform.h"
 #include "platform/platform_state.hpp"
+#include "platform_replay.hpp"
 
 #include <SDL3/SDL.h>
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <ostream>
 #include <string_view>
 #include <thread>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 // The dummy driver supports relative mode but does not assign keyboard focus.
+extern "C" void ke_test_inject_clipboard_read_fault();
 extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
 extern "C" bool SDL_GetRelativeMouseMode();
 extern "C" void SDL_SendMouseMotion(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouse_id, bool relative, float x,
                                     float y);
 
 namespace {
+using khaoz::platform::test::Batch;
+using khaoz::platform::test::pump;
+using khaoz::platform::test::select_driver;
+using khaoz::platform::test::Window;
+
 static_assert(sizeof(khaoz_platform_event) == 60);
 static_assert(sizeof(khaoz_platform_gamepad) == 32);
 static_assert(sizeof(khaoz_platform_metrics) == 48);
 static_assert(sizeof(khaoz_platform_poll_result) == 72);
-
-struct Window {
-    khaoz_platform_window* handle{};
-
-    ~Window() {
-        if (handle != nullptr) {
-            khaoz_platform_result result{};
-            khaoz_platform_window_destroy(handle, &result);
-        }
-    }
-
-    void create(const char* title) {
-        const khaoz_platform_window_settings settings{sizeof(settings), KHAOZ_PLATFORM_RECORD_VERSION, title, 64, 48};
-        khaoz_platform_result result{};
-        REQUIRE(khaoz_platform_window_create(&settings, &handle, &result) == KHAOZ_OK);
-        REQUIRE(handle != nullptr);
-    }
-
-    SDL_WindowID route(std::string_view title) const {
-        int count = 0;
-        const std::unique_ptr<SDL_Window*, decltype(&SDL_free)> windows(SDL_GetWindows(&count), SDL_free);
-        REQUIRE(windows != nullptr);
-        for (int i = 0; i < count; ++i) {
-            SDL_Window* window = windows.get()[i];
-            if (title == SDL_GetWindowTitle(window))
-                return SDL_GetWindowID(window);
-        }
-        FAIL("Missing replay window");
-        return 0;
-    }
-};
-
-template <size_t EventCapacity = 32> struct Batch {
-    std::array<khaoz_platform_event, EventCapacity> events{};
-    std::array<khaoz_platform_gamepad, 16> gamepads{};
-    std::array<char, 96> text{};
-    khaoz_platform_poll_result result{};
-
-    khaoz_status poll(const Window& window, uint64_t id = 0) {
-        const khaoz_platform_poll_request request{sizeof(request),
-                                                  KHAOZ_PLATFORM_RECORD_VERSION,
-                                                  id,
-                                                  events.data(),
-                                                  gamepads.data(),
-                                                  text.data(),
-                                                  static_cast<uint32_t>(events.size()),
-                                                  static_cast<uint32_t>(gamepads.size()),
-                                                  static_cast<uint32_t>(text.size())};
-        return khaoz_platform_window_poll(window.handle, &request, &result);
-    }
-};
-
-void select_driver(const char* name = "offscreen") {
-    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, name, SDL_HINT_OVERRIDE));
-}
-
-void pump() {
-    khaoz_platform_result result{};
-    REQUIRE(khaoz_platform_pump(&result) == KHAOZ_OK);
-}
 
 void focus(SDL_WindowID window, bool focused) {
     SDL_Event event{};
@@ -521,6 +476,151 @@ TEST_CASE("WindowAbiControllerReconnect") {
     REQUIRE(state != end);
     CHECK(state->buttons_down == 0);
     CHECK(state->left_y == 0);
+}
+
+TEST_CASE("WindowAbiClipboardCapacity") {
+    select_driver();
+    Window window;
+    window.create("clipboard");
+    khaoz_platform_result result{};
+    constexpr char contents[] = "gesture \xc3\xa9";
+    REQUIRE(khaoz_platform_window_clipboard_write(window.handle, contents, &result) == KHAOZ_OK);
+    std::array<char, sizeof(contents)> buffer{};
+    buffer.fill('!');
+    uint32_t bytes = 0;
+    CHECK(khaoz_platform_window_clipboard_read(window.handle, buffer.data(), static_cast<uint32_t>(buffer.size() - 1),
+                                               &bytes, &result) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+    CHECK(result.reason == KHAOZ_PLATFORM_REASON_CAPACITY);
+    CHECK(std::ranges::all_of(buffer, [](char value) { return value == '!'; }));
+    REQUIRE(bytes == buffer.size());
+    REQUIRE(khaoz_platform_window_clipboard_read(window.handle, buffer.data(), bytes, &bytes, &result) == KHAOZ_OK);
+    CHECK(std::string_view(buffer.data(), bytes - 1) == contents);
+    CHECK(buffer.back() == '\0');
+}
+
+TEST_CASE("WindowAbiClipboardReadFailure") {
+    select_driver();
+    Window window;
+    window.create("clipboard read");
+    khaoz_platform_result result{};
+    uint32_t bytes = 0;
+    char clipboard = '!';
+    SDL_SetError("Unrelated prior error");
+    REQUIRE(khaoz_platform_window_clipboard_read(window.handle, &clipboard, 1, &bytes, &result) == KHAOZ_OK);
+    CHECK(bytes == 1);
+    CHECK(clipboard == '\0');
+
+    clipboard = '!';
+    ke_test_inject_clipboard_read_fault();
+    CHECK(khaoz_platform_window_clipboard_read(window.handle, &clipboard, 1, &bytes, &result) == KHAOZ_ERROR_FAULTED);
+    CHECK(result.reason == KHAOZ_PLATFORM_REASON_OPERATION_FAILED);
+    CHECK(bytes == 0);
+    CHECK(clipboard == '!');
+}
+
+TEST_CASE("FullscreenSettlementEvidence") {
+    using khaoz::platform::fullscreen_unsettled_after_sync;
+    for (const std::string_view driver : {"cocoa", "wayland", "windows", "offscreen", "x11"}) {
+        CAPTURE(driver);
+        CHECK(fullscreen_unsettled_after_sync(false, false, driver));
+        CHECK(fullscreen_unsettled_after_sync(true, false, driver));
+        CHECK_FALSE(fullscreen_unsettled_after_sync(false, true, driver));
+        CHECK(fullscreen_unsettled_after_sync(true, true, driver) == (driver == "x11"));
+    }
+}
+
+TEST_CASE("WindowAbiDesktopDriver") {
+    const char* driver = SDL_getenv("KE_NATIVE_DESKTOP_TEST_DRIVER");
+    REQUIRE(driver != nullptr);
+    select_driver(driver);
+    Window target;
+    Window other;
+    target.create("desktop gesture target");
+    other.create("desktop gesture other");
+    const std::string_view name(driver);
+    CHECK(std::string_view(SDL_GetCurrentVideoDriver()) == name);
+
+    khaoz_platform_native_handles handles{};
+    REQUIRE(khaoz_platform_window_native_handles(target.handle, &handles) == KHAOZ_OK);
+    CHECK(handles.window != nullptr);
+    if (name == "x11" || name == "wayland") {
+        const uint32_t kind = name == "x11" ? KHAOZ_PLATFORM_WINDOW_KIND_X11 : KHAOZ_PLATFORM_WINDOW_KIND_WAYLAND;
+        CHECK(handles.kind == kind);
+        CHECK(handles.display != nullptr);
+        SDL_Event wheel{};
+        wheel.wheel.type = SDL_EVENT_MOUSE_WHEEL;
+        wheel.wheel.windowID = target.route("desktop gesture target");
+        wheel.wheel.y = 0.5f;
+        REQUIRE(SDL_PushEvent(&wheel));
+        pump();
+        Batch<> batch;
+        REQUIRE(batch.poll(target) == KHAOZ_OK);
+        const auto events = std::span(batch.events).first(batch.result.event_count);
+        const auto sample =
+            std::ranges::find(events, uint32_t{KHAOZ_PLATFORM_EVENT_WHEEL}, &khaoz_platform_event::kind);
+        REQUIRE(sample != events.end());
+        CHECK(sample->code == KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE);
+        CHECK(sample->dy == 0.5f);
+    }
+    khaoz_platform_gesture_status status{};
+    REQUIRE(khaoz_platform_window_gesture_status(target.handle, &status) == KHAOZ_OK);
+    CHECK(status.failure == KHAOZ_PLATFORM_GESTURE_FAILURE_NONE);
+    CHECK(status.installed == (name == "cocoa" || name == "windows" ? 1u : 0u));
+
+    khaoz_platform_gesture_status wrong_owner{};
+    khaoz_status wrong_thread = KHAOZ_OK;
+    std::thread thread([&] { wrong_thread = khaoz_platform_window_detach_gestures(target.handle, &wrong_owner); });
+    thread.join();
+    CHECK(wrong_thread == KHAOZ_ERROR_WRONG_OWNER);
+    CHECK(wrong_owner.result.reason == KHAOZ_PLATFORM_REASON_WRONG_OWNER);
+
+#ifdef _WIN32
+    const HWND hwnd = static_cast<HWND>(handles.window);
+    REQUIRE(SDL_SetKeyboardFocus(SDL_GetWindowFromID(target.route("desktop gesture target"))));
+    POINT anchor{23, 29};
+    REQUIRE(ClientToScreen(hwnd, &anchor) != 0);
+    const LPARAM coords = MAKELPARAM(anchor.x, anchor.y);
+    SendMessageW(hwnd, WM_MOUSEHWHEEL, MAKEWPARAM(MK_CONTROL, WHEEL_DELTA / 2), coords);
+    pump();
+    Batch<> batch;
+    REQUIRE(batch.poll(target) == KHAOZ_OK);
+    const auto events = std::span(batch.events).first(batch.result.event_count);
+    const auto samples =
+        std::ranges::count(events, uint32_t{KHAOZ_PLATFORM_EVENT_GESTURE}, &khaoz_platform_event::kind);
+    REQUIRE(samples == 1);
+    const auto gesture = std::ranges::find(events, uint32_t{KHAOZ_PLATFORM_EVENT_GESTURE}, &khaoz_platform_event::kind);
+    CHECK(gesture->gesture_source == KHAOZ_PLATFORM_GESTURE_SOURCE_MODIFIER_WHEEL_COMPATIBILITY);
+    CHECK(gesture->x == 23.0f);
+    CHECK(gesture->y == 29.0f);
+    CHECK(gesture->dx == -0.5f);
+    const auto wheel = std::ranges::find(events, uint32_t{KHAOZ_PLATFORM_EVENT_WHEEL}, &khaoz_platform_event::kind);
+    REQUIRE(wheel != events.end());
+    CHECK(wheel->code == KHAOZ_PLATFORM_WHEEL_NATIVE_GESTURE);
+    CHECK(wheel->dx != 0.0f);
+
+    REQUIRE(batch.poll(other) == KHAOZ_OK);
+    CHECK(std::ranges::none_of(std::span(batch.events).first(batch.result.event_count), [](const auto& event) {
+        return event.kind == KHAOZ_PLATFORM_EVENT_GESTURE || event.kind == KHAOZ_PLATFORM_EVENT_WHEEL;
+    }));
+#endif
+
+    REQUIRE(khaoz_platform_window_detach_gestures(target.handle, &status) == KHAOZ_OK);
+    CHECK(status.installed == 0);
+    CHECK(status.failure == KHAOZ_PLATFORM_GESTURE_FAILURE_NONE);
+    REQUIRE(khaoz_platform_window_detach_gestures(target.handle, &status) == KHAOZ_OK);
+    REQUIRE(khaoz_platform_window_gesture_status(other.handle, &status) == KHAOZ_OK);
+    CHECK(status.installed == (name == "cocoa" || name == "windows" ? 1u : 0u));
+
+#ifdef _WIN32
+    SendMessageW(hwnd, WM_MOUSEHWHEEL, MAKEWPARAM(MK_CONTROL, WHEEL_DELTA / 2), coords);
+    pump();
+    REQUIRE(batch.poll(target) == KHAOZ_OK);
+    const auto after = std::span(batch.events).first(batch.result.event_count);
+    REQUIRE(std::ranges::count(after, uint32_t{KHAOZ_PLATFORM_EVENT_GESTURE}, &khaoz_platform_event::kind) == 0);
+    const auto fallback = std::ranges::find(after, uint32_t{KHAOZ_PLATFORM_EVENT_WHEEL}, &khaoz_platform_event::kind);
+    REQUIRE(fallback != after.end());
+    CHECK(fallback->code == KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE);
+#endif
 }
 
 TEST_SUITE_END();

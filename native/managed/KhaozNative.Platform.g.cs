@@ -17,6 +17,8 @@ internal enum khaoz_platform_reason
     KHAOZ_PLATFORM_REASON_STALE_HANDLE = 6,
     KHAOZ_PLATFORM_REASON_OPERATION_FAILED = 7,
     KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES = 8,
+    KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED = 9,
+    KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS = 10,
 }
 
 internal enum khaoz_platform_window_kind
@@ -176,6 +178,20 @@ internal enum khaoz_platform_event_kind
     KHAOZ_PLATFORM_EVENT_GESTURE = 13,
 }
 
+internal enum khaoz_platform_wheel_delivery
+{
+    KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE = 0,
+    KHAOZ_PLATFORM_WHEEL_NATIVE_GESTURE = 1,
+}
+
+internal enum khaoz_platform_gesture_failure
+{
+    KHAOZ_PLATFORM_GESTURE_FAILURE_NONE = 0,
+    KHAOZ_PLATFORM_GESTURE_FAILURE_INSTALL = 1,
+    KHAOZ_PLATFORM_GESTURE_FAILURE_REMOVE = 2,
+    KHAOZ_PLATFORM_GESTURE_FAILURE_CALLBACK = 3,
+}
+
 internal enum khaoz_platform_gesture_kind
 {
     KHAOZ_PLATFORM_GESTURE_WHEEL = 0,
@@ -217,6 +233,8 @@ internal enum khaoz_platform_window_flag
     KHAOZ_PLATFORM_WINDOW_TEXT_AVAILABLE = 16,
     KHAOZ_PLATFORM_WINDOW_POINTER_VALID = 32,
     KHAOZ_PLATFORM_WINDOW_CLOSE_REQUESTED = 64,
+    KHAOZ_PLATFORM_WINDOW_FULLSCREEN = 128,
+    KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED = 256,
 }
 
 internal partial struct khaoz_platform_result
@@ -235,6 +253,47 @@ internal unsafe partial struct khaoz_platform_native_handles
     public void* window;
 
     public void* display;
+}
+
+internal partial struct khaoz_platform_gesture_status
+{
+    public khaoz_platform_result result;
+
+    [NativeTypeName("uint32_t")]
+    public uint installed;
+
+    [NativeTypeName("uint32_t")]
+    public uint failure;
+}
+
+internal unsafe partial struct khaoz_platform_icon_image
+{
+    [NativeTypeName("const uint8_t *")]
+    public byte* rgba;
+
+    [NativeTypeName("int32_t")]
+    public int width;
+
+    [NativeTypeName("int32_t")]
+    public int height;
+
+    [NativeTypeName("uint32_t")]
+    public uint byte_count;
+}
+
+internal unsafe partial struct khaoz_platform_icon_set
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("const khaoz_platform_icon_image *")]
+    public khaoz_platform_icon_image* images;
+
+    [NativeTypeName("uint32_t")]
+    public uint image_count;
 }
 
 internal unsafe partial struct khaoz_platform_window_settings
@@ -494,6 +553,26 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_platform_window_set_capture(khaoz_platform_window* window, [NativeTypeName("uint32_t")] uint captured, khaoz_platform_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_platform_window_gesture_status(khaoz_platform_window* window, khaoz_platform_gesture_status* status);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_platform_window_detach_gestures(khaoz_platform_window* window, khaoz_platform_gesture_status* status);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_platform_window_clipboard_read(khaoz_platform_window* window, [NativeTypeName("char *")] sbyte* text, [NativeTypeName("uint32_t")] uint capacity, [NativeTypeName("uint32_t *")] uint* required, khaoz_platform_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_platform_window_clipboard_write(khaoz_platform_window* window, [NativeTypeName("const char *")] sbyte* text, khaoz_platform_result* result);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_platform_window_set_icon(khaoz_platform_window* window, [NativeTypeName("const khaoz_platform_icon_set *")] khaoz_platform_icon_set* icons, khaoz_platform_result* result);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

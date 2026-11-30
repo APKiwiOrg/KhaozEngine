@@ -44,9 +44,8 @@ bool ok = WindowsWindowIcon.TrySyncTaskbarIconFromWindow(hwnd);
 ```
 
 Returns `false` (never throws) off Windows, on a zero handle, or when the window has no icon to copy. Most games
-never call it directly: `AppWindow.SetIcon` calls it automatically on Windows right after setting the window icon,
-and `GameApp` sets the icon while the window is hidden then reveals it with `Show()`. macOS/Linux have no
-window-class icon, so it is a no-op there.
+never call it directly. The GLFW provider calls it from `AppWindow.SetIcon`. The SDL provider sets the
+Win32 class icons in the native platform module. `GameApp` sets the icon while hidden, then calls `Show()`.
 
 ## Windows taskbar identity (AppUserModelID)
 
@@ -151,12 +150,10 @@ Clipboard.TrySetClipboardImageRgba32(w, h, rgbaPixels);      // Windows (CF_DIB)
 
 Backend dispatch:
 
-- **Text get/set:** a registered window/GLFW text provider first, then a macOS `NSPasteboard` fallback,
-  then the mobile bridge on Android/iOS. `KhaozEngine.Windowing.AppWindow` registers the GLFW provider at
-  startup, so a windowed game has a working text clipboard on Windows, Linux, and macOS. A windowless or
-  headless consumer registers no provider: on macOS it still falls back to `NSPasteboard`, but on
-  Windows/Linux text get/set returns the empty/`false` result. (The inherited SDL2 text path was removed:
-  it needed an `SDL_Init` the GLFW host never calls, so it did nothing on the shipped runtime.)
+- **Text get/set:** the registered window provider runs first, followed by the macOS `NSPasteboard`
+  fallback and the Android/iOS mobile bridge. `KhaozEngine.Windowing.AppWindow` registers GLFW or SDL
+  transport after the window initializes. When multiple windows coexist, only the current registration's
+  owner can remove it on disposal. A windowless consumer uses the platform fallbacks.
 - **PNG image:** macOS `NSPasteboard` and the mobile bridge. Windows is intentionally not attempted for
   PNG (no reliable image-paste path), so it returns `false`.
 - **RGBA32 image:** Windows only, written as a bottom-up `CF_DIB`. Other platforms return `false`.
@@ -165,8 +162,7 @@ Backend dispatch:
 write result, or a provider exception allows the platform fallbacks to run.
 
 The `user32` / `kernel32` / `libobjc` entry points are resolved at runtime by the host process. When a
-backend (or the GLFW provider) is missing the call falls through and ultimately returns the empty/`false`
-result rather than throwing.
+backend or window provider is unavailable, the facade falls through and returns an empty string or `false`.
 
 ### Mobile bridge (Android / iOS)
 

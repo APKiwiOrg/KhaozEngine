@@ -3,6 +3,12 @@
 #include "abi_guard.hpp"
 #include "platform/platform_state.hpp"
 
+#include <algorithm>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <span>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -16,19 +22,39 @@ khaoz_status invalid(const char* message) {
     return KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
-template <class F>
-khaoz_status with_runtime(khaoz_platform_result* result, F&& function, bool pre_window_probe = false) {
+thread_local bool inside_platform_call = false;
+
+struct OwnerCall {
+    OwnerCall() { inside_platform_call = true; }
+    ~OwnerCall() { inside_platform_call = false; }
+};
+
+template <class F> khaoz_status with_owner(khaoz_platform_result* result, F&& function, bool pre_window_probe = false) {
     if (result == nullptr)
         return invalid("A platform result is required");
     *result = {};
     return khaoz::abi::guard([&] {
+        if (inside_platform_call)
+            return refuse(*result, KHAOZ_ERROR_FAULTED, KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS,
+                          "A desktop platform operation is already active on this thread");
+        const OwnerCall active;
         auto& runtime = khaoz::platform::runtime();
-        const std::lock_guard lock(runtime.mutex);
+        std::unique_lock lock(runtime.mutex);
         if (!(pre_window_probe && runtime.empty()) && !runtime.on_owner())
             return refuse(*result, KHAOZ_ERROR_WRONG_OWNER, KHAOZ_PLATFORM_REASON_WRONG_OWNER,
                           "Desktop platform operations require the UI owner thread");
-        return std::forward<F>(function)(runtime, *result);
+        return std::forward<F>(function)(runtime, *result, lock);
     });
+}
+
+template <class F>
+khaoz_status with_runtime(khaoz_platform_result* result, F&& function, bool pre_window_probe = false) {
+    return with_owner(
+        result,
+        [&](Runtime& runtime, khaoz_platform_result& detail, auto&) {
+            return std::forward<F>(function)(runtime, detail);
+        },
+        pre_window_probe);
 }
 
 khaoz_status stale(khaoz_platform_result& result) {
@@ -44,10 +70,41 @@ khaoz_status with_window(khaoz_platform_window* handle, khaoz_platform_result* r
 }
 
 template <class F>
+khaoz_status owner_window_operation(khaoz_platform_window* handle, khaoz_platform_result* result, F&& apply) {
+    return with_owner(result, [&](Runtime& runtime, khaoz_platform_result& detail, auto& lock) {
+        Window* window = runtime.find(handle);
+        if (window == nullptr)
+            return stale(detail);
+        // OwnerCall keeps callbacks out of the ABI until SDL releases its borrow.
+        lock.unlock();
+        return std::forward<F>(apply)(*window, detail);
+    });
+}
+
+template <class F>
 khaoz_status window_control(khaoz_platform_window* handle, khaoz_platform_result* result, F&& apply) {
-    return with_window(handle, result, [&](Runtime&, Window& window, khaoz_platform_result& detail) -> khaoz_status {
+    return owner_window_operation(handle, result, [&](Window& window, khaoz_platform_result& detail) -> khaoz_status {
         return std::forward<F>(apply)(window.native) ? KHAOZ_OK : sdl_failure(detail);
     });
+}
+
+template <class F>
+khaoz_status with_gesture_status(khaoz_platform_window* window, khaoz_platform_gesture_status* status, F&& action) {
+    if (status == nullptr)
+        return invalid("A gesture status output is required");
+    *status = {};
+    return with_window(window, &status->result, [&](Runtime&, Window& live, khaoz_platform_result&) -> khaoz_status {
+        std::forward<F>(action)(live.gestures);
+        status->installed = live.gestures.installed() ? 1u : 0u;
+        status->failure = live.gestures.failure();
+        return KHAOZ_OK;
+    });
+}
+
+bool valid_icon(const khaoz_platform_icon_image& image) {
+    return image.rgba != nullptr && image.width > 0 && image.height > 0 &&
+           uint64_t{4} * static_cast<uint32_t>(image.width) * static_cast<uint32_t>(image.height) == image.byte_count &&
+           image.byte_count <= static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
 }
 
 } // namespace
@@ -117,8 +174,9 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_native_handles(khaoz_platform_wind
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_show(khaoz_platform_window* window, uint32_t activate,
                                                    khaoz_platform_result* result) {
-    return window_control(window, result,
-                          [=](SDL_Window* native) { return khaoz::platform::show_window(native, activate != 0); });
+    return owner_window_operation(window, result, [=](Window& live, khaoz_platform_result& detail) {
+        return khaoz::platform::show_window(live, activate != 0, detail);
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_hide(khaoz_platform_window* window, khaoz_platform_result* result) {
@@ -132,7 +190,7 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_set_position(khaoz_platform_window
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_size(khaoz_platform_window* window, int32_t width, int32_t height,
                                                        khaoz_platform_result* result) {
-    return with_window(window, result, [&](Runtime&, Window& live, khaoz_platform_result& detail) -> khaoz_status {
+    return owner_window_operation(window, result, [=](Window& live, khaoz_platform_result& detail) -> khaoz_status {
         if (width <= 0 || height <= 0)
             return invalid("Window dimensions must be positive");
         return SDL_SetWindowSize(live.native, width, height) ? KHAOZ_OK : sdl_failure(detail);
@@ -168,14 +226,74 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_set_bordered(khaoz_platform_window
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_fullscreen(khaoz_platform_window* window, uint32_t fullscreen,
                                                              khaoz_platform_result* result) {
-    return window_control(window, result,
-                          [=](SDL_Window* native) { return khaoz::platform::set_fullscreen(native, fullscreen != 0); });
+    return owner_window_operation(window, result, [=](Window& live, khaoz_platform_result& detail) {
+        return khaoz::platform::set_fullscreen(live, fullscreen != 0, detail);
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_capture(khaoz_platform_window* window, uint32_t captured,
                                                           khaoz_platform_result* result) {
     return with_window(window, result, [&](Runtime& runtime, Window& live, khaoz_platform_result& detail) {
         return runtime.set_capture(live, captured != 0, detail);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_platform_window_gesture_status(khaoz_platform_window* window,
+                                                             khaoz_platform_gesture_status* status) {
+    return with_gesture_status(window, status, [](const auto&) {});
+}
+
+khaoz_status KHAOZ_CALL khaoz_platform_window_detach_gestures(khaoz_platform_window* window,
+                                                              khaoz_platform_gesture_status* status) {
+    return with_gesture_status(window, status, [](auto& hook) { hook.detach(); });
+}
+
+khaoz_status KHAOZ_CALL khaoz_platform_window_clipboard_read(khaoz_platform_window* window, char* text,
+                                                             uint32_t capacity, uint32_t* required,
+                                                             khaoz_platform_result* result) {
+    if (required != nullptr)
+        *required = 0;
+    return with_window(window, result, [&](Runtime&, Window&, khaoz_platform_result& detail) -> khaoz_status {
+        if (required == nullptr || (capacity != 0 && text == nullptr))
+            return invalid("A clipboard count and writable buffer are required");
+        SDL_ClearError();
+        const std::unique_ptr<char, decltype(&SDL_free)> contents(SDL_GetClipboardText(), SDL_free);
+        if (contents == nullptr || (*contents == '\0' && *SDL_GetError() != '\0'))
+            return sdl_failure(detail);
+        const auto bytes = std::string_view(contents.get()).size();
+        if (bytes >= std::numeric_limits<uint32_t>::max())
+            return refuse(detail, KHAOZ_ERROR_FAULTED, KHAOZ_PLATFORM_REASON_OVERFLOW, "Clipboard text is too large");
+        *required = static_cast<uint32_t>(bytes + 1);
+        if (capacity < *required)
+            return refuse(detail, KHAOZ_ERROR_INSUFFICIENT_CAPACITY, KHAOZ_PLATFORM_REASON_CAPACITY,
+                          "Clipboard buffer is too small");
+        std::ranges::copy(std::span(contents.get(), *required), text);
+        return KHAOZ_OK;
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_platform_window_clipboard_write(khaoz_platform_window* window, const char* text,
+                                                              khaoz_platform_result* result) {
+    return with_window(window, result, [&](Runtime&, Window&, khaoz_platform_result& detail) -> khaoz_status {
+        if (text == nullptr)
+            return invalid("UTF-8 clipboard text is required");
+        return SDL_SetClipboardText(text) ? KHAOZ_OK : sdl_failure(detail);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_platform_window_set_icon(khaoz_platform_window* window,
+                                                       const khaoz_platform_icon_set* icons,
+                                                       khaoz_platform_result* result) {
+    return with_window(window, result, [&](Runtime&, Window& live, khaoz_platform_result& detail) -> khaoz_status {
+        if (icons == nullptr || icons->size < sizeof(*icons) || icons->version != KHAOZ_PLATFORM_RECORD_VERSION ||
+            (icons->image_count != 0 && icons->images == nullptr))
+            return invalid("A supported window icon record is required");
+        if (icons->image_count == 0)
+            return KHAOZ_OK;
+        const auto images = std::span(icons->images, icons->image_count);
+        if (!std::ranges::all_of(images, valid_icon))
+            return invalid("Each window icon must contain a tightly packed RGBA image");
+        return live.icons.apply(live.native, images) ? KHAOZ_OK : sdl_failure(detail);
     });
 }
 

@@ -20,6 +20,11 @@ restore as relative player input. CMake compiles the patched copy only on macOS 
 patch context against the pinned source. Hosted macOS CI opts into the real cursor regression
 with `KE_NATIVE_COCOA_WARP_TESTS=1`.
 
+The [Win32 clipboard build-tree patch](../src/platform/windows-sdl.cmake) reports an SDL error
+when Unicode or ANSI text is available and the clipboard stays locked through the open attempts.
+An empty clipboard still reads as empty. CMake checks both patch contexts against the SDL3 pin
+and compiles the generated copy for Windows.
+
 The miniaudio pin has an [ALSA build-tree patch](../src/audio/alsa-miniaudio.cmake). A disconnected
 PCM can report a poll error without ever becoming writable again. The patched wait returns a loss
 to the worker when ALSA reports the disconnected state, so the follower can reopen the device.

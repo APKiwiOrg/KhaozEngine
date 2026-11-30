@@ -1,6 +1,7 @@
 #pragma once
 
-#include "khaoz/khaoz_platform.h"
+#include "platform_gestures.hpp"
+#include "platform_icons.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -22,10 +23,12 @@ class PostedInput {
   public:
     bool install();
     uint32_t restore(SDL_Event& event) const;
+    SDL_EventType gesture_type() const { return gesture_type_; }
     static bool set_relative_mode(SDL_Window* window, bool enabled);
 
   private:
     SDL_EventType motion_type_{SDL_EVENT_FIRST};
+    SDL_EventType gesture_type_{SDL_EVENT_FIRST};
 
     static bool SDLCALL stamp(void* userdata, SDL_Event* event) noexcept;
 };
@@ -53,8 +56,13 @@ class Window {
     SDL_Window* native;
     khaoz_platform_window* handle;
     bool focused{};
+    bool fullscreen_unsettled{};
 
     Window(SDL_Window* native_window, khaoz_platform_window* token);
+
+    GestureHook gestures;
+    WindowIcons icons;
+    void route_gesture(const khaoz_platform_event& event);
     khaoz_platform_metrics metrics();
     void route(const SDL_Event& event, uint32_t event_modifiers);
     void close_requested();
@@ -107,6 +115,7 @@ class Runtime {
     bool on_owner() const;
     bool empty() const;
     Window* find(khaoz_platform_window* handle);
+    SDL_EventType gesture_type() const { return posted_input_.gesture_type(); }
     khaoz_status create(const khaoz_platform_window_settings& settings, khaoz_platform_window*& handle,
                         khaoz_platform_result& result);
     void destroy(Window& window);
@@ -129,8 +138,12 @@ class Runtime {
 Runtime& runtime();
 
 khaoz_status native_handles(SDL_Window* window, khaoz_platform_native_handles& handles);
-bool show_window(SDL_Window* window, bool activate);
-bool set_fullscreen(SDL_Window* window, bool enabled);
+#ifdef __APPLE__
+void configure_cocoa_input_preferences();
+#endif
+bool fullscreen_unsettled_after_sync(bool unsettled, bool synced, std::string_view driver);
+khaoz_status show_window(Window& window, bool activate, khaoz_platform_result& result);
+khaoz_status set_fullscreen(Window& window, bool enabled, khaoz_platform_result& result);
 khaoz_status displays(uint32_t* ids, uint32_t capacity, uint32_t& required, khaoz_platform_result& result);
 khaoz_status display(uint32_t id, char* name, uint32_t capacity, khaoz_platform_display& result);
 

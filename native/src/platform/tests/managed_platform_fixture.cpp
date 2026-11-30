@@ -1,4 +1,4 @@
-#include "khaoz/khaoz_core.h"
+#include "platform/platform_state.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -33,6 +33,24 @@ struct WheelSample {
     int32_t copies;
 };
 
+struct BoundsSample {
+    uint32_t window;
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+};
+
+struct GestureSample {
+    uint32_t window;
+    uint32_t kind;
+    uint32_t phase;
+    uint32_t momentum;
+    float dx;
+    float dy;
+    float scale;
+};
+
 struct PadSample {
     uint32_t id;
     int16_t left_y;
@@ -41,6 +59,24 @@ struct PadSample {
 } // namespace
 
 extern "C" {
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_gesture(const GestureSample* input) {
+    khaoz_platform_event sample{};
+    sample.kind = KHAOZ_PLATFORM_EVENT_GESTURE;
+    sample.code = input->kind;
+    sample.gesture_phase = input->phase;
+    sample.gesture_source = KHAOZ_PLATFORM_GESTURE_SOURCE_MACOS_NATIVE;
+    sample.modifiers = KHAOZ_PLATFORM_MOD_SUPER;
+    sample.momentum = input->momentum;
+    sample.x = 14.0f;
+    sample.y = 19.0f;
+    sample.dx = input->dx;
+    sample.dy = input->dy;
+    sample.pixel_scale_x = 2.0f;
+    sample.pixel_scale_y = 1.5f;
+    sample.scale_factor = input->scale;
+    return khaoz::platform::post_gesture(khaoz::platform::runtime().gesture_type(), input->window, sample) ? 1 : 0;
+}
 
 KHAOZ_API uint32_t KHAOZ_CALL ke_platform_fixture_initialized() { return SDL_WasInit(0); }
 
@@ -59,6 +95,22 @@ KHAOZ_API SDL_WindowID KHAOZ_CALL ke_platform_fixture_window(const char* title) 
 
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_focus(SDL_WindowID id) {
     return SDL_SetKeyboardFocus(id == 0 ? nullptr : SDL_GetWindowFromID(id)) ? 1 : 0;
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_fullscreen(SDL_WindowID id, int fullscreen) {
+    return SDL_SendWindowEvent(SDL_GetWindowFromID(id),
+                               fullscreen != 0 ? SDL_EVENT_WINDOW_ENTER_FULLSCREEN : SDL_EVENT_WINDOW_LEAVE_FULLSCREEN,
+                               0, 0)
+               ? 1
+               : 0;
+}
+
+KHAOZ_API int KHAOZ_CALL ke_platform_fixture_restore_bounds(const BoundsSample* sample) {
+    SDL_Window* window = SDL_GetWindowFromID(sample->window);
+    return SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, sample->x, sample->y) &&
+                   SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, sample->width, sample->height)
+               ? 1
+               : 0;
 }
 
 KHAOZ_API int KHAOZ_CALL ke_platform_fixture_minimized(SDL_WindowID id, int minimized) {

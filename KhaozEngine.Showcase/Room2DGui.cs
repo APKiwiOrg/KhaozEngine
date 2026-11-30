@@ -670,6 +670,7 @@ namespace KhaozEngine.Showcase
     sealed class InputAudioPage : ToolkitPage
     {
         readonly GestureRecognizer _gestures = new();
+        readonly TrackpadReadout _trackpad = new();
         readonly GameClock _clock = new();
         readonly List<(Vector2 pos, float life)> _marks = new();
 
@@ -726,7 +727,8 @@ namespace KhaozEngine.Showcase
             {
                 Pointer pointer = input.Pointer;
                 InputState state = input.State;
-                _gestures.Update(pointer, dt);   // gestures use REAL dt
+                _gestures.Update(pointer, dt);
+                _trackpad.Update(state.Gestures);
 
                 // Clock controls: Space pauses, 1/2/3 set slow/normal/fast.
                 if (state.WasPressed(Key.Space)) { if (_clock.IsPaused) _clock.Resume(); else _clock.Pause(); }
@@ -738,7 +740,6 @@ namespace KhaozEngine.Showcase
                 if (state.WasPressed(Key.Z)) { _audio.PlaySfx("blip"); _lastSfx = "blip"; }
                 if (state.WasPressed(Key.X)) { _audio.PlaySfx3D("thud", new Vector3(8, 0, 0)); _lastSfx = "thud (3D)"; }
 
-                // Clipboard: C writes a known string and reads it back (self round-trip). V pastes the OS clipboard.
                 if (state.WasPressed(Key.C))
                 {
                     string payload = $"KhaozEngine clipboard {_clock.ElapsedScaledSeconds:0.0}s";
@@ -828,9 +829,8 @@ namespace KhaozEngine.Showcase
             batch.DrawString(font, Res(ShowcaseStrings.InputKeys), new Vector2(bounds.X, _playground.Bottom + 8f),
                 (Color)GuiTheme.Default.TextMuted);
 
-            // Status card: static labels from the catalog, raw diagnostic values (clipboard wraps inside the card).
             _statusCard.Draw(batch, white);
-            string gstate = _gestures.IsDragging ? "dragging" : "idle";
+            string gstate = _gestures.IsDragging ? "dragging" : _trackpad.Value;
             string clock = _clock.IsPaused ? "PAUSED" : $"x{_clock.TimeScale:0.0}";
             DrawRow(batch, ShowcaseStrings.InputGesture, gstate, _card.Y + 20f);
             DrawRow(batch, ShowcaseStrings.InputClock, clock, _card.Y + 68f);

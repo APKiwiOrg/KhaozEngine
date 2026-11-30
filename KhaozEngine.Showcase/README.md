@@ -25,6 +25,9 @@ It opens a GPU window, so it needs a display. Esc leaves a room.
 
 From the menu, use the arrows and Enter or click a tile.
 
+In 2D and GUI, the Input tab reports accumulated scroll, pinch scale and whether it saw momentum. Press
+C to copy a sample string, then switch to Widgets and paste it into the name field.
+
 ## Smoke runs
 
 Every windowed sample honours `KE_MAX_FRAMES=N`: it renders N frames, then exits 0. So the Showcase doubles as

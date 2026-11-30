@@ -159,14 +159,7 @@ namespace KhaozEngine.Windowing
             }
         }
 
-        /// <summary>
-        /// How the window occupies the display (<see cref="Windowing.WindowMode.Windowed"/> /
-        /// <see cref="Windowing.WindowMode.BorderlessFullscreen"/> /
-        /// <see cref="Windowing.WindowMode.ExclusiveFullscreen"/>). Settable at runtime: the setter drives the Silk
-        /// window's state / border / geometry (policy computed by <see cref="WindowModePlanner"/>) and the swapchain
-        /// follows the new framebuffer size via the existing <c>FramebufferResize</c> hook. The HiDPI framebuffer
-        /// semantics are unchanged (the swapchain is always sized to the physical drawable, not the logical size).
-        /// </summary>
+        /// <summary>Gets or sets the active display mode, including OS fullscreen transitions under the SDL provider.</summary>
         public WindowMode WindowMode
         {
             get => _windowMode;
@@ -189,9 +182,12 @@ namespace KhaozEngine.Windowing
         public void Resize(int width, int height)
         {
             if (width <= 0 || height <= 0) return;
+            if (UsesNativeWindow) RefreshNativeFullscreen();
             _windowedSize = new Vector2D<int>(width, height);
+            if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
+                _nativeRestoreSizeOnExit = true;
             if (_windowMode == WindowMode.Windowed)
-                SetWindowSize(_windowedSize.X, _windowedSize.Y);
+                SetWindowSize(_windowedSize.X, _windowedSize.Y, rememberIfInterrupted: true);
         }
 
         /// <summary>Current window top-left X in virtual-desktop (screen) coordinates.</summary>
@@ -204,8 +200,11 @@ namespace KhaozEngine.Windowing
         /// position to restore when returning to windowed (symmetric with <see cref="Resize"/>).</summary>
         public void MoveTo(int x, int y)
         {
+            if (UsesNativeWindow) RefreshNativeFullscreen();
             _windowedPos = new Vector2D<int>(x, y);
-            if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y);
+            if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
+                _nativeRestorePositionOnExit = true;
+            if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y, rememberIfInterrupted: true);
         }
 
         /// <summary>The connected monitors (index, name, bounds in window coordinates); empty on headless / no display.</summary>
@@ -282,7 +281,7 @@ namespace KhaozEngine.Windowing
         /// </summary>
         public void ApplyDisplay(in DisplaySettings settings)
         {
-            if (settings.WindowMode != _windowMode) ApplyWindowMode(settings.WindowMode);
+            if (settings.WindowMode != _windowMode || _nativeOutstandingFullscreen.HasValue) ApplyWindowMode(settings.WindowMode);
             if (settings.Width > 0 && settings.Height > 0) Resize(settings.Width, settings.Height);
             if (settings.HasPosition)
             {
@@ -299,16 +298,25 @@ namespace KhaozEngine.Windowing
         /// exclusive fullscreen the monitor is pinned first so the OS gives this window a display.</summary>
         void ApplyWindowMode(WindowMode mode)
         {
-            var (mx, my, mw, mh) = CurrentMonitorBounds();
-            WindowModePlan plan = WindowModePlanner.Compute(mode, mx, my, mw, mh,
-                _windowedSize.X, _windowedSize.Y,
-                _windowedPos.HasValue, _windowedPos?.X ?? 0, _windowedPos?.Y ?? 0);
-
-            if (!UsesNativeWindow && mode == WindowMode.ExclusiveFullscreen)
+            if (UsesNativeWindow)
+            {
+                ApplyNativeMode(mode);
+                return;
+            }
+            WindowModePlan plan = ComputeWindowModePlan(mode);
+            if (mode == WindowMode.ExclusiveFullscreen)
                 SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
 
             RealizePlan(plan);
             _windowMode = mode;
+        }
+
+        WindowModePlan ComputeWindowModePlan(WindowMode mode)
+        {
+            var (mx, my, mw, mh) = CurrentMonitorBounds();
+            return WindowModePlanner.Compute(mode, mx, my, mw, mh,
+                _windowedSize.X, _windowedSize.Y,
+                _windowedPos.HasValue, _windowedPos?.X ?? 0, _windowedPos?.Y ?? 0);
         }
 
         /// <summary>Write a <see cref="WindowModePlan"/> onto the Silk window: border, then state (enter/leave
@@ -517,20 +525,11 @@ namespace KhaozEngine.Windowing
         public static bool ProcessHasConsole
             => KhaozEngine.Platform.WindowsConsole.HasConsole;
 
-        /// <summary>
-        /// Set the runtime window/taskbar icon from one or more already-decoded RGBA8 images (supply 16/32/48...
-        /// and GLFW picks per DPI; a single image is fine). Safe to call any time after construction - the native
-        /// handle exists from the ctor on. Passing nothing (or an empty list) is a no-op.
-        /// <para><b>Platform:</b> Windows and Linux/X11 apply it to the title bar + taskbar at runtime.
-        /// On macOS GLFW ignores window icons, so this is a deliberate no-op (never throws).
-        /// Use <see cref="SetMacDockIcon"/> for the Cocoa Dock icon. The Windows
-        /// .exe icon shown when the app is not running is a per-consumer <c>&lt;ApplicationIcon&gt;</c>, independent
-        /// of this API.</para>
-        /// </summary>
+        /// <summary>Sets runtime window and taskbar icons from decoded RGBA8 images on Windows and X11.</summary>
         public void SetIcon(params WindowIcon[] icons)
         {
-            // macOS: glfwSetWindowIcon is unsupported on Cocoa. Skip entirely so it can never raise a GLFW error.
-            if (UsesNativeWindow || OperatingSystem.IsMacOS()) return;
+            if (OperatingSystem.IsMacOS() || icons is null || icons.Length == 0) return;
+            if (UsesNativeWindow) { SetNativeIcon(icons); return; }
             var raw = ToRawImages(icons);
             if (raw.Length == 0) return;
             SilkWindow.SetWindowIcon(raw); // WM_SETICON: title bar + Alt-Tab. Does NOT touch the taskbar button.
@@ -686,7 +685,7 @@ namespace KhaozEngine.Windowing
         {
             if (UsesNativeWindow && !BeginNativeDisposal()) return;
             ExceptionDispatchInfo? error = null;
-            try { _nativeGestures?.Dispose(); }
+            try { if (UsesNativeWindow) DetachNativeGestures(); else _nativeGestures?.Dispose(); }
             catch (Exception failure) { error ??= ExceptionDispatchInfo.Capture(failure); }
             System.Threading.Interlocked.Exchange(ref _clipboardRegistration, null)?.Dispose();
             try { _rumble?.StopAll(); } catch { } // leave no motor buzzing after teardown

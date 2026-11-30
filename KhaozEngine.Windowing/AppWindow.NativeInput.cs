@@ -98,6 +98,7 @@ public sealed partial class AppWindow
 
         if (overflow)
         {
+            ObserveNativeFullscreen();
             _nativePadCount = null;
             ResetNativeInput(HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FOCUSED));
             bool captured = HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_CAPTURED);
@@ -107,6 +108,7 @@ public sealed partial class AppWindow
         }
 
         CheckNative(status, batch.result, "read window input");
+        ObserveNativeFullscreen();
         var text = _nativeText.AsSpan(0, checked((int)batch.text_bytes));
         foreach (ref readonly var e in _nativeEvents.AsSpan(0, checked((int)batch.event_count)))
             RecordNativeEvent(e, text);
@@ -194,14 +196,11 @@ public sealed partial class AppWindow
             case KHAOZ_PLATFORM_EVENT_WHEEL:
                 Vector2 delta = new(e.dx, e.dy);
                 _accumulator.OnScroll(delta);
-                if (!_pointerCaptured)
+                if (!_pointerCaptured && e.code == (uint)khaoz_platform_wheel_delivery.KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE)
                     _accumulator.OnPointerGesture(NativeGestureNormalization.Wheel(delta, EventPosition(e), CommandDown(e)));
                 break;
             case KHAOZ_PLATFORM_EVENT_GESTURE:
-                if (!_pointerCaptured)
-                    _accumulator.OnPointerGesture(new PointerGestureSample((PointerGestureKind)e.code,
-                        (PointerGestureSource)e.gesture_source, (PointerGestureInputPhase)e.gesture_phase,
-                        EventPosition(e), new Vector2(e.dx, e.dy), e.scale_factor, CommandDown(e), e.momentum != 0));
+                if (!_pointerCaptured) RecordNativeGesture(e);
                 break;
         }
     }

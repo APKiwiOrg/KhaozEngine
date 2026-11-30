@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using KhaozEngine.Platform;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Windowing;
@@ -17,6 +18,57 @@ public partial class InputAccumulatorTests
     [InlineData("focus")]
     [InlineData("buffers")]
     public Task Native_provider_publishes_ordered_edges_and_recovers_batches(string scenario) => Run(scenario);
+
+    [NativeFact]
+    public Task Native_gestures_follow_focus_order_and_window_ownership() => Run("gestures");
+
+    internal static void ReplayNativeGestures()
+    {
+        using var primary = CreateWindow("gesture source");
+        using var other = CreateWindow("other gesture window");
+        uint first = Window("gesture source");
+        uint second = Window("other gesture window");
+        Vector2 anchor = new(28, 28.5f);
+        PointerGestureSample[] samples =
+        [
+            new(PointerGestureKind.PreciseScroll, PointerGestureSource.MacOSNative,
+                PointerGestureInputPhase.Began, anchor, new(0.25f, -0.75f), commandDown: true),
+            new(PointerGestureKind.PreciseScroll, PointerGestureSource.MacOSNative,
+                PointerGestureInputPhase.Changed, anchor, new(0f, -0.5f), commandDown: true, isMomentum: true),
+            new(PointerGestureKind.PreciseScroll, PointerGestureSource.MacOSNative,
+                PointerGestureInputPhase.Ended, anchor, commandDown: true, isMomentum: true),
+            new(PointerGestureKind.Magnify, PointerGestureSource.MacOSNative,
+                PointerGestureInputPhase.Changed, anchor, scaleFactor: 1.25f, commandDown: true),
+        ];
+
+        var failure = primary.NativeGestureFailure;
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            Assert.Equal(NativeGestureFailureStage.Install, Assert.IsType<NativeGestureFailure>(failure).Stage);
+        else
+            Assert.Null(failure);
+
+        Focus(first);
+        foreach (var sample in samples)
+            Gesture(new(first, sample));
+        Gesture(new(second, samples[0]));
+        primary.Run(frame =>
+        {
+            Assert.Equal(samples, frame.Input.Gestures.Samples);
+            Assert.Equal(0f, frame.Input.ScrollDelta);
+            Assert.Empty(other.NativeInput.Gestures.Samples);
+            primary.Close();
+        });
+
+        primary.Dispose();
+        Assert.Equal(failure, primary.NativeGestureFailure);
+        Focus(second);
+        Gesture(new(second, samples[3]));
+        other.Run(frame =>
+        {
+            Assert.Equal(samples[3], Assert.Single(frame.Input.Gestures.Samples));
+            other.Close();
+        });
+    }
 
     internal static void ReplayNativeFocus()
     {
@@ -312,6 +364,231 @@ public partial class GamepadStateTests
 
 public sealed partial class AppWindowDisposalTests
 {
+    [NativeTheory]
+    [InlineData("fullscreen-windowed")]
+    [InlineData("fullscreen-borderless")]
+    [InlineData("fullscreen-engine")]
+    [InlineData("fullscreen-visible-refusal")]
+    [InlineData("fullscreen-hidden-timeout")]
+    [InlineData("fullscreen-visible-disconnect")]
+    [InlineData("fullscreen-late")]
+    [InlineData("fullscreen-rollback-enter")]
+    [InlineData("fullscreen-superseded")]
+    [InlineData("fullscreen-cancelled")]
+    [InlineData("fullscreen-superseded-exit")]
+    [InlineData("fullscreen-cancelled-exit")]
+    [InlineData("fullscreen-refused-repeat")]
+    [InlineData("fullscreen-refused-display")]
+    [InlineData("fullscreen-reentry")]
+    [InlineData("fullscreen-stale-bounds")]
+    [InlineData("fullscreen-size-only")]
+    [InlineData("fullscreen-position-only")]
+    [InlineData("fullscreen-hidden-engine")]
+    [InlineData("fullscreen-declined-engine")]
+    public Task Native_fullscreen_reports_actual_mode_and_restores_geometry(string scenario) => Run(scenario);
+
+    internal static void ReplayNativeFullscreen(WindowMode previous, bool resizeBeforeEntry = false,
+        bool overrideSize = true, bool overridePosition = true)
+    {
+        using var window = CreateWindow("fullscreen replay");
+        EnableFullscreenControls();
+        window.Show();
+        window.Resize(91, 67);
+        window.MoveTo(31, 47);
+        window.WindowMode = previous;
+        var original = window.CurrentDisplay;
+        uint id = Window("fullscreen replay");
+        int step = 0;
+        window.Run(_ =>
+        {
+            switch (step++)
+            {
+                case 0:
+                    Assert.Equal(previous, window.CurrentDisplay.WindowMode);
+                    if (resizeBeforeEntry)
+                    {
+                        window.Resize(103, 79);
+                        window.MoveTo(43, 59);
+                        original = window.CurrentDisplay;
+                    }
+                    Fullscreen(id, true);
+                    break;
+                case 1:
+                    Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+                    Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
+                    if (!resizeBeforeEntry && overrideSize) window.Resize(103, 79);
+                    if (!resizeBeforeEntry && overridePosition) window.MoveTo(43, 59);
+                    Assert.Equal((original.Width, original.Height), (window.WindowWidth, window.WindowHeight));
+                    Fullscreen(id, false);
+                    if (overridePosition != overrideSize)
+                        RestoreCompositorBounds(id, 57, 73, 117, 83);
+                    break;
+                case 2:
+                    Assert.Equal(previous, window.CurrentDisplay.WindowMode);
+                    var restored = window.CurrentDisplay;
+                    var windowedBounds = (overridePosition ? 43 : 57, overridePosition ? 59 : 73,
+                        overrideSize ? 103 : 117, overrideSize ? 79 : 83);
+                    Assert.Equal(previous == WindowMode.Windowed ? windowedBounds
+                        : (original.X, original.Y, original.Width, original.Height),
+                        (restored.X, restored.Y, restored.Width, restored.Height));
+                    window.WindowMode = WindowMode.Windowed;
+                    Assert.Equal(windowedBounds, (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+                    window.Close();
+                    break;
+                default: throw new InvalidOperationException("Unexpected fullscreen replay frame.");
+            }
+        });
+        Assert.Equal(3, step);
+    }
+
+    internal static void ReplayDeferredEngineFullscreen(bool accepted)
+    {
+        using var window = CreateWindow("deferred fullscreen");
+        EnableFullscreenControls();
+        DeferFullscreenEntry(accepted);
+        window.WindowMode = WindowMode.ExclusiveFullscreen;
+        window.Resize(103, 79);
+        window.MoveTo(43, 59);
+        window.Show();
+
+        if (!accepted)
+        {
+            Assert.Equal(WindowMode.Windowed, window.WindowMode);
+            Assert.Equal(WindowMode.Windowed, window.CurrentDisplay.WindowMode);
+            Assert.Equal((43, 59, 103, 79), (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+            window.Resize(113, 87);
+            Assert.Equal((113, 87), (window.WindowWidth, window.WindowHeight));
+            var refusal = Assert.Throws<NativeWindowException>(() => { window.WindowMode = WindowMode.ExclusiveFullscreen; });
+            Assert.Equal(WindowPlatformFailureReason.OperationFailed, refusal.Reason);
+            return;
+        }
+
+        uint id = Window("deferred fullscreen");
+        int step = 0;
+        window.Run(_ =>
+        {
+            switch (step++)
+            {
+                case 0:
+                    Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
+                    Fullscreen(id, false);
+                    break;
+                case 1:
+                    var restored = window.CurrentDisplay;
+                    Assert.Equal(WindowMode.Windowed, restored.WindowMode);
+                    Assert.Equal((43, 59, 103, 79), (restored.X, restored.Y, restored.Width, restored.Height));
+                    window.Close();
+                    break;
+                default: throw new InvalidOperationException("Unexpected deferred fullscreen frame.");
+            }
+        });
+        Assert.Equal(2, step);
+    }
+
+    internal static void ReplayFullscreenFailure(FullscreenReply outcome, bool hidden, bool late = false)
+    {
+        using var window = CreateWindow("fullscreen fault");
+        EnableFullscreenControls();
+        uint id = Window("fullscreen fault");
+        Assert.Equal(1, SetDeferredFullscreenEntry(outcome));
+        if (hidden)
+        {
+            window.WindowMode = WindowMode.ExclusiveFullscreen;
+            window.Resize(103, 79);
+            window.MoveTo(43, 59);
+        }
+        else window.Show();
+
+        var error = Assert.Throws<NativeWindowException>(() =>
+        {
+            if (hidden) window.Show();
+            else window.WindowMode = WindowMode.ExclusiveFullscreen;
+        });
+        Assert.Equal(WindowPlatformFailureReason.OperationFailed, error.Reason);
+        Assert.Equal(WindowMode.Windowed, window.WindowMode);
+        Assert.Equal(window.WindowMode, window.CurrentDisplay.WindowMode);
+        Assert.Equal(1, Bordered(id));
+        if (hidden)
+            Assert.Equal((43, 59, 103, 79), (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+        window.Resize(111, 81);
+        Assert.Equal((111, 81), (window.WindowWidth, window.WindowHeight));
+        if (!late)
+        {
+            DeferFullscreenEntry(true);
+            window.WindowMode = WindowMode.ExclusiveFullscreen;
+            Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
+            return;
+        }
+
+        Fullscreen(id, true);
+        int step = 0;
+        window.Run(_ =>
+        {
+            if (step++ == 0)
+            {
+                Assert.Equal(WindowMode.ExclusiveFullscreen, window.WindowMode);
+                window.Resize(121, 89);
+                Fullscreen(id, false);
+                RestoreCompositorBounds(id, 57, 73, 117, 83);
+                return;
+            }
+            Assert.Equal(WindowMode.Windowed, window.WindowMode);
+            Assert.Equal((57, 73, 121, 89), (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+            window.Close();
+        });
+    }
+
+    internal static void ReplayEngineFullscreen()
+    {
+        using var window = CreateWindow("engine fullscreen replay");
+        EnableFullscreenControls();
+        window.Show();
+        int step = 0;
+        window.Run(_ =>
+        {
+            switch (step++)
+            {
+                case 0:
+                    window.WindowMode = WindowMode.ExclusiveFullscreen;
+                    break;
+                case 1:
+                    Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
+                    window.Resize(103, 79);
+                    window.WindowMode = WindowMode.Windowed;
+                    window.WindowMode = WindowMode.ExclusiveFullscreen;
+                    window.WindowMode = WindowMode.Windowed;
+                    break;
+                case 2:
+                    Assert.Equal(WindowMode.Windowed, window.CurrentDisplay.WindowMode);
+                    Assert.Equal((103, 79), (window.WindowWidth, window.WindowHeight));
+                    window.Close();
+                    break;
+                default: throw new InvalidOperationException("Unexpected fullscreen replay frame.");
+            }
+        });
+        Assert.Equal(3, step);
+    }
+
+    [NativeFact]
+    public Task Native_clipboard_registration_belongs_to_the_latest_live_owner() => Run("clipboard");
+
+    internal static void ReplayNativeClipboard()
+    {
+        using var first = CreateWindow("first clipboard owner");
+        string firstText = "Khaoz \u00e9\U0001f33f" + new string('x', 300);
+        Assert.True(ClipboardInterop.WriteRegisteredText(firstText));
+        Assert.Equal((true, firstText), ClipboardInterop.ReadRegisteredText());
+
+        using var second = CreateWindow("second clipboard owner");
+        first.Dispose();
+        const string secondText = "second owner";
+        Assert.True(ClipboardInterop.WriteRegisteredText(secondText));
+        Assert.Equal((true, secondText), ClipboardInterop.ReadRegisteredText());
+
+        second.Dispose();
+        Assert.False(ClipboardInterop.ReadRegisteredText().Produced);
+    }
+
     [NativeFact]
     public Task Native_disposal_is_owner_bound_and_last_window_shuts_down_the_session() => Run("disposal");
 

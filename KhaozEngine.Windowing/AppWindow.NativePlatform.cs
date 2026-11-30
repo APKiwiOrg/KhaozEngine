@@ -74,10 +74,11 @@ public sealed partial class AppWindow
     void RegisterNativeWindow((float Fraction, float MaxScale)? fit)
     {
         (s_nativeWindows ??= new List<AppWindow>()).Add(this);
-        var metrics = ReadNativeMetrics();
+        var metrics = _nativeMetrics = ReadNativeMetrics();
         _accumulator.OnFocusChanged(HasNativeFlag(metrics, khaoz_platform_window_flag.KHAOZ_PLATFORM_WINDOW_FOCUSED));
         _accumulator.EnableTextInput();
         _accumulator.EnablePointerGestures();
+        ReadNativeGestureFailure();
 
         if (fit is { } sizing)
         {
@@ -94,6 +95,8 @@ public sealed partial class AppWindow
     {
         RequireNativeOwner();
         if (_nativeDisposed || _nativeDisposing) return false;
+        // A host callback must pass the native re-entry check before managed teardown starts.
+        ReadNativeMetrics();
         _nativeDisposing = true;
         _nativeClosed = true;
         s_nativeWindows?.Remove(this);
@@ -149,13 +152,6 @@ public sealed partial class AppWindow
     static bool HasNativeFlag(in khaoz_platform_metrics metrics, khaoz_platform_window_flag flag) =>
         (metrics.flags & (uint)flag) != 0;
 
-    unsafe void ShowNativeWindow()
-    {
-        khaoz_platform_result result;
-        CheckNative(khaoz_platform_window_show(NativeWindow, _launch.Hints.FocusOnShow ? 1u : 0u, &result),
-            result, "show window");
-    }
-
     unsafe void RequestNativeForeground()
     {
         khaoz_platform_result result;
@@ -163,7 +159,7 @@ public sealed partial class AppWindow
         khaoz_platform_window_focus(NativeWindow, &result);
     }
 
-    unsafe void SetWindowSize(int width, int height)
+    unsafe void SetWindowSize(int width, int height, bool rememberIfInterrupted = false)
     {
         if (!UsesNativeWindow)
         {
@@ -171,10 +167,18 @@ public sealed partial class AppWindow
             return;
         }
         khaoz_platform_result result;
-        CheckNative(khaoz_platform_window_set_size(NativeWindow, width, height, &result), result, "resize window");
+        try
+        {
+            CheckNative(khaoz_platform_window_set_size(NativeWindow, width, height, &result), result, "resize window");
+        }
+        finally
+        {
+            RefreshNativeFullscreen();
+            if (rememberIfInterrupted) _nativeRestoreSizeOnExit = _windowMode == WindowMode.ExclusiveFullscreen;
+        }
     }
 
-    unsafe void SetWindowPosition(int x, int y)
+    unsafe void SetWindowPosition(int x, int y, bool rememberIfInterrupted = false)
     {
         if (!UsesNativeWindow)
         {
@@ -184,23 +188,36 @@ public sealed partial class AppWindow
         if (_nativeWindowKind == GpuWindowKind.Wayland) return;
 
         khaoz_platform_result result;
-        CheckNative(khaoz_platform_window_set_position(NativeWindow, x, y, &result), result, "move window");
+        try
+        {
+            CheckNative(khaoz_platform_window_set_position(NativeWindow, x, y, &result), result, "move window");
+        }
+        finally
+        {
+            RefreshNativeFullscreen();
+            if (rememberIfInterrupted) _nativeRestorePositionOnExit = _windowMode == WindowMode.ExclusiveFullscreen;
+        }
     }
 
-    unsafe void RealizeNativePlan(WindowModePlan plan)
+    void RealizeNativePlan(WindowModePlan plan)
     {
-        bool fullscreen = plan.State == WindowStateTarget.Fullscreen;
-        bool wasFullscreen = _windowMode == WindowMode.ExclusiveFullscreen;
-        khaoz_platform_result result;
-        if (wasFullscreen && !fullscreen)
-            CheckNative(khaoz_platform_window_set_fullscreen(NativeWindow, 0, &result), result, "leave fullscreen");
-        bool bordered = plan.Border != WindowBorderTarget.Hidden;
-        CheckNative(khaoz_platform_window_set_bordered(NativeWindow, bordered ? 1u : 0u, &result),
-            result, "set window border");
-        if (fullscreen && !wasFullscreen)
-            CheckNative(khaoz_platform_window_set_fullscreen(NativeWindow, 1, &result), result, "enter fullscreen");
+        if (plan.State == WindowStateTarget.Fullscreen) return;
+        ulong interval = _nativeFullscreenInterval;
+        SetNativeWindowBorder(plan.Border != WindowBorderTarget.Hidden);
+        if (interval != _nativeFullscreenInterval) return;
         if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
-        if (plan.SetPosition) SetWindowPosition(plan.X, plan.Y);
+        if (plan.SetPosition && interval == _nativeFullscreenInterval) SetWindowPosition(plan.X, plan.Y);
+    }
+
+    unsafe void SetNativeWindowBorder(bool bordered)
+    {
+        khaoz_platform_result result;
+        try
+        {
+            CheckNative(khaoz_platform_window_set_bordered(NativeWindow, bordered ? 1u : 0u, &result),
+                result, "set window border");
+        }
+        finally { RefreshNativeFullscreen(); }
     }
 
     unsafe khaoz_platform_display ReadNativeDisplay(uint id)
@@ -272,6 +289,7 @@ public sealed partial class AppWindow
             KHAOZ_PLATFORM_REASON_NO_DISPLAY => WindowPlatformFailureReason.NoDisplay,
             KHAOZ_PLATFORM_REASON_WRONG_OWNER => WindowPlatformFailureReason.WrongOwner,
             KHAOZ_PLATFORM_REASON_STALE_HANDLE => WindowPlatformFailureReason.StaleWindow,
+            KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS => WindowPlatformFailureReason.OperationInProgress,
             _ => WindowPlatformFailureReason.OperationFailed,
         };
         Span<sbyte> buffer = stackalloc sbyte[512];

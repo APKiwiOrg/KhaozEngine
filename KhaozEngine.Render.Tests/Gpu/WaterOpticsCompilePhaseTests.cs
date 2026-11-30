@@ -19,7 +19,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>One cacheless production Water pair, without device or pipeline creation. Manual CI only.</summary>
+/// <summary>Manual Windows compile timings for the legacy GLSL water pair.</summary>
 [Collection("GpuTimingSensitive")]
 public sealed class WaterOpticsCompilePhaseTests(ITestOutputHelper output)
 {

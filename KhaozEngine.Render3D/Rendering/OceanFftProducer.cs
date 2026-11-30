@@ -513,8 +513,9 @@ namespace KhaozEngine.Render3D.Rendering
         public void Dispose()
         {
             var release = new ResourceRelease();
-            release.Run(_gd.WaitForIdle);
-            release.Free(ref _failedReplacement);
+            // Vulkan can still have unsubmitted texture setup for a rejected replacement.
+            if (release.TryRun(_gd.WaitForIdle))
+                release.Free(ref _failedReplacement);
             release.Free(ref _resources);
             release.Free(ref _idleMap);
             release.Free(ref _sampler);

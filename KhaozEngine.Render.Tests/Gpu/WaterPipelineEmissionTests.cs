@@ -59,6 +59,41 @@ public sealed class WaterPipelineEmissionTests
     [Theory]
     [InlineData("water.surface")]
     [InlineData("water.clipmap")]
+    public void BundledCascadeProjectsWithATwoTexelMargin(string id)
+    {
+        string hlsl = Render3DShaderBundle.Get(id).Fragment.Hlsl;
+        string visibility = Function(hlsl, "float waterColumnVisibility_");
+        var margin = Regex.Match(visibility,
+            @"\bfloat\s+(?<step>\w+)\s*=\s*\w+\.ColumnShadowParams2_\w*\.x\s*;[\s\S]*?" +
+            @"\bfloat\s+(?<margin>\w+)\s*=\s*\k<step>\s*\*\s*2\.0f\s*;");
+        Assert.True(margin.Success, "Cascade projection must reserve two atlas texels.");
+        string projectedMargin = Regex.Escape(margin.Groups["margin"].Value);
+        var projections = Regex.Matches(visibility, @"waterColumnProject_\w*\([^;]+");
+        Assert.NotEmpty(projections);
+        Assert.All(projections, call => Assert.Matches($@",\s*{projectedMargin}\s*,", call.Value));
+    }
+
+    [Theory]
+    [InlineData("water.surface")]
+    [InlineData("water.clipmap")]
+    public void BundledCascadeComparesDepthWithConstantPlusSlopeBias(string id)
+    {
+        string hlsl = Render3DShaderBundle.Get(id).Fragment.Hlsl;
+        string visibility = Function(hlsl, "float waterColumnVisibility_");
+        var bias = Regex.Match(visibility,
+            @"\bfloat4\s+(?<params>\w+)\s*=\s*\w+\.ColumnShadowParams_\w*\s*;[\s\S]*?" +
+            @"\bfloat\s+(?<bias>\w+)\s*=\s*\k<params>\.z\s*\+\s*\k<params>\.w\s*\*\s*" +
+            @"clamp\(\s*1\.0f\s*-\s*\w+\s*,\s*0\.0f\s*,\s*1\.0f\s*\)\s*;");
+        Assert.True(bias.Success, "Cascade depth bias must retain the constant term and the slope-scaled term.");
+        string comparisonBias = Regex.Escape(bias.Groups["bias"].Value);
+        var comparisons = Regex.Matches(visibility, @"waterColumnCompare_\w*\([^;]+");
+        Assert.NotEmpty(comparisons);
+        Assert.All(comparisons, call => Assert.Matches($@",\s*\w+\s*-\s*{comparisonBias}\s*,", call.Value));
+    }
+
+    [Theory]
+    [InlineData("water.surface")]
+    [InlineData("water.clipmap")]
     public void BundledWaterSamplesTheOceanArrayAndTwoDimensionalSurfaceTextures(string id)
     {
         GpuShaderProgram program = Render3DShaderBundle.Get(id);

@@ -12,7 +12,17 @@ public static partial class GltfLoader
         GltfDecodeBudget budget)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identity);
-        return LoadPartsWithMaterialsStrict(glb, identity, budget, GltfDecodeAdmission.Measure(glb, budget));
+        ArgumentNullException.ThrowIfNull(budget);
+        long charge = GltfDecodeAdmission.SnapshotBytes(glb.Length);
+        if (!budget.TryReserve(0, charge, out var capacity))
+            throw new GltfDecodeRefusal(GltfDecodeStatus.CapacityExceeded, capacity!.Message) { Capacity = capacity };
+        try
+        {
+            ReadOnlyMemory<byte> snapshot = glb.ToArray();
+            var admission = GltfDecodeAdmission.Measure(snapshot, budget, charge);
+            return LoadPartsWithMaterialsStrict(snapshot, identity, budget, admission);
+        }
+        finally { budget.ReleaseTemporary(charge); }
     }
 
     internal static IReadOnlyList<GltfMeshPart> LoadPartsWithMaterialsStrict(ReadOnlyMemory<byte> glb, string identity,
@@ -46,17 +56,17 @@ public static partial class GltfLoader
             emissive: null, ReadEmissiveFactor(material));
         DecodedImage? Decode(string key)
         {
-            if (material.FindChannel(key)?.Texture is null) return null;
-            if (ChannelImage(material, key) is not { } source)
+            var texture = material.FindChannel(key)?.Texture;
+            if (texture is null) return null;
+            var imageSource = texture.PrimaryImage;
+            if (imageSource?.Content is not { IsValid: true } source)
                 throw new GltfDecodeRefusal(GltfDecodeStatus.Invalid, "Referenced material image is unavailable.");
             try
             {
-                string identity = ImageIdentity(source, assetDirectory: null);
-                string keyForDemand = string.IsNullOrEmpty(source.SourcePath) ? identity : EmbeddedImageIdentity(source.Content.Span);
-                var evaluated = admission.ImageDemand(keyForDemand);
+                var evaluated = admission.ImageDemand(imageSource.LogicalIndex);
                 ImageRgba image = ImageRgba.DecodeBounded(source.Content.Span, budget.Limits.MaxPeakBytes,
                     budget.Limits.MaxImagePixels, budget.Limits, evaluated);
-                return new(image.Pixels, image.Width, image.Height, identity);
+                return new(image.Pixels, image.Width, image.Height, ImageIdentity(source, assetDirectory: null));
             }
             catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal((GltfDecodeStatus)ex.Status, ex.Message); }
         }

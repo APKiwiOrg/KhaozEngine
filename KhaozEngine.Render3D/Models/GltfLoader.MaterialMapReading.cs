@@ -100,15 +100,12 @@ namespace KhaozEngine.Render3D
         {
             string? source = image.SourcePath;
             if (string.IsNullOrEmpty(source))
-                return EmbeddedImageIdentity(image.Content.Span);
+                return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(image.Content.Span));
             string full = Path.IsPathRooted(source) || assetDirectory is null
                 ? Path.GetFullPath(source)
                 : Path.GetFullPath(Path.Combine(assetDirectory, source));
             return "file:" + full;
         }
-
-        internal static string EmbeddedImageIdentity(ReadOnlySpan<byte> encoded) =>
-            "sha256:" + Convert.ToHexStringLower(SHA256.HashData(encoded));
 
         /// <summary>The folder a glb's external images resolve against.</summary>
         static string? AssetDirectory(string path) => Path.GetDirectoryName(Path.GetFullPath(path));

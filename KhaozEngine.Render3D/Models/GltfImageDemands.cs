@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using KhaozEngine.Render2D;
 
@@ -6,35 +5,35 @@ namespace KhaozEngine.Render3D;
 
 internal struct GltfImageDemands
 {
-    private string? firstIdentity;
+    private int? firstIndex;
     private ImageDecodeDemand firstDemand;
-    private Dictionary<string, ImageDecodeDemand>? additional;
+    private Dictionary<int, ImageDecodeDemand>? additional;
 
-    // The inline entry charges its digest and fields. Additional entries include dictionary resize overlap.
-    internal readonly long WorkspaceBytes => firstIdentity is null ? 0 : 320L + 512L * (additional?.Count ?? 0);
+    // The inline entry charges its fields. Additional entries include dictionary resize overlap.
+    internal readonly long WorkspaceBytes => firstIndex is null ? 0 : 64L + 512L * (additional?.Count ?? 0);
 
-    internal readonly bool TryGetValue(string identity, out ImageDecodeDemand evaluated)
+    internal readonly bool TryGetValue(int imageIndex, out ImageDecodeDemand evaluated)
     {
-        if (string.Equals(firstIdentity, identity, StringComparison.Ordinal))
+        if (firstIndex == imageIndex)
         {
             evaluated = firstDemand;
             return true;
         }
         if (additional is not null)
-            return additional.TryGetValue(identity, out evaluated);
+            return additional.TryGetValue(imageIndex, out evaluated);
 
         evaluated = default;
         return false;
     }
 
-    internal void Add(string identity, ImageDecodeDemand evaluated)
+    internal void Add(int imageIndex, ImageDecodeDemand evaluated)
     {
-        if (firstIdentity is null)
+        if (firstIndex is null)
         {
-            firstIdentity = identity;
+            firstIndex = imageIndex;
             firstDemand = evaluated;
             return;
         }
-        (additional ??= new(StringComparer.Ordinal)).Add(identity, evaluated);
+        (additional ??= new()).Add(imageIndex, evaluated);
     }
 }

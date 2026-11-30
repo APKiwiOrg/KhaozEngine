@@ -133,7 +133,8 @@ a chunk length beyond the available bytes or a missing IEND. Bytes after IEND ar
 The shared demand bounds both providers using PNG depth, colour type and interlace, or JPEG frame
 type and component sampling. Native ignores data beyond the exact inflated PNG rows, even an
 invalid DEFLATE remainder. The managed comparator counts the inflated length before decoding and
-needs room for any surplus. JPEG adds the fixed workspace reserve to the caller's allowance.
+needs room for any surplus. Composed loads evaluate against their fixed ceiling and reuse that
+demand after reserving it against the current balance. JPEG adds the fixed workspace reserve to the caller's allowance.
 A budget below the demand returns `ImageDecodeStatus.CapacityExceeded`. CgBI PNG and JPEG frame types
 the decoder cannot read return `ImageDecodeStatus.Unsupported`. See
 [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) for the byte model. An unavailable or

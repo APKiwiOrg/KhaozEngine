@@ -37,6 +37,11 @@ internal static class ImageDecodeProcess
             case "invalid-envelope": VerifyInvalidEnvelope(VisualImageFixtures.Encode(args[1])); break;
             case "after-iend": VerifyBytesAfterEnd(VisualImageFixtures.Encode(args[1])); break;
             case "composed-boundary": VerifyComposedBoundary(VisualImageFixtures.Encode(args[1])); break;
+            case "two-images": VerifyTwoImages(args[1]); break;
+            case "texture-override":
+                Assert.Equal(GltfDecodeStatus.Unsupported, Assert.Throws<GltfDecodeRefusal>(() =>
+                    GltfDecodeAdmission.Measure(NativeRenderAssetFixtures.Glb(args[1]), new(new()))).Status);
+                break;
             case "composed-count": VerifyMapCounts(args[1]); break;
             case "measure": Measure(args[1], args.Length > 2 && args[2] == "bounded"); break;
             default: PrintRaster(provider, args[1], args[0] == "bounded"); break;
@@ -260,6 +265,36 @@ internal static class ImageDecodeProcess
             new(new(MaxPeakBytes: measured.PeakBytes)));
         Assert.Equal(96 * 80 * 4, asset[0].Maps.Albedo!.Value.Rgba.Length);
         Assert.Equal(RuntimeImageCodec.IsNative ? 0 : 1, ImageDecodeAdmission.ManagedPngCountPasses - counts);
+    }
+
+    private static void VerifyTwoImages(string scenario)
+    {
+        byte[] glb = NativeRenderAssetFixtures.Glb("two-images");
+        var budget = new GltfDecodeBudget(new());
+        long held = 0;
+        using var observer = KhaozEngine.Diagnostics.CapacityDemandDiagnostics.Observe(demand =>
+        {
+            if (scenario == "snapshot" && demand.Site == "GltfDecodeAdmission.MaxPeakBytes.3")
+                Array.Clear(glb);
+            if (scenario == "release" && demand.Site == "GltfDecodeAdmission.MaxImages.1")
+            {
+                if (demand.CurrentDemand == 0)
+                {
+                    long available = budget.RemainingBytes;
+                    if (budget.TryReserve(0, available)) held = available;
+                }
+                else budget.ReleaseTemporary(held);
+            }
+        });
+        int before = ImageDecodeAdmission.ManagedPngCountPasses;
+        var parts = GltfLoader.LoadPartsWithMaterialsStrict(glb, "two-images", budget);
+        var first = parts[0].Maps.Albedo!.Value;
+        var second = parts[1].Maps.Albedo!.Value;
+        Assert.Equal((1, 1), (first.Width, first.Height));
+        Assert.Equal((2, 3), (second.Width, second.Height));
+        if (scenario == "release") Assert.True(held > 0);
+        else Assert.Equal(0, glb[0]);
+        Assert.Equal(RuntimeImageCodec.IsNative ? 0 : 2, ImageDecodeAdmission.ManagedPngCountPasses - before);
     }
 
     private static void VerifyMapCounts(string kind)

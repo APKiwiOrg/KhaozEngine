@@ -2584,7 +2584,10 @@ Frame uniforms remain dynamic. The legacy `DrawFoliage` and `DrawGroundCover` pa
 `GltfDecodeBudget.TryReserve(ownedBytes, temporaryBytes, out capacity)` preserves a refused peak's
 limit name, aggregate requested amount and allowance without charging the reservation.
 `GltfDecodeAdmission.Capacity` and `GltfDecodeRefusal.Capacity` retain byte, vertex, index and image
-refusals as `GltfDecodeCapacity`. Successful admission and decoding keep their existing limits.
+refusals as `GltfDecodeCapacity`. Strict loads take a private snapshot of caller-provided GLB bytes.
+Admission evaluates each referenced logical image once. Decode retrieves its demand by image index
+from the same document. A referenced texture with `EXT_texture_webp`, `KHR_texture_basisu` or
+`MSFT_texture_dds` returns `Unsupported` at admission, including when it has a core fallback.
 
 The clustered point-light receiver skips its shadow filter when banded NdotL is exactly zero. Both diffuse
 and specular are already zero there, with specular gated by `step(0.0001, ndl)`. `AddLight` ignores non-finite

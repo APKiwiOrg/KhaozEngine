@@ -271,6 +271,19 @@ internal static partial class NativeRenderAssetFixtures
             """)!.AsObject();
         root["bufferViews"]![2]!["byteLength"] = image.Length;
         root["buffers"]![0]!["byteLength"] = bin.Length;
+        if (variant == "webp-fallback")
+        {
+            root["extensionsUsed"] = new JsonArray("EXT_texture_webp");
+            root["textures"]![0]!["extensions"] = new JsonObject
+            { ["EXT_texture_webp"] = new JsonObject { ["source"] = 1 } };
+            root["images"]!.AsArray().Add(new JsonObject { ["uri"] = "data:image/webp;base64,UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA" });
+        }
+        if (variant == "two-images")
+        {
+            root["images"]!.AsArray().Add(new JsonObject { ["uri"] = "data:image/png;base64," + Convert.ToBase64String(Png(2, 3)) });
+            root["textures"]!.AsArray().Add(new JsonObject { ["source"] = 1 });
+            root["materials"]![1]!["pbrMetallicRoughness"]!["baseColorTexture"] = new JsonObject { ["index"] = 1 };
+        }
         if (variant == "large-accessor") root["accessors"]![0]!["count"] = 1048577;
         if (variant == "external") root["images"]![0] = new JsonObject { ["uri"] = "unverified.png" };
         if (variant == "instanced") root["nodes"]!.AsArray().Add(new JsonObject { ["mesh"] = 0 });

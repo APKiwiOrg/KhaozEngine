@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise the product inventory and replay tracked paths with the pinned shared matcher."""
 import argparse
+from contextlib import redirect_stdout
+from io import StringIO
 import importlib.util
 import json
 import os
@@ -12,6 +14,7 @@ import sys
 import tempfile
 import textwrap
 import xml.etree.ElementTree as ET
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -34,6 +37,30 @@ def plan(full, segments, directory):
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
+
+
+def check_registered_native_roots(scratch):
+    build = runpy.run_path(str(ROOT / "scripts/ci-product-build.py"))
+    load = runpy.run_path
+    managed = load(str(ROOT / "native/scripts/run-managed-tests.py"))["managed_projects"]
+    registry = scratch / "native/ci/managed-tests.txt"
+    registry.parent.mkdir(parents=True)
+    registry.write_text((ROOT / "native/ci/managed-tests.txt").read_text()
+                        + "KhaozEngine.Audio.Tests/KhaozEngine.Audio.Tests.csproj\n")
+
+    def fixture_load(path):
+        if Path(path).name == "run-managed-tests.py":
+            return {"managed_projects": lambda _: managed(scratch)}
+        return load(path)
+
+    for segment, expected in (("audio", True), ("world-map", False)):
+        output = StringIO()
+        with patch("runpy.run_path", side_effect=fixture_load), \
+                patch("sys.argv", ["ci-product-build.py", "false", json.dumps([segment])]), redirect_stdout(output):
+            result = build["main"]()
+        assert result in (None, 0), result
+        actual = json.loads(output.getvalue())
+        assert actual["native"] == expected, (segment, actual)
 
 
 def projects(path):
@@ -373,6 +400,7 @@ def main():
         scratch = Path(scratch)
         check_gpu_scope(matcher, rules, manifest, set(canonical), scratch)
         check_native_call_sites(matcher, rules, manifest, scratch)
+        check_registered_native_roots(scratch)
         full = plan(True, [], scratch)
         roots = projects(scratch / 'product.slnx')
         tests = projects(scratch / 'tests.slnx')

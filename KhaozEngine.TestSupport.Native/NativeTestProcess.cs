@@ -75,8 +75,14 @@ public static class NativeTestProcess
         foreach (string file in Directory.EnumerateFiles(output))
             if (Path.GetFileName(file) != library)
                 File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
-        string asset = Path.Combine(destination, "runtimes", RuntimeInformation.RuntimeIdentifier, "native");
+        string relativeAssets = Path.Combine("runtimes", RuntimeInformation.RuntimeIdentifier, "native");
+        string asset = Path.Combine(destination, relativeAssets);
         Directory.CreateDirectory(asset);
+        string originalAssets = Path.Combine(output, relativeAssets);
+        if (Directory.Exists(originalAssets))
+            foreach (string file in Directory.EnumerateFiles(originalAssets))
+                if (Path.GetFileName(file) != library)
+                    File.Copy(file, Path.Combine(asset, Path.GetFileName(file)));
         File.Copy(fixture, Path.Combine(asset, library));
     }
 

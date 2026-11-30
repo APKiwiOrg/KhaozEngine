@@ -28,13 +28,13 @@
           Link="AudioFixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
-  <Target Name="StageAudioTestFixtures" AfterTargets="StageNativeTestAssets">
+  <Target Name="StageAudioTestFixtures" AfterTargets="StageNativeAssets">
     <PropertyGroup>
       <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
     </PropertyGroup>
     <ItemGroup>
-      <_AudioFixture Include="$(KhaozNativeFixturePath)/$(_NativeTestPrefix)khaoz_native_audio_fixture$(_NativeTestExtension)" />
-      <_AudioFixture Include="$(KhaozNativeFixturePath)/$(_NativeTestPrefix)khaoz_native_stale_abi_fixture$(_NativeTestExtension)" />
+      <_AudioFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_audio_fixture$(_KhaozNativeExtension)" />
+      <_AudioFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_stale_abi_fixture$(_KhaozNativeExtension)" />
     </ItemGroup>
     <Copy SourceFiles="@(_AudioFixture)" DestinationFolder="$(TargetDir)AudioTestAssets">
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />

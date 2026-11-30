@@ -2,7 +2,7 @@
 
 This is the authoritative guide to what KhaozEngine does and **how it must be used** by the games that depend
 on it. The stack uses Silk.NET windowing and input by default, the engine's own Metal, Direct3D 11 and Vulkan backends
-behind `KhaozEngine.Gpu` for the GPU, Silk.NET.OpenAL for audio, and `System.Numerics` math throughout. Read
+behind `KhaozEngine.Gpu` for the GPU, native and OpenAL providers for audio, and `System.Numerics` math throughout. Read
 the [Hard rules](#hard-rules) first. The rest is reference. Every package is listed in
 [PACKAGES.md](PACKAGES.md).
 
@@ -20650,9 +20650,11 @@ Rules:
 ## Audio (`KhaozEngine.Audio`)
 
 `AudioSystem` streams WAV, OGG and MP3 music and plays one-shot and protected-loop SFX with optional
-3D positioning. Use `LoadContent(directory)` and call `Update()` per frame. OpenAL is the default.
-Set `KE_AUDIO_PROVIDER=native` before constructing the first audio system to try the
-[native desktop provider](../KhaozEngine.Audio/README.md#native-desktop-provider).
+3D positioning. Use `LoadContent(directory)` and call `Update()` per frame. Stock audio uses the
+[native desktop provider](../KhaozEngine.Audio/README.md#native-desktop-provider) on the supported desktop RIDs
+and OpenAL elsewhere. Set `KE_AUDIO_PROVIDER=native` or `KE_AUDIO_PROVIDER=openal` before creating
+the first audio system to choose the provider explicitly. Native output uses silent backends when
+no output device is available and throws `NativeAudioException` for runtime compatibility failures.
 
 **Threading: main-thread-only, and it throws if you get it wrong.** An `AudioSystem` belongs to the thread that
 constructed it, normally the thread pumping the frame loop. Its registries are plain dictionaries, sets and lists
@@ -20820,8 +20822,8 @@ opts into the curve.
 
 **Authoring SFX assets (`ke-sfxbake`).** The `KhaozEngine.Sfx.Tool` dotnet tool bulk-generates and bakes a
 game's sound effects from a `sfx.manifest.jsonc` (prompt -> ElevenLabs sound-effects API -> ffmpeg/oggenc ->
-your asset tree). It defaults to the formats this `AudioSystem` wants: mono OGG Vorbis (mono because OpenAL only
-spatializes mono sources - a stereo buffer plays flat and skips `PlaySfx3D` positioning), and forces `wav`
+your asset tree). It defaults to mono OGG Vorbis for positional sources. Stereo buffers play flat
+with either built-in provider. The tool forces `wav`
 output to the 16-bit PCM 44.1 kHz that `WavDecoder` accepts. It is idempotent (a `.sfxmeta` hash sidecar per
 output, skip-unchanged + `--force`, and a model change re-bakes nothing already approved) and has a
 `--dry-run` plan-with-credit-estimate. See the README "Dev tools"

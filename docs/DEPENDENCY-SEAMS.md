@@ -106,7 +106,7 @@ backend depending on the tile adapter or changing the caller's arithmetic enviro
 | Content validation | `KhaozEngine.Catalog` (`IContentValidator`, one member, `Validate(type, candidate, findings)`, ACCUMULATING into the caller's collection rather than throwing or returning at the first problem, because an operator fixing content wants every finding at once) | the engine's own `ContentValidator` runs the cross-cutting sweep and its `KEC` finding codes. A per-TYPE validator is registered beside the codec, so a game type's own rule is checked by the same pass and reported in the same report. Null is legal and means the schema checks alone | (no extra dep) |
 | Content validation against the PREVIOUS version | `KhaozEngine.Catalog` (`IContentHistoryValidator : IContentValidator`, one extra member, `Validate(candidate, previous, rules, findings)`, with the same PURE and ACCUMULATING contract. It exists because the plain seam carries no way to hand over the version a candidate is BASED on, so a change-shaped check reached from a publish saw the same null a boot does and was silently dead code) | reached ONLY by pass 6, the item-instances band, which is engine code and trusted. Pass 6 falls back to the plain seam for a band registration that does not implement it, and the GAME band never reaches this overload at all: a game validator is untrusted code and the previous snapshot is not something the engine hands it | (no extra dep) |
 | Content strings under the game's own | `KhaozEngine.Catalog` (`ContentStringFallback`, a `delegate bool (string key, out string value)`, handed to `ContentStringCatalog`'s constructor) | **game-side**, and a DELEGATE rather than an interface because `IStringCatalog` lives in `KhaozEngine.App` and `KhaozEngine.Catalog` depends on `Primitives` alone. `ContentStringCatalog` matches `IStringCatalog`'s member shape without the implements clause for exactly that reason, so a game wires it in as the catalog `LocalizationManager` hands out and a key the pack does not carry falls through to the shipped resources | (no extra dep) |
-| Audio | `KhaozEngine.Audio` (`IMusicBackend`, `ISfxBackend`, optional `ISfxLoopBackend`, `Null*` silent defaults) | (in-package) OpenAL and opt-in native adapters | Silk.NET.OpenAL with NLayer and NVorbis decode. The `Audio -> Native` interop edge provides the native decoder, mixer and device follower. |
+| Audio | `KhaozEngine.Audio` (`IMusicBackend`, `ISfxBackend`, optional `ISfxLoopBackend`, `Null*` silent defaults) | (in-package) OpenAL and native adapters | Silk.NET.OpenAL with NLayer and NVorbis decode. The `Audio -> Native` interop edge provides the native decoder, mixer and device follower. |
 | Server-status fetch | `KhaozEngine.ServerStatus` (`IServerStatusSource`, `ServerStatusReport` wire contract, `ServerStatusClient`, `ServerStatusEvaluator`) | (in-package) `HttpServerStatusSource`, a fake source in tests | System.Net.Http (BCL `HttpClient`, contained in `HttpServerStatusSource`) |
 | Server heartbeat (liveness) | `KhaozEngine.ServerStatus` (`IServerHeartbeatSink`, `ServerHeartbeat`, `Null`/`InMemory` reference sinks, `ServerHeartbeatService`) | **game-side** (the one-table upsert against the status DB), no engine backend package | Microsoft.Data.SqlClient / any - in the game, never the engine |
 | Bug report delivery | `KhaozEngine.BugReports` (`IBugReportSink`: one `SubmitAsync` returning a `BugReportSubmitResult` of Sent, Queued or Rejected for every delivery outcome, with only the caller's own cancellation thrown. `BugReportSubmitter` treats a sink that throws or returns nothing as a failed send and keeps its bundle in `BugReportOfflineQueue`) | (in-package) `HttpRelaySink` (the relay intake over the engine's `HttpRetry`) and `LocalFolderSink` (a folder plus the rendered viewer page, for development), a fake sink in tests | none. System.Net.Http (BCL `HttpClient`, supplied by the caller and contained in `HttpRelaySink`) |
@@ -2122,7 +2122,7 @@ The pattern is applied at the granularity the dependency warrants:
    because a server needs a real transport out of the box. The split still buys what it always did: the D3D11
    interop is not in a Linux server head's graph, because the `Foundation` and `Server` umbrellas carry no
    `Gpu` at all.
-2. **Seam + default + null, one package** (audio): the contract, the real OpenAL backend, and a no-op
+2. **Seam + providers + null, one package** (audio): the contract, native and OpenAL adapters, and a no-op
    `Null*` backend live together. The null backend keeps audio headless-testable and lets a server run with
    no device, while still being one `add` for a game that wants sound.
 3. **Containment** (windowing/input, glTF load, image + font decode, content validation): a single class or loader owns the raw dependency and hands
@@ -2533,7 +2533,7 @@ To swap or add a backend for a seam that already has the separate-package split:
 | Map document physics | `../KhaozEngine.MapDoc.Physics/MapAssetShapes.cs`, reading `../KhaozEngine.Physics/PropCollisionFormat.cs` resources from `../KhaozEngine.MapDoc/Assets/MapAssetClosure.cs` | any `IPhysicsWorld`, `../KhaozEngine.Physics.Bepu/BepuPhysicsWorld.cs` in its tests |
 | Server ban list | `../KhaozEngine.Netcode/IBanStore.cs`, `InMemoryBanStore.cs` (forwarded from `../KhaozEngine.NetWorld/TypeForwards.cs`) | `../KhaozEngine.NetWorld/WorldStoreBanStore.cs`, `../KhaozEngine.Accounts/AccountBanStore.cs` |
 | Admin HTTP endpoint | `../KhaozEngine.Netcode/IAdminControllable.cs` (seam, forwarded from `../KhaozEngine.NetWorld/TypeForwards.cs`) | `../KhaozEngine.Server.Admin/` (Kestrel, ASP.NET Core), over `ServerAdmin` and any head: `WorldServer`, `ShardedWorldServer`, `../KhaozEngine.TileWorld.Netcode/TileWorldServer.Admin.cs` |
-| Audio | `../KhaozEngine.Audio/IMusicBackend.cs`, `ISfxBackend.cs`, `ISfxLoopBackend.cs`, `SfxLoop.cs`, `SfxLoopPool.cs`, `Null*Backend.cs` | `../KhaozEngine.Audio/OpenAl*Backend.cs` and the opt-in native adapters through the audio ABI |
+| Audio | `../KhaozEngine.Audio/IMusicBackend.cs`, `ISfxBackend.cs`, `ISfxLoopBackend.cs`, `SfxLoop.cs`, `SfxLoopPool.cs`, `Null*Backend.cs` | `../KhaozEngine.Audio/OpenAl*Backend.cs` and the native adapters through the audio ABI |
 | Server-status fetch | `../KhaozEngine.ServerStatus/IServerStatusSource.cs`, `ServerStatusReport.cs`, `ServerStatusClient.cs`, `ServerStatusEvaluator.cs` | `../KhaozEngine.ServerStatus/HttpServerStatusSource.cs` (contains `HttpClient`) |
 | Server heartbeat | `../KhaozEngine.ServerStatus/ServerHeartbeat.cs` (`IServerHeartbeatSink`, `Null`/`InMemory` sinks), `ServerHeartbeatService.cs` | game-side SQL upsert (not in the engine) |
 | Bug report delivery | `../KhaozEngine.BugReports/Sinks/IBugReportSink.cs`, `BugReportSubmission.cs`, `BugReportSubmitter.cs`, `BugReportOfflineQueue.cs` | `../KhaozEngine.BugReports/Sinks/HttpRelaySink.cs` (contains `HttpClient`), `LocalFolderSink.cs` |
@@ -2563,16 +2563,16 @@ changed signatures. It provides protected-loop admission, controls, logical owne
 outcome-bearing `TryUnloadSfx`. Legacy backends keep their existing one-shot and void-unload paths.
 New loop calls on them return `Unsupported` without a one-shot fallback.
 
-OpenAL and the null backend own loop admission through `SfxLoopPool`. The opt-in native backend
+OpenAL and the null backend own loop admission through `SfxLoopPool`. The native backend
 owns admission through its C ABI and maps admitted playback tokens into managed slots.
 Both playback providers expose four protected loops apart from the sixteen one-shot voices.
 `AudioSystem` keeps mixer metadata keyed by backend identity and leaves admission to the backend.
 The null backend uses an inert device with the same logical lifetime rules. Custom companion backends
 must preserve identity expiry, bounded capacity and honest unload outcomes.
 
-`KhaozEngine.Audio` references `KhaozEngine.Native` for the opt-in decoder, mixer and output follower.
-The package keeps the OpenAL, NVorbis and NLayer dependencies for the stock provider and explicit
-`OpenAlMusicBackend` callers. The provider selection happens inside Audio, behind the existing
+`KhaozEngine.Audio` references `KhaozEngine.Native` for the native decoder, mixer and output follower.
+The package keeps the OpenAL, NVorbis and NLayer dependencies for systems selecting OpenAL and
+explicit `OpenAlMusicBackend` callers. Provider selection happens inside Audio, behind the existing
 interfaces. Vendored miniaudio and Xiph types stay behind the audio ABI.
 
 

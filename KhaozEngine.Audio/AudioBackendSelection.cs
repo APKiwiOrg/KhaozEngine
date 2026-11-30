@@ -1,12 +1,19 @@
 using System;
+using System.Runtime.InteropServices;
 using KhaozEngine.Diagnostics;
+using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Audio;
 
 internal static class AudioBackendSelection
 {
     private static readonly Lazy<bool> NativeProvider = new(
-        () => Environment.GetEnvironmentVariable("KE_AUDIO_PROVIDER") == "native");
+        () => Environment.GetEnvironmentVariable("KE_AUDIO_PROVIDER") switch
+        {
+            "native" => true,
+            "openal" => false,
+            _ => NativeLibraryGate.IsSupportedRid(RuntimeInformation.RuntimeIdentifier),
+        });
 
     internal static bool UseNative => NativeProvider.Value;
 

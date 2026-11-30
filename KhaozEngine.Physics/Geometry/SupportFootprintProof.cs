@@ -80,6 +80,7 @@ internal partial class SupportFootprintProof
 
     /// <summary>Lets CurvedWork verify that admission retained a member before injecting a refusal.</summary>
     internal int MemberCountForTests => _count;
+    internal int MemberCount => _count;
 
     /// <summary>Lets CurvedWork verify the below-band pass used by its late-refusal regression.</summary>
     internal bool BelowBandPassForTests => _belowBandPass;
@@ -222,6 +223,26 @@ internal partial class SupportFootprintProof
 
     bool RefineContact(in Member member, int index) => member.Polygon is { } polygon ?
         ContactHeight(polygon, index, sourceHeight: true) : CurvedContactHeight(member.Curved, member.Part, index);
+
+    internal void KeepMemberPolygons(int firstPolygon, int firstMember)
+    {
+        int count = 0;
+        for (int i = firstMember; i < _count; i++)
+            if (_members[i].Polygon is { } polygon)
+                _sourceMembers[count++] = polygon;
+        var retained = _sourceMembers.AsSpan(0, count);
+        PolygonPool.KeepFrom(firstPolygon, retained);
+        retained.Clear();
+    }
+
+    internal void TrimOversizedGeometry()
+    {
+        const int limit = SupportFootprintResult.MaximumElements;
+        if (PolygonPool.RetainedCount <= limit) return;
+        PolygonPool.Trim(limit);
+        Polygons.Clear();
+        if (Polygons.Capacity > limit) Polygons.Capacity = limit;
+    }
 
     internal CapsuleFeatureStatus CollectSource(StaticHandle owner)
     {

@@ -23,6 +23,7 @@ internal static partial class PhysicsProofQueries
             bool axisRelevant = axis.CanReach(leaf.Bounds);
             bool footRelevant = foot.CanReach(leaf.Bounds);
             if (!axisRelevant && !footRelevant) continue;
+            if (!scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
             if (ReadFootprintSource(i, leaf, scratch, geometry, low, high, ref work) != CapsuleFeatureStatus.Complete)
                 return false;
             if ((axisRelevant && !axis.Collect(0, leaf, scratch, ref sweepWork)) ||

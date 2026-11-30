@@ -383,12 +383,16 @@ prefix. Footprint proposals reconstruct the first contact from the selected repr
 The first authenticated publication for an installed static leaf captures its represented polyhedron
 and footprint geometry. Later snapshots reuse those forms while the placement is bit-identical.
 Removal retires the installed form, and rebase rebuilds it in the new frame. Each footprint request
-still evaluates the proposal start, path and endpoints against that geometry. One snapshot walk
-admits the selection and finds overlapping leaves. Proposal and member evaluation reuse the same
-captured faces and source heights when they read the same request. Queries borrow proof scratch
+still evaluates the proposal start, path and endpoints against that geometry. The publisher prepares
+separate bounds trees for static and moving leaves. Queries traverse overlapping bounds and restore
+installed leaf order after selection. The snapshot retains inadmissible leaves so selection refusals
+still apply outside the query bounds. Proposal and member evaluation share captured faces and heights
+within the footprint capacity. Dense queries recycle proposal scratch per source and retain only
+member polygons between source walks. The workspace drops surplus polygons before returning to the pool. Queries borrow proof scratch
 per world and querying thread. The direct contact controller's read token identifies a single
 acquisition. Evidence and disposal are tied to that acquisition even within one world generation.
-Caller-owned leases retain their separate identities.
+Validation authenticates the requested receiver and the acquisition. Caller-owned leases retain
+their separate identities.
 Ordinary cast tolerances do not supply proof evidence. An exact endpoint contact is part of
 the closed proposal path. Support and closest-feature proofs carry authored addresses as internal
 evidence alongside the public result IDs. Both backends map cooked hull faces, edges and vertices

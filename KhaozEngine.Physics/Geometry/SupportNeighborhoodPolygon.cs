@@ -265,6 +265,30 @@ internal sealed class SupportPolygonPool
     readonly SupportFootprintSourcePredicates _sourcePredicates = new();
     int _used;
 
+    internal int RetainedCount => _polygons.Count;
+    internal int RentedCount => _used;
+
+    internal void KeepFrom(int start, ReadOnlySpan<SupportPolygon?> retained)
+    {
+        int next = 0;
+        for (int slot = start; slot < _used && next < retained.Length; slot++)
+        {
+            if (!ReferenceEquals(_polygons[slot], retained[next])) continue;
+            (_polygons[start], _polygons[slot]) = (_polygons[slot], _polygons[start]);
+            start++;
+            next++;
+        }
+        _used = start;
+    }
+
+    internal void Trim(int limit)
+    {
+        if (_polygons.Count <= limit) return;
+        _polygons.RemoveRange(limit, _polygons.Count - limit);
+        _polygons.Capacity = limit;
+        _used = Math.Min(_used, limit);
+    }
+
     internal void Reset() => _used = 0;
 
     internal SupportPolygon Rent()

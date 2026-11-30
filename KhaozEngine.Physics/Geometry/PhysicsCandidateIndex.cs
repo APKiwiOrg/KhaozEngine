@@ -44,11 +44,33 @@ internal readonly record struct PhysicsSelection
             !(_excludedStaticBodyIds?.Contains(leaf.LogicalBodyId) ?? false);
 }
 
-/// <summary>Bounded scan of immutable outward bounds with admission before any caller output.</summary>
+/// <summary>Spatial selection of installed outward bounds with admission before any caller output.</summary>
 internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
 {
+    [ThreadStatic] private static int? t_leafVisits;
+    private PhysicsLeafBoundsTree? _tree;
+
     internal const int MaximumWork = 4096;
     internal const float MaximumError = 0.001f;
+
+    internal bool IsIndexed => _tree?.Ready == true;
+
+    internal static int? ExchangeLeafVisits(int? next)
+    {
+        int? previous = t_leafVisits;
+        t_leafVisits = next;
+        return previous;
+    }
+
+    internal static int LeafVisits => t_leafVisits.GetValueOrDefault();
+
+    internal void Reserve(int count) => (_tree ??= new()).Reserve(count);
+
+    internal void Prepare(PhysicsCandidateIndex? prior = null) =>
+        (_tree ??= new()).Prepare(snapshot.Leaves, prior?._tree);
+
+    internal static bool IsAdmissible(in AdmittedColliderLeaf leaf) =>
+        leaf.Certified && leaf.ErrorMetres <= MaximumError;
 
     internal static PhysicsEvidenceStatus Collect(PhysicsEvidenceSnapshot? snapshot, in PhysicsAabb queryBounds,
         in PhysicsSelection selection, Span<int> leaves, out int required)
@@ -60,27 +82,51 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
     internal PhysicsEvidenceStatus Collect(in PhysicsAabb queryBounds, in PhysicsSelection selection,
         Span<int> leaves, out int required)
     {
+        using var scan = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedCandidateScan);
+        return Collect(queryBounds, selection, leaves, out required, indexed: IsIndexed);
+    }
+
+    internal PhysicsEvidenceStatus CollectLinear(in PhysicsAabb queryBounds, in PhysicsSelection selection,
+        Span<int> leaves, out int required) => Collect(queryBounds, selection, leaves, out required, indexed: false);
+
+    private PhysicsEvidenceStatus Collect(in PhysicsAabb queryBounds, in PhysicsSelection selection,
+        Span<int> leaves, out int required, bool indexed)
+    {
         required = 0;
         if (selection.Generation != snapshot.Generation || !queryBounds.IsValid) return PhysicsEvidenceStatus.Unresolved;
         if (selection.Filter.Layers != 0 || selection.Filter.Mobility is < QueryMobility.All or > QueryMobility.Dynamics)
             return PhysicsEvidenceStatus.Unsupported;
         var installed = snapshot.Leaves;
         if (selection.MaximumWork < installed.Length || installed.Length > MaximumWork) return PhysicsEvidenceStatus.Unresolved;
-        using var scan = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedCandidateScan);
+
         Span<int> selected = stackalloc int[Math.Min(installed.Length, leaves.Length)];
-        int count = 0;
-        for (int i = 0; i < installed.Length; i++)
+        int count;
+        if (indexed)
         {
-            ref readonly var leaf = ref installed[i];
-            if (!selection.Allows(leaf)) continue;
-            if (!leaf.Certified || leaf.ErrorMetres > MaximumError) return PhysicsEvidenceStatus.Unresolved;
-            if (!queryBounds.Intersects(leaf.Bounds)) continue;
-            if (count < selected.Length) selected[count] = i;
-            count++;
+            if (!_tree!.Admits(installed, selection)) return PhysicsEvidenceStatus.Unresolved;
+            count = _tree.Select(installed, queryBounds, selection, selected, out int visits);
+            if (t_leafVisits.HasValue) t_leafVisits += visits;
         }
+        else
+        {
+            count = 0;
+            for (int i = 0; i < installed.Length; i++)
+            {
+                if (t_leafVisits.HasValue) t_leafVisits++;
+                ref readonly var leaf = ref installed[i];
+                if (!selection.Allows(leaf)) continue;
+                if (!IsAdmissible(leaf)) return PhysicsEvidenceStatus.Unresolved;
+                if (!queryBounds.Intersects(leaf.Bounds)) continue;
+                if (count < selected.Length) selected[count] = i;
+                count++;
+            }
+        }
+
         required = count;
         if (leaves.Length < count) return PhysicsEvidenceStatus.CapacityExceeded;
-        selected[..count].CopyTo(leaves);
+        var result = selected[..count];
+        if (indexed) result.Sort();
+        result.CopyTo(leaves);
         return PhysicsEvidenceStatus.Complete;
     }
 }

@@ -8,7 +8,8 @@ internal interface IPhysicsBorrowedQueryLeaseState
     void Release(long acquisition);
     SupportFootprintResult QueryFootprint(in PhysicsBorrowedQueryLease lease, long acquisition,
         IPhysicsSupportFootprint receiver, in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter);
-    void AssertFootprintCurrent(in PhysicsBorrowedQueryLease lease, long acquisition, in SupportFootprintResult result);
+    void AssertFootprintCurrent(in PhysicsBorrowedQueryLease lease, long acquisition,
+        IPhysicsSupportFootprint receiver, in SupportFootprintResult result);
 }
 
 internal readonly struct PhysicsBorrowedQueryLease(IPhysicsBorrowedQueryLeaseState state, long acquisition) : IDisposable
@@ -25,7 +26,7 @@ internal readonly struct PhysicsBorrowedQueryLease(IPhysicsBorrowedQueryLeaseSta
     internal SupportFootprintResult QueryFootprint(IPhysicsSupportFootprint receiver, in SupportFootprintRequest request,
         Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter = default) =>
         State.QueryFootprint(this, Acquisition, receiver, request, members, joins, filter);
-    internal void AssertFootprintCurrent(in SupportFootprintResult result) =>
-        State.AssertFootprintCurrent(this, Acquisition, result);
+    internal void AssertFootprintCurrent(IPhysicsSupportFootprint receiver, in SupportFootprintResult result) =>
+        State.AssertFootprintCurrent(this, Acquisition, receiver, result);
     public void Dispose() => State?.Release(Acquisition);
 }

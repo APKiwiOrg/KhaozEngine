@@ -23,10 +23,16 @@ internal sealed class PhysicsEvidenceSnapshot
 
     internal static PhysicsEvidenceSnapshot CreateStaging() => new(0, []);
 
-    internal PhysicsEvidenceSnapshot Copy() => new(Generation, Leaves.ToArray());
+    internal PhysicsEvidenceSnapshot Copy()
+    {
+        var copy = new PhysicsEvidenceSnapshot(Generation, Leaves.ToArray());
+        if (Index.IsIndexed) copy.Index.Prepare(Index);
+        return copy;
+    }
 
     internal void Reserve(int count)
     {
+        Index.Reserve(count);
         if (_leaves.Length < count)
             Array.Resize(ref _leaves, count);
     }

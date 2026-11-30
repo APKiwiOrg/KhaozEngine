@@ -207,6 +207,9 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
         return PhysicsEvidenceStatus.Unavailable;
     }
 
+    internal int LastFootprintPolygonPeak => _footprintWorkspaces.LastPeakPolygons;
+    internal int RetainedFootprintPolygons => _footprintWorkspaces.RetainedPolygons;
+
     internal PhysicsEvidenceSnapshot? ReadProofSnapshot(IPhysicsQueryLease lease)
     {
         using var read = EnterProof(null, lease);

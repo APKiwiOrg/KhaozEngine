@@ -12,12 +12,29 @@ internal sealed class RepresentedFootprintWalk
 
     private readonly record struct Source(bool Stored, int PolygonStart, int PolygonCount, int CurveStart, int CurveCount, int Work);
 
-    internal void Begin(int count)
+    internal bool ReusesGeometry { get; private set; }
+
+    internal void Begin(ReadOnlySpan<AdmittedColliderLeaf> leaves, ReadOnlySpan<int> candidates)
     {
-        if (_sources.Length < count) Array.Resize(ref _sources, count);
-        Array.Clear(_sources, 0, count);
         _polygons.Clear();
         _curves.Clear();
+        ReusesGeometry = CanRetain(leaves, candidates);
+        if (!ReusesGeometry) return;
+        if (_sources.Length < candidates.Length) Array.Resize(ref _sources, candidates.Length);
+        Array.Clear(_sources, 0, candidates.Length);
+    }
+
+    private static bool CanRetain(ReadOnlySpan<AdmittedColliderLeaf> leaves, ReadOnlySpan<int> candidates)
+    {
+        int remaining = SupportFootprintResult.MaximumElements;
+        if (SupportReferenceEvaluation.Active || candidates.Length > remaining) return false;
+        foreach (int candidate in candidates)
+        {
+            if (leaves[candidate].SupportForm is not { } form) return false;
+            remaining -= form.MaximumSources;
+            if (remaining < 0) return false;
+        }
+        return true;
     }
 
     internal bool TryRead(int index, List<SupportPolygon> polygons, List<SupportCurvedLeaf> curves, ref int work)

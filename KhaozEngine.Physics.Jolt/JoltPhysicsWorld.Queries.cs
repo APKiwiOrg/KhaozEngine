@@ -290,9 +290,12 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSour
         }
 
         void IPhysicsBorrowedQueryLeaseState.AssertFootprintCurrent(in PhysicsBorrowedQueryLease lease,
-            long acquisition, in SupportFootprintResult result)
+            long acquisition, IPhysicsSupportFootprint receiver, in SupportFootprintResult result)
         {
             AssertAcquisition(acquisition);
+            if (!ReferenceEquals(receiver, Owner))
+                throw new PhysicsEvidenceCurrentnessException(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+                    result.Origin, result.GeometryGeneration);
             if (!result.BorrowedLease.IsSame(lease))
                 throw new PhysicsEvidenceCurrentnessException(PhysicsEvidenceCurrentnessFailure.WrongLease,
                     result.Origin, result.GeometryGeneration);

@@ -21,6 +21,7 @@ internal sealed class RepresentedSupportForm
     }
 
     internal CapsuleFeaturePolyhedron? Solid { get; }
+    internal int MaximumSources => _faces.Length + _curves.Length;
 
     internal static RepresentedSupportForm Capture(in AdmittedColliderLeaf leaf)
     {

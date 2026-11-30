@@ -41,6 +41,7 @@ public sealed class JoltDependentQueryAllocationTests
         var work = support.Work;
         Assert.Equal(recipe.ManagedAgents * 2, work.Footprints);
         Assert.Equal(work.Footprints, work.CandidateScans);
+        Assert.True(work.IndexedLeafVisits > 0 && work.IndexedLeafVisits < work.Footprints * scene.Statics.Length);
         Assert.Equal(work.Footprints, work.ProposalWalks);
         Assert.InRange(work.SourceWalks, 1, 39);
         Assert.InRange(work.ProposalHeightEvaluations, 1, 12 * work.SourceWalks);

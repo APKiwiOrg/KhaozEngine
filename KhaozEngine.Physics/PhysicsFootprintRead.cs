@@ -26,6 +26,6 @@ internal readonly struct PhysicsFootprintRead(IPhysicsQueryLease? owned, Physics
     internal void AssertFootprintCurrent(IPhysicsSupportFootprint source, in SupportFootprintResult result)
     {
         if (Borrowed.IsEmpty) source.AssertFootprintCurrent(result, Owned!);
-        else Borrowed.AssertFootprintCurrent(result);
+        else Borrowed.AssertFootprintCurrent(source, result);
     }
 }

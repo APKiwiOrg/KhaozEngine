@@ -137,6 +137,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
                     rows[i - 1].logical_id == row.logical_id && rows[i - 1].leaf_id < row.leaf_id;
         }
         if (!ordered) _staging.SortStagedLeaves();
+        _staging.Index.Prepare(_liveSnapshot.Index);
         snapshot = _staging;
         return true;
     }

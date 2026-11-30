@@ -27,6 +27,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
 
     private readonly JoltWorldGate _gate = new();
     private readonly JoltEvidencePublisher _proofEvidence;
+    private readonly JoltFootprintWorkspacePool _footprintWorkspaces = new();
     private bool _disposed;
     private bool _faulted;
     private long _geometryGeneration;
@@ -220,6 +221,7 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsWorld, IPhysicsQueryLea
         if (_disposed)
             return;
         _disposed = true;
+        _footprintWorkspaces.Dispose();
         _native.Dispose();
         _statics.Clear();
         _dynamics.Clear();

@@ -12,10 +12,16 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
+    <ProjectReference Include="../KhaozEngine.Locomotion/KhaozEngine.Locomotion.csproj" />
     <ProjectReference Include="../tools/JoltSpike/Trace/JoltSpike.Trace.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Fixtures/Cloth/*" LogicalName="Cloth.%(Filename)%(Extension)" />
+    <Compile Include="../tools/JoltSpike/Cost/CostFixtures.cs" Link="Cost/CostFixtures.cs" />
+    <Compile Include="../tools/JoltSpike/Cost/PhysicsCostRecipe.cs" Link="Cost/PhysicsCostRecipe.cs" />
+    <Compile Include="../tools/JoltSpike/Cost/PhysicsCostScene.cs" Link="Cost/PhysicsCostScene.cs" />
+    <None Include="../tools/JoltSpike/Cost/Fixtures/physics-ticks.json" Link="Fixtures/physics-ticks.json"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="RequireNativeTestAssetPath" BeforeTargets="VSTest"
           Condition="'$(VSTestTestCaseFilter)' != 'FullyQualifiedName~ClothFixturePacketTests'">

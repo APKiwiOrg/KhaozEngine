@@ -1,0 +1,59 @@
+using System;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
+using Xunit;
+
+namespace KhaozEngine.Tests.Physics.Jolt;
+
+[Collection("AllocSensitive")]
+public sealed class JoltFootprintLifetimeTests
+{
+    [Fact]
+    public void QueryInAnotherWorldDoesNotRetainDisposedWorldEvidence()
+    {
+        WeakReference address = CaptureDisposedWorldAddress();
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(new BoxShape(new(0.5f)), Pose.At(new(0, -0.5f, 0)));
+        bool? retained = null;
+
+        var prior = ContactAllocationDiagnostics.Exchange((phase, begin) =>
+        {
+            if (begin && phase == ContactAllocationPhase.SupportColumnSetup)
+            {
+                GC.Collect();
+                retained = address.IsAlive;
+            }
+        });
+        try { Assert.Equal(CapsuleFeatureStatus.Complete, Query(world).Status); }
+        finally { ContactAllocationDiagnostics.SetObserver(prior); }
+
+        Assert.Equal(false, retained);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference CaptureDisposedWorldAddress()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(new ConvexHullShape([
+            new(-.5f, -.5f, -.5f), new(-.5f, -.5f, .5f), new(.5f, -.5f, -.5f), new(.5f, -.5f, .5f),
+            new(-.5f, .5f, -.5f), new(-.5f, .5f, .5f), new(.5f, .5f, -.5f), new(.5f, .5f, .5f),
+        ]), Pose.At(new(0, -0.5f, 0)));
+        Assert.Equal(CapsuleFeatureStatus.Complete, Query(world).Status);
+        using var lease = world.AcquireQueryReadLease();
+        var snapshot = world.ReadProofSnapshot(lease)!;
+        return new WeakReference(Assert.Single(snapshot.Leaves.ToArray()).HullAddresses ??
+            throw new InvalidOperationException("The installed hull has no authored address map."));
+    }
+
+    private static SupportFootprintResult Query(JoltPhysicsWorld world)
+    {
+        using var lease = world.AcquireQueryReadLease();
+        var proposal = new SupportFootprintProposal(new CapsuleShape(.25f, .01f), Pose.At(new(0, .9f, 0)), 2);
+        var request = new SupportFootprintRequest(Vector2.Zero, .25f, -1, 1, .8f, .0001f, proposal, proposal);
+        var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
+        var joins = new ulong[members.Length * SupportFootprintResult.JoinWordsFor(members.Length)];
+        return world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly);
+    }
+}

@@ -130,13 +130,13 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
         ValidateProofFilter(filter);
         var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
         Span<int> candidates = stackalloc int[CandidateCapacity(snapshot)];
-        var workspace = JoltFootprintWorkspace.Rent();
+        var workspace = _footprintWorkspaces.Rent();
         try
         {
             return PhysicsProofQueries.QuerySupportFootprint(snapshot, Selection(view, filter), new(Receiver(view), lease),
                 request, members, joins, candidates, workspace.Proof, workspace.Geometry, certificationJoins);
         }
-        finally { workspace.Return(); }
+        finally { _footprintWorkspaces.Return(workspace); }
     }
 
     public void AssertFootprintCurrent(in SupportFootprintResult result, IPhysicsQueryLease lease) =>
@@ -207,10 +207,15 @@ internal sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries,
         return PhysicsEvidenceStatus.Unavailable;
     }
 
-    internal int[] ReadAuthoredBoundary(IPhysicsQueryLease lease, StaticHandle owner)
+    internal PhysicsEvidenceSnapshot? ReadProofSnapshot(IPhysicsQueryLease lease)
     {
         using var read = EnterProof(null, lease);
-        var snapshot = _proofEvidence.ReadLive(_geometryGeneration);
+        return _proofEvidence.ReadLive(_geometryGeneration);
+    }
+
+    internal int[] ReadAuthoredBoundary(IPhysicsQueryLease lease, StaticHandle owner)
+    {
+        var snapshot = ReadProofSnapshot(lease);
         if (snapshot is null) return [];
         foreach (ref readonly var leaf in snapshot.Leaves)
         {

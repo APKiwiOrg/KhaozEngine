@@ -19,7 +19,7 @@
     <RenderShaderFixture Include="Gpu/Shaders/**/*.slang;Gpu/Shaders/**/programs.json">
       <FixturePath>%(RecursiveDir)%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
-    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/atmosphere.slang;../KhaozEngine.Render3D/Shaders/khaoz/fullscreen.slang">
+    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/atmosphere.slang;../KhaozEngine.Render3D/Shaders/khaoz/dissolve.slang;../KhaozEngine.Render3D/Shaders/khaoz/fullscreen.slang">
       <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
     <RenderShaderFixture Include="../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/families/a/resourceBase1.slang;../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/families/a/resourceBase7.slang">

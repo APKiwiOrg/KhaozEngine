@@ -229,7 +229,6 @@ public sealed class MotionTargetWiringTests
         Assert.All(on, p => MotionTargetPrograms.AssertLayout(p, outputs));
         string[] programs =
         {
-            "TileGroundReliefMotion", "TileGroundReliefHexMotion",
             "SilhouetteMotion",
         };
         string variant = outputs == 5 ? "/visibility4" : "";
@@ -239,7 +238,7 @@ public sealed class MotionTargetWiringTests
             "effects.trail-motion", "effects.trail-motion", "effects.overlay-mesh-motion",
             "model.rigid-motion", "model.cpu-skinned-motion", "model.cpu-skinned-dissolve-motion",
             "model.skinned-motion", "model.skinned-dissolve-motion",
-            "ground.splat-motion", "ground.tile-motion",
+            "ground.splat-motion", "ground.tile-motion", "ground.relief-motion", "ground.relief-hex-motion",
         ];
         Assert.Equal(programs.Select(p => p + suffix).Concat(compiledPrograms.Select(p => p + variant)).Order().ToArray(),
             on.Select(MotionTargetPrograms.Name).Order().ToArray());
@@ -257,8 +256,8 @@ public sealed class MotionTargetWiringTests
         Assert.Contains(off, p => p.ProgramId == "ground.splat");
         Assert.Contains(off, p => p.ProgramId == "ground.tile");
         Assert.Contains(off, p => p.ProgramId == "effects.textured-billboard");
-        Assert.Contains(off, p => p.FragmentGlsl == ShaderSources.TileGroundReliefFrag);
-        Assert.Contains(off, p => p.FragmentGlsl == ShaderSources.TileGroundReliefHexFrag);
+        Assert.Contains(off, p => p.ProgramId == "ground.relief");
+        Assert.Contains(off, p => p.ProgramId == "ground.relief-hex");
     }
 
     [Theory]

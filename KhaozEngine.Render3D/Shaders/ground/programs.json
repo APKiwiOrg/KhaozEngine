@@ -27,6 +27,34 @@
         { "name": "visibility4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4" } },
         { "name": "ambient4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_AMBIENT_SLOT": "4" } },
         { "name": "visibility4-ambient5", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_AMBIENT_SLOT": "5" } }
+      ] },
+    { "id": "ground.relief", "source": "relief.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "" },
+        { "name": "visibility3", "defines": { "KHAOZ_VISIBILITY_SLOT": "3" } },
+        { "name": "ambient3", "defines": { "KHAOZ_AMBIENT_SLOT": "3" } },
+        { "name": "visibility3-ambient4", "defines": { "KHAOZ_VISIBILITY_SLOT": "3", "KHAOZ_AMBIENT_SLOT": "4" } }
+      ] },
+    { "id": "ground.relief-motion", "source": "relief.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_MOTION": "1" } },
+        { "name": "visibility4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4" } },
+        { "name": "ambient4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_AMBIENT_SLOT": "4" } },
+        { "name": "visibility4-ambient5", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_AMBIENT_SLOT": "5" } }
+      ] },
+    { "id": "ground.relief-hex", "source": "relief.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_TILEGROUND_RELIEF_HEX": "1" } },
+        { "name": "visibility3", "defines": { "KHAOZ_TILEGROUND_RELIEF_HEX": "1", "KHAOZ_VISIBILITY_SLOT": "3" } },
+        { "name": "ambient3", "defines": { "KHAOZ_TILEGROUND_RELIEF_HEX": "1", "KHAOZ_AMBIENT_SLOT": "3" } },
+        { "name": "visibility3-ambient4", "defines": { "KHAOZ_TILEGROUND_RELIEF_HEX": "1", "KHAOZ_VISIBILITY_SLOT": "3", "KHAOZ_AMBIENT_SLOT": "4" } }
+      ] },
+    { "id": "ground.relief-hex-motion", "source": "relief.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_TILEGROUND_RELIEF_HEX": "1", "KHAOZ_MOTION": "1" } },
+        { "name": "visibility4", "defines": { "KHAOZ_TILEGROUND_RELIEF_HEX": "1", "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4" } },
+        { "name": "ambient4", "defines": { "KHAOZ_TILEGROUND_RELIEF_HEX": "1", "KHAOZ_MOTION": "1", "KHAOZ_AMBIENT_SLOT": "4" } },
+        { "name": "visibility4-ambient5", "defines": { "KHAOZ_TILEGROUND_RELIEF_HEX": "1", "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_AMBIENT_SLOT": "5" } }
       ] }
   ]
 }

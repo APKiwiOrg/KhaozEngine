@@ -39,7 +39,7 @@
     <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/ground.slang;../KhaozEngine.Render3D/Shaders/khaoz/motion.slang">
       <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
-    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/ground/tile.slang;../KhaozEngine.Render3D/Shaders/ground/targets.slang">
+    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/ground/tile.slang;../KhaozEngine.Render3D/Shaders/ground/targets.slang;../KhaozEngine.Render3D/Shaders/ground/tileVertex.slang">
       <FixturePath>groundOracle/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
   </ItemGroup>

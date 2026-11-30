@@ -51,7 +51,8 @@ public float3 lightGround(LitFrame frame, AtmosphereParameters atmo, float3 worl
     ByteAddressBuffer pointLights, ByteAddressBuffer clusters, ByteAddressBuffer waterVolumes,
     Texture2D<float4> causticMap, SamplerState causticSampler, Texture2D<float4> shadowAtlas,
     Texture2D<float4> pointAtlas, Texture2D<float4> transientAtlas, SamplerState shadowSampler,
-    Texture2D<float4> skyView, SamplerState skySampler, out float visibility, out float3 ambient)
+    Texture2D<float4> skyView, SamplerState skySampler, out float visibility, out float3 ambient,
+    bool geometricShadowBias = false)
 {
     uint clusterIndex = 0u;
     bool clusterValid = false;
@@ -59,7 +60,7 @@ public float3 lightGround(LitFrame frame, AtmosphereParameters atmo, float3 worl
         clusterValid = clusterForFragment(frame, worldPos, clusterIndex);
     UnderwaterKey underwater = underwaterKeyForFragment(frame, waterVolumes, causticMap, causticSampler,
         worldPos, clusterValid, clusterIndex);
-    float ndl = max(dot(normal, -normalize(frame.LightDir.xyz)), 0.0);
+    float ndl = max(dot(geometricShadowBias ? geometricNormal : normal, -normalize(frame.LightDir.xyz)), 0.0);
     visibility = sampleKeyShadow(frame, shadowAtlas, shadowSampler, underwater, worldPos, geometricNormal, ndl, pixel);
 
     float3 diffuse, specular;

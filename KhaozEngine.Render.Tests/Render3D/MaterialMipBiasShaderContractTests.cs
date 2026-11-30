@@ -66,10 +66,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             string[] names = ShippedShaderPrograms.GraphicsPrograms().Where(IsMaterialProgram)
                 .Select(p => p.Name).ToArray();
-            string[] families =
-                { "Foliage", "TileGroundRelief", "TileGroundReliefHex" };
-            foreach (string family in families)
-                Assert.Contains(family, names);
+            Assert.Contains("Foliage", names);
         }
 
         [Fact]
@@ -95,7 +92,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             string hlsl = Render3DShaderBundle.Get(id, variant).Fragment.Hlsl;
             var problems = id.StartsWith("ground.", StringComparison.Ordinal)
-                ? CompiledGroundProblems(hlsl) : CompiledProblems(hlsl);
+                ? CompiledGroundProblems(hlsl, id.StartsWith("ground.relief", StringComparison.Ordinal)) : CompiledProblems(hlsl);
             Assert.True(problems.Count == 0, $"{id}/{variant}: {string.Join(", ", problems)}");
         }
 
@@ -112,7 +109,7 @@ namespace KhaozEngine.Tests.Render3D
             Assert.NotEmpty(CompiledProblems(hlsl.Replace(original, replacement, StringComparison.Ordinal)));
         }
 
-        static List<string> CompiledGroundProblems(string hlsl)
+        static List<string> CompiledGroundProblems(string hlsl, bool surface)
         {
             hlsl = WithoutCompilerSuffixes(hlsl);
             var problems = new List<string>();
@@ -121,7 +118,8 @@ namespace KhaozEngine.Tests.Render3D
             if (!Regex.IsMatch(hlsl, @"float (\w+) = materialGradScale\(\);\s+GroundProjection \w+;\s+\w+\.dx = ddx\(\w+\) \* \1;\s+\w+\.dy = ddy\(\w+\) \* \1;"))
                 problems.Add("ground projection does not scale both world derivatives");
             if (!hlsl.Contains("AlbedoArray.SampleGrad(", StringComparison.Ordinal)
-                || Regex.IsMatch(hlsl, @"(?:AlbedoArray|NormalArray)\.Sample(?:Bias|Level)?\("))
+                || (surface && !hlsl.Contains("SurfaceArray.SampleGrad(", StringComparison.Ordinal))
+                || Regex.IsMatch(hlsl, @"(?:AlbedoArray|NormalArray|SurfaceArray)\.Sample(?:Bias|Level)?\("))
                 problems.Add("a ground material samples around the specified gradients");
             return problems;
         }

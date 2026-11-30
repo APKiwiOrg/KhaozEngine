@@ -129,7 +129,6 @@ namespace KhaozEngine.Tests.Render3D
                 ("SkinnedModelVert", ShaderSources.SkinnedModelVert),
                 ("SkinnedModelFrag", ShaderSources.SkinnedModelFrag),
                 ("SkinnedModelDissolveFrag", ShaderSources.SkinnedModelDissolveFrag),
-                ("TileGroundVert", ShaderSources.TileGroundVert), ("TileGroundReliefFrag", ShaderSources.TileGroundReliefFrag),
                 ("WaterVert", ShaderSources.WaterVert), ("WaterFrag", ShaderSources.WaterFrag),
             }.Concat(MotionUboLayoutTests.FrameBlockSources))
                 Assert.True(src.Contains("vec4 RenderOrigin;"),
@@ -438,7 +437,6 @@ namespace KhaozEngine.Tests.Render3D
             foreach (var (name, src) in new[]
             {
                 ("ModelVert", ShaderSources.ModelVert), ("ModelFrag", ShaderSources.ModelFrag),
-                ("TileGroundVert", ShaderSources.TileGroundVert), ("TileGroundReliefFrag", ShaderSources.TileGroundReliefFrag),
                 ("SkinnedModelVert", ShaderSources.SkinnedModelVert),
                 ("SkinnedModelFrag", ShaderSources.SkinnedModelFrag),
                 ("SkinnedModelDissolveFrag", ShaderSources.SkinnedModelDissolveFrag),

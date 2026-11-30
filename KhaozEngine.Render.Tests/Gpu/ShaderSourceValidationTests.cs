@@ -22,20 +22,6 @@ namespace KhaozEngine.Tests.Gpu
         public void Foliage()
             => ShaderValidation.ValidatePair(ShaderSources.FoliageVert, ShaderSources.ModelFrag, "Foliage");
 
-        // The tile-world ground pass (tile-world design section 7.5): one albedo array, four corner material
-        // slots per triangle. Same gap-free-interpolant shape as the splat pair it sits beside, and since #727
-        // the same two-set split as well: the shared frame block at set 0, the material's own params at set 1.
-        // Its relief variant: the legacy vertex shader with the relief fragment (TileGroundRelief), a second array
-        // and a larger params block at set 1, built once a relief material loads.
-        [Fact]
-        public void TileGroundRelief()
-            => ShaderValidation.ValidatePair(ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefFrag, "TileGroundRelief");
-
-        // The same relief fragment with hex-tiling compiled in, its own program so the plain relief one never holds its registers.
-        [Fact]
-        public void TileGroundReliefHex()
-            => ShaderValidation.ValidatePair(ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefHexFrag, "TileGroundReliefHex");
-
         [Fact]
         public void LegacyAtmosphereSolarClippingMirrorsCpuHorizonCosine()
         {
@@ -86,14 +72,6 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void FoliageMotion()
             => ShaderValidation.ValidatePair(ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, "FoliageMotion");
-
-        [Fact]
-        public void TileGroundReliefMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefMotionFrag, "TileGroundReliefMotion");
-
-        [Fact]
-        public void TileGroundReliefHexMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefHexMotionFrag, "TileGroundReliefHexMotion");
 
         [Fact]
         public void SilhouetteMotion()

@@ -55,10 +55,20 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
     [InlineData(4, true)]
     [InlineData(5, false)]
     [InlineData(5, true)]
+    [InlineData(6, false)]
+    [InlineData(6, true)]
+    [InlineData(7, false)]
+    [InlineData(7, true)]
     public void OpaqueAmbientOutputCarriesOnlyTheFogTransmittedIndirectLight(int family, bool motion)
     {
         byte[] albedo = [128, 64, 192, 255];
-        using var stage = new LitVisibilityGpuScene(albedo);
+        TileGroundAntiTiling? relief = family switch
+        {
+            6 => TileGroundAntiTiling.None,
+            7 => TileGroundAntiTiling.Rotate,
+            _ => null,
+        };
+        using var stage = new LitVisibilityGpuScene(albedo, relief);
         output.WriteLine($"{stage.Device.Backend} {stage.Device.Capabilities.DeviceName}");
         stage.Configure(motion);
         var scene = stage.Scene;

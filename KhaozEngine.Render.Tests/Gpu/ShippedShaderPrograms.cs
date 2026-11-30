@@ -30,15 +30,11 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("PreparedFoliageDepthCutout", ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.FoliageDepthCutoutFrag);
             yield return new("PreparedFoliagePoint", ShaderSources.PreparedPointFoliageVert, ShaderSources.PointShadowRigidFrag);
             yield return new("FoliageOpaque", ShaderSources.FoliageVert, ShaderSources.FoliageOpaqueFrag, 10);
-            yield return new("TileGroundRelief", ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefFrag, 6);
-            yield return new("TileGroundReliefHex", ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefHexFrag, 6);
 
             // Temporal variants (TEMPORAL-FOUNDATIONS-DESIGN section 3). Built only against a model target that carries
             // the motion attachment. VulkanShippedVertexLayoutTests builds one to capture them.
             yield return new("FoliageMotion", ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, 15);
             yield return new("FoliageOpaqueMotion", ShaderSources.FoliageMotionVert, ShaderSources.FoliageOpaqueMotionFrag, 10);
-            yield return new("TileGroundReliefMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefMotionFrag, 6);
-            yield return new("TileGroundReliefHexMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefHexMotionFrag, 6);
             // The silhouette's base pair is not in this catalog (a gap that predates this plan, see its issue). Its
             // temporal variant is, with the pipeline and layout rows the binding tests need.
             yield return new("SilhouetteMotion", ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag);

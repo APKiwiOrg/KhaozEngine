@@ -63,6 +63,10 @@ public sealed partial class D3D11FxcValidationTests
     [InlineData("ground.splat-motion", 7)]
     [InlineData("ground.tile", 8)]
     [InlineData("ground.tile-motion", 10)]
+    [InlineData("ground.relief", 8)]
+    [InlineData("ground.relief-motion", 10)]
+    [InlineData("ground.relief-hex", 8)]
+    [InlineData("ground.relief-hex-motion", 10)]
     public void BundledGroundVaryingsAreContiguousAndMatchBetweenStages(string id, int count)
     {
         var program = Render3DShaderBundle.Get(id);

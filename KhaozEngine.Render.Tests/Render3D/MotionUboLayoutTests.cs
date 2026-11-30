@@ -27,7 +27,6 @@ public sealed class MotionUboLayoutTests
         ("ModelCpuSkinnedMotionVert", ShaderSources.ModelCpuSkinnedMotionVert),
         ("ModelDissolveMotionFrag", ShaderSources.ModelDissolveMotionFrag),
         ("FoliageMotionVert", ShaderSources.FoliageMotionVert),
-        ("TileGroundMotionVert", ShaderSources.TileGroundMotionVert),
     ];
 
     [Fact]

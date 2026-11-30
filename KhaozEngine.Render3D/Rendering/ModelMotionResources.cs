@@ -118,13 +118,11 @@ internal sealed class ModelMotionResources : IDisposable
     internal IGpuShaderSet TileGroundShaders =>
         _tileGround ??= _gd.Factory.CreateShaders(_modelPrograms.Get("ground.tile-motion"));
 
-    /// <summary>TileGroundMotionVert with TileGroundReliefMotionFrag.</summary>
-    internal IGpuShaderSet TileGroundReliefShaders => _tileGroundRelief ??= _gd.Factory.CreateShadersFromSpirv(
-        ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefMotionFrag);
+    internal IGpuShaderSet TileGroundReliefShaders =>
+        _tileGroundRelief ??= _gd.Factory.CreateShaders(_modelPrograms.Get("ground.relief-motion"));
 
-    /// <summary>TileGroundMotionVert with TileGroundReliefHexMotionFrag.</summary>
-    internal IGpuShaderSet TileGroundReliefHexShaders => _tileGroundReliefHex ??= _gd.Factory.CreateShadersFromSpirv(
-        ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefHexMotionFrag);
+    internal IGpuShaderSet TileGroundReliefHexShaders =>
+        _tileGroundReliefHex ??= _gd.Factory.CreateShaders(_modelPrograms.Get("ground.relief-hex-motion"));
 
     IGpuBuffer CreatePrevious(uint capacity) => _gd.Factory.CreateBuffer(new GpuBufferDescription(
         capacity * MatrixBytes, GpuBufferUsage.StructuredBufferReadOnly, MatrixBytes));

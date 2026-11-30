@@ -16,10 +16,15 @@ public sealed class LitVisibilityGpuScene : IDisposable
     IGpuDevice? _device;
     readonly int? _maxAttachments;
     readonly byte[]? _receiverAlbedo;
+    readonly TileGroundAntiTiling? _tileRelief;
 
     public LitVisibilityGpuScene() { }
     internal LitVisibilityGpuScene(int maxAttachments) => _maxAttachments = maxAttachments;
-    internal LitVisibilityGpuScene(byte[] receiverAlbedo) => _receiverAlbedo = receiverAlbedo;
+    internal LitVisibilityGpuScene(byte[] receiverAlbedo, TileGroundAntiTiling? tileRelief = null)
+    {
+        _receiverAlbedo = receiverAlbedo;
+        _tileRelief = tileRelief;
+    }
     Scene3D? _scene;
     IGpuTexture? _color;
     IGpuFramebuffer? _target;
@@ -74,6 +79,11 @@ public sealed class LitVisibilityGpuScene : IDisposable
             byte[] layer = Enumerable.Range(0, 16).SelectMany(_ => _receiverAlbedo).ToArray();
             splatLayers[0].AlbedoRgba = layer;
             tileLayers[0].AlbedoRgba = layer;
+        }
+        if (_tileRelief is { } tiling)
+        {
+            tileLayers[0].FeatherBreakup = 0.5f;
+            tileLayers[0].AntiTiling = tiling;
         }
         var splat = _scene.LoadSplatMaterial(4, 4, splatLayers);
         var tile = _scene.LoadTileGroundMaterial(4, 4, tileLayers);
@@ -132,7 +142,8 @@ public sealed class LitVisibilityGpuScene : IDisposable
             Assert.Equal(1, s.DrawFoliage(cutout ? _foliageCutout! : _foliage!, Vector3.Zero,
                 new FoliageRenderSettings { DrawRadius = 100f, DistantDensity = 1f, WindStrength = .1f }));
         else
-            s.Draw(new RigidInstanceDraw(family == 4 ? _splat : family == 5 ? _tile : cutout ? _cutout : _plane, Matrix4x4.CreateTranslation(0, height, 0))
+            s.Draw(new RigidInstanceDraw(family == 4 ? _splat : family is 5 or 6 or 7 ? _tile : cutout ? _cutout : _plane,
+                Matrix4x4.CreateTranslation(0, height, 0))
             {
                 CastsShadows = false,
                 Dissolve = dissolve,

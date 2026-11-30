@@ -139,7 +139,7 @@ the indirect contribution.
 ### Lit ground
 
 `ground.splat` and `ground.tile` load at model renderer construction. Their `-motion` programs load
-when a temporal framebuffer needs them. All four use the [model output variants](#model-framebuffer-outputs)
+when a temporal framebuffer needs them. All ground programs use the [model output variants](#model-framebuffer-outputs)
 and join the model pipeline transaction before publication. Ground motion projects the same world vertex
 through both cameras and uses the current clip when the previous camera is invalid.
 
@@ -149,7 +149,9 @@ key atlas and sampler, and the two point atlases. Motion adds the vertex MotionF
 Splat uses a triplanar shading normal and writes the geometric normal to the normal target. Plain tile
 interpolates weights and brightness while carrying the per-triangle material slots flat. Both take
 world-position derivatives before branching and share the lit receiver's shadows, water and fog.
-Relief and hex tile variants use their own material layout and load on demand.
+Tile relief adds a surface array after albedo for mapped normals and roughness. The
+`ground.relief` and `ground.relief-hex` programs and their motion counterparts load on demand.
+Ambient occlusion prepares both relief pipelines for the extended framebuffer when it activates.
 
 ### Shadow casters
 
@@ -696,7 +698,7 @@ varying is a vertex input, vertex output or fragment input that is not a system 
   parameters and the return value is unverified, so the build step refuses that shape, and a position `out`
   parameter beside any user varying output, instead of guessing.
 
-FXC can pack a later scalar into a spare lane of an earlier `float3`. The plain tile ground signature
+FXC can pack a later scalar into a spare lane of an earlier `float3`. The shared tile ground signature
 carries jitter and the flat overlay slot in `float4` fields. Every user field then needs at least three
 lanes, so none fits in the one spare lane of an earlier register. The fragment reads both values from
 their first lanes. [Direct3D 11 signature parameters](https://learn.microsoft.com/windows/win32/api/d3d11shader/ns-d3d11shader-d3d11_signature_parameter_desc)

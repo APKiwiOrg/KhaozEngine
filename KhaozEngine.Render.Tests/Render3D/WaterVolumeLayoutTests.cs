@@ -90,8 +90,7 @@ public sealed class WaterVolumeLayoutTests
         string[] litPrograms =
         [
             "Foliage", "FoliageOpaque", "FoliageOpaqueMotion", "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion",
-            "PreparedFoliage", "PreparedFoliageMotion", "TileGroundRelief", "TileGroundReliefHex",
-            "FoliageMotion", "TileGroundReliefMotion", "TileGroundReliefHexMotion"
+            "PreparedFoliage", "PreparedFoliageMotion", "FoliageMotion"
         ];
         Assert.Equal(litPrograms.SelectMany(name => new[] { name, name + "Visibility" }).Order(StringComparer.Ordinal),
             programs.Select(program => program.Name).Order(StringComparer.Ordinal));

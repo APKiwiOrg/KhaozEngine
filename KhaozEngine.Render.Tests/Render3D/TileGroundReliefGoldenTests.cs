@@ -184,28 +184,36 @@ public sealed class TileGroundReliefGoldenTests(ITestOutputHelper output)
     {
         // A texture that differs everywhere inside one repeat, tiled once per metre. Plain, the image matches itself
         // one metre east. Hex-tiled, the copies one metre apart come from differently placed hexes.
-        float plain = RepeatDifference(TileGroundAntiTiling.None);
-        float hex = RepeatDifference(mode);
+        byte[] plainPixels = CaptureHex(TileGroundAntiTiling.None);
+        byte[] hexPixels = CaptureHex(mode);
+        int period = (int)PixelsPerMetre;
+        float plain = SampleDifference(plainPixels, plainPixels, period);
+        float hex = SampleDifference(hexPixels, hexPixels, period);
         output.WriteLine($"mean difference one repeat apart: plain {plain:F1}, {mode} {hex:F1}");
         Assert.True(plain < 4f, $"the plain texture is not periodic at its repeat: {plain}");
         Assert.True(hex > plain + 15f, $"{mode} hex-tiling left the repeat visible: {hex}");
+        if (mode == TileGroundAntiTiling.Rotate)
+            Assert.True(SampleDifference(hexPixels, CaptureHex(TileGroundAntiTiling.Offset), 0) > plain);
     }
 
-    float RepeatDifference(TileGroundAntiTiling mode)
+    byte[] CaptureHex(TileGroundAntiTiling mode)
     {
         var layer = new TileGroundLayerImage { AlbedoRgba = Gradient(16), TilesPerMetre = 1f, AntiTiling = mode };
         // A relief program for the plain capture too: a second, unused layer carrying a breakup, named in the two
         // zero-weight lanes.
         var selector = new TileGroundLayerImage { AlbedoRgba = Solid(16, 0, 0, 0, 255), FeatherBreakup = 0.5f };
-        byte[] rgba = Capture(scene => scene.LoadMesh(Quad4(-2f, 2f, Even1(), Even1(), 0f, 0f, 1f, 1f, 0f),
+        return Capture(scene => scene.LoadMesh(Quad4(-2f, 2f, Even1(), Even1(), 0f, 0f, 1f, 1f, 0f),
             scene.LoadTileGroundMaterial(16, 16, new[] { layer, selector }, 0, 0, 0f)));
-        int period = (int)PixelsPerMetre;
+    }
+
+    static float SampleDifference(byte[] left, byte[] right, int xOffset)
+    {
         long total = 0; int n = 0;
         for (int y = Size / 2 - 50; y <= Size / 2 + 50; y += 2)
-            for (int x = Size / 2 - 60; x + period <= Size / 2 + 60; x += 2)
+            for (int x = Size / 2 - 60; x + xOffset <= Size / 2 + 60; x += 2)
                 for (int c = 0; c < 3; c++)
                 {
-                    total += Math.Abs(rgba[(y * Size + x) * 4 + c] - rgba[(y * Size + x + period) * 4 + c]);
+                    total += Math.Abs(left[(y * Size + x) * 4 + c] - right[(y * Size + x + xOffset) * 4 + c]);
                     n++;
                 }
         return (float)total / n;

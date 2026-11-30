@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
@@ -51,6 +52,53 @@ public sealed class ModelMotionPipelineTests
             Assert.Equal(variant, request.Program!.Variant);
             Assert.Equal(colors, request.Description.Outputs.Colour);
         });
+    }
+
+    [Theory]
+    [InlineData(false, "ground.relief")]
+    [InlineData(true, "ground.relief-motion")]
+    public void ARefusedFirstReliefPipelineLeavesItsDefaultAvailableForRetry(bool motion, string id)
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var model = new ModelRenderer(device, motion ? ModelTargets.Temporal : ModelTargets.Base, 64, 1);
+        var failure = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch,
+            "The test refused the relief pipeline.") { Label = id, Set = 1, Binding = 2 };
+        factory.PipelineReadinessFailure = description =>
+            description.ShaderSet is FakeShaderSet { Program: { } program } && program.Id == id ? failure : null;
+
+        Assert.Same(failure, Assert.Throws<ShaderValidationException>(() => model.EnsureTileGroundRelief()));
+        var rejected = Assert.Single(factory.Pipelines, pipeline => pipeline.Request?.ProgramId == id);
+        Assert.True(rejected.Disposed);
+        var rejectedSet = Assert.IsType<FakeShaderSet>(rejected.Request?.Description.ShaderSet);
+        Assert.True(rejectedSet.Disposed);
+
+        factory.PipelineReadinessFailure = null;
+        model.EnsureTileGroundRelief();
+        var live = Assert.Single(factory.Pipelines, pipeline => pipeline.Request?.ProgramId == id && !pipeline.Disposed);
+        Assert.True(live.DeviceReady);
+        Assert.False(Assert.IsType<FakeShaderSet>(live.Request?.Description.ShaderSet).Disposed);
+    }
+
+    [Fact]
+    public void AReliefRouteFirstUsedDuringAoStaysAvailableAfterAoExits()
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var model = new ModelRenderer(device, ModelTargets.Base, 64, 1);
+        var ambient = new GpuOutputDescription(ModelTargets.Base.Depth,
+            [.. ModelTargets.Base.Colour, GpuPixelFormat.R16G16B16A16Float]);
+        model.ReplaceAmbientOutput(ambient, enabled: true);
+        Assert.Contains(factory.GraphicsPipelines, p => p.ProgramId == "ground.relief/ambient3");
+        Assert.Contains(factory.GraphicsPipelines, p => p.ProgramId == "ground.relief-hex/ambient3");
+        model.EnsureTileGroundRelief(hex: true);
+        Assert.DoesNotContain(factory.ShaderSets, set => set.Program is { Id: "ground.relief-hex", Variant: "" });
+
+        model.ReplaceAmbientOutput(ModelTargets.Base, enabled: false);
+        using IGpuCommandList commands = factory.CreateCommandList();
+        model.BindTileGroundPass(commands, TileGroundProgram.ReliefHex);
+        Assert.Contains(factory.Pipelines, p => p.Request?.ProgramId == "ground.relief-hex" && p.DeviceReady && !p.Disposed);
+        Assert.DoesNotContain(factory.ShaderSets, set => set.Program is { Id: "ground.relief", Variant: "" });
     }
 
     [Fact]
@@ -209,6 +257,19 @@ public sealed class ModelMotionPipelineTests
         AssertGroundLayout(tile, [("TileGroundParams", ubo), ("AlbedoArray", texture), ("Sampler", sampler),
             ("ShadowMap", texture), ("ShadowSamp", sampler), ("PointShadowMap", texture),
             ("PointShadowTransientMap", texture)]);
+
+        Assert.DoesNotContain(factory.ShaderSets, set => set.Program?.Id.StartsWith("ground.relief", StringComparison.Ordinal) == true);
+        model.EnsureTileGroundRelief();
+        model.EnsureTileGroundRelief(hex: true);
+        var relief = Assert.Single(factory.GraphicsPipelines, p => p.Program?.Id == "ground.relief" + suffix);
+        var hex = Assert.Single(factory.GraphicsPipelines, p => p.Program?.Id == "ground.relief-hex" + suffix);
+        (string Name, GpuResourceKind Kind)[] reliefMaterial =
+            [("TileGroundParams", ubo), ("AlbedoArray", texture), ("SurfaceArray", texture), ("Sampler", sampler),
+                ("ShadowMap", texture), ("ShadowSamp", sampler), ("PointShadowMap", texture),
+                ("PointShadowTransientMap", texture)];
+        AssertGroundLayout(relief, reliefMaterial);
+        AssertGroundLayout(hex, reliefMaterial);
+        Assert.Same(relief.Description.ResourceLayouts[1], hex.Description.ResourceLayouts[1]);
 
         void AssertGroundLayout(FakeGraphicsPipelineRequest request, (string Name, GpuResourceKind Kind)[] material)
         {

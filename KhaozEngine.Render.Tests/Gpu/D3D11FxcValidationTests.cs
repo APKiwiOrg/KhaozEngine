@@ -245,34 +245,6 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
             Assert.All(fragmentInputs, index => Assert.Contains(index, vertexOutputs));
         }
 
-        [Theory]
-        [InlineData("TileGroundRelief")]
-        [InlineData("TileGroundReliefHex")]
-        public void TheTileGroundInterpolants_AreGapFreeAndEntirelyRead(string name)
-        {
-            string fragment = name switch
-            {
-                "TileGroundRelief" => ShaderSources.TileGroundReliefFrag,
-                "TileGroundReliefHex" => ShaderSources.TileGroundReliefHexFrag,
-                _ => throw new ArgumentOutOfRangeException(nameof(name)),
-            };
-            CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.TileGroundVert, fragment, name);
-
-            uint[] vertexOutputs = Semantics(pair.VertexSource, "SPIRV_Cross_Output");
-            uint[] fragmentInputs = Semantics(pair.FragmentSource, "SPIRV_Cross_Input");
-
-            Assert.NotEmpty(fragmentInputs);
-            AssertContiguousFromZero(fragmentInputs, "TileGround fragment inputs",
-                "ShaderSources.TileGround.cs states this rule in its own comment: the fragment reads every "
-                + "interpolant the vertex emits, so the pixel-input block is gap-free by construction. A hole "
-                + "there is what blew the terrain to flat white on FXC and WARP.");
-            AssertContiguousFromZero(vertexOutputs, "TileGround vertex outputs",
-                "An output the fragment does not read would be dropped here and leave the gap this pair is "
-                + "written to avoid.");
-
-            Assert.Equal(vertexOutputs, fragmentInputs);
-        }
-
         [Fact]
         public void TheOverlayMeshVertexSink_KeepsTheEmittedInputSignatureGapFree()
         {

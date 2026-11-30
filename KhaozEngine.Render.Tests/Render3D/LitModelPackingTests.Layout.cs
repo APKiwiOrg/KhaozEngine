@@ -21,6 +21,10 @@ public sealed partial class LitModelPackingTests
     [InlineData("ground.tile", 1, 6, -1)]
     [InlineData("ground.splat-motion", 1, 6, -1)]
     [InlineData("ground.tile-motion", 1, 6, -1)]
+    [InlineData("ground.relief", 1, 6, -1)]
+    [InlineData("ground.relief-hex", 1, 6, -1)]
+    [InlineData("ground.relief-motion", 1, 6, -1)]
+    [InlineData("ground.relief-hex-motion", 1, 6, -1)]
     public void CompiledBlocksMatchTheHostPacking(string id, int materialSet, int waterBinding, int materialBinding)
     {
         var program = Render3DShaderBundle.Get(id);

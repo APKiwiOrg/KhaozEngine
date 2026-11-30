@@ -10,9 +10,9 @@ namespace KhaozEngine.Render3D
     {
         /// <summary>The albedo-only ground.tile program.</summary>
         Plain = 0,
-        /// <summary>TileGroundReliefFrag: surface maps, height blending and feather breakup.</summary>
+        /// <summary>Tile relief with surface maps, height blending and feather breakup.</summary>
         Relief = 1,
-        /// <summary>TileGroundReliefHexFrag: the relief program with hex-tiling compiled in.</summary>
+        /// <summary>Tile relief with hex tiling.</summary>
         ReliefHex = 2,
     }
 

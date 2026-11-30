@@ -85,8 +85,11 @@ public sealed class FoliageAndGroundMotionGpuTests
         => AssertPlateMotion(Still with { WindStrength = 1f, WindDirection = Vector2.UnitX, WindFadeBladePixels = 30f },
             _ => [], clockStep: 0f, zoom: n => n == 0 ? 1f : 1.2f);
 
-    [GpuFact]
-    public void SplatTerrainAndTileGroundReportTheCamerasMotion()
+    [GpuTheory]
+    [InlineData(false, TileGroundAntiTiling.None)]
+    [InlineData(true, TileGroundAntiTiling.None)]
+    [InlineData(true, TileGroundAntiTiling.Rotate)]
+    public void SplatTerrainAndTileGroundReportTheCamerasMotion(bool relief, TileGroundAntiTiling antiTiling)
     {
         using var fx = new TemporalFixture(W, H, s =>
         {
@@ -97,7 +100,13 @@ public sealed class FoliageAndGroundMotionGpuTests
         for (int p = 0; p < layers[0].NormalRgba.Length; p += 4)
             layers[0].NormalRgba[p] = 205;
         Scene3D.SplatMaterialHandle splat = fx.Scene.LoadSplatMaterial(4, 4, layers);
-        Scene3D.TileGroundMaterialHandle tile = fx.Scene.LoadTileGroundMaterial(4, 4, GroundLayerImages.FlatGroundLayers(4));
+        var tileLayers = GroundLayerImages.FlatGroundLayers(4);
+        if (relief)
+        {
+            tileLayers[0].FeatherBreakup = 0.5f;
+            tileLayers[0].AntiTiling = antiTiling;
+        }
+        Scene3D.TileGroundMaterialHandle tile = fx.Scene.LoadTileGroundMaterial(4, 4, tileLayers);
         MeshHandle terrain = fx.Scene.LoadMesh(Quad(tileGround: false), splat);
         MeshHandle ground = fx.Scene.LoadMesh(Quad(tileGround: true), tile);
         // Terrain left of the centre and tile ground right of it, placed so neither quad crosses the screen's centre

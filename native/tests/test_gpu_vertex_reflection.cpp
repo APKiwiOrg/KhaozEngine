@@ -4,6 +4,7 @@
 #include "gpu_geometry_shader_fixture.hpp"
 #include "gpu_test_device.hpp"
 #include "gpu_vertex_specialization_fixture.hpp"
+#include "gpu_vertex_specialization_overflow_fixture.hpp"
 
 #include <array>
 #include <limits>
@@ -141,7 +142,7 @@ TEST_SUITE("GpuAbi") {
 
         const auto refused = [](std::string_view entry_point) {
             try {
-                (void)khaoz::vulkan::reflect_vertex_inputs(vertex_specialization_words, entry_point, 16);
+                (void)khaoz::vulkan::reflect_vertex_inputs(vertex_specialization_overflow_words, entry_point, 16);
             } catch (const khaoz::gpu::refusal_error& refusal) {
                 return refusal.status == KHAOZ_ERROR_INVALID_ARGUMENT &&
                        refusal.details.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT);

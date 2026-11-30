@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -41,13 +42,31 @@ internal sealed unsafe partial class CppGpuFactory(CppGpuDevice device) : IGpuRe
         return new CppGpuFence(device, handle);
     }
 
-    public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl) => throw Unsupported(nameof(CreateShadersFromSpirv));
-    public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
-        => throw Unsupported(nameof(CreateShadersFromSpirv));
+    public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
+        => CreateShadersFromSpirv(vertGlsl, fragGlsl, default);
 
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) => throw Unsupported(nameof(CreateComputeShaderFromSpirv));
+    public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
+    {
+        GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, vertGlsl, fragGlsl, vertexOptions);
+        throw Unsupported(nameof(CreateShadersFromSpirv));
+    }
+
+    public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
+        => CreateComputeShaderFromSpirv(computeGlsl, default);
+
     public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
-        => throw Unsupported(nameof(CreateComputeShaderFromSpirv));
+    {
+        GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, computeGlsl, options);
+        throw Unsupported(nameof(CreateComputeShaderFromSpirv));
+    }
+
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
+        throw new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
+            program.Id, program.Variant, GetType());
+    }
 
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
         => throw Unsupported(nameof(CreateComputePipeline));

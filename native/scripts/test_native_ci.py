@@ -61,6 +61,35 @@ class NativeCiTests(unittest.TestCase):
                 with self.subTest(suite=suite, name=name), self.assertRaises(ValueError):
                     CHECK_RESULTS(results(suite, ["unrelated" if item == name else item for item in names]), suite)
 
+    def test_textured_golden_requires_named_passes_and_native_identity(self):
+        primary = "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh"
+        companion = "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders"
+        identities = (("candidate", "CppVulkanProvider", "CppGpuDevice"), ("control", "VulkanBackendProvider", "VulkanGpuDevice"))
+        for mode, provider, device in identities:
+            suite = "vulkan-textured-" + mode
+            proof = {"mode": mode, "provider": provider, "device": device, "adapter": "llvmpipe (LLVM)",
+                     "software_adapter": True, "validation_armed": True, "validation_errors": 0, "disposed": True}
+
+            def run_result(override=None, skipped=None):
+                report = results(suite, [primary, companion], skipped=skipped)
+                for entry in report.findall("UnitTestResult"):
+                    receipt = proof if entry.get("testName") == primary else override
+                    if receipt is not None:
+                        ET.SubElement(ET.SubElement(entry, "Output"), "StdOut").text = (
+                            "KE_TEXTURED_GOLDEN_PROOF " + json.dumps(receipt))
+                return report
+
+            self.assertEqual(CHECK_RESULTS(run_result(proof), suite), 2)
+            cases = (
+                (None, None), ({**proof, "device": "OtherDevice"}, None), ({**proof, "provider": "OtherProvider"}, None),
+                ({**proof, "adapter": "OtherAdapter"}, None), ({**proof, "software_adapter": False}, None),
+                ({**proof, "validation_armed": False}, None), ({**proof, "validation_errors": 1}, None),
+                ({**proof, "disposed": False}, None), (proof, primary),
+            )
+            for receipt, skipped in cases:
+                with self.subTest(mode=mode, receipt=receipt, skipped=skipped), self.assertRaises(ValueError):
+                    CHECK_RESULTS(run_result(receipt, skipped), suite)
+
     def test_selected_ctest_domain_requires_each_declared_case(self):
         suite = "ctest"
         domain_cases = ["example.RequiredFirst", "example.RequiredSecond"]

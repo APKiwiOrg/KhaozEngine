@@ -36,6 +36,7 @@
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
     <InternalsVisibleTo Include="Coverage.Verify.Tests" />
     <!-- The editor tests link FakeGpuDevice, including the shared completion-fence validation. -->

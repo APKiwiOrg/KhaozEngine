@@ -637,6 +637,63 @@ jobs:
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-preflight.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-preflight.trx" --suite managed-gpu-render
 
+      - name: 'Test: textured Vulkan golden on the control and candidate'
+        env:
+          KE_GRAPHICS_BACKEND: vulkan-native
+          KE_VULKAN_VALIDATION: sync
+          KE_UPDATE_GOLDENS: '0'
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          for provider in control candidate; do
+            KE_VULKAN_TEXTURED_GOLDEN_PROVIDER="$provider" KE_GOLDEN_EVIDENCE_DIR="$results/$provider" \
+              dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+              '/TestCaseFilter:FullyQualifiedName~Golden3D_TexturedMesh' \
+              "/ResultsDirectory:$results" \
+              "/Logger:trx;LogFileName=textured-$provider.trx" '/Logger:console;verbosity=detailed'
+            python3 -B native/scripts/check-required-tests.py "$results/textured-$provider.trx" \
+              --suite "vulkan-textured-$provider"
+          done
+      - name: 'Test: textured Vulkan golden with ASan and UBSan'
+        env:
+          CC: clang-18
+          CXX: clang++-18
+          KE_GRAPHICS_BACKEND: vulkan-native
+          KE_VULKAN_VALIDATION: sync
+          KE_UPDATE_GOLDENS: '0'
+          KE_VULKAN_TEXTURED_GOLDEN_PROVIDER: candidate
+        run: |
+          sudo apt-get -o Acquire::Retries=6 install -y --no-install-recommends clang-18 libclang-rt-18-dev
+          (
+            cd native
+            cmake --preset linux-x64-asan -DKHAOZ_NATIVE_DOMAINS=gpu -DBUILD_TESTING=OFF
+            cmake --build --preset linux-x64-asan
+          )
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          sanitized="$PWD/native/out/build/linux-x64-asan"
+          dotnet msbuild "$project" -target:StageNativeTestAssets -property:TargetDir="$render/" \
+            -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$sanitized"
+          cmp "$sanitized/libkhaoz_native.so" "$render/runtimes/linux-x64/native/libkhaoz_native.so"
+          asan="$("$CC" -print-file-name=libclang_rt.asan-x86_64.so)"
+          test -f "$asan"
+          # Native CTest owns leak checking without the managed test host.
+          LD_PRELOAD="$asan" ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
+            KE_GOLDEN_EVIDENCE_DIR="$results/sanitized" dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName~Golden3D_TexturedMesh' \
+            "/ResultsDirectory:$results" \
+            '/Logger:trx;LogFileName=textured-sanitized.trx' '/Logger:console;verbosity=detailed'
+          python3 -B native/scripts/check-required-tests.py "$results/textured-sanitized.trx" \
+            --suite vulkan-textured-candidate
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: vulkan-textured-results
+          path: ${{ runner.temp }}/gpu-results/textured-*.trx
+          if-no-files-found: ignore
+          retention-days: 7
+
   native-lint:
     name: 'Test: native-lint'
     needs: scope

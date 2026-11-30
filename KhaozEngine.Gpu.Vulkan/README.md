@@ -1962,7 +1962,9 @@ KhaozEngine.Gpu.Vulkan -> Veldrid*                            (never, asserted t
 The internal headless candidate uses the native GPU domain for buffer and texture transfers,
 samplers, compiled graphics shaders, submission and readback. The candidate uses the
 SPIR-V entry point emitted by the shader build and preserves the managed float-controls
-policy for precise vertex stages. See [the native package](../native/README.md#gpu-domain)
+policy for precise vertex stages. The shared shader request observer sees bundle payloads and
+refused legacy attempts at candidate factory ingress, so the textured scene's bundle-only guard
+covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
 A candidate write map waits for the staging resource's last submitted use before exposing

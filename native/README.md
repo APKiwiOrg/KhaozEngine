@@ -197,6 +197,13 @@ for zero validation errors. The pump's lines would otherwise be discarded, so an
 process prints warnings and errors to the console and a failed zero-error check lists the latest ones. The timeout fixture holds work behind a real timeline semaphore
 so the first wait is inconclusive regardless of driver speed.
 
+The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
+in separate processes with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate` or `control`.
+Each test pins the adapter, verifies the concrete provider and device and counts validation
+errors through device teardown. The lavapipe result gate requires both named passing results
+and the corresponding Vulkan evidence in their TRX outputs. Product CI repeats the candidate run
+against the dedicated ASan and UBSan library and retains all three TRX results.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses

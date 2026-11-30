@@ -1,9 +1,11 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Tests.Native;
 using Xunit;
@@ -19,9 +21,71 @@ public sealed partial class CandidateTests
     {
         using var device = Open();
         var program = LoadCompiledProgram();
-        using var shaders = device.Factory.CreateShaders(program);
-        Assert.NotNull(shaders);
+        GpuShaderRequest request = ObserveShaderRequest(() =>
+        {
+            using var shaders = device.Factory.CreateShaders(program);
+            Assert.NotNull(shaders);
+        });
+        Assert.Equal(GpuBackendKind.VulkanNative, request.Backend);
+        Assert.Equal(GpuShaderRequestRoute.Bundled, request.Route);
+        Assert.Equal(program.Id, request.ProgramId);
+        Assert.Equal(program.Variant, request.Variant);
+        Assert.Collection(request.Stages,
+            vertex => Assert.Equal(GpuShaderRequestObservation.BundleStage(
+                request.Backend, GpuShaderStages.Vertex, program.Vertex), vertex),
+            fragment => Assert.Equal(GpuShaderRequestObservation.BundleStage(
+                request.Backend, GpuShaderStages.Fragment, program.Fragment), fragment));
         AssertValidated(device);
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefusedLegacyShaderRequestsRemainObservable(bool compute)
+    {
+        using var device = Open();
+        var options = new GpuShaderCompileOptions(true);
+        GpuShaderRequest request = ObserveShaderRequest(() => Assert.Throws<VulkanFeatureException>(() =>
+        {
+            if (compute)
+                device.Factory.CreateComputeShaderFromSpirv("compute source", options);
+            else
+                device.Factory.CreateShadersFromSpirv("vertex source", "fragment source", options);
+        }));
+        Assert.Equal(GpuBackendKind.VulkanNative, request.Backend);
+        Assert.Equal(GpuShaderRequestRoute.LegacyGlsl, request.Route);
+        Assert.Equal(options, request.Options);
+        Assert.Equal(compute ? new[] { GpuShaderStages.Compute } : new[] { GpuShaderStages.Vertex, GpuShaderStages.Fragment },
+            request.Stages.Select(stage => stage.Stage));
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void RefusedCompiledComputeRequestRemainsObservable()
+    {
+        using var device = Open();
+        var program = new GpuComputeProgram("observed-compute", "default", LoadCompiledProgram().Fragment, [], 1, 1, 1);
+        GpuShaderRequest request = ObserveShaderRequest(() =>
+        {
+            var error = Assert.Throws<GpuCompiledShaderUnsupportedException>(() => device.Factory.CreateComputeShader(program));
+            Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, error.Reason);
+        });
+        Assert.Equal(GpuShaderRequestRoute.Bundled, request.Route);
+        Assert.Equal(program.Id, request.ProgramId);
+        Assert.Equal(program.Variant, request.Variant);
+        Assert.Equal(GpuShaderRequestObservation.BundleStage(GpuBackendKind.VulkanNative, GpuShaderStages.Compute, program.Compute),
+            Assert.Single(request.Stages));
+        AssertValidated(device);
+    }
+
+    static GpuShaderRequest ObserveShaderRequest(Action create)
+    {
+        var requests = new List<GpuShaderRequest>();
+        var previous = GpuShaderRequestObservation.Observer;
+        GpuShaderRequestObservation.Observer = requests.Add;
+        try { create(); }
+        finally { GpuShaderRequestObservation.Observer = previous; }
+        return Assert.Single(requests);
     }
 
     [NativeFact]

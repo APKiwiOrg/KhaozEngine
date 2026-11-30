@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+import json
 import xml.etree.ElementTree as ET
 
 from native_source import NATIVE
@@ -10,7 +11,17 @@ from native_stage import domain_set
 
 LOADER_CLASS = "KhaozEngine.Tests.Native.NativeLoaderTests."
 GPU_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests."
+TEXTURED_GOLDEN_IDENTITIES = {
+    "vulkan-textured-candidate": ("candidate", "CppVulkanProvider", "CppGpuDevice"),
+    "vulkan-textured-control": ("control", "VulkanBackendProvider", "VulkanGpuDevice"),
+}
+TEXTURED_GOLDEN_CASES = {
+    "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh",
+    "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders",
+}
 REQUIRED = {
+    "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
+    "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
     "loader": {
         LOADER_CLASS + case for case in (
             "LoaderRefusesUninstalledLibrary",
@@ -48,6 +59,9 @@ REQUIRED = {
             "DynamicWritableLayoutReportsUniformOnlyOptionFirst",
             "GraphicsLayoutRefusesComputeVisibility",
             "CompiledGraphicsProgramCreatesShaderSet",
+            "RefusedLegacyShaderRequestsRemainObservable(compute: False)",
+            "RefusedLegacyShaderRequestsRemainObservable(compute: True)",
+            "RefusedCompiledComputeRequestRemainsObservable",
             'CompiledGraphicsRejectsMalformedStage(length: 4, stage: "vertex")',
             'CompiledGraphicsRejectsMalformedStage(length: 21, stage: "fragment")',
             "BufferUploadAndReadbackUseTheCompletionFence",
@@ -199,6 +213,28 @@ def gpu_ctest_groups(native):
     return abi, driver
 
 
+def check_textured_golden_proof(root, identity):
+    prefix = "KE_TEXTURED_GOLDEN_PROOF "
+    for result in root.findall(".//{*}UnitTestResult"):
+        name = result.attrib["testName"]
+        if name not in TEXTURED_GOLDEN_CASES:
+            raise ValueError(f"Unexpected textured golden result: {name}")
+        stdout = result.findtext(".//{*}StdOut", "")
+        proofs = [line.strip().removeprefix(prefix) for line in stdout.splitlines() if line.strip().startswith(prefix)]
+        if len(proofs) != 1:
+            raise ValueError(f"Expected one Vulkan device proof for {name}")
+        proof = json.loads(proofs[0])
+        if not isinstance(proof, dict) or tuple(proof.get(key) for key in ("mode", "provider", "device")) != identity:
+            raise ValueError(f"Unexpected Vulkan provider or device for {name}")
+        adapter = proof.get("adapter")
+        if not isinstance(adapter, str) or "llvmpipe" not in adapter.casefold() or proof.get("software_adapter") is not True:
+            raise ValueError(f"Expected the pinned llvmpipe adapter for {name}")
+        errors = proof.get("validation_errors")
+        if (proof.get("validation_armed") is not True or proof.get("disposed") is not True
+                or type(errors) is not int or errors != 0):
+            raise ValueError(f"Expected armed validation with a clean teardown for {name}")
+
+
 def check_results(root, suite, domains="", native=NATIVE):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
@@ -229,6 +265,8 @@ def check_results(root, suite, domains="", native=NATIVE):
     failed = sorted(name for name, passed in results if not passed)
     if missing or failed or len(results) < len(required):
         raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
+    if suite in TEXTURED_GOLDEN_IDENTITIES:
+        check_textured_golden_proof(root, TEXTURED_GOLDEN_IDENTITIES[suite])
     return len(results)
 
 

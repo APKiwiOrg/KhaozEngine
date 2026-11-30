@@ -11,6 +11,7 @@ internal sealed unsafe partial class CppGpuFactory
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
+        GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
         if (program.VertexPreciseMath && !device.Capabilities.SupportsShaderFloatControls)
             throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.FloatControlsUnavailable, GpuShaderStages.Vertex);
 

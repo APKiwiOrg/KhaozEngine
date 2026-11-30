@@ -1339,8 +1339,8 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   ([#1776](https://github.com/APKiwiOrg/KhaozEngine/issues/1776)). A `textureGrad` tap with both gradients scaled by
   `exp2(bias)` moves the isotropic and the anisotropic LOD by exactly the bias everywhere, whatever rule a backend uses
   for a bias argument, so every material tap takes
-  that form. Bundled models use `SampleGrad` in `khaoz.material`. Splat and plain tile ground hoist
-  the world-position derivatives in `khaoz.ground`. GLSL relief ground uses `MaterialLodGradGlsl`.
+  that form. Bundled models use `SampleGrad` in `khaoz.material`. Splat, tile and relief ground
+  hoist the world-position derivatives in `khaoz.ground` and pass them to `SampleGrad`.
   A gradient scale of 1.0 leaves the tap unchanged across all three backends when temporal anti-aliasing is off.
   `MaterialMipBiasShaderContractTests` fails a material program that samples around it.
 - **A 1x1 default material texture keeps the device's linear sampler, never an anisotropic one.** Real model

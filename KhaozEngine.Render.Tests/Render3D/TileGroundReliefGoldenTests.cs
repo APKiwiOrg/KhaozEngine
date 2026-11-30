@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Gpu;
@@ -204,6 +206,67 @@ public sealed class TileGroundReliefGoldenTests(ITestOutputHelper output)
         var selector = new TileGroundLayerImage { AlbedoRgba = Solid(16, 0, 0, 0, 255), FeatherBreakup = 0.5f };
         return Capture(scene => scene.LoadMesh(Quad4(-2f, 2f, Even1(), Even1(), 0f, 0f, 1f, 1f, 0f),
             scene.LoadTileGroundMaterial(16, 16, new[] { layer, selector }, 0, 0, 0f)));
+    }
+
+    [GpuTheory]
+    [InlineData(TileGroundAntiTiling.None)]
+    [InlineData(TileGroundAntiTiling.Rotate)]
+    public void SixTargetTileDrawSamplesTheReliefMaterial(TileGroundAntiTiling tiling)
+    {
+        using var stage = new LitVisibilityGpuScene();
+        stage.Configure(motion: true);
+        var scene = stage.Scene;
+        scene.Post.Hdr.Enabled = true;
+        scene.Post.Atmosphere.Enabled = false;
+        scene.Post.IndirectDiffuse = IndirectDiffuseMode.Uniform;
+        scene.Post.AmbientColor = new Color(0.5f, 0.5f, 0.5f, 1f);
+        scene.Post.AmbientOcclusion.Enabled = true;
+        scene.Camera.Azimuth = 0f;
+        scene.Camera.Elevation = 1.5f;
+        scene.Camera.OrthoSize = 5f;
+
+        const byte highRed = 220;
+        byte[] textured = Gradient(16);
+        for (int p = 0; p < textured.Length; p += 4) textured[p] = highRed;
+        GltfMesh quad = Quad(-2f, 2f, Even(), Even(), 0f, 1f, 0f);
+        float[] CaptureAmbient(TileGroundAntiTiling? relief)
+        {
+            var material = scene.LoadTileGroundMaterial(16, 16,
+            [
+                new() { AlbedoRgba = textured, TilesPerMetre = 1f, HeightMapped = relief.HasValue,
+                    AntiTiling = relief ?? TileGroundAntiTiling.None },
+                new() { AlbedoRgba = Solid(16, 30, 30, 220, 255), TilesPerMetre = 1f },
+            ], baseSpecStrength: 0f);
+            var mesh = scene.LoadMesh(quad, material);
+            stage.Capture(gpu => gpu.Scene.Draw(mesh, Matrix4x4.Identity));
+            Assert.Equal(AmbientOcclusionStatus.Active, scene.EffectiveAmbientOcclusion);
+            Assert.NotNull(scene.ResolvedVisibilityTarget);
+            Assert.NotNull(scene.MotionTargetForTests);
+            var target = Assert.IsAssignableFrom<IGpuTexture>(scene.AmbientDiffuseTargetForTests);
+            return TemporalTextureIo.Read(stage.Device, target);
+        }
+
+        int[] patch = (from y in Enumerable.Range(LitVisibilityGpuScene.H / 2 - 20, 40)
+                       from x in Enumerable.Range(LitVisibilityGpuScene.W / 2 - 20, 40)
+                       select 4 * (y * LitVisibilityGpuScene.W + x)).ToArray();
+        float[] plain = CaptureAmbient(null);
+        float[] sampled = CaptureAmbient(tiling);
+        Assert.All(patch, p =>
+        {
+            Assert.Equal(1f, plain[p + 3]);
+            Assert.Equal(1f, sampled[p + 3]);
+        });
+        float plainRed = patch.Average(p => plain[p]);
+        float sampledRed = patch.Average(p => sampled[p]);
+        float redAtFullWeight = scene.Post.AmbientColor.R * highRed / 255f;
+        Assert.True(MathF.Abs(sampledRed - redAtFullWeight) < MathF.Abs(sampledRed - plainRed),
+            $"Mean red was {sampledRed:F3}, the plain blend {plainRed:F3}, and the high layer {redAtFullWeight:F3}.");
+        if (tiling == TileGroundAntiTiling.Rotate)
+        {
+            float[] nonHex = CaptureAmbient(TileGroundAntiTiling.None);
+            float greenDifference = patch.Average(p => MathF.Abs(sampled[p + 1] - nonHex[p + 1]));
+            Assert.True(greenDifference > 2f / 255f, $"Hex rotation changed green by {greenDifference:F3}.");
+        }
     }
 
     static float SampleDifference(byte[] left, byte[] right, int xOffset)

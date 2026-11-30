@@ -51,6 +51,56 @@ public sealed class AmbientOcclusionLifecycleTests
     }
 
     [Theory]
+    [InlineData(null, "ground.tile-motion")]
+    [InlineData(TileGroundAntiTiling.None, "ground.relief-motion")]
+    [InlineData(TileGroundAntiTiling.Rotate, "ground.relief-hex-motion")]
+    public void TileDrawBindsItsMaterialAndMotionSetsWithVisibilityAndAmbient(
+        TileGroundAntiTiling? relief, string programId)
+    {
+        using var rig = new HeadlessSceneRig(requestLitVisibility: true);
+        using var commands = new RecordingGpuCommandList(rig.Factory.CreateCommandList())
+        {
+            CaptureBindings = true,
+            Steps = [],
+        };
+        rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+        rig.Scene.ForceTemporalForTests = true;
+        rig.Scene.Post.AmbientOcclusion.Enabled = true;
+
+        var layers = GroundLayerImages.FlatGroundLayers(4);
+        if (relief is { } tiling)
+        {
+            layers[0].NormalMapped = true;
+            layers[0].SurfaceRgba = [128, 128, 255, 128];
+            layers[0].AntiTiling = tiling;
+        }
+        int setStart = rig.Factory.ResourceSets.Count;
+        var material = rig.Scene.LoadTileGroundMaterial(4, 4, layers, 1, 1);
+        var materialSet = Assert.Single(rig.Factory.ResourceSets.Skip(setStart), set =>
+            Assert.IsType<FakeResourceLayout>(set.Layout).Description.Elements
+                .Any(element => element.Name == "SurfaceArray") == relief.HasValue);
+        var mesh = rig.Scene.LoadMesh(GroundLayerImages.FlatTileMesh(), material);
+
+        rig.Frame(scene => scene.Draw(mesh, Matrix4x4.Identity), commands);
+
+        Assert.Equal(AmbientOcclusionStatus.Active, rig.Scene.EffectiveAmbientOcclusion);
+        var draw = Assert.Single(commands.Bindings, binding => binding.Pipeline is FakePipeline
+        {
+            Request.Program.Id: "ground.tile-motion" or "ground.relief-motion" or "ground.relief-hex-motion"
+        });
+        var request = Assert.IsType<FakeGraphicsPipelineRequest>(Assert.IsType<FakePipeline>(draw.Pipeline).Request);
+        Assert.Equal(programId + "/visibility4-ambient5", request.ProgramId);
+        var step = Assert.Single(commands.Steps, step => ReferenceEquals(step.Pipeline, draw.Pipeline));
+        var framebuffer = Assert.IsType<FakeFramebuffer>(step.Framebuffer);
+        Assert.Equal(6, framebuffer.Colour.Length);
+        Assert.Equal(request.Description.Outputs.Colour, framebuffer.Outputs.Colour);
+        Assert.Same(rig.Scene.AmbientDiffuseTargetForTests, framebuffer.Colour[5]);
+        Assert.Same(materialSet, draw.Sets[1].Set);
+        Assert.Same(materialSet.Layout, request.Description.ResourceLayouts[1]);
+        Assert.Same(rig.Scene.MotionResourcesForTests!.FrameSet, draw.Sets[2].Set);
+    }
+
+    [Theory]
     [InlineData("model.skinned-dissolve", "ambient3", null, true, false)]
     [InlineData("ground.tile", "ambient3", null, true, false)]
     [InlineData("ground.relief", "ambient3", null, true, false)]
@@ -76,13 +126,7 @@ public sealed class AmbientOcclusionLifecycleTests
             if (id == "ground.relief") layers[0].FeatherBreakup = 0.5f;
             if (id == "ground.relief-hex") layers[0].AntiTiling = TileGroundAntiTiling.Rotate;
             var material = rig.Scene.LoadTileGroundMaterial(4, 4, layers);
-            var weights = new Vector4(1, 0, 0, 0);
-            var tangent = new Vector4(0, 0, 1, 0);
-            var mesh = rig.Scene.LoadMesh(new GltfMesh(
-                [new(new Vector3(-2, 0, -2), Vector3.UnitY, weights, Vector2.Zero, tangent),
-                 new(new Vector3(2, 0, -2), Vector3.UnitY, weights, Vector2.Zero, tangent),
-                 new(new Vector3(0, 0, 2), Vector3.UnitY, weights, Vector2.Zero, tangent)],
-                new ushort[] { 0, 1, 2 }), material);
+            var mesh = rig.Scene.LoadMesh(GroundLayerImages.FlatTileMesh(), material);
             draw = scene => scene.Draw(mesh, Matrix4x4.Identity);
             commands.CaptureBindings = true;
         }

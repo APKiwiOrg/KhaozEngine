@@ -148,6 +148,9 @@ public sealed partial class LitModelPackingTests
             Assert.Contains(Of(typeInt), type => type[0] == array[1] && type[1] == 32 && type[2] == 0);
         }
 
+        internal void AssertNoBinding(int set, int binding)
+            => Assert.DoesNotContain(Of(Variable), words => IsBinding(words[1], set, binding));
+
         internal void AssertArray(uint[] block, uint member, uint count, uint stride, bool matrix = false)
         {
             uint id = block[member + 1];
@@ -203,10 +206,12 @@ public sealed partial class LitModelPackingTests
 
         uint BoundType(int set, int binding)
         {
-            var variable = Of(Variable).Single(words => Decoration(words[1], Set) == set
-                && Decoration(words[1], Binding) == binding);
+            var variable = Of(Variable).Single(words => IsBinding(words[1], set, binding));
             return Of(TypePointer).Single(words => words[0] == variable[0])[2];
         }
+
+        bool IsBinding(uint id, int set, int binding)
+            => Decoration(id, Set) == set && Decoration(id, Binding) == binding;
 
         uint[] Block(int set, int binding)
         {

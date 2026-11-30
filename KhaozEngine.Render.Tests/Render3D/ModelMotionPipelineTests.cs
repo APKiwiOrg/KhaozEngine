@@ -59,25 +59,66 @@ public sealed class ModelMotionPipelineTests
     [InlineData(true, "ground.relief-motion")]
     public void ARefusedFirstReliefPipelineLeavesItsDefaultAvailableForRetry(bool motion, string id)
     {
-        using var device = new FakeGpuDevice();
-        var factory = (FakeGpuResourceFactory)device.Factory;
-        using var model = new ModelRenderer(device, motion ? ModelTargets.Temporal : ModelTargets.Base, 64, 1);
+        using var rig = new HeadlessSceneRig(maxColorAttachments: 4);
+        var factory = rig.Factory;
+        using var commands = new RecordingGpuCommandList(factory.CreateCommandList()) { CaptureBindings = true };
+        rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
+        rig.Scene.ForceTemporalForTests = motion;
+        var geometry = GroundLayerImages.FlatTileMesh();
+        var plain = rig.Scene.LoadTileGroundMaterial(4, 4, GroundLayerImages.FlatGroundLayers(4));
+        var workingMesh = rig.Scene.LoadMesh(geometry, plain);
+        string plainId = motion ? "ground.tile-motion" : "ground.tile";
+        FakePipeline Draw(MeshHandle mesh, string program)
+        {
+            commands.Clear();
+            rig.Frame(scene => scene.Draw(mesh, Matrix4x4.Identity), commands);
+            return Assert.Single(commands.Bindings.Select(binding => binding.Pipeline).OfType<FakePipeline>(),
+                pipeline => pipeline.Request?.ProgramId == program);
+        }
+
+        var workingPipeline = Draw(workingMesh, plainId);
+        var workingShaders = Assert.IsType<FakeShaderSet>(workingPipeline.Request?.Description.ShaderSet);
+        var layers = GroundLayerImages.FlatGroundLayers(4);
+        layers[0].HeightMapped = true;
         var failure = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch,
             "The test refused the relief pipeline.") { Label = id, Set = 1, Binding = 2 };
+        bool retiredInOrder = false;
         factory.PipelineReadinessFailure = description =>
-            description.ShaderSet is FakeShaderSet { Program: { } program } && program.Id == id ? failure : null;
+        {
+            if (description.ShaderSet is not FakeShaderSet { Program: { } program } shader || program.Id != id)
+                return null;
+            var pipeline = Assert.Single(factory.Pipelines, candidate => candidate.Request?.ProgramId == id);
+            pipeline.OnDispose = () =>
+            {
+                pipeline.OnDispose = null;
+                throw new InvalidOperationException();
+            };
+            shader.OnDispose = () => retiredInOrder = pipeline.Disposed;
+            return failure;
+        };
 
-        Assert.Same(failure, Assert.Throws<ShaderValidationException>(() => model.EnsureTileGroundRelief()));
+        Assert.Same(failure, Assert.Throws<ShaderValidationException>(() => rig.Scene.LoadTileGroundMaterial(4, 4, layers)));
         var rejected = Assert.Single(factory.Pipelines, pipeline => pipeline.Request?.ProgramId == id);
-        Assert.True(rejected.Disposed);
         var rejectedSet = Assert.IsType<FakeShaderSet>(rejected.Request?.Description.ShaderSet);
+        Assert.False(rejected.Disposed);
+        Assert.False(rejectedSet.Disposed);
+        Assert.Same(workingPipeline, Draw(workingMesh, plainId));
+        for (int frame = 1; frame < GpuRetireQueue.DefaultFrameDelay; frame++) rig.Scene.Begin();
+        Assert.True(rejected.Disposed);
         Assert.True(rejectedSet.Disposed);
+        Assert.True(retiredInOrder);
+        Assert.False(workingPipeline.Disposed);
+        Assert.False(workingShaders.Disposed);
+        Assert.Same(workingPipeline, Draw(workingMesh, plainId));
 
         factory.PipelineReadinessFailure = null;
-        model.EnsureTileGroundRelief();
-        var live = Assert.Single(factory.Pipelines, pipeline => pipeline.Request?.ProgramId == id && !pipeline.Disposed);
+        var replacement = rig.Scene.LoadTileGroundMaterial(4, 4, layers);
+        var live = Draw(rig.Scene.LoadMesh(geometry, replacement), id);
+        Assert.NotSame(rejected, live);
         Assert.True(live.DeviceReady);
-        Assert.False(Assert.IsType<FakeShaderSet>(live.Request?.Description.ShaderSet).Disposed);
+        var liveSet = Assert.IsType<FakeShaderSet>(live.Request?.Description.ShaderSet);
+        Assert.NotSame(rejectedSet, liveSet);
+        Assert.False(liveSet.Disposed);
     }
 
     [Fact]

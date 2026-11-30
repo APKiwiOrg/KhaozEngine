@@ -1,7 +1,7 @@
 #include "gpu/abi_u32.hpp"
 #include "gpu/vulkan/loader.hpp"
-#include "gpu/vulkan/portability_subset.hpp"
 #include "gpu_fixture_control.hpp"
+#include "gpu_portability_profile.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -72,9 +72,7 @@ bool disable_next_bgra8_blending{};
 bool disable_bgra8_blending{};
 bool next_attachment_profile{};
 bool attachment_profile{};
-bool next_vertex_layout_profile{};
-bool vertex_layout_profile{};
-std::vector<VkPhysicalDevice> injected_portability;
+khaoz::gpu::test::portability_profile portability;
 struct shader_modes {
     uint32_t observed;
     uint32_t precise;
@@ -250,21 +248,15 @@ VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice device, VkPhysicalDeviceP
             reinterpret_cast<VkPhysicalDeviceFloatControlsProperties*>(extension)
                 ->shaderSignedZeroInfNanPreserveFloat32 = VK_FALSE;
         }
-        if (vertex_layout_profile && extension->sType == khaoz::vulkan::portability_subset_properties_type) {
-            // Vulkan pNext headers identify the concrete structure before it is accessed.
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            reinterpret_cast<khaoz::vulkan::portability_subset_properties*>(extension)
-                ->min_vertex_input_binding_stride_alignment = 8;
-        }
     }
+    portability.apply(*properties_out);
 }
 
 VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDeviceProperties* result) {
     const auto query =
         entry_point<PFN_vkGetPhysicalDeviceProperties>(instance_proc(held_instance, "vkGetPhysicalDeviceProperties"));
     query(device, result);
-    if (vertex_layout_profile)
-        result->limits.maxVertexInputBindings = 32;
+    portability.apply(*result);
     if (attachment_profile) {
         result->limits.framebufferColorSampleCounts |= khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
         result->limits.maxFramebufferWidth = 2;
@@ -395,56 +387,13 @@ VKAPI_ATTR VkResult VKAPI_CALL device_extensions(VkPhysicalDevice device, const 
                                                  VkExtensionProperties* entries) {
     const auto query = entry_point<PFN_vkEnumerateDeviceExtensionProperties>(
         instance_proc(held_instance, "vkEnumerateDeviceExtensionProperties"));
-    if (!vertex_layout_profile || layer != nullptr)
-        return query(device, layer, count, entries);
-
-    uint32_t underlying_count{};
-    auto status = query(device, nullptr, &underlying_count, nullptr);
-    if (status != VK_SUCCESS)
-        return status;
-    std::vector<VkExtensionProperties> available(underlying_count);
-    if (underlying_count != 0) {
-        status = query(device, nullptr, &underlying_count, available.data());
-        if (status != VK_SUCCESS)
-            return status;
-        available.resize(underlying_count);
-    }
-    const bool inject = std::ranges::none_of(available, [](const auto& entry) {
-        return std::string_view{entry.extensionName} == khaoz::vulkan::portability_subset_extension;
-    });
-    if (inject) {
-        if (std::ranges::find(injected_portability, device) == injected_portability.end())
-            injected_portability.push_back(device);
-        VkExtensionProperties extension{};
-        std::ranges::copy(khaoz::vulkan::portability_subset_extension, extension.extensionName);
-        extension.specVersion = 1;
-        available.push_back(extension);
-    }
-    const auto total = static_cast<uint32_t>(available.size());
-    if (entries == nullptr) {
-        *count = total;
-        return VK_SUCCESS;
-    }
-    *count = std::min(*count, total);
-    std::ranges::copy_n(available.begin(), *count, entries);
-    return *count == total ? VK_SUCCESS : VK_INCOMPLETE;
+    return portability.extensions(query, device, layer, count, entries);
 }
 
-VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical_device, const VkDeviceCreateInfo* desc,
+VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical, const VkDeviceCreateInfo* desc,
                                              const VkAllocationCallbacks* allocator, VkDevice* result) {
     const auto create = entry_point<PFN_vkCreateDevice>(instance_proc(held_instance, "vkCreateDevice"));
-    if (std::ranges::find(injected_portability, physical_device) == injected_portability.end())
-        return create(physical_device, desc, allocator, result);
-
-    auto adjusted = *desc;
-    std::vector<const char*> extensions;
-    for (const auto* name : std::span{desc->ppEnabledExtensionNames, desc->enabledExtensionCount}) {
-        if (std::string_view{name} != khaoz::vulkan::portability_subset_extension)
-            extensions.push_back(name);
-    }
-    adjusted.ppEnabledExtensionNames = extensions.data();
-    adjusted.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
-    return create(physical_device, &adjusted, allocator, result);
+    return portability.create_device(create, physical, desc, allocator, result);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc, const VkAllocationCallbacks* allocator,
@@ -454,8 +403,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     limit_pipeline_descriptors = std::exchange(limit_next_pipeline_descriptors, false);
     disable_bgra8_blending = std::exchange(disable_next_bgra8_blending, false);
     attachment_profile = std::exchange(next_attachment_profile, false);
-    vertex_layout_profile = std::exchange(next_vertex_layout_profile, false);
-    injected_portability.clear();
+    portability.begin_instance();
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
     if (std::exchange(require_sync_validation, false)) {
@@ -815,7 +763,7 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
             write_observer.read = buffer_read::index;
         break;
     case gpu_fixture_command::vertex_layout_profile:
-        next_vertex_layout_profile = true;
+        portability.request();
         break;
     case gpu_fixture_command::observe_geometry_lifetime:
         geometry_observer = {};

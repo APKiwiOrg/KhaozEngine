@@ -127,7 +127,9 @@ enum khaoz_gpu_reason {
     /* binding: vertex attribute location, invalid_value: offset in bytes. */
     KHAOZ_GPU_REASON_VERTEX_ATTRIBUTE_ALIGNMENT = 83,
     /* binding: vertex stream slot, invalid_value: stride in bytes. */
-    KHAOZ_GPU_REASON_VERTEX_STRIDE_ALIGNMENT = 84
+    KHAOZ_GPU_REASON_VERTEX_STRIDE_ALIGNMENT = 84,
+    /* invalid_value: SPIR-V opcode unavailable for default vertex input array specialization. */
+    KHAOZ_GPU_REASON_VERTEX_SPEC_CONSTANT_UNSUPPORTED = 85
 };
 
 enum khaoz_gpu_pipeline_limit {

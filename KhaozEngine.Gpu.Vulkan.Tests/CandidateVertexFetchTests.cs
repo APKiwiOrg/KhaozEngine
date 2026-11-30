@@ -24,21 +24,30 @@ public sealed partial class CandidateTests
         Assert.Equal(reason, refusal.Reason);
         Assert.Equal("draw-geometry", refusal.Label);
         Assert.Equal(GpuShaderStages.Vertex, refusal.Stage);
-        Assert.Equal(2u, refusal.Location);
+        Assert.Equal(2, refusal.Location);
 
         using var control = CreateGeometryPipeline(factory);
         AssertValidated(device);
     }
 
-    [NativeFact]
-    public void UnusedVertexLayoutStreamDoesNotRequireABuffer()
+    [NativeTheory]
+    [Trait("VulkanFixture", "Required")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnusedVertexLayoutStreamDoesNotRequireABuffer(bool sameStream)
     {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.VertexLayoutProfile);
         using var device = Open();
         var factory = device.Factory;
         using var mesh = new IndexedDrawBuffers(device, GpuIndexFormat.UInt16);
         using var shaders = factory.CreateShaders(GeometryProgram());
         var desc = GeometryPipelineDescription(shaders);
-        desc.VertexLayouts = [.. desc.VertexLayouts, new(4, 0, [new("unused", GpuVertexElementFormat.Float1)])];
+        var unused = new GpuVertexElement("unused", GpuVertexElementFormat.Float1);
+        if (sameStream)
+            desc.VertexLayouts[1] = new(InstanceBytes, 1, [.. desc.VertexLayouts[1].Elements, unused]);
+        else
+            desc.VertexLayouts = [.. desc.VertexLayouts, new(4, 0, [unused])];
         using var pipeline = factory.CreateGraphicsPipeline(desc);
         using var output = factory.CreateTexture(new(4, 2, DrawFormat, GpuTextureUsage.RenderTarget));
         using var frame = factory.CreateFramebuffer(null, output);

@@ -86,7 +86,6 @@ vertex_pipeline_input::vertex_pipeline_input(const adapter& physical, const khao
 
     std::vector<vertex_format> formats;
     formats.reserve(declared_attributes.size());
-    std::vector<uint32_t> attribute_ends(declared_bindings.size());
     for (const auto& field : declared_attributes) {
         const auto location = static_cast<uint32_t>(formats.size());
         const auto& attribute = descriptor(&field);
@@ -98,26 +97,10 @@ vertex_pipeline_input::vertex_pipeline_input(const adapter& physical, const khao
                            "The vertex attribute offset is not component aligned");
         const auto end = uint64_t{attribute.offset} + format.bytes;
         require_vertex_limits(end <= UINT32_MAX);
-        attribute_ends[attribute.binding] = std::max(attribute_ends[attribute.binding], static_cast<uint32_t>(end));
         formats.push_back(format);
     }
 
-    for (uint32_t slot = 0; slot < declared_bindings.size(); ++slot) {
-        const auto stride = declared_bindings[slot].stride;
-        if (attribute_ends[slot] == 0)
-            continue;
-        if (stride % vertex_component_bytes != 0)
-            vertex_refusal(KHAOZ_GPU_REASON_VERTEX_STRIDE_ALIGNMENT, {slot, stride},
-                           "The vertex stream stride is not component aligned");
-        if (physical.portability_subset) {
-            const auto alignment = physical.vertex_stride_alignment;
-            require_portability(stride >= alignment && stride % alignment == 0,
-                                KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_STRIDE);
-            require_portability(attribute_ends[slot] <= stride, KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_ATTRIBUTE);
-        }
-    }
-
-    std::ranges::fill(attribute_ends, 0u);
+    std::vector<uint32_t> attribute_ends(declared_bindings.size());
     for (const auto& input : shader_inputs) {
         if (input.location >= declared_attributes.size())
             vertex_refusal(KHAOZ_GPU_REASON_VERTEX_INPUT_MISSING, {input.location},
@@ -138,6 +121,15 @@ vertex_pipeline_input::vertex_pipeline_input(const adapter& physical, const khao
         if (attribute_ends[slot] == 0)
             continue;
         const auto& binding = declared_bindings[slot];
+        if (binding.stride % vertex_component_bytes != 0)
+            vertex_refusal(KHAOZ_GPU_REASON_VERTEX_STRIDE_ALIGNMENT, {slot, binding.stride},
+                           "The vertex stream stride is not component aligned");
+        if (physical.portability_subset) {
+            const auto alignment = physical.vertex_stride_alignment;
+            require_portability(binding.stride >= alignment && binding.stride % alignment == 0,
+                                KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_STRIDE);
+            require_portability(attribute_ends[slot] <= binding.stride, KHAOZ_GPU_PIPELINE_FIELD_PORTABILITY_ATTRIBUTE);
+        }
         const bool per_instance = binding.per_instance != 0;
         bindings.push_back(
             {slot, binding.stride, per_instance ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX});

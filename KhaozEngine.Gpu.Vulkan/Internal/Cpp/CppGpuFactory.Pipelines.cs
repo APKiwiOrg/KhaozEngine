@@ -122,7 +122,7 @@ internal sealed unsafe partial class CppGpuFactory
                 var reason = (khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_VERTEX_INPUT_MISSING
                     ? ShaderValidationRefusal.VertexInputMissing : ShaderValidationRefusal.VertexInputTypeMismatch;
                 throw new ShaderValidationException(reason, Message(nameof(CreateGraphicsPipeline)))
-                { Label = label, Stage = GpuShaderStages.Vertex, Location = refusal.binding };
+                { Label = label, Stage = GpuShaderStages.Vertex, Location = checked((int)refusal.binding) };
             case KHAOZ_GPU_REASON_VERTEX_SLOT:
                 throw new ArgumentOutOfRangeException("slot", refusal.invalid_value, Message(nameof(CreateGraphicsPipeline)));
             case KHAOZ_GPU_REASON_VERTEX_ATTRIBUTE_ALIGNMENT:

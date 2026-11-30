@@ -1987,13 +1987,17 @@ clears fold into dynamic-rendering load operations and an open pass clears its a
 in command order. Color attachments can be copied to staging for readback.
 
 The candidate checks the compiled vertex entry point's input locations and numeric types
-during pipeline creation. The draw requires the streams the entry point uses. Vertex buffers
-accept byte offsets. Managed index binds start at byte zero and accept either index width.
+during pipeline creation. SPIR-V vertex input array lengths use the default values of scalar
+integer and Boolean specialization expressions. An array length that requires a construct
+outside those expressions throws `VulkanFeatureException` with
+`VulkanFeatureRefusal.VertexInputSpecializationUnsupported` and the specialization feature
+name. The draw requires the streams the entry point uses. Vertex buffers accept byte offsets. Managed index binds start at byte zero and accept either index width.
 Use `DrawIndexed`'s first index to select an index subrange. Both draw forms validate the
 current framebuffer output, resource sets, sampled attachments and required vertex slots.
 
 Vertex offsets and strides must align to the vertex format's component size. On portability
-adapters a stride must also meet the adapter's stride alignment and cover its attributes.
+adapters each matched stream must meet the adapter's stride alignment and cover its matched
+attributes.
 The candidate checks non-indexed vertex windows and both forms' instance windows against
 the bound stream. Indexed vertex values, after applying the signed base vertex, must address
 valid elements in every per-vertex stream. The caller supplies valid indices, including

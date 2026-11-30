@@ -70,7 +70,7 @@ public sealed partial class ShaderValidationException : Exception
     public int? Binding { get; init; }
 
     /// <summary>The shader interface location identifying this refusal, when applicable.</summary>
-    public uint? Location { get; init; }
+    public int? Location { get; init; }
 
     /// <summary>The element count identifying this refusal, when applicable.</summary>
     public int? ElementCount { get; init; }

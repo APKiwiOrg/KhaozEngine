@@ -131,9 +131,11 @@ Graphics pipelines accept packed float vertex attributes, declared or computed s
 per-vertex or per-instance stepping. Vertex and index binds record byte offsets, with 16-bit and
 32-bit index formats. Indexed and non-indexed draws forward their instance counts and starts.
 Indexed draws also carry a first index and signed base vertex. Pipeline creation checks the
-named vertex entry point's user inputs by location and numeric class. It keeps only the
-matched attributes and streams. Vertex attributes, strides and bound offsets are component
-aligned. Portability adapters impose their additional stride and attribute-end limits.
+named vertex entry point's user inputs by location and numeric class. Scalar integer and
+Boolean specialization expressions use their default values to determine array lengths.
+An unsupported construct in such an expression returns its opcode in `invalid_value`.
+Vertex attributes, strides and bound offsets are component aligned. Portability stride and
+attribute-end limits apply to the matched input descriptions sent to Vulkan.
 
 Draws check non-indexed vertex windows and all instance windows within the bound buffers.
 The device leaves robust buffer access disabled. Indexed vertex values plus the signed base

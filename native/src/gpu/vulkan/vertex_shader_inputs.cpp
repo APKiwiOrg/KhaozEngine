@@ -1,5 +1,5 @@
 #include "vertex_shader_inputs.hpp"
-#include "gpu/abi.hpp"
+#include "spirv_vertex_specialization.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -10,49 +10,16 @@
 namespace khaoz::vulkan {
 namespace {
 
-using words = std::span<const uint32_t>;
+using namespace spirv;
 using decoration_key = std::pair<uint32_t, uint32_t>;
 constexpr auto variable_decoration = std::numeric_limits<uint32_t>::max();
 constexpr uint32_t vertex_model = 0;
 constexpr uint32_t input_storage = 1;
 
-enum class opcode : uint8_t {
-    entry_point = 15,
-    type_int = 21,
-    type_float = 22,
-    type_vector = 23,
-    type_matrix = 24,
-    type_array = 28,
-    type_struct = 30,
-    type_pointer = 32,
-    constant = 43,
-    spec_constant = 50,
-    variable = 59,
-    decorate = 71,
-    member_decorate = 72,
-    group_decorate = 74,
-    group_member_decorate = 75,
-};
-
-struct instruction {
-    opcode operation;
-    words operands;
-};
-
 struct decorations {
     std::optional<uint32_t> location;
     bool builtin{};
 };
-
-[[noreturn]] void malformed_interface() {
-    gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
-                "The SPIR-V vertex input interface is malformed");
-}
-
-void require_spirv(bool valid) {
-    if (!valid)
-        malformed_interface();
-}
 
 class vertex_interface {
   public:
@@ -66,7 +33,6 @@ class vertex_interface {
     void decorate(decoration_key key, words args);
     void apply_groups();
     decorations decoration(decoration_key key) const;
-    instruction definition(uint32_t id) const;
     void reflect_variable(uint32_t id);
     uint64_t expand(uint32_t type, std::optional<uint64_t> location, uint32_t depth);
     uint64_t structure(words members, uint32_t type, std::optional<uint64_t> location, uint32_t depth);
@@ -74,7 +40,8 @@ class vertex_interface {
     std::string_view entry_;
     uint32_t max_locations_;
     std::optional<words> interface_;
-    std::map<uint32_t, instruction> definitions_;
+    definitions definitions_;
+    specialization_defaults specialization_{definitions_};
     std::map<decoration_key, decorations> decorations_;
     std::vector<instruction> groups_;
     std::vector<vertex_shader_input> inputs_;
@@ -131,6 +98,7 @@ void vertex_interface::index(instruction command) {
     case opcode::group_member_decorate:
         groups_.push_back(command);
         break;
+    case opcode::type_bool:
     case opcode::type_int:
     case opcode::type_float:
     case opcode::type_vector:
@@ -141,8 +109,17 @@ void vertex_interface::index(instruction command) {
         require_spirv(!args.empty());
         definitions_.emplace(args[0], command);
         break;
+    case opcode::undef:
+    case opcode::constant_true:
+    case opcode::constant_false:
     case opcode::constant:
+    case opcode::constant_composite:
+    case opcode::constant_null:
+    case opcode::spec_constant_true:
+    case opcode::spec_constant_false:
     case opcode::spec_constant:
+    case opcode::spec_constant_composite:
+    case opcode::spec_constant_op:
     case opcode::variable:
         require_spirv(args.size() >= 2);
         definitions_.emplace(args[1], command);
@@ -176,13 +153,6 @@ void vertex_interface::apply_groups() {
     }
 }
 
-instruction vertex_interface::definition(uint32_t id) const {
-    const auto value = definitions_.find(id);
-    if (value == definitions_.end())
-        malformed_interface();
-    return value->second;
-}
-
 void vertex_interface::reflect_variable(uint32_t id) {
     const auto variable = definitions_.find(id);
     if (variable == definitions_.end() || variable->second.operation != opcode::variable)
@@ -194,7 +164,7 @@ void vertex_interface::reflect_variable(uint32_t id) {
     const auto value = decoration({id, variable_decoration});
     if (value.builtin)
         return;
-    const auto pointer = definition(args[0]);
+    const auto pointer = definition(definitions_, args[0]);
     require_spirv(pointer.operation == opcode::type_pointer && pointer.operands.size() >= 3);
     expand(pointer.operands[2], value.location, 0);
 }
@@ -215,7 +185,7 @@ uint64_t vertex_interface::structure(words members, uint32_t type, std::optional
 
 uint64_t vertex_interface::expand(uint32_t type, std::optional<uint64_t> location, uint32_t depth) {
     require_spirv(depth < 256);
-    const auto value = definition(type);
+    const auto value = definition(definitions_, type);
     const auto args = value.operands;
     if (value.operation == opcode::type_struct)
         return structure(args.subspan(1), type, location, depth);
@@ -223,16 +193,10 @@ uint64_t vertex_interface::expand(uint32_t type, std::optional<uint64_t> locatio
         malformed_interface();
     if (value.operation == opcode::type_matrix || value.operation == opcode::type_array) {
         require_spirv(args.size() >= 3);
-        uint32_t count = args[2];
-        if (value.operation == opcode::type_array) {
-            const auto length = definition(args[2]);
-            require_spirv(length.operands.size() >= 3 &&
-                          (length.operation == opcode::constant || length.operation == opcode::spec_constant));
-            count = length.operands[2];
-        }
+        const auto count = value.operation == opcode::type_array ? specialization_.array_length(args[2]) : args[2];
         require_spirv(count != 0);
         auto next_location = *location;
-        for (uint32_t index = 0; index < count; ++index) {
+        for (uint64_t index = 0; index < count; ++index) {
             const auto next = expand(args[1], next_location, depth + 1);
             if (next == next_location || next_location >= max_locations_)
                 return next;
@@ -243,7 +207,7 @@ uint64_t vertex_interface::expand(uint32_t type, std::optional<uint64_t> locatio
 
     if (value.operation == opcode::type_vector)
         require_spirv(args.size() >= 3);
-    const auto scalar = value.operation == opcode::type_vector ? definition(args[1]) : value;
+    const auto scalar = value.operation == opcode::type_vector ? definition(definitions_, args[1]) : value;
     require_spirv(scalar.operands.size() >= 2);
     vertex_numeric_class numeric{};
     switch (scalar.operation) {
@@ -260,7 +224,8 @@ uint64_t vertex_interface::expand(uint32_t type, std::optional<uint64_t> locatio
     }
     if (scalar.operands[1] == 64)
         numeric = vertex_numeric_class::wide;
-    inputs_.push_back({static_cast<uint32_t>(std::min(*location, uint64_t{variable_decoration})), numeric});
+    require_spirv(*location <= uint64_t{std::numeric_limits<int32_t>::max()});
+    inputs_.push_back({static_cast<uint32_t>(*location), numeric});
     return *location + 1;
 }
 

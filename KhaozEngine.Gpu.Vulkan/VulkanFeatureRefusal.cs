@@ -9,4 +9,6 @@ public enum VulkanFeatureRefusal
     CandidateFeatureUnavailable,
     /// <summary>Refuses blending on a color attachment whose format lacks blend support.</summary>
     ColorAttachmentBlendUnsupported,
+    /// <summary>Refuses a SPIR-V vertex input array that needs an unsupported specialization construct.</summary>
+    VertexInputSpecializationUnsupported,
 }

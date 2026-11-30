@@ -63,6 +63,9 @@ internal static unsafe class CppGpuCall
             KHAOZ_GPU_REASON_FLOAT_CONTROLS => new GpuShaderPolicyUnsupportedException(
                 GpuShaderPolicyRefusal.FloatControlsUnavailable, (GpuShaderStages)refusal.shader_stage),
             KHAOZ_GPU_REASON_SPIRV_LENGTH => SpirvValidation.InvalidLength((int)refusal.invalid_value),
+            KHAOZ_GPU_REASON_VERTEX_SPEC_CONSTANT_UNSUPPORTED => new VulkanFeatureException(
+                VulkanFeatureRefusal.VertexInputSpecializationUnsupported, message)
+            { FeatureName = "SPIR-V vertex input array specialization" },
             KHAOZ_GPU_REASON_SHADER_MODULE => NativeFailure("vkCreateShaderModule", refusal.driver_result, message),
             KHAOZ_GPU_REASON_DESCRIPTOR_LAYOUT => NativeFailure("vkCreateDescriptorSetLayout", refusal.driver_result, message),
             KHAOZ_GPU_REASON_DESCRIPTOR_POOL => NativeFailure("vkCreateDescriptorPool", refusal.driver_result, message),

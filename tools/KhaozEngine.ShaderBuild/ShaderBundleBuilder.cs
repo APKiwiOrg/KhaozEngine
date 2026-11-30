@@ -13,21 +13,37 @@ public static class ShaderBundleBuilder
     public static byte[] Build(string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics)
         => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder);
 
+    internal static void BuildToFile(
+        string manifestPath, ResolvedSlangc slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
+        string bundlePath, string? cacheDirectory)
+        => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder, cacheDirectory,
+            bytes => AtomicFile.WriteReplacing(bundlePath, bytes));
+
     internal static byte[] Build(
         string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
         Action<string> removeWorkFolder)
+        => Build(manifestPath, new ResolvedSlangc(slangc, ArchiveSha256: null), slangcVersion, environment, diagnostics,
+            removeWorkFolder, cacheDirectory: null, publish: null);
+
+    private static byte[] Build(
+        string manifestPath, ResolvedSlangc slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
+        Action<string> removeWorkFolder, string? cacheDirectory, Action<byte[]>? publish)
     {
         var manifest = ShaderManifest.Load(manifestPath);
+        var degree = ShaderVariantCompiler.GetDegree(environment);
         var validator = SpirvValidator.Find(environment);
         var work = Path.Combine(Path.GetTempPath(), $"khaozengine-shaderbuild-{Guid.NewGuid():N}");
         try
         {
-            var compiler = new SlangCompiler(slangc, Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, work, diagnostics);
-            var programs = new List<BundleProgram>();
-            foreach (var program in manifest.Programs)
-                foreach (var variant in program.Variants)
-                    programs.Add(BuildVariant(compiler, validator, program, variant));
-            return BundleWriter.Write(slangcVersion, programs);
+            var sources = new StagedSlangSources(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, work);
+            using var cache = SlangStageCache.Open(cacheDirectory, sources, slangcVersion, slangc);
+            var compiler = new SlangCompiler(slangc.Executable, sources, work, diagnostics, cache);
+            var programs = ShaderVariantCompiler.Compile(manifest, degree, diagnostics,
+                (program, variant, buffered) => BuildVariant(compiler, validator, program, variant, buffered));
+            var bundle = BundleWriter.Write(slangcVersion, programs);
+            publish?.Invoke(bundle);
+            cache?.Prune();
+            return bundle;
         }
         finally
         {
@@ -48,14 +64,15 @@ public static class ShaderBundleBuilder
             Directory.Delete(work, recursive: true);
     }
 
-    private static BundleProgram BuildVariant(SlangCompiler compiler, string? validator, ManifestProgram program, ManifestVariant variant)
+    private static BundleProgram BuildVariant(
+        SlangCompiler compiler, string? validator, ManifestProgram program, ManifestVariant variant, TextWriter diagnostics)
     {
         try
         {
             return program.Stages switch
             {
-                ManifestGraphicsStages graphics => BuildGraphics(compiler, validator, program, variant, graphics),
-                ManifestComputeStage compute => BuildCompute(compiler, validator, program, variant, compute),
+                ManifestGraphicsStages graphics => BuildGraphics(compiler, validator, program, variant, graphics, diagnostics),
+                ManifestComputeStage compute => BuildCompute(compiler, validator, program, variant, compute, diagnostics),
                 _ => throw new InvalidOperationException("Unknown manifest stage shape."),
             };
         }
@@ -72,11 +89,11 @@ public static class ShaderBundleBuilder
     }
 
     private static BundleGraphicsProgram BuildGraphics(SlangCompiler compiler, string? validator,
-        ManifestProgram program, ManifestVariant variant, ManifestGraphicsStages graphics)
+        ManifestProgram program, ManifestVariant variant, ManifestGraphicsStages graphics, TextWriter diagnostics)
     {
-        var vertex = BuildStage(compiler, validator, program.Source, graphics.Vertex, "vertex", variant, graphics.VertexPreciseMath);
+        var vertex = BuildStage(compiler, validator, program.Source, graphics.Vertex, "vertex", variant, graphics.VertexPreciseMath, diagnostics);
         D3D11LinkageRules.RequireGraphicsBindings(vertex.Bindings);
-        var fragment = BuildStage(compiler, validator, program.Source, graphics.Fragment, "fragment", variant, preciseMath: false);
+        var fragment = BuildStage(compiler, validator, program.Source, graphics.Fragment, "fragment", variant, preciseMath: false, diagnostics);
         D3D11LinkageRules.RequireGraphicsBindings(fragment.Bindings);
         if (!vertex.Bindings.SequenceEqual(fragment.Bindings))
             throw new ShaderBuildException(
@@ -86,22 +103,21 @@ public static class ShaderBundleBuilder
     }
 
     private static BundleComputeProgram BuildCompute(SlangCompiler compiler, string? validator,
-        ManifestProgram program, ManifestVariant variant, ManifestComputeStage compute)
+        ManifestProgram program, ManifestVariant variant, ManifestComputeStage compute, TextWriter diagnostics)
     {
-        var built = BuildStage(compiler, validator, program.Source, compute.Compute, "compute", variant, preciseMath: false);
+        var built = BuildStage(compiler, validator, program.Source, compute.Compute, "compute", variant, preciseMath: false, diagnostics);
         var size = ComputeWorkgroupReflection.RequireAgreement(compute.Compute, built.SpirvReflection, built.MetalReflection, built.HlslReflection);
         D3D11LinkageRules.RequireRegisters(built.Bindings);
         return new BundleComputeProgram(program.Id, variant.Name, built.Bindings, size, built.Code);
     }
 
     private static BuiltStage BuildStage(
-        SlangCompiler compiler, string? validator, string source, string entryPoint, string stage, ManifestVariant variant, bool preciseMath)
+        SlangCompiler compiler, string? validator, string source, string entryPoint, string stage, ManifestVariant variant,
+        bool preciseMath, TextWriter diagnostics)
     {
-        var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant.Defines, preciseMath);
-        if (validator is not null)
-            SpirvValidator.Validate(validator, spirv.OutputPath);
-        var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant.Defines, preciseMath);
-        var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant.Defines, preciseMath);
+        var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant.Defines, preciseMath, diagnostics, validator);
+        var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant.Defines, preciseMath, diagnostics);
+        var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant.Defines, preciseMath, diagnostics);
         if (stage is "vertex" or "fragment")
             D3D11LinkageRules.RequireVaryings(entryPoint, stage, spirv.Reflection);
         var msl = RequireEntryPoint(entryPoint, SlangTarget.Metal, metal.Text);

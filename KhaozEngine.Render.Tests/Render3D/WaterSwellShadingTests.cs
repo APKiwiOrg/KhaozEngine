@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Numerics;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -21,8 +22,8 @@ namespace KhaozEngine.Tests.Render3D
             string decay = GerstnerWaves.LambdaDecay.ToString("0.0##", CultureInfo.InvariantCulture);
             foreach ((string name, string source) in new[]
             {
-                ("WaterVert", ShaderSources.WaterVert), ("WaterClipmapVert", ShaderSources.WaterClipmapVert),
-                ("WaterFrag", ShaderSources.WaterFrag),
+                ("WaterVert", FrozenWaterShaders.SurfaceVertex), ("WaterClipmapVert", FrozenWaterShaders.ClipmapVertex),
+                ("WaterFrag", FrozenWaterShaders.SurfaceFragment),
             })
             {
                 Assert.True(source.Contains("void gerstnerEvaluate(vec2 aXz, float time, out vec3 offset, out vec3 normal, out float fold)",
@@ -39,9 +40,9 @@ namespace KhaozEngine.Tests.Render3D
         {
             // At vRefXz, the interpolated still-water position, and not at the displaced one: the trochoidal pinch
             // moves a point by metres, and a normal evaluated there belongs to a different part of the wave.
-            Assert.Contains("gerstnerEvaluate(vRefXz, time, swellOffset, nSwell, swellFold);", ShaderSources.WaterFrag);
+            Assert.Contains("gerstnerEvaluate(vRefXz, time, swellOffset, nSwell, swellFold);", FrozenWaterShaders.SurfaceFragment);
             // And no stage hands a swell normal down any more: an interpolated one is the defect.
-            foreach (string source in new[] { ShaderSources.WaterVert, ShaderSources.WaterClipmapVert, ShaderSources.WaterFrag })
+            foreach (string source in new[] { FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.ClipmapVertex, FrozenWaterShaders.SurfaceFragment })
                 Assert.DoesNotContain("vSwellNormal", source);
         }
 

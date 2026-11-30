@@ -306,8 +306,8 @@ public sealed class WaterColumnCopyTests
             Entries.Add(new(_pipeline?.Request?.ProgramId switch
             {
                 "decal.ground" => "decal",
-                "water.surface" or "water.clipmap" => "water",
-                _ => fragment == ShaderSources.WaterTriangleFrag ? "water" : "draw",
+                "water.surface" or "water.clipmap" or "water.triangle" or "water.clipmap-triangle" or "water.bounded" => "water",
+                _ => "draw",
             }));
         }
         public void Begin() => inner.Begin();

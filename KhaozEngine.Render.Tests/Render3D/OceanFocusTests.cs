@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -538,9 +539,9 @@ namespace KhaozEngine.Tests.Render3D
                 "KE_WARP_PEAK = 1.7", "KE_WARP_FREQ_B = 0.57",
             })
             {
-                Assert.True(KhaozEngine.Render3D.Internal.ShaderSources.WaterVert.Contains(token),
+                Assert.True(FrozenWaterShaders.SurfaceVertex.Contains(token),
                     $"WaterVert lost '{token}': the sampling frame drifted from OceanFocus. Fix ShaderSources.WaterFft.cs or the mirror.");
-                Assert.True(KhaozEngine.Render3D.Internal.ShaderSources.WaterFrag.Contains(token),
+                Assert.True(FrozenWaterShaders.SurfaceFragment.Contains(token),
                     $"WaterFrag lost '{token}': the sampling frame drifted from OceanFocus. Fix ShaderSources.WaterFft.cs or the mirror.");
             }
 

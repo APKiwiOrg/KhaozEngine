@@ -14,7 +14,7 @@ namespace KhaozEngine.Render3D.Rendering
     /// depth grading, the shore foam and the waterline alpha feather. Runs AFTER the sky and the ground-decal
     /// passes and BEFORE <see cref="RenderResources.ResolveColor"/>,
     /// so it is occluded by geometry above it (depth test ON) but never corrupts the normal/linear-depth MRT the
-    /// outline pass reads (depth WRITE off - see the in-source note on <see cref="ShaderSources.WaterVert"/>). One
+    /// outline pass reads because depth writes are disabled. One
     /// draw per queued plane the view can reach (its own dynamic-offset UBO slot, mirroring
     /// <see cref="GroundDecalRenderer"/>'s per-decal slot pattern so multiple planes never share/overwrite one slot
     /// regardless of backend buffer-write ordering).
@@ -23,8 +23,7 @@ namespace KhaozEngine.Render3D.Rendering
     {
         internal RenderPassProfiling? Profiling { set => _ocean.Profiling = value; get => _ocean.Profiling; }
 
-        /// <summary>Packed water-plane UBO matching the <c>Water</c> block in <see cref="ShaderSources.WaterFrag"/>
-        /// (2 mat4 + 39 vec4 + three vec4[8] disc arrays, every member 16-byte aligned, so std140 needs no extra padding).</summary>
+        /// <summary>Packed water-plane UBO matching the <c>WaterParameters</c> shader block.</summary>
         [StructLayout(LayoutKind.Sequential)]
         public struct WaterUbo
         {

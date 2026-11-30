@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -616,7 +617,7 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void LegacyGlsl_TheTwoVertexSourcesDifferOnlyInTheirGridInputs()
         {
-            string plain = ShaderSources.WaterVert, clip = ShaderSources.WaterClipmapVert;
+            string plain = FrozenWaterShaders.SurfaceVertex, clip = FrozenWaterShaders.ClipmapVertex;
             // The camera-focused source pins the band limit off and the tap count at one, both as compile-time
             // constants, so its FFT sampling collapses to the literal LOD-0 fetch it always was.
             Assert.Contains("const float bandCell = 0.0;", plain);

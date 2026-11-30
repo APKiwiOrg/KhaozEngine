@@ -53,7 +53,14 @@ internal sealed partial class WaterRenderer
         EnsureBoundedPipeline();
         var buffer = _gd.Factory.CreateBuffer(new GpuBufferDescription(checked((uint)bytes.Length), GpuBufferUsage.StructuredBufferReadOnly, 16));
         try { _gd.UpdateBuffer(buffer, 0, bytes); _boundedDomains.Add(handle, new(buffer)); }
-        catch { buffer.Dispose(); throw; }
+        catch
+        {
+            if (ResourceConstruction.TryRelease(_gd.WaitForIdle))
+                ResourceConstruction.TryRelease(buffer.Dispose);
+            else
+                _retired.Retire(buffer);
+            throw;
+        }
     }
     internal void RegisterPublishedDomain(MeshHandle handle, IGpuBuffer buffer)
     {
@@ -69,29 +76,31 @@ internal sealed partial class WaterRenderer
     }
     void EnsureBoundedPipeline()
     {
-        if (_boundedLayout is null)
-            _boundedLayout = _gd.Factory.CreateResourceLayout(new GpuResourceLayoutDescription(
+        if (_boundedPipe is not null) return;
+        using var construction = new ResourceConstruction();
+        var layout = construction.Own(_gd.Factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("BoundedWaterTransform", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true),
-                new GpuResourceLayoutElement("BoundedWaterDomain", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Fragment)));
-        _boundedShaders ??= _gd.Factory.CreateShadersFromSpirv(ShaderSources.BoundedWaterVert, ShaderSources.BoundedWaterFrag);
-        _boundedPipe ??= _gd.Factory.CreateGraphicsPipeline(new GpuPipelineDescription
+                new GpuResourceLayoutElement("BoundedWaterDomain", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Fragment))));
+        var shaders = construction.Own(_gd.Factory.CreateShaders(Render3DShaderBundle.Get("water.bounded")));
+        var pipeline = construction.Own(CreateBoundedPipeline(_outputs, layout, shaders));
+        construction.Commit();
+        (_boundedLayout, _boundedShaders, _boundedPipe) = (layout, shaders, pipeline);
+    }
+
+    IGpuPipeline CreateBoundedPipeline(GpuOutputDescription outputs, IGpuResourceLayout layout, IGpuShaderSet shaders) =>
+        _gd.Factory.CreateGraphicsPipeline(new GpuPipelineDescription
         {
             BlendFactor = Vector4.Zero,
             BlendAttachments = new[] { GpuBlendAttachment.AlphaBlend },
             DepthStencil = new GpuDepthStencilState(true, false, GpuComparison.Less),
             Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, true, false),
             Topology = GpuPrimitiveTopology.TriangleList,
-            ResourceLayouts = new[] { _layout, _boundedLayout },
-            ShaderSet = _boundedShaders,
+            ResourceLayouts = new[] { _layout, layout },
+            ShaderSet = shaders,
             VertexLayouts = new List<GpuVertexLayoutDescription> { new(ModelVertex.SizeInBytes, 0,
                 new[] { new GpuVertexElement("Position", GpuVertexElementFormat.Float3) }) },
-            Outputs = _outputs,
+            Outputs = outputs,
         });
-    }
-    void ResetBoundedOutputs()
-    {
-        _retired.Retire(_boundedPipe); _boundedPipe = null;
-    }
     void PackBounded(int firstSlot, ReadOnlySpan<BoundedWaterDraw> draws, Matrix4x4 vp, Vector3 lightDirection,
         Color lightColor, Vector3 eye, WaterSettings settings, SkySettings sky, float time, Vector3 origin,
         OceanMaps ocean, ShoreMaps shore, bool atmosphere, uint columnNoisePhase)
@@ -100,11 +109,13 @@ internal sealed partial class WaterRenderer
         EnsureBoundedPipeline();
         if (_boundedCapacity < draws.Length)
         {
-            _boundedCapacity = Math.Max(draws.Length, Math.Max(4, _boundedCapacity * 2));
-            if (_boundedTransforms is not null) _retired.Retire(_boundedTransforms);
-            _boundedTransforms = _gd.Factory.CreateBuffer(new GpuBufferDescription(checked((uint)_boundedCapacity * BoundedSlotBytes), GpuBufferUsage.UniformBuffer));
-            _boundedTransformImage = new byte[checked(_boundedCapacity * (int)BoundedSlotBytes)];
+            int capacity = Math.Max(draws.Length, Math.Max(4, _boundedCapacity * 2));
+            var image = new byte[checked(capacity * (int)BoundedSlotBytes)];
+            var buffer = _gd.Factory.CreateBuffer(new GpuBufferDescription((uint)image.Length, GpuBufferUsage.UniformBuffer));
+            var previous = _boundedTransforms;
+            (_boundedCapacity, _boundedTransformImage, _boundedTransforms) = (capacity, image, buffer);
             _boundedGeneration++;
+            _retired.Retire(previous);
         }
         for (int i = 0; i < draws.Length; i++)
         {
@@ -136,10 +147,12 @@ internal sealed partial class WaterRenderer
             var draw = draws[i]; var domain = _boundedDomains[draw.Surface.Mesh];
             if (domain.Set is null || domain.Generation != _boundedGeneration)
             {
-                if (domain.Set is not null) _retired.Retire(domain.Set);
-                domain.Set = _gd.Factory.CreateResourceSet(new GpuResourceSetDescription(_boundedLayout!,
+                var set = _gd.Factory.CreateResourceSet(new GpuResourceSetDescription(_boundedLayout!,
                     new GpuBufferRange(_boundedTransforms!, 0, BoundedSlotBytes), domain.Buffer));
+                var previous = domain.Set;
+                domain.Set = set;
                 domain.Generation = _boundedGeneration;
+                _retired.Retire(previous);
             }
             cl.SetGraphicsResourceSet(0, _set!, checked((uint)(firstSlot + i) * SlotBytes));
             cl.SetGraphicsResourceSet(1, domain.Set, checked((uint)i * BoundedSlotBytes));

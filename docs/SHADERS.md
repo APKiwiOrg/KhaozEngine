@@ -56,7 +56,7 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The remaining GLSL atmosphere helpers serve the triangle and bounded water paths and the fogged opaque passes.
+The GLSL atmosphere helpers serve the fogged opaque passes that still use GLSL.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -148,16 +148,24 @@ are released after any queued setup work completes.
 
 `water.surface` uses the position-only vertex stream for flat quads and the camera-focused grid.
 The renderer loads it during construction. `water.clipmap` adds the coarse-neighbour offset, cell
-size and morph weight and loads when a frame prepares a displaced clipmap plane. Both use the default
-variant and share the fragment stage. Triangle optics and bounded water still use their GLSL programs.
+size and morph weight and loads when a frame prepares a displaced clipmap plane. Triangle fields
+select `water.triangle` or `water.clipmap-triangle` with the same geometry. Their fragment stage
+uses a 27-step unsigned restoring quotient and nearest-even binary32 rounding so target fast math
+cannot change the ordered interpolation or its handling of signed zero and subnormal values.
 
-Both bundled routes use the same 17 bindings in set 0. Bathymetry, the FFT array and the dynamic
+All five surface programs use the same 17 bindings in set 0. Bathymetry, the FFT array and the dynamic
 1136-byte Water block are visible to both stages. Each plane binds a 1280-byte range and advances
 the dynamic offset by 1280 bytes. The fragment stage uses resolved scene depth, the atmosphere LUT,
-bilinear optics, the shadow atlas, the 992-byte model frame prefix and the copied scene colour.
+the optics field, the shadow atlas, the 992-byte model frame prefix and the copied scene colour.
 The model frame and atmosphere may be borrowed. A standalone water renderer binds a 1024-byte
 frame buffer for neutral shadows. If pipeline creation or device readiness fails, output replacement
 preserves all current pipelines for retry.
+
+Only `water.bounded` uses set 1. Binding 0 holds local-to-render and render-to-local matrices in a
+256-byte dynamic slot. Binding 1 reads original-domain triangles through a read-only byte-address
+buffer, matching the raw Direct3D 11 view. The count is at byte 4 and each triangle has three
+16-byte points starting after the 16-byte header. The fragment transforms the displaced position
+back to the mesh domain before testing either winding, with shared edges included.
 
 The entry binds the textures and hands them to the shared water modules for sky reflection, waves,
 shore foam and surface lighting. A refused neutral colour upload drains queued device setup before

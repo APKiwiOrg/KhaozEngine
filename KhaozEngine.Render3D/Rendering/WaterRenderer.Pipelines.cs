@@ -37,10 +37,14 @@ namespace KhaozEngine.Render3D.Rendering
         {
             var factory = _gd.Factory;
             using var construction = new ResourceConstruction();
-            var shaders = construction.Own(triangle
-                ? factory.CreateShadersFromSpirv(clipmap ? ShaderSources.WaterClipmapVert : ShaderSources.WaterVert,
-                    ShaderSources.WaterTriangleFrag)
-                : factory.CreateShaders(Render3DShaderBundle.Get(clipmap ? "water.clipmap" : "water.surface")));
+            string id = (clipmap, triangle) switch
+            {
+                (true, true) => "water.clipmap-triangle",
+                (true, false) => "water.clipmap",
+                (false, true) => "water.triangle",
+                _ => "water.surface",
+            };
+            var shaders = construction.Own(factory.CreateShaders(Render3DShaderBundle.Get(id)));
             var pipeline = construction.Own(Pipe(factory, outputs, shaders, clipmap));
             construction.Commit();
             return new WaterProgram(shaders, pipeline);
@@ -78,15 +82,23 @@ namespace KhaozEngine.Render3D.Rendering
             for (int i = 0; i < programs.Length; i++)
                 if (programs[i] is { } program)
                     replacements[i] = construction.Own(Pipe(_gd.Factory, colorOutput, program.Shaders, i is 1 or 3));
+            var boundedReplacement = _boundedPipe is null ? null
+                : construction.Own(CreateBoundedPipeline(colorOutput, _boundedLayout!, _boundedShaders!));
             construction.Commit();
             for (int i = 0; i < programs.Length; i++)
                 if (programs[i] is { } program)
                 {
-                    _retired.Retire(program.Pipeline);
+                    var previous = program.Pipeline;
                     program.Pipeline = replacements[i]!;
+                    _retired.Retire(previous);
                 }
+            if (boundedReplacement is not null)
+            {
+                var previous = _boundedPipe;
+                _boundedPipe = boundedReplacement;
+                _retired.Retire(previous);
+            }
             _outputs = colorOutput;
-            ResetBoundedOutputs();
             _pendingOutputs = null;
         }
 
@@ -115,9 +127,7 @@ namespace KhaozEngine.Render3D.Rendering
             {
                 BlendFactor = Vector4.Zero,
                 BlendAttachments = new[] { GpuBlendAttachment.AlphaBlend },
-                // Depth test ON (Less) so terrain/props above the surface occlude the water; depth WRITE off so the
-                // resolved normal/linear-depth MRT the outline pass reads stays exactly what the opaque geometry
-                // wrote (see the WaterVert in-source note for the full reasoning).
+                // Keep the opaque normal and linear depth used by outlines when water blends over them.
                 DepthStencil = new GpuDepthStencilState(depthTestEnabled: true, depthWriteEnabled: false, GpuComparison.Less),
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,

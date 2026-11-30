@@ -16,18 +16,20 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class WaterPipelineEmissionTests
 {
-    const string Evidence = "/tmp/khaozengine-water-triangles/lazy-pipelines/emission";
-
     [Theory]
     [InlineData("water.surface")]
     [InlineData("water.clipmap")]
+    [InlineData("water.bounded")]
     public void BundledOrdinaryOpticsExcludeTheIntegerQuotient(string id)
     {
         GpuShaderProgram program = Render3DShaderBundle.Get(id);
         var (xors, shifts) = CountIntegerOperations(program.Fragment.Spirv.Span);
         Assert.Equal((0, 0), (xors, shifts));
         Assert.DoesNotContain("asuint(", program.Fragment.Hlsl);
-        Assert.DoesNotContain("as_type<uint>", program.Fragment.Msl);
+        Assert.DoesNotContain("opticsInterpolate", program.Fragment.Msl);
+        Assert.DoesNotContain("opticsDiv", program.Fragment.Msl);
+        if (id != "water.bounded")
+            Assert.DoesNotContain("as_type<uint>", program.Fragment.Msl);
         Assert.Contains("register(t4)", program.Fragment.Hlsl);
         SaveBundledEvidence(program, xors, shifts);
     }
@@ -35,6 +37,9 @@ public sealed class WaterPipelineEmissionTests
     [Theory]
     [InlineData("water.surface")]
     [InlineData("water.clipmap")]
+    [InlineData("water.bounded")]
+    [InlineData("water.triangle")]
+    [InlineData("water.clipmap-triangle")]
     public void BundledColumnUsesFourStrataWithDistinctSurfaceAndEntryShadowTests(string id)
     {
         string hlsl = Render3DShaderBundle.Get(id).Fragment.Hlsl;
@@ -47,6 +52,16 @@ public sealed class WaterPipelineEmissionTests
         Assert.DoesNotContain("shadeAtmosphereFog_", transport);
         foreach (string legacyTint in new[] { "DeepColor", "ShallowColor", "Absorption", "DetailParams", "ShoreGlint" })
             Assert.DoesNotContain(legacyTint, transport, StringComparison.Ordinal);
+        Assert.Matches(@"float\s+(?<level>\w+)\s*=\s*\w+\.SurfShape_\w+\.z;[\s\S]*?" +
+            @"float\s+(?<sample>\w+)\s*=\s*(?<point>\w+)\.y;\s*" +
+            @"float3\s+(?<entry>\w+)\s*=\s*\k<point>\s*-[^;]+;\s*" +
+            @"\k<entry>\[1L?\]\s*=\s*max\(\k<sample>,\s*\k<level>\);", transport);
+        Assert.Matches(@"-\s*waterColumnIncident_\w+\(", hlsl);
+        Assert.Contains("waterColumnGround_", hlsl, StringComparison.Ordinal);
+        string depth = Function(hlsl, "float waterColumnDepth_");
+        Assert.DoesNotMatch(@"return\s+limit_\w+\s*;", depth);
+        Assert.Matches(@"return\s+max\([^;]*,\s*0\.0f\s*\);", depth);
+        Assert.Matches(@"return\s+float4\(waterColumnComposite_[^;]*,\s*1\.0f\s*\);", hlsl);
 
         string projection = Function(hlsl, "bool waterColumnProject_");
         Assert.Contains("ColumnShadowNormalOffsets_", projection);
@@ -59,6 +74,9 @@ public sealed class WaterPipelineEmissionTests
     [Theory]
     [InlineData("water.surface")]
     [InlineData("water.clipmap")]
+    [InlineData("water.bounded")]
+    [InlineData("water.triangle")]
+    [InlineData("water.clipmap-triangle")]
     public void BundledCascadeProjectsWithATwoTexelMargin(string id)
     {
         string hlsl = Render3DShaderBundle.Get(id).Fragment.Hlsl;
@@ -76,6 +94,9 @@ public sealed class WaterPipelineEmissionTests
     [Theory]
     [InlineData("water.surface")]
     [InlineData("water.clipmap")]
+    [InlineData("water.bounded")]
+    [InlineData("water.triangle")]
+    [InlineData("water.clipmap-triangle")]
     public void BundledCascadeComparesDepthWithConstantPlusSlopeBias(string id)
     {
         string hlsl = Render3DShaderBundle.Get(id).Fragment.Hlsl;
@@ -94,6 +115,9 @@ public sealed class WaterPipelineEmissionTests
     [Theory]
     [InlineData("water.surface")]
     [InlineData("water.clipmap")]
+    [InlineData("water.bounded")]
+    [InlineData("water.triangle")]
+    [InlineData("water.clipmap-triangle")]
     public void BundledWaterSamplesTheOceanArrayAndTwoDimensionalSurfaceTextures(string id)
     {
         GpuShaderProgram program = Render3DShaderBundle.Get(id);
@@ -109,13 +133,15 @@ public sealed class WaterPipelineEmissionTests
     [Fact]
     public void LegacyTriangleEmissionUsesExactIntegerOpticsAndKeepsItsBindings()
     {
-        Directory.CreateDirectory(Evidence);
+        string? evidence = WaterOpticsReadback.EvidenceDirectory("legacy-isolation");
         var hashes = new Dictionary<string, Dictionary<string, string>>();
         var shapes = new List<object>();
-        string[] names = ["WaterTriangle", "WaterClipmapTriangle"];
-        var programs = ShippedShaderPrograms.GraphicsPrograms().Where(p => names.Contains(p.Name)).ToArray();
-        Assert.Equal(names, programs.Select(p => p.Name));
-        foreach (ShippedGraphicsProgram program in programs)
+        (string Name, string VertexGlsl, string FragmentGlsl)[] programs =
+        [
+            ("WaterTriangle", FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.TriangleFragment),
+            ("WaterClipmapTriangle", FrozenWaterShaders.ClipmapVertex, FrozenWaterShaders.TriangleFragment),
+        ];
+        foreach (var program in programs)
         {
             byte[] vertex = SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, program.Name);
             byte[] fragment = SpirvFrontEnd.ToSpirv(program.FragmentGlsl, GpuShaderStages.Fragment, program.Name);
@@ -142,13 +168,19 @@ public sealed class WaterPipelineEmissionTests
                 ["msl.vertex"] = Hash(Encoding.UTF8.GetBytes(msl.VertexSource)),
                 ["msl.fragment"] = Hash(Encoding.UTF8.GetBytes(msl.FragmentSource))
             };
-            File.WriteAllBytes(Path.Combine(Evidence, program.Name + ".frag.spv"), fragment);
-            File.WriteAllText(Path.Combine(Evidence, program.Name + ".frag.glsl"), program.FragmentGlsl);
-            File.WriteAllText(Path.Combine(Evidence, program.Name + ".frag.hlsl"), hlsl.FragmentSource);
+            if (evidence is not null)
+            {
+                File.WriteAllBytes(Path.Combine(evidence, program.Name + ".frag.spv"), fragment);
+                File.WriteAllText(Path.Combine(evidence, program.Name + ".frag.glsl"), program.FragmentGlsl);
+                File.WriteAllText(Path.Combine(evidence, program.Name + ".frag.hlsl"), hlsl.FragmentSource);
+            }
             shapes.Add(new { program.Name, Bytes = fragment.Length, Xors = xors, Shifts = shifts });
         }
-        File.WriteAllText(Path.Combine(Evidence, "hashes.json"), JsonSerializer.Serialize(hashes, new JsonSerializerOptions { WriteIndented = true }));
-        File.WriteAllText(Path.Combine(Evidence, "isolation.json"), JsonSerializer.Serialize(shapes, new JsonSerializerOptions { WriteIndented = true }));
+        if (evidence is not null)
+        {
+            File.WriteAllText(Path.Combine(evidence, "hashes.json"), JsonSerializer.Serialize(hashes, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(Path.Combine(evidence, "isolation.json"), JsonSerializer.Serialize(shapes, new JsonSerializerOptions { WriteIndented = true }));
+        }
     }
 
     static (int Xors, int Shifts) CountIntegerOperations(ReadOnlySpan<byte> fragment)

@@ -62,7 +62,7 @@ public sealed class AtmosphereRendererTests
             "SkinnedModelDissolve" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag),
             "Splat" => (ShaderSources.SplatVert, ShaderSources.SplatFrag),
             "TileGround" => (ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag),
-            "LegacyWater" => (ShaderSources.WaterVert, ShaderSources.WaterFrag),
+            "LegacyWater" => (FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.SurfaceFragment),
             _ => throw new ArgumentOutOfRangeException(nameof(program)),
         };
         var vertexBytes = SpirvFrontEnd.ToSpirv(vertex, GpuShaderStages.Vertex, program);

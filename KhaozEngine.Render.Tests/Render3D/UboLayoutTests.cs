@@ -6,6 +6,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -131,7 +132,7 @@ namespace KhaozEngine.Tests.Render3D
                 ("SkinnedModelDissolveFrag", ShaderSources.SkinnedModelDissolveFrag),
                 ("SplatVert", ShaderSources.SplatVert), ("SplatFrag", ShaderSources.SplatFrag),
                 ("TileGroundVert", ShaderSources.TileGroundVert), ("TileGroundFrag", ShaderSources.TileGroundFrag),
-                ("WaterVert", ShaderSources.WaterVert), ("WaterFrag", ShaderSources.WaterFrag),
+                ("WaterVert", FrozenWaterShaders.SurfaceVertex), ("WaterFrag", FrozenWaterShaders.SurfaceFragment),
             }.Concat(MotionUboLayoutTests.FrameBlockSources))
                 Assert.True(src.Contains("vec4 RenderOrigin;"),
                     $"{name} lost 'vec4 RenderOrigin;': the camera-relative render origin dropped out of its uniform " +
@@ -637,6 +638,9 @@ namespace KhaozEngine.Tests.Render3D
         [Theory]
         [InlineData("water.surface")]
         [InlineData("water.clipmap")]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
+        [InlineData("water.bounded")]
         public void WaterBlock_MatchesTheEmbeddedStages(string id)
         {
             Type host = typeof(WaterRenderer.WaterUbo);
@@ -655,7 +659,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             // Assert every member of the Water block is present (in the fragment that reads it), so a
             // rename/reorder on the shader side that silently changes the layout trips here. Other half:
-            // ShaderSources.WaterFrag.
+            // FrozenWaterShaders.SurfaceFragment.
             foreach (var member in new[] { "mat4 ViewProj;", "mat4 InvViewProj;", "vec4 LightDir;", "vec4 LightColor;",
                 "vec4 CameraPos;", "vec4 DeepColor;", "vec4 ShallowColor;", "vec4 HorizonColor;", "vec4 WaveParams;",
                 "vec4 ShoreGlint;", "vec4 DetailParams;", "vec4 SkyHorizon;", "vec4 SkyZenith;",
@@ -665,8 +669,8 @@ namespace KhaozEngine.Tests.Render3D
                 "vec4 FftRotSin;", "vec4 FftSector;", "vec4 FftWave;", "vec4 BathyRect;", "vec4 BathyParams;",
                 "vec4 SurfParams;", "vec4 SurfShape;", "vec4 RenderOrigin;", "vec4 SkyGround;", "vec4 OpticsRect;", "vec4 OpticsParams;",
                 "vec4 SkyDiscColor[8];", "vec4 SkyDiscDir[8];", "vec4 SkyDiscHalo[8];", "vec4 ColumnExtinction;", "vec4 ColumnScattering;", "vec4 ColumnAlbedo;" })
-                Assert.True(ShaderSources.WaterFrag.Contains(member),
-                    $"WaterFrag lost '{member}': the Water UBO block drifted from WaterRenderer.WaterUbo. Fix ShaderSources.WaterFrag or the struct.");
+                Assert.True(FrozenWaterShaders.SurfaceFragment.Contains(member),
+                    $"WaterFrag lost '{member}': the Water UBO block drifted from WaterRenderer.WaterUbo. Fix FrozenWaterShaders.SurfaceFragment or the struct.");
         }
 
         [Fact]
@@ -683,8 +687,8 @@ namespace KhaozEngine.Tests.Render3D
                 "vec4 FftRotSin;", "vec4 FftSector;", "vec4 FftWave;", "vec4 BathyRect;", "vec4 BathyParams;",
                 "vec4 SurfParams;", "vec4 SurfShape;", "vec4 RenderOrigin;", "vec4 SkyGround;", "vec4 OpticsRect;", "vec4 OpticsParams;",
                 "vec4 SkyDiscColor[8];", "vec4 SkyDiscDir[8];", "vec4 SkyDiscHalo[8];", "vec4 ColumnExtinction;", "vec4 ColumnScattering;", "vec4 ColumnAlbedo;" })
-                Assert.True(ShaderSources.WaterVert.Contains(member),
-                    $"WaterVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's. Fix ShaderSources.WaterVert.");
+                Assert.True(FrozenWaterShaders.SurfaceVertex.Contains(member),
+                    $"WaterVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's. Fix FrozenWaterShaders.SurfaceVertex.");
         }
 
         [Fact]
@@ -702,7 +706,7 @@ namespace KhaozEngine.Tests.Render3D
                 "vec4 FftRotSin;", "vec4 FftSector;", "vec4 FftWave;", "vec4 BathyRect;", "vec4 BathyParams;",
                 "vec4 SurfParams;", "vec4 SurfShape;", "vec4 RenderOrigin;", "vec4 SkyGround;", "vec4 OpticsRect;", "vec4 OpticsParams;",
                 "vec4 SkyDiscColor[8];", "vec4 SkyDiscDir[8];", "vec4 SkyDiscHalo[8];", "vec4 ColumnExtinction;", "vec4 ColumnScattering;", "vec4 ColumnAlbedo;" })
-                Assert.True(ShaderSources.WaterClipmapVert.Contains(member),
+                Assert.True(FrozenWaterShaders.ClipmapVertex.Contains(member),
                     $"WaterClipmapVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's.");
         }
 

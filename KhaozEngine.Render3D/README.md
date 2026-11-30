@@ -1407,7 +1407,7 @@ overlays, ground decals and AO blob shadows.
   surf into a white slab. The surge direction is the DEPTH GRADIENT, not the wind heading, so
   anything shallow - a rock, a bar - breaks around itself with no authoring. Outside the rectangle the surface
   reads as deep open water, so a coastal strip can be baked at a useful resolution instead of an ocean at a
-  useless one. Pure math is `Internal.WaterShoaling` (headless-tested, mirrors the GLSL). Rationale:
+  useless one. The headless-tested `Internal.WaterShoaling` mirrors the compiled water shaders. See
   `docs/design/WATER-SHORE-DESIGN-2026-07-27.md`. `WaterSeaState.DepthMetres` is a separate bake-time reference
   depth for the whole FFT spectrum. Choose it from the broad water body, while bathymetry describes local shelves
   and shore. Different values are often intentional.

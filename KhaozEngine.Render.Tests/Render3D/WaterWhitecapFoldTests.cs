@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Numerics;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -20,12 +21,12 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void LegacyGlsl_TheFragmentThresholdsTheAttenuatedPerPixelFold()
         {
-            string frag = ShaderSources.WaterFrag;
+            string frag = FrozenWaterShaders.SurfaceFragment;
             Assert.Contains("gerstnerEvaluate(vRefXz, time, swellOffset, nSwell, swellFold);", frag);
             Assert.Contains("crestFold = swellFold * foldAtten;", frag);
             Assert.Contains("smoothstep(threshold, threshold + KE_WHITECAP_SOFTNESS, crestFold)", frag);
             // No stage hands a fold down any more: an interpolated one is the defect.
-            foreach (string source in new[] { ShaderSources.WaterVert, ShaderSources.WaterClipmapVert, frag })
+            foreach (string source in new[] { FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.ClipmapVertex, frag })
                 Assert.DoesNotContain("vFold", source);
 
             string floor = WaterMath.WhitecapFoldFloor.ToString("0.0##", CultureInfo.InvariantCulture);

@@ -7,7 +7,7 @@ namespace KhaozEngine.Render3D.Internal
     /// The FFT ocean's SAMPLING FRAME: the onshore-focus rotation, the per-cascade rotation offsets, and the
     /// large-scale domain warp. The CPU mirror of the <c>oceanFocusRot</c> / <c>oceanRotAdd</c> /
     /// <c>oceanToSample</c> / <c>oceanToWorld</c> / <c>oceanWarp</c> helpers in
-    /// <see cref="ShaderSources"/>'s <c>WaterFftCommonGlsl</c>, in the same op order and with the same constants,
+    /// <c>waterfft.slang</c>, in the same op order and with the same constants,
     /// so the maths is testable headlessly the way <see cref="WaterMath"/> and <see cref="OceanSpectrum"/> are.
     /// <para>
     /// <b>None of this touches the spectrum, the transform, or the produced maps.</b> It changes only WHERE each

@@ -399,9 +399,10 @@ created only for the first opted-in column frame, so scenes and frames without w
 resources. Later replacements retain deferred retirement. The colour source is released in the existing water
 disposal stage, after its water sets, preserving the later scene disposal stages.
 
-Cascade projection, coverage and blend policy share C# GLSL text fragments with lit receivers. The refraction
-constant is shared separately from water's sun-travel function. Lit composition is pinned as fully composed GLSL, alongside the HLSL, MSL and SPIR-V emission
-pins. `NonWaterShaderSourceEqualityTests` covers all 256 non-water stages. Intentional source changes are
+The compiled water column reads the model frame's shadow prefix and uses the shared cascade PCF helper.
+The water refraction module provides the refractive index and sun-travel function. Legacy lit composition
+is pinned in its GLSL, HLSL, MSL and SPIR-V forms. `NonWaterShaderSourceEqualityTests` covers the non-water
+GLSL stages. Intentional source changes are
 rebaked with `KE_UPDATE_GLSL_HASHES=1`, `KE_UPDATE_HLSL_HASHES=1`, `KE_UPDATE_MSL_HASHES=1` and
 `KE_UPDATE_SPIRV_HASHES=1`, using the matching equality tests through `build-slot`. Read each table diff.
 The point-shadow exact-zero banded-NdotL gate deliberately changes the lit fragments' source while preserving
@@ -409,7 +410,7 @@ every contributing term. GPU comparisons against the ungated arithmetic hold the
 attachments byte for byte. Native Metal's [frame submission](METAL-FRAME-SUBMISSION.md) also defines the
 CPU write boundary and per-attachment store intent.
 
-The first landing reads the copy at the original pixel with mip-zero `texelFetch`. It unprojects two depths
+Water reads the copy at the original pixel with a mip-zero texel load. It unprojects two depths
 through `InvViewProj` to recover the incident direction for perspective and orthographic cameras, then refracts
 through the upward surface normal with the shared index `1.333`. Vertical `opticalBedDepth` gives the path
 `d = h / mu`, where `mu` is the downward refracted view cosine. The virtual endpoint is `S + v*d`.
@@ -704,7 +705,7 @@ cannot dispose an outgoing handle, the renderer keeps ownership for a later disp
 |---|---|
 | Frame loop + window + swapchain | `KhaozEngine.Windowing/AppWindow.cs` (`Run`, `GpuDeviceContext.CreateForWindow`, `Present`) |
 | 3D submission API | `KhaozEngine.Render3D/Scene3D.cs` (`LoadMesh`, `Begin`, `Draw`) + `Render3DSurface.cs` |
-| Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Internal/ShaderSources.WaterOptics.cs` |
+| Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Shaders/khaoz/wateroptics.slang`, `Shaders/khaoz/wateropticstriangles.slang` |
 | Underwater key lighting | `KhaozEngine.Render3D/Scene3D.WaterVolumes.cs`, `Rendering/ModelRenderer.WaterVolumes.cs`, `Internal/WaterVolumeClusterBuilder.cs`, `Internal/ShaderSources.Underwater.cs` |
 | 3D instanced draws + post | `KhaozEngine.Render3D/Rendering/` (`ModelRenderer`), `PixelPostProcessSettings.cs` |
 | Model materials and texture residency | `KhaozEngine.Render3D/Scene3D.MaterialTextureResidency.cs`, `Scene3D.MaterialMeshes.cs`, `Scene3D.SurfaceMapUpload.cs`, `Rendering/ModelRenderer.MaterialSampling.cs`, `Models/MaterialImageSource.cs`, `Models/MaterialImageCache.cs`, `Models/GltfLoader.MaterialMapReading.cs` |

@@ -78,7 +78,7 @@ namespace KhaozEngine.Tests.Gpu
 
         [Fact]
         public void LegacyGlsl_Water()
-            => ShaderValidation.ValidatePair(ShaderSources.WaterVert, ShaderSources.WaterFrag, "Water");
+            => ShaderValidation.ValidatePair(FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.SurfaceFragment, "Water");
 
         [Fact]
         public void PostTemporalSharpen()

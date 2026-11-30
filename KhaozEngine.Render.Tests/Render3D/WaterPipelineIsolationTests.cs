@@ -14,8 +14,7 @@ namespace KhaozEngine.Tests.Render3D;
 [Collection("AllocSensitive")]
 public sealed class WaterPipelineIsolationTests
 {
-    // Observe factory requests and the handles actually bound, rather than a catalog's advertised names.
-    static bool Triangle(string fragment) => fragment.Contains("bool tryOpticsTriangle(", StringComparison.Ordinal);
+    static bool Triangle(string? id) => id is "water.triangle" or "water.clipmap-triangle";
 
     sealed class Host : IDisposable
     {
@@ -51,7 +50,7 @@ public sealed class WaterPipelineIsolationTests
             Renderer.Draw(Commands, Targets, Planes, WaterTestFrames.TopDown, WaterTestFrames.TopDown,
                 -Vector3.UnitY, Color.White, Vector3.UnitY * 100, Settings, new SkySettings(), 0);
         }
-        internal FakeShaderRequest[] TriangleRequests() => Factory.ShaderRequests.Where(r => Triangle(r.FragmentGlsl)).ToArray();
+        internal FakeShaderRequest[] TriangleRequests() => Factory.ShaderRequests.Where(r => Triangle(r.ProgramId)).ToArray();
         public void Dispose()
         {
             Renderer.Dispose(); Retired.Dispose(); Targets.Dispose(); Commands.Dispose(); Device.Dispose();
@@ -64,7 +63,7 @@ public sealed class WaterPipelineIsolationTests
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
         using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
-        Assert.DoesNotContain(factory.ShaderRequests, r => Triangle(r.FragmentGlsl));
+        Assert.DoesNotContain(factory.ShaderRequests, r => Triangle(r.ProgramId));
         scene.Post.Starfield = false;
         scene.Post.Water.SwellAmplitude = 0;
         WaterOpticsHandle field = scene.LoadWaterOpticsField(new(2, 2, [1, 1, 1, 1]));
@@ -75,7 +74,7 @@ public sealed class WaterPipelineIsolationTests
         using var commands = new NullGpuCommandList();
         using IGpuFramebuffer target = factory.CreateFramebuffer(null, scene.ResolvedDepthTarget);
         scene.RenderInternal(commands, 96, 64, target);
-        Assert.DoesNotContain(factory.ShaderRequests, r => Triangle(r.FragmentGlsl));
+        Assert.DoesNotContain(factory.ShaderRequests, r => Triangle(r.ProgramId));
     }
 
     [Fact]
@@ -94,7 +93,7 @@ public sealed class WaterPipelineIsolationTests
         using IGpuFramebuffer target = factory.CreateFramebuffer(null, scene.ResolvedDepthTarget);
         scene.RenderInternal(commands, 96, 64, target);
         Assert.Equal(requests, factory.ShaderRequests.Count);
-        Assert.DoesNotContain(factory.ShaderRequests, r => Triangle(r.FragmentGlsl));
+        Assert.DoesNotContain(factory.ShaderRequests, r => Triangle(r.ProgramId));
     }
 
     [Theory]
@@ -111,7 +110,7 @@ public sealed class WaterPipelineIsolationTests
         h.Prepare();
         FakeShaderRequest request = Assert.Single(h.TriangleRequests());
         Assert.Equal(coldRequests + 1, h.Factory.ShaderRequests.Count);
-        Assert.Equal(clipmap && !flat ? ShaderSources.WaterClipmapVert : ShaderSources.WaterVert, request.VertexGlsl);
+        Assert.Equal(clipmap && !flat ? "water.clipmap-triangle" : "water.triangle", request.ProgramId);
         int requests = h.Factory.ShaderRequests.Count;
         h.Draw();
         h.Prepare(); h.Draw();
@@ -139,11 +138,10 @@ public sealed class WaterPipelineIsolationTests
                 var draw = h.Commands.Bindings[i];
                 var pipeline = Assert.IsType<FakePipeline>(draw.Pipeline);
                 bool triangle = h.Planes[i].Optics.Field == h.Triangles;
-                Assert.Equal(triangle, Triangle(pipeline.Request!.Value.FragmentGlsl));
-                if (triangle)
-                    Assert.Equal(clipmap ? ShaderSources.WaterClipmapVert : ShaderSources.WaterVert, pipeline.Request.Value.VertexGlsl);
-                else
-                    Assert.Equal(clipmap ? "water.clipmap" : "water.surface", pipeline.Request.Value.ProgramId);
+                string id = triangle
+                    ? clipmap ? "water.clipmap-triangle" : "water.triangle"
+                    : clipmap ? "water.clipmap" : "water.surface";
+                Assert.Equal(id, pipeline.Request!.Value.ProgramId);
                 Assert.Equal((uint)i * 1280, draw.Sets[0].DynamicOffset);
                 var set = Assert.IsType<FakeResourceSet>(draw.Sets[0].Set);
                 if (h.Planes[i].Optics.IsBound)
@@ -168,7 +166,7 @@ public sealed class WaterPipelineIsolationTests
         if (!shaderFailure) Assert.Equal(1, h.Factory.ShaderSets[shaders].DisposeCount);
         h.Factory.ThrowOnShaderCreate = h.Factory.ThrowOnPipelineCreate = 0;
         h.Prepare(); h.Draw();
-        Assert.True(Triangle(Assert.IsType<FakePipeline>(h.Commands.IndexedDraws[0].Pipeline).Request!.Value.FragmentGlsl));
+        Assert.True(Triangle(Assert.IsType<FakePipeline>(h.Commands.IndexedDraws[0].Pipeline).Request!.Value.ProgramId));
     }
 
     [Fact]
@@ -280,7 +278,7 @@ public sealed class WaterPipelineIsolationTests
         }
         Prepare(WaterGridMode.CameraFocused);
         Prepare(WaterGridMode.Clipmap);
-        FakeShaderSet[] programs = factory.ShaderSets.Where(s => IsWater(s.Program?.Id, s.FragmentGlsl)).ToArray();
+        FakeShaderSet[] programs = factory.ShaderSets.Where(s => IsWater(s.Program?.Id)).ToArray();
         Assert.Equal(4, programs.Length);
         int requests = factory.ShaderRequests.Count;
         scene.Post.Hdr.Enabled = !scene.Post.Hdr.Enabled;
@@ -289,11 +287,11 @@ public sealed class WaterPipelineIsolationTests
         scene.UnloadWaterOpticsField(triangle);
         scene.Dispose();
         Assert.All(programs, p => Assert.Equal(1, p.DisposeCount));
-        Assert.All(factory.Pipelines.Where(p => p.Request is { } r && IsWater(r.ProgramId, r.FragmentGlsl)),
+        Assert.All(factory.Pipelines.Where(p => p.Request is { } r && IsWater(r.ProgramId)),
             p => Assert.Equal(1, p.DisposeCount));
     }
 
-    static bool IsWater(string? id, string fragment) => id is "water.surface" or "water.clipmap" || Triangle(fragment);
+    static bool IsWater(string? id) => id is "water.surface" or "water.clipmap" || Triangle(id);
 
     [Theory]
     [InlineData(false)]

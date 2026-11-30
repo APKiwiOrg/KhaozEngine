@@ -138,9 +138,6 @@ namespace KhaozEngine.Tests.Gpu
                 ["TargetOutlineSkinnedFull"] = "TargetOutlineRenderer skinned full",
                 ["TargetOutlineSkinnedVisible"] = "TargetOutlineRenderer skinned visible",
 
-                ["BoundedWater"] = "WaterRenderer bounded",
-                ["WaterTriangle"] = "WaterRenderer",
-                ["WaterClipmapTriangle"] = "WaterRenderer",
                 ["WaterSurfaceField"] = "WaterCausticRenderer field",
                 ["WaterCausticSubtract"] = "WaterCausticRenderer subtract",
                 ["WaterCausticSheet"] = "WaterCausticRenderer sheet",
@@ -241,9 +238,9 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory]
-        [InlineData("BoundedWater")]
-        [InlineData("WaterTriangle")]
-        [InlineData("WaterClipmapTriangle")]
+        [InlineData("water.bounded")]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
         public void WaterAndClipmap_AppendAtmosphereAfterTheDynamicWaterUniform(string name)
         {
             var elements = VulkanDescriptorLimitTests.ShippedLayouts["Water"].Elements!;
@@ -263,9 +260,9 @@ namespace KhaozEngine.Tests.Gpu
                 new(0, 15, GpuResourceKind.TextureReadOnly, "ColumnSceneColor"),
                 new(0, 16, GpuResourceKind.Sampler, "ColumnColorSampler"),
             ];
-            ShippedGraphicsProgram program = GraphicsByName[name];
-            Assert.Equal(atmosphere, Parse(program.FragmentGlsl).Where(d => d.Set == 0 && d.Binding >= 7)
-                .OrderBy(d => d.Binding).ToArray());
+            var program = Render3DShaderBundle.Get(name);
+            Assert.Equal(atmosphere, program.Bindings.Where(d => d.Set == 0 && d.Binding >= 7)
+                .Select(d => new Declaration(d.Set, d.Binding, d.Kind, d.Name)).ToArray());
         }
 
         /// <summary>
@@ -348,8 +345,11 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "ao.composite", "", "OpaqueAmbientOcclusion composite"),
             ("KhaozEngine.Render3D", "decal.ground", "", "GroundDecalRenderer"),
             ("KhaozEngine.Render3D", "decal.ground", "ambient-blob", "GroundDecalRenderer ambient blob"),
+            ("KhaozEngine.Render3D", "water.bounded", "", "WaterRenderer bounded"),
             ("KhaozEngine.Render3D", "water.clipmap", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.clipmap-triangle", "", "WaterRenderer"),
             ("KhaozEngine.Render3D", "water.surface", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.triangle", "", "WaterRenderer"),
         ];
 
         public static TheoryData<string, string, string, string> BundledPrograms

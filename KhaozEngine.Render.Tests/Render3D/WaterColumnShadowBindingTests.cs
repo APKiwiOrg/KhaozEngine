@@ -222,14 +222,14 @@ public sealed class WaterColumnShadowBindingTests
     [Fact]
     public void LegacyGlslCascadeProjectionUsesItsOwnBoundsAndBias()
     {
-        string shader = ShaderSources.WaterFrag;
+        string shader = FrozenWaterShaders.SurfaceFragment;
         Assert.Contains("bool cascadeProject(mat4 matrix", shader, StringComparison.Ordinal);
         Assert.Contains("z < 0.0 || z > 1.0", shader, StringComparison.Ordinal);
         Assert.Contains("normalOffset * slopeSin", shader, StringComparison.Ordinal);
         Assert.Contains("float margin = texelStep * 2.0;", shader, StringComparison.Ordinal);
         Assert.Contains("float bias = ColumnShadowParams.z + ColumnShadowParams.w * slope;", shader, StringComparison.Ordinal);
         Assert.Contains("pcfCascade(ColumnShadowAtlas, ColumnShadowSampler", shader, StringComparison.Ordinal);
-        var pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.WaterVert, shader);
+        var pair = SpirvCrossCompile.GlslPairToHlsl(FrozenWaterShaders.SurfaceVertex, shader);
         GpuResourceLayoutElement[] elements = Assert.Single(pair.Reflection.ResourceLayouts).Elements;
         Assert.Equal(17, elements.Length);
         Assert.Equal(GpuResourceKind.TextureReadOnly, elements[12].Kind);
@@ -237,8 +237,8 @@ public sealed class WaterColumnShadowBindingTests
         Assert.Equal(GpuResourceKind.UniformBuffer, elements[14].Kind);
         Assert.All(elements[12..], e => Assert.Equal(GpuShaderStages.Fragment, e.Stages));
         Assert.DoesNotContain(elements, e => e.Kind == GpuResourceKind.StructuredBufferReadOnly);
-        ShaderValidation.ValidatePair(ShaderSources.WaterVert, shader, "column water");
-        ShaderValidation.ValidatePair(ShaderSources.WaterClipmapVert, ShaderSources.WaterTriangleFrag, "triangle column water");
+        ShaderValidation.ValidatePair(FrozenWaterShaders.SurfaceVertex, shader, "column water");
+        ShaderValidation.ValidatePair(FrozenWaterShaders.ClipmapVertex, FrozenWaterShaders.TriangleFragment, "triangle column water");
     }
 
     [Theory]

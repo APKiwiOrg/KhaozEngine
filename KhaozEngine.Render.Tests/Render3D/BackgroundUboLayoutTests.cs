@@ -42,7 +42,10 @@ public sealed class BackgroundUboLayoutTests
 
     internal readonly record struct UniformMember(string Name, uint Offset, nuint Size, uint ArrayLength = 0, uint Columns = 1);
 
-    internal static unsafe void VerifyUniformBlock(ReadOnlySpan<byte> spirv, uint binding, int bytes,
+    internal static void VerifyUniformBlock(ReadOnlySpan<byte> spirv, uint binding, int bytes,
+        params UniformMember[] members) => VerifyUniformBlock(spirv, 0, binding, bytes, members);
+
+    internal static unsafe void VerifyUniformBlock(ReadOnlySpan<byte> spirv, uint set, uint binding, int bytes,
         params UniformMember[] members)
     {
         using var cross = Cross.GetApi();
@@ -63,7 +66,7 @@ public sealed class BackgroundUboLayoutTests
             uint block = 0;
             foreach (var uniform in new ReadOnlySpan<ReflectedResource>(uniforms, (int)count))
             {
-                if (cross.CompilerGetDecoration(compiler, uniform.Id, Decoration.DescriptorSet) != 0
+                if (cross.CompilerGetDecoration(compiler, uniform.Id, Decoration.DescriptorSet) != set
                     || cross.CompilerGetDecoration(compiler, uniform.Id, Decoration.Binding) != binding) continue;
                 Assert.Equal(0u, block);
                 block = uniform.BaseTypeId;

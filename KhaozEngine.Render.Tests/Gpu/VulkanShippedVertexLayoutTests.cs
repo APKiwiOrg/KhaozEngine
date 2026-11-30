@@ -127,11 +127,17 @@ namespace KhaozEngine.Tests.Gpu
             CaptureTemporalPipelines(device, commands, KhaozEngine.Tests.Render3D.TemporalVisibilityLayoutTests.Layout(false, true));
             CapturePreparedFoliagePipelines(device);
 
-            string[] programs = ["BoundedWater", "PreparedFoliage", "PreparedFoliageMotion",
+            string[] programs = ["PreparedFoliage", "PreparedFoliageMotion",
                 "PreparedFoliageDepth", "PreparedFoliageDepthCutout", "PreparedFoliagePoint",
                 "PreparedFoliageVisibility", "PreparedFoliageMotionVisibility",
                 "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion", "PreparedFoliageOpaqueVisibility", "PreparedFoliageOpaqueMotionVisibility"];
             var catalog = ShippedShaderPrograms.GraphicsPrograms().ToDictionary(program => program.Name);
+            var bounded = Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == "water.bounded");
+            Assert.Equal(2, bounded.Description.ResourceLayouts.Length);
+            Assert.Equal(VulkanDescriptorLimitTests.ShippedLayouts["Water"].Elements,
+                Assert.IsType<FakeResourceLayout>(bounded.Description.ResourceLayouts[0]).Description.Elements);
+            Assert.Equal(VulkanDescriptorLimitTests.ShippedLayouts["BoundedWater"].Elements,
+                Assert.IsType<FakeResourceLayout>(bounded.Description.ResourceLayouts[1]).Description.Elements);
             foreach (string name in programs)
             {
                 var problems = new List<string>();

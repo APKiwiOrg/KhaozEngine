@@ -153,8 +153,8 @@ public sealed class WaterColumnPackingTests
     [Fact]
     public void LegacyGlsl_ColumnTailFollowsOpticsInEveryWaterShader()
     {
-        foreach (string shader in new[] { ShaderSources.WaterVert, ShaderSources.WaterClipmapVert,
-                     ShaderSources.WaterFrag, ShaderSources.WaterTriangleFrag })
+        foreach (string shader in new[] { FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.ClipmapVertex,
+                     FrozenWaterShaders.SurfaceFragment, FrozenWaterShaders.TriangleFragment })
         {
             int previous = shader.IndexOf("vec4 OpticsParams;", StringComparison.Ordinal);
             Assert.True(previous >= 0);

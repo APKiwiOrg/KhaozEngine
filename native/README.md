@@ -111,9 +111,9 @@ and disables SDL camera and sensor subsystems.
 and PCM counters. `khaoz_audio_query_output` returns the backend and the generation of the last
 successful start in one snapshot. `khaoz_audio_create` continues to create a device-free context.
 The output prefers WASAPI on Windows, Core Audio on macOS and PulseAudio-compatible playback
-on Linux, falling back to the ALSA default PCM. The follower checks changes to the ALSA routing
-configuration while the incumbent device runs, since its virtual default PCM name stays the same.
-A change reopens the route. Endpoint loss or stop also triggers another open.
+on Linux, falling back to the ALSA default PCM. ALSA's `default` PCM is a configuration alias
+with no default-change notification, so edits take effect when opening after device loss or an
+explicit reopen, or at the next start. This matches the stock OpenAL path.
 
 The follower opens and closes output on its own thread. WASAPI, ALSA and PulseAudio stop before
 device uninitialization so a blocked backend loop wakes and its callback exits. A candidate receives

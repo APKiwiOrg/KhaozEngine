@@ -2,6 +2,7 @@
 
 #include "audio/audio_file.hpp"
 #include "audio/mixer.hpp"
+#include "audio/playback_routes.hpp"
 #include "modeled_output.hpp"
 
 #include <algorithm>
@@ -201,25 +202,6 @@ TEST_CASE("A capture endpoint preceding the default playback endpoint is skipped
             break;
     }
     CHECK(selected == 3);
-}
-
-TEST_CASE("An ALSA default route change reopens a still-running output" * doctest::test_suite("audio-output")) {
-    Mixer mixer(WorkerMode::manual);
-    auto modeled = std::make_unique<tests::ModeledOutput>();
-    auto& device = *modeled;
-    device.requested = KHAOZ_AUDIO_DEVICE_ALSA;
-    device.alsa_route = "pcm.default: speakers";
-    OutputFollower follower(mixer, std::move(modeled));
-    follower.poll();
-    auto before = status(mixer);
-    follower.report(before);
-    REQUIRE(before.device_backend == KHAOZ_AUDIO_DEVICE_ALSA);
-    REQUIRE(device.opened_route() == "pcm.default: speakers");
-    device.alsa_route = "pcm.default: headset";
-    follower.poll();
-    CHECK(follower.status().backend == KHAOZ_AUDIO_DEVICE_ALSA);
-    CHECK(device.opened_route() == "pcm.default: headset");
-    CHECK(device.closed_before_open);
 }
 
 TEST_CASE("A rejected output candidate leaves the next mixed frame queued" * doctest::test_suite("audio-output")) {

@@ -58,6 +58,11 @@ class BlockingOutput final : public OutputDevice {
         quiesce();
     }
 
+    bool callback_exited() {
+        const std::lock_guard lock(mutex_);
+        return exited_;
+    }
+
     void wait_for_callback(unsigned opening) {
         std::unique_lock lock(mutex_);
         wake_.wait(lock, [&] { return opened_ >= opening; });
@@ -77,7 +82,9 @@ TEST_CASE("The follower worker wakes and joins a blocked callback before reopen 
     device.replace.store(true);
     device.wait_for_callback(2);
     CHECK(device.quiesced_before_close);
+    REQUIRE_FALSE(device.callback_exited());
     REQUIRE(khaoz_audio_destroy(handle) == KHAOZ_OK);
+    CHECK(device.callback_exited());
     CHECK(device.quiesced_before_close);
 }
 

@@ -2,7 +2,6 @@
 
 #include "audio/mixer.hpp"
 #include "audio/output_follower.hpp"
-#include "audio/playback_routes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -11,7 +10,6 @@ namespace khaoz::audio::tests {
 
 class ModeledOutput final : public OutputDevice {
     OutputSink* sink_ = nullptr;
-    std::optional<std::string_view> opened_alsa_route_;
     unsigned opened_route_epoch_ = 0;
     khaoz_audio_device_backend active_ = KHAOZ_AUDIO_DEVICE_UNAVAILABLE;
 
@@ -19,7 +17,6 @@ class ModeledOutput final : public OutputDevice {
     khaoz_audio_device_backend requested = KHAOZ_AUDIO_DEVICE_CORE_AUDIO;
     bool closed_before_open = true;
 
-    std::optional<std::string_view> alsa_route;
     unsigned route_epoch = 0;
     bool fail_next_start = false;
     std::array<float, 2> rejected_prefill{};
@@ -33,17 +30,11 @@ class ModeledOutput final : public OutputDevice {
             return KHAOZ_AUDIO_DEVICE_UNAVAILABLE;
         }
         active_ = requested;
-        opened_alsa_route_ = alsa_route;
         opened_route_epoch_ = route_epoch;
         return active_;
     }
 
-    bool changed() noexcept override {
-        return requested != active_ || route_epoch != opened_route_epoch_ ||
-               (active_ == KHAOZ_AUDIO_DEVICE_ALSA && alsa_route_changed(opened_alsa_route_, alsa_route));
-    }
-
-    const std::optional<std::string_view>& opened_route() const noexcept { return opened_alsa_route_; }
+    bool changed() noexcept override { return requested != active_ || route_epoch != opened_route_epoch_; }
 
     void quiesce() noexcept override {}
 

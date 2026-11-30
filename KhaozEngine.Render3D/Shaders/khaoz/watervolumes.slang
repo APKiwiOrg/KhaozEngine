@@ -78,7 +78,7 @@ public WaterVolumeData readWaterVolume(StructuredBuffer<uint4> volumes, uint rec
 
 uint waterVolumeWord(StructuredBuffer<uint4> volumes, uint word)
 {
-    return volumes[word >> 2u][int(word & 3u)];
+    return pickPackedLane(volumes[word >> 2u], word & 3u);
 }
 
 float underwaterCausticTerm(StructuredBuffer<uint4> volumes, Texture2D<float4> causticMap,

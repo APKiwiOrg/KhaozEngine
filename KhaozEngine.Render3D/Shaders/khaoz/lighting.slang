@@ -12,14 +12,14 @@ public struct PointLightRecord
 
 public void readPointLightClusterHeader(StructuredBuffer<uint4> clusters, uint index, out uint count, out uint offset)
 {
-    uint header = clusters[index >> 2u][index & 3u];
+    uint header = pickPackedLane(clusters[index >> 2u], index & 3u);
     count = header & 255u;
     offset = header >> 8u;
 }
 
 public int clusteredPointLightIndex(StructuredBuffer<uint4> clusters, uint slot)
 {
-    return asint(clusters[864u + (slot >> 2u)][slot & 3u]);
+    return asint(pickPackedLane(clusters[864u + (slot >> 2u)], slot & 3u));
 }
 
 public float3 indirectDiffuse(LitFrame frame, float3 N)

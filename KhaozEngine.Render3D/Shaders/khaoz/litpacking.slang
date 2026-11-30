@@ -61,3 +61,12 @@ public float4x4 blendSkinMatrix(ConstantBuffer<LitBonePalette> palette, float4 i
         + palette.Bones[int(indices.z)] * weights.z
         + palette.Bones[int(indices.w)] * weights.w;
 }
+
+// FXC reports an operand type mismatch when dynamically indexing a lane of a storage buffer vector.
+public uint pickPackedLane(uint4 value, uint lane)
+{
+    if (lane == 0u) return value.x;
+    if (lane == 1u) return value.y;
+    if (lane == 2u) return value.z;
+    return value.w;
+}

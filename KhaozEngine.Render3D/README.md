@@ -8,7 +8,9 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
 
 Custom GPU factories and decorators used by `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
 must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled graphics
-programs, including lit models, splat and plain tile ground, and shadow casters. This applies even when optional post effects are disabled.
+programs. Initial scene construction loads lit models, splat and plain tile ground, shadow casters, the
+silhouette hull, and the rigid and skinned target outline masks and composite. Relief tile ground and its
+hex variant load on demand.
 See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
 The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3D passes, including effects,
 overlays, ground decals and AO blob shadows.

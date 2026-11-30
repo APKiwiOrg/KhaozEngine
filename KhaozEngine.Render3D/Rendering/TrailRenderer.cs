@@ -42,12 +42,14 @@ namespace KhaozEngine.Render3D.Rendering
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
-        public TrailRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, AtmosphereBindings? atmosphere = null)
+        public TrailRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired,
+            AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
             var factory = gd.Factory;
-            using var construction = new ResourceConstruction(gd.WaitForIdle);
-            _pipelines = construction.Own(new EffectModelPipelines(factory, "effects.trail", "effects.trail-motion", modelOutputs, out var shaders));
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+            _pipelines = new EffectModelPipelines(factory, "effects.trail", "effects.trail-motion",
+                modelOutputs, construction, out var shaders);
 
             _ownsAtmosphere = atmosphere is null;
             _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
@@ -63,7 +65,7 @@ namespace KhaozEngine.Render3D.Rendering
             _set = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo))));
             _additiveSet = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_additiveUbo))));
 
-            _pipelines.Initialize(shaders,
+            _pipelines.Initialize(shaders, construction,
                 selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.Additive),
                 selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.AlphaBlend));
             construction.Commit();

@@ -43,7 +43,6 @@ namespace KhaozEngine.Render3D.Rendering
         // Grown-out UBOs and their sets enter the scene retirement queue because a submitted frame may still read
         // them. This is the same lifetime rule as ModelRenderer.EnsureInstanceCapacity.
         readonly GpuRetireQueue _retired;
-        readonly bool _ownsRetired;
         IGpuBuffer? _ubo;      // grown geometrically to hold _capacity slots
         int _capacity;
         IGpuResourceSet? _set; // binds the 128-byte window into _ubo at offset 0; per-draw offset supplied at draw time
@@ -63,27 +62,21 @@ namespace KhaozEngine.Render3D.Rendering
         byte[] _image = Array.Empty<byte>();
         readonly List<QueuedDraw> _queue = new();
 
-        internal OverlayMeshRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs)
-            : this(gd, modelOutputs, GpuRetireQueue.CreateFrameCounted(gd, GpuRetireQueue.DefaultFrameDelay), ownsRetired: true) { }
-
         public OverlayMeshRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired)
-            : this(gd, modelOutputs, retired, ownsRetired: false) { }
-
-        OverlayMeshRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired, bool ownsRetired)
         {
             _gd = gd;
-            using var construction = new ResourceConstruction(gd.WaitForIdle);
-            _ownsRetired = ownsRetired;
-            _retired = ownsRetired ? construction.Own(retired) : retired;
+            _retired = retired;
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
             var f = gd.Factory;
-            _pipelines = construction.Own(new EffectModelPipelines(f, "effects.overlay-mesh", "effects.overlay-mesh-motion", modelOutputs, out var shaders));
+            _pipelines = new EffectModelPipelines(f, "effects.overlay-mesh", "effects.overlay-mesh-motion",
+                modelOutputs, construction, out var shaders);
 
             _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 // Dynamic-offset UBO: the set binds a 128-byte window (ViewProj + World). Each draw supplies its slot's
                 // byte offset. Read in the vertex stage only.
                 new GpuResourceLayoutElement("Draw", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true))));
 
-            _pipelines.Initialize(shaders, selected => BuildPipeline(f, modelOutputs, selected));
+            _pipelines.Initialize(shaders, construction, selected => BuildPipeline(f, modelOutputs, selected));
             construction.Commit();
         }
 
@@ -203,8 +196,6 @@ namespace KhaozEngine.Render3D.Rendering
         public void Dispose()
         {
             var release = new ResourceRelease();
-            if (_ownsRetired && !release.TryFree(_retired) && _retired.PendingCount > 0)
-                release.ThrowIfFailed();
             release.FreeEach(_set, _pipelines, _layout, _ubo);
             release.ThrowIfFailed();
         }

@@ -314,11 +314,12 @@ namespace KhaozEngine.Tests.Gpu
             using (IGpuBuffer dummy = device.Factory.CreateBuffer(new GpuBufferDescription(256,
                 GpuBufferUsage.VertexBuffer | GpuBufferUsage.IndexBuffer)))
                 model.DrawFoliageMesh(commands, dummy, dummy, 0, GpuIndexFormat.UInt16, dummy, 0, 0, 0, null, true);
-            using var billboards = new TexturedBillboardRenderer(device, target);
-            using var beams = new BeamRenderer(device, target);
-            using var trails = new TrailRenderer(device, target);
-            using var overlays = new OverlayMeshRenderer(device, target);
-            using var silhouettes = new SilhouetteRenderer(device, target);
+            using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+            using var billboards = new TexturedBillboardRenderer(device, target, retired);
+            using var beams = new BeamRenderer(device, target, retired);
+            using var trails = new TrailRenderer(device, target, retired);
+            using var overlays = new OverlayMeshRenderer(device, target, retired);
+            using var silhouettes = new SilhouetteRenderer(device, target, retired);
         }
 
         static void CaptureFoliageShadowPipelines(Scene3D scene, IGpuFramebuffer framebuffer,

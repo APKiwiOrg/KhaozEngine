@@ -29,12 +29,14 @@ namespace KhaozEngine.Render3D.Rendering
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
-        public TexturedBillboardRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, AtmosphereBindings? atmosphere = null)
+        public TexturedBillboardRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired,
+            AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
             var factory = gd.Factory;
-            using var construction = new ResourceConstruction(gd.WaitForIdle);
-            _pipelines = construction.Own(new EffectModelPipelines(factory, "effects.textured-billboard", "effects.textured-billboard-motion", modelOutputs, out var shaders));
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+            _pipelines = new EffectModelPipelines(factory, "effects.textured-billboard", "effects.textured-billboard-motion",
+                modelOutputs, construction, out var shaders);
 
             _ownsAtmosphere = atmosphere is null;
             _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
@@ -53,7 +55,7 @@ namespace KhaozEngine.Render3D.Rendering
             // The same built-in linear sampler the model pass / Render2D use (verified on D3D11/WARP). Non-owning.
             _sampler = gd.LinearSampler;
 
-            _pipelines.Initialize(shaders,
+            _pipelines.Initialize(shaders, construction,
                 selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.AlphaBlend),
                 selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.Additive));
             construction.Commit();

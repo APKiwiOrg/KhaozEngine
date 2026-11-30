@@ -501,9 +501,9 @@ position and precision follows camera-relative rendering.
 
 ### The discard
 
-The model and shadow programs share `khaoz.interiorcut`. The GLSL outline and silhouette passes use
-`InteriorCutGlsl`. Both map the render-relative XZ position to a cell, load mip zero and decode the low and
-high height words. A nonempty interval cuts from its low bound inclusive to its high bound exclusive.
+The model, shadow, rigid outline and silhouette programs share `khaoz.interiorcut`. The helper maps the
+render-relative XZ position to a cell, loads mip zero and decodes the low and high height words.
+A nonempty interval cuts from its low bound inclusive to its high bound exclusive.
 
 - **Colour.** The ordinary rigid fragment checks `SpecParams.w` after sampling the material maps so their
   gradients stay defined. Only opted-in draws evaluate the cut.
@@ -796,7 +796,7 @@ an existing overload forwards to them.
 - `VulkanDescriptorLimitTests` and `D3D11RegisterNumberingTests` carry the new elements, and the heaviest pipeline
   still spends six dynamic uniform descriptors.
 - `InteriorCutShadowTests` checks the bundled caster routes and bindings. Bundle build and binding checks
-  cover the compiled model and shadow entries. GLSL checks cover the outline and silhouette paths.
+  cover the compiled model, shadow, rigid outline and silhouette entries.
 - A field version change dirties the cascade pass and the point caster signatures.
 - The outline and silhouette payload writers put the flag and the two vec4 at their offsets.
 

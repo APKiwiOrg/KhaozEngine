@@ -27,10 +27,11 @@ public sealed class EffectAtmosphereCommandTests
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
         var outputs = TemporalVisibilityLayoutTests.Layout(motion, visibility);
-        using var beam = new BeamRenderer(device, outputs);
-        using var billboard = new TexturedBillboardRenderer(device, outputs);
-        using var trail = new TrailRenderer(device, outputs);
-        using var mesh = new OverlayMeshRenderer(device, outputs);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        using var beam = new BeamRenderer(device, outputs, retired);
+        using var billboard = new TexturedBillboardRenderer(device, outputs, retired);
+        using var trail = new TrailRenderer(device, outputs, retired);
+        using var mesh = new OverlayMeshRenderer(device, outputs, retired);
 
         Assert.All(new[] { "beam", "textured-billboard", "trail", "overlay-mesh" }, effect =>
         {

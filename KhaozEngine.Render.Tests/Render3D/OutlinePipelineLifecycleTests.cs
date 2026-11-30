@@ -21,18 +21,19 @@ public sealed class OutlinePipelineLifecycleTests
     public void InitialPipelineReadinessRefusalReleasesTheUnpublishedGraph(bool silhouette)
     {
         using var device = new FakeGpuDevice();
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         var factory = (FakeGpuResourceFactory)device.Factory;
         var failure = new InvalidOperationException();
         factory.PipelineReadinessFailure = _ => failure;
 
-        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => Construct(device, silhouette)));
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => Construct(device, retired, silhouette)));
         Assert.All(factory.ShaderSets, shaders => Assert.True(shaders.Disposed));
         Assert.True(Assert.Single(factory.Pipelines).Disposed);
         Assert.All(factory.ResourceSets, set => Assert.True(set.Disposed));
         Assert.All(factory.Textures, texture => Assert.True(texture.Disposed));
 
         factory.PipelineReadinessFailure = null;
-        using var renderer = Construct(device, silhouette);
+        using var renderer = Construct(device, retired, silhouette);
         Assert.True(Assert.Single(factory.Pipelines, pipeline => !pipeline.Disposed).DeviceReady);
     }
 
@@ -42,35 +43,42 @@ public sealed class OutlinePipelineLifecycleTests
     public void PartialConstructionReleasesEarlierShaderSets(bool silhouette)
     {
         using var device = new FakeGpuDevice();
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         var factory = (FakeGpuResourceFactory)device.Factory;
         if (silhouette)
             factory.ResourceLayoutCreationFailure = _ => new InvalidOperationException();
         else
             factory.ThrowOnShaderCreate = 4;
 
-        Assert.Throws<InvalidOperationException>(() => Construct(device, silhouette));
+        Assert.Throws<InvalidOperationException>(() => Construct(device, retired, silhouette));
         Assert.NotEmpty(factory.ShaderSets);
         Assert.All(factory.ShaderSets, shaders => Assert.True(shaders.Disposed));
 
         factory.ResourceLayoutCreationFailure = null;
         factory.ThrowOnShaderCreate = 0;
-        using var renderer = Construct(device, silhouette);
+        using var renderer = Construct(device, retired, silhouette);
         Assert.True(Assert.Single(factory.Pipelines).DeviceReady);
     }
 
-    [Fact]
-    public void RefusedSilhouetteVariantConstructionDefersTheEarlierShaderRelease()
+    [Theory]
+    [InlineData("outline.silhouette")]
+    [InlineData("effects.beam")]
+    [InlineData("effects.overlay-mesh")]
+    [InlineData("effects.textured-billboard")]
+    [InlineData("effects.trail")]
+    public void RefusedEffectVariantConstructionDefersTheEarlierShaderRelease(string programId)
     {
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
         using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
         var outputs = OutlineShaderFixtures.SilhouetteOutputs(motion: true, visibility: true);
         var refusal = new InvalidOperationException();
+        string motionId = programId + "-motion";
         factory.CompiledShaderCreationFailure = program =>
         {
-            if ((program.Id, program.Variant) != ("outline.silhouette-motion", "visibility4")) return null;
+            if ((program.Id, program.Variant) != (motionId, "visibility4")) return null;
             var ordinary = Assert.Single(factory.ShaderSets);
-            Assert.Equal("outline.silhouette", ordinary.Program?.Id);
+            Assert.Equal(programId, ordinary.Program?.Id);
             ordinary.OnDispose = () =>
             {
                 ordinary.OnDispose = null;
@@ -79,18 +87,31 @@ public sealed class OutlinePipelineLifecycleTests
             return refusal;
         };
 
-        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(
-            () => new SilhouetteRenderer(device, outputs, retired)));
+        IDisposable ConstructEffect() => programId switch
+        {
+            "outline.silhouette" => new SilhouetteRenderer(device, outputs, retired),
+            "effects.beam" => new BeamRenderer(device, outputs, retired),
+            "effects.overlay-mesh" => new OverlayMeshRenderer(device, outputs, retired),
+            "effects.textured-billboard" => new TexturedBillboardRenderer(device, outputs, retired),
+            "effects.trail" => new TrailRenderer(device, outputs, retired),
+            _ => throw new ArgumentOutOfRangeException(nameof(programId)),
+        };
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(ConstructEffect));
         var refusedOrdinary = Assert.Single(factory.ShaderSets);
         Assert.False(refusedOrdinary.Disposed);
         retired.FlushAll();
         Assert.True(refusedOrdinary.Disposed);
 
         factory.CompiledShaderCreationFailure = null;
-        using var renderer = new SilhouetteRenderer(device, outputs, retired);
-        var live = Assert.IsType<FakePipeline>(DrawSilhouette(renderer, factory));
-        Assert.True(live.DeviceReady);
-        Assert.Equal("outline.silhouette-motion/visibility4", live.Request?.ProgramId);
+        using var renderer = ConstructEffect();
+        Assert.Contains(factory.Pipelines, pipeline => pipeline.DeviceReady && !pipeline.Disposed
+            && pipeline.Request?.ProgramId == motionId + "/visibility4");
+        if (renderer is SilhouetteRenderer silhouette)
+        {
+            var live = Assert.IsType<FakePipeline>(DrawSilhouette(silhouette, factory));
+            Assert.True(live.DeviceReady);
+            Assert.Equal(motionId + "/visibility4", live.Request?.ProgramId);
+        }
     }
 
     [Theory]
@@ -101,7 +122,7 @@ public sealed class OutlinePipelineLifecycleTests
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
         using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
-        using var renderer = new SilhouetteRenderer(device, OutlineShaderFixtures.SilhouetteOutputs(false, false));
+        using var renderer = new SilhouetteRenderer(device, OutlineShaderFixtures.SilhouetteOutputs(false, false), retired);
         var working = Assert.Single(factory.Pipelines);
         var retainedShaders = Assert.IsType<FakeShaderSet>(working.Request!.Value.Description.ShaderSet);
         var outputs = OutlineShaderFixtures.SilhouetteOutputs(true, visibility);
@@ -324,8 +345,8 @@ public sealed class OutlinePipelineLifecycleTests
         }
     }
 
-    static IDisposable Construct(FakeGpuDevice device, bool silhouette) => silhouette
-        ? new SilhouetteRenderer(device, OutlineShaderFixtures.SilhouetteOutputs(false, false))
+    static IDisposable Construct(FakeGpuDevice device, GpuRetireQueue retired, bool silhouette) => silhouette
+        ? new SilhouetteRenderer(device, OutlineShaderFixtures.SilhouetteOutputs(false, false), retired)
         : new TargetOutlineRenderer(device, CompositeOutputs);
 
     static IGpuPipeline DrawSilhouette(SilhouetteRenderer renderer, FakeGpuResourceFactory factory)

@@ -1286,8 +1286,8 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
 - **Keep a fragment shader's input interpolants CONTIGUOUS from location 0.** If a fragment declares an `in`
   interpolant it never reads, SPIRV-Cross drops it and leaves a HOLE in the pixel-input signature (e.g.
   `vWorldPos`@3 then `vTint`@5, with location 4 absent). On D3D11/WARP that gap misaligns the interpolant
-  registers and the highest live interpolant reads garbage: `SplatFrag`'s declared-but-unused `vUv`@4 corrupted
-  `vEmissive` and rendered the whole terrain flat white (since fixed), while Metal and Vulkan tolerated it.
+  registers and the highest live interpolant reads garbage. A gap in the legacy terrain splat shader rendered
+  the terrain flat white on WARP, while Metal and Vulkan tolerated it.
   Declare only the interpolants the fragment uses, contiguous from 0. If the paired vertex shader emits extra
   interpolants, number them above the fragment's live block. Disabling FXC optimization leaves the signature gap.
 - **Keep vertex input and fragment interpolant signatures contiguous.** A hole in the original cascade

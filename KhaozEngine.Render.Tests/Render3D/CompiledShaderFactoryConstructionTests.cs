@@ -91,9 +91,10 @@ public sealed class CompiledShaderFactoryConstructionTests
         using var gpu = new FakeGpuDevice(Backend);
         var factory = new CompiledFactory(gpu.Factory, refusedProgramId: "effects.beam-motion");
         using var device = new RecordingDevice(gpu, factory);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
 
         var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(
-            () => new BeamRenderer(device, TemporalVisibilityLayoutTests.Layout(true, true)));
+            () => new BeamRenderer(device, TemporalVisibilityLayoutTests.Layout(true, true), retired));
 
         Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
         Assert.Equal("effects.beam-motion", refusal.ProgramId);
@@ -252,7 +253,7 @@ public sealed class CompiledShaderFactoryConstructionTests
     [InlineData("beam")]
     [InlineData("textured-billboard")]
     [InlineData("trail")]
-    [InlineData("standalone-overlay-mesh")]
+    [InlineData("overlay-mesh")]
     public void EffectLayoutRefusalReleasesResourcesBeforeTheFirstPipeline(string owner)
     {
         using var gpu = new FakeGpuDevice(Backend);
@@ -324,10 +325,10 @@ public sealed class CompiledShaderFactoryConstructionTests
             "billboard" => new BillboardRenderer(device, screen, atmosphere),
             "distortion" => new DistortionRenderer(device, retired),
             "ground-decal" => new GroundDecalRenderer(device, scene, retired, atmosphere),
-            "beam" => new BeamRenderer(device, ModelTargets.Base),
-            "textured-billboard" => new TexturedBillboardRenderer(device, ModelTargets.Base),
-            "trail" => new TrailRenderer(device, ModelTargets.Base),
-            "standalone-overlay-mesh" => new OverlayMeshRenderer(device, ModelTargets.Base),
+            "beam" => new BeamRenderer(device, ModelTargets.Base, retired),
+            "textured-billboard" => new TexturedBillboardRenderer(device, ModelTargets.Base, retired),
+            "trail" => new TrailRenderer(device, ModelTargets.Base, retired),
+            "overlay-mesh" => new OverlayMeshRenderer(device, ModelTargets.Base, retired),
             _ => throw new ArgumentOutOfRangeException(nameof(owner)),
         };
     }

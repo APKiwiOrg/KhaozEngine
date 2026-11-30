@@ -11,7 +11,7 @@ from test_round_two import cloth_cost_archives
 
 
 class CostCollectionContracts(unittest.TestCase):
-    def collect_receipt(self, *, windows=1, cancelled=None, extra=None, repeat=None):
+    def collect_receipt(self, *, windows=1, cancelled=None, cancelled_cost=None, extra=None, repeat=None):
         runs = {13: ("linux-x64", 1), 14: ("osx-arm64", 1)}
         if extra is not None:
             runs[15] = ("linux-x64", extra)
@@ -36,12 +36,15 @@ class CostCollectionContracts(unittest.TestCase):
                              "Test: cloth-qualification-linux-arm64", "Test: cloth-qualification-win-x64",
                              *(f"Package / Build: native-{rid}" for rid in collector.NATIVE_FILES),
                              *(f"Test: native-smoke-{rid}" for rid in collector.NATIVE_FILES))
-                elif run["id"] == cancelled:
+                elif run["id"] == cancelled and cancelled_cost is None:
                     names = ("Scope",)
                 else:
                     names = ("Scope", f"Test: cost-cloth-{runs[run['id']][0]}-on")
-                return [{"name": name, "conclusion": "timed_out" if name.startswith("Test: cost-") else "success",
-                         "run_id": run["id"], "head_sha": HEAD, "run_attempt": 2, "runner_name": "host", "id": index}
+                cost = cancelled_cost if run["id"] == cancelled else "timed_out"
+                return [{"name": name, "conclusion": cost if name.startswith("Test: cost-") else "success",
+                         "run_id": run["id"], "head_sha": HEAD, "run_attempt": 2,
+                         "runner_name": None if cost == "cancelled" and name.startswith("Test: cost-") else "host",
+                         "id": index}
                         for index, name in enumerate(names, 1)]
 
             def artifacts(self, run, jobs):
@@ -114,6 +117,14 @@ class CostCollectionContracts(unittest.TestCase):
         self.assert_cloth_hold(receipt, "incomplete_run")
         self.assert_scoring_proof(receipt, 14, "osx-arm64")
         self.assertEqual(receipt["runs"]["13"]["campaign_failure"]["reason"], "incomplete_run")
+
+    def test_cancelled_attempt_with_listed_cost_job_holds_without_losing_later_scoring_proof(self):
+        for cost in ("cancelled", "success"):
+            with self.subTest(cost=cost):
+                receipt = self.collect_receipt(cancelled=13, cancelled_cost=cost)
+                self.assert_cloth_hold(receipt, "incomplete_run")
+                self.assert_scoring_proof(receipt, 14, "osx-arm64")
+                self.assertEqual(receipt["runs"]["13"]["campaign_failure"]["reason"], "incomplete_run")
 
     def test_duplicate_or_unapproved_windows_hold_without_losing_approved_proofs(self):
         for window in (1, 2):

@@ -187,6 +187,7 @@ class RunArtifacts:
 
     def require_attempt(self):
         require(self.run["status"] == "completed", "incomplete_run", f"Run {self.run['id']} is still in progress")
+        require(self.run.get("conclusion") != "cancelled", "incomplete_run", f"Run {self.run['id']} was cancelled")
         require(not self.duplicate_jobs, "incomplete_run", "Selected attempt repeats a job display name")
         package = {f"Build: native-{rid}" for rid in NATIVE_FILES} | {"Package: native"}
         inactive = set()
@@ -213,7 +214,7 @@ class RunArtifacts:
         extras = self.jobs.keys() - names
         require(names <= self.jobs.keys() and extras <= inactive and all(
             job["run_id"] == self.run["id"] and job.get("run_attempt", self.run["run_attempt"]) == self.run["run_attempt"]
-            and job["conclusion"] is not None for job in self.jobs.values()
+            and job["conclusion"] not in (None, "cancelled") for job in self.jobs.values()
         ), "incomplete_run", f"Run {self.run['id']} does not have the complete selected attempt")
         if self.campaign is not None:
             require(all(self.jobs[name]["conclusion"] != "skipped" for name in names),

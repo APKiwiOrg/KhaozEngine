@@ -1,0 +1,3 @@
+khaoz_audio_decoder_open
+khaoz_audio_decoder_read
+khaoz_audio_decoder_close

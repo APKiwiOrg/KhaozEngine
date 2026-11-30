@@ -21,5 +21,9 @@
          assembly from the KhaozEngine.Audio-hosted runtime Sfx backend, referenced directly. -->
     <ProjectReference Include="../KhaozEngine.Sfx.Tool/KhaozEngine.Sfx.Tool.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport/KhaozEngine.TestSupport.csproj" />
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
+    <None Include="../native/tests/audio/fixtures/*.ogg;../native/tests/audio/fixtures/*.mp3"
+          Link="AudioFixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

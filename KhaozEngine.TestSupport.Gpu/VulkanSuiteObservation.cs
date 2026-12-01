@@ -40,6 +40,7 @@ internal static class VulkanSuiteObservation
             File.WriteAllText(path + ".pumps.json", JsonSerializer.Serialize(pumps.Select(pump => new
             {
                 Mode = pump.Mode.ToString(),
+                Purpose = (int)pump.TestPurpose,
                 Errors = pump.ErrorCount,
                 Closed = pump.TestClosed,
             }).ToArray()));

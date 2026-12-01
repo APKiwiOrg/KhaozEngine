@@ -73,7 +73,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal VulkanValidationMode Mode => _mode;
         volatile bool _testClosed;
         internal bool TestClosed => _testClosed;
-        internal void ObserveForTests() => TestPumps?.Add(this);
+        internal VulkanTestPurpose TestPurpose { get; private set; }
+
+        internal void ObserveForTests()
+        {
+            if (TestPumps is not { } pumps) return;
+            TestPurpose = VulkanTestAudit.Purpose;
+            pumps.Add(this);
+        }
         internal void CloseForTests() => _testClosed = true;
 
         int _errorCount;

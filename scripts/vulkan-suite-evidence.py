@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from vulkan_suite_lifecycle import EXPECTED_VALIDATION_ERROR, SUITE, check_lifecycle
 from vulkan_suite_results import classify, discoveries, reconcile, result_rows
 
 PROVIDERS = {
@@ -37,13 +38,18 @@ def observations(directory, provider, digest, validation, hosts, problems):
     records = []
     for path in sorted(directory.glob("*.device.json")):
         host = path.name.removesuffix(".device.json")
-        assembly = host.rsplit("-", 1)[0]
+        assembly, process = host.rsplit("-", 1)
         proof = json.loads(path.read_text())
         audit_path = directory / f"{host}.audit.jsonl"
         pumps_path = directory / f"{host}.pumps.json"
         trace = [json.loads(line) for line in audit_path.read_text().splitlines()] if audit_path.is_file() else []
         pumps = json.loads(pumps_path.read_text()) if pumps_path.is_file() else []
-        armed_instances = [event for event in trace if event["kind"] == "instance" and event["layer"]]
+        full_audit = directory / f"vulkan-{process}.jsonl"
+        full_trace = [json.loads(line) for line in full_audit.read_text().splitlines()] if full_audit.is_file() else []
+        lifetimes, lifecycle_problems = check_lifecycle(full_trace, validation)
+        problems.extend(lifecycle_problems)
+        armed_instances = [event for event in trace
+                           if event["kind"] == "instance" and event["purpose"] == SUITE and event["layer"]]
         drivers = [event for event in trace if event["kind"] == "device"]
         mode = {"strict": "Strict", "sync": "Sync"}[validation]
 
@@ -53,8 +59,9 @@ def observations(directory, provider, digest, validation, hosts, problems):
             problems.append("ADAPTER_MISMATCH")
         if proof["Armed"] is not True:
             problems.append("VALIDATION_NOT_ARMED")
+        suite_pumps = [pump for pump in pumps if pump["Purpose"] == SUITE]
         if (len(armed_instances) != 1 or armed_instances[0]["sync"] != (validation == "sync")
-                or not any(pump["Mode"] == mode for pump in pumps)):
+                or not suite_pumps or any(pump["Mode"] != mode for pump in suite_pumps)):
             problems.append("VALIDATION_TIER_MISMATCH")
         if not pumps or any(not pump["Closed"] for pump in pumps):
             problems.append("VALIDATION_TEARDOWN_MISSING")
@@ -65,7 +72,7 @@ def observations(directory, provider, digest, validation, hosts, problems):
         if not proof["CompletionFences"] or (provider == "control" and not proof["MsaaFour"]):
             problems.append("REFERENCE_CAPABILITY_MISSING")
         records.append({"assembly": assembly, "host": host, "device": proof, "instances": armed_instances,
-                        "driver": drivers[-1] if drivers else None, "pumps": pumps})
+                        "driver": drivers[-1] if drivers else None, "pumps": pumps, "lifetimes": lifetimes})
     observed = {entry["assembly"] for entry in records}
     if hosts - observed:
         problems.append("SUITE_HOST_PROOF_MISSING")
@@ -117,7 +124,9 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     if unexpected:
         problems.append("UNRECOGNIZED_SKIP")
 
-    errors = sum(pump["Errors"] for device in devices for pump in device["pumps"])
+    pumps = [pump for device in devices for pump in device["pumps"]]
+    expected_errors = sum(1 for pump in pumps if pump["Purpose"] == EXPECTED_VALIDATION_ERROR and pump["Errors"] > 0)
+    errors = sum(pump["Errors"] for pump in pumps) - expected_errors
     if errors:
         problems.append("VALIDATION_ERRORS")
     refusals, unattributed = classify(rows)
@@ -125,7 +134,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
             "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals), "census": census,
             "required_capabilities": {"completion_fences": True, "sample_mask": 5 if provider == "control" else 1},
             "unproven_result_hosts": missing_hosts, "missing_required": missing, "skipped": skipped, "unexpected_skips": unexpected,
-            "validation_errors": errors, "refusals": refusals, "unattributed_failures": unattributed,
+            "validation_errors": errors, "expected_validation_errors": expected_errors, "refusals": refusals, "unattributed_failures": unattributed,
             "problems": sorted(set(problems))}
 
 

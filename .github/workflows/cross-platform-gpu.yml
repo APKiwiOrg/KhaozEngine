@@ -1408,10 +1408,12 @@ jobs:
           read -r -a extra_args <<< "$KE_TEST_EXTRA_ARGS"
           suite_filter="$KE_TEST_FILTER"
           run_suite() {
+            local filter="$suite_filter"
             if [ -n "$KE_VULKAN_SUITE_EVIDENCE" ]; then
-              KE_VULKAN_SUITE_EVIDENCE='' dotnet test "$@" -c Release --no-build "${build_args[@]}" --filter "$suite_filter" --list-tests >> TestResults/vulkan-discovery.log 2>&1 || return
+              filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$filter") || return
+              KE_VULKAN_SUITE_EVIDENCE='' dotnet test "$@" -c Release --no-build "${build_args[@]}" --filter "$filter" --list-tests >> TestResults/vulkan-discovery.log 2>&1 || return
             fi
-            dotnet test "$@" -c Release --no-build "${build_args[@]}" --filter "$suite_filter" --blame --results-directory "$PWD/TestResults" "${logger_args[@]}" "${extra_args[@]}" 2>&1 | tee -a TestResults/suite-output.log
+            dotnet test "$@" -c Release --no-build "${build_args[@]}" --filter "$filter" --blame --results-directory "$PWD/TestResults" "${logger_args[@]}" "${extra_args[@]}" 2>&1 | tee -a TestResults/suite-output.log
           }
           write_project_solution() {
             # The root keeps exactly one solution. Rebase project paths into the generated solution's directory.
@@ -2069,6 +2071,7 @@ jobs:
           fi
           filter='(FullyQualifiedName~Golden|FullyQualifiedName~Compute|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic'
           if [ "$VULKAN_SUITE" = 1 ]; then
+            filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$filter")
             KE_VULKAN_SUITE_EVIDENCE='' dotnet test -c Release --no-build --filter "$filter" --list-tests > TestResults/vulkan-discovery.log 2>&1
           fi
           dotnet test -c Release --no-build --filter "$filter" --blame --results-directory TestResults --logger "console;verbosity=detailed" "${logger[@]}" 2>&1 | tee TestResults/sync-validation.log

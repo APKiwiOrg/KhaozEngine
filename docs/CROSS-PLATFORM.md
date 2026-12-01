@@ -553,9 +553,11 @@ for the committed native inputs. Golden bakes use the control.
 
 The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
 their test process and must match that process's provider, device and native library proof. The
-test loader records the actual validation layer, synchronization feature and driver versions at
-device creation. The receipt uses validation callback totals through teardown and retains console
-lines for diagnosis.
+audit redirects Vulkan library resolution and preserves Shaderc's normal resolution. It records
+each instance's validation layer and synchronization feature, the device's driver version and
+the active validation messenger's mode. The receipt checks the suite lifetimes through teardown
+and reports deliberate support probes and validation fixtures separately. Callback totals come
+from the pumps. Console lines remain available for diagnosis.
 
 The selected discovery list is reconciled with the TRX, including theory rows expanded at
 execution. Required GPU facts and exact skip reasons live in the comparison roster. The current
@@ -563,7 +565,8 @@ candidate's 4x MSAA skips are listed there. An unrecognized skip, a missing host
 tier mismatch or an incomplete census fails the receipt and the shard check. Typed refusals come from
 the exception at the failed test boundary. Unattributed failures remain visible in the receipt.
 
-Only the full candidate dispatch runs the additional fixture-free native contracts. Their discovery
+Comparison discovery and execution omit `VulkanFixture=Required` cases. Their separate fixture
+jobs retain those tests. Only the full candidate dispatch runs the additional fixture-free native contracts. Their discovery
 and results have a separate receipt. A `renderTestFilter` dispatch omits those contracts.
 
 For diagnosis, a dispatch may set `renderTestFilter` to a vstest filter. That targets only

@@ -25,6 +25,8 @@ internal sealed unsafe class CppValidationDelivery : IDisposable
 
     internal void ThrowIfLatched(string site) => _pump.ThrowIfLatched(site);
 
+    internal VulkanValidationMode Mode => _pump.Mode;
+
     internal int ErrorCount => _pump.ErrorCount;
 
     public void Dispose()

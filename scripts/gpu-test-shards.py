@@ -607,7 +607,13 @@ def cmd_summarize(args):
         sys.exit(1)
 
 
+def cmd_comparison_filter(args):
+    [selection] = args
+    print(f"({selection})&VulkanFixture!=Required")
+
+
 COMMANDS = {
+    "comparison-filter": cmd_comparison_filter,
     "expand": cmd_expand,
     "filter": cmd_filter,
     "solution": cmd_solution,

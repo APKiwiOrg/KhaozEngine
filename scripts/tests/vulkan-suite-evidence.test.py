@@ -14,6 +14,25 @@ EVIDENCE = runpy.run_path(str(SCRIPTS / "vulkan-suite-evidence.py"))
 TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 
 
+def lifetime(identity, sync=False, mode=2, layer=True, purpose=0):
+    handles = [identity * 100 + index for index in range(4)]
+    instance, physical, device, messenger = handles
+    rows = [{"kind": "instance", "instance": instance, "purpose": purpose, "layer": layer,
+             "sync": sync, "disabled": False, "layer_spec": 4}]
+    if layer:
+        rows.append({"kind": "messenger", "instance": instance, "handle": messenger,
+                     "errors_enabled": True, "mode": mode})
+    rows.extend(({"kind": "physical", "instance": instance, "physical": physical},
+                 {"kind": "device", "handle": device, "physical": physical, "purpose": purpose, "driver_id": 13}))
+    end = [("device", device), ("messenger", messenger), ("instance", instance)]
+    for kind, handle in end:
+        if kind == "messenger" and not layer:
+            continue
+        rows.extend(({"kind": "destroy_" + kind, "handle": handle, "teardown": handle},
+                     {"kind": "destroyed", "teardown": handle}))
+    return rows
+
+
 class ReceiptTests(unittest.TestCase):
     ASSEMBLY = "Renderer.Tests"
     CASE = "Example.Proof"
@@ -29,9 +48,9 @@ class ReceiptTests(unittest.TestCase):
             "Armed": True, "Software": True, "Errors": 0, "NativeSha256": "digest",
             "CompletionFences": True, "MsaaFour": False,
         }
-        self.trace = [{"kind": "instance", "layer": True, "sync": False, "layer_spec": 4},
-                      {"kind": "device", "driver_id": 13}]
-        self.pumps = [{"Mode": "Strict", "Errors": 0, "Closed": True}]
+        self.trace = lifetime(1)
+        self.suite_instances = []
+        self.pumps = [{"Mode": "Strict", "Purpose": 0, "Errors": 0, "Closed": True}]
         self.inventory = [self.CASE]
         self.results = ET.Element(TRX + "TestRun")
         self.row(self.CASE, "Passed")
@@ -56,6 +75,9 @@ class ReceiptTests(unittest.TestCase):
         Path(str(host) + ".device.json").write_text(json.dumps(self.proof))
         Path(str(host) + ".audit.jsonl").write_text("".join(json.dumps(row) + "\n" for row in self.trace))
         Path(str(host) + ".pumps.json").write_text(json.dumps(self.pumps))
+        (directory / "vulkan-1.jsonl").write_text(
+            "".join(json.dumps(row) + "\n" for row in (*self.trace, *self.suite_instances)))
+
 
     def receipt(self, validation="strict", observed=True):
         discovery = self.root / "discover.log"
@@ -127,10 +149,41 @@ class ReceiptTests(unittest.TestCase):
 
     def test_armed_messenger_without_requested_sync_refuses(self):
         self.pumps[0]["Mode"] = "Sync"
-        self.trace[0]["sync"] = True
+        self.trace = lifetime(1, sync=True, mode=3)
         self.assertEqual([], self.receipt("sync")["problems"])
         self.trace[0]["sync"] = False
         self.assertIn("VALIDATION_TIER_MISMATCH", self.receipt("sync")["problems"])
+
+    def test_correct_probe_does_not_certify_a_wrong_tier_suite_instance(self):
+        self.pumps[0]["Mode"] = "Sync"
+        self.trace = lifetime(1, sync=True, mode=3)
+        self.assertEqual([], self.receipt("sync")["problems"])
+        self.suite_instances = lifetime(2, sync=False, mode=3)
+        self.assertIn("VALIDATION_TIER_MISMATCH", self.receipt("sync")["problems"])
+
+    def test_suite_device_messenger_must_use_requested_pump_mode(self):
+        self.suite_instances = lifetime(2)
+        self.assertEqual([], self.receipt()["problems"])
+        self.suite_instances = lifetime(2, mode=1)
+        self.assertIn("VALIDATION_TIER_MISMATCH", self.receipt()["problems"])
+
+    def test_support_probes_and_explicit_validation_fixtures_keep_separate_counts(self):
+        self.suite_instances = (lifetime(2, layer=False, purpose=1)
+                                + lifetime(3, layer=False, purpose=2)
+                                + lifetime(4, mode=1, purpose=3))
+        self.pumps.append({"Mode": "On", "Purpose": 3, "Errors": 1, "Closed": True})
+        summary = self.receipt()
+        self.assertEqual([], summary["problems"])
+        self.assertEqual(1, summary["expected_validation_errors"])
+        self.pumps[-1]["Errors"] = 2
+        self.assertEqual(1, self.receipt()["validation_errors"])
+        self.assertIn("VALIDATION_ERRORS", self.receipt()["problems"])
+
+    def test_suite_teardown_must_finish(self):
+        self.suite_instances = lifetime(2)
+        self.assertEqual([], self.receipt()["problems"])
+        self.suite_instances.pop()
+        self.assertIn("VALIDATION_TEARDOWN_MISSING", self.receipt()["problems"])
 
     def test_validation_errors_use_teardown_pump_total(self):
         self.assertEqual(0, self.receipt()["validation_errors"])

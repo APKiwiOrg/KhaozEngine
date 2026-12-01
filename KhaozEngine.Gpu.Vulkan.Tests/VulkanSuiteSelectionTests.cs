@@ -1,6 +1,8 @@
 using System;
+using System.Buffers.Binary;
 using System.Text.Json;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 using Xunit.Sdk;
@@ -41,6 +43,14 @@ public sealed class VulkanSuiteSelectionTests
     static void RefuseOwner(ulong owner)
         => throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.DifferentDevice,
             "The resource belongs to another device.", "resource") { ExpectedOwner = owner };
+
+    [VulkanSuiteFact]
+    public void ShadercCompilesWithTheAuditLoaderInstalled()
+    {
+        byte[] module = SpirvFrontEnd.ToSpirv(
+            "#version 450\nvoid main() { gl_Position = vec4(0.0); }", GpuShaderStages.Vertex);
+        Assert.Equal(0x07230203u, BinaryPrimitives.ReadUInt32LittleEndian(module));
+    }
 
     [VulkanSuiteFact]
     public void HeadlessContextUsesTheSelectedImplementationWithValidation()

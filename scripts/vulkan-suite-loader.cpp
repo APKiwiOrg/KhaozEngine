@@ -2,16 +2,29 @@
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include <atomic>
 #include <bit>
+#include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
 #include <limits.h>
+#include <type_traits>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace {
+thread_local int purpose;
+thread_local int mode;
+std::atomic_uint64_t next_teardown{1};
+
+template<class T> uintptr_t id(T handle) {
+    if constexpr (std::is_pointer_v<T>) return reinterpret_cast<uintptr_t>(handle);
+    else return static_cast<uintptr_t>(handle);
+}
+
 void* system_library() {
     static void* library = [] {
         const char* path = std::getenv("KE_VULKAN_SUITE_SYSTEM_LOADER");
@@ -27,12 +40,35 @@ template<class T> T system_symbol(const char* name) {
 
 FILE* receipt() {
     const char* path = std::getenv("KE_VULKAN_SUITE_EVIDENCE");
-    if (path == nullptr) return nullptr;
+    if (path == nullptr || *path == '\0') return nullptr;
     std::array<char, PATH_MAX> file{};
     const int len = std::snprintf(file.data(), file.size(), "%s/vulkan-%ld.jsonl", path,
                                   static_cast<long>(getpid()));
     if (len < 0 || static_cast<size_t>(len) >= file.size()) return nullptr;
     return std::fopen(file.data(), "a");
+}
+
+template<class T> T instance_symbol(VkInstance instance, const char* name) {
+    const auto resolve = system_symbol<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr");
+    return resolve == nullptr ? nullptr : std::bit_cast<T>(resolve(instance, name));
+}
+
+uint64_t begin_destroy(const char* kind, uintptr_t handle) {
+    FILE* log = receipt();
+    if (log == nullptr) return 0;
+    const auto token = next_teardown.fetch_add(1, std::memory_order_relaxed);
+    std::fprintf(log, "{\"kind\":\"%s\",\"handle\":%" PRIuPTR ",\"teardown\":%" PRIu64 "}\n",
+                 kind, handle, token);
+    std::fclose(log);
+    return token;
+}
+
+void end_destroy(uint64_t token) {
+    if (token == 0) return;
+    if (FILE* log = receipt()) {
+        std::fprintf(log, "{\"kind\":\"destroyed\",\"teardown\":%" PRIu64 "}\n", token);
+        std::fclose(log);
+    }
 }
 
 constexpr char layer_name[] = "VK_LAYER_KHRONOS_validation";
@@ -48,54 +84,62 @@ VkLayerProperties layer_properties() {
     return {};
 }
 
-void record_instance(const VkInstanceCreateInfo& info) {
+void record_instance(VkInstance instance, const VkInstanceCreateInfo& info) {
     FILE* log = receipt();
     if (log == nullptr) return;
     bool validation = false;
     for (uint32_t index = 0; index < info.enabledLayerCount; ++index)
         validation |= std::strcmp(info.ppEnabledLayerNames[index], layer_name) == 0;
     bool sync = false;
+    bool disabled = false;
     for (auto* next = static_cast<const VkBaseInStructure*>(info.pNext); next != nullptr; next = next->pNext) {
         if (next->sType != VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT) continue;
         const auto& features = *reinterpret_cast<const VkValidationFeaturesEXT*>(next);
+        disabled |= features.disabledValidationFeatureCount != 0;
         for (uint32_t index = 0; index < features.enabledValidationFeatureCount; ++index)
             sync |= features.pEnabledValidationFeatures[index] == VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
     }
     const auto layer = validation ? layer_properties() : VkLayerProperties{};
-    std::fprintf(log, "{\"kind\":\"instance\",\"layer\":%s,\"sync\":%s,\"layer_spec\":%u,\"layer_version\":%u}\n",
-                 validation ? "true" : "false", sync ? "true" : "false", layer.specVersion, layer.implementationVersion);
+    std::fprintf(log, "{\"kind\":\"instance\",\"instance\":%" PRIuPTR ",\"purpose\":%d,"
+                     "\"layer\":%s,\"sync\":%s,\"disabled\":%s,\"layer_spec\":%u,\"layer_version\":%u}\n",
+                 id(instance), purpose, validation ? "true" : "false", sync ? "true" : "false",
+                 disabled ? "true" : "false", layer.specVersion, layer.implementationVersion);
     std::fclose(log);
 }
 
-void record_driver(VkPhysicalDevice physical) {
+void record_driver(VkPhysicalDevice physical, VkDevice device) {
     FILE* log = receipt();
     if (log == nullptr) return;
     const auto describe = system_symbol<PFN_vkGetPhysicalDeviceProperties2>("vkGetPhysicalDeviceProperties2");
-    if (describe != nullptr) {
-        VkPhysicalDeviceDriverProperties driver{};
-        driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
-        VkPhysicalDeviceProperties2 info{};
-        info.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
-        info.pNext = &driver;
-        describe(physical, &info);
-        std::fprintf(log, "{\"kind\":\"device\",\"vendor\":%u,\"device\":%u,\"driver_id\":%u,"
-                     "\"driver_version\":%u,\"api_version\":%u,\"color_samples\":%u,\"depth_samples\":%u}\n",
-                     info.properties.vendorID, info.properties.deviceID, static_cast<unsigned>(driver.driverID),
-                     info.properties.driverVersion, info.properties.apiVersion,
-                     info.properties.limits.framebufferColorSampleCounts, info.properties.limits.framebufferDepthSampleCounts);
-    }
+    VkPhysicalDeviceDriverProperties driver{};
+    driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+    VkPhysicalDeviceProperties2 info{};
+    info.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    info.pNext = &driver;
+    if (describe != nullptr) describe(physical, &info);
+    std::fprintf(log, "{\"kind\":\"device\",\"handle\":%" PRIuPTR ",\"physical\":%" PRIuPTR ",\"purpose\":%d,"
+                     "\"vendor\":%u,\"device\":%u,\"driver_id\":%u,\"driver_version\":%u,\"api_version\":%u,"
+                     "\"color_samples\":%u,\"depth_samples\":%u}\n",
+                 id(device), id(physical), purpose, info.properties.vendorID, info.properties.deviceID,
+                 static_cast<unsigned>(driver.driverID), info.properties.driverVersion, info.properties.apiVersion,
+                 info.properties.limits.framebufferColorSampleCounts, info.properties.limits.framebufferDepthSampleCounts);
     std::fclose(log);
 }
 }
 
 #define AUDIT_EXPORT extern "C" __attribute__((visibility("default"))) VKAPI_ATTR
 
+AUDIT_EXPORT void VKAPI_CALL ke_vulkan_audit_set_context(int intent, int pump_mode) {
+    purpose = intent;
+    mode = pump_mode;
+}
+
 AUDIT_EXPORT VkResult VKAPI_CALL vkCreateInstance(const VkInstanceCreateInfo* info,
     const VkAllocationCallbacks* allocator, VkInstance* instance) {
     const auto next = system_symbol<PFN_vkCreateInstance>("vkCreateInstance");
     if (next == nullptr) return VK_ERROR_INITIALIZATION_FAILED;
     const auto result = next(info, allocator, instance);
-    if (result == VK_SUCCESS) record_instance(*info);
+    if (result == VK_SUCCESS) record_instance(*instance, *info);
     return result;
 }
 
@@ -104,13 +148,75 @@ AUDIT_EXPORT VkResult VKAPI_CALL vkCreateDevice(VkPhysicalDevice physical, const
     const auto next = system_symbol<PFN_vkCreateDevice>("vkCreateDevice");
     if (next == nullptr) return VK_ERROR_INITIALIZATION_FAILED;
     const auto result = next(physical, info, allocator, device);
-    if (result == VK_SUCCESS) record_driver(physical);
+    if (result == VK_SUCCESS) record_driver(physical, *device);
     return result;
+}
+
+AUDIT_EXPORT VkResult VKAPI_CALL vkEnumeratePhysicalDevices(VkInstance instance, uint32_t* count,
+    VkPhysicalDevice* physical) {
+    const auto next = system_symbol<PFN_vkEnumeratePhysicalDevices>("vkEnumeratePhysicalDevices");
+    if (next == nullptr) return VK_ERROR_INITIALIZATION_FAILED;
+    const auto result = next(instance, count, physical);
+    if (physical != nullptr && (result == VK_SUCCESS || result == VK_INCOMPLETE)) {
+        if (FILE* log = receipt()) {
+            for (uint32_t index = 0; index < *count; ++index)
+                std::fprintf(log, "{\"kind\":\"physical\",\"instance\":%" PRIuPTR ",\"physical\":%" PRIuPTR "}\n",
+                             id(instance), id(physical[index]));
+            std::fclose(log);
+        }
+    }
+    return result;
+}
+
+AUDIT_EXPORT VkResult VKAPI_CALL vkCreateDebugUtilsMessengerEXT(VkInstance instance,
+    const VkDebugUtilsMessengerCreateInfoEXT* info, const VkAllocationCallbacks* allocator,
+    VkDebugUtilsMessengerEXT* messenger) {
+    const auto next = instance_symbol<PFN_vkCreateDebugUtilsMessengerEXT>(instance, "vkCreateDebugUtilsMessengerEXT");
+    if (next == nullptr) return VK_ERROR_EXTENSION_NOT_PRESENT;
+    const auto result = next(instance, info, allocator, messenger);
+    if (result == VK_SUCCESS) {
+        if (FILE* log = receipt()) {
+            std::fprintf(log, "{\"kind\":\"messenger\",\"instance\":%" PRIuPTR ",\"handle\":%" PRIuPTR
+                         ",\"mode\":%d,\"errors_enabled\":%s}\n", id(instance), id(*messenger), mode,
+                         (info->messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) != 0 ? "true" : "false");
+            std::fclose(log);
+        }
+    }
+    return result;
+}
+
+AUDIT_EXPORT void VKAPI_CALL vkDestroyDebugUtilsMessengerEXT(VkInstance instance, VkDebugUtilsMessengerEXT messenger,
+    const VkAllocationCallbacks* allocator) {
+    const auto next = instance_symbol<PFN_vkDestroyDebugUtilsMessengerEXT>(instance, "vkDestroyDebugUtilsMessengerEXT");
+    if (next == nullptr) return;
+    const auto token = begin_destroy("destroy_messenger", id(messenger));
+    next(instance, messenger, allocator);
+    end_destroy(token);
+}
+
+AUDIT_EXPORT void VKAPI_CALL vkDestroyDevice(VkDevice device, const VkAllocationCallbacks* allocator) {
+    const auto next = system_symbol<PFN_vkDestroyDevice>("vkDestroyDevice");
+    if (next == nullptr) return;
+    const auto token = begin_destroy("destroy_device", id(device));
+    next(device, allocator);
+    end_destroy(token);
+}
+
+AUDIT_EXPORT void VKAPI_CALL vkDestroyInstance(VkInstance instance, const VkAllocationCallbacks* allocator) {
+    const auto next = system_symbol<PFN_vkDestroyInstance>("vkDestroyInstance");
+    if (next == nullptr) return;
+    const auto token = begin_destroy("destroy_instance", id(instance));
+    next(instance, allocator);
+    end_destroy(token);
 }
 
 AUDIT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char* name) {
     const auto next = system_symbol<PFN_vkGetDeviceProcAddr>("vkGetDeviceProcAddr");
-    return next == nullptr ? nullptr : next(device, name);
+    if (next == nullptr) return nullptr;
+    const auto address = next(device, name);
+    if (address != nullptr && std::strcmp(name, "vkDestroyDevice") == 0)
+        return std::bit_cast<PFN_vkVoidFunction>(&vkDestroyDevice);
+    return address;
 }
 
 AUDIT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char* name) {
@@ -118,8 +224,18 @@ AUDIT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance inst
     if (next == nullptr) return nullptr;
     const auto address = next(instance, name);
     if (address == nullptr) return nullptr;
-    if (std::strcmp(name, "vkCreateInstance") == 0) return std::bit_cast<PFN_vkVoidFunction>(&vkCreateInstance);
-    if (std::strcmp(name, "vkCreateDevice") == 0) return std::bit_cast<PFN_vkVoidFunction>(&vkCreateDevice);
-    if (std::strcmp(name, "vkGetInstanceProcAddr") == 0) return std::bit_cast<PFN_vkVoidFunction>(&vkGetInstanceProcAddr);
+    const auto audited = {
+        std::pair{"vkCreateInstance", std::bit_cast<PFN_vkVoidFunction>(&vkCreateInstance)},
+        std::pair{"vkDestroyInstance", std::bit_cast<PFN_vkVoidFunction>(&vkDestroyInstance)},
+        std::pair{"vkEnumeratePhysicalDevices", std::bit_cast<PFN_vkVoidFunction>(&vkEnumeratePhysicalDevices)},
+        std::pair{"vkCreateDevice", std::bit_cast<PFN_vkVoidFunction>(&vkCreateDevice)},
+        std::pair{"vkDestroyDevice", std::bit_cast<PFN_vkVoidFunction>(&vkDestroyDevice)},
+        std::pair{"vkCreateDebugUtilsMessengerEXT", std::bit_cast<PFN_vkVoidFunction>(&vkCreateDebugUtilsMessengerEXT)},
+        std::pair{"vkDestroyDebugUtilsMessengerEXT", std::bit_cast<PFN_vkVoidFunction>(&vkDestroyDebugUtilsMessengerEXT)},
+        std::pair{"vkGetDeviceProcAddr", std::bit_cast<PFN_vkVoidFunction>(&vkGetDeviceProcAddr)},
+        std::pair{"vkGetInstanceProcAddr", std::bit_cast<PFN_vkVoidFunction>(&vkGetInstanceProcAddr)},
+    };
+    for (const auto& [symbol, wrapper] : audited)
+        if (std::strcmp(name, symbol) == 0) return wrapper;
     return address;
 }

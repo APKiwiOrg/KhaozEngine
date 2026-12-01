@@ -40,13 +40,12 @@ its own approval and frozen workload, as described in
 | Windows | Direct3D 11 (`KhaozEngine.Gpu.D3D11`) | `Direct3D11Native` | `.direct3d11-native.txt` | `Direct3D11`, named by `KE_GRAPHICS_BACKEND=d3d11` | WARP (auto fallback)     |
 | Linux   | Vulkan (`KhaozEngine.Gpu.Vulkan`)     | `VulkanNative`     | `.vulkan-native.txt`     | `Vulkan`, named by `KE_GRAPHICS_BACKEND=vulkan`    | Mesa lavapipe            |
 
-**There is ONE implementation per API since `18.0.0`.** Every row used to carry two, the engine's own and a
-Veldrid one, and the columns swapped at `17.40.0` when the OS probe started naming the engine's. The
-right-hand column is what is LEFT of the incumbent: four `GpuBackendKind` members (`Metal`, `Vulkan`,
-`Direct3D11`, `OpenGL`) kept because the enum is append-only and a consuming game has persisted them as a
-player's saved choice. They are RETIRED, not repointed: nothing builds a device for them, an env token naming
-one runs that API's native backend and warns, and a stored preference for one reports `FallbackAfterFailure`
-so the game clears it. See "Retired backend members" below.
+Public Vulkan registration uses the managed provider. The [native package README](../native/README.md#gpu-domain)
+describes the separate opt-in C++ candidate and its Product CI textured-scene gate.
+Veldrid backends were retired in `18.0.0` after the OS probe switched to the engine's backends in `17.40.0`.
+Their four `GpuBackendKind` values (`Metal`, `Vulkan`, `Direct3D11`, `OpenGL`) remain in the append-only enum
+for saved preferences. An old environment token selects the corresponding current backend and warns.
+A stored preference reports `FallbackAfterFailure` so the game clears it. See "Retired backend members" below.
 
 **The three native backends stopped being opt-in in `18.0.0` too.** They ship in the `Game2D` and `Game3D`
 umbrellas now, all three of them whatever the build machine is, because `KhaozEngine.Gpu` builds no device of

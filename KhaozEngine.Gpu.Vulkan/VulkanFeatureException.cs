@@ -19,4 +19,10 @@ public sealed class VulkanFeatureException : NotSupportedException
 
     /// <summary>DeviceName associated with the refused operation, when applicable.</summary>
     public string? DeviceName { get; init; }
+
+    /// <summary>The attachment format associated with the refused operation.</summary>
+    public GpuPixelFormat? Format { get; init; }
+
+    /// <summary>The zero-based color attachment associated with the refused operation.</summary>
+    public int? AttachmentIndex { get; init; }
 }

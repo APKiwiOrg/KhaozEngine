@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""Resolve a verified four-RID stage for the current packing tree."""
+
+import argparse
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import stat
+import subprocess
+import sys
+import tempfile
+from zipfile import BadZipFile, ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+NATIVE_SCRIPTS = ROOT / "native/scripts"
+sys.path.insert(0, str(NATIVE_SCRIPTS))
+from native_archive import canonical_entries
+from native_source import git_command, pack_source_identity
+from native_stage import LIBRARIES, domain_set, read_inventory, sha256, validate
+
+REPO = "APKiwiOrg/KhaozEngine"
+WORKFLOW = "product-ci.yml"
+PACKAGE_JOB = "Package: native"
+PACKAGE_ARTIFACT = "khaoz-native-package"
+RID_ARTIFACTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
+INVALID_INVENTORY = (OSError, ValueError, TypeError, KeyError, AttributeError)
+
+
+class StageUnavailable(Exception):
+    pass
+
+
+def successful_runs():
+    # Product CI retains the stage for seven days. Include a day for the run to finish.
+    since = datetime.now(timezone.utc).date() - timedelta(days=8)
+    try:
+        raw = subprocess.check_output([
+            "gh", "run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--status", "success",
+            "--created", f">={since}", "--limit", "1000", "--json", "databaseId,createdAt,event,headSha",
+        ], text=True)
+        return sorted(json.loads(raw), key=lambda run: (run["createdAt"], run["databaseId"]), reverse=True)
+    except (*INVALID_INVENTORY, subprocess.CalledProcessError) as error:
+        raise StageUnavailable(f"Could not list successful Product CI runs: {error}") from error
+
+
+def trusted_run(run):
+    if run["event"] in {"push", "schedule", "workflow_dispatch"}:
+        return True
+    head = run.get("headSha", "")
+    if run["event"] != "pull_request" or not re.fullmatch(r"[0-9a-f]{40}", head):
+        return False
+
+    # A public pull request can change the workflow that produces its artifacts.
+    git = git_command(ROOT / "native")
+    if subprocess.run([*git, "merge-base", "--is-ancestor", head, "HEAD"], stderr=subprocess.DEVNULL).returncode == 0:
+        return True
+    origin = subprocess.run([*git, "config", "--get", "remote.origin.url"], capture_output=True, text=True)
+    if origin.stdout.strip().removesuffix(".git") not in {f"https://github.com/{REPO}", f"git@github.com:{REPO}"}:
+        return False
+    refs = subprocess.run([
+        *git, "for-each-ref", "--contains", head, "--format=%(refname)", "refs/remotes/origin",
+    ], capture_output=True, text=True)
+    return refs.returncode == 0 and bool(refs.stdout.strip())
+
+
+def github_object(path):
+    return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"], text=True))
+
+
+def checkout_identity(commit):
+    git = git_command(ROOT / "native")
+    local = subprocess.run([*git, "rev-parse", "--verify", f"{commit}^{{tree}}"],
+                           capture_output=True, text=True)
+    if local.returncode == 0:
+        tree = local.stdout.strip()
+        native = subprocess.check_output([*git, "rev-parse", "--verify", f"{commit}:native"], text=True).strip()
+        parents = subprocess.check_output([*git, "show", "-s", "--format=%P", commit], text=True).split()
+    else:
+        entry = github_object(f"git/commits/{commit}")
+        if entry["sha"] != commit:
+            raise ValueError("GitHub returned a different checkout commit")
+        tree = entry["tree"]["sha"]
+        parents = [parent["sha"] for parent in entry["parents"]]
+        children = github_object(f"git/trees/{tree}")["tree"]
+        native, = [item["sha"] for item in children if item["path"] == "native" and item["type"] == "tree"]
+    return {"commit": commit, "tree": tree, "native_inputs": native}, parents
+
+
+def github_text(path):
+    # Job logs contain runner escape sequences. They are parsed without displaying them.
+    return subprocess.check_output(["gh", "api", "--allow-escape-sequences", f"repos/{REPO}/{path}"], text=True)
+
+
+def job_log_rows(log):
+    rows = []
+    for line in log.splitlines():
+        record = re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z (.*)", line)
+        if record:
+            rows.append(record[1])
+    return rows
+
+
+def checkout_log_sha(rows, checkout_step, next_step):
+    starts = [index for index, row in enumerate(rows) if row == f"##[group]{checkout_step}"]
+    if len(starts) != 1:
+        return None
+    start = starts[0]
+    end = next((index for index in range(start + 1, len(rows)) if rows[index].startswith("##[group]Run ")), None)
+    if end is None or rows[end] != f"##[group]{next_step}":
+        return None
+    checkout = rows[start + 1:end]
+    if f"Syncing repository: {REPO}" not in checkout:
+        return None
+    values = [checkout[index + 1] for index in range(len(checkout) - 1)
+              if checkout[index] == "[command]/usr/bin/git log -1 --format=%H"]
+    if len(values) == 1 and re.fullmatch(r"[0-9a-f]{40}", values[0]):
+        return values[0]
+    return None
+
+
+def same_repository(metadata):
+    # A fork's pull request runs the fork's workflow, so its logged checkout and uploads cannot be trusted.
+    head = metadata.get("head_repository") or {}
+    base = metadata.get("repository") or {}
+    return base.get("full_name") == REPO and type(base.get("id")) is int and head.get("id") == base.get("id")
+
+
+def matches_run(metadata, run):
+    expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": "pull_request",
+                "path": f".github/workflows/{WORKFLOW}", "status": "completed", "conclusion": "success"}
+    return all(metadata.get(key) == value for key, value in expected.items()) and same_repository(metadata)
+
+
+def pull_request_jobs(run):
+    run_id = run["databaseId"]
+    if type(run_id) is not int or run_id <= 0:
+        return None
+    path = f"actions/runs/{run_id}"
+    info = github_object(path)
+    attempt = info.get("run_attempt")
+    if not matches_run(info, run) or type(attempt) is not int or attempt <= 0:
+        return None
+
+    attempt_path = f"{path}/attempts/{attempt}"
+    selected = github_object(attempt_path)
+    if not matches_run(selected, run) or selected.get("run_attempt") != attempt:
+        return None
+    listing = github_object(f"{attempt_path}/jobs?per_page=100")
+    if listing["total_count"] != len(listing["jobs"]):
+        return None
+    expected = {"run_id": run_id, "run_attempt": attempt, "head_sha": run["headSha"],
+                "status": "completed", "conclusion": "success"}
+    return [job for job in listing["jobs"]
+            if all(job.get(key) == value for key, value in expected.items())
+            and type(job.get("id")) is int and job["id"] > 0]
+
+
+def producer(jobs, name):
+    matched = [job for job in jobs or () if job["name"] == name]
+    if len(matched) != 1:
+        raise ValueError(f"Expected one successful {name} producer in the selected attempt")
+    return matched[0]
+
+
+def checkout_from_job(job, rows):
+    checkout = [step for step in job["steps"] if step["number"] == 2]
+    following = [step for step in job["steps"] if step["number"] == 3]
+    if len(checkout) != 1 or len(following) != 1:
+        return None
+    step = checkout[0]
+    if (step["status"] != "completed" or step["conclusion"] != "success"
+            or not re.fullmatch(r"Run actions/checkout@[0-9a-f]{40}", step["name"])
+            or not re.fullmatch(r"Run actions/setup-dotnet@[0-9a-f]{40}", following[0]["name"])):
+        return None
+    return checkout_log_sha(rows, step["name"], following[0]["name"])
+
+
+def rows_for_job(job):
+    return job_log_rows(github_text(f"actions/jobs/{job['id']}/logs"))
+
+
+def pull_request_checkout(run):
+    try:
+        job = producer(pull_request_jobs(run), PACKAGE_JOB)
+    except ValueError:
+        return None
+    return checkout_from_job(job, rows_for_job(job))
+
+
+def verified_checkout(run, origin, *, observed_checkout=None):
+    commit = origin["commit"]
+    head = run.get("headSha", "")
+    if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (commit, head)):
+        return False
+    pull_request = run["event"] == "pull_request"
+    expected = (observed_checkout or pull_request_checkout(run)) if pull_request else head
+    if commit != expected:
+        return False
+    actual, parents = checkout_identity(commit)
+    return origin == actual and (not pull_request or (len(parents) == 2 and head in parents))
+
+
+def logged_upload(job, rows, name):
+    action = r"Run actions/upload-artifact@[0-9a-f]{40}"
+    successful = [step["name"] for step in sorted(job["steps"], key=lambda step: step["number"])
+                  if re.fullmatch(action, step["name"])
+                  and step.get("status") == "completed" and step.get("conclusion") == "success"]
+    starts = [index for index, row in enumerate(rows) if re.fullmatch(r"##\[group\]" + action, row)]
+    if [rows[index].removeprefix("##[group]") for index in starts] != successful:
+        raise ValueError(f"Upload steps and job log disagree for {name}")
+
+    matches = []
+    for start in starts:
+        end = next((index for index in range(start + 1, len(rows))
+                    if rows[index].startswith("##[group]Run ") or rows[index] == "Post job cleanup."),
+                   len(rows))
+        block = rows[start + 1:end]
+        if "##[endgroup]" not in block:
+            continue
+        inputs_end = block.index("##[endgroup]")
+        if [row for row in block[:inputs_end] if row.startswith("  name: ")] != [f"  name: {name}"]:
+            continue
+        output = block[inputs_end + 1:]
+        digests = [(i, match[1]) for i, row in enumerate(output)
+                   if (match := re.fullmatch(r"SHA256 digest of uploaded artifact is ([0-9a-f]{64})", row))]
+        ids = [(i, int(match[1])) for i, row in enumerate(output)
+               if (match := re.fullmatch(
+                   rf"Artifact {re.escape(name)} has been successfully uploaded! Final size is "
+                   r"[0-9]+ bytes\. Artifact ID is ([1-9][0-9]*)", row))]
+        if len(digests) != 1 or len(ids) != 1 or ids[0][0] <= digests[0][0]:
+            raise ValueError(f"Incomplete upload evidence for {name}")
+        matches.append((ids[0][1], digests[0][1]))
+    if len(matches) != 1:
+        raise ValueError(f"Expected one logged upload for {name}")
+    return matches[0]
+
+
+def github_archive(artifact_id, path):
+    with path.open("wb") as stream:
+        subprocess.run(["gh", "api", "--allow-escape-sequences", f"repos/{REPO}/actions/artifacts/{artifact_id}/zip"],
+                       stdout=stream, check=True)
+
+
+def download_verified(artifact, destination):
+    artifact_id, digest = artifact
+    with tempfile.TemporaryDirectory(prefix=".artifact-", dir=destination.parent) as temp:
+        path = Path(temp) / "artifact.zip"
+        github_archive(artifact_id, path)
+        if sha256(path) != digest:
+            raise ValueError(f"Artifact {artifact_id} differs from its producer's logged digest")
+        with ZipFile(path) as archive:
+            entries = canonical_entries(archive)
+            if len({entry.filename for entry in entries}) != len(entries) or any(
+                    stat.S_IFMT(entry.external_attr >> 16) not in {0, stat.S_IFDIR, stat.S_IFREG}
+                    for entry in entries):
+                raise ValueError(f"Artifact {artifact_id} contains duplicate or unsupported entries")
+            destination.mkdir()
+            archive.extractall(destination, entries)
+
+
+def download(run_id, selector, artifact, destination):
+    destination.mkdir()
+    return subprocess.run([
+        "gh", "run", "download", str(run_id), "--repo", REPO,
+        selector, artifact, "--dir", str(destination),
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+
+
+def matching_inventory(package, native_inputs):
+    try:
+        entries = read_inventory(package)
+        origin = next(entry["source"] for entry in entries.values()
+                      if entry["source"]["native_inputs"] == native_inputs)
+        return entries, origin
+    except (*INVALID_INVENTORY, StopIteration):
+        return None
+
+
+def check_stage(stage, domains, source):
+    validate(stage, domains, set(LIBRARIES), source)
+    return stage
+
+
+def pr_stage_inputs(run, scratch, native_inputs):
+    jobs = pull_request_jobs(run)
+    pack_job = producer(jobs, PACKAGE_JOB)
+    rows = rows_for_job(pack_job)
+    checkout = checkout_from_job(pack_job, rows)
+    if not checkout:
+        return None
+    package_artifact = logged_upload(pack_job, rows, PACKAGE_ARTIFACT)
+    package = scratch / "package"
+    download_verified(package_artifact, package)
+    match = matching_inventory(package, native_inputs)
+    if match is None or not verified_checkout(run, match[1], observed_checkout=checkout):
+        return None
+
+    parts = scratch / "parts"
+    parts.mkdir()
+    artifacts = {}
+    used_ids = {package_artifact[0]}
+    for job_name, name in RID_ARTIFACTS.items():
+        job = producer(jobs, job_name)
+        artifact = logged_upload(job, rows_for_job(job), name)
+        if artifact[0] in used_ids:
+            raise ValueError("The same artifact ID names multiple native stage uploads")
+        used_ids.add(artifact[0])
+        artifacts[name] = artifact
+    for name, artifact in artifacts.items():
+        download_verified(artifact, parts / name)
+    return match
+
+
+def named_stage_inputs(run, scratch, native_inputs):
+    run_id = run["databaseId"]
+    package = scratch / "package"
+    if download(run_id, "--name", PACKAGE_ARTIFACT, package).returncode:
+        return None
+    match = matching_inventory(package, native_inputs)
+    if match is None:
+        return None
+    try:
+        if not verified_checkout(run, match[1]):
+            return None
+    except (*INVALID_INVENTORY, subprocess.CalledProcessError):
+        return None
+    result = download(run_id, "--pattern", "khaoz-native-stage-*", scratch / "parts")
+    if result.returncode:
+        raise StageUnavailable(f"Could not download the matching RID parts: {result.stderr.strip()}")
+    return match
+
+
+def hosted_stage(cache, domains, source):
+    for run in successful_runs():
+        if not trusted_run(run):
+            continue
+        run_id = run["databaseId"]
+        pull_request = run["event"] == "pull_request"
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".stage-", dir=cache.parent) as temp:
+            scratch = Path(temp)
+            try:
+                collect = pr_stage_inputs if pull_request else named_stage_inputs
+                match = collect(run, scratch, source["native_inputs"])
+                if match is None:
+                    continue
+                inventory, origin = match
+                stage = scratch / "verified"
+                merge = runpy.run_path(str(NATIVE_SCRIPTS / "check-stage.py"))["merge"]
+                merge(scratch / "parts", stage, domains, origin)
+                if read_inventory(stage) != inventory:
+                    raise ValueError("RID parts differ from the Product CI package inventory")
+                check_stage(stage, domains, source)
+            except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError):
+                if pull_request:
+                    continue
+                raise
+            print(f"native-stage: using Product CI run https://github.com/{REPO}/actions/runs/{run_id}", file=sys.stderr)
+            try:
+                stage.rename(cache)
+            except OSError:
+                if not cache.is_dir():
+                    raise
+                check_stage(cache, domains, source)
+            return cache
+    raise StageUnavailable(f"No successful Product CI run has an available stage for {source['native_inputs']}.")
+
+
+def resolve(explicit):
+    source = pack_source_identity()
+    domains = domain_set(subprocess.check_output(
+        [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
+    ).strip())
+    if explicit:
+        return check_stage(Path(explicit).resolve(strict=True), domains, source)
+    cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache = cache_home.resolve() / "khaozengine/native-stage" / source["native_inputs"]
+    if cache.exists() or cache.is_symlink():
+        try:
+            return check_stage(cache, domains, source)
+        except INVALID_INVENTORY as error:
+            raise ValueError(f"{error}. Remove the invalid cache entry at {cache} to resolve it again") from error
+    return hosted_stage(cache, domains, source)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--explicit-only", action="store_true", help="Require KHAOZ_NATIVE_STAGE")
+    args = parser.parse_args()
+    explicit = os.environ.get("KHAOZ_NATIVE_STAGE")
+    if args.explicit_only and not explicit:
+        print("native-stage: set KHAOZ_NATIVE_STAGE to a verified four-RID stage.", file=sys.stderr)
+        return 20
+    try:
+        print(resolve(explicit))
+    except StageUnavailable as error:
+        print(f"native-stage: {error}", file=sys.stderr)
+        print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)
+        return 22
+    except (*INVALID_INVENTORY, subprocess.CalledProcessError) as error:
+        print(f"native-stage: refused: {error}", file=sys.stderr)
+        print(f"Select a verified stage or dispatch Product CI ({WORKFLOW}) on the ref.", file=sys.stderr)
+        return 21
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -5,7 +5,7 @@ public enum VulkanBackendCreationRefusal
 {
     /// <summary>Refuses Cocoa presentation because the native Vulkan package does not carry the Metal translation layer.</summary>
     CocoaSurfaceUnsupported,
-    /// <summary>Refuses Vulkan creation when the machine support probe reports a missing requirement.</summary>
+    /// <summary>Refuses Vulkan creation when the loader or device cannot meet a machine requirement.</summary>
     MachineUnsupported,
     /// <summary>Refuses a window kind with no supported Vulkan surface extension.</summary>
     WindowKindUnsupported,
@@ -17,4 +17,8 @@ public enum VulkanBackendCreationRefusal
     PhysicalDevicesMissing,
     /// <summary>Refuses native Vulkan creation when every candidate is ineligible.</summary>
     EligibleDeviceMissing,
+    /// <summary>Refuses creation when the shared native runtime cannot load with the required ABI.</summary>
+    NativeLibraryUnavailable,
+    /// <summary>Refuses windowed creation on the headless candidate.</summary>
+    CandidateHeadlessOnly,
 }

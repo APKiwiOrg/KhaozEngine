@@ -6208,7 +6208,8 @@ are reported by `scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. S
     A layout gains a binding with its first shader reader because optimization removes
     unread declarations and shifts Direct3D11 registers. Shaderc preserve-bindings stays unchanged.
     Scene and standalone lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3`
-    before GPU allocation, including when water is disabled. Lower reports throw
+    before GPU allocation, including when water is disabled. Both Vulkan providers expose the
+    selected adapter's per-stage storage buffer limit. Lower reports throw
     `LitReceiverNotSupportedException` (a `NotSupportedException`) with
     `LitReceiverRefusal.FragmentStorageBufferLimitInsufficient`, `RequiredCount`, `AvailableCount` and
     `CapabilityName` (`maxPerStageDescriptorStorageBuffers`). See the
@@ -21811,9 +21812,10 @@ bind**, so a storage texture a dispatch wrote and a later draw samples needs no 
 rule already says (both in one list, the texture created `Storage | Sampled`). **Compute rule 2 is satisfied by
 one global memory barrier**, emitted before the first dispatch or draw that binds a storage buffer an earlier
 dispatch in the same recording wrote, with an open rendering scope ended first when that command is a draw. A
-read-only binding of a buffer no dispatch wrote costs nothing. **Since 17.40.0 the Linux default IS `GpuBackendKind.VulkanNative`**, and since 18.0.0 it is the only Vulkan
-implementation the engine has. The umbrellas carry the package and `AppWindow` registers it, so a Linux head
-boots on it with no call of its own. `KE_GRAPHICS_BACKEND=vulkan` names the retired incumbent and resolves here
+read-only binding of a buffer no dispatch wrote costs nothing. **Since 17.40.0 the Linux default is `GpuBackendKind.VulkanNative`.** Public registration uses the managed
+Vulkan provider. The umbrellas carry the package and `AppWindow` registers it, so a Linux head boots on it
+with no call of its own. The separate opt-in C++ candidate has a Product CI textured-scene gate.
+See the [native package README](../native/README.md#gpu-domain). `KE_GRAPHICS_BACKEND=vulkan` names the retired incumbent and resolves here
 with a WARN.
 
 **The `vulkan-native` CI leg exists now and is blocking**, verifying the shared `vulkan` goldens on lavapipe with
@@ -22652,6 +22654,13 @@ allow a black render target. Use `AntiAliasing.ResolveFor` to choose the largest
 than the request, or FXAA when no multisample member fits. The native factory rejects unsupported direct
 requests before creating an image.
 
+To choose a single-sample attachment, call `GpuCapabilities.GetAttachmentUsages(format)` with its
+`GpuPixelFormat`. Look for the exact combination needed by the pass. Use `RenderTarget` or
+`DepthStencil` for the attachment role, with `Sampled` in the same entry if a shader reads it.
+An empty result rules out attachment use for that format. A null result means the provider does
+not report this capability, so use its usual allocation or fallback path. Consult
+`SupportedMsaaSampleCounts` separately for multisampled rendering.
+
 **`GpuBufferUsage.Dynamic` does NOT make a buffer CPU-mappable there, where it does on `GpuBackendKind.Vulkan`.**
 Only `GpuBufferUsage.Staging` buffers and staging textures can be mapped on the native backend. The reason is the
 uniform ring: the only dynamic buffers this engine creates are uniform buffers, those are ring-backed and
@@ -22985,7 +22994,7 @@ The deleted Veldrid incumbent compounded it by issuing an extra `VSUnsetConstant
 constant-buffer bind, gated on exactly this flag. Emulation alone can cost an order of magnitude of frame rate
 on hardware that is otherwise fine, and from the outside it just reads as "this machine is slow".
 
-`GpuDeviceContext` reads the flag once at device creation and logs it next to the backend line above:
+On Direct3D11, `GpuDeviceContext` logs the probe result next to the backend at device creation.
 
 ```
 D3D11 driver threading: DriverCommandLists=TRUE, DriverConcurrentCreates=TRUE (the driver builds command lists)
@@ -23011,15 +23020,12 @@ if (GpuThreadingDiagnostics.ShouldWarn(caps))
     ShowInRed(GpuThreadingDiagnostics.EmulatedCommandListsWarning);
 ```
 
-**Null means "no answer", and that is three cases on purpose**: the device is not Direct3D11, the host is not
-Windows, or the query failed. None of them says anything about the driver, so `Describe` renders all three as
-`UnknownDescription` and `ShouldWarn` returns false for all three. An unknown must never raise the alarm that a
-measured FALSE does, or the alarm stops meaning anything.
+A null result means the backend supplied no threading capability value. `Describe` renders
+`UnknownDescription` for that result, and `ShouldWarn` returns false.
 
-**It is a hard no-op off Windows and off Direct3D11.** The guard returns before touching the device and before
-any Vortice type is named, so `Vortice.Direct3D11` never loads on macOS or Linux, and every failure path degrades
-to unknown rather than throwing. A diagnostic that can break device creation is worse than the problem it
-diagnoses.
+The Direct3D11 driver probe runs only on Windows for a Direct3D11 device. It returns no
+value when the query fails. Other backends can report their own capabilities. The headless
+native Vulkan candidate reports driver command lists and leaves concurrent creation unadvertised.
 
 ---
 
@@ -31610,6 +31616,35 @@ recording needs its own framebuffer bind. A depth clear against a colour-only ta
 `DepthAttachmentMissing` and `Command = "ClearDepthStencil"` on all three backends. Bind a target with the
 required attachment before retrying.
 
+On the native Vulkan candidate, bind the pipeline and framebuffer in either order. The draw checks the
+pair before opening rendering. A different number of colour attachments throws
+`GpuBoundFramebufferException` with `PipelineOutputsIncompatible`, `Command`, `PipelineColourCount`
+and `FramebufferColourCount`. A format mismatch carries `Command`, `ColourAttachmentIndex`,
+`PipelineFormat` and `FramebufferFormat`. The colour index is null for depth and a format is null
+for an absent attachment. Sampling a bound framebuffer attachment throws the same exception family
+with `AttachmentSampled`, `Command`, `Slot` and `Binding`.
+
+The draw also checks the resource sets the pipeline declares. A missing required set throws
+`GpuRecordingStateException` with `ResourceSetNotBound`. A set whose layout differs from the pipeline
+layout at its slot throws `ResourceSetIncompatible`. Both carry `Backend`, `Command` and `Slot`.
+The candidate performs these checks in every validation mode.
+
+Bind the vertex buffers for the graphics pipeline's input slots before drawing. The native Vulkan
+candidate throws `GpuRecordingStateException` with `VertexBufferNotBound`, `Backend`, `Command`
+and `Slot` when a required vertex slot is unbound. An indexed draw also needs an index buffer.
+Without it the candidate reports `IndexBufferNotBound`, `Backend` and `Command`.
+`SetIndexBuffer(buffer, format)` binds from the start of the buffer. Use `DrawIndexed`'s
+`indexStart` to select a subrange of indices. Each index plus the signed base vertex must
+refer to an element inside every bound per-vertex stream, including when the GPU writes the
+indices.
+
+When creating a graphics pipeline, the candidate matches the vertex entry point's user
+inputs to the layout by location and numeric class. A missing input or a mismatched type throws
+`ShaderValidationException` with `VertexInputMissing` or `VertexInputTypeMismatch`,
+`Label`, `Stage` and `Location`. Unused layout streams need no bind. A draw whose
+non-indexed vertex window or whose instance window exceeds the bound stream throws
+`GpuRecordingStateException` with `VertexFetchOutOfRange`, `Backend`, `Command` and `Slot`.
+
 ### Backend diagnostic settings refusals
 
 The native D3D11, Metal and Vulkan providers require their own frozen diagnostic settings for
@@ -31646,9 +31681,33 @@ See the [Metal refusal table](../KhaozEngine.Gpu.Metal/README.md#refusals) for e
 
 ### Native Vulkan creation and device refusals
 
-`VulkanBackendCreationRefusal` separates machine support, surface kind and native-loader failures. `LoaderUnavailable` retains the native cause. `VulkanInstanceRefusal` separates a null factory
-result from incompatible live and requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
-carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the call, result code and token.
+For both Vulkan providers, parameterless `CreateHeadless()` reports `MachineUnsupported` with
+`MissingRequirement` and `Probe` when the loader is missing, the instance-version query fails, or
+the loader cannot meet the Vulkan 1.3 floor. `CreateHeadless(settings)` reports a negative
+`vkEnumerateInstanceVersion` result as `NativeCallFailed` with `Call`, `ResultCode` and
+`ResultToken`. A missing version export or a reported version below 1.3 still gives
+`MachineUnsupported` with frozen settings. A loader missing `vkGetInstanceProcAddr` gives
+`MachineUnsupported` on either path. A successful version check can also produce that refusal
+if the loader lacks `vkCreateInstance`, `vkEnumerateInstanceExtensionProperties` or
+`vkEnumerateInstanceLayerProperties`. `MissingRequirement` names the missing command.
+
+`VulkanBackendCreationRefusal` separates machine support, surface kind and native-loader failures.
+Both providers supply `LoaderExceptionType` and `Probe` for `LoaderUnavailable`. The stock provider
+also attaches the load exception as `InnerException`. Use the structured identifiers when handling
+the refusal. `VulkanInstanceRefusal` separates a null factory result from incompatible live and
+requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
+carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.
+The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures and
+`CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
+carries `Call` and `CompletionFenceArmed` also carries `FenceHandle`.
+`VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
+`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
+on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features
+carry `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
+A validation sink call into its own device on the delivering thread, or a sink's request to destroy
+a device with busy validation delivery, throws `GpuRecordingStateException` with
+`ValidationSinkReentry`, `Backend` and `Command`. Operations called from a sink defer exit delivery
+to the next blocking boundary or teardown.
 `VulkanDeviceWiringRefusal.InstanceMissing` identifies the missing native object on a seam-built device.
 `VulkanValidationRefusal.StrictErrorLatched` carries the controlled site and first diagnostic with its message
 identifiers. `MessengerUnavailable` refuses a requested validation rung in CI without a native messenger and

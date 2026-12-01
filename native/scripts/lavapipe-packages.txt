@@ -1,0 +1,4 @@
+# package version sha256 snapshot-pool-url
+libvulkan1 1.3.275.0-1build1 ccf4fe8f4461442f27ea2494c7ae650b60bd396fec2688b0c44a27d66a222f74 https://snapshot.ubuntu.com/ubuntu/20261128T000000Z/pool/main/v/vulkan-loader/libvulkan1_1.3.275.0-1build1_amd64.deb
+mesa-vulkan-drivers 25.2.8-0ubuntu0.24.04.5 899f3708357e1cec871de41f34ab62303ea003f1fff2a41999b792af5e09e065 https://snapshot.ubuntu.com/ubuntu/20261128T000000Z/pool/main/m/mesa/mesa-vulkan-drivers_25.2.8-0ubuntu0.24.04.5_amd64.deb
+vulkan-validationlayers 1.3.275.0-1 3f5e9b53fbaabe32d770d3608912c04a33b8683385df9a5472fe062c16850746 https://snapshot.ubuntu.com/ubuntu/20261128T000000Z/pool/universe/v/vulkan-validationlayers/vulkan-validationlayers_1.3.275.0-1_amd64.deb

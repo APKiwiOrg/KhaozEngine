@@ -32,7 +32,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     {
         // glslang names a GLSL module's entry point "main", and slangc does the same for SPIR-V because the shader
         // build never passes -fvk-use-entrypoint-name. A UTF-8 literal so no marshalling happens per pipeline.
-        static ReadOnlySpan<byte> EntryPoint => "main\0"u8;
+        internal static ReadOnlySpan<byte> SpirvEntryPoint => "main\0"u8;
 
         const ColorComponentFlags AllChannels =
             ColorComponentFlags.RBit | ColorComponentFlags.GBit
@@ -130,7 +130,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             DynamicState[] dynamics = Dynamics();
             Format[] colourFormats = ColourFormats(spec);
 
-            fixed (byte* entry = EntryPoint)
+            fixed (byte* entry = SpirvEntryPoint)
             fixed (VertexInputBindingDescription* pBindings = bindings)
             fixed (VertexInputAttributeDescription* pAttributes = attributes)
             fixed (PipelineColorBlendAttachmentState* pBlends = blends)
@@ -254,7 +254,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public ulong CreateComputePipeline(ulong cache, in VulkanComputePipelineSpec spec)
         {
-            fixed (byte* entry = EntryPoint)
+            fixed (byte* entry = SpirvEntryPoint)
             {
                 var createInfo = new ComputePipelineCreateInfo(
                     sType: StructureType.ComputePipelineCreateInfo,

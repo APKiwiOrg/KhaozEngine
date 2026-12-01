@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>KhaozEngine.Native</PackageId>
+    <Version>$(KhaozEngineVersion)</Version>
+    <IsPackable>true</IsPackable>
+    <Description>Shared managed interop and prebuilt KhaozEngine native runtime for four desktop RIDs.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>false</IncludeSymbols>
+    <KhaozNativePython Condition="'$(KhaozNativePython)' == '' and '$(OS)' == 'Windows_NT'">python</KhaozNativePython>
+    <KhaozNativePython Condition="'$(KhaozNativePython)' == ''">python3</KhaozNativePython>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultItems>false</EnableDefaultItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="managed/*.cs" />
+    <InternalsVisibleTo Include="KhaozEngine.Native.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan" />
+    <InternalsVisibleTo Include="KhaozEngine.TestSupport.Native" />
+    <InternalsVisibleTo Include="NativeSmoke" />
+    <None Include="README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KhaozNativeStage)' != ''">
+    <None Include="$(KhaozNativeStage)/lib/linux-arm64/libkhaoz_native.so" Pack="true" PackagePath="runtimes/linux-arm64/native/" />
+    <None Include="$(KhaozNativeStage)/lib/linux-x64/libkhaoz_native.so" Pack="true" PackagePath="runtimes/linux-x64/native/" />
+    <None Include="$(KhaozNativeStage)/lib/osx-arm64/libkhaoz_native.dylib" Pack="true" PackagePath="runtimes/osx-arm64/native/" />
+    <None Include="$(KhaozNativeStage)/lib/win-x64/khaoz_native.dll" Pack="true" PackagePath="runtimes/win-x64/native/" />
+  </ItemGroup>
+  <Target Name="ValidateKhaozNativeStage" BeforeTargets="GenerateNuspec">
+    <Error Condition="'$(KhaozNativeStage)' == ''" Code="KHAOZ_STAGE_MISSING" Text="Set KhaozNativeStage to a verified four-RID native stage." />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="&quot;$(KhaozNativePython)&quot; -B scripts/check-stage.py &quot;$(KhaozNativeStage)&quot; --domains=&quot;$(KhaozNativeDomains)&quot;" />
+  </Target>
+</Project>

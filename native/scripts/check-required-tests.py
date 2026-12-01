@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""Refuse missing, skipped or failing managed native and CTest cases."""
+
+import argparse
+from collections import Counter
+import json
+import xml.etree.ElementTree as ET
+
+from native_source import NATIVE
+from native_stage import domain_set
+
+LOADER_CLASS = "KhaozEngine.Tests.Native.NativeLoaderTests."
+GPU_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests."
+TEXTURED_GOLDEN_IDENTITIES = {
+    "vulkan-textured-candidate": ("candidate", "CppVulkanProvider", "CppGpuDevice"),
+    "vulkan-textured-control": ("control", "VulkanBackendProvider", "VulkanGpuDevice"),
+}
+TEXTURED_GOLDEN_CASES = {
+    "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh",
+    "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders",
+}
+REQUIRED = {
+    "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
+    "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
+    "loader": {
+        LOADER_CLASS + case for case in (
+            "LoaderRefusesUninstalledLibrary",
+            "LoaderRefusesWhenHostResolutionFails",
+            "LoaderRefusesStaleAbi",
+            "LoaderRefusesMissingDiagnosticExport", "LoaderRefusesMissingAbiExport",
+            "LastErrorIsThreadLocal",
+            "GpuBindingsMatchNativeLayout",
+            "LastErrorIsValidUtf8",
+            "ChildResolvesStagedLibraryFromTestOutput",
+            'NativeGateHonorsOptIn(value: "0")',
+            'NativeGateHonorsOptIn(value: "1")',
+            "NativeGateHonorsOptIn(value: null)",
+            'DeferredNativeTheoryReportsFailure(source: "empty", installed: True)',
+            'DeferredNativeTheoryReportsFailure(source: "empty", installed: False)',
+            'DeferredNativeTheoryReportsFailure(source: "null", installed: True)',
+            'DeferredNativeTheoryReportsFailure(source: "throw", installed: False)',
+            "LoaderAcceptsCurrentAbi(flattened: True)",
+            "LoaderAcceptsCurrentAbi(flattened: False)",
+            "LayoutComparisonUsesNativeSizeAndOffsets(fixture: 0, matches: True)",
+            "LayoutComparisonUsesNativeSizeAndOffsets(fixture: 1, matches: False)",
+        )
+    },
+    "managed": set(),
+    "managed-gpu": {
+        GPU_CLASS + case for case in (
+            "HeadlessCreationUsesTheCandidate",
+            "ResourceSetCreatesGraphicsDescriptors",
+            'GraphicsLayoutRefusesWritableDescriptors(kind: StructuredBufferReadWrite)',
+            'GraphicsLayoutRefusesWritableDescriptors(kind: TextureReadWrite)',
+            "ResourceSetRefusesAWindowOutsideItsBuffer",
+            "ResourceSetReportsMissingBufferUsage",
+            "UniformLayoutRefusesNonUniformBufferWithControlReason",
+            "StorageLayoutRefusesUniformOnlyBufferWithControlReason",
+            "DynamicWritableLayoutReportsUniformOnlyOptionFirst",
+            "GraphicsLayoutRefusesComputeVisibility",
+            "CompiledGraphicsProgramCreatesShaderSet",
+            "RefusedLegacyShaderRequestsRemainObservable(compute: False)",
+            "RefusedLegacyShaderRequestsRemainObservable(compute: True)",
+            "RefusedCompiledComputeRequestRemainsObservable",
+            'CompiledGraphicsRejectsMalformedStage(length: 4, stage: "vertex")',
+            'CompiledGraphicsRejectsMalformedStage(length: 21, stage: "fragment")',
+            "BufferUploadAndReadbackUseTheCompletionFence",
+            "SampledTextureUploadReachesRgbaReadback",
+            "CheckerMipChainCanBeReadBack",
+            "GenerateMipmapsRequiresAnImageMipChain(usage: Sampled, levels: 1, staging: False)",
+            "GenerateMipmapsRequiresAnImageMipChain(usage: Staging, levels: 3, staging: True)",
+            "GenerateMipmapsRequiresAnOpenRecording",
+            "MipCreationRefusesArrayAndCubeViews(usage: Sampled | Cubemap | GenerateMipmaps, array: False)",
+            "MipCreationRefusesArrayAndCubeViews(usage: Sampled | GenerateMipmaps, array: True)",
+            "MipCreationRejectsCombinedStagingUsage",
+            "MipGenerationAcceptsControlProfiles(usage: GenerateMipmaps, levels: 7)",
+            "MipGenerationAcceptsControlProfiles(usage: Sampled | GenerateMipmaps, levels: 4)",
+            "MipGenerationAcceptsControlProfiles(usage: Sampled | RenderTarget | GenerateMipmaps, levels: 7)",
+            "MipGenerationAcceptsControlProfiles(usage: Sampled, levels: 7)",
+            "SamplerFactoryReportsInvalidEnumValues",
+            "CompiledGraphicsProgramCreatesPipeline",
+            "ClearOnlyFramebufferProducesReadbackPixels",
+            "NewColorAttachmentReadsAsTransparentBlack",
+            "FramebufferBindChecksRecordingAndDisposalBeforeTheArgument",
+            "FullscreenDrawUsesFramebufferViewportAndScissor",
+            "GraphicsDrawRefusesMissingRecordingPipelineAndFramebufferInOrder",
+            "DrawChecksFramebufferOutputsAndAcceptsEitherBindOrder",
+            "FullscreenDrawRestoresDynamicStateAcrossSwitches",
+            'DrawRefusesInvalidBoundResources(mode: "on", scenario: "missing", indexed: False)',
+            'DrawRefusesInvalidBoundResources(mode: "on", scenario: "missing", indexed: True)',
+            'DrawRefusesInvalidBoundResources(mode: "off", scenario: "missing", indexed: True)',
+            'DrawRefusesInvalidBoundResources(mode: "on", scenario: "layout", indexed: True)',
+            'DrawRefusesInvalidBoundResources(mode: "off", scenario: "layout", indexed: True)',
+            'DrawRefusesInvalidBoundResources(mode: "on", scenario: "attachment", indexed: True)',
+            'DrawRefusesInvalidBoundResources(mode: "off", scenario: "attachment", indexed: True)',
+            "CandidateVertexInputRefusesUnsupportedInstanceDivisors",
+            "BoundGeometryBuffersKeepTheMappedSubmitRefusal(role: VertexBuffer)",
+            "BoundGeometryBuffersKeepTheMappedSubmitRefusal(role: IndexBuffer)",
+            "VertexLayoutMatchesCompiledInputLocations(integer: False, reason: VertexInputMissing)",
+            "VertexLayoutMatchesCompiledInputLocations(integer: True, reason: VertexInputTypeMismatch)",
+            "IndexedDrawRefusesAnInstanceWindowPastItsStream",
+            "DrawRefusesAVertexWindowPastItsStream",
+            "IndexedInstancesReadTheirVertexAndIndexWindows(format: UInt16)",
+            "IndexedInstancesReadTheirVertexAndIndexWindows(format: UInt32)",
+            'IndexedDrawRefusesMissingGeometry(missing: "index")',
+            'IndexedDrawRefusesMissingGeometry(missing: "vertex")',
+            "GeometryDepthTestKeepsTheNearTriangle(nearFirst: False)",
+            "GeometryDepthTestKeepsTheNearTriangle(nearFirst: True)",
+            'DrawRefusesInvalidBoundResources(mode: "on", scenario: "layout", indexed: False)',
+            'DrawRefusesInvalidBoundResources(mode: "on", scenario: "attachment", indexed: False)',
+            'DrawRefusesInvalidBoundResources(mode: "off", scenario: "missing", indexed: False)',
+            'DrawRefusesInvalidBoundResources(mode: "off", scenario: "layout", indexed: False)',
+            'DrawRefusesInvalidBoundResources(mode: "off", scenario: "attachment", indexed: False)',
+            'DynamicOffsetRefusalAllowsACorrectedDraw(scenario: "missing")',
+            'DynamicOffsetRefusalAllowsACorrectedDraw(scenario: "alignment")',
+            'DynamicOffsetRefusalAllowsACorrectedDraw(scenario: "range")',
+            "FramebufferDuplicateIdentifiesSlotAndTextureToken",
+            "SingleSampleAttachmentProfileRejectsMultisampling",
+            "FramebufferShapeRefusalIdentifiesTheMismatchedAttachment",
+            "GraphicsPipelineRefusesMismatchedCompiledBindings",
+            "MappedBufferReadbackRefusesWithBothModes",
+            "MappedBufferCopyAndUpdatesReportTheUsingCommand",
+            "FencedTextureReadMapRefusesUnsignaledFence",
+            "MappedTextureRefusalsBelongToTheCopyAndSubmitOperations",
+            "CopyRejectsAResourceOwnedByAnotherCandidateDevice",
+            "RecordedResourcesSurviveWrapperDisposal",
+            "UnsupportedFeatureRefusesWithTheFeatureName",
+            "RefusedPinnedAdapterCarriesItsKey",
+            "FragmentStorageLimitMatchesTheControlOnThePinnedAdapter",
+            'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "command-list", parameter: "cl")',
+            'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "single-fence", parameter: "fence")',
+            'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "fence-span", parameter: "completions")',
+            'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "readback", parameter: "completion")',
+            'CandidateAcceptsTheSharedAdapterSelector(selector: "0")',
+            'CandidateAcceptsTheSharedAdapterSelector(selector: "discrete")',
+            'CandidateAcceptsTheSharedAdapterSelector(selector: "integrated")',
+            'CandidateAcceptsTheSharedAdapterSelector(selector: "cpu")',
+            'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing")',
+            'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "stale")',
+            'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-pipeline-export")',
+            'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-driver-loader")',
+            'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-loader-bootstrap")',
+        )
+    },
+    "managed-gpu-wait": {
+        GPU_CLASS + case for case in (
+            "InconclusiveWaitPreservesWorkForTheNextDrain",
+            "GraphicsPipelineReportsStageResourceLimit",
+            "GraphicsPipelineReportsColorAttachmentBlendFormat",
+            "UnusedVertexLayoutStreamDoesNotRequireABuffer(sameStream: False)",
+            "UnusedVertexLayoutStreamDoesNotRequireABuffer(sameStream: True)",
+            'VertexLayoutRefusalNamesThePortabilityRule(stride: 36, feature: "minVertexInputBindingStrideAlignment")',
+            'VertexLayoutRefusalNamesThePortabilityRule(stride: 16, feature: "vertexAttributeAccessBeyondStride")',
+            "GraphicsPipelineRefusesMultisamplingOnCapableAdapter",
+            "GraphicsPipelineRequiresSameDepthAttachmentUsageAsTextures",
+            "AttachmentUsageProfileDistinguishesSamplingAndUnreportedSupport",
+            "FramebufferBoundsIdentifyRequestedCountAndExtent",
+            "PreciseVertexProgramRefusesMissingFloatControls",
+            "ShaderCompilationDoesNotBlockFencePolling",
+            "ParkedDescriptorAllocationLeavesQueueOperationsAvailable",
+            "PreciseGraphicsProgramDeclaresModeOnlyInVertexModule",
+            "ModuleCreationFailureReportsDriverResultAndAllowsRetry",
+            "LatchedDeviceLossWinsOverModuleCreationFailure",
+            "ChildDisposalSurvivesFailedDeviceTeardown",
+            "OrdinaryTextureReadMapDrainsSubmittedWork",
+            "IdleTextureWriteMapDoesNotDrainUnrelatedWork",
+            "InUseTextureWriteMapWaitsOnlyForItsLastSubmission",
+            "SignaledTextureFenceMapsWhileAnotherDrainWaits",
+            "TextureRemapReportsBothModesWhileSubmissionOwnsDevice",
+            'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "foreign")',
+            'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "stale")',
+            'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "unaligned")',
+            "ZeroEnumeratedDevicesCarryTheCount",
+            "DeviceCreationFailureReportsTheDriverCallAndResult",
+            'InstanceVersionRefusalsMatchControl(scenario: "version-select-negative")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-select-missing")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-select-low")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-fallback-negative")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-negative")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-missing")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-low")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-select-missing-create")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-select-missing-extensions")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-missing-create")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-missing-extensions")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-globals-create-failure")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-omit-layers")',
+            "IneligibleDevicesCarryTheCandidateDiagnostics",
+            "FixtureReportsTheBelowThreeFragmentStorageLimit",
+            "GenerateMipmapsRefusesPlainSampledImageWithoutLinearBlits",
+            "MipCreationRefusesMultisampling",
+            "MipCreationRefusesUnavailableAdapterFeatures(feature: 35)",
+            "MipCreationRefusesUnavailableAdapterFeatures(feature: 36)",
+            "MipCreationRefusesUnavailableAdapterFeatures(feature: 38)",
+            "MipCreationRefusesUnavailableAdapterFeatures(feature: 39)",
+            'ValidationModesControlLayerFeaturesAndStrictDiagnostics(mode: "off")',
+            'ValidationModesControlLayerFeaturesAndStrictDiagnostics(mode: "on")',
+            'ValidationModesControlLayerFeaturesAndStrictDiagnostics(mode: "sync")',
+            'ValidationModesControlLayerFeaturesAndStrictDiagnostics(mode: "strict")',
+        )
+    },
+    "managed-gpu-render": {
+        "KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage",
+    },
+    "ctest-gpu-abi": set(),
+    "ctest-gpu": set(),
+    "ctest": {"abi.AbiHeaderIsC11", "khaoz_native_abi"},
+}
+
+
+def domain_ctest_names(domains, native):
+    required = set()
+    for domain in domain_set(domains):
+        declaration = native / "ci" / "required-ctest" / f"{domain}.txt"
+        names = (line.strip() for line in declaration.read_text(encoding="utf-8").splitlines())
+        required.update(name for name in names if name and not name.startswith("#"))
+    return required
+
+
+def gpu_ctest_groups(native):
+    names = domain_ctest_names("gpu", native)
+    abi = {name for name in names if name.startswith("gpu.Abi.")}
+    driver = {name for name in names if name.startswith(("gpu.Device.", "gpu.Wait."))}
+    if not abi or not driver:
+        raise ValueError("GPU required CTest roster needs both ABI and driver cases")
+    if len(abi) + len(driver) != len(names):
+        raise ValueError("GPU required CTest roster contains an unrecognised case group")
+    return abi, driver
+
+
+def check_textured_golden_proof(root, identity):
+    prefix = "KE_TEXTURED_GOLDEN_PROOF "
+    for result in root.findall(".//{*}UnitTestResult"):
+        name = result.attrib["testName"]
+        if name not in TEXTURED_GOLDEN_CASES:
+            raise ValueError(f"Unexpected textured golden result: {name}")
+        stdout = result.findtext(".//{*}StdOut", "")
+        proofs = [line.strip().removeprefix(prefix) for line in stdout.splitlines() if line.strip().startswith(prefix)]
+        if len(proofs) != 1:
+            raise ValueError(f"Expected one Vulkan device proof for {name}")
+        proof = json.loads(proofs[0])
+        if not isinstance(proof, dict) or tuple(proof.get(key) for key in ("mode", "provider", "device")) != identity:
+            raise ValueError(f"Unexpected Vulkan provider or device for {name}")
+        adapter = proof.get("adapter")
+        if not isinstance(adapter, str) or "llvmpipe" not in adapter.casefold() or proof.get("software_adapter") is not True:
+            raise ValueError(f"Expected the pinned llvmpipe adapter for {name}")
+        errors = proof.get("validation_errors")
+        if (proof.get("validation_armed") is not True or proof.get("disposed") is not True
+                or type(errors) is not int or errors != 0):
+            raise ValueError(f"Expected armed validation with a clean teardown for {name}")
+
+
+def check_results(root, suite, domains="", native=NATIVE):
+    if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
+        counters = root.find(".//{*}Counters")
+        results = [(result.attrib["testName"], result.get("outcome") == "Passed")
+                   for result in root.findall(".//{*}UnitTestResult")]
+        if counters is None or len(results) != int(counters.attrib["total"]):
+            raise ValueError("TRX total does not match the recorded results")
+    else:
+        results = [(case.attrib["name"], case.get("status") == "run"
+                    and not any(case.find(outcome) is not None for outcome in ("failure", "skipped", "error")))
+                   for case in root.findall(".//testcase")]
+
+    if not results:
+        raise ValueError("No native test cases executed")
+
+    required = REQUIRED[suite]
+    if suite == "ctest":
+        selected = domain_set(domains)
+        required = required | domain_ctest_names(";".join(name for name in selected if name != "gpu"), native)
+        if "gpu" in selected:
+            abi, _ = gpu_ctest_groups(native)
+            required = required | abi
+    elif suite in ("ctest-gpu-abi", "ctest-gpu"):
+        abi, driver = gpu_ctest_groups(native)
+        required = abi if suite == "ctest-gpu-abi" else driver
+    counts = Counter(name for name, _ in results)
+    missing = sorted(name for name in required if counts[name] != 1)
+    failed = sorted(name for name, passed in results if not passed)
+    if missing or failed or len(results) < len(required):
+        raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
+    if suite in TEXTURED_GOLDEN_IDENTITIES:
+        check_textured_golden_proof(root, TEXTURED_GOLDEN_IDENTITIES[suite])
+    return len(results)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("results")
+    parser.add_argument("--suite", choices=REQUIRED, required=True)
+    parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
+    args = parser.parse_args()
+    if args.domains and args.suite != "ctest":
+        parser.error("--domains requires the ctest suite")
+    try:
+        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains)
+    except (OSError, ET.ParseError, KeyError, ValueError) as error:
+        parser.exit(1, f"Native test gate refused: {error}\n")
+    print(f"Verified {count} passing {args.suite} cases, including all required cases")
+
+
+if __name__ == "__main__":
+    main()

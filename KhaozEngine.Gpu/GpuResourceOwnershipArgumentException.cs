@@ -18,6 +18,15 @@ public sealed class GpuResourceOwnershipArgumentException : ArgumentException
     /// <summary>The resource kind reported by the refusing validator, when relevant to the reason.</summary>
     public string? ResourceKind { get; init; }
 
+    /// <summary>The native resource handle when supplied by the backend.</summary>
+    public ulong? ResourceHandle { get; init; }
+
+    /// <summary>The expected native owner when supplied by the backend.</summary>
+    public ulong? ExpectedOwner { get; init; }
+
+    /// <summary>The actual native owner when supplied by the backend.</summary>
+    public ulong? ActualOwner { get; init; }
+
     /// <summary>The context reported by the refusing validator, when relevant to the reason.</summary>
     public string? Context { get; init; }
 

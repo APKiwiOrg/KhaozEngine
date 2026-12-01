@@ -1,0 +1,153 @@
+#include "device.hpp"
+
+#include <algorithm>
+
+namespace khaoz::vulkan {
+namespace {
+
+constexpr VkAccessFlags2 graphics_reads = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                                          VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT;
+
+void order_graphics_before_copy(const VolkDeviceTable& api, VkCommandBuffer commands, const buffer& target,
+                                const VkBufferCopy& write) {
+    constexpr auto graphics_usage = gpu::abi_u32(KHAOZ_GPU_BUFFER_UNIFORM) |
+                                    gpu::abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ) |
+                                    gpu::abi_u32(KHAOZ_GPU_BUFFER_VERTEX) | gpu::abi_u32(KHAOZ_GPU_BUFFER_INDEX);
+    if ((target.usage & graphics_usage) == 0)
+        return;
+
+    auto access = info<VkBufferMemoryBarrier2>(VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2);
+    access.srcStageMask = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
+    access.srcAccessMask = graphics_reads;
+    access.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    access.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    access.srcQueueFamilyIndex = access.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    access.buffer = target.handle;
+    access.offset = write.dstOffset;
+    access.size = write.size;
+    auto dependency = info<VkDependencyInfo>(VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
+    dependency.bufferMemoryBarrierCount = 1;
+    dependency.pBufferMemoryBarriers = &access;
+    api.vkCmdPipelineBarrier2(commands, &dependency);
+}
+
+} // namespace
+
+recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
+    auto desc = info<VkCommandPoolCreateInfo>(VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
+    desc.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    desc.queueFamilyIndex = owner.physical.queue_family;
+    VkCommandPool pool{};
+    check(owner.api.vkCreateCommandPool(owner.handle, &desc, nullptr, &pool),
+          {"vkCreateCommandPool", "Could not create a command pool"});
+    try {
+        auto allocate = info<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
+        allocate.commandPool = pool;
+        allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocate.commandBufferCount = 1;
+        check(owner.api.vkAllocateCommandBuffers(owner.handle, &allocate, &commands),
+              {"vkAllocateCommandBuffers", "Could not allocate a command buffer"});
+        auto begin = info<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        check(owner.api.vkBeginCommandBuffer(commands, &begin),
+              {"vkBeginCommandBuffer", "Could not begin an upload or transfer recording"});
+    } catch (...) {
+        owner.api.vkDestroyCommandPool(owner.handle, pool, nullptr);
+        throw;
+    }
+    pool_ = pool;
+}
+
+recording::~recording() { owner_.api.vkDestroyCommandPool(owner_.handle, pool_, nullptr); }
+
+void recording::retain(std::shared_ptr<const void> resource) { retained_resources_.insert(std::move(resource)); }
+
+void recording::end() {
+    finish_rendering();
+    layouts_.restore(commands);
+    check(owner_.api.vkEndCommandBuffer(commands), {"vkEndCommandBuffer", "Could not seal a transfer recording"});
+}
+
+void recording::copy(const std::shared_ptr<buffer>& source, uint32_t source_offset,
+                     const std::shared_ptr<buffer>& target, uint32_t target_offset, uint32_t length) {
+    finish_rendering();
+    buffers.insert({source, target});
+    const VkBufferCopy range{source_offset, target_offset, length};
+    order_graphics_before_copy(owner_.api, commands, *target, range);
+    owner_.api.vkCmdCopyBuffer(commands, source->handle, target->handle, 1, &range);
+
+    transfer_barrier();
+}
+
+void recording::transfer_barrier() {
+    auto access = info<VkMemoryBarrier2>(VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
+    access.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    access.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    access.dstStageMask =
+        VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_HOST_BIT | VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
+    access.dstAccessMask =
+        VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_HOST_READ_BIT | graphics_reads;
+    auto dependency = info<VkDependencyInfo>(VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
+    dependency.memoryBarrierCount = 1;
+    dependency.pMemoryBarriers = &access;
+    owner_.api.vkCmdPipelineBarrier2(commands, &dependency);
+}
+
+namespace {
+
+constexpr uint32_t chunk_bytes = 256 * 1024;
+
+} // namespace
+
+std::shared_ptr<buffer> device::acquire_upload(uint32_t length) {
+    if (length <= chunk_bytes) {
+        std::lock_guard retirement(retirement_mutex_);
+        if (free_upload_count_ != 0)
+            return std::move(free_uploads_[--free_upload_count_]);
+    }
+    return std::make_shared<buffer>(allocator, buffer_allocation{std::max(chunk_bytes, length), 0, true});
+}
+
+void device::recycle_upload(std::shared_ptr<buffer>& chunk) noexcept {
+    if (chunk->size != chunk_bytes)
+        return;
+    std::lock_guard retirement(retirement_mutex_);
+    if (free_upload_count_ < free_uploads_.size())
+        free_uploads_[free_upload_count_++] = std::move(chunk);
+}
+
+void recording::recycle_uploads() noexcept {
+    for (auto& chunk : upload_chunks_)
+        owner_.recycle_upload(chunk);
+}
+
+uint32_t recording::stage(std::span<const std::byte> data, uint32_t alignment) {
+    const auto length = static_cast<uint32_t>(data.size());
+    const auto mask = uint64_t{alignment - 1};
+    const uint64_t aligned = (uint64_t{upload_offset_} + mask) & ~mask;
+    uint32_t start{};
+    if (upload_chunks_.empty() || aligned + length > upload_chunks_.back()->size) {
+        upload_chunks_.emplace_back();
+        try {
+            upload_chunks_.back() = owner_.acquire_upload(length);
+        } catch (...) {
+            upload_chunks_.pop_back();
+            throw;
+        }
+        upload_offset_ = 0;
+    } else {
+        start = static_cast<uint32_t>(aligned);
+    }
+
+    upload_chunks_.back()->write(start, data.data(), length);
+    upload_offset_ = start + length;
+    return start;
+}
+
+void recording::upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length) {
+    // MoltenVK can return inline-update allocations after the timeline signals.
+    const auto start = stage({static_cast<const std::byte*>(data), length}, 4);
+    copy(upload_chunks_.back(), start, target, offset, length);
+}
+
+} // namespace khaoz::vulkan

@@ -188,6 +188,10 @@
   <ItemGroup>
     <Compile Include="../test-shared/CapacityDemandProbe.cs" Link="Shared/CapacityDemandProbe.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
+  </ItemGroup>
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
   <Import Project="../test-shared/AllocationMeasurement.props" />
   <ItemGroup>
     <Compile Include="../test-shared/D3D11CompileQuiesce.cs" Link="Shared/D3D11CompileQuiesce.cs" />

@@ -424,9 +424,10 @@ dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each native RID job runs the listed projects with `KE_NATIVE_TESTS=1` and
-`Category=Native`, using its staged shipping library. An empty registration runs no managed
-tests. Each listed project must produce a passing, nonempty result with no skips. The loader
-suite additionally requires its named cases.
+`Category=Native&VulkanFixture!=Required`, using its staged shipping library. The Linux Vulkan
+candidate gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture.
+An empty registration runs no managed tests. Each listed project must produce a passing, nonempty
+result with no skips. The loader suite additionally requires its named cases.
 
 ## Verified staging and packaging
 

@@ -344,6 +344,23 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=names[1]), suite)
 
+    def test_registered_project_leaves_vulkan_fixture_cases_to_the_candidate_gate(self):
+        run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
+
+        def vstest(args, **_):
+            clauses = set(args[args.index("--filter") + 1].split("&"))
+            report = results("managed", ["shipping library case"])
+            if "VulkanFixture!=Required" not in clauses:
+                report.find("Counters").set("total", "2")
+                ET.SubElement(report, "UnitTestResult", testName="Vulkan fixture case", outcome="Failed")
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(report).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=vstest):
+            root = Path(temp)
+            run_managed(["KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"], root, root)
+
     def test_added_area_drives_lint_prerequisites_and_sanitizer_configuration(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         lint = workflow.split("\n  native-lint:\n", 1)[1].split("\n  ci-passed:\n", 1)[0]

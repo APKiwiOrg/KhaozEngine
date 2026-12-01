@@ -129,14 +129,37 @@ def write_solution(path, selected):
     tree.write(path, encoding='utf-8')
 
 
-def unchanged_native_inputs(base):
-    if not re.fullmatch(r"[0-9a-f]{40}", base):
+def git_lines(*arguments):
+    result = subprocess.run(['git', *arguments], cwd=ROOT, capture_output=True, text=True)
+    return result.stdout.splitlines() if result.returncode == 0 else []
+
+
+def native_comparison_base(pull_request_base, event, reason):
+    if event == 'push':
+        # The pinned scope action exposes the selected passing commit as a seven-character abbreviation.
+        match = re.fullmatch(
+            r'[1-9][0-9]* files? changed since the last passing run \(([0-9a-f]{7})\)\. Segments: .+', reason,
+        )
+        if not match:
+            return None
+        commits = git_lines('rev-parse', f'--disambiguate={match[1]}')
+        if len(commits) != 1:
+            return None
+        base, = commits
+        return base if git_lines('merge-base', base, 'HEAD') == [base] else None
+
+    if not re.fullmatch(r'[0-9a-f]{40}', pull_request_base):
+        return None
+    bases = git_lines('merge-base', '--all', pull_request_base, 'HEAD')
+    return bases[0] if len(bases) == 1 else None
+
+
+def unchanged_native_inputs(pull_request_base, event, reason):
+    base = native_comparison_base(pull_request_base, event, reason)
+    if base is None:
         return False
-    resolved = subprocess.run(
-        ["git", "rev-parse", "--verify", f"{base}:native"], cwd=ROOT, capture_output=True, text=True,
-    )
-    current = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD:native"], cwd=ROOT, text=True)
-    return resolved.returncode == 0 and resolved.stdout == current
+    trees = git_lines('rev-parse', '--verify', f'{base}:native')
+    return bool(trees) and trees == git_lines('rev-parse', '--verify', 'HEAD:native')
 
 
 def main():
@@ -146,7 +169,9 @@ def main():
     parser.add_argument('--solutions', type=Path, help='Write solutions into this directory')
     parser.add_argument('--include-candidate-gate', action='store_true',
                         help='Include extra build roots for the Product CI Vulkan candidate gate')
-    parser.add_argument('--native-base', default='', help='Event base commit for native stage reuse')
+    parser.add_argument('--native-base', default='', help='Pull request base commit for native stage reuse')
+    parser.add_argument('--scope-event', default='', help='Event passed to the pinned scope action')
+    parser.add_argument('--scope-reason', default='', help='Reason emitted by the pinned scope action')
     args = parser.parse_args()
 
     try:
@@ -164,7 +189,7 @@ def main():
         native_projects = set(managed_projects(ROOT))
         if unknown := native_projects - graph.keys():
             raise ValueError(f'Registered native test projects missing from the inventory: {sorted(unknown)}')
-        native_projects.add('native/KhaozEngine.Native.csproj')
+        native_projects.update(project for project in graph if project.startswith('native/'))
         valid_rules = audit_rules(manifest, graph, full)
         selected = manifest if full else set(segments)
         tests = sorted({root for name in selected if manifest[name]['role'] == 'test'
@@ -174,8 +199,10 @@ def main():
         candidate, = manifest['compile-vulkan-candidate-tests']['roots']
         native_selected = bool(native_projects.intersection(build) or candidate in build)
         render = 'render' in selected
-        candidate_gate = native_selected or render
-        native_build = candidate_gate and (not render or not unchanged_native_inputs(args.native_base))
+        candidate_gate = full or native_selected or render
+        native_build = full or native_selected or (render and not unchanged_native_inputs(
+            args.native_base, args.scope_event, args.scope_reason,
+        ))
         if native_selected or (args.include_candidate_gate and candidate_gate):
             build = sorted(set(build) | {candidate, *manifest['render']['roots']})
         if args.solutions:

@@ -12,10 +12,10 @@ Use CMake 3.28 or newer, Ninja and Python 3.12 or newer. Configure and build on 
 matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified builds read
 native inputs from the current commit. In the example, `native_build` is an absolute path
 to a new directory. The shipping build matrix and toolchains come from
-[`ci/build-recipe.json`](ci/build-recipe.json). Qualified staging checks the recorded compiler,
-CMake, Ninja and build image against that recipe. The pinned Linux images specify exact tool
-versions. The hosted macOS and Windows lanes record the runner image version and use the recipe's
-compiler, generator and version rules for the rolling runner tools.
+[`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact CMake and Ninja
+versions from SHA-256-pinned release archives on every shipping RID. Qualified staging compares
+the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
+compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
@@ -209,8 +209,9 @@ in separate processes with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate` or `co
 Each test pins the adapter, verifies the concrete provider and device and counts validation
 errors through device teardown. The lavapipe result gate requires both named passing results
 and the corresponding Vulkan evidence in their TRX outputs. Changes selected by the render segment
-require these two processes. With unchanged native inputs, the gate runs the current managed scene
-and trace tests against the verified Linux x64 asset from a prior four-RID stage. A run that builds
+require these two processes. Partial scene scopes can use the verified Linux x64 asset from a
+prior four-RID stage when the native inputs match the scope baseline and the scope selects no native
+projects or tests. The gate always runs the current managed scene and trace tests. A run that builds
 native code also repeats the candidate test against the dedicated ASan and UBSan library and retains
 all three TRX results.
 

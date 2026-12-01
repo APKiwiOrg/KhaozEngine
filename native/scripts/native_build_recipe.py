@@ -31,7 +31,7 @@ def toolchain_mismatch(expected, recorded):
 def shipping_matrix(recipe):
     rows = []
     for rid, settings in recipe["shipping"].items():
-        fields = {name: value for name, value in settings.items() if name != "toolchain"}
+        fields = {name: value for name, value in settings.items() if name not in {"toolchain", "build_tools"}}
         if rid.startswith("linux-"):
             fields["image"] = settings["toolchain"]["image"]
         rows.append({"rid": rid, **fields})

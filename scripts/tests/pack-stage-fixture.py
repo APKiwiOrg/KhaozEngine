@@ -46,6 +46,10 @@ def write_stage(repo, stage, fault=""):
         entries[rid]["toolchain"]["image"] = "quay.io/pypa/manylinux_2_28_aarch64@sha256:" + "0" * 64
     elif fault == "wrong-compiler":
         entries[rid]["toolchain"]["compiler_version"] = "99.2.1"
+    elif fault == "wrong-cmake":
+        entries["osx-arm64"]["toolchain"]["cmake_version"] = "4.3.0"
+    elif fault == "wrong-ninja":
+        entries["win-x64"]["toolchain"]["generator_version"] = "1.12.1"
     elif fault == "stale-inputs":
         for entry in entries.values():
             entry["source"]["native_inputs"] = "0" * 40

@@ -13,7 +13,7 @@ from native_stage import LIBRARIES, domain_set, sha256
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands
 
 
-def build_qualified(rid, preset, build, domains, native=NATIVE):
+def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake", ninja=None):
     source = source_identity(native)
     if rid == "win-x64" and (os.environ.get("CL") or os.environ.get("_CL_")):
         raise ValueError("MSVC environment options are absent from the Ninja compile commands")
@@ -22,16 +22,18 @@ def build_qualified(rid, preset, build, domains, native=NATIVE):
     snapshot = export_snapshot(native, source["commit"], build / "source")
     tracked = committed_files(native, source["commit"])
     verify_contents(snapshot.parent, tracked)
-    subprocess.run(["cmake", "--preset", preset, "-B", str(build),
-                    f"-DKHAOZ_NATIVE_DOMAINS={';'.join(domains)}",
-                    "-DCMAKE_SUPPRESS_REGENERATION=ON"], cwd=snapshot, check=True)
+    configure = [cmake, "--preset", preset, "-B", str(build), f"-DKHAOZ_NATIVE_DOMAINS={';'.join(domains)}",
+                 "-DCMAKE_SUPPRESS_REGENERATION=ON"]
+    if ninja is not None:
+        configure.append(f"-DCMAKE_MAKE_PROGRAM:FILEPATH={ninja.as_posix()}")
+    subprocess.run(configure, cwd=snapshot, check=True)
     commands = shipping_compile_commands(build)
     for command in commands:
         translation_unit = (Path(command["directory"]) / command["file"]).resolve()
         if not translation_unit.is_relative_to(build):
             raise ValueError(f"Native compile source is outside the qualified build: {translation_unit}")
     flags = audit_target_flags(rid, commands)
-    subprocess.run(["cmake", "--build", str(build)], cwd=snapshot, check=True)
+    subprocess.run([cmake, "--build", str(build)], cwd=snapshot, check=True)
     verify_contents(snapshot.parent, tracked)
     if shipping_compile_commands(build) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
@@ -52,9 +54,11 @@ def main():
     parser.add_argument("preset")
     parser.add_argument("build", type=Path)
     parser.add_argument("--domains", default="")
+    parser.add_argument("--cmake", default="cmake")
+    parser.add_argument("--ninja", type=Path)
     args = parser.parse_args()
     try:
-        build_qualified(args.rid, args.preset, args.build, domain_set(args.domains))
+        build_qualified(args.rid, args.preset, args.build, domain_set(args.domains), cmake=args.cmake, ninja=args.ninja)
     except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Native build refused: {error}\n")
 

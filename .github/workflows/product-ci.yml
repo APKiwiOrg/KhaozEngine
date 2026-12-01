@@ -60,9 +60,11 @@ jobs:
           SCOPE_REASON: ${{ steps.scope.outputs.reason }}
           TESTED: ${{ steps.tested.outputs.reuse }}
           TESTED_RUN: ${{ steps.tested.outputs.run-url }}
-          NATIVE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          SCOPE_EVENT: ${{ github.event_name }}
         run: |
-          plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --native-base "$NATIVE_BASE" --include-candidate-gate)
+          plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
+            --native-base "$PR_BASE" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON")
           echo "$SCOPE_REASON"
           jq . <<< "$plan"
           {
@@ -330,29 +332,44 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+      - id: tools
+        name: Install and verify recipe build tools
+        shell: bash
+        run: python -B native/scripts/install-build-tools.py "$RID" "$RUNNER_TEMP/native-build-tools" >> "$GITHUB_OUTPUT"
       - name: Build and test Linux
         if: runner.os == 'Linux'
         shell: bash
         env:
           IMAGE: ${{ matrix.image }}
           BUILD_PYTHON: ${{ matrix.python }}
+          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
         run: |
-          docker run --rm -v "$PWD:/src" -w /src/native -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON "$IMAGE" bash -euxo pipefail -c '
+          docker run --rm -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE "$IMAGE" bash -euxo pipefail -c '
             bash scripts/install-linux-build-packages.sh "$DOMAINS"
             build="$PWD/out/build/$PRESET"
-            "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS"
+            "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
+              --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
             cd "$build/source/native"
-            ctest -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
+            "$CTEST_EXE" -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
           '
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "$IMAGE"
       - name: Build and test macOS
         if: runner.os == 'macOS'
         shell: bash
+        env:
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
         run: |
-          python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS"
+          python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS" \
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
           build="$PWD/$BUILD_DIR"
-          (cd "$build/source/native" && ctest -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml")
+          (cd "$build/source/native" && "$CTEST_EXE" -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml")
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "${ImageOS:?} ${ImageVersion:?}"
       - name: Build and test Windows
@@ -363,17 +380,21 @@ jobs:
           CXX: ${{ matrix.cxx }}
           MSVC_ARCH: ${{ matrix.msvc_arch }}
           MSVC_COMPONENT: ${{ matrix.msvc_component }}
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
             -requires $env:MSVC_COMPONENT -property installationPath
           & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch $env:MSVC_ARCH -HostArch $env:MSVC_ARCH -SkipAutomaticLocation
-          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS"
+          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
+            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE
           $build = Join-Path $PWD $env:BUILD_DIR
           $ctestResults = Join-Path $build "ctest.xml"
           Push-Location (Join-Path $build "source/native")
-          ctest -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
+          & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS"
 
@@ -687,6 +708,10 @@ jobs:
             python3 -B native/scripts/check-required-tests.py "$results/textured-$provider.trx" \
               --suite "vulkan-textured-$provider"
           done
+      - name: Install and verify recipe build tools
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          python3 -B native/scripts/install-build-tools.py linux-x64 "$RUNNER_TEMP/native-build-tools" --github-path "$GITHUB_PATH"
       - name: Build native GPU sanitizer binaries
         if: needs.scope.outputs.native == 'true'
         run: |
@@ -758,6 +783,9 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Install and verify recipe build tools
+        run: |
+          python3 -B native/scripts/install-build-tools.py linux-x64 "$RUNNER_TEMP/native-build-tools" --github-path "$GITHUB_PATH"
       - name: Install LLVM tools
         run: |
           sudo apt-get update
@@ -773,6 +801,7 @@ jobs:
           python3 -B native/scripts/test_floor_audit.py
           python3 -B native/scripts/test_stage_qualification.py
           python3 -B native/scripts/test_native_ci.py
+          python3 -B native/scripts/test_native_build_tools.py
       - name: Check first-party compile commands and sources
         working-directory: native
         run: |

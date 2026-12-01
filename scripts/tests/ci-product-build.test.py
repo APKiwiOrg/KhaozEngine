@@ -113,6 +113,94 @@ def check_tooling_and_census_routes(matcher, rules):
     assert not problems, '\n'.join(problems)
 
 
+def product_scope_plan(decision, event, before, checkout=None):
+    workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
+    step = workflow.split('      - name: Resolve build and test roots\n', 1)[1].split('\n      - ', 1)[0]
+    assign = textwrap.dedent(step.split('        run: |\n', 1)[1]).split('\necho "$SCOPE_REASON"', 1)[0]
+    env = {
+        **os.environ, 'FULL': str(decision.full).lower(), 'SEGMENTS': json.dumps(decision.segments),
+        'SCOPE_REASON': decision.reason, 'SCOPE_EVENT': event, 'NATIVE_BASE': before, 'PR_BASE': '',
+    }
+    if checkout is not None:
+        env.update(GIT_DIR=str(checkout / '.git'), GIT_WORK_TREE=str(checkout))
+    output = subprocess.check_output(['bash', '-ec', assign + '\nprintf "%s\n" "$plan"'],
+                                     cwd=ROOT, env=env, text=True)
+    return json.loads(output)
+
+
+def check_candidate_native_plans(matcher, rules, scratch):
+    proof = 'KhaozEngine.Render.Tests/Gpu/TexturedGoldenVulkanRun.cs'
+    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    failures = []
+    for label, paths in (
+        ('workflow-only full run', ['.github/workflows/product-ci.yml']),
+        ('render plus native loader test', [proof, 'KhaozEngine.Native.Tests/NativeLoaderTests.cs']),
+    ):
+        full, tokens, _ = matcher.select(rules, paths)
+        result = plan(full, tokens, scratch, head)
+        if not result['native'] or not result['candidate']:
+            failures.append(f'{label} lost native validation')
+
+    checkout = scratch / 'failed-push'
+    checkout.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(checkout), '-c', 'user.name=Fixture',
+                                        '-c', 'user.email=fixture@example.test', '-c', 'core.hooksPath=/dev/null',
+                                        '-c', 'commit.gpgSign=false', *args])
+
+    def change(path, contents):
+        file = checkout / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(contents)
+        git('add', path)
+        git('commit', '-qm', contents)
+        return git('rev-parse', 'HEAD').decode().strip()
+
+    git('init', '-q')
+    projects = subprocess.check_output(['git', 'ls-files', '--', '*.csproj'], cwd=ROOT, text=True).splitlines()
+    for project in projects:
+        entry = checkout / project
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.touch()
+    git('add', *projects)
+    passing = change('native/fixture.txt', 'passing native inputs')
+    before = change('native/fixture.txt', 'unvalidated native inputs')
+    current = change(proof, 'render proof change')
+    repo = 'owner/engine'
+    path = '.github/workflows/product-ci.yml'
+    workflow = matcher.Workflow(repo, path, 'main', 'current')
+    history = []
+    for index, (sha, outcome) in enumerate(((passing, 'success'), (before, 'failure')), 1):
+        stamp = f'2026-01-01T00:0{index}:00Z'
+        history.append({'event': 'push', 'conclusion': outcome, 'head_sha': sha, 'id': index,
+                        'created_at': stamp, 'updated_at': stamp, 'path': path,
+                        'repository': {'full_name': repo}, 'head_repository': {'full_name': repo}})
+
+    def run_git(args):
+        result = subprocess.run(['git', '-C', str(checkout), *args], capture_output=True)
+        return result.returncode, result.stdout
+
+    decision = matcher.decide('push', {'before': before}, 'branch', (ROOT / '.github/ci-scope.txt').read_text(),
+                              current, run_git, lambda _: {'workflow_runs': history}, workflow)
+    assert not decision.full and {'render', 'compile-native'} <= set(decision.segments), decision
+    result = product_scope_plan(decision, 'push', before, checkout)
+    if not result['native'] or not result['candidate']:
+        failures.append('main push after a failed native change reused unvalidated native inputs')
+
+    isolated_scene = decision._replace(segments=['render'])
+    if not product_scope_plan(isolated_scene, 'push', before, checkout)['native']:
+        failures.append('the scene-only planner did not use the scope action baseline')
+
+    history[-1]['conclusion'] = 'success'
+    new_base = matcher.decide('push', {'before': before}, 'branch', (ROOT / '.github/ci-scope.txt').read_text(),
+                              current, run_git, lambda _: {'workflow_runs': history}, workflow)
+    assert not new_base.full and new_base.segments == ['render'], new_base
+    result = product_scope_plan(new_base, 'push', before, checkout)
+    assert result['candidate'] and not result['native'], result
+    assert not failures, '\n'.join(failures)
+
+
 def check_native_reference_growth(matcher, rules, manifest):
     build = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))
     canonical = set(projects(ROOT / 'KhaozEngine.slnx'))
@@ -376,10 +464,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--matcher', required=True, type=Path)
     parser.add_argument('--replay', action='store_true')
+    parser.add_argument('--candidate-scope-only', action='store_true')
     args = parser.parse_args()
     matcher = load_matcher(args.matcher.resolve())
     rules = matcher.parse_rules((ROOT / '.github/ci-scope.txt').read_text())
     assert not rules.error, rules.error
+    if args.candidate_scope_only:
+        with tempfile.TemporaryDirectory() as directory:
+            check_candidate_native_plans(matcher, rules, Path(directory))
+        return
     manifest = json.loads((ROOT / '.github/ci-projects.json').read_text())
     assert set(rules.segments) == set(manifest)
     check_tooling_and_census_routes(matcher, rules)
@@ -405,6 +498,7 @@ def main():
         check_gpu_scope(matcher, rules, manifest, set(canonical), scratch)
         check_native_call_sites(matcher, rules, manifest, scratch)
         check_registered_native_roots(scratch)
+        check_candidate_native_plans(matcher, rules, scratch)
         full = plan(True, [], scratch)
         roots = projects(scratch / 'product.slnx')
         tests = projects(scratch / 'tests.slnx')
@@ -427,17 +521,17 @@ def main():
         assert empty['build_roots'] == [] and not empty['native']
 
         native_base = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-        for path, expected in (
-            ('KhaozEngine.Render.Tests/Gpu/TexturedGoldenVulkanRun.cs', True),
-            ('KhaozEngine.Gpu/Source.cs', True),
-            ('KhaozEngine.Gpu.Vulkan/Source.cs', True),
-            ('tools/KhaozEngine.ShaderBuild/Source.cs', True),
-            ('KhaozEngine.Audio/Source.cs', False),
+        for path, expected, expect_native in (
+            ('KhaozEngine.Render.Tests/Gpu/TexturedGoldenVulkanRun.cs', True, False),
+            ('KhaozEngine.Gpu/Source.cs', True, True),
+            ('KhaozEngine.Gpu.Vulkan/Source.cs', True, True),
+            ('tools/KhaozEngine.ShaderBuild/Source.cs', True, True),
+            ('KhaozEngine.Audio/Source.cs', False, False),
         ):
             affected_full, tokens, _ = matcher.select(rules, [path])
             result = plan(affected_full, tokens, scratch, native_base)
             assert result['candidate'] == expected, (path, result)
-            assert not result['native'], (path, result)
+            assert result['native'] == expect_native, (path, result)
             candidate_project, = manifest['compile-vulkan-candidate-tests']['roots']
             assert (candidate_project in result['build_roots']) == expected, (path, result)
         assert plan(False, ['render'], scratch)['native']

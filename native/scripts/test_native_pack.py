@@ -54,7 +54,7 @@ def fixture_library(rid):
 def fixture_toolchain(recipe, rid):
     values = recipe["toolchain"].copy()
     if not rid.startswith("linux-"):
-        values.update(compiler_version="1.2.3.4", cmake_version="4.5.0", generator_version="1.13.2",
+        values.update(compiler_version="1.2.3.4",
                       image="macos26 20261123.0526.1" if rid == "osx-arm64" else "win25-vs2026 20261123.321.1")
     return values
 
@@ -147,6 +147,7 @@ class NativePackTests(unittest.TestCase):
             "wrong-size": "ASSET_SIZE", "stale-inputs": "NATIVE_INPUTS", "wrong-abi": "ABI",
             "wrong-domains": "DOMAINS",
             "wrong-image": "BUILD_RECIPE", "wrong-compiler": "BUILD_RECIPE",
+            "wrong-cmake": "BUILD_RECIPE", "wrong-ninja": "BUILD_RECIPE",
         }
         for error, reason in reasons.items():
             with self.subTest(error=error), tempfile.TemporaryDirectory() as temp:
@@ -183,6 +184,10 @@ class NativePackTests(unittest.TestCase):
                     entry["toolchain"]["image"] = entries["linux-x64"]["toolchain"]["image"]
                 if error == "wrong-compiler":
                     entry["toolchain"]["compiler_version"] = "99.2.1"
+                if error == "wrong-cmake":
+                    entries["osx-arm64"]["toolchain"]["cmake_version"] = "4.3.0"
+                if error == "wrong-ninja":
+                    entries["win-x64"]["toolchain"]["generator_version"] = "1.12.1"
                 if error == "wrong-domains":
                     entry["domains"].append("fixture-invalid")
                 (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")

@@ -39,6 +39,8 @@ ownership and lifetimes before dispatch.
 
 GitHub-hosted Product CI builds the native library from the committed `native/` subtree. Its build
 recipe pins the manylinux images by digest and defines the toolchains accepted by the stage validator.
+The build jobs verify SHA-256 for the exact CMake and Ninja release archives before extraction, then
+verify the executables' versions. Staging also checks the versions recorded by the build.
 The subtree ID includes the recipe, so changing it moves the cache key and invalidates earlier stages.
 The four-RID inventory binds each runtime and its symbols to source provenance, ABI, domains, recipe
 and SHA-256. Packing validates the inventory, binary architecture and expected runtime paths before

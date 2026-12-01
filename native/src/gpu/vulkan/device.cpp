@@ -56,14 +56,21 @@ void device::open(const khaoz_gpu_device_desc& desc) {
 
 void device::create_instance(uint32_t validation_mode) {
     const bool enable_validation = validation_mode != gpu::abi_u32(KHAOZ_GPU_VALIDATION_OFF);
-    uint32_t loader_version = VK_API_VERSION_1_0;
-    if (vkEnumerateInstanceVersion != nullptr) {
-        check(vkEnumerateInstanceVersion(&loader_version),
-              {"vkEnumerateInstanceVersion", "Could not query the Vulkan loader version"});
+    if (vkEnumerateInstanceVersion == nullptr)
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT,
+               "The Vulkan 1.0 loader has no version export");
+    uint32_t loader_version{};
+    check(vkEnumerateInstanceVersion(&loader_version),
+          {"vkEnumerateInstanceVersion", "Could not query the Vulkan loader version"});
+    if (loader_version < api_version) {
+        khaoz_gpu_refusal details{};
+        details.reason = gpu::abi_u32(KHAOZ_GPU_REASON_LOADER_VERSION);
+        details.invalid_value = loader_version;
+        throw gpu::refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The reported loader version is below Vulkan 1.3"};
     }
-    if (loader_version < api_version || vkCreateInstance == nullptr ||
-        vkEnumerateInstanceExtensionProperties == nullptr) {
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_LOADER_VERSION, "The loader does not expose Vulkan 1.3");
+    if (vkCreateInstance == nullptr || vkEnumerateInstanceExtensionProperties == nullptr) {
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_LOADER_ENTRY_POINT,
+               "The loader does not expose the required instance entry points");
     }
 
     std::vector<VkExtensionProperties> available;

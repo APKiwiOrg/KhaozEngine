@@ -94,6 +94,7 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_MIP_CHAIN_REQUIRED = 86,
     KHAOZ_GPU_REASON_VALIDATION_REENTRY = 87,
     KHAOZ_GPU_REASON_DEVICE_STATE = 88,
+    KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT = 89,
 }
 
 internal enum khaoz_gpu_pipeline_limit

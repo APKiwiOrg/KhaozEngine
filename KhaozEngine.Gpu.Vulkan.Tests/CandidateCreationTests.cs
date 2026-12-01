@@ -124,37 +124,4 @@ public sealed partial class CandidateTests
         using var device = provider.CreateHeadless().Device;
         AssertValidated(device);
     }
-
-    [NativeFact]
-    [Trait("VulkanFixture", "Required")]
-    public void InstanceVersionFailureReportsTheDriverCallAndResult()
-    {
-        using var fixture = new CandidateFixture();
-        var provider = KhaozEngineVulkan.CreateCandidate();
-        fixture.Invoke(CandidateFixture.Command.FailInstanceVersion);
-        var error = Assert.Throws<VulkanResultException>(() => provider.CreateHeadless());
-        Assert.Equal(VulkanResultRefusal.NativeCallFailed, error.Reason);
-        Assert.Equal("vkEnumerateInstanceVersion", error.Call);
-        Assert.Equal(-3, error.ResultCode);
-        Assert.Equal("VK_ERROR_INITIALIZATION_FAILED", error.ResultToken);
-
-        using var device = provider.CreateHeadless().Device;
-        AssertValidated(device);
-    }
-
-    [NativeFact]
-    [Trait("VulkanFixture", "Required")]
-    public void MissingInstanceVersionUsesTheMachineVersionFloor()
-    {
-        using var fixture = new CandidateFixture();
-        var provider = KhaozEngineVulkan.CreateCandidate();
-        fixture.Invoke(CandidateFixture.Command.OmitInstanceVersion);
-        var error = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateHeadless());
-        Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, error.Reason);
-        Assert.Equal("A Vulkan 1.3 loader", error.MissingRequirement);
-        Assert.Equal("GpuBackendSelector.IsBackendSupported", error.Probe);
-
-        using var device = provider.CreateHeadless().Device;
-        AssertValidated(device);
-    }
 }

@@ -38,7 +38,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_INVALID_ARGUMENT = 23,
     KHAOZ_GPU_REASON_NO_DEVICES = 24,
     KHAOZ_GPU_REASON_LOADER_ENTRY_POINT = 25,
-    KHAOZ_GPU_REASON_LOADER_VERSION = 26,
+    KHAOZ_GPU_REASON_LOADER_VERSION = 26, /* invalid_value: reported instance version below the floor. */
     KHAOZ_GPU_REASON_TEXTURE_BUSY = 27,
     KHAOZ_GPU_REASON_ALREADY_MAPPED = 28,
     KHAOZ_GPU_REASON_UPLOAD_DATA = 29,
@@ -135,7 +135,8 @@ enum khaoz_gpu_reason {
     /* subject is the reentered device or the delivering device a sink attempted to destroy. */
     KHAOZ_GPU_REASON_VALIDATION_REENTRY = 87,
     /* The device cannot execute this operation. No Vulkan result is attached. */
-    KHAOZ_GPU_REASON_DEVICE_STATE = 88
+    KHAOZ_GPU_REASON_DEVICE_STATE = 88,
+    KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT = 89
 };
 
 enum khaoz_gpu_pipeline_limit {

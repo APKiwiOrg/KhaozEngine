@@ -31682,6 +31682,13 @@ See the [Metal refusal table](../KhaozEngine.Gpu.Metal/README.md#refusals) for e
 
 ### Native Vulkan creation and device refusals
 
+For both Vulkan providers, parameterless `CreateHeadless()` reports `MachineUnsupported` with
+`MissingRequirement` and `Probe` when the loader is missing, the instance-version query fails, or
+the loader cannot meet the Vulkan 1.3 floor. `CreateHeadless(settings)` reports a negative
+`vkEnumerateInstanceVersion` result as `NativeCallFailed` with `Call`, `ResultCode` and
+`ResultToken`. A missing version export or a reported version below 1.3 still gives
+`MachineUnsupported` with frozen settings.
+
 `VulkanBackendCreationRefusal` separates machine support, surface kind and native-loader failures. `LoaderUnavailable` retains the native cause. `VulkanInstanceRefusal` separates a null factory
 result from incompatible live and requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
 carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.

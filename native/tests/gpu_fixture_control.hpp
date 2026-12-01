@@ -96,4 +96,5 @@ enum class gpu_fixture_command : uint8_t {
     fail_next_device_creation,
     fail_instance_version,
     omit_instance_version,
+    limit_instance_version,
 };

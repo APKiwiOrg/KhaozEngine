@@ -11,11 +11,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// DECISION V-N1, V-N2 and V-N6: the ONE <c>VkInstance</c> this process ever has, refcounted, created on the
     /// first device and destroyed with the last.
     /// <para>
-    /// <b>THE VERSION IS ASKED FOR RATHER THAN ASSUMED</b> (V-N2):
-    /// <c>apiVersion = min(VK_API_VERSION_1_3, vkEnumerateInstanceVersion())</c>. The incumbent hardcoded
-    /// <c>1.0.0</c> at two sites and never calls <c>vkEnumerateInstanceVersion</c> at all, which is why everything
-    /// past 1.0 has to arrive there as an extension. Here 1.3 is the floor the whole design is built on, so a
-    /// loader below it is turned away by the probe before this type is reached.
+    /// Instance creation asks the loader for its version and requires the Vulkan 1.3 floor.
     /// </para>
     /// <para>
     /// <b>A MISSING LAYER OR EXTENSION IS DROPPED WITH A WARNING outside CI.</b>
@@ -61,8 +57,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary>The instance handle itself.</summary>
         internal Instance Handle { get; }
 
-        /// <summary>The <c>VkApplicationInfo.apiVersion</c> this instance was created with, which is
-        /// <c>min(1.3, loader version)</c> and is therefore 1.3 on every machine that got this far.</summary>
+        /// <summary>The Vulkan API version requested when creating the instance.</summary>
         internal uint ApiVersion { get; }
 
         /// <summary>The requested validation rung. An unavailable layer is dropped during creation.</summary>
@@ -138,14 +133,16 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 throw;
             }
 
-            uint loaderVersion = 0;
-            VulkanResultCodes.Require(vk.EnumerateInstanceVersion(ref loaderVersion),
-                "vkEnumerateInstanceVersion");
-
-            // V-N2's clamp, written as the min it is rather than folded to the constant. The probe has already
-            // refused a loader below the floor, so this always answers 1.3 today, and writing the min anyway is
-            // what keeps the line readable as the decision it implements when somebody moves the floor.
-            uint apiVersion = Math.Min(loaderVersion, VulkanDeviceRequirements.MinimumApiVersion);
+            uint apiVersion;
+            try
+            {
+                apiVersion = VulkanInstanceVersion.Require(vk);
+            }
+            catch
+            {
+                vk.Dispose();
+                throw;
+            }
 
             VulkanValidationMode validation = key.Validation;
             IReadOnlyList<string> wantedExtensions = key.Windowed

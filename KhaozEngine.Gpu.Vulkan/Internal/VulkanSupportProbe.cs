@@ -101,26 +101,18 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             {
                 Result versionResult = vk.EnumerateInstanceVersion(ref loaderVersion);
                 if (versionResult != Result.Success)
-                {
-                    return "the Vulkan loader could not report its instance version (vkEnumerateInstanceVersion "
-                        + "returned " + versionResult + ")";
-                }
+                    return VulkanInstanceVersion.QueryFailed((int)versionResult);
             }
             catch (Exception ex)
             {
                 // vkEnumerateInstanceVersion is itself a 1.1 entry point, so a loader that does not export it is
                 // a Vulkan 1.0 loader and is three versions below this backend's floor. Caught rather than left
                 // to the provider's blanket catch so the message says which fact was missing.
-                return "the Vulkan loader exposes no vkEnumerateInstanceVersion, which means a 1.0 loader, and "
-                    + "this backend needs 1.3 (" + ex.GetType().Name + ")";
+                return VulkanInstanceVersion.MissingExport(ex.GetType().Name);
             }
 
             if (loaderVersion < VulkanDeviceRequirements.MinimumApiVersion)
-            {
-                return "the Vulkan loader reports instance version "
-                    + VulkanDeviceRequirements.FormatApiVersion(loaderVersion)
-                    + ", below the 1.3 floor this backend is built on";
-            }
+                return VulkanInstanceVersion.BelowFloor(loaderVersion);
 
             // V-N2's clamp, kept in its stated form rather than simplified to the constant. The comparison above
             // already proves which side wins, and writing the min anyway is what keeps this line readable as the

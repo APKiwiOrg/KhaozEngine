@@ -4,7 +4,9 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -44,25 +46,30 @@ public sealed partial class CandidateTests
             if (asset is not null)
                 File.Copy(asset, Path.Combine(probe.CreateSubdirectory(Path.Combine("runtimes", rid, "native")).FullName, native));
 
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            using Process process = Process.Start(ProbeStartInfo(probe, scenario))
-                ?? throw new InvalidOperationException("The candidate loader probe did not start.");
-            Task<string> error = process.StandardError.ReadToEndAsync(timeout.Token);
-            try
-            {
-                await process.WaitForExitAsync(timeout.Token);
-                Assert.True(process.ExitCode == 0, $"The candidate loader probe exited {process.ExitCode}. {await error}");
-            }
-            catch (OperationCanceledException)
-            {
-                if (!process.HasExited) process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
-                throw;
-            }
+            await VerifyLoaderProbe(ProbeStartInfo(probe, scenario));
         }
         finally
         {
             probe.Delete(recursive: true);
+        }
+    }
+
+    static async Task VerifyLoaderProbe(ProcessStartInfo start)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        using Process process = Process.Start(start)
+            ?? throw new InvalidOperationException("The candidate loader probe did not start.");
+        Task<string> error = process.StandardError.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+            Assert.True(process.ExitCode == 0, $"The candidate loader probe exited {process.ExitCode}. {await error}");
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+            throw;
         }
     }
 
@@ -93,13 +100,24 @@ public sealed partial class CandidateTests
     public static int Main(string[] args)
     {
         if (args.Length != 1) return 2;
+        if (args[0].StartsWith("version-", StringComparison.Ordinal))
+            return VerifyInstanceVersion(args[0]);
         var provider = KhaozEngineVulkan.CreateCandidate();
         var error = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateHeadless());
         if (args[0] == "missing-driver-loader")
         {
-            Assert.Equal(VulkanBackendCreationRefusal.LoaderUnavailable, error.Reason);
+            Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, error.Reason);
             Assert.Equal("GpuBackendSelector.IsBackendSupported", error.Probe);
-            Assert.Equal(typeof(DllNotFoundException), error.LoaderExceptionType);
+            Assert.StartsWith(VulkanSupportProbe.NoLoaderResolved, error.MissingRequirement);
+            Assert.Null(error.DriverPackage);
+            Assert.Null(error.LoaderExceptionType);
+
+            var diagnostic = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(provider);
+            var settings = diagnostic.ResolveHeadlessSettings(new(false, false));
+            var loader = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => diagnostic.CreateHeadless(settings));
+            Assert.Equal(VulkanBackendCreationRefusal.LoaderUnavailable, loader.Reason);
+            Assert.Equal("GpuBackendSelector.IsBackendSupported", loader.Probe);
+            Assert.Equal(typeof(DllNotFoundException), loader.LoaderExceptionType);
             return 0;
         }
 

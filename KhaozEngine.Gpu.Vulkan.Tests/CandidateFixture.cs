@@ -43,6 +43,7 @@ internal sealed class CandidateFixture : IDisposable
         FailNextDeviceCreation = 40,
         FailInstanceVersion = 41,
         OmitInstanceVersion = 42,
+        LimitInstanceVersion = 43,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

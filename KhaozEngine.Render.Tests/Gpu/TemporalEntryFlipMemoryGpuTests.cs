@@ -12,21 +12,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// FLIPPING THE RESOLVE'S ENTRY POINT AND PRESET KEEPS DEVICE MEMORY FLAT, at a 3456x2234 display where one set of
-    /// replaced targets is hundreds of megabytes. Every step changes what the scene holds: the fused and split entry
-    /// points, three presets (each its own internal size) and anti-aliasing off, cycle after cycle, the way the cost
-    /// measurement rotates its modes. Every target a step replaces must be gone by the same step of the next cycle.
-    /// <para>
-    /// On the native Vulkan backend it reads the device's live <c>vkAllocateMemory</c> count after each cycle, and no
-    /// later cycle may end above the first. It prints the retire list beside it. A disposed Vulkan image keeps its
-    /// memory until the device's frame boundary runs the deferred destroy, and a fixture that never reached that
-    /// boundary ran a 16 GB
-    /// Tesla T4 out of device memory within one cost fact at Native. Other backends free on dispose and report no such
-    /// reading, so there it checks the resolve's own holding only: a frame on the fused entry point holds none of the
-    /// split's targets.
-    /// </para>
-    /// </summary>
+    /// <summary>Entry and preset flips retire replaced temporal targets and settle at a stable device footprint.</summary>
     public sealed class TemporalEntryFlipMemoryGpuTests(ITestOutputHelper output) : TemporalResolveGpuFacts
     {
         const int W = 3456, H = 2234, Cycles = 4, FramesPerStep = 2;
@@ -52,7 +38,7 @@ namespace KhaozEngine.Tests.Gpu
             output.WriteLine($"{fx.Device.Backend} on {fx.Device.Capabilities.DeviceName}, {W}x{H}, {Cycles} cycles of "
                 + $"{Steps.Length} steps, {FramesPerStep} frames a step");
 
-            var readings = new List<(long Live, int Retired)>();
+            var readings = new List<MemoryReading>();
             for (int c = 0; c < Cycles; c++)
             {
                 foreach ((TemporalUpscale preset, TemporalResolveEntry? entry) in Steps)
@@ -60,7 +46,10 @@ namespace KhaozEngine.Tests.Gpu
                     scene.Post.Quality.AntiAliasing = entry is null ? AntiAliasing.Off : AntiAliasing.Temporal;
                     scene.Post.Temporal.Upscale = preset;
                     scene.TemporalResolveEntryForTests = entry;
-                    fx.Frames(FramesPerStep, Draw(stage));
+                    if (entry is null && vulkan is not null)
+                        FinishOffTransition(fx, stage, vulkan);
+                    else
+                        fx.Frames(FramesPerStep, Draw(stage));
                     Assert.Equal(entry is not null, scene.ResolvedLastRenderForTests);
                     var renderer = scene.TemporalResolveRendererForTests
                         ?? throw new InvalidOperationException("the resolve never ran");
@@ -77,24 +66,69 @@ namespace KhaozEngine.Tests.Gpu
                     if (entry is { } e) Assert.Equal(e, renderer.LastEntry);
                 }
                 if (vulkan is null) continue;
-                readings.Add((vulkan.Memory.LiveDeviceAllocations, vulkan.Retired.Count));
-                output.WriteLine($"  after cycle {c + 1}: {readings[^1].Live} live device allocations, "
-                    + $"{readings[^1].Retired} held destroys");
+
+                var retirements = scene.TemporalEntryRetirementsForTests;
+                int pending = retirements.PendingCount;
+                MemoryReading before = ReadMemory(vulkan);
+                retirements.FlushAll();
+                vulkan.WaitForIdle();
+                Assert.Equal(0, retirements.PendingCount);
+                Assert.Equal(0, vulkan.Retired.Count);
+                MemoryReading settled = ReadMemory(vulkan);
+                output.WriteLine($"cycle {c + 1}, pending scene objects {pending}, before {before}, settled {settled}");
+                readings.Add(settled);
             }
             scene.TemporalResolveEntryForTests = null;
 
-            if (vulkan is null)
+            if (vulkan is null) return;
+
+            Assert.NotEmpty(readings);
+            foreach (MemoryReading reading in readings.Skip(1))
             {
-                output.WriteLine("  no live allocation reading on this backend, the split's targets checked only");
-                return;
+                Assert.Equal(readings[0].TextureBytes, reading.TextureBytes);
+                Assert.Equal(readings[0].BufferBytes, reading.BufferBytes);
+                Assert.Equal(readings[0].Resources, reading.Resources);
+                Assert.True(reading.NativeAllocations <= readings[0].NativeAllocations);
+                Assert.True(reading.CommittedBytes <= readings[0].CommittedBytes);
             }
-            // The live count is the memory itself. The retire list is printed only: the fixture presents every frame,
-            // which drains it, so after a cycle it is near empty and bounds nothing the live count does not.
-            for (int c = 1; c < readings.Count; c++)
-                Assert.True(readings[c].Live <= readings[0].Live,
-                    $"cycle {c + 1} ended on {readings[c].Live} live device allocations against {readings[0].Live} "
-                    + "after the first");
         }
+
+        void FinishOffTransition(TemporalFixture fixture, FrontStage stage, VulkanGpuDevice device)
+        {
+            Scene3D scene = fixture.Scene;
+            var history = scene.TemporalHistory;
+            var visibility = scene.TemporalResolveRendererForTests!.VisibilityHistory;
+            VulkanTexture[] replaced = Enumerable.Range(0, 2).SelectMany(index => new[]
+            {
+                history.Color(index), history.Confidence(index), history.PreviousDepth(index), visibility.Texture(index),
+            }).Cast<VulkanTexture>().ToArray();
+            fixture.Frames(1, Draw(stage));
+
+            var retirements = scene.TemporalEntryRetirementsForTests;
+            Assert.False(history.TargetsAllocated);
+            Assert.True(retirements.PendingCount >= replaced.Length);
+            MemoryReading held = ReadMemory(device);
+            retirements.FlushAll();
+            device.WaitForIdle();
+            MemoryReading released = ReadMemory(device);
+            Assert.All(replaced, target => Assert.True(target.IsDisposed));
+            Assert.True(released.TextureBytes < held.TextureBytes);
+            output.WriteLine($"off transition retired color, confidence, depth and visibility pairs. Held {held}, released {released}");
+
+            fixture.Frames(FramesPerStep - 1, Draw(stage));
+        }
+
+        static MemoryReading ReadMemory(VulkanGpuDevice device)
+        {
+            var snapshot = device.ReadMemorySnapshot();
+            return new(device.Memory.LiveDeviceAllocations, Count(snapshot.CommittedBytes),
+                Count(snapshot.LogicalTextureBytes), Count(snapshot.LogicalBufferBytes), Count(snapshot.LiveResourceCount));
+        }
+
+        static ulong Count(GpuDiagnosticMetric metric) => Assert.IsType<ulong>(metric.Value?.UInt64);
+
+        readonly record struct MemoryReading(long NativeAllocations, ulong CommittedBytes,
+            ulong TextureBytes, ulong BufferBytes, ulong Resources);
 
         [GpuFact]
         public void EntryFlipKeepsVisibilityBytesExact()

@@ -224,7 +224,7 @@ objects at destruction. Host-memory paths reached only through the managed host 
 
 ## Physics domain
 
-The optional `physics` domain supplies the `world` and `shapes` ABI areas. It links a static CPU build of Jolt
+The optional `physics` domain supplies the `world`, `shapes` and `dynamics` ABI areas. It links a static CPU build of Jolt
 with float simulation, the baseline instruction set for the RID and cross-platform determinism
 enabled. Physics entry points and workers use round-to-nearest and preserve subnormals.
 Calls restore the caller's FP controls before returning. The ABI exposes only engine records
@@ -258,8 +258,21 @@ penetration queries address a stable world generation. They filter by mobility, 
 static IDs before comparing distance or penetration depth. Equal results prefer stable logical body,
 authored leaf and feature IDs, followed by witness and normal ordering.
 
+Positive-mass rigid bodies use convex collision shapes. Nonpositive mass selects a kinematic
+body that moves by velocity and appears in nonstatic queries. Velocity changes wake dynamic bodies.
+The world owns ball sockets, hinges, sliders, distance joints and welds. World-anchor bodies are
+invisible to queries. Removing a body retires its attached constraints. Driven joints accept updated
+targets. Contacts use constant pair friction and apply each moving body's restitution on impact.
+
+Rebase takes a target origin between steps. It stages translated bounds and retained tick rows
+before shifting solver bodies, sleep samples and world anchors. The bulk refit preserves activation,
+velocities and body-local cached contacts. Published world-space witnesses and leaf bounds move to
+the new frame with the same completed tick ID. Rebase commits the origin and geometry generations
+together. A static mutation lease captured in the prior frame refuses further use. The managed adapter reuses the pending tick buffers so a warmed rebase allocates no managed
+memory.
+
 `KhaozEngine.Physics.Jolt` is the source-only managed adapter. Its explicit factory checks the
-runtime ABI and the world and shapes exports before constructing a world. A refusal carries its reason,
+runtime ABI and the world, shapes and dynamics exports before constructing a world. A refusal carries its reason,
 the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
 thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
 the exact source world, copies the requested logical static exclusions and rejects mutations. Removing

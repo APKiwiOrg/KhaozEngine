@@ -8,7 +8,7 @@
 
 namespace khaoz::physics {
 
-enum class HandleKind : uint8_t { world = 1, shape = 2, body = 3 };
+enum class HandleKind : uint8_t { world = 1, shape = 2, body = 3, constraint = 4 };
 
 struct Token {
     static constexpr uint32_t slot_count = 1u << 20u;
@@ -108,6 +108,12 @@ template <class T, HandleKind Kind> class HandleTable {
         slot.value = value;
         slot.live = true;
         return Token::make(world_, Kind, slot.generation, index);
+    }
+
+    template <class Action> void for_each(Action action) const {
+        for (const auto& slot : slots_)
+            if (slot.live)
+                action(slot.value);
     }
 
     void erase(khaoz_token token) noexcept {

@@ -8,7 +8,7 @@ khaoz_status KHAOZ_CALL khaoz_physics_install_shape(khaoz_token world, const kha
     if (!error)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     *error = {0, 0, UINT32_MAX, KHAOZ_SHAPE_REFUSAL_NONE};
-    if (!shape || !body || !output)
+    if (!shape || !body || !output || body->mobility != KHAOZ_MOBILITY_STATIC)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return with_world<std::unique_lock<std::shared_mutex>>(
         world, [&](auto& owner) { return owner.install_shape(*shape, *body, *output, *error); });

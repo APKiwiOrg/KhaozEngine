@@ -15,3 +15,11 @@ Manifest paths are relative to this directory.
 Run `sh native/scripts/refresh-third-party.sh --check` to verify the complete inventory and hashes
 offline. Pass a component name to restore its tracked files from the pinned archive. The refresh
 verifies the archive and every selected file before copying it into the checkout.
+
+The [Jolt rebase patch](patches/jolt-rebase.patch) adds a bulk body translation and broadphase refit.
+Jolt's position setter resets its sleep timer. The patch instead shifts the sleep samples with each
+body and preserves the timer and activation state. Jolt caches contact points and body-pair offsets
+in body-local space. The engine shifts its retained world-space contact witnesses separately.
+The upstream file manifest stays pinned to the archive. The [patched file hashes](patches/jolt-rebase.files.sha256)
+describe the checked-in copies. The offline check reverses the patch and verifies the upstream hashes,
+and refresh applies it after checking the archive files.

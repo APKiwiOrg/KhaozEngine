@@ -2,3 +2,4 @@ core core
 gpu gpu
 world physics
 shapes physics
+dynamics physics

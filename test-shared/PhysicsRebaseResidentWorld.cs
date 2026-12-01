@@ -12,11 +12,26 @@ internal static class PhysicsRebaseResidentWorld
     static readonly BoxShape UnitBox = new(new Vector3(0.5f, 0.5f, 0.5f));
     internal static readonly Vector3 Shift = new(128f, 0f, 128f);
 
-    internal static BepuPhysicsWorld CreateWarmed()
+    internal static BepuPhysicsWorld CreateWarmed() => Warm(new BepuPhysicsWorld());
+
+    internal static T Warm<T>(T world) where T : IPhysicsWorld
+    {
+        try
+        {
+            PopulateAndWarm(world);
+            return world;
+        }
+        catch
+        {
+            world.Dispose();
+            throw;
+        }
+    }
+
+    private static void PopulateAndWarm(IPhysicsWorld world)
     {
         // The reference consumer's resident shape: a gameplay ring of terrain statics, a few thousand props, a few hundred
         // dynamics. Terrain statics are triangle meshes, which is the expensive collidable to refit.
-        var world = new BepuPhysicsWorld();
         for (int i = 0; i < 25; i++)
         {
             float x = (i % 5) * 60f, z = (i / 5) * 60f;
@@ -33,8 +48,6 @@ internal static class PhysicsRebaseResidentWorld
         for (int i = 0; i < 120; i++) world.Step(1f / 60f);
         world.Rebase(Shift);
         world.Rebase(Vector3.Zero);
-
-        return world;
     }
 
     // A flat res x res triangle grid over [0, size]^2 at y = 0, wound so Bepu's front face points up (the same

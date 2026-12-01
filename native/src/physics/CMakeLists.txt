@@ -50,3 +50,4 @@ target_compile_options(khaoz_native_physics_objects PRIVATE ${physics_precise_op
 
 add_subdirectory(world)
 add_subdirectory(shapes)
+add_subdirectory(dynamics)

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "khaoz/khaoz_shapes.h"
+#include "khaoz/khaoz_dynamics.h"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
@@ -102,7 +102,8 @@ khaoz_token shape_token(khaoz_token body) noexcept;
 PreparedShape prepare_box(khaoz_vec3 half_extents);
 khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output,
                            khaoz_shape_refusal_reason* detail = nullptr);
-UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install);
+UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install,
+                          const khaoz_rigid_motion* motion = nullptr);
 bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>* records, const PlacedGeometry& placed, uint64_t generation);
 
 struct PartitionedHullCook {

@@ -44,14 +44,14 @@ public sealed partial class JoltPhysicsWorld
 
         protected JoltPhysicsWorld Owner => owner;
         public IPhysicsWorld SourceWorld => Owner;
-        public Vector3 Origin => Vector3.Zero;
+        public Vector3 Origin { get; } = owner._origin;
 
         public void AssertCurrent()
         {
             RequireOwnerThread();
             ObjectDisposedException.ThrowIf(_disposed, this);
             Owner.RequireLive();
-            if (!interval.IsHeld || !IsCurrent())
+            if (!interval.IsHeld || Owner._origin != Origin || !IsCurrent())
                 throw new InvalidOperationException("The physics lease no longer describes its owner.");
         }
 

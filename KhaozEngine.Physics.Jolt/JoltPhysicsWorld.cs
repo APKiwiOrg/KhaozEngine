@@ -172,6 +172,8 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
         _disposed = true;
         _native.Dispose();
         _statics.Clear();
+        _dynamics.Clear();
+        _constraints.Clear();
         _evidence = default;
         _completedReadback.Bodies = _pendingReadback.Bodies = [];
         _completedReadback.Contacts = _pendingReadback.Contacts = [];

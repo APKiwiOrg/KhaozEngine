@@ -94,15 +94,8 @@ bool World::capture_bodies() {
         const auto& body = lock.GetBody();
         if (body.GetUserData() == 0)
             continue;
-        const auto rotation = body.GetRotation();
-        const khaoz_body_record record{
-            body.GetUserData(),
-            {from_vec(body.GetPosition()), {rotation.GetX(), rotation.GetY(), rotation.GetZ(), rotation.GetW()}},
-            from_vec(body.GetLinearVelocity()),
-            from_vec(body.GetAngularVelocity()),
-            body.IsActive() ? 0u : 1u};
-        if (!finite(record.pose.position) || !rotation.IsNormalized() || !finite(record.linear_velocity) ||
-            !finite(record.angular_velocity))
+        khaoz_body_record record;
+        if (!capture_body_record(body, record))
             return false;
         pending_.bodies.push_back(record);
     }
@@ -111,18 +104,30 @@ bool World::capture_bodies() {
     return true;
 }
 
-bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation) const {
+bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
+                           std::vector<PlacedGeometry>* placements) const {
     records.clear();
+    if (placements) {
+        placements->clear();
+        placements->reserve(logical_ids_.size());
+    }
     records.reserve(logical_ids_.size());
     for (const auto& [logical_id, token] : logical_ids_) {
         const auto* entry = find_body(logical_id);
         if (!entry)
             return false;
         const JPH::BodyLockRead lock(physics_.GetBodyLockInterface(), entry->id);
-        if (!lock.SucceededAndIsInBroadPhase() ||
-            !capture_leaf_bounds(&records, entry->place(lock.GetBody(), token), generation))
+        if (!lock.SucceededAndIsInBroadPhase())
             return false;
+        auto placed = entry->place(lock.GetBody(), token);
+        if (!capture_leaf_bounds(&records, placed, generation))
+            return false;
+        if (placements)
+            placements->push_back(std::move(placed));
     }
+    if (placements)
+        std::sort(placements->begin(), placements->end(),
+                  [](const auto& a, const auto& b) { return a.logical_id < b.logical_id; });
     std::sort(records.begin(), records.end(), [](const auto& a, const auto& b) {
         return std::tie(a.logical_id, a.leaf_id) < std::tie(b.logical_id, b.leaf_id);
     });
@@ -152,16 +157,19 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
     pending_.bodies.reserve(physics_.GetNumBodies());
     contacts_.begin(size_t(contact_rows));
     try {
+        update_drives(dt);
+        prepare_rigid_response();
         if (const auto status = update(dt, collision_steps); status != KHAOZ_OK) {
             faulted_ = true;
             return status;
         }
+        finish_rigid_response();
         if (!contacts_.copy_to(pending_.contacts)) {
             faulted_ = true;
             abi::set_last_error("The step exceeded its contact evidence budget.");
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         }
-        if (!capture_bodies() || !capture_leaves(pending_.leaves, generation_ + 1) ||
+        if (!capture_bodies() || !capture_leaves(pending_.leaves, generation_ + 1, &pending_.leaf_placements) ||
             !std::all_of(pending_.contacts.begin(), pending_.contacts.end(), [](const auto& row) {
                 return finite(row.normal) && finite(row.witness_a) && finite(row.witness_b) &&
                        std::isfinite(row.penetration);
@@ -173,6 +181,7 @@ khaoz_status World::prepare(float dt, uint32_t collision_steps, uint64_t& pendin
         completed_.bodies.reserve(pending_.bodies.size());
         completed_.contacts.reserve(pending_.contacts.size());
         completed_.leaves.reserve(pending_.leaves.size());
+        completed_.leaf_placements.reserve(pending_.leaf_placements.size());
         std::sort(pending_.contacts.begin(), pending_.contacts.end(),
                   [](const auto& a, const auto& b) { return contact_key(a) < contact_key(b); });
     } catch (...) {
@@ -200,6 +209,7 @@ khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) 
     } else {
         faulted_ = true;
     }
+    pending_.leaf_placements.clear();
     pending_.id = 0;
     return faulted_ ? KHAOZ_ERROR_FAULTED : KHAOZ_OK;
 }

@@ -192,6 +192,19 @@ JPH::RefConst<JPH::Shape> cook_root(JPH::StaticCompoundShapeSettings& compound, 
     return root;
 }
 
+JPH::EMotionType motion_type(uint32_t mobility) {
+    switch (mobility) {
+    case KHAOZ_MOBILITY_STATIC:
+        return JPH::EMotionType::Static;
+    case KHAOZ_MOBILITY_KINEMATIC:
+        return JPH::EMotionType::Kinematic;
+    case KHAOZ_MOBILITY_DYNAMIC:
+        return JPH::EMotionType::Dynamic;
+    default:
+        throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
+    }
+}
+
 } // namespace
 
 JPH::Quat to_quat(khaoz_quat value) noexcept { return {value.x, value.y, value.z, value.w}; }
@@ -205,9 +218,10 @@ bool valid_pose(const khaoz_pose& pose) noexcept {
 bool valid_box(khaoz_vec3 size) noexcept { return finite(size) && size.x > 0 && size.y > 0 && size.z > 0; }
 
 bool valid_body_install(const BodyInstall& install) noexcept {
-    return install.logical_id != 0 && install.mobility == KHAOZ_MOBILITY_STATIC && valid_pose(install.pose) &&
-           std::isfinite(install.friction) && install.friction >= 0 && std::isfinite(install.restitution) &&
-           install.restitution >= 0 && install.restitution <= 1 && install.mass == 0;
+    return install.logical_id != 0 && valid_pose(install.pose) && std::isfinite(install.friction) &&
+           install.friction >= 0 && std::isfinite(install.restitution) && install.restitution >= 0 &&
+           install.restitution <= 1 && std::isfinite(install.mass) &&
+           (install.mobility == KHAOZ_MOBILITY_DYNAMIC ? install.mass > 0 : install.mass == 0);
 }
 
 uint32_t mobility(const JPH::Body& body) noexcept {
@@ -315,17 +329,41 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
 
 void UnassignedBodyDeleter::operator()(JPH::Body* body) const noexcept { bodies->DestroyBodyWithoutID(body); }
 
-UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install) {
+UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install,
+                          const khaoz_rigid_motion* initial) {
     const FpScope fp;
+    const auto motion = motion_type(install.mobility);
     if (!valid_body_install(install))
         throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
+    if (!shape.solver || !shape.geometry || (motion == JPH::EMotionType::Dynamic && shape.solver->MustBeStatic()))
+        throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE};
 
+    const auto layer = motion == JPH::EMotionType::Static ? static_layer : moving_layer;
     JPH::BodyCreationSettings settings(shape.solver.GetPtr(), to_vec(install.pose.position),
-                                       to_quat(install.pose.orientation).Normalized(), JPH::EMotionType::Static,
-                                       static_layer);
+                                       to_quat(install.pose.orientation).Normalized(), motion, layer);
     settings.mFriction = install.friction;
     settings.mRestitution = install.restitution;
     settings.mUserData = install.logical_id;
+    settings.mLinearDamping = 0;
+    settings.mAngularDamping = 0;
+    settings.mAllowSleeping = motion == JPH::EMotionType::Dynamic && (!initial || initial->sleep_threshold != 0);
+    if (initial) {
+        if (!finite(initial->linear_velocity) || !finite(initial->angular_velocity) ||
+            !std::isfinite(initial->sleep_threshold))
+            throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
+        settings.mLinearVelocity = to_vec(initial->linear_velocity);
+        settings.mAngularVelocity = to_vec(initial->angular_velocity);
+    }
+    if (motion == JPH::EMotionType::Dynamic) {
+        settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+        settings.mMassPropertiesOverride.mMass = install.mass;
+        const auto properties = settings.GetMassProperties();
+        const auto& inertia = properties.mInertia;
+        if (!finite(from_vec(inertia.GetColumn3(0))) || !finite(from_vec(inertia.GetColumn3(1))) ||
+            !finite(from_vec(inertia.GetColumn3(2))) || inertia.GetColumn3(0).GetX() <= 0 ||
+            inertia.GetColumn3(1).GetY() <= 0 || inertia.GetColumn3(2).GetZ() <= 0)
+            throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE};
+    }
     UnassignedBody body(bodies.CreateBodyWithoutID(settings), {&bodies});
     if (!body)
         throw BodyInstallRefusal{KHAOZ_ERROR_OUT_OF_MEMORY};
@@ -349,7 +387,8 @@ const BodyEntry* World::find_body(uint64_t logical_id) const noexcept {
     return body;
 }
 
-khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& install) {
+khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& install,
+                                const khaoz_rigid_motion* initial) {
     const FpScope fp;
     if (faulted_)
         throw BodyInstallRefusal{KHAOZ_ERROR_FAULTED};
@@ -364,7 +403,7 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
         throw BodyInstallRefusal{KHAOZ_ERROR_INSUFFICIENT_CAPACITY};
 
     auto& solver = physics_.GetBodyInterface();
-    auto staged = stage_body(solver, shape, install);
+    auto staged = stage_body(solver, shape, install, initial);
     bodies_.reserve_new_slots(slots.new_slots());
     logical_ids_.reserve(logical_ids_.size() + 1);
     const bool partitioned = !shape.geometry->partitions.empty();
@@ -380,10 +419,11 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
     try {
         const auto* body = staged.release();
         const auto id = body->GetID();
-        const auto token = bodies_.insert({id, install.logical_id, shape, install.layer_mask});
+        const auto token = bodies_.insert(
+            {id, install.logical_id, shape, install.layer_mask, initial ? initial->sleep_threshold : -1.0f});
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
-        solver.AddBody(id, JPH::EActivation::DontActivate);
+        solver.AddBody(id, initial ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
         if (partitioned)
             partitioned_bodies_.push_back(
                 {install.logical_id, install.pose, body->GetCenterOfMassPosition(), body->GetRotation()});
@@ -396,7 +436,8 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
 }
 
 khaoz_status World::install_shape(const khaoz_shape_desc& desc, const BodyInstall& install,
-                                  khaoz_installed_shape& result, khaoz_operation_error& error) {
+                                  khaoz_installed_shape& result, khaoz_operation_error& error,
+                                  const khaoz_rigid_motion* initial) {
     error = {install.logical_id, 0, 0, KHAOZ_SHAPE_REFUSAL_NONE};
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
@@ -409,7 +450,7 @@ khaoz_status World::install_shape(const khaoz_shape_desc& desc, const BodyInstal
         return status;
     }
     try {
-        const auto body = install_body(shape, install);
+        const auto body = install_body(shape, install, initial);
         result = {body, shape_token(body), generation_};
         error = {0, 0, UINT32_MAX, KHAOZ_SHAPE_REFUSAL_NONE};
         return KHAOZ_OK;

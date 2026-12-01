@@ -1,0 +1,57 @@
+diff --git a/jolt/Jolt/Physics/Body/Body.cpp b/jolt/Jolt/Physics/Body/Body.cpp
+index 3cd11a368..a3a6306c6 100644
+--- a/jolt/Jolt/Physics/Body/Body.cpp
++++ b/jolt/Jolt/Physics/Body/Body.cpp
+@@ -116,0 +117,18 @@ void Body::SetPositionAndRotationInternal(RVec3Arg inPosition, QuatArg inRotatio
++void Body::TranslatePositionInternal(RVec3Arg inDelta)
++{
++	JPH_ASSERT(IsRigidBody());
++	JPH_ASSERT(BodyAccess::sCheckRights(BodyAccess::sPositionAccess(), BodyAccess::EAccess::ReadWrite));
++
++	mPosition += inDelta;
++	if (mMotionProperties != nullptr && mMotionProperties->mAllowSleeping)
++	{
++#ifdef JPH_DOUBLE_PRECISION
++		(mMotionProperties->GetSleepTestOffset() + inDelta).StoreDouble3(&mMotionProperties->mSleepTestOffset);
++#else
++		for (Sphere &sphere : mMotionProperties->mSleepTestSpheres)
++			sphere = Sphere(sphere.GetCenter() + inDelta, sphere.GetRadius());
++#endif
++	}
++	CalculateWorldSpaceBoundsInternal();
++}
++
+diff --git a/jolt/Jolt/Physics/Body/Body.h b/jolt/Jolt/Physics/Body/Body.h
+index 373ed0e10..d4f37913f 100644
+--- a/jolt/Jolt/Physics/Body/Body.h
++++ b/jolt/Jolt/Physics/Body/Body.h
+@@ -388,0 +389,3 @@ public:
++	/// Translates the center of mass and resting samples without activating the body.
++	void					TranslatePositionInternal(RVec3Arg inDelta);
++
+diff --git a/jolt/Jolt/Physics/Body/BodyInterface.cpp b/jolt/Jolt/Physics/Body/BodyInterface.cpp
+index 5ea7a4ef7..ed0e156cb 100644
+--- a/jolt/Jolt/Physics/Body/BodyInterface.cpp
++++ b/jolt/Jolt/Physics/Body/BodyInterface.cpp
+@@ -455,0 +456,13 @@ void BodyInterface::GetPositionAndRotation(const BodyID &inBodyID, RVec3 &outPos
++void BodyInterface::TranslateRigidBodies(BodyID *ioBodies, int inCount, RVec3Arg inDelta)
++{
++	BodyLockMultiWrite lock(*mBodyLockInterface, ioBodies, inCount);
++	for (int i = 0; i < inCount; ++i)
++	{
++		Body *body = lock.GetBody(i);
++		JPH_ASSERT(body != nullptr && body->IsInBroadPhase());
++		body->TranslatePositionInternal(inDelta);
++	}
++	if (inCount > 0)
++		mBroadPhase->NotifyBodiesAABBChanged(ioBodies, inCount);
++}
++
+diff --git a/jolt/Jolt/Physics/Body/BodyInterface.h b/jolt/Jolt/Physics/Body/BodyInterface.h
+index 3883deab1..cc419d385 100644
+--- a/jolt/Jolt/Physics/Body/BodyInterface.h
++++ b/jolt/Jolt/Physics/Body/BodyInterface.h
+@@ -189,0 +190,3 @@ public:
++	/// Translate and refit a set of registered rigid bodies between updates, preserving activity and contact cache.
++	void						TranslateRigidBodies(BodyID *ioBodies, int inCount, RVec3Arg inDelta);
++

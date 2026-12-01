@@ -14,7 +14,7 @@ internal sealed unsafe class CppValidationDelivery : IDisposable
     {
         _pump = new VulkanValidationPump(mode);
         _context = GCHandle.Alloc(_pump);
-        _pump.ObserveForTests();
+        _pump.ObserveForTests(managed: false);
     }
 
     internal void Attach(ref khaoz_gpu_device_desc description)

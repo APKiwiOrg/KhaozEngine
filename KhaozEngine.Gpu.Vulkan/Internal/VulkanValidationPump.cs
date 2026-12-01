@@ -37,6 +37,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         string IdName,
         string Text);
 
+    internal readonly record struct VulkanTestError(string? Method, string Vuid);
+
     /// <summary>
     /// DECISION V-G3 and V-G5's PUMP: the sink every <c>VK_EXT_debug_utils</c> message lands in, rate limited,
     /// with warning and error severities promoted, and <c>strict</c>'s latch. Driven by
@@ -75,12 +77,16 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal VulkanValidationMode Mode => _mode;
         volatile bool _testClosed;
         internal bool TestClosed => _testClosed;
+        readonly ConcurrentQueue<VulkanTestError>? _testErrors = TestPumps is null ? null : new();
         internal VulkanTestPurpose TestPurpose { get; private set; }
+        internal bool TestManaged { get; private set; }
+        internal VulkanTestError[] TestErrors => _testErrors?.ToArray() ?? [];
 
-        internal void ObserveForTests()
+        internal void ObserveForTests(bool managed)
         {
             if (TestPumps is not { } pumps) return;
             TestPurpose = VulkanTestAudit.Purpose;
+            TestManaged = managed;
             pumps.Add(this);
         }
         internal void CloseForTests() => _testClosed = true;
@@ -189,6 +195,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             if (message.Severity == VulkanValidationSeverity.Error)
             {
                 Interlocked.Increment(ref _errorCount);
+                _testErrors?.Enqueue(new VulkanTestError(VulkanTestAudit.TestMethod, message.IdName));
                 if (VulkanValidation.ThrowsOnError(_mode))
                 {
                     // CompareExchange, so the FIRST error is the one reported. A later one is a consequence of

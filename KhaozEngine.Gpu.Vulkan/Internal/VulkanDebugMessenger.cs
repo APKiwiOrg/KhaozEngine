@@ -119,7 +119,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 return null;
             }
 
-            pump.ObserveForTests();
+            pump.ObserveForTests(managed: true);
             return new VulkanDebugMessenger(vk, debugUtils, instance, messenger, pump);
         }
 

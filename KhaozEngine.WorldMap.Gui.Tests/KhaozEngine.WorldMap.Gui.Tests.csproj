@@ -1,13 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <DefineConstants>$(DefineConstants);KE_VULKAN_SUITE_SERIALIZED_REPORTING</DefineConstants>
     <IsPackable>false</IsPackable>
     <OutputType>Library</OutputType>
     <RootNamespace>KhaozEngine.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../KhaozEngine.TestSupport.Gpu/VulkanSuiteTestHost.cs" Link="VulkanSuiteTestHost.cs" />
-    <ProjectReference Include="../KhaozEngine.TestSupport.Gpu/KhaozEngine.TestSupport.Gpu.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />

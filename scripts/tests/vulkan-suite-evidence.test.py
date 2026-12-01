@@ -57,21 +57,22 @@ class ReceiptTests(unittest.TestCase):
         self.suite_instances = []
         self.pumps = [pump(1)]
         self.inventory = [self.CASE]
+        self.consumer_inventory = []
         self.results = ET.Element(TRX + "TestRun")
         self.row(self.CASE, "Passed")
         self.roster = {"gpu_hosts": [self.ASSEMBLY], "required": {"render-1": [[self.ASSEMBLY, self.CASE]]},
                        "positive": [[self.ASSEMBLY, self.CASE]], "skips": []}
 
-    def row(self, test, outcome, reason="", boundary="", method=None, process=1):
+    def row(self, test, outcome, reason="", boundary="", method=None, process=1, assembly=None):
         identity = str(len(self.results) // 2)
         unit = ET.SubElement(self.results, TRX + "UnitTest", id=identity)
         class_name, method_name = (method or test).rsplit(".", 1)
-        ET.SubElement(unit, TRX + "TestMethod", codeBase=f"/tests/{self.ASSEMBLY}.dll",
+        ET.SubElement(unit, TRX + "TestMethod", codeBase=f"/tests/{assembly or self.ASSEMBLY}.dll",
                       className=class_name, name=method_name)
-        result = ET.SubElement(self.results, TRX + "UnitTestResult", testId=identity, testName=test, outcome=outcome)
+        result = ET.SubElement(self.results, TRX + "UnitTestResult", testId=identity, testName=test, outcome=outcome, executionId=identity)
         output = ET.SubElement(result, TRX + "Output")
         ET.SubElement(output, TRX + "StdOut").text = (boundary + f"\nKE_VULKAN_TEST_HOST {process}"
-                                                            if outcome != "NotExecuted" else boundary)
+                                                            if process is not None and outcome != "NotExecuted" else boundary)
         error = ET.SubElement(output, TRX + "ErrorInfo")
         ET.SubElement(error, TRX + "Message").text = reason
 
@@ -84,15 +85,18 @@ class ReceiptTests(unittest.TestCase):
             "".join(json.dumps(row) + "\n" for row in (*self.trace, *self.suite_instances)))
 
 
-    def receipt(self, validation="strict", observed=True):
+    def receipt(self, validation="strict", observed=True, provider="candidate"):
         discovery = self.root / "discover.log"
         discovery.write_text(f"Test run for /tests/{self.ASSEMBLY}.dll (.NETCoreApp,Version=v10.0)\n"
                              + "The following Tests are available:\n"
-                             + "".join(f"    {test}\n" for test in self.inventory))
+                             + "".join(f"    {test}\n" for test in self.inventory)
+                             + "".join(f"Test run for /tests/{assembly}.dll\nThe following Tests are available:\n    {test}\n"
+                                       for assembly, test in self.consumer_inventory))
         if observed:
             self.write_observations(self.observations)
         ET.ElementTree(self.results).write(self.root / "suite.trx")
-        return EVIDENCE["receipt"]("candidate", self.observations, self.root, discovery, "digest",
+        return EVIDENCE["receipt"](provider, self.observations, self.root, discovery,
+                                   "digest" if provider == "candidate" else None,
                                    validation, "render-1", self.roster)
 
     def test_substituted_provider(self):
@@ -142,6 +146,70 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(2, receipt["census"]["deferred"][0]["rows"])
         self.inventory[-1] = f"{theory}(value: 5)"
         self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
+
+    def test_deferred_rows_can_share_a_display_name_but_must_be_distinct_executions(self):
+        method = "Example.Mesh"
+        display = method + "(mesh: Mesh { Vertices = ... })"
+        self.inventory.append(method)
+        self.row(display, "Passed", method=method)
+        self.row(display, "Passed", method=method)
+        self.assertEqual([], self.receipt()["problems"])
+        self.results[-1].set("executionId", self.results[-3].get("executionId"))
+        self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
+
+    def test_truncated_discovery_requires_one_matching_full_row(self):
+        method = "Example.LongTheory"
+        prefix = method + "(value: " + ("x" * (444 - len(method) - 8))
+        self.inventory.append(prefix + "···")
+        self.row(prefix + 'value")', "Passed", method=method)
+        self.assertEqual([], self.receipt()["problems"])
+        self.row(prefix + 'other")', "Passed", method=method)
+        self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
+
+    def test_unicode_line_separators_inside_test_names_are_literal(self):
+        for separator in ("\x85", "\u2028"):
+            display = f'Example.Text(value: "one{separator}two")'
+            self.inventory.append(display)
+            self.row(display, "Passed", method="Example.Text")
+        self.assertEqual([], self.receipt()["problems"])
+
+    def test_consumer_host_uses_stock_registration_in_the_candidate_arm(self):
+        consumer = "Consumer.Tests"
+        method = "Example.ConsumerDraw"
+        self.roster["control_only_hosts"] = [consumer]
+        self.roster["required"]["render-1"].append([consumer, method])
+        self.consumer_inventory.append((consumer, method))
+        self.row(method, "Passed", assembly=consumer, process=None)
+        receipt = self.receipt()
+        self.assertEqual([], receipt["problems"])
+        self.assertEqual([{"assembly": consumer, "provider": "control", "outcomes": {"Passed": 1}}],
+                         receipt["control_only_hosts"])
+        self.results[-1].find(f"{TRX}Output/{TRX}StdOut").text = "KE_VULKAN_TEST_HOST 1"
+        self.assertIn("CONTROL_ONLY_HOST_INSTRUMENTED", self.receipt()["problems"])
+
+    def test_known_control_finding_is_bound_to_the_filed_test_and_vuid(self):
+        vuid = "VUID-vkDestroyDevice-device-05137"
+        self.proof.update(Provider="VulkanBackendProvider", Device="VulkanGpuDevice", NativeSha256=None, MsaaFour=True)
+        self.pumps[0].update(Managed=True, Errors=1, ErrorEvents=[{"Method": self.CASE, "Vuid": vuid}])
+        self.roster["known_control_findings"] = [
+            {"issue": 123, "assembly": self.ASSEMBLY, "method": self.CASE, "vuid": vuid, "maximum": 1}
+        ]
+        receipt = self.receipt(provider="control")
+        self.assertEqual([], receipt["problems"])
+        self.assertEqual(0, receipt["validation_errors"])
+        self.assertEqual(123, receipt["known_control_findings"][0]["issue"])
+        self.pumps[0]["ErrorEvents"][0]["Method"] = "Example.Other"
+        self.assertIn("VALIDATION_ERRORS", self.receipt(provider="control")["problems"])
+        self.pumps[0]["ErrorEvents"][0] = {"Method": self.CASE, "Vuid": "VUID-vkDestroyDevice-device-00378"}
+        self.assertIn("VALIDATION_ERRORS", self.receipt(provider="control")["problems"])
+        self.pumps[0]["ErrorEvents"] = [{"Method": self.CASE, "Vuid": vuid}] * 2
+        self.pumps[0]["Errors"] = 2
+        self.assertEqual(1, self.receipt(provider="control")["validation_errors"])
+        self.pumps[0]["Managed"] = False
+        self.assertEqual(2, self.receipt(provider="control")["validation_errors"])
+        self.pumps[0]["Managed"] = True
+        self.proof.update(Provider="CppVulkanProvider", Device="CppGpuDevice", NativeSha256="digest", MsaaFour=False)
+        self.assertEqual(2, self.receipt()["validation_errors"])
 
     def test_capability_skip_requires_the_declared_test_and_reason(self):
         self.inventory.append("Example.Optional")

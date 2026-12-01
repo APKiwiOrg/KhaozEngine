@@ -1,5 +1,5 @@
 """Reconcile VSTest discovery and execution inventories for Vulkan evidence."""
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 from pathlib import PurePosixPath
 import re
@@ -17,7 +17,7 @@ def discoveries(path):
     if not path.is_file():
         return Counter()
     tests, listing, assembly = Counter(), False, None
-    for line in path.read_text(errors="replace").splitlines():
+    for line in path.read_text(errors="replace").split("\n"):
         host = re.fullmatch(r"Test run for (.+\.dll)(?: \(.*\))?", line.strip())
         if host:
             assembly, listing = assembly_name(host[1]), False
@@ -49,27 +49,49 @@ def result_rows(paths):
                         if line.strip().startswith(FAILURE_PREFIX)]
             yield {"assembly": assembly, "test": result.attrib["testName"], "method": identity,
                    "outcome": result.attrib["outcome"], "reason": message or stdout.strip(),
-                   "boundary": payloads,
+                   "boundary": payloads, "execution": result.get("executionId"),
                    "hosts": re.findall(r"^[ \t]*KE_VULKAN_TEST_HOST (\d+)[ \t]*$", stdout, re.MULTILINE)}
 
 
 def reconcile(expected, rows):
     counters = Counter((row["assembly"], row["test"]) for row in rows)
-    exact = expected & counters
-    missing, extra = expected - exact, counters - exact
-    # A single method-only discovery can be a theory whose rows are enumerated at execution.
+    missing, extra = expected - counters, counters - expected
+    methods = defaultdict(list)
+    executions = Counter(row["execution"] for row in rows)
+    for row in rows:
+        if (row["assembly"], row["test"]) in extra:
+            methods[row["assembly"], row["method"]].append(row)
+
     deferred = []
     for key, count in list(missing.items()):
-        assembly, method = key
-        acceptable = {row["test"] for row in rows if row["assembly"] == assembly and row["method"] == method
-                      and row["test"].startswith(method + "(")}
-        matches = [row for row in extra if row[0] == assembly and row[1] in acceptable]
-        if count == 1 and matches and all(extra[row] == 1 for row in matches):
-            for match in matches:
-                del extra[match]
-            del missing[key]
-            deferred.append({"assembly": assembly, "method": method, "rows": len(matches)})
+        assembly, display = key
+        method, sep, _ = display.partition("(")
+        if not sep and count == 1:
+            matches = [row for row in methods[assembly, method] if row["test"].startswith(method + "(")]
+            if consume_rows(extra, matches, executions):
+                del missing[key]
+                deferred.append({"assembly": assembly, "method": method, "rows": len(matches)})
+        elif is_truncated(display):
+            matches = [row for row in methods[assembly, method] if row["test"].startswith(display[:-3])]
+            if len(matches) == count and consume_rows(extra, matches, executions):
+                del missing[key]
     return {"missing": sorted(missing.elements()), "unexpected": sorted(extra.elements()), "deferred": deferred}
+
+
+def is_truncated(display):
+    # The discovery console clips long test names at 444 UTF-16 code units, then emits three middle dots.
+    return display.endswith("···") and len(display.encode("utf-16-le")) == 2 * 447
+
+
+def consume_rows(extra, matches, executions):
+    if not matches or any(not row["execution"] or executions[row["execution"]] != 1 for row in matches):
+        return False
+    consumed = Counter((row["assembly"], row["test"]) for row in matches)
+    if any(extra[key] != count for key, count in consumed.items()):
+        return False
+    for key in consumed:
+        del extra[key]
+    return True
 
 
 def classify(rows):

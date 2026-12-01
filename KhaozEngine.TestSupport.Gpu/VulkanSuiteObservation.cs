@@ -43,6 +43,8 @@ internal static class VulkanSuiteObservation
                 Purpose = (int)pump.TestPurpose,
                 Session = pump.TestSession,
                 Errors = pump.ErrorCount,
+                ErrorEvents = pump.TestErrors,
+                Managed = pump.TestManaged,
                 Closed = pump.TestClosed,
             }).ToArray()));
 

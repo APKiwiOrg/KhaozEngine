@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal;
 
@@ -19,6 +20,14 @@ internal static class VulkanTestAudit
 {
     [ThreadStatic]
     static Context _context;
+
+    static readonly AsyncLocal<string?> CurrentTest = new();
+
+    internal static string? TestMethod
+    {
+        get => CurrentTest.Value;
+        set => CurrentTest.Value = value;
+    }
 
     internal static VulkanAuditSetContext? SetContext { get; set; }
     internal static VulkanTestPurpose Purpose => _context.Purpose;

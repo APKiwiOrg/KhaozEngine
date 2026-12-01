@@ -562,11 +562,15 @@ refusals and validation fixtures are reported separately. A logical device creat
 fails the receipt, so that purpose cannot hide a suite device. Callback totals come from the pumps. Console lines remain available
 for diagnosis.
 
-The selected discovery list is reconciled with the TRX, including theory rows expanded at
-execution. Required GPU facts and exact skip reasons live in the comparison roster. The current
-candidate's 4x MSAA skips are listed there. An unrecognized skip, a missing host proof, a validation
-tier mismatch or an incomplete census fails the receipt and the shard check. Typed refusals come from
-the exception at the failed test boundary. Unattributed failures remain visible in the receipt.
+Discovery runs one test assembly at a time. The receipt reconciles it with the TRX, including
+deferred theories with distinct execution IDs and clipped names with a matching full row. The
+WorldMap GUI consumer tests use stock registration in both arms and the receipt lists them as
+control-only. Required GPU facts and exact skip reasons live in the comparison roster, including
+the candidate's 4x MSAA skips. A filed control validation finding is reported against its issue
+only for the named test and VUID within the recorded count limit. An unrecognized skip, a missing
+host proof, a validation tier mismatch or an incomplete census fails the receipt and the shard
+check. Typed refusals come from the exception at the failed test boundary. Unattributed failures
+remain visible in the receipt.
 
 Comparison discovery and execution omit `VulkanFixture=Required` cases. Their separate fixture
 jobs retain those tests. Only the full candidate dispatch runs the additional fixture-free native contracts. Their discovery

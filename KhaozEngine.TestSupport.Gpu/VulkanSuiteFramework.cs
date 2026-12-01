@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Tests.Native;
 using Xunit.Abstractions;
 using Xunit.Sdk;
@@ -105,11 +106,20 @@ public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFra
     {
         protected override async Task<Tuple<decimal, string>> InvokeTestAsync(ExceptionAggregator aggregator)
         {
-            var result = await base.InvokeTestAsync(aggregator);
-            string? receipt = VulkanSuiteRefusals.Describe(aggregator.ToException());
-            string output = result.Item2 + $"\nKE_VULKAN_TEST_HOST {Environment.ProcessId}\n";
-            if (receipt is not null) output += "KE_VULKAN_FAILURE " + receipt + "\n";
-            return Tuple.Create(result.Item1, output);
+            string? previous = VulkanTestAudit.TestMethod;
+            VulkanTestAudit.TestMethod = $"{TestClass.FullName}.{TestMethod.Name}";
+            try
+            {
+                var result = await base.InvokeTestAsync(aggregator);
+                string? receipt = VulkanSuiteRefusals.Describe(aggregator.ToException());
+                string output = result.Item2 + $"\nKE_VULKAN_TEST_HOST {Environment.ProcessId}\n";
+                if (receipt is not null) output += "KE_VULKAN_FAILURE " + receipt + "\n";
+                return Tuple.Create(result.Item1, output);
+            }
+            finally
+            {
+                VulkanTestAudit.TestMethod = previous;
+            }
         }
     }
 }

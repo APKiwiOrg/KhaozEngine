@@ -209,7 +209,11 @@ requires a passing receipt, which reconciles discovery, execution and GPU host p
 joins each suite validation pump to its native instance, messenger and devices, checking the
 layer, sync feature, messenger mode, error and validation subscription and teardown. Deliberate
 support probes, pre-device creation refusals and validation fixtures have distinct audit purposes.
-Comparison inventories exclude tests requiring a separate Vulkan fixture. Full candidate dispatches produce a separate census for the fixture-free native
+Serial discovery keeps each test list with its own assembly. Consumer-shaped WorldMap GUI tests
+run on stock registration in both arms and appear as control-only outcomes. The receipt reports
+known stock validation findings with the filed issue, test and exact VUID. The cap and callback
+counts keep other validation errors failing the check. Comparison inventories exclude tests
+requiring a separate Vulkan fixture. Full candidate dispatches produce a separate census for the fixture-free native
 contracts. The short Product CI textured gate and change-based selection continue independently.
 
 ## Decision 7: a tag run reuses the hosted pre-tag gate

@@ -11,7 +11,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vulkan_suite_lifecycle import EXPECTED_VALIDATION_ERROR, SUITE, check_lifecycle
+from vulkan_suite_findings import validation_findings
+from vulkan_suite_lifecycle import SUITE, check_lifecycle
 from vulkan_suite_results import classify, discoveries, reconcile, result_rows
 
 PROVIDERS = {
@@ -95,7 +96,17 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     declared = roster["required"].get(scope, [])
     hosts = {assembly for assembly, _ in inventory} & set(roster["gpu_hosts"])
     hosts.update(assembly for assembly, _ in declared)
+    control_only = set(roster.get("control_only_hosts", []))
+    hosts -= control_only
     devices = observations(directory, provider, digest, validation, hosts, problems)
+    if any(device["assembly"] in control_only for device in devices) or any(
+            row["hosts"] for row in rows if row["assembly"] in control_only):
+        problems.append("CONTROL_ONLY_HOST_INSTRUMENTED")
+    consumer_hosts = [
+        {"assembly": assembly, "provider": "control",
+         "outcomes": dict(Counter(row["outcome"] for row in rows if row["assembly"] == assembly))}
+        for assembly in sorted(control_only & {assembly for assembly, _ in inventory})
+    ]
     host_keys = {(device["assembly"], device["host"].rsplit("-", 1)[1]) for device in devices}
     missing_hosts = [row["test"] for row in rows if row["assembly"] in hosts and row["outcome"] != "NotExecuted"
                      and (len(row["hosts"]) != 1 or (row["assembly"], row["hosts"][0]) not in host_keys)]
@@ -113,28 +124,29 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     if missing:
         problems.append("REQUIRED_FACT_MISSING")
 
-    allowed = {(method, row["reason"]) for row in roster["skips"]
+    allowed = {(row.get("assembly"), method, row["reason"]) for row in roster["skips"]
                if row.get("provider", provider) == provider
                and (not row.get("requires_missing_msaa") or (devices and all(not entry["device"]["MsaaFour"]
                                                                             for entry in devices)))
                for method in row["methods"]}
     skipped = [{key: row[key] for key in ("assembly", "test", "method", "reason")}
                for row in rows if row["outcome"] == "NotExecuted"]
-    unexpected = [row for row in skipped if (row["method"], row["reason"]) not in allowed]
+    unexpected = [row for row in skipped if (row["assembly"], row["method"], row["reason"]) not in allowed
+                  and (None, row["method"], row["reason"]) not in allowed]
     if unexpected:
         problems.append("UNRECOGNIZED_SKIP")
 
-    pumps = [pump for device in devices for pump in device["pumps"]]
-    expected_errors = sum(1 for pump in pumps if pump["Purpose"] == EXPECTED_VALIDATION_ERROR and pump["Errors"] > 0)
-    errors = sum(pump["Errors"] for pump in pumps) - expected_errors
+    errors, expected_errors, findings = validation_findings(
+        devices, rows, provider, roster.get("known_control_findings", []))
     if errors:
         problems.append("VALIDATION_ERRORS")
     refusals, unattributed = classify(rows)
-    return {"provider": provider, "devices": devices, "discovered": sum(inventory.values()),
+    return {"provider": provider, "devices": devices, "control_only_hosts": consumer_hosts, "discovered": sum(inventory.values()),
             "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals), "census": census,
             "required_capabilities": {"completion_fences": True, "sample_mask": 5 if provider == "control" else 1},
             "unproven_result_hosts": missing_hosts, "missing_required": missing, "skipped": skipped, "unexpected_skips": unexpected,
-            "validation_errors": errors, "expected_validation_errors": expected_errors, "refusals": refusals, "unattributed_failures": unattributed,
+            "validation_errors": errors, "expected_validation_errors": expected_errors,
+            "known_control_findings": findings, "refusals": refusals, "unattributed_failures": unattributed,
             "problems": sorted(set(problems))}
 
 

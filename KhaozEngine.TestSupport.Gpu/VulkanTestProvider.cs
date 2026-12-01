@@ -1,7 +1,10 @@
 using System;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.TestKit;
 using KhaozEngine.Gpu.Vulkan;
+using Silk.NET.Core.Loader;
 
-namespace KhaozEngine.Gpu.TestKit;
+namespace KhaozEngine.Tests.Gpu;
 
 internal static class VulkanTestProvider
 {
@@ -10,14 +13,23 @@ internal static class VulkanTestProvider
     static readonly IGpuBackendProvider? Candidate =
         ExplicitMode == "candidate" ? KhaozEngineVulkan.CreateCandidate() : null;
 
+    internal static void Prepare()
+    {
+        if (ExplicitMode is null) return;
+        string? loader = Environment.GetEnvironmentVariable("KE_VULKAN_SUITE_LOADER");
+        if (!string.IsNullOrEmpty(loader) && PathResolver.Default is DefaultPathResolver resolver)
+            resolver.Resolvers = [_ => [loader]];
+        VulkanSuiteObservation.CapturePumps();
+        GpuTestRegistration.RegisterVulkan = Register;
+        Register();
+    }
+
     internal static void Register()
     {
         if (Candidate is null)
             KhaozEngineVulkan.Register();
         else
             GpuBackendProviders.Register(GpuBackendKind.VulkanNative, Candidate);
-
-        VulkanSuiteObservation.Start();
     }
 
     internal static string? Parse(string? value) => value switch

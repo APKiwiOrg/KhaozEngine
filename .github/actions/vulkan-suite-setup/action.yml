@@ -37,7 +37,7 @@ runs:
         KE_VULKAN_DEVICE: llvmpipe
         KE_VULKAN_REQUIRED: '1'
         KE_VULKAN_VALIDATION: ${{ inputs.validation }}
-        KE_VULKAN_SUITE_EVIDENCE: ${{ github.workspace }}/TestResults/vulkan-observations
+        KE_VULKAN_SUITE_EVIDENCE: ${{ github.workspace }}/TestResults/vulkan-probe/observations
         EXPECTED_DIGEST: ${{ inputs.native-digest }}
       run: |
         set -euo pipefail
@@ -49,9 +49,26 @@ runs:
           python3 scripts/vulkan-suite-evidence.py stage "$library"
           echo "VULKAN_SUITE_NATIVE=$library" >> "$GITHUB_ENV"
         fi
-        export KHAOZ_NATIVE_VULKAN_LOADER=/usr/lib/x86_64-linux-gnu/libvulkan.so.1
-        echo "KHAOZ_NATIVE_VULKAN_LOADER=$KHAOZ_NATIVE_VULKAN_LOADER" >> "$GITHUB_ENV"
-        dotnet test "$project" -c Release --no-build \
-          --filter FullyQualifiedName~HeadlessContextUsesTheSelectedImplementationWithValidation \
-          --results-directory "$PWD/TestResults/vulkan-probe" --logger trx
-        python3 scripts/vulkan-suite-evidence.py probe TestResults/vulkan-probe
+        mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"
+        export KE_VULKAN_SUITE_SYSTEM_LOADER=/usr/lib/x86_64-linux-gnu/libvulkan.so.1
+        export KE_VULKAN_SUITE_LOADER="$RUNNER_TEMP/vulkan-suite-loader.so"
+        export KHAOZ_NATIVE_VULKAN_LOADER="$KE_VULKAN_SUITE_LOADER"
+        c++ -std=c++20 -fPIC -shared -fvisibility=hidden -Wall -Wextra -Werror \
+          -I native/third_party/vulkan-headers/include scripts/vulkan-suite-loader.cpp \
+          -Wl,--no-as-needed "$KE_VULKAN_SUITE_SYSTEM_LOADER" -ldl -o "$KE_VULKAN_SUITE_LOADER"
+        {
+          echo "KE_VULKAN_SUITE_SYSTEM_LOADER=$KE_VULKAN_SUITE_SYSTEM_LOADER"
+          echo "KE_VULKAN_SUITE_LOADER=$KE_VULKAN_SUITE_LOADER"
+          echo "KHAOZ_NATIVE_VULKAN_LOADER=$KHAOZ_NATIVE_VULKAN_LOADER"
+        } >> "$GITHUB_ENV"
+        filter='FullyQualifiedName~VulkanSuiteSelectionTests|FullyQualifiedName~PublishedTestKitIgnoresTheCandidateSelector'
+        results=TestResults/vulkan-probe
+        KE_VULKAN_SUITE_EVIDENCE='' dotnet test "$project" -c Release --no-build \
+          --filter "$filter" --list-tests > "$results/discovery.log"
+        dotnet test "$project" -c Release --no-build --filter "$filter" \
+          --results-directory "$PWD/$results" --logger trx
+        library=()
+        if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then library=(--library "$RUNNER_TEMP/vulkan-suite-native/libkhaoz_native.so"); fi
+        python3 scripts/vulkan-suite-evidence.py check "$KE_VULKAN_TEST_PROVIDER" "$KE_VULKAN_SUITE_EVIDENCE" \
+          "$results" "$results/probe.json" --scope probe --validation "$KE_VULKAN_VALIDATION" \
+          --discovery "$results/discovery.log" "${library[@]}"

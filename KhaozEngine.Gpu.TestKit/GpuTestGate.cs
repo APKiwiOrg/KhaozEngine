@@ -15,7 +15,7 @@ namespace KhaozEngine.Gpu.TestKit
         static GpuTestGate()
         {
             KhaozEngineD3D11.Register();
-            VulkanTestProvider.Register();
+            GpuTestRegistration.RegisterVulkan();
             KhaozEngineMetal.Register();
         }
 

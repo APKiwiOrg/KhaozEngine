@@ -551,11 +551,20 @@ They run in separate processes against the `vulkan-native` goldens and each gets
 shards and the sync subset. Candidate comparisons require a verified Product CI native stage
 for the committed native inputs. Golden bakes use the control.
 
-The `vulkan-suite-*` artifacts contain the actual provider and device, native SHA-256, adapter
-and package versions, discovery and TRX results, skip reasons, validation error counts and
-typed failures. The candidate's current lack of 4x MSAA is recorded as an expected skip.
-Provider substitution, an empty selector, a disarmed validation layer and unexpected
-reference capability skips fail the comparison.
+The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
+their test process and must match that process's provider, device and native library proof. The
+test loader records the actual validation layer, synchronization feature and driver versions at
+device creation. The receipt uses validation callback totals through teardown and retains console
+lines for diagnosis.
+
+The selected discovery list is reconciled with the TRX, including theory rows expanded at
+execution. Required GPU facts and exact skip reasons live in the comparison roster. The current
+candidate's 4x MSAA skips are listed there. An unrecognized skip, a missing host proof, a validation
+tier mismatch or an incomplete census fails the receipt and the shard check. Typed refusals come from
+the exception at the failed test boundary. Unattributed failures remain visible in the receipt.
+
+Only the full candidate dispatch runs the additional fixture-free native contracts. Their discovery
+and results have a separate receipt. A `renderTestFilter` dispatch omits those contracts.
 
 For diagnosis, a dispatch may set `renderTestFilter` to a vstest filter. That targets only
 `KhaozEngine.Render.Tests` on the selected native legs while retaining their compiler and validation steps.

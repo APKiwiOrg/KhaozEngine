@@ -1967,9 +1967,9 @@ refused legacy attempts at candidate factory ingress, so the textured scene's bu
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
-The test suite selects the provider before discovery with `KE_VULKAN_TEST_PROVIDER=control`
-or `candidate`. Each value runs in its own process, including the textured golden.
-Application registration keeps the managed provider. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)
+Engine test hosts opt into provider selection before discovery with `KE_VULKAN_TEST_PROVIDER=control`
+or `candidate`. Each value runs in its own process, including the textured golden. The published
+TestKit and application registration use the managed provider by default. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)
 for the hosted selector, stage checks and receipts.
 
 A candidate write map waits for the staging resource's last submitted use before exposing

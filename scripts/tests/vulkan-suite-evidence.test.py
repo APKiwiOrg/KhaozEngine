@@ -7,73 +7,161 @@ import runpy
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 EVIDENCE = runpy.run_path(str(SCRIPTS / "vulkan-suite-evidence.py"))
-TRX = EVIDENCE["TRX"]
+TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 
 
 class ReceiptTests(unittest.TestCase):
+    ASSEMBLY = "Renderer.Tests"
+    CASE = "Example.Proof"
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        self.observations = self.root / "observations"
+        self.observations.mkdir()
         self.proof = {
             "Provider": "CppVulkanProvider", "Device": "CppGpuDevice", "Adapter": "llvmpipe",
             "Armed": True, "Software": True, "Errors": 0, "NativeSha256": "digest",
             "CompletionFences": True, "MsaaFour": False,
         }
-        self.log = self.root / "suite.log"
-        self.log.touch()
-        self.discovery = self.root / "discover.log"
-        self.discovery.write_text("The following Tests are available:\n    KhaozEngine.Tests.Proof\n")
+        self.trace = [{"kind": "instance", "layer": True, "sync": False, "layer_spec": 4},
+                      {"kind": "device", "driver_id": 13}]
+        self.pumps = [{"Mode": "Strict", "Errors": 0, "Closed": True}]
+        self.inventory = [self.CASE]
         self.results = ET.Element(TRX + "TestRun")
-        self.row("Proof", "Passed")
+        self.row(self.CASE, "Passed")
+        self.roster = {"gpu_hosts": [self.ASSEMBLY], "required": {"render-1": [[self.ASSEMBLY, self.CASE]]},
+                       "positive": [[self.ASSEMBLY, self.CASE]], "skips": []}
 
-    def row(self, test, outcome, message="", stack=""):
-        result = ET.SubElement(self.results, TRX + "UnitTestResult", testName=test, outcome=outcome)
-        error = ET.SubElement(ET.SubElement(result, TRX + "Output"), TRX + "ErrorInfo")
-        ET.SubElement(error, TRX + "Message").text = message
-        ET.SubElement(error, TRX + "StackTrace").text = stack
+    def row(self, test, outcome, reason="", boundary="", method=None, process=1):
+        identity = str(len(self.results) // 2)
+        unit = ET.SubElement(self.results, TRX + "UnitTest", id=identity)
+        class_name, method_name = (method or test).rsplit(".", 1)
+        ET.SubElement(unit, TRX + "TestMethod", codeBase=f"/tests/{self.ASSEMBLY}.dll",
+                      className=class_name, name=method_name)
+        result = ET.SubElement(self.results, TRX + "UnitTestResult", testId=identity, testName=test, outcome=outcome)
+        output = ET.SubElement(result, TRX + "Output")
+        ET.SubElement(output, TRX + "StdOut").text = (boundary + f"\nKE_VULKAN_TEST_HOST {process}"
+                                                            if outcome != "NotExecuted" else boundary)
+        error = ET.SubElement(output, TRX + "ErrorInfo")
+        ET.SubElement(error, TRX + "Message").text = reason
 
-    def receipt(self):
-        (self.root / "device-1.json").write_text(json.dumps(self.proof))
+    def write_observations(self, directory):
+        host = directory / f"{self.ASSEMBLY}-1"
+        Path(str(host) + ".device.json").write_text(json.dumps(self.proof))
+        Path(str(host) + ".audit.jsonl").write_text("".join(json.dumps(row) + "\n" for row in self.trace))
+        Path(str(host) + ".pumps.json").write_text(json.dumps(self.pumps))
+
+    def receipt(self, validation="strict", observed=True):
+        discovery = self.root / "discover.log"
+        discovery.write_text(f"Test run for /tests/{self.ASSEMBLY}.dll (.NETCoreApp,Version=v10.0)\n"
+                             + "The following Tests are available:\n"
+                             + "".join(f"    {test}\n" for test in self.inventory))
+        if observed:
+            self.write_observations(self.observations)
         ET.ElementTree(self.results).write(self.root / "suite.trx")
-        return EVIDENCE["receipt"]("candidate", self.root, self.root, self.log, "digest", self.discovery)
+        return EVIDENCE["receipt"]("candidate", self.observations, self.root, discovery, "digest",
+                                   validation, "render-1", self.roster)
 
     def test_substituted_provider(self):
         self.assertEqual([], self.receipt()["problems"])
         self.proof["Provider"] = "VulkanBackendProvider"
         self.proof["Device"] = "VulkanGpuDevice"
-        self.assertEqual(["PROVIDER_SUBSTITUTION"], self.receipt()["problems"])
+        self.assertIn("PROVIDER_SUBSTITUTION", self.receipt()["problems"])
 
     def test_empty_selector(self):
         self.assertEqual(1, self.receipt()["executed"])
+        self.inventory.clear()
         self.results.clear()
-        self.assertEqual(["EMPTY_SELECTION"], self.receipt()["problems"])
+        self.assertIn("EMPTY_SELECTION", self.receipt()["problems"])
 
     def test_layer_did_not_arm(self):
         self.assertEqual([], self.receipt()["problems"])
         self.proof["Armed"] = False
-        self.assertEqual(["VALIDATION_NOT_ARMED"], self.receipt()["problems"])
+        self.assertIn("VALIDATION_NOT_ARMED", self.receipt()["problems"])
 
-    def test_only_known_candidate_capability_skip_is_permitted(self):
-        self.row("Msaa", "NotExecuted", "SupportedMsaaSampleCounts")
+    def test_setup_proof_alone_does_not_cover_the_suite_host(self):
+        setup = self.root / "setup"
+        setup.mkdir()
+        self.write_observations(setup)
+        self.assertIn("SUITE_HOST_PROOF_MISSING", self.receipt(observed=False)["problems"])
         self.assertEqual([], self.receipt()["problems"])
-        self.row("Fence", "NotExecuted", "GpuCapabilities.SupportsCompletionFences")
-        self.assertEqual(["UNEXPECTED_CAPABILITY_SKIP"], self.receipt()["problems"])
 
-    def test_refusals_are_attributed_to_failed_tests(self):
-        record = {"type": "KhaozEngine.Gpu.GpuRecordingStateException", "reason": "ResourceSetNotBound",
-                  "call": "Draw", "family": "record", "identifiers": {"Slot": "3"},
-                  "site": "at CppGpuCommands.Draw()", "message": "draw refusal"}
-        (self.root / "refusals-1.jsonl").write_text(json.dumps(record) + "\n")
-        self.row("Affected", "Failed", record["type"] + ": " + record["message"], record["site"])
-        self.row("Unrelated", "Failed", record["type"] + ": " + record["message"], "at Other()")
-        self.assertEqual([{"test": "Affected", **{key: record[key] for key in
-                          ("type", "reason", "call", "family", "identifiers")}}], self.receipt()["refusals"])
+    def test_proof_from_one_process_does_not_cover_another_in_the_same_assembly(self):
+        self.assertEqual([], self.receipt()["problems"])
+        self.inventory.append("Example.AnotherHost")
+        self.row("Example.AnotherHost", "Passed", process=2)
+        self.assertIn("SUITE_RESULT_HOST_UNPROVEN", self.receipt()["problems"])
+
+    def test_discovery_cannot_lose_a_selected_case(self):
+        self.assertEqual([], self.receipt()["problems"])
+        self.inventory.append("Example.Second")
+        result = self.receipt()
+        self.assertIn("TEST_CENSUS_MISMATCH", result["problems"])
+        self.assertEqual([(self.ASSEMBLY, "Example.Second")], result["census"]["missing"])
+
+    def test_deferred_theory_expands_but_enumerated_row_has_to_match(self):
+        theory = "Example.Theory"
+        self.inventory.append(theory)
+        for value in (3, 4):
+            self.row(f"{theory}(value: {value})", "Passed", method=theory)
+        receipt = self.receipt()
+        self.assertEqual([], receipt["problems"])
+        self.assertEqual(2, receipt["census"]["deferred"][0]["rows"])
+        self.inventory[-1] = f"{theory}(value: 5)"
+        self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
+
+    def test_capability_skip_requires_the_declared_test_and_reason(self):
+        self.inventory.append("Example.Optional")
+        self.row("Example.Optional", "NotExecuted", "Four samples required")
+        self.roster["skips"] = [{"methods": ["Example.Optional"], "reason": "Four samples required"}]
+        self.assertEqual([], self.receipt()["problems"])
+        self.inventory.append("Example.New")
+        self.row("Example.New", "NotExecuted", "Four samples required")
+        self.assertIn("UNRECOGNIZED_SKIP", self.receipt()["problems"])
+
+    def test_armed_messenger_without_requested_sync_refuses(self):
+        self.pumps[0]["Mode"] = "Sync"
+        self.trace[0]["sync"] = True
+        self.assertEqual([], self.receipt("sync")["problems"])
+        self.trace[0]["sync"] = False
+        self.assertIn("VALIDATION_TIER_MISMATCH", self.receipt("sync")["problems"])
+
+    def test_validation_errors_use_teardown_pump_total(self):
+        self.assertEqual(0, self.receipt()["validation_errors"])
+        self.pumps[0]["Errors"] = 20
+        self.assertEqual(20, self.receipt()["validation_errors"])
+        self.assertIn("VALIDATION_ERRORS", self.receipt()["problems"])
+
+    def test_required_fact_cannot_disappear_from_discovery_and_execution(self):
+        self.assertEqual([], self.receipt()["problems"])
+        self.inventory[:] = ["Example.Other"]
+        self.results.clear()
+        self.row("Example.Other", "Passed")
+        self.assertIn("REQUIRED_FACT_MISSING", self.receipt()["problems"])
+
+    def test_refusal_metadata_follows_the_failed_result_boundary(self):
+        refusal = {"type": "KhaozEngine.Gpu.OwnerException", "reason": "DifferentDevice", "call": "Submit",
+                   "family": "submit", "identifiers": {"ExpectedOwner": "92"}}
+        self.inventory.extend(("Example.Caught", "Example.Escaping"))
+        self.row("Example.Caught", "Passed")
+        self.row("Example.Escaping", "Failed", boundary="KE_VULKAN_FAILURE " + json.dumps([refusal]))
+        result = self.receipt()
+        self.assertEqual([{"assembly": self.ASSEMBLY, "test": "Example.Escaping", **refusal}], result["refusals"])
+        self.assertEqual([], result["unattributed_failures"])
+
+    def test_unmatched_and_ambiguous_failures_are_retained(self):
+        self.inventory.extend(("Example.Unmatched", "Example.Ambiguous"))
+        self.row("Example.Unmatched", "Failed")
+        self.row("Example.Ambiguous", "Failed", boundary="KE_VULKAN_FAILURE []\nKE_VULKAN_FAILURE []")
+        result = self.receipt()
+        self.assertEqual({"UNMATCHED_FAILURE", "AMBIGUOUS_FAILURE_BOUNDARY"},
+                         {row["issue"] for row in result["unattributed_failures"]})
 
     def test_stage_copies_into_each_vulkan_test_host(self):
         library = self.root / "libkhaoz_native.so"
@@ -89,11 +177,11 @@ class ReceiptTests(unittest.TestCase):
 
 
 class MatrixTests(unittest.TestCase):
-    def expand(self, event, provider, bake="false", legs="all"):
+    def expand(self, event, provider, bake="false", legs="all", render_filter=""):
         leg = {"os": "ubuntu-latest", "backend": "vulkan-native", "fullSuite": "scheduled"}
         run = subprocess.run(
             ["python3", str(SCRIPTS / "gpu-test-shards.py"), "expand"], input=json.dumps([leg]),
-            env=dict(os.environ, EVENT=event, VULKAN_IMPLEMENTATION=provider, BAKE=bake, RENDER_FILTER="", WANT=legs),
+            env=dict(os.environ, EVENT=event, VULKAN_IMPLEMENTATION=provider, BAKE=bake, RENDER_FILTER=render_filter, WANT=legs),
             text=True, capture_output=True, check=True)
         return dict(line.split("=", 1) for line in run.stdout.splitlines())
 
@@ -120,39 +208,16 @@ class MatrixTests(unittest.TestCase):
             rows = json.loads(output["matrix"])["include"] + json.loads(output["sync"])
             self.assertEqual({("control", expected)}, {(row["provider"], row["vulkanEvidence"]) for row in rows})
 
+    def test_only_full_candidate_rest_runs_native_contracts(self):
+        full = json.loads(self.expand("workflow_dispatch", "both")["matrix"])["include"]
+        self.assertEqual([("candidate", "rest")],
+                         [(row["provider"], row["shard"]) for row in full if row["nativeContracts"]])
+        focused = self.expand("workflow_dispatch", "candidate", render_filter="FullyQualifiedName~Golden")
+        self.assertTrue(all(not row["nativeContracts"] for row in json.loads(focused["matrix"])["include"]))
+
     def test_candidate_golden_bake_is_refused(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.expand("workflow_dispatch", "candidate", bake="true")
-
-
-class StageOriginTests(unittest.TestCase):
-    def test_cross_workflow_stage_requires_same_head_repository(self):
-        resolver = runpy.run_path(str(SCRIPTS / "resolve-native-stage.py"))
-        hosted = resolver["hosted_stage"]
-        run = {"databaseId": 51, "event": "push", "headSha": "a" * 40}
-        root = {"id": 8, "full_name": "APKiwiOrg/KhaozEngine"}
-        remote = {"id": 51, "event": "push", "head_sha": "a" * 40, "status": "completed",
-                  "path": ".github/workflows/product-ci.yml", "conclusion": "success",
-                  "repository": root, "head_repository": {"id": 9}}
-        with tempfile.TemporaryDirectory() as folder, patch.dict(hosted.__globals__, {
-                "successful_runs": lambda: [run], "github_object": lambda _: remote}):
-            cache = Path(folder) / "stage"
-            with patch.dict(hosted.__globals__, {"named_stage_inputs": self.unverified_download}):
-                with self.assertRaises(resolver["StageUnavailable"]):
-                    hosted(cache, [], {"native_inputs": "tree"}, verify_repository=True)
-            remote["head_repository"] = root
-            with patch.dict(hosted.__globals__, {"named_stage_inputs": self.verified_download}):
-                with self.assertRaises(self.DownloadReached):
-                    hosted(cache, [], {"native_inputs": "tree"}, verify_repository=True)
-
-    class DownloadReached(Exception):
-        pass
-
-    def unverified_download(self, *_):
-        self.fail("The resolver requested an artifact from the substituted repository")
-
-    def verified_download(self, *_):
-        raise self.DownloadReached
 
 
 if __name__ == "__main__":

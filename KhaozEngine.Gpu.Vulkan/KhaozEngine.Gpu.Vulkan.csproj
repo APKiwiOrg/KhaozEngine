@@ -37,7 +37,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
-    <InternalsVisibleTo Include="KhaozEngine.Gpu.TestKit" />
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan.Tests" />
     <InternalsVisibleTo Include="Renderer.Perf.Tooling.Tests" />
     <!-- The uniform ring's SEMANTIC tests are shared with the Direct3D 11 backend (decisions V-P5, V-T6): one

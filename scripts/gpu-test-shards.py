@@ -392,11 +392,12 @@ def cmd_expand(_args):
             sharded = (leg["backend"] in RENDER_SLICES and full_suite_trigger(leg, event)
                        and event in SHARD_EVENTS and not bake and not render_filter)
             if not sharded:
-                entries.append(dict(row, shard="", primary="1"))
+                entries.append(dict(row, shard="", primary="1", nativeContracts=False))
                 continue
             summaries.append({key: row[key] for key in ("os", "backend", "providerSuffix")})
             for shard in shards(leg["backend"]):
-                entries.append(dict(row, shard=shard, primary="1" if shard == REST else ""))
+                entries.append(dict(row, shard=shard, primary="1" if shard == REST else "",
+                                    nativeContracts=provider == "candidate" and shard == REST))
     print(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}")
     print(f"sharded={json.dumps(summaries, separators=(',', ':'))}")
     print(f"sync={json.dumps(sync, separators=(',', ':'))}")

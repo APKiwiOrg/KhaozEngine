@@ -6,19 +6,19 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
-import re
 import shutil
 import subprocess
-import xml.etree.ElementTree as ET
+import sys
 
-TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from vulkan_suite_results import classify, discoveries, reconcile, result_rows
+
 PROVIDERS = {
     "control": ("VulkanBackendProvider", "VulkanGpuDevice"),
     "candidate": ("CppVulkanProvider", "CppGpuDevice"),
 }
-ERROR_LINE = re.compile(r"Vulkan validation \[Error\]|Validation Error:")
-CAPABILITIES = {"GpuCapabilities.SupportsCompletionFences", "SupportedMsaaSampleCounts"}
 PACKAGES = ["mesa-vulkan-drivers", "libvulkan1", "vulkan-validationlayers"]
+ROSTER = Path(__file__).with_name("vulkan-suite-roster.json")
 
 
 def stage_hosts(source, checkout):
@@ -33,88 +33,100 @@ def stage_hosts(source, checkout):
         shutil.copyfile(source, runtime / source.name)
 
 
-def result_rows(paths):
-    for path in paths:
-        root = ET.parse(path).getroot()
-        for result in root.iter(TRX + "UnitTestResult"):
-            output = result.find(TRX + "Output")
-            if output is None:
-                output = ET.Element("Output")
-            error = output.find(TRX + "ErrorInfo")
-            message = "" if error is None else error.findtext(TRX + "Message", "")
-            stack = "" if error is None else error.findtext(TRX + "StackTrace", "")
-            reason = message or output.findtext(TRX + "StdOut", "").strip()
-            yield {"test": result.attrib["testName"], "outcome": result.attrib["outcome"],
-                   "reason": reason, "stack": stack}
+def observations(directory, provider, digest, validation, hosts, problems):
+    records = []
+    for path in sorted(directory.glob("*.device.json")):
+        host = path.name.removesuffix(".device.json")
+        assembly = host.rsplit("-", 1)[0]
+        proof = json.loads(path.read_text())
+        audit_path = directory / f"{host}.audit.jsonl"
+        pumps_path = directory / f"{host}.pumps.json"
+        trace = [json.loads(line) for line in audit_path.read_text().splitlines()] if audit_path.is_file() else []
+        pumps = json.loads(pumps_path.read_text()) if pumps_path.is_file() else []
+        armed_instances = [event for event in trace if event["kind"] == "instance" and event["layer"]]
+        drivers = [event for event in trace if event["kind"] == "device"]
+        mode = {"strict": "Strict", "sync": "Sync"}[validation]
 
-
-def count_discovered(path):
-    if not path.is_file():
-        return 0
-    count, listing = 0, False
-    for line in path.read_text(errors="replace").splitlines():
-        if line.strip() == "The following Tests are available:":
-            listing = True
-        elif line.startswith("    ") and line.strip():
-            count += int(listing)
-        elif line.strip():
-            listing = False
-    return count
-
-
-def receipt(provider, observations, results, log, digest, discovery):
-    problems = []
-    devices = [json.loads(path.read_text()) for path in sorted(observations.glob("device-*.json"))]
-    if not devices:
-        problems.append("DEVICE_PROOF_MISSING")
-    for proof in devices:
         if (proof["Provider"], proof["Device"]) != PROVIDERS[provider]:
             problems.append("PROVIDER_SUBSTITUTION")
         if not (proof["Software"] and "llvmpipe" in proof["Adapter"].lower()):
             problems.append("ADAPTER_MISMATCH")
         if proof["Armed"] is not True:
             problems.append("VALIDATION_NOT_ARMED")
+        if (len(armed_instances) != 1 or armed_instances[0]["sync"] != (validation == "sync")
+                or not any(pump["Mode"] == mode for pump in pumps)):
+            problems.append("VALIDATION_TIER_MISMATCH")
+        if not pumps or any(not pump["Closed"] for pump in pumps):
+            problems.append("VALIDATION_TEARDOWN_MISSING")
+        if not drivers or not drivers[-1]["driver_id"] or not armed_instances or not armed_instances[-1]["layer_spec"]:
+            problems.append("ACTIVE_VULKAN_VERSIONS_MISSING")
         if proof["NativeSha256"] != digest:
             problems.append("NATIVE_DIGEST_MISMATCH")
         if not proof["CompletionFences"] or (provider == "control" and not proof["MsaaFour"]):
             problems.append("REFERENCE_CAPABILITY_MISSING")
-    tests = list(result_rows(sorted(results.glob("*.trx"))))
-    totals = Counter(row["outcome"] for row in tests)
-    discovered = count_discovered(discovery)
-    if not discovered or not (totals["Passed"] or totals["Failed"]):
+        records.append({"assembly": assembly, "host": host, "device": proof, "instances": armed_instances,
+                        "driver": drivers[-1] if drivers else None, "pumps": pumps})
+    observed = {entry["assembly"] for entry in records}
+    if hosts - observed:
+        problems.append("SUITE_HOST_PROOF_MISSING")
+    if not records:
+        problems.append("DEVICE_PROOF_MISSING")
+    return records
+
+
+def receipt(provider, directory, results, discovery, digest, validation, scope, roster):
+    problems = []
+    inventory = discoveries(discovery)
+    rows = list(result_rows(sorted(results.glob("*.trx"))))
+    totals = Counter(row["outcome"] for row in rows)
+    if not inventory or not (totals["Passed"] or totals["Failed"]):
         problems.append("EMPTY_SELECTION")
-    skipped = [{"test": row["test"], "reason": row["reason"]} for row in tests if row["outcome"] == "NotExecuted"]
-    for skip in skipped:
-        for capability in CAPABILITIES:
-            if capability in skip["reason"] and not (provider == "candidate" and capability == "SupportedMsaaSampleCounts"
-                                                       and devices and all(not proof["MsaaFour"] for proof in devices)):
-                problems.append("UNEXPECTED_CAPABILITY_SKIP")
-    errors = sum(proof["Errors"] for proof in devices)
-    if not log.is_file():
-        problems.append("VALIDATION_LOG_MISSING")
-    else:
-        with log.open(errors="replace") as lines:
-            errors += sum(ERROR_LINE.search(line) is not None for line in lines)
+    census = reconcile(inventory, rows)
+    if census["missing"] or census["unexpected"]:
+        problems.append("TEST_CENSUS_MISMATCH")
+
+    declared = roster["required"].get(scope, [])
+    hosts = {assembly for assembly, _ in inventory} & set(roster["gpu_hosts"])
+    hosts.update(assembly for assembly, _ in declared)
+    devices = observations(directory, provider, digest, validation, hosts, problems)
+    host_keys = {(device["assembly"], device["host"].rsplit("-", 1)[1]) for device in devices}
+    missing_hosts = [row["test"] for row in rows if row["assembly"] in hosts and row["outcome"] != "NotExecuted"
+                     and (len(row["hosts"]) != 1 or (row["assembly"], row["hosts"][0]) not in host_keys)]
+    if missing_hosts:
+        problems.append("SUITE_RESULT_HOST_UNPROVEN")
+
+    outcomes = {}
+    for row in rows:
+        outcomes.setdefault((row["assembly"], row["method"]), []).append(row["outcome"])
+    required = set(map(tuple, declared))
+    anchors = set(map(tuple, roster["positive"]))
+    required.update(key for key in anchors if any((assembly, name.split("(", 1)[0]) == key for assembly, name in inventory))
+    missing = sorted(key for key in required if not outcomes.get(key)
+                     or "NotExecuted" in outcomes[key] or (key in anchors and set(outcomes[key]) != {"Passed"}))
+    if missing:
+        problems.append("REQUIRED_FACT_MISSING")
+
+    allowed = {(method, row["reason"]) for row in roster["skips"]
+               if row.get("provider", provider) == provider
+               and (not row.get("requires_missing_msaa") or (devices and all(not entry["device"]["MsaaFour"]
+                                                                            for entry in devices)))
+               for method in row["methods"]}
+    skipped = [{key: row[key] for key in ("assembly", "test", "method", "reason")}
+               for row in rows if row["outcome"] == "NotExecuted"]
+    unexpected = [row for row in skipped if (row["method"], row["reason"]) not in allowed]
+    if unexpected:
+        problems.append("UNRECOGNIZED_SKIP")
+
+    errors = sum(pump["Errors"] for device in devices for pump in device["pumps"])
     if errors:
         problems.append("VALIDATION_ERRORS")
-
-    records = [json.loads(line) for path in sorted(observations.glob("refusals-*.jsonl"))
-               for line in path.read_text().splitlines()]
-    refusals = []
-    for row in tests:
-        if row["outcome"] != "Failed":
-            continue
-        for entry in records:
-            # VSTest carries the exception text and source stack, while the observed object carries the identifiers.
-            if (entry["site"] and entry["site"] in row["stack"] and entry["type"] in row["reason"]
-                    and entry["message"] in row["reason"]):
-                item = {"test": row["test"], **{key: entry[key] for key in
-                       ("call", "family", "type", "reason", "identifiers")}}
-                if item not in refusals:
-                    refusals.append(item)
-    return {"provider": provider, "devices": devices, "discovered": discovered,
-            "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals),
-            "skipped": skipped, "validation_errors": errors, "refusals": refusals, "problems": sorted(set(problems))}
+    refusals, unattributed = classify(rows)
+    return {"provider": provider, "devices": devices, "discovered": sum(inventory.values()),
+            "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals), "census": census,
+            "required_capabilities": {"completion_fences": True, "sample_mask": 5 if provider == "control" else 1},
+            "unproven_result_hosts": missing_hosts, "missing_required": missing, "skipped": skipped, "unexpected_skips": unexpected,
+            "validation_errors": errors, "refusals": refusals, "unattributed_failures": unattributed,
+            "problems": sorted(set(problems))}
 
 
 def main():
@@ -123,33 +135,24 @@ def main():
     stage = commands.add_parser("stage")
     stage.add_argument("library", type=Path)
     stage.add_argument("--checkout", type=Path, default=Path.cwd())
-    probe = commands.add_parser("probe")
-    probe.add_argument("results", type=Path)
     check = commands.add_parser("check")
     check.add_argument("provider", choices=PROVIDERS)
     check.add_argument("observations", type=Path)
     check.add_argument("results", type=Path)
-    check.add_argument("log", type=Path)
     check.add_argument("output", type=Path)
     check.add_argument("--library", type=Path)
     check.add_argument("--discovery", type=Path, required=True)
     check.add_argument("--validation", choices=["strict", "sync"], required=True)
+    check.add_argument("--scope", required=True)
     args = parser.parse_args()
     if args.command == "stage":
         stage_hosts(args.library, args.checkout)
         return 0
-
-    if args.command == "probe":
-        rows = list(result_rows(args.results.glob("*.trx")))
-        if len(rows) != 1 or rows[0]["outcome"] != "Passed":
-            print("::error::The Vulkan device identity probe did not pass.")
-            return 1
-        return 0
-
     if (args.provider == "candidate") != bool(args.library):
         parser.error("A verified library is required for the candidate")
     digest = hashlib.sha256(args.library.read_bytes()).hexdigest() if args.library else None
-    result = receipt(args.provider, args.observations, args.results, args.log, digest, args.discovery)
+    result = receipt(args.provider, args.observations, args.results, args.discovery, digest,
+                     args.validation, args.scope, json.loads(ROSTER.read_text()))
     result["native_sha256"] = digest
     result["validation_mode"] = args.validation
     result["tree"] = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()

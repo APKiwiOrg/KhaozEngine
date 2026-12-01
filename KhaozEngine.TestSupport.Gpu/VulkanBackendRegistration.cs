@@ -1,5 +1,3 @@
-using KhaozEngine.Gpu.TestKit;
-
 namespace KhaozEngine.Tests.Gpu;
 
 public static class VulkanBackendRegistration

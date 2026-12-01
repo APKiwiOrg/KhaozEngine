@@ -118,6 +118,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 return null;
             }
 
+            pump.ObserveForTests();
             return new VulkanDebugMessenger(vk, debugUtils, instance, messenger, pump);
         }
 
@@ -168,6 +169,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             Volatile.Write(ref _active, null);
             _debugUtils.DestroyDebugUtilsMessenger(_instance, _messenger, null);
             _debugUtils.Dispose();
+            Pump.CloseForTests();
             GC.KeepAlive(_vk);
         }
 

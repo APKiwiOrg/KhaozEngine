@@ -1,26 +1,29 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using KhaozEngine.Diagnostics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-namespace KhaozEngine.Gpu.TestKit;
+namespace KhaozEngine.Tests.Gpu;
 
 internal static class VulkanSuiteObservation
 {
     internal const string DirectoryVariable = "KE_VULKAN_SUITE_EVIDENCE";
     internal static string? EvidenceDirectory { get; } = Environment.GetEnvironmentVariable(DirectoryVariable);
-    static readonly Lazy<bool> Observation = new(Observe);
 
-    internal static void Start()
+    internal static void CapturePumps()
     {
-        if (!string.IsNullOrEmpty(EvidenceDirectory)) _ = Observation.Value;
+        if (!string.IsNullOrEmpty(EvidenceDirectory))
+            VulkanValidationPump.TestPumps ??= new ConcurrentBag<VulkanValidationPump>();
     }
 
-    static bool Observe()
+    internal static void ObserveExecution(string assembly)
     {
         string directory = EvidenceDirectory!;
         Directory.CreateDirectory(directory);
@@ -30,10 +33,22 @@ internal static class VulkanSuiteObservation
             options.Sinks.Add(new ConsoleSink(useStdErrForErrors: false));
             Log.Configure(options);
         }
-        var proof = Read();
-        File.WriteAllText(Path.Combine(directory, $"device-{Environment.ProcessId}.json"), JsonSerializer.Serialize(proof));
-        VulkanSuiteRefusals.Start(directory);
-        return true;
+        CapturePumps();
+        var pumps = VulkanValidationPump.TestPumps!;
+        string path = Path.Combine(directory, $"{assembly}-{Environment.ProcessId}");
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            File.WriteAllText(path + ".pumps.json", JsonSerializer.Serialize(pumps.Select(pump => new
+            {
+                Mode = pump.Mode.ToString(),
+                Errors = pump.ErrorCount,
+                Closed = pump.TestClosed,
+            }).ToArray()));
+
+        string audit = Path.Combine(directory, $"vulkan-{Environment.ProcessId}.jsonl");
+        int previous = File.Exists(audit) ? File.ReadLines(audit).Count() : 0;
+        File.WriteAllText(path + ".device.json", JsonSerializer.Serialize(Read()));
+        if (File.Exists(audit))
+            File.WriteAllLines(path + ".audit.jsonl", File.ReadLines(audit).Skip(previous));
     }
 
     internal static DeviceProof Read()
@@ -55,10 +70,13 @@ internal static class VulkanSuiteObservation
             software = device.Diagnostics.SoftwareAdapter == true;
         }
 
-        var capabilities = device.Capabilities;
-        return new DeviceProof(provider?.GetType().Name, device.GetType().Name, capabilities.DeviceName,
-            software, armed, device is CppGpuDevice cpp ? cpp.ValidationState.Errors : (uint)(pump?.ErrorCount ?? 0),
-            capabilities.SupportsCompletionFences, (capabilities.SupportedMsaaSampleCounts & GpuSampleCounts.Four) != 0,
+        var caps = device.Capabilities;
+        return new DeviceProof(provider?.GetType().Name, device.GetType().Name, caps.DeviceName, software,
+            armed, device is CppGpuDevice cpp ? cpp.ValidationState.Errors : (uint)(pump?.ErrorCount ?? 0),
+            caps.SupportsCompletionFences, (caps.SupportedMsaaSampleCounts & GpuSampleCounts.Four) != 0,
+            (uint)caps.SupportedMsaaSampleCounts, caps.SupportsCompute, caps.SupportsTimestamps,
+            caps.MaxFragmentStorageBuffers, caps.AttachmentUsages?.ToDictionary(row => row.Key.ToString(),
+                row => row.Value.Select(usage => (uint)usage).ToArray()),
             device is CppGpuDevice ? NativeDigest() : null);
     }
 
@@ -72,5 +90,7 @@ internal static class VulkanSuiteObservation
     }
 
     internal sealed record DeviceProof(string? Provider, string Device, string Adapter, bool Software,
-        bool Armed, uint Errors, bool CompletionFences, bool MsaaFour, string? NativeSha256);
+        bool Armed, uint Errors, bool CompletionFences, bool MsaaFour, uint SampleMask, bool Compute, bool Timestamps,
+        int FragmentStorageBuffers, System.Collections.Generic.Dictionary<string, uint[]>? AttachmentUsages,
+        string? NativeSha256);
 }

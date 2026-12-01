@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using KhaozEngine.Diagnostics;
 
@@ -67,6 +68,13 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly VulkanValidationMode _mode;
         readonly VulkanValidationRateLimit _limit;
         readonly ILogger _log;
+
+        internal static ConcurrentBag<VulkanValidationPump>? TestPumps { get; set; }
+        internal VulkanValidationMode Mode => _mode;
+        volatile bool _testClosed;
+        internal bool TestClosed => _testClosed;
+        internal void ObserveForTests() => TestPumps?.Add(this);
+        internal void CloseForTests() => _testClosed = true;
 
         int _errorCount;
         VulkanLatchedValidation? _latched;

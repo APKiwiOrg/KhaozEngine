@@ -1,6 +1,9 @@
 using System;
-using KhaozEngine.Gpu.TestKit;
+using System.Text.Json;
+using KhaozEngine.Gpu;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
+using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
@@ -19,6 +22,25 @@ public sealed class VulkanSuiteSelectionTests
         var error = Assert.Throws<ArgumentOutOfRangeException>(() => VulkanTestProvider.Parse("both"));
         Assert.Equal("both", error.ActualValue);
     }
+
+    [Fact]
+    public void FailureBoundaryKeepsTheEscapingRefusalsOwner()
+    {
+        var exceptions = new ExceptionAggregator();
+        exceptions.Run(() =>
+        {
+            try { RefuseOwner(71); }
+            catch (GpuResourceOwnershipArgumentException) { }
+            RefuseOwner(92);
+        });
+        using var evidence = JsonDocument.Parse(VulkanSuiteRefusals.Describe(exceptions.ToException())!);
+        JsonElement refusal = Assert.Single(evidence.RootElement.EnumerateArray());
+        Assert.Equal("92", refusal.GetProperty("identifiers").GetProperty("ExpectedOwner").GetString());
+    }
+
+    static void RefuseOwner(ulong owner)
+        => throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.DifferentDevice,
+            "The resource belongs to another device.", "resource") { ExpectedOwner = owner };
 
     [VulkanSuiteFact]
     public void HeadlessContextUsesTheSelectedImplementationWithValidation()

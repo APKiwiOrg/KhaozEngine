@@ -371,7 +371,6 @@ and carries no weight into shipped game code.
 The GPU test kit uses these test-only dependencies:
 
 ```
-KhaozEngine.Gpu.TestKit -> KhaozEngine.Diagnostics
 KhaozEngine.Gpu.TestKit -> KhaozEngine.Gpu
 KhaozEngine.Gpu.TestKit -> KhaozEngine.Gpu.D3D11
 KhaozEngine.Gpu.TestKit -> KhaozEngine.Gpu.Vulkan
@@ -380,7 +379,7 @@ KhaozEngine.Gpu.TestKit -> KhaozEngine.Imaging
 ```
 
 `KhaozEngine.Gpu.TestKit` is a framework-agnostic helper a game references from its test project. It belongs to
-no umbrella and references no test framework. Diagnostics supplies the console sink for opt-in Vulkan validation evidence. The backend edges let `GpuTestGate` register every native provider
+no umbrella and references no test framework. The backend edges let `GpuTestGate` register every native provider
 before its cached headless probe. `BackendName` is taken from the device that probe created, so a fallback is
 filed under the backend that rendered rather than the backend the OS probe first requested. The Imaging edge lets
 the framework-neutral `GoldenImage` helper downsample, serialize and compare through `GoldenGrid` without copying

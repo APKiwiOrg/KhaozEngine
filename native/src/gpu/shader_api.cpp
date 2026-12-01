@@ -90,7 +90,7 @@ khaoz_gpu_refusal binding_refusal(khaoz_gpu_reason reason, const khaoz_gpu_shade
 }
 
 std::span<const khaoz_gpu_shader_binding_v2> checked_bindings(std::span<const khaoz_gpu_shader_binding_v2> bindings,
-                                                              uint32_t stages, uint32_t payload_kind) {
+                                                              uint32_t stages, bool msl_payload) {
     std::unordered_set<uint64_t> logical_slots;
     std::unordered_set<uint64_t> metal_slots;
     for (const auto& row : bindings) {
@@ -101,7 +101,7 @@ std::span<const khaoz_gpu_shader_binding_v2> checked_bindings(std::span<const kh
             refuse_binding(KHAOZ_GPU_REASON_SHADER_BINDING_VISIBILITY, binding, "Invalid shader resource visibility");
         if (!logical_slots.insert((uint64_t{binding.set} << 32u) | binding.binding).second)
             refuse_binding(KHAOZ_GPU_REASON_SHADER_BINDING_DUPLICATE, binding, "Duplicate logical set and binding");
-        if (payload_kind == abi_u32(KHAOZ_GPU_SHADER_PAYLOAD_MSL)) {
+        if (msl_payload) {
             if (binding.metal_namespace != metal_namespace(binding.kind))
                 refuse_metal_binding(KHAOZ_GPU_REASON_METAL_BINDING_NAMESPACE, binding,
                                      "Metal argument namespace does not match the resource kind");
@@ -150,7 +150,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_compute_program_create(khaoz_gpu_handle owner,
         const std::array stages{checked_stage(desc.shader, KHAOZ_GPU_SHADER_COMPUTE)};
         require_data(desc.bindings, desc.binding_count);
         const auto bindings = checked_bindings({desc.bindings, desc.binding_count}, abi_u32(KHAOZ_GPU_SHADER_COMPUTE),
-                                               stages.front().kind);
+                                               stages.front().kind == abi_u32(KHAOZ_GPU_SHADER_PAYLOAD_MSL));
         const auto workgroup = checked_workgroup(desc);
         result = backend->create_shader_program(owner, KHAOZ_GPU_KIND_COMPUTE_PROGRAM, {stages, bindings, workgroup});
     });
@@ -172,7 +172,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_graphics_program_create(khaoz_gpu_handle owner
         require_data(desc.bindings, desc.binding_count);
         const auto bindings = checked_bindings({desc.bindings, desc.binding_count},
                                                abi_u32(KHAOZ_GPU_SHADER_VERTEX) | abi_u32(KHAOZ_GPU_SHADER_FRAGMENT),
-                                               stages.front().kind);
+                                               stages.front().kind == abi_u32(KHAOZ_GPU_SHADER_PAYLOAD_MSL));
         result = backend->create_shader_program(owner, KHAOZ_GPU_KIND_SHADER_PROGRAM, {stages, bindings, {}});
     });
 }

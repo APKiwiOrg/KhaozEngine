@@ -263,6 +263,12 @@ TEST_SUITE("GpuShaderContract") {
                                                              abi_u32(KHAOZ_GPU_SHADER_PAYLOAD_MSL), "color",
                                                              "fragment void color() {}", 1}));
         REQUIRE(fixture.backend->bindings.size() == 1);
-        CHECK(fixture.backend->bindings.front().stages == abi_u32(KHAOZ_GPU_SHADER_FRAGMENT));
+        const auto& row = fixture.backend->bindings.front();
+        CHECK(row.stages == abi_u32(KHAOZ_GPU_SHADER_FRAGMENT));
+        CHECK(row.metal_namespace == abi_u32(KHAOZ_GPU_METAL_NAMESPACE_TEXTURE));
+        CHECK(row.kind == abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE));
+        CHECK(row.metal_index == 3u);
+        CHECK(row.set == 2u);
+        CHECK(row.binding == 4u);
     }
 }

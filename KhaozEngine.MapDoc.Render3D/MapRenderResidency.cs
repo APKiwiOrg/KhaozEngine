@@ -222,7 +222,7 @@ public sealed partial class MapRenderResidency : IDisposable
                     var decode = new MapRenderDecodeAllowance(admission, _admission, _budgets, pending.State.DecodeLimits);
                     var loaded = AssetCache.Acquire(pending.State.Closure, selected, materials, pending.State.Extents, decode.Budget, token, pending.SourceCharge!.Encoded, pending.State.AssetLimits);
                     if (loaded.Capacity is { } capacity) throw new MapSceneCapacityException(decode.Resolve(capacity));
-                    if (loaded.Input is not { } input) throw new MapRenderAssetRefusal(loaded.Status, loaded.Detail ?? "Selected input refused.");
+                    if (loaded.Input is not { } input) throw new MapRenderAssetRefusal(loaded.Status, loaded.Detail ?? "Selected input refused.") { BackendFailure = loaded.BackendFailure };
                     try
                     {
                         token.ThrowIfCancellationRequested();
@@ -379,7 +379,7 @@ public sealed partial class MapRenderResidency : IDisposable
     void Refuse(MapSceneStatus status, long epoch, Exception error)
     {
         if (_acceptedState is not null) DesiredState = _acceptedState; _transition = new(epoch, status, _transition.AcceptedWitness, null)
-        { Capacity = MapSceneCapacity.From(error), Findings = Array.AsReadOnly(new[] { error.Message }) };
+        { Capacity = MapSceneCapacity.From(error), BackendFailure = MapRenderAssets.BackendFailure(error), Findings = Array.AsReadOnly(new[] { error.Message }) };
     }
     static MapSceneStatus? Refusal(Exception error) => error switch
     {

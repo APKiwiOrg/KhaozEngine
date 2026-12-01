@@ -3,10 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Numerics;
-using KhaozEngine.Render3D;
 using KhaozEngine.TileWorld;
-using KhaozEngine.TileWorld.Render3D;
 
 namespace KhaozEngine.TileEdit;
 
@@ -52,27 +49,16 @@ public sealed class ArchetypeHeightService(TileEditSession session)
             })
             .ToArray());
 
-        var resolver = new GltfMeshResolver(root, fallback: null);
-        var bounds = new TileObjectBoundsCache(resolver);
-        // The resolver reports a failed glb once per path, so the reason is kept here per path instead, and every
-        // archetype that shares the glb gets the same accurate message.
-        var failures = new Dictionary<string, string>(StringComparer.Ordinal);
+        var geometry = new ArchetypeMeshHeights(root);
         var entries = new List<MeasuredArchetypeHeight>(archetypes.Length);
         foreach (TileObjectArchetype a in archetypes)
         {
-            float? height = null;
-            string? error;
-            if (bounds.TryGetBounds(a, out _, out Vector3 max))
+            var (height, error) = geometry.Measure(a.MeshRef);
+            if (height is float top && !(float.IsFinite(top) && top > 0f))
             {
-                error = float.IsFinite(max.Y) && max.Y > 0f
-                    ? null
-                    : $"the model top is {max.Y.ToString(CultureInfo.InvariantCulture)} m, not above 0, so this " +
-                      "archetype needs a hand-set height.";
-                if (error is null) height = max.Y;
-            }
-            else
-            {
-                error = MissingMesh(resolver, a, failures);
+                height = null;
+                error = $"the model top is {top.ToString(CultureInfo.InvariantCulture)} m, not above 0, so this " +
+                    "archetype needs a hand-set height.";
             }
             entries.Add(new MeasuredArchetypeHeight(a.Id, a.CollisionKind.ToString(), height, a.CollisionHeight, error));
         }
@@ -197,39 +183,5 @@ public sealed class ArchetypeHeightService(TileEditSession session)
             .Select(p => new CollisionHeightChange(p.Entry.Id, p.File, p.Previous, p.Entry.Height))
             .ToArray();
         return (new CollisionHeightsResult(changed, skipped, errors, SessionRefreshError: null), written > 0);
-    }
-
-    // Why an archetype measured to nothing, naming its mesh reference and where it was looked for. A glb that is on
-    // disk but did not resolve is loaded once more, directly, for the loader's own reason, kept per path.
-    static string MissingMesh(GltfMeshResolver resolver, TileObjectArchetype a, Dictionary<string, string> failures)
-    {
-        if (string.IsNullOrWhiteSpace(a.MeshRef)) return "the archetype names no meshRef.";
-        string path;
-        try { path = resolver.PathFor(a.MeshRef); }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return $"no mesh: '{a.MeshRef}' is not a usable path ({ex.Message}).";
-        }
-        if (!File.Exists(path)) return $"no mesh: '{a.MeshRef}' is not at {path}.";
-        if (!failures.TryGetValue(path, out string? reason))
-        {
-            reason = LoadFailure(path);
-            failures[path] = reason;
-        }
-        return $"no mesh: '{a.MeshRef}' at {path} did not load ({reason}).";
-    }
-
-    static string LoadFailure(string path)
-    {
-        try
-        {
-            return GltfLoader.LoadPartsWithMaterials(path).Count == 0 ? "it has no geometry" : "it has no vertices";
-        }
-        catch (Exception ex)
-        {
-            // Deliberately broad, as the resolver is: a corrupt glb surfaces as anything from a format exception
-            // to an IO one, and the message is the reason either way.
-            return ex.Message;
-        }
     }
 }

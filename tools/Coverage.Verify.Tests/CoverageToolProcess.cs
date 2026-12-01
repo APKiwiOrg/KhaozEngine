@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using KhaozEngine.Tools.Coverage;
+using Xunit;
 
 namespace KhaozEngine.Tests.Tools.Coverage;
 
@@ -15,10 +16,24 @@ internal static class CoverageToolProcess
     /// <summary>The installed executable, or the source-built tool assembly when none is selected.</summary>
     internal static string Selected => Installed() ?? typeof(Program).Assembly.Location;
 
-    internal static ProcessStartInfo Create(string[] args)
+    internal static ProcessStartInfo Create(string[] args) => Create(args, Installed());
+
+    internal static ProcessStartInfo CreateSourceWithoutNativeImages(string[] args, string workingDirectory)
     {
-        string? installed = Installed();
-        var start = new ProcessStartInfo(installed ?? "dotnet")
+        string assembly = typeof(Program).Assembly.Location;
+        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(assembly)!, "*khaoz_native*", SearchOption.AllDirectories));
+        var start = Create(args, installed: null);
+        start.WorkingDirectory = workingDirectory;
+        start.Environment.Remove("KE_RUNTIME_IMAGE_CODEC");
+        start.Environment.Remove("LD_LIBRARY_PATH");
+        start.Environment.Remove("DYLD_LIBRARY_PATH");
+        start.Environment.Remove("DYLD_FALLBACK_LIBRARY_PATH");
+        return start;
+    }
+
+    static ProcessStartInfo Create(string[] args, string? installed)
+    {
+        var start = new ProcessStartInfo(installed ?? Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         if (installed == null) start.ArgumentList.Add(typeof(Program).Assembly.Location);
         foreach (string arg in args) start.ArgumentList.Add(arg);

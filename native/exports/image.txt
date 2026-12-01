@@ -1,0 +1,4 @@
+khaoz_image_visual_probe
+khaoz_image_visual_decode
+khaoz_image_jpeg_thumbnail_probe
+khaoz_image_jpeg_thumbnail_decode

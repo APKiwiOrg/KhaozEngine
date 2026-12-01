@@ -95,7 +95,7 @@ public partial class ArchitectureTests
             new[]
             {
                 "App", "BugReports", "BugReports.Client", "BugReports.Contracts", "Diagnostics", "Game", "Gui",
-                "Imaging", "Primitives", "Render2D", "TestSupport.Windowing", "Windowing",
+                "Imaging", "Primitives", "Render2D", "TestSupport.Native", "TestSupport.Windowing", "Windowing",
             },
             tests.ProjectRefs.Select(Short).OrderBy(name => name, StringComparer.Ordinal).ToArray());
     }

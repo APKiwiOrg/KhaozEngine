@@ -28,6 +28,10 @@ namespace KhaozEngine.Render3D
         internal static IReadOnlyList<GltfMeshPart> LoadPartsWithMaterials(string path, string? entryId)
             => BuildParts(LoadModel(path, entryId), path, entryId, assetDirectory: AssetDirectory(path));
 
+        /// <summary>Load geometry welded per source material without decoding its maps.</summary>
+        internal static IReadOnlyList<GltfMeshPart> LoadMaterialPartGeometry(string path) =>
+            BuildParts(LoadModel(path), path, readMaps: static _ => default);
+
         static IReadOnlyList<GltfMeshPart> BuildParts(ModelRoot root, string path, string? entryId = null,
             CoverageImportCollector? coverage = null, Func<GltfMaterial?, GltfMaterialMaps>? readMaps = null, bool admitted = false,
             string? assetDirectory = null)

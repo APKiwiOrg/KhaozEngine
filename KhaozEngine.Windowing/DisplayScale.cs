@@ -36,10 +36,13 @@ namespace KhaozEngine.Windowing
         /// window-coordinate size, which leaves the scale to the framebuffer-to-window ratio as before.</summary>
         internal static LogicalMetrics Logical(int framebufferWidth, int framebufferHeight, int windowWidth,
             int windowHeight, float contentScale)
-            => IsUsable(contentScale)
-                ? new LogicalMetrics(Points(framebufferWidth, contentScale), Points(framebufferHeight, contentScale),
-                    contentScale)
-                : new LogicalMetrics(windowWidth, windowHeight, 0f);
+            => Logical(framebufferWidth, framebufferHeight, windowWidth, windowHeight, contentScale, contentScale);
+
+        internal static LogicalMetrics Logical(int framebufferWidth, int framebufferHeight, int windowWidth,
+            int windowHeight, float contentScaleX, float contentScaleY)
+            => new(IsUsable(contentScaleX) ? Points(framebufferWidth, contentScaleX) : windowWidth,
+                IsUsable(contentScaleY) ? Points(framebufferHeight, contentScaleY) : windowHeight,
+                IsUsable(contentScaleX) ? contentScaleX : 0f);
 
         static int Points(int pixels, float scale) => pixels > 0 ? Math.Max(1, (int)MathF.Round(pixels / scale)) : 0;
     }

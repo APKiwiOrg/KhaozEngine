@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Tests.Native;
 using Xunit;
@@ -106,7 +107,11 @@ public sealed partial class CandidateTests
             await submission;
         }
 
-        Assert.IsType<OutOfMemoryException>(await teardown);
+        var failure = Assert.IsType<VulkanResultException>(await teardown);
+        Assert.Equal(VulkanResultRefusal.NativeCallFailed, failure.Reason);
+        Assert.Equal("vkDeviceWaitIdle", failure.Call);
+        Assert.Equal(-1, failure.ResultCode);
+        Assert.Equal("VK_ERROR_OUT_OF_HOST_MEMORY", failure.ResultToken);
         Assert.Throws<GpuResourceOwnershipDisposedException>(() => _ = child.Signaled);
 
         Assert.False(nativeProbe.Signaled);

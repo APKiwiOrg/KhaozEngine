@@ -1356,10 +1356,13 @@ TEST_SUITE("GpuWait") {
         struct delivery {
             std::promise<void> entered;
             std::shared_future<void> resume;
+            khaoz_gpu_handle device{};
             int32_t message_id{};
+            khaoz_status nested_status{};
+            khaoz_gpu_refusal nested_refusal{};
         };
         std::promise<void> resume;
-        delivery message{std::promise<void>{}, resume.get_future().share(), 0};
+        delivery message{std::promise<void>{}, resume.get_future().share()};
         auto entered = message.entered.get_future();
         const wait_control control;
 
@@ -1372,8 +1375,14 @@ TEST_SUITE("GpuWait") {
             delivered.message_id = id;
             delivered.entered.set_value();
             delivered.resume.wait();
+            const khaoz_gpu_buffer_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 16,
+                                             khaoz::gpu::abi_u32(KHAOZ_GPU_BUFFER_VERTEX)};
+            khaoz_gpu_handle buffer{};
+            delivered.nested_status =
+                khaoz_gpu_buffer_create(delivered.device, &desc, &buffer, &delivered.nested_refusal);
         };
         headless device(request);
+        message.device = device.id;
         const auto list = device.recording();
         ok(khaoz_gpu_commands_end(device.id, list, nullptr));
         control.invoke(gpu_fixture_command::report_during_submit);
@@ -1388,6 +1397,9 @@ TEST_SUITE("GpuWait") {
         ok(describe);
         CHECK(info.validation_errors == 1);
         CHECK(message.message_id == 42);
+        CHECK(message.nested_status == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(message.nested_refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_VALIDATION_REENTRY));
+        CHECK(message.nested_refusal.subject == device.id);
         ok(khaoz_gpu_device_destroy(device.id, nullptr));
         device.id = 0;
     }

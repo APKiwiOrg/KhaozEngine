@@ -65,6 +65,7 @@ bool disable_float_controls{};
 bool hold_shader_creation{};
 bool shader_creation_entered{};
 bool fail_shader_creation{};
+bool fail_device_creation{};
 bool observe_shader_modes{};
 bool hold_descriptor_allocation{};
 bool descriptor_allocation_entered{};
@@ -410,6 +411,11 @@ VKAPI_ATTR VkResult VKAPI_CALL device_extensions(VkPhysicalDevice device, const 
 
 VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical, const VkDeviceCreateInfo* desc,
                                              const VkAllocationCallbacks* allocator, VkDevice* result) {
+    {
+        std::lock_guard lock(control);
+        if (std::exchange(fail_device_creation, false))
+            return VK_ERROR_INITIALIZATION_FAILED;
+    }
     const auto create = entry_point<PFN_vkCreateDevice>(instance_proc(held_instance, "vkCreateDevice"));
     return portability.create_device(create, physical, desc, allocator, result);
 }
@@ -783,6 +789,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::release_shader_creation:
         hold_shader_creation = false;
         changed.notify_all();
+        break;
+    case gpu_fixture_command::fail_next_device_creation:
+        fail_device_creation = true;
         break;
     case gpu_fixture_command::fail_next_shader_creation:
         fail_shader_creation = true;

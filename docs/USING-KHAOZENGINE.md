@@ -31684,7 +31684,16 @@ See the [Metal refusal table](../KhaozEngine.Gpu.Metal/README.md#refusals) for e
 
 `VulkanBackendCreationRefusal` separates machine support, surface kind and native-loader failures. `LoaderUnavailable` retains the native cause. `VulkanInstanceRefusal` separates a null factory
 result from incompatible live and requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
-carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the call, result code and token.
+carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.
+The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures and
+`CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
+carries `Call` and `CompletionFenceArmed` also carries `FenceHandle`.
+`VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
+`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
+on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features
+carry `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
+A validation sink call into its own device on the delivering thread throws
+`GpuRecordingStateException` with `ValidationSinkReentry`, `Backend` and `Command`.
 `VulkanDeviceWiringRefusal.InstanceMissing` identifies the missing native object on a seam-built device.
 `VulkanValidationRefusal.StrictErrorLatched` carries the controlled site and first diagnostic with its message
 identifiers. `MessengerUnavailable` refuses a requested validation rung in CI without a native messenger and

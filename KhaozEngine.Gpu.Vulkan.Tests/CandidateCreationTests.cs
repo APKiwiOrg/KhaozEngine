@@ -107,4 +107,21 @@ public sealed partial class CandidateTests
         Assert.Contains(device.Capabilities.DeviceName, names);
         AssertValidated(device);
     }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void DeviceCreationFailureReportsTheDriverCallAndResult()
+    {
+        using var fixture = new CandidateFixture();
+        var provider = KhaozEngineVulkan.CreateCandidate();
+        fixture.Invoke(CandidateFixture.Command.FailNextDeviceCreation);
+        var error = Assert.Throws<VulkanResultException>(() => provider.CreateHeadless());
+        Assert.Equal(VulkanResultRefusal.NativeCallFailed, error.Reason);
+        Assert.Equal("vkCreateDevice", error.Call);
+        Assert.Equal(-3, error.ResultCode);
+        Assert.Equal("VK_ERROR_INITIALIZATION_FAILED", error.ResultToken);
+
+        using var device = provider.CreateHeadless().Device;
+        AssertValidated(device);
+    }
 }

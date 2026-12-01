@@ -143,7 +143,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handl
 
 khaoz_status KHAOZ_CALL khaoz_gpu_fence_signaled(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t* signaled,
                                                  khaoz_gpu_refusal* refusal) {
-    return call(refusal, [&] {
+    return with_owner(owner, refusal, [&] {
         output(signaled) = 0;
         registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
         registry().inspect(owner, id, KHAOZ_GPU_KIND_FENCE);

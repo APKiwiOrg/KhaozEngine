@@ -92,6 +92,8 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_VERTEX_STRIDE_ALIGNMENT = 84,
     KHAOZ_GPU_REASON_VERTEX_SPEC_CONSTANT_UNSUPPORTED = 85,
     KHAOZ_GPU_REASON_MIP_CHAIN_REQUIRED = 86,
+    KHAOZ_GPU_REASON_VALIDATION_REENTRY = 87,
+    KHAOZ_GPU_REASON_DEVICE_STATE = 88,
 }
 
 internal enum khaoz_gpu_pipeline_limit
@@ -142,7 +144,7 @@ internal enum khaoz_gpu_map_mode
     KHAOZ_GPU_MAP_READ_WRITE = 2,
 }
 
-internal partial struct khaoz_gpu_refusal
+internal unsafe partial struct khaoz_gpu_refusal
 {
     [NativeTypeName("uint32_t")]
     public uint reason;
@@ -185,6 +187,9 @@ internal partial struct khaoz_gpu_refusal
 
     [NativeTypeName("uint64_t")]
     public ulong limit;
+
+    [NativeTypeName("const char *")]
+    public sbyte* driver_call;
 }
 
 internal enum khaoz_gpu_validation_mode

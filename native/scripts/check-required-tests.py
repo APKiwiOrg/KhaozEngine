@@ -170,6 +170,7 @@ REQUIRED = {
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "stale")',
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "unaligned")',
             "ZeroEnumeratedDevicesCarryTheCount",
+            "DeviceCreationFailureReportsTheDriverCallAndResult",
             "IneligibleDevicesCarryTheCandidateDiagnostics",
             "FixtureReportsTheBelowThreeFragmentStorageLimit",
             "GenerateMipmapsRefusesPlainSampledImageWithoutLinearBlits",

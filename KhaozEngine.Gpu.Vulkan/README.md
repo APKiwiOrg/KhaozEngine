@@ -2068,7 +2068,14 @@ change the captured diagnostics.
 | `VulkanFeatureException`, `VulkanFeatureRefusal.RequiredFeatureMissing` | Refuses a Vulkan device missing a mandatory Vulkan 1.3 feature. | `FeatureName`, `DeviceName` |
 | `VulkanInstanceUnsupportedException`, `VulkanInstanceRefusal.ConfigurationIncompatible` | Refuses acquiring an instance configuration not satisfied by the live process-wide instance. | `LiveWindowed`, `LiveWindowKind`, `LiveValidationMode`, `RequestedWindowed`, `RequestedWindowKind`, `RequestedValidationMode` |
 | `VulkanInstanceStateException`, `VulkanInstanceRefusal.FactoryReturnedNull` | Refuses an instance factory that returns no instance. | No additional identifiers |
-| `VulkanResultException`, `VulkanResultRefusal.NativeCallFailed` | Refuses a native Vulkan call returning a negative result code. | `Call`, `ResultCode`, `ResultToken` |
+| `VulkanResultException`, `VulkanResultRefusal.NativeCallFailed` | Refuses a Vulkan or allocator call returning an error result. | `Call`, `ResultCode`, `ResultToken` |
+| `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceLost` | Refuses a candidate operation after device loss. | `Call`, `ResultCode` |
+| `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses a candidate operation when the device cannot proceed. | `Call` |
+| `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses reuse of a pending candidate fence. | `Call`, `FenceHandle` |
+| `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses candidate windowed creation. | `WindowKind` |
+| `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.MessengerUnavailable` | Refuses validation-enabled CI instance creation without a debug-utils messenger. | `Site` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.LoaderUnavailable` | Refuses native instance creation when the Vulkan loader cannot be resolved. | `LoaderExceptionType`, `Probe` |

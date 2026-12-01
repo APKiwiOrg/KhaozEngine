@@ -88,7 +88,7 @@ sampler, shader program, resource layout, resource set, command list and fence h
 opaque 64-bit tokens. They are valid only in the
 creating process.
 The refusal record supplies a reason and, for ownership and kind refusals, the offending
-handle and the expected and actual identifiers. Vulkan call failures carry the driver result.
+handle and the expected and actual identifiers. Vulkan call failures carry the function name and result.
 The core thread-local error buffer also carries a human-readable diagnostic.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
@@ -181,6 +181,7 @@ Validation can be off, logging, strict or synchronization validation. The driver
 diagnostics, and the ABI delivers them outside native locks at blocking call boundaries.
 If a sink is already delivering diagnostics, drains and maps leave messages for a later
 call. A validation sink borrows the message ID, name and UTF-8 text for the duration of delivery. The
+ABI refuses calls into the same device on the delivering thread with `KHAOZ_GPU_REASON_VALIDATION_REENTRY`. The
 managed candidate logs warnings and errors through the shared pump, which reports a strict
 error at creation, submission or wait. The native error count remains available in every armed mode.
 

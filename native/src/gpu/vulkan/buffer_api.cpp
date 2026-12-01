@@ -54,7 +54,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gp
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t mode, void** data,
                                              khaoz_gpu_refusal* refusal) {
-    return call(refusal, [&] {
+    return with_owner(owner, refusal, [&] {
         output(data) = nullptr;
         const auto device = device_for(owner);
         const deliver_validation_on_exit delivery{*device, true};
@@ -86,7 +86,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle owner, khaoz_
                                                   khaoz_gpu_handle fence_id, uint32_t offset, void* data,
                                                   uint32_t length, uint32_t* completed, khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
-    return call(refusal, [&] {
+    return with_owner(owner, refusal, [&] {
         output(completed) = 0;
         require_data(data, length);
         require_readable_device(owner);

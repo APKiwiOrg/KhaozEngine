@@ -26,7 +26,7 @@ void device::probe_attachment_formats() {
             &properties);
         if (result == VK_ERROR_FORMAT_NOT_SUPPORTED)
             return 0u;
-        check(result, "Could not query attachment format support");
+        check(result, {"vkGetPhysicalDeviceImageFormatProperties", "Could not query attachment format support"});
         if ((properties.sampleCounts & abi_u32(VK_SAMPLE_COUNT_1_BIT)) == 0)
             return 0u;
         const auto& limits = physical.properties.limits;

@@ -37,6 +37,7 @@ internal static unsafe class CppGpuCall
                     : GpuRecordingStateRefusal.CommandOutsideRecording, operation, message),
             KHAOZ_GPU_REASON_ALREADY_SEALED => Recording(GpuRecordingStateRefusal.RecordingAlreadySealed, operation, message),
             KHAOZ_GPU_REASON_NOT_SEALED => Recording(GpuRecordingStateRefusal.SubmissionWithoutSeal, operation, message),
+            KHAOZ_GPU_REASON_VALIDATION_REENTRY => Recording(GpuRecordingStateRefusal.ValidationSinkReentry, operation, message),
             KHAOZ_GPU_REASON_VALIDATION => new VulkanValidationException(VulkanValidationRefusal.MessengerUnavailable, message)
             { Site = operation, Diagnostic = message },
             KHAOZ_GPU_REASON_STAGING => new GpuStagingMapArgumentException(
@@ -66,12 +67,11 @@ internal static unsafe class CppGpuCall
             KHAOZ_GPU_REASON_VERTEX_SPEC_CONSTANT_UNSUPPORTED => new VulkanFeatureException(
                 VulkanFeatureRefusal.VertexInputSpecializationUnsupported, message)
             { FeatureName = "SPIR-V vertex input array specialization" },
-            KHAOZ_GPU_REASON_SHADER_MODULE => NativeFailure("vkCreateShaderModule", refusal.driver_result, message),
-            KHAOZ_GPU_REASON_DESCRIPTOR_LAYOUT => NativeFailure("vkCreateDescriptorSetLayout", refusal.driver_result, message),
-            KHAOZ_GPU_REASON_DESCRIPTOR_POOL => NativeFailure("vkCreateDescriptorPool", refusal.driver_result, message),
-            KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE => NativeFailure("vkAllocateDescriptorSets", refusal.driver_result, message),
-            KHAOZ_GPU_REASON_PIPELINE_LAYOUT => NativeFailure("vkCreatePipelineLayout", refusal.driver_result, message),
-            KHAOZ_GPU_REASON_GRAPHICS_PIPELINE => NativeFailure("vkCreateGraphicsPipelines", refusal.driver_result, message),
+            KHAOZ_GPU_REASON_DRIVER or KHAOZ_GPU_REASON_SHADER_MODULE or KHAOZ_GPU_REASON_DESCRIPTOR_LAYOUT
+                or KHAOZ_GPU_REASON_DESCRIPTOR_POOL or KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE
+                or KHAOZ_GPU_REASON_PIPELINE_LAYOUT or KHAOZ_GPU_REASON_GRAPHICS_PIPELINE
+                => NativeFailure(refusal, message),
+            KHAOZ_GPU_REASON_DEVICE_STATE => DeviceState(operation, message),
             KHAOZ_GPU_REASON_SAMPLER_ADDRESS =>
                 new ArgumentOutOfRangeException("value", (GpuSamplerAddress)refusal.invalid_value, message),
             KHAOZ_GPU_REASON_SAMPLER_FILTER =>
@@ -86,19 +86,21 @@ internal static unsafe class CppGpuCall
             {
                 KHAOZ_ERROR_INVALID_ARGUMENT or KHAOZ_ERROR_WRONG_KIND => new ArgumentException(message, paramName),
                 KHAOZ_ERROR_OUT_OF_MEMORY => new OutOfMemoryException(message),
-                _ => new VulkanResultException(VulkanResultRefusal.NativeCallFailed, message)
-                { Call = operation, ResultCode = refusal.driver_result, ResultToken = ((khaoz_gpu_reason)refusal.reason).ToString() },
+                _ => DeviceState(operation, message),
             },
         };
     }
 
-    static VulkanResultException NativeFailure(string call, int result, string message)
+    static VulkanResultException NativeFailure(in khaoz_gpu_refusal refusal, string message)
         => new(VulkanResultRefusal.NativeCallFailed, message)
         {
-            Call = call,
-            ResultCode = result,
-            ResultToken = VulkanResultCodes.Token(result),
+            Call = Marshal.PtrToStringUTF8((nint)refusal.driver_call),
+            ResultCode = refusal.driver_result,
+            ResultToken = VulkanResultCodes.Token(refusal.driver_result),
         };
+
+    static VulkanResultException DeviceState(string operation, string message)
+        => new(VulkanResultRefusal.CandidateDeviceFaulted, message) { Call = operation };
 
     internal static string Message(string operation)
     {

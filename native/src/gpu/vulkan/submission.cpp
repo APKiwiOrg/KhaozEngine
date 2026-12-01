@@ -8,7 +8,7 @@ namespace khaoz::vulkan {
 
 void device::require_open() const {
     if (is_closing())
-        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "The GPU device is closing");
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU device is closing");
 }
 
 void device::require_live() const {
@@ -24,12 +24,12 @@ void device::publish_fault(VkResult result) {
     gpu::registry().set_device_fault(token_, std::bit_cast<uint32_t>(static_cast<int32_t>(result)));
 }
 
-void device::queue_check(VkResult result, const char* message) {
+void device::queue_check(VkResult result, driver_call call) {
     if (result == VK_ERROR_DEVICE_LOST) {
         publish_fault(result);
-        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, message, 0, result);
+        gpu::refuse_driver(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, call.diagnostic, result, call.name);
     }
-    check(result, message);
+    check(result, call);
 }
 
 recording& device::texture_setup() {
@@ -64,7 +64,7 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
 
 uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
     if (submitted_ == std::numeric_limits<uint64_t>::max()) {
-        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "The GPU completion timeline is exhausted");
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU completion timeline is exhausted");
     }
     poll();
     const uint64_t index = submitted_ + 1;
@@ -91,7 +91,7 @@ uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
     if (result != VK_SUCCESS) {
         if (may_have_consumed)
             publish_fault(result);
-        queue_check(result, "Could not submit GPU work");
+        queue_check(result, {"vkQueueSubmit2", "Could not submit GPU work"});
     }
 
     submitted_ = index;
@@ -103,7 +103,8 @@ uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
 uint64_t device::poll() {
     if (!is_closing() && fault_.load() == VK_SUCCESS && completed() != submitted_) {
         uint64_t through{};
-        queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through), "Could not poll GPU completion");
+        queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through),
+                    {"vkGetSemaphoreCounterValue", "Could not poll GPU completion"});
         observe_completion(through);
     }
     return completed();
@@ -137,7 +138,7 @@ void* device::map_staging(std::unique_lock<std::mutex>& lock, std::shared_ptr<bu
     void* data{};
     try {
         if (!wait_and_release({cutoff, forever}))
-            gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "Could not drain GPU work before mapping",
+            gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "Could not drain GPU work before mapping",
                         request.id);
         require_live();
         gpu::registry().inspect(token_, request.id, request.kind);
@@ -160,7 +161,7 @@ bool device::wait_and_release(timeline_wait request) {
         const auto result = api.vkWaitSemaphores(handle, &wait_info, request.timeout_ns);
         if (result == VK_TIMEOUT)
             return false;
-        queue_check(result, "Could not wait for GPU completion");
+        queue_check(result, {"vkWaitSemaphores", "Could not wait for GPU completion"});
         observe_completion(request.cutoff);
     }
     retire_recordings(request.cutoff);

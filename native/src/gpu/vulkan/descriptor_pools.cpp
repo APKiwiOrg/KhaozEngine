@@ -26,7 +26,7 @@ void descriptor_pools::append_pool() {
     auto& current = pools_.emplace_back(pool{VK_NULL_HANDLE, capacity, sets});
     try {
         check(api_.vkCreateDescriptorPool(device_, &desc, nullptr, &current.handle),
-              "Could not create the descriptor pool", KHAOZ_GPU_REASON_DESCRIPTOR_POOL);
+              {"vkCreateDescriptorPool", "Could not create the descriptor pool"}, KHAOZ_GPU_REASON_DESCRIPTOR_POOL);
     } catch (...) {
         pools_.pop_back();
         throw;
@@ -85,7 +85,8 @@ size_t descriptor_pools::allocate_set(const resource_layout& layout, VkDescripto
             current.exhausted = true;
             continue;
         }
-        check(result, "Could not allocate the descriptor set", KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE);
+        check(result, {"vkAllocateDescriptorSets", "Could not allocate the descriptor set"},
+              KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE);
         return take(index, layout);
     }
 
@@ -95,7 +96,8 @@ size_t descriptor_pools::allocate_set(const resource_layout& layout, VkDescripto
     if (result != VK_SUCCESS) {
         api_.vkDestroyDescriptorPool(device_, current.handle, nullptr);
         pools_.pop_back();
-        check(result, "Could not allocate the descriptor set", KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE);
+        check(result, {"vkAllocateDescriptorSets", "Could not allocate the descriptor set"},
+              KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE);
     }
     return take(pools_.size() - 1, layout);
 }

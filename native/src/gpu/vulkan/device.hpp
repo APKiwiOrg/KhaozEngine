@@ -126,7 +126,7 @@ class device {
     bool is_closing() const { return closing_.load(); }
     uint64_t completed() const { return completed_.load(); }
     bool is_lost() const { return fault_.load() == VK_ERROR_DEVICE_LOST; }
-    void queue_check(VkResult result, const char* message);
+    void queue_check(VkResult result, driver_call call);
     uint64_t submit(const std::shared_ptr<recording>& work);
     recording& texture_setup();
     void flush_texture_setup();
@@ -150,7 +150,7 @@ class device {
     void release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child);
     void release_completed(std::unique_lock<std::mutex>& lock, uint64_t cutoff,
                            std::optional<khaoz_gpu_handle> disposed = {});
-    void deliver_validation(bool skip_if_busy = false) noexcept { validation_.deliver(skip_if_busy); }
+    void deliver_validation(bool skip_if_busy = false) noexcept { validation_.deliver(token_, skip_if_busy); }
 
     template <class F> auto while_unlocked(std::unique_lock<std::mutex>& lock, F operation) {
         const unlocked_operation active{*this, lock};

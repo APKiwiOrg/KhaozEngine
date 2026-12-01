@@ -40,6 +40,7 @@ internal sealed class CandidateFixture : IDisposable
         DenyMipTransferChain = 36,
         DenyMipmapBlitSource = 38,
         DenyMipmapBlitDestination = 39,
+        FailNextDeviceCreation = 40,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

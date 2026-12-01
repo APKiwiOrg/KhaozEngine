@@ -3,7 +3,7 @@ namespace KhaozEngine.Gpu.Vulkan;
 /// <summary>The rules of the VulkanResult refusal family.</summary>
 public enum VulkanResultRefusal
 {
-    /// <summary>Refuses a native Vulkan call returning a negative result code.</summary>
+    /// <summary>Refuses a native call that returns a Vulkan result error.</summary>
     NativeCallFailed,
     /// <summary>Refuses reuse of a fence that still identifies another submission.</summary>
     CompletionFenceArmed,
@@ -11,4 +11,6 @@ public enum VulkanResultRefusal
     CompletionWaitInconclusive,
     /// <summary>Refuses work against a lost candidate device.</summary>
     CandidateDeviceLost,
+    /// <summary>Refuses a candidate operation when the device cannot proceed.</summary>
+    CandidateDeviceFaulted,
 }

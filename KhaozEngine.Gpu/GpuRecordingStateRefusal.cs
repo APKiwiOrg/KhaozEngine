@@ -40,4 +40,7 @@ public enum GpuRecordingStateRefusal
 
     /// <summary>Refuses a draw whose vertex or instance fetch exceeds the bound vertex stream.</summary>
     VertexFetchOutOfRange,
+
+    /// <summary>Refuses reentering a device from its validation sink on the delivering thread.</summary>
+    ValidationSinkReentry,
 }

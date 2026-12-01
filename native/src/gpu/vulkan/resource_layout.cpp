@@ -33,7 +33,8 @@ resource_layout::resource_layout(const VolkDeviceTable& api, VkDevice device, st
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
                     "The adapter cannot create the descriptor set layout");
     check(api_.vkCreateDescriptorSetLayout(device_, &desc, nullptr, &handle),
-          "Could not create the descriptor set layout", KHAOZ_GPU_REASON_DESCRIPTOR_LAYOUT);
+          {"vkCreateDescriptorSetLayout", "Could not create the descriptor set layout"},
+          KHAOZ_GPU_REASON_DESCRIPTOR_LAYOUT);
 }
 
 resource_layout::~resource_layout() { api_.vkDestroyDescriptorSetLayout(device_, handle, nullptr); }

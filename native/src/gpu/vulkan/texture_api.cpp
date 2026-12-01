@@ -154,7 +154,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
                                                   khaoz_gpu_handle fence_id, uint32_t mode,
                                                   khaoz_gpu_texture_mapping* mapping, khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
-    return call(refusal, [&] {
+    return with_owner(owner, refusal, [&] {
         output(mapping) = {};
         auto device = fence_id == 0 ? device_for(owner) : nullptr;
         std::optional<deliver_validation_on_exit> delivery;

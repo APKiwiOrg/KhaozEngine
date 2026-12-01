@@ -122,7 +122,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     VmaAllocationCreateInfo request_memory{};
     request_memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     check(vmaCreateImage(owner.allocator, &image, &request_memory, &handle, &allocation_, nullptr),
-          "Could not allocate a texture");
+          {"vmaCreateImage", "Could not allocate a texture"});
 
     try {
         auto view = info<VkImageViewCreateInfo>(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO);
@@ -134,17 +134,16 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
                      : (desc.is_array != 0 || layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
             const auto sampled_aspect = depth ? abi_u32(VK_IMAGE_ASPECT_DEPTH_BIT) : aspects;
             view.subresourceRange = {sampled_aspect, 0, desc.mip_levels, 0, layers};
-            create_handle(
-                sampled_view, [&](auto* out) { return owner.api.vkCreateImageView(owner.handle, &view, nullptr, out); },
-                "Could not create the sampled texture view");
+            create_handle(sampled_view,
+                          [&](auto* out) { return owner.api.vkCreateImageView(owner.handle, &view, nullptr, out); },
+                          {"vkCreateImageView", "Could not create the sampled texture view"});
         }
         if (attachment) {
             view.viewType = VK_IMAGE_VIEW_TYPE_2D;
             view.subresourceRange = {aspects, 0, 1, 0, 1};
-            create_handle(
-                attachment_view,
-                [&](auto* out) { return owner.api.vkCreateImageView(owner.handle, &view, nullptr, out); },
-                "Could not create the attachment view");
+            create_handle(attachment_view,
+                          [&](auto* out) { return owner.api.vkCreateImageView(owner.handle, &view, nullptr, out); },
+                          {"vkCreateImageView", "Could not create the attachment view"});
         }
     } catch (...) {
         if (sampled_view != VK_NULL_HANDLE)

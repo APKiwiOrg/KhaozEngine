@@ -5,6 +5,7 @@
 using namespace khaoz::gpu;
 using khaoz::vulkan::deliver_validation_on_exit;
 using khaoz::vulkan::device_for;
+using khaoz::vulkan::with_owner;
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* desc, khaoz_gpu_handle* id,
                                                 khaoz_gpu_refusal* refusal) {
@@ -26,7 +27,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* des
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle id, khaoz_gpu_device_info* info,
                                                   khaoz_gpu_refusal* refusal) {
-    return call(refusal, [&] {
+    return with_owner(id, refusal, [&] {
         const auto device = device_for(id);
         std::lock_guard lock(device->mutex);
         output(info) = device->describe();
@@ -35,7 +36,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle id, khaoz_gpu
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle id, khaoz_gpu_device_info_v2* info,
                                                      khaoz_gpu_refusal* refusal) {
-    return call(refusal, [&] {
+    return with_owner(id, refusal, [&] {
         static_cast<void>(descriptor(info));
         const auto device = device_for(id);
         std::lock_guard lock(device->mutex);
@@ -48,7 +49,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle id, khaoz_
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t timeout_ns, uint32_t* completed,
                                               khaoz_gpu_refusal* refusal) {
-    return call(refusal, [&] {
+    return with_owner(id, refusal, [&] {
         output(completed) = 0;
         if (timeout_ns != std::numeric_limits<uint64_t>::max()) {
             registry().inspect(0, id, KHAOZ_GPU_KIND_DEVICE);
@@ -71,7 +72,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t time
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
-    return call(refusal, [&] {
+    return with_owner(id, refusal, [&] {
         const auto device = device_for(id);
         const deliver_validation_on_exit delivery{*device};
         std::unique_lock lock(device->mutex);
@@ -94,7 +95,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_resource_destroy(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                    khaoz_gpu_refusal* refusal) {
-    return call(refusal, [&] {
+    return with_owner(owner, refusal, [&] {
         const auto device = device_for(owner);
         std::unique_lock lock(device->mutex);
         device->require_open();

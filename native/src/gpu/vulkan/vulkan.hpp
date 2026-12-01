@@ -32,27 +32,31 @@ template <class T, class Query> VkResult enumerate(std::vector<T>& items, Query 
     return result;
 }
 
-inline void check(VkResult result, const char* message, khaoz_gpu_reason reason = KHAOZ_GPU_REASON_DRIVER) {
+struct driver_call {
+    const char* name;
+    const char* diagnostic;
+};
+
+inline void check(VkResult result, driver_call call, khaoz_gpu_reason reason = KHAOZ_GPU_REASON_DRIVER) {
     if (result == VK_SUCCESS) {
         return;
     }
     if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
-        gpu::refuse(KHAOZ_ERROR_OUT_OF_MEMORY, reason, message, 0, result);
+        gpu::refuse_driver(KHAOZ_ERROR_OUT_OF_MEMORY, reason, call.diagnostic, result, call.name);
     }
-    gpu::refuse(KHAOZ_ERROR_INTERNAL, reason, message, 0, result);
+    gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, reason, call.diagnostic, result, call.name);
 }
 
 inline void require_unfaulted(VkResult result) {
     if (result == VK_ERROR_DEVICE_LOST)
-        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, "The GPU device is lost", 0, result);
+        gpu::refuse_driver(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, "The GPU device is lost", result);
     if (result != VK_SUCCESS)
-        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DRIVER, "A previous GPU submit has an unknown outcome", 0,
-                    result);
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "A previous GPU submit has an unknown outcome");
 }
 
-template <class T, class Create> void create_handle(T& handle, Create create, const char* message) {
+template <class T, class Create> void create_handle(T& handle, Create create, driver_call call) {
     T pending{};
-    check(create(&pending), message);
+    check(create(&pending), call);
     handle = pending;
 }
 

@@ -10,8 +10,8 @@ pipeline_layout::pipeline_layout(const VolkDeviceTable& api, VkDevice device, pi
     auto desc = info<VkPipelineLayoutCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
     desc.setLayoutCount = static_cast<uint32_t>(handles.size());
     desc.pSetLayouts = handles.data();
-    check(api_.vkCreatePipelineLayout(device_, &desc, nullptr, &handle), "Could not create the pipeline layout",
-          KHAOZ_GPU_REASON_PIPELINE_LAYOUT);
+    check(api_.vkCreatePipelineLayout(device_, &desc, nullptr, &handle),
+          {"vkCreatePipelineLayout", "Could not create the pipeline layout"}, KHAOZ_GPU_REASON_PIPELINE_LAYOUT);
 }
 
 pipeline_layout::~pipeline_layout() { api_.vkDestroyPipelineLayout(device_, handle, nullptr); }
@@ -47,7 +47,8 @@ graphics_pipeline::graphics_pipeline(const VolkDeviceTable& api, VkDevice device
     const auto result = api_.vkCreateGraphicsPipelines(device_, cache, 1, &desc, nullptr, &handle);
     if (result != VK_SUCCESS && handle != VK_NULL_HANDLE)
         api_.vkDestroyPipeline(device_, handle, nullptr);
-    check(result, "Could not create the graphics pipeline", KHAOZ_GPU_REASON_GRAPHICS_PIPELINE);
+    check(result, {"vkCreateGraphicsPipelines", "Could not create the graphics pipeline"},
+          KHAOZ_GPU_REASON_GRAPHICS_PIPELINE);
 }
 
 graphics_pipeline::~graphics_pipeline() { api_.vkDestroyPipeline(device_, handle, nullptr); }
@@ -60,7 +61,9 @@ std::shared_ptr<graphics_pipeline> graphics_pipeline_compiler::compile(std::shar
         const auto request = info<VkPipelineCacheCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
         VkPipelineCache cache{};
         const auto result = api_.vkCreatePipelineCache(device_, &request, nullptr, &cache);
-        require_unfaulted(result == VK_ERROR_DEVICE_LOST ? result : VK_SUCCESS);
+        if (result == VK_ERROR_DEVICE_LOST)
+            check(result, {"vkCreatePipelineCache", "The GPU device was lost creating the pipeline cache"},
+                  KHAOZ_GPU_REASON_DEVICE_LOST);
         if (result == VK_SUCCESS)
             cache_ = cache;
         attempted_cache_ = true;

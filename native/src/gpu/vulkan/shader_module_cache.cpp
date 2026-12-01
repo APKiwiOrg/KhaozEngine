@@ -25,8 +25,8 @@ VkShaderModule shader_module_cache::get_or_create(shader_code code) {
         auto desc = info<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
         desc.codeSize = words.size() * sizeof(uint32_t);
         desc.pCode = words.data();
-        check(api_.vkCreateShaderModule(handle_, &desc, nullptr, &entry->second), "Could not create the shader module",
-              KHAOZ_GPU_REASON_SHADER_MODULE);
+        check(api_.vkCreateShaderModule(handle_, &desc, nullptr, &entry->second),
+              {"vkCreateShaderModule", "Could not create the shader module"}, KHAOZ_GPU_REASON_SHADER_MODULE);
         return entry->second;
     } catch (...) {
         modules_.erase(entry);

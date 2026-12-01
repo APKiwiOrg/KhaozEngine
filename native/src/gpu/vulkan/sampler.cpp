@@ -56,9 +56,8 @@ sampler::sampler(const device& owner, const khaoz_gpu_sampler_desc& request) : o
     create.mipLodBias = bias;
     create.anisotropyEnable = anisotropy;
     create.maxAnisotropy = std::clamp(static_cast<float>(request.max_anisotropy), 1.0f, limits.maxSamplerAnisotropy);
-    create_handle(
-        handle, [&](auto* out) { return owner.api.vkCreateSampler(owner.handle, &create, nullptr, out); },
-        "Could not create the sampler");
+    create_handle(handle, [&](auto* out) { return owner.api.vkCreateSampler(owner.handle, &create, nullptr, out); },
+                  {"vkCreateSampler", "Could not create the sampler"});
 }
 
 sampler::~sampler() { owner_.api.vkDestroySampler(owner_.handle, handle, nullptr); }

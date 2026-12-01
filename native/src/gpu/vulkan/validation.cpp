@@ -5,6 +5,20 @@
 namespace khaoz::vulkan {
 namespace {
 
+struct delivery_scope;
+thread_local const delivery_scope* delivering_on_thread{};
+
+struct delivery_scope {
+    khaoz_gpu_handle owner;
+    const delivery_scope* previous = delivering_on_thread;
+
+    explicit delivery_scope(khaoz_gpu_handle id) noexcept : owner(id) { delivering_on_thread = this; }
+    ~delivery_scope() { delivering_on_thread = previous; }
+
+    delivery_scope(const delivery_scope&) = delete;
+    delivery_scope& operator=(const delivery_scope&) = delete;
+};
+
 VKAPI_ATTR VkBool32 VKAPI_CALL callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                         VkDebugUtilsMessageTypeFlagsEXT,
                                         const VkDebugUtilsMessengerCallbackDataEXT* data, void* user) noexcept {
@@ -13,6 +27,17 @@ VKAPI_ATTR VkBool32 VKAPI_CALL callback(VkDebugUtilsMessageSeverityFlagBitsEXT s
 }
 
 } // namespace
+
+void require_outside_validation(khaoz_gpu_handle owner) {
+    if (owner == 0)
+        return;
+    for (auto* scope = delivering_on_thread; scope != nullptr; scope = scope->previous) {
+        if (scope->owner == owner) {
+            gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_VALIDATION_REENTRY,
+                        "A validation sink reentered its GPU device", owner);
+        }
+    }
+}
 
 struct validation::message {
     uint32_t error;
@@ -54,11 +79,11 @@ void validation::report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
     }
 }
 
-void validation::deliver(bool skip_if_busy) noexcept { drain(false, skip_if_busy); }
+void validation::deliver(khaoz_gpu_handle owner, bool skip_if_busy) noexcept { drain(owner, false, skip_if_busy); }
 
-void validation::finish() noexcept { drain(true, false); }
+void validation::finish(khaoz_gpu_handle owner) noexcept { drain(owner, true, false); }
 
-void validation::drain(bool finishing, bool skip_if_busy) noexcept {
+void validation::drain(khaoz_gpu_handle owner, bool finishing, bool skip_if_busy) noexcept {
     if (sink == nullptr)
         return;
 
@@ -93,6 +118,7 @@ void validation::drain(bool finishing, bool skip_if_busy) noexcept {
     }
     while (ordered != nullptr) {
         auto* next = ordered->next;
+        const delivery_scope callback_scope{owner};
         sink(context, ordered->error, ordered->id, ordered->name.c_str(), ordered->diagnostic.c_str());
         delete ordered;
         ordered = next;

@@ -16,6 +16,13 @@ inline auto try_device_for(khaoz_gpu_handle id) {
     return gpu::registry().try_get<device>(0, id, KHAOZ_GPU_KIND_DEVICE);
 }
 
+template <class F> khaoz_status with_owner(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
+    return gpu::call(refusal, [&] {
+        require_outside_validation(owner);
+        body();
+    });
+}
+
 struct deliver_validation_on_exit {
     device& owner;
     bool skip_if_busy{};
@@ -27,13 +34,13 @@ template <class F> void translate_device_loss(device& owner, F body) {
         body();
     } catch (const gpu::refusal_error& error) {
         if (error.details.driver_result == VK_ERROR_DEVICE_LOST)
-            owner.queue_check(VK_ERROR_DEVICE_LOST, error.message);
+            owner.queue_check(VK_ERROR_DEVICE_LOST, {error.details.driver_call, error.message});
         throw;
     }
 }
 
 template <class F> khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
-    return gpu::call(refusal, [&] {
+    return with_owner(owner, refusal, [&] {
         const auto device = device_for(owner);
         const deliver_validation_on_exit delivery{*device};
         std::unique_lock lock(device->mutex);

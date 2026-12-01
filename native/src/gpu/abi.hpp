@@ -20,8 +20,20 @@ struct refusal_error final : std::exception {
 };
 
 [[noreturn]] inline void refuse(khaoz_status status, khaoz_gpu_reason reason, const char* message,
-                                khaoz_gpu_handle subject = 0, int32_t driver_result = 0) {
-    throw refusal_error{status, {abi_u32(reason), driver_result, subject, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, message};
+                                khaoz_gpu_handle subject = 0) {
+    khaoz_gpu_refusal details{};
+    details.reason = abi_u32(reason);
+    details.subject = subject;
+    throw refusal_error{status, details, message};
+}
+
+[[noreturn]] inline void refuse_driver(khaoz_status status, khaoz_gpu_reason reason, const char* message,
+                                       int32_t driver_result, const char* driver_call = nullptr) {
+    khaoz_gpu_refusal details{};
+    details.reason = abi_u32(reason);
+    details.driver_result = driver_result;
+    details.driver_call = driver_call;
+    throw refusal_error{status, details, message};
 }
 
 template <class T> T& output(T* value) {

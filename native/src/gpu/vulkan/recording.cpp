@@ -38,17 +38,19 @@ recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
     desc.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
     desc.queueFamilyIndex = owner.physical.queue_family;
     VkCommandPool pool{};
-    check(owner.api.vkCreateCommandPool(owner.handle, &desc, nullptr, &pool), "Could not create a command pool");
+    check(owner.api.vkCreateCommandPool(owner.handle, &desc, nullptr, &pool),
+          {"vkCreateCommandPool", "Could not create a command pool"});
     try {
         auto allocate = info<VkCommandBufferAllocateInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
         allocate.commandPool = pool;
         allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         allocate.commandBufferCount = 1;
         check(owner.api.vkAllocateCommandBuffers(owner.handle, &allocate, &commands),
-              "Could not allocate a command buffer");
+              {"vkAllocateCommandBuffers", "Could not allocate a command buffer"});
         auto begin = info<VkCommandBufferBeginInfo>(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        check(owner.api.vkBeginCommandBuffer(commands, &begin), "Could not begin an upload or transfer recording");
+        check(owner.api.vkBeginCommandBuffer(commands, &begin),
+              {"vkBeginCommandBuffer", "Could not begin an upload or transfer recording"});
     } catch (...) {
         owner.api.vkDestroyCommandPool(owner.handle, pool, nullptr);
         throw;
@@ -63,7 +65,7 @@ void recording::retain(std::shared_ptr<const void> resource) { retained_resource
 void recording::end() {
     finish_rendering();
     layouts_.restore(commands);
-    check(owner_.api.vkEndCommandBuffer(commands), "Could not seal a transfer recording");
+    check(owner_.api.vkEndCommandBuffer(commands), {"vkEndCommandBuffer", "Could not seal a transfer recording"});
 }
 
 void recording::copy(const std::shared_ptr<buffer>& source, uint32_t source_offset,

@@ -8,6 +8,8 @@
 
 namespace khaoz::vulkan {
 
+void require_outside_validation(khaoz_gpu_handle owner);
+
 struct validation {
     std::atomic_uint32_t errors{};
     VkDebugUtilsMessengerEXT messenger{};
@@ -18,14 +20,14 @@ struct validation {
     [[nodiscard]] VkDebugUtilsMessengerCreateInfoEXT create_info() noexcept;
     void report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                 const VkDebugUtilsMessengerCallbackDataEXT& data) noexcept;
-    void deliver(bool skip_if_busy = false) noexcept;
-    void finish() noexcept;
+    void deliver(khaoz_gpu_handle owner, bool skip_if_busy) noexcept;
+    void finish(khaoz_gpu_handle owner) noexcept;
 
   private:
     struct message;
     static_assert(std::atomic<message*>::is_always_lock_free);
 
-    void drain(bool finishing, bool skip_if_busy) noexcept;
+    void drain(khaoz_gpu_handle owner, bool finishing, bool skip_if_busy) noexcept;
 
     std::atomic<message*> pending_{};
     std::mutex delivery_mutex_;

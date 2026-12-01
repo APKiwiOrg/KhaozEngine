@@ -94,7 +94,7 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
                     [&](auto* size, auto* entries) {
                         return api.vkEnumerateDeviceExtensionProperties(candidate, nullptr, size, entries);
                     }),
-          "Could not enumerate device extensions");
+          {"vkEnumerateDeviceExtensionProperties", "Could not enumerate device extensions"});
     result.portability_subset = std::ranges::any_of(extensions, [](const auto& extension) {
         return std::strcmp(extension.extensionName, portability_subset_extension) == 0;
     });
@@ -159,7 +159,7 @@ void device::select_adapter(const khaoz_gpu_device_desc& request) {
                     [&](auto* count, auto* devices) {
                         return instance_api_.vkEnumeratePhysicalDevices(instance_, count, devices);
                     }),
-          "Could not enumerate GPU adapters");
+          {"vkEnumeratePhysicalDevices", "Could not enumerate GPU adapters"});
     if (adapters.empty())
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DEVICES, "The loader found no GPU adapters");
 

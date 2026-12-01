@@ -38,7 +38,7 @@ buffer::buffer(VmaAllocator allocator, buffer_allocation request)
     if (staging)
         allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
     check(vmaCreateBuffer(allocator_, &desc, &allocation, &handle, &allocation_, nullptr),
-          "Could not allocate a buffer");
+          {"vmaCreateBuffer", "Could not allocate a buffer"});
 }
 
 buffer::~buffer() {
@@ -48,21 +48,23 @@ buffer::~buffer() {
 }
 
 void buffer::write(uint32_t offset, const void* data, uint32_t length) {
-    check(vmaCopyMemoryToAllocation(allocator_, data, allocation_, offset, length), "Could not upload buffer bytes");
+    check(vmaCopyMemoryToAllocation(allocator_, data, allocation_, offset, length),
+          {"vmaCopyMemoryToAllocation", "Could not upload buffer bytes"});
 }
 
 void buffer::read(uint32_t offset, void* data, uint32_t length) {
-    check(vmaCopyAllocationToMemory(allocator_, allocation_, offset, data, length), "Could not read buffer bytes");
+    check(vmaCopyAllocationToMemory(allocator_, allocation_, offset, data, length),
+          {"vmaCopyAllocationToMemory", "Could not read buffer bytes"});
 }
 
 void* buffer::map(uint32_t mode) {
     void* data{};
-    check(vmaMapMemory(allocator_, allocation_, &data), "Could not map the buffer");
+    check(vmaMapMemory(allocator_, allocation_, &data), {"vmaMapMemory", "Could not map the buffer"});
     if (mode != gpu::abi_u32(KHAOZ_GPU_MAP_WRITE)) {
         const VkResult result = vmaInvalidateAllocation(allocator_, allocation_, 0, size);
         if (result != VK_SUCCESS) {
             vmaUnmapMemory(allocator_, allocation_);
-            check(result, "Could not invalidate the mapped buffer");
+            check(result, {"vmaInvalidateAllocation", "Could not invalidate the mapped buffer"});
         }
     }
     map_state_.store(mode + 1);
@@ -75,7 +77,7 @@ void buffer::unmap() {
                                 : vmaFlushAllocation(allocator_, allocation_, 0, size);
     vmaUnmapMemory(allocator_, allocation_);
     map_state_.store(0);
-    check(result, "Could not flush the mapped buffer");
+    check(result, {"vmaFlushAllocation", "Could not flush the mapped buffer"});
 }
 
 void buffer::reserve_map(uint32_t mode) noexcept { map_state_.store((mode + 1) | pending_map); }

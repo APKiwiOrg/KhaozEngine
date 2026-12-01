@@ -18,18 +18,19 @@ class HullCorrespondence {
     double solid_error(khaoz_vec3 authored) const;
 
   private:
+    struct RoundedVector;
+
     struct Triangle {
         JPH::DVec3 a, b, c;
 
-        JPH::DVec3 blend_between_edges(double toward_edge, double along_edge) const;
-        double boundary_distance(JPH::DVec3Arg point) const;
-        double solid_distance(JPH::DVec3Arg point, JPH::DVec3Arg apex) const;
+        RoundedVector blend_between_edges(double toward_edge, double along_edge) const;
+        double boundary_distance(const RoundedVector& point) const;
+        double solid_distance(const RoundedVector& point, JPH::DVec3Arg apex) const;
     };
 
     JPH::DVec3 center_;
     JPH::DVec3 apex_ = JPH::DVec3::sZero();
     std::vector<Triangle> triangles_;
-    double vertex_scale_ = 0;
 };
 
 } // namespace khaoz::physics

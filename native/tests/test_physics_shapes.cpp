@@ -208,6 +208,42 @@ TEST_SUITE("physics_shapes") {
         CHECK(row.generation == existing.generation);
     }
 
+    TEST_CASE("HullAuditAcceptsExactlyRepresentedLargeCorners") {
+        ShapeWorld world;
+        std::array<khaoz_vec3, 8> points{};
+        for (uint32_t i = 0; i < points.size(); ++i)
+            points[i] = {(i & 1u) ? 0x1p19f : -0x1p19f, (i & 2u) ? 0x1p19f : -0x1p19f, (i & 4u) ? 0x1p38f : -0x1p38f};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_HULL, 0, uint32_t(points.size()), 0, 0, identity, {}};
+        const khaoz_shape_desc desc{&leaf, points.data(), nullptr, 1, uint32_t(points.size()), 0};
+        const auto install = body(1);
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &install, &installed, &error) == KHAOZ_OK);
+
+        khaoz_geometry_leaf represented{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_LEAF, &represented, 1,
+                                             &counts) == KHAOZ_OK);
+        REQUIRE(counts.written == 1);
+        CHECK(represented.max_vertex_error == 0);
+        REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_VERTEX, nullptr, 0,
+                                             &counts) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        std::vector<khaoz_geometry_vertex> vertices(counts.required);
+        REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_VERTEX, vertices.data(),
+                                             uint32_t(vertices.size()), &counts) == KHAOZ_OK);
+        REQUIRE(counts.written == vertices.size());
+        std::array<bool, points.size()> seen{};
+        for (const auto& vertex : vertices) {
+            REQUIRE(vertex.feature_id < points.size());
+            const auto authored = points[vertex.feature_id];
+            CHECK(double(vertex.position.x) + represented.pose.position.x == authored.x);
+            CHECK(double(vertex.position.y) + represented.pose.position.y == authored.y);
+            CHECK(double(vertex.position.z) + represented.pose.position.z == authored.z);
+            seen[vertex.feature_id] = true;
+        }
+        CHECK(std::all_of(seen.begin(), seen.end(), [](bool value) { return value; }));
+    }
+
     TEST_CASE("HullAuditBoundsCombinedEdgeSeparation") {
         ShapeWorld world;
         std::array<khaoz_vec3, 9> points{};

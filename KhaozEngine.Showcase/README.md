@@ -15,10 +15,10 @@ mkdir -p local-feed
 dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
 ```
 
-For a source launch without native build outputs, select OpenAL explicitly.
+For a source launch without native build outputs, select the managed image codec and OpenAL explicitly.
 
 ```bash
-mkdir -p local-feed && KE_AUDIO_PROVIDER=openal dotnet run --project KhaozEngine.Showcase -c Release
+mkdir -p local-feed && KE_RUNTIME_IMAGE_CODEC=managed KE_AUDIO_PROVIDER=openal dotnet run --project KhaozEngine.Showcase -c Release
 ```
 
 It opens a GPU window, so it needs a display. Esc leaves a room.

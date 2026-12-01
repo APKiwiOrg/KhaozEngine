@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.TestKit;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
@@ -30,6 +31,7 @@ internal sealed class TexturedGoldenVulkanRun : IDisposable
 
     internal static TexturedGoldenVulkanRun? Begin(ITestOutputHelper output)
     {
+        if (VulkanTestProvider.ExplicitMode is not null) return null;
         string? mode = Environment.GetEnvironmentVariable(ProviderVariable);
         if (mode is null) return null;
         IGpuBackendProvider provider = mode switch

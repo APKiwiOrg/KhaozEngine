@@ -318,8 +318,9 @@ Each test pins the adapter, verifies the concrete provider and device and counts
 errors through device teardown. The lavapipe result gate requires both named passing results
 and the corresponding Vulkan evidence in their TRX outputs. Changes selected by the render segment
 require these two processes. Partial scene scopes can use the verified Linux x64 asset from a
-prior four-RID stage when the native inputs match the scope baseline and the scope selects no native
-projects or tests. The gate always runs the current managed scene and trace tests. A run that builds
+prior four-RID stage when the native inputs match the scope baseline, any Render.Tests changes are
+in `Gpu/`, and Render.Tests is the only selected native test or project. The gate always runs
+the current managed scene and trace tests. A run that builds
 native code also repeats the candidate test against the dedicated ASan and UBSan library and retains
 all three TRX results.
 

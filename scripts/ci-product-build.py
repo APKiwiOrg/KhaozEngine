@@ -154,12 +154,20 @@ def native_comparison_base(pull_request_base, event, reason):
     return bases[0] if len(bases) == 1 else None
 
 
-def unchanged_native_inputs(pull_request_base, event, reason):
+def can_reuse_render_native_stage(pull_request_base, event, reason, registered_render_roots):
     base = native_comparison_base(pull_request_base, event, reason)
     if base is None:
         return False
     trees = git_lines('rev-parse', '--verify', f'{base}:native')
-    return bool(trees) and trees == git_lines('rev-parse', '--verify', 'HEAD:native')
+    if not trees or trees != git_lines('rev-parse', '--verify', 'HEAD:native'):
+        return False
+    directories = sorted(posixpath.dirname(project) for project in registered_render_roots)
+    if not directories:
+        return True
+    scene_paths = [f':(exclude,glob){directory}/Gpu/**' for directory in directories]
+    comparison = subprocess.run(['git', 'diff', '--quiet', base, 'HEAD', '--', *directories, *scene_paths],
+                                cwd=ROOT, capture_output=True)
+    return comparison.returncode == 0
 
 
 def main():
@@ -197,14 +205,15 @@ def main():
         build = sorted(canonical | outside if full else {root for name in selected for root in manifest[name]['roots']})
         overlays = sorted(set(selected) & OVERLAYS.keys())
         candidate, = manifest['compile-vulkan-candidate-tests']['roots']
-        native_selected = bool(native_projects.intersection(build) or candidate in build)
+        render_roots = set(manifest['render']['roots'])
+        native_selected = bool((native_projects - render_roots).intersection(build) or candidate in build)
         render = 'render' in selected
         candidate_gate = full or native_selected or render
-        native_build = full or native_selected or (render and not unchanged_native_inputs(
-            args.native_base, args.scope_event, args.scope_reason,
+        native_build = full or native_selected or (render and not can_reuse_render_native_stage(
+            args.native_base, args.scope_event, args.scope_reason, render_roots & native_projects,
         ))
-        if native_selected or (args.include_candidate_gate and candidate_gate):
-            build = sorted(set(build) | {candidate, *manifest['render']['roots']})
+        if args.include_candidate_gate and candidate_gate:
+            build = sorted(set(build) | {candidate} | render_roots)
         if args.solutions:
             args.solutions.mkdir(parents=True, exist_ok=True)
             write_solution(args.solutions / 'product.slnx', build)

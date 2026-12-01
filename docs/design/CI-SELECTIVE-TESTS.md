@@ -164,11 +164,17 @@ The Linux `Test: tooling` stage runs the script and hook fixtures on full runs a
 reach their inputs. Package wrappers and their shared policy scripts force a full run because the
 census proof exercises their refusal to pack a census build.
 
-Changes in the native compile scope run the four hosted native RID builds, native lint, the verified
-native package and its supported and unsupported RID smokes.
-Each build tests the linked C ABI and the managed loader against its native artifact. The native
-tests require those artifacts, so the Linux product job compiles the test project while each native
-job runs it. The native build and lint contracts are in the [native README](../../native/README.md).
+Native build runs cover the four hosted RIDs, native lint, the verified package and its supported
+and unsupported RID smokes. Each build tests the linked C ABI and the managed loader against its
+native artifact. The shipping recipe lives under `native/` and is part of the stage identity.
+The native build and lint contracts are in the [native README](../../native/README.md).
+
+The render segment requires the Linux x64 native Vulkan candidate gate. This includes the scene
+and shader proof tests, shader inputs and both GPU projects. If the event base has identical
+native inputs, the gate resolves a verified previous stage and runs the current scene proof on both
+Vulkan providers without rebuilding native code. The resolver refuses unverifiable or expired
+stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
+driver rosters and sanitizer tests.
 
 The last job, `CI passed`, covers Scope, Linux, ARM64 water and the native jobs and writes the run
 summary. A passing full run records its tested tree. A main push or nightly can reuse a trusted, unexpired full pass for

@@ -7,6 +7,7 @@ from pathlib import Path
 import posixpath
 import re
 import runpy
+import subprocess
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -128,11 +129,24 @@ def write_solution(path, selected):
     tree.write(path, encoding='utf-8')
 
 
+def unchanged_native_inputs(base):
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        return False
+    resolved = subprocess.run(
+        ["git", "rev-parse", "--verify", f"{base}:native"], cwd=ROOT, capture_output=True, text=True,
+    )
+    current = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD:native"], cwd=ROOT, text=True)
+    return resolved.returncode == 0 and resolved.stdout == current
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('full', choices=('true', 'false'))
     parser.add_argument('segments', help='JSON array emitted by ci-scope')
     parser.add_argument('--solutions', type=Path, help='Write solutions into this directory')
+    parser.add_argument('--include-candidate-gate', action='store_true',
+                        help='Include extra build roots for the Product CI Vulkan candidate gate')
+    parser.add_argument('--native-base', default='', help='Event base commit for native stage reuse')
     args = parser.parse_args()
 
     try:
@@ -158,8 +172,11 @@ def main():
         build = sorted(canonical | outside if full else {root for name in selected for root in manifest[name]['roots']})
         overlays = sorted(set(selected) & OVERLAYS.keys())
         candidate, = manifest['compile-vulkan-candidate-tests']['roots']
-        native = bool(native_projects.intersection(build) or candidate in build)
-        if native:
+        native_selected = bool(native_projects.intersection(build) or candidate in build)
+        render = 'render' in selected
+        candidate_gate = native_selected or render
+        native_build = candidate_gate and (not render or not unchanged_native_inputs(args.native_base))
+        if native_selected or (args.include_candidate_gate and candidate_gate):
             build = sorted(set(build) | {candidate, *manifest['render']['roots']})
         if args.solutions:
             args.solutions.mkdir(parents=True, exist_ok=True)
@@ -168,7 +185,7 @@ def main():
             write_solution(args.solutions / 'water.slnx', manifest['water-kernel']['roots'])
         print(json.dumps({'build_roots': build, 'test_roots': tests,
                           'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
-                          'valid_rules': valid_rules, 'native': native}))
+                          'valid_rules': valid_rules, 'native': native_build, 'candidate': candidate_gate}))
     except (KeyError, OSError, TypeError, ValueError, ET.ParseError) as error:
         parser.error(str(error))
 

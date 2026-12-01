@@ -219,7 +219,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         lint = workflow.split("\n  native-lint:\n", 1)[1].split("\n  ci-passed:\n", 1)[0]
         self.assertIn("DOMAINS: ${{ needs.scope.outputs.native-domains }}", lint)
         install = next(line.strip() for line in lint.splitlines() if "install-linux-build-packages.sh" in line)
-        configure = next(line.strip() for line in lint.splitlines() if "cmake --preset linux-x64-asan" in line)
+        configure = next(line.strip() for line in lint.splitlines() if line.strip().startswith("cmake --preset "))
 
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -237,12 +237,14 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             apt = tools / "apt-get"
             apt.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
             apt.chmod(0o700)
-            environment = {**os.environ, "DOMAINS": domain, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
+            preset = "fixture-sanitizer"
+            environment = {**os.environ, "DOMAINS": domain, "SANITIZER_PRESET": preset,
+                           "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}
             output = subprocess.check_output(
                 ["bash", "-ec", 'sudo() { "$@"; }; cmake() { printf "%s\\n" "$@"; }; ' + install + "\n" + configure],
                 cwd=root, env=environment, text=True)
             self.assertEqual(output.splitlines(),
-                             ["install", "-y", "libgraphics-dev", "--preset", "linux-x64-asan",
+                             ["install", "-y", "libgraphics-dev", "--preset", preset,
                               "-DKHAOZ_NATIVE_DOMAINS=gpu"])
 
 

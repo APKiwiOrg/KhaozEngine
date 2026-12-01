@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 import re
 
 from native_binary_identity import check_binary_identity
+from native_build_recipe import read_recipe, toolchain_mismatch
 from native_isa import BASELINE_OPTIONS, ISA, allowed_machine_options
 from native_source import NATIVE
 
@@ -75,7 +76,7 @@ def write_inventory(stage, entries):
     (stage / "inventory.json").write_text(json.dumps(entries, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def check_entry(rid, entry, domains, abi):
+def check_entry(rid, entry, domains, abi, recipe):
     source = entry["source"]
     if set(source) != {"commit", "tree", "native_inputs"} or any(
             not re.fullmatch(r"[0-9a-f]{40}", identity) for identity in source.values()):
@@ -94,9 +95,8 @@ def check_entry(rid, entry, domains, abi):
     if any(not re.fullmatch(r"[0-9a-f]{64}", toolchain[field])
            for field in ("compile_database_sha256", "build_library_sha256")):
         raise ValueError(f"{rid} is missing qualified build digests")
-    if any(not isinstance(toolchain[key], str) or not toolchain[key] for key in
-           ("compiler_id", "compiler_version", "cmake_version", "generator", "generator_version", "image")):
-        raise ValueError(f"{rid} is missing toolchain provenance")
+    if mismatch := toolchain_mismatch(recipe, toolchain):
+        raise StageRefusal("BUILD_RECIPE", f"{rid} recorded {mismatch} differs from the native build recipe")
     if not isinstance(facts["dependencies"], list) or not facts["dependencies"]:
         raise ValueError(f"{rid} is missing runtime imports")
     if rid == "osx-arm64" and facts["minimum_os"] != "15.0":
@@ -132,9 +132,10 @@ def validate(stage, domains, expected_rids, source, require_current_commit=False
     if set(entries) != expected_rids:
         raise StageRefusal("RID_SET", f"Expected RIDs {sorted(expected_rids)}, found {sorted(entries)}")
     abi = abi_version(native)
+    recipe = read_recipe(native)["shipping"]
     files = {}
     for rid, entry in entries.items():
-        check_entry(rid, entry, domains, abi)
+        check_entry(rid, entry, domains, abi, recipe[rid]["toolchain"])
         provenance = entry["source"]
         if provenance["native_inputs"] != source["native_inputs"]:
             raise StageRefusal("NATIVE_INPUTS", f"{rid} native inputs do not match the packing tree")

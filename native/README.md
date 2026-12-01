@@ -10,8 +10,12 @@ project builds without a stage. The loader and ABI fixture project runs outside 
 
 Use CMake 3.28 or newer, Ninja and Python 3.12 or newer. Configure and build on the host that
 matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified builds read
-native inputs from the current commit. In the example, `native_build` and `native_part` are
-absolute paths to new directories.
+native inputs from the current commit. In the example, `native_build` is an absolute path
+to a new directory. The shipping build matrix and toolchains come from
+[`ci/build-recipe.json`](ci/build-recipe.json). Qualified staging checks the recorded compiler,
+CMake, Ninja and build image against that recipe. The pinned Linux images specify exact tool
+versions. The hosted macOS and Windows lanes record the runner image version and use the recipe's
+compiler, generator and version rules for the rolling runner tools.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
@@ -25,9 +29,8 @@ python3 -B native/scripts/build-qualified.py osx-arm64 macos-arm64 "$native_buil
 (cd "$native_build/source/native" && ctest --preset macos-arm64 --test-dir "$native_build" --no-tests=error --output-junit "$native_build/ctest.xml")
 python3 -B native/scripts/check-required-tests.py "$native_build/ctest.xml" --suite ctest
 mkdir -p local-feed
-sh native/scripts/stage-library.sh "$native_build" osx-arm64 "$native_part" "$(sw_vers -productVersion)"
 KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Category=Native \
-  -p:KhaozNativeLibPath="$native_part/lib/osx-arm64" -p:KhaozNativeFixturePath="$native_build"
+  -p:KhaozNativeLibPath="$native_build" -p:KhaozNativeFixturePath="$native_build"
 ```
 
 The `linux-x64-asan` preset enables AddressSanitizer and UndefinedBehaviorSanitizer. Builds use
@@ -154,8 +157,8 @@ framebuffer attachment. Deferred resource set binds emit one zero offset per dyn
 for an ordinary bind. A nonzero byte offset selects a window within the set's single dynamic
 uniform. Buffer transfers order the written range after earlier graphics reads, including
 vertex and index input. Recordings retain geometry buffers, pipelines, sets and attachments
-through submission completion. Depth transfers, multisampling, generated mipmaps, compute and
-timestamps are unavailable.
+through submission completion. Eligible color textures support recorded mipmap generation. Depth
+transfers, multisampling, compute, timestamps and presentation are unavailable.
 
 Submission and recording operations serialize per device. Every drain flushes pending setup,
 snapshots the submitted timeline and releases the device lock before waiting. The timeout
@@ -202,8 +205,11 @@ The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-sha
 in separate processes with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate` or `control`.
 Each test pins the adapter, verifies the concrete provider and device and counts validation
 errors through device teardown. The lavapipe result gate requires both named passing results
-and the corresponding Vulkan evidence in their TRX outputs. Product CI repeats the candidate run
-against the dedicated ASan and UBSan library and retains all three TRX results.
+and the corresponding Vulkan evidence in their TRX outputs. Changes selected by the render segment
+require these two processes. With unchanged native inputs, the gate runs the current managed scene
+and trace tests against the verified Linux x64 asset from a prior four-RID stage. A run that builds
+native code also repeats the candidate test against the dedicated ASan and UBSan library and retains
+all three TRX results.
 
 The sanitized `gpu-driver` CTest roster runs on the pinned lavapipe driver with ASan, UBSan and
 LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only

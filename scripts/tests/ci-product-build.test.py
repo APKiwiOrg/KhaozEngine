@@ -29,10 +29,11 @@ def load_matcher(path):
     return module
 
 
-def plan(full, segments, directory):
+def plan(full, segments, directory, native_base=None):
+    options = [] if native_base is None else ['--native-base', native_base, '--include-candidate-gate']
     result = subprocess.run(
         [sys.executable, '-B', str(ROOT / 'scripts/ci-product-build.py'), str(full).lower(),
-         json.dumps(segments), '--solutions', str(directory)],
+         json.dumps(segments), '--solutions', str(directory), *options],
         cwd=ROOT, text=True, capture_output=True,
     )
     assert result.returncode == 0, result.stderr
@@ -424,6 +425,22 @@ def main():
         assert all(token.startswith('compile-') for token in tokens)
         empty = plan(False, [], scratch)
         assert empty['build_roots'] == [] and not empty['native']
+
+        native_base = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        for path, expected in (
+            ('KhaozEngine.Render.Tests/Gpu/TexturedGoldenVulkanRun.cs', True),
+            ('KhaozEngine.Gpu/Source.cs', True),
+            ('KhaozEngine.Gpu.Vulkan/Source.cs', True),
+            ('tools/KhaozEngine.ShaderBuild/Source.cs', True),
+            ('KhaozEngine.Audio/Source.cs', False),
+        ):
+            affected_full, tokens, _ = matcher.select(rules, [path])
+            result = plan(affected_full, tokens, scratch, native_base)
+            assert result['candidate'] == expected, (path, result)
+            assert not result['native'], (path, result)
+            candidate_project, = manifest['compile-vulkan-candidate-tests']['roots']
+            assert (candidate_project in result['build_roots']) == expected, (path, result)
+        assert plan(False, ['render'], scratch)['native']
 
         _, tokens, _ = matcher.select(rules, ['KhaozEngine.Native.Tests/NativeLoaderTests.cs'])
         assert plan(False, tokens, scratch)['native']

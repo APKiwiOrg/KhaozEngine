@@ -1843,7 +1843,9 @@ KhaozEngine.Gpu.Vulkan -> KhaozEngine.Native
 KhaozEngine.Gpu.Vulkan -> Silk.NET.Vulkan(+.Extensions.KHR/.EXT)
 ```
 
-The headless transfer candidate calls the shared native interop assembly through friend access.
+The opt-in headless C++ candidate calls the shared native interop assembly through friend access.
+It supports transfers, staging readback, eligible color mip chains, and single-sample graphics draws
+with color and depth attachments. Compute, timestamps and presentation stay with the managed provider.
 Its checked ABI and staged runtime are documented in [the native package](../native/README.md).
 
 

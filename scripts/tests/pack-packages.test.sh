@@ -47,7 +47,7 @@ if [ "$code" != 0 ] || ! cmp "$fixture/expected-override" "$PACK_COMMANDS"; then
   failures=$((failures + 1))
 fi
 
-for fault in absent missing-rid wrong-rid wrong-digest stale-inputs; do
+for fault in absent missing-rid wrong-rid wrong-digest stale-inputs wrong-image wrong-compiler; do
   stage_arg="$fixture/$fault"
   expected=21
   if [ "$fault" = absent ]; then

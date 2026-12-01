@@ -40,6 +40,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [#1265](https://github.com/APKiwiOrg/KhaozEngine/issues/1265)
 - Ground-only route following checks the water at the predicted landing. A wading body holds on shore when the
   next step would put it in swimming depth. [#1281](https://github.com/APKiwiOrg/KhaozEngine/issues/1281)
+- Bepu's capsule witness, sweep and support proofs live in an internal geometry layer in `KhaozEngine.Physics`,
+  so a second physics backend can share them. Bepu query results are unchanged. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
 - The SQLite account store reports `AccountDataRefusal.UpdateReturnedNoRow` when an adopted table discards a
   whitelist change, ban or unban for an existing account. It rolls back trigger writes and returns `null` for a
   missing account. [#1718](https://github.com/APKiwiOrg/KhaozEngine/issues/1718)

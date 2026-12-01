@@ -71,6 +71,11 @@ third-party package, public API or project edge. TileWorld.Physics's internal co
 forwards to this single implementation. Both numeric caches can therefore key controls without a
 backend depending on the tile adapter or changing the caller's arithmetic environment.
 
+The internal `KhaozEngine.Physics.Geometry` namespace holds backend-neutral proof routines for
+certified capsule queries, support neighborhoods, support footprints and static geometry evidence.
+Physics.Bepu uses them through its existing reference to Physics. Physics retains zero project
+references, and Physics.Bepu owns the binding to BepuPhysics.
+
 ## Every seam in the engine
 
 | Area | Seam (dependency-free) | Backend(s) | Third-party library |

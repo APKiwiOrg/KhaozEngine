@@ -58,7 +58,7 @@ public partial class SupportFootprintTests
         Assert.True(witness.Position.IsResolved);
         Assert.True(witness.Normal.IsResolved);
 
-        geometry.RefineCapUpward(SupportNeighborhoodCurved.TopCap, 0.5, ref witness);
+        geometry.RefineCapUpward(SupportCurvedGeometry.TopCap, 0.5, ref witness);
         var refused = work.Snapshot;
         Assert.Equal(SupportCurvedWorkFailure.WorkLimit, refused.Failure);
         Assert.Equal(85, refused.Consumed);
@@ -67,7 +67,7 @@ public partial class SupportFootprintTests
         Assert.Equal(refused, work.Snapshot);
         Assert.False(witness.Position.IsResolved);
         Assert.False(witness.Normal.IsResolved);
-        geometry.RefineCapUpward(SupportNeighborhoodCurved.TopCap, 0.5, ref witness);
+        geometry.RefineCapUpward(SupportCurvedGeometry.TopCap, 0.5, ref witness);
         Assert.False(witness.Position.IsResolved);
         Assert.Equal(refused, work.Snapshot);
     }

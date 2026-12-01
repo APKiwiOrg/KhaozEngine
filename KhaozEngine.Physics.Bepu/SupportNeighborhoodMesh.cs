@@ -34,7 +34,7 @@ internal static class SupportNeighborhoodMesh
         ReadOnlySpan<double> probeHigh, GeometryInterval reach, List<int> candidates, SupportPolygonPool pool,
         List<SupportPolygon> output, bool exactZeroProducts = false)
     {
-        if (!InstalledPoseOperator.TryCreateSupport(pose, out InstalledPoseOperator transform))
+        if (!BepuInstalledPose.TryCreateSupport(pose, out InstalledPoseOperator transform))
             return CapsuleFeatureStatus.Unsupported;
         ref Mesh mesh = ref simulation.Shapes.GetShape<Mesh>(shape.Index);
         if (mesh.Scale != Vector3.One) return CapsuleFeatureStatus.Unsupported;
@@ -50,7 +50,7 @@ internal static class SupportNeighborhoodMesh
         StaticHandle owner, in SupportFootprintBounds bounds, List<int> candidates, SupportPolygonPool pool,
         List<SupportPolygon> output, InstalledSupportMeshWorldCache? cache = null, long version = 0)
     {
-        if (!InstalledPoseOperator.TryCreateSupport(pose, out InstalledPoseOperator transform))
+        if (!BepuInstalledPose.TryCreateSupport(pose, out InstalledPoseOperator transform))
             return CapsuleFeatureStatus.Unsupported;
         ref Mesh mesh = ref simulation.Shapes.GetShape<Mesh>(shape.Index);
         if (mesh.Scale != Vector3.One) return CapsuleFeatureStatus.Unsupported;
@@ -136,42 +136,9 @@ internal static class SupportNeighborhoodMesh
         ref Mesh mesh = ref simulation.Shapes.GetShape<Mesh>(shape.Index);
         ref Triangle triangle = ref mesh.Triangles[id];
         Vector3 a = triangle.A, b = triangle.B, c = triangle.C;
-        if (CapsuleFeatureGeometry.TransformVertex(a, transform, out FeaturePoint worldA, exactZeroProducts) !=
-                CapsuleFeatureStatus.Complete ||
-            CapsuleFeatureGeometry.TransformVertex(b, transform, out FeaturePoint worldB, exactZeroProducts) !=
-                CapsuleFeatureStatus.Complete ||
-            CapsuleFeatureGeometry.TransformVertex(c, transform, out FeaturePoint worldC, exactZeroProducts) !=
-                CapsuleFeatureStatus.Complete)
-            return CapsuleFeatureStatus.Unsupported;
-        if (Degenerate(a, b, c)) return CapsuleFeatureStatus.Complete;
-        // Edges and normal come from the common installed operator. Bepu 2.4 Triangle.RayTest defines the front
-        // as Cross(ac, ab), as CapsuleFeatureMesh does. Wound A, C, B, the polygon's inside convention carries it.
-        FeaturePoint ac = transform.Edge(a, c, exactZeroProducts), ab = transform.Edge(a, b, exactZeroProducts);
-        FeaturePoint normal = FeaturePoint.Cross(ac, ab, exactZeroProducts);
-        polygon = pool.Rent();
-        polygon.Begin(owner, id, 3);
-        polygon.BeginSource(transform);
-        polygon.SetSource(0, a);
-        polygon.SetSource(1, c);
-        polygon.SetSource(2, b);
-        polygon.Set(0, worldA, ac);
-        polygon.Set(1, worldC, transform.Edge(c, b, exactZeroProducts));
-        polygon.Set(2, worldB, transform.Edge(b, a, exactZeroProducts));
-        polygon.Finish(normal);
-        // A sliver keeps its bounded normal. A triangle whose normal cannot be bounded away from zero has no
-        // certifiable surface and no area to stand on, and its edges belong to its neighbours, so like an exactly
-        // degenerate one it is not a member.
-        if (!polygon.NormalLength.IsResolved || !(polygon.NormalLength.Lower > 0))
-        {
-            pool.ReturnLast();
-            polygon = null;
-            return CapsuleFeatureStatus.Complete;
-        }
-        return CapsuleFeatureStatus.Complete;
+        return SupportMeshPolygon.Capture(a, b, c, owner, id, transform, pool, exactZeroProducts, out polygon);
     }
 
-    // Local coordinates are M^-1 (world - translation). The rows of M^-1 are the columns of its inverse transpose,
-    // and interval evaluation encloses the preimage for the represented point map, without assuming transpose is inverse.
     static bool LocalBounds(in InstalledPoseOperator transform, FeaturePoint lower, FeaturePoint upper,
         GeometryInterval reach, out Vector3 min, out Vector3 max)
     {
@@ -196,14 +163,6 @@ internal static class SupportNeighborhoodMesh
         max = new Vector3(high[0], high[1], high[2]);
         return true;
     }
-
-    // The local cross product is zero exactly when the triangle's orientation is zero in all three coordinate
-    // projections, decided by the exact predicate on the float vertices. An undecided projection is not degenerate.
-    // The installed operator is invertible, so the world triangle is degenerate exactly when the local one is.
-    static bool Degenerate(Vector3 a, Vector3 b, Vector3 c) =>
-        BoundedGeometryArithmetic.Orient2D(a.X, a.Y, b.X, b.Y, c.X, c.Y) == GeometrySign.Zero &&
-        BoundedGeometryArithmetic.Orient2D(a.Y, a.Z, b.Y, b.Z, c.Y, c.Z) == GeometrySign.Zero &&
-        BoundedGeometryArithmetic.Orient2D(a.Z, a.X, b.Z, b.X, c.Z, c.X) == GeometrySign.Zero;
 
     struct TriangleOverlaps(List<int> found) : IBreakableForEach<int>
     {

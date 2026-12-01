@@ -31,7 +31,7 @@ internal sealed class CapturedStairEdgeOracle
             Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodPolyhedra.Capture(sim, entry.Shape,
                 installed.Pose, scratch, leaves));
             var pool = new SupportPolygonPool();
-            foreach (var leaf in leaves) SupportNeighborhoodPolyhedra.Polygons(handle, leaf, pool, raw, footprint: true);
+            foreach (var leaf in leaves) SupportPolygons.Polygons(handle, leaf, pool, raw, footprint: true);
             if (entry.Shape.Type == default(Compound).TypeId)
             {
                 ref Compound compound = ref sim.Shapes.GetShape<Compound>(entry.Shape.Index);
@@ -52,7 +52,7 @@ internal sealed class CapturedStairEdgeOracle
             {
                 ref Box box = ref sim.Shapes.GetShape<Box>(shape.Index);
                 Add([new(-box.HalfWidth, box.HalfHeight, -box.HalfLength), new(-box.HalfWidth, box.HalfHeight, box.HalfLength),
-                    new(box.HalfWidth, box.HalfHeight, box.HalfLength), new(box.HalfWidth, box.HalfHeight, -box.HalfLength)], pose, owner, leaf * SupportNeighborhoodPolyhedra.FaceStride + 3);
+                    new(box.HalfWidth, box.HalfHeight, box.HalfLength), new(box.HalfWidth, box.HalfHeight, -box.HalfLength)], pose, owner, leaf * SupportPolygons.FaceStride + 3);
                 return;
             }
             Assert.Equal(default(ConvexHull).TypeId, shape.Type);
@@ -62,7 +62,7 @@ internal sealed class CapturedStairEdgeOracle
                 hull.GetVertexIndicesForFace(face, out var indices);
                 var points = new Vector3[indices.Length];
                 for (int i = 0; i < points.Length; i++) hull.GetPoint(indices[i], out points[i]);
-                Add(points, pose, owner, leaf * SupportNeighborhoodPolyhedra.FaceStride + face);
+                Add(points, pose, owner, leaf * SupportPolygons.FaceStride + face);
             }
         }
     }

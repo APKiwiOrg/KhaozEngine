@@ -18,7 +18,7 @@ public sealed class CertifiedCurvedSweepTests
         var handle = world.AddStatic(new SphereShape(0.25f), new(Vector3.Zero, q));
         var entry = Static(world, handle);
         Sim(world).Statics.GetDescription(entry.Handle, out var installed);
-        Assert.True(InstalledPoseOperator.TryCreate(installed.Pose, out var map));
+        Assert.True(BepuInstalledPose.TryCreate(installed.Pose, out var map));
         Assert.False(map.IsExactlyRigid);
         var geometry = world.InstalledSweepStaticsForTests[handle.Value]!;
         Assert.True(CapsuleSweepGeometry.TryReadLeaf(Sim(world).Shapes, entry.Shape, installed.Pose, geometry, 0, out var leaf));

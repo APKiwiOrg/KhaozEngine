@@ -171,6 +171,8 @@ REQUIRED = {
             'ReadbackRefusesInvalidArgumentsDuringSubmission(invalid: "unaligned")',
             "ZeroEnumeratedDevicesCarryTheCount",
             "DeviceCreationFailureReportsTheDriverCallAndResult",
+            "InstanceVersionFailureReportsTheDriverCallAndResult",
+            "MissingInstanceVersionUsesTheMachineVersionFloor",
             "IneligibleDevicesCarryTheCandidateDiagnostics",
             "FixtureReportsTheBelowThreeFragmentStorageLimit",
             "GenerateMipmapsRefusesPlainSampledImageWithoutLinearBlits",

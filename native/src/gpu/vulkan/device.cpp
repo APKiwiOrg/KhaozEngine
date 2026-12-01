@@ -56,7 +56,11 @@ void device::open(const khaoz_gpu_device_desc& desc) {
 
 void device::create_instance(uint32_t validation_mode) {
     const bool enable_validation = validation_mode != gpu::abi_u32(KHAOZ_GPU_VALIDATION_OFF);
-    const uint32_t loader_version = volkGetInstanceVersion();
+    uint32_t loader_version = VK_API_VERSION_1_0;
+    if (vkEnumerateInstanceVersion != nullptr) {
+        check(vkEnumerateInstanceVersion(&loader_version),
+              {"vkEnumerateInstanceVersion", "Could not query the Vulkan loader version"});
+    }
     if (loader_version < api_version || vkCreateInstance == nullptr ||
         vkEnumerateInstanceExtensionProperties == nullptr) {
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_LOADER_VERSION, "The loader does not expose Vulkan 1.3");
@@ -281,6 +285,7 @@ void device::release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<c
 
 void device::close(std::unique_lock<std::mutex>& lock) {
     require_open();
+    validation_.reserve_teardown(token_);
     closing_ = true;
     lock.unlock();
     const VkResult result = api.vkDeviceWaitIdle(handle);

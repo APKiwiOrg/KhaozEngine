@@ -79,7 +79,30 @@ void validation::report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
     }
 }
 
-void validation::deliver(khaoz_gpu_handle owner, bool skip_if_busy) noexcept { drain(owner, false, skip_if_busy); }
+void validation::deliver(khaoz_gpu_handle owner, bool skip_if_busy) noexcept {
+    if (delivering_on_thread == nullptr)
+        drain(owner, false, skip_if_busy);
+}
+
+void validation::reserve_teardown(khaoz_gpu_handle owner) {
+    if (delivering_on_thread == nullptr || sink == nullptr)
+        return;
+
+    std::unique_lock lock(delivery_mutex_, std::try_to_lock);
+    if (!lock || delivering_) {
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_VALIDATION_REENTRY,
+                    "A validation sink cannot destroy a device delivering validation", owner);
+    }
+    teardown_reserved_ = true;
+}
+
+void validation::cancel_teardown() noexcept {
+    if (delivering_on_thread == nullptr || sink == nullptr)
+        return;
+
+    std::lock_guard lock(delivery_mutex_);
+    teardown_reserved_ = false;
+}
 
 void validation::finish(khaoz_gpu_handle owner) noexcept { drain(owner, true, false); }
 
@@ -94,13 +117,13 @@ void validation::drain(khaoz_gpu_handle owner, bool finishing, bool skip_if_busy
     } else {
         lock.lock();
     }
-    if (closed_)
+    if (closed_ || (teardown_reserved_ && !finishing))
         return;
     if (finishing)
         closed_ = true;
     if (!skip_if_busy)
         delivery_finished_.wait(lock, [&] { return !delivering_; });
-    if (closed_ && !finishing)
+    if (!finishing && (closed_ || teardown_reserved_))
         return;
     auto* batch = pending_.exchange(nullptr, std::memory_order_acquire);
     if (batch == nullptr)

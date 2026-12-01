@@ -22,6 +22,8 @@ struct validation {
                 const VkDebugUtilsMessengerCallbackDataEXT& data) noexcept;
     void deliver(khaoz_gpu_handle owner, bool skip_if_busy) noexcept;
     void finish(khaoz_gpu_handle owner) noexcept;
+    void reserve_teardown(khaoz_gpu_handle owner);
+    void cancel_teardown() noexcept;
 
   private:
     struct message;
@@ -33,6 +35,7 @@ struct validation {
     std::mutex delivery_mutex_;
     std::condition_variable delivery_finished_;
     bool delivering_{};
+    bool teardown_reserved_{};
     bool closed_{};
 };
 

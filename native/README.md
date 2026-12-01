@@ -78,7 +78,8 @@ python3 native/scripts/check-native-abi.py --source
 The `gpu` domain implements headless C++ Vulkan transfers and shader module creation. Product CI builds it into
 all four RIDs. The library loads without a Vulkan driver. Device creation resolves the system
 loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
-host-visible memory. A caller can pass a name or a synchronous selection callback. The managed
+host-visible memory. A missing instance-version export is treated as a Vulkan 1.0 loader.
+An error returned by that export carries the original function name and result. A caller can pass a name or a synchronous selection callback. The managed
 candidate applies the same environment selector and frozen adapter pin as the managed provider.
 Selection uses an enumerated snapshot and may create another device before returning.
 The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
@@ -184,7 +185,9 @@ Validation can be off, logging, strict or synchronization validation. The driver
 diagnostics, and the ABI delivers them outside native locks at blocking call boundaries.
 If a sink is already delivering diagnostics, drains and maps leave messages for a later
 call. A validation sink borrows the message ID, name and UTF-8 text for the duration of delivery. The
-ABI refuses calls into the same device on the delivering thread with `KHAOZ_GPU_REASON_VALIDATION_REENTRY`. The
+ABI refuses calls into the same device on the delivering thread with `KHAOZ_GPU_REASON_VALIDATION_REENTRY`.
+Calls from a sink defer exit delivery to the next blocking boundary or teardown. Teardown from a sink
+uses the same refusal when the target's delivery is busy. The
 managed candidate logs warnings and errors through the shared pump, which reports a strict
 error at creation, submission or wait. The native error count remains available in every armed mode.
 

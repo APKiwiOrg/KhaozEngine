@@ -99,6 +99,7 @@ if(BUILD_TESTING)
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
         GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
     if(UNIX)
+        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
         set(gpu_exports "${PROJECT_SOURCE_DIR}/exports/gpu.txt")
@@ -129,6 +130,7 @@ if(BUILD_TESTING)
             PipelineAdmissionChecksPortableVertexSlotsAndStrideRules
             LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
             PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
+            ValidationSinksCanCreateBuffersOnEachOthersDevices ValidationSinksCannotDestroyAnotherDeliveringDevice
             ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation
             OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
             PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics

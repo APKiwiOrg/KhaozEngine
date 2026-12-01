@@ -94,4 +94,6 @@ enum class gpu_fixture_command : uint8_t {
     deny_mipmap_blit_source,
     deny_mipmap_blit_destination,
     fail_next_device_creation,
+    fail_instance_version,
+    omit_instance_version,
 };

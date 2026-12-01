@@ -31692,8 +31692,10 @@ carries `Call` and `CompletionFenceArmed` also carries `FenceHandle`.
 `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
 on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features
 carry `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
-A validation sink call into its own device on the delivering thread throws
-`GpuRecordingStateException` with `ValidationSinkReentry`, `Backend` and `Command`.
+A validation sink call into its own device on the delivering thread, or a sink's request to destroy
+a device with busy validation delivery, throws `GpuRecordingStateException` with
+`ValidationSinkReentry`, `Backend` and `Command`. Operations called from a sink defer exit delivery
+to the next blocking boundary or teardown.
 `VulkanDeviceWiringRefusal.InstanceMissing` identifies the missing native object on a seam-built device.
 `VulkanValidationRefusal.StrictErrorLatched` carries the controlled site and first diagnostic with its message
 identifiers. `MessengerUnavailable` refuses a requested validation rung in CI without a native messenger and

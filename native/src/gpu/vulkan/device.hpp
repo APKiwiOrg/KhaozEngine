@@ -145,7 +145,10 @@ class device {
     };
     void* map_staging(std::unique_lock<std::mutex>& lock, std::shared_ptr<buffer> target, staging_map_request request);
     void close(std::unique_lock<std::mutex>& lock);
-    void cancel_close() { closing_ = false; }
+    void cancel_close() {
+        validation_.cancel_teardown();
+        closing_ = false;
+    }
     void release() noexcept;
     void release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child);
     void release_completed(std::unique_lock<std::mutex>& lock, uint64_t cutoff,

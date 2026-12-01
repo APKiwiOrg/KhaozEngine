@@ -66,6 +66,8 @@ bool hold_shader_creation{};
 bool shader_creation_entered{};
 bool fail_shader_creation{};
 bool fail_device_creation{};
+bool fail_instance_version{};
+bool omit_instance_version{};
 bool observe_shader_modes{};
 bool hold_descriptor_allocation{};
 bool descriptor_allocation_entered{};
@@ -419,6 +421,8 @@ VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical, const Vk
     const auto create = entry_point<PFN_vkCreateDevice>(instance_proc(held_instance, "vkCreateDevice"));
     return portability.create_device(create, physical, desc, allocator, result);
 }
+
+VKAPI_ATTR VkResult VKAPI_CALL fail_version(uint32_t*) { return VK_ERROR_INITIALIZATION_FAILED; }
 
 VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc, const VkAllocationCallbacks* allocator,
                                                VkInstance* result) {
@@ -790,6 +794,12 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         hold_shader_creation = false;
         changed.notify_all();
         break;
+    case gpu_fixture_command::fail_instance_version:
+        fail_instance_version = true;
+        break;
+    case gpu_fixture_command::omit_instance_version:
+        omit_instance_version = true;
+        break;
     case gpu_fixture_command::fail_next_device_creation:
         fail_device_creation = true;
         break;
@@ -916,6 +926,13 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
     const std::string_view symbol{name};
     if (instance != VK_NULL_HANDLE)
         held_instance = instance;
+    if (symbol == "vkEnumerateInstanceVersion") {
+        std::lock_guard lock(control);
+        if (std::exchange(omit_instance_version, false))
+            return nullptr;
+        if (std::exchange(fail_instance_version, false))
+            return entry_point<PFN_vkVoidFunction>(fail_version);
+    }
     if (symbol == "vkCreateInstance")
         return entry_point<PFN_vkVoidFunction>(create_instance);
     if (symbol == "vkEnumerateDeviceExtensionProperties")

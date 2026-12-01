@@ -132,7 +132,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_VERTEX_SPEC_CONSTANT_UNSUPPORTED = 85,
     /* subject: texture, invalid_value: mip levels, required_usage: staging flag, binding: image missing flag. */
     KHAOZ_GPU_REASON_MIP_CHAIN_REQUIRED = 86,
-    /* subject is the device whose validation sink is delivering on this thread. */
+    /* subject is the reentered device or the delivering device a sink attempted to destroy. */
     KHAOZ_GPU_REASON_VALIDATION_REENTRY = 87,
     /* The device cannot execute this operation. No Vulkan result is attached. */
     KHAOZ_GPU_REASON_DEVICE_STATE = 88
@@ -228,6 +228,8 @@ typedef int32_t(KHAOZ_CALL* khaoz_gpu_select_adapter)(const khaoz_gpu_adapter* a
 /* Messages are delivered at blocking API boundaries. */
 /* The sink borrows the text during delivery. */
 /* Reentry on the delivering thread and device refuses with KHAOZ_GPU_REASON_VALIDATION_REENTRY. */
+/* GPU calls from a sink defer exit delivery until a blocking API boundary or teardown. */
+/* Destroying a device from a sink refuses with VALIDATION_REENTRY if its delivery is active or busy. */
 typedef void(KHAOZ_CALL* khaoz_gpu_validation_sink)(void* context, uint32_t is_error, int32_t message_id,
                                                     const char* message_name, const char* diagnostic);
 

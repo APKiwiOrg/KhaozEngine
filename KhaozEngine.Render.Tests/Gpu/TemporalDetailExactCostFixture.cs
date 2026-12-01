@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
@@ -52,7 +53,7 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
     }
 
     readonly Lazy<GpuDeviceContext> _gpu = new(() => GpuDeviceContext.CreateHeadless());
-    readonly Lazy<View> _shipped, _frozen;
+    readonly Lazy<View> _shipped, _frozen, _translated;
 
     public TemporalDetailExactCostFixture()
     {
@@ -62,29 +63,37 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
             Rewrite = new TemporalDetailFrozenRewrite(TemporalResolvePrecisionPolicy.For(Device));
             return new View(Device, Rewrite.Rewrite, TemporalDetailStores.SeparateForTests);
         });
+        _translated = new(() =>
+        {
+            var precision = TemporalResolvePrecisionPolicy.For(Device);
+            var rewrite = new TemporalDetailFrozenRewrite(precision);
+            var device = TranslatedDraws.UseOn(Device, Enum.GetValues<TemporalDetailFrozenPrograms.Role>()
+                .Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)));
+            return new View(device, rewrite.Rewrite, TemporalDetailStores.SeparateForTests);
+        });
     }
 
     internal IGpuDevice Device => _gpu.Value.GpuDevice;
     internal View Shipped => _shipped.Value;
     internal View Frozen => _frozen.Value;
+    internal View Translated => _translated.Value;
+    internal TemporalFrozenOracleDraws TranslatedDraws { get; } = new();
 
     /// <summary>The frozen view's rewrite, null until that view exists.</summary>
     internal TemporalDetailFrozenRewrite? Rewrite { get; private set; }
 
     /// <summary>Start a row on both views at one frame index and jitter phase, with no history.</summary>
-    internal void Reset(TemporalUpscale preset, bool shadowed)
+    internal void Reset(TemporalUpscale preset, bool shadowed, bool qualify = false)
     {
-        View shipped = Shipped, frozen = Frozen;
+        View[] views = qualify ? [Shipped, Frozen, Translated] : [Shipped, Frozen];
         Rewrite!.BeginRow();
-        long delta = shipped.Frame.Scene.CurrentFrameView.FrameIndex - frozen.Frame.Scene.CurrentFrameView.FrameIndex;
-        if (delta > 0) frozen.Frame.SkipFrames(checked((int)delta));
-        if (delta < 0) shipped.Frame.SkipFrames(checked((int)-delta));
+        long latest = views.Max(view => view.Frame.Scene.CurrentFrameView.FrameIndex);
         int phases = TemporalJitter.PhaseCount(TemporalSettings.DisplayOverInternal(preset));
-        long first = Math.Max(shipped.Frame.Scene.CurrentFrameView.FrameIndex, frozen.Frame.Scene.CurrentFrameView.FrameIndex) + 2;
+        long first = latest + 2;
         int skip = (int)((phases - first % phases) % phases);
-        foreach (View view in new[] { shipped, frozen })
+        foreach (View view in views)
         {
-            view.Frame.SkipFrames(skip);
+            view.Frame.SkipFrames(checked((int)(latest - view.Frame.Scene.CurrentFrameView.FrameIndex)) + skip);
             Scene3D scene = view.Frame.Scene;
             scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
             scene.Post.Temporal.Upscale = preset;
@@ -97,6 +106,7 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
 
     public void Dispose()
     {
+        if (_translated.IsValueCreated) _translated.Value.Dispose();
         if (_frozen.IsValueCreated) _frozen.Value.Dispose();
         if (_shipped.IsValueCreated) _shipped.Value.Dispose();
         if (_gpu.IsValueCreated) _gpu.Value.Dispose();

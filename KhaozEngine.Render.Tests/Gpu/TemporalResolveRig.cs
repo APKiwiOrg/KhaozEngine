@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -16,7 +17,7 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     internal class TemporalResolveRig : IDisposable
     {
-        readonly GpuDeviceContext _gpu;
+        readonly GpuDeviceContext? _gpu;
         readonly IGpuDevice _gd;
         TemporalResolveRenderer _renderer;
         readonly TemporalHistory _history = new();
@@ -30,12 +31,11 @@ namespace KhaozEngine.Tests.Gpu
 
         public TemporalResolveRig(int internalWidth, int internalHeight, int displayWidth, int displayHeight, float sceneNdc,
             PixelPostProcessSettings? outlineSettings = null, Func<string, string>? fragmentSource = null,
-            TemporalHistoryDetail detail = TemporalHistoryDetail.Display)
+            TemporalHistoryDetail detail = TemporalHistoryDetail.Display, IGpuDevice? device = null)
         {
             _width = internalWidth;
             _height = internalHeight;
-            _gpu = GpuDeviceContext.CreateHeadless();
-            _gd = _gpu.GpuDevice;
+            _gd = device ?? (_gpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
             _renderer = new TemporalResolveRenderer(_gd, fragmentSource
                 ?? (source => TemporalDetailGateVariants.Rewrite(source, TemporalDetailGateVariants.Selected)));
             _history.EnsureTargets(_gd, displayWidth, displayHeight, internalWidth, internalHeight, detail: detail);
@@ -157,11 +157,12 @@ namespace KhaozEngine.Tests.Gpu
         /// projection. <paramref name="afterResolve"/> records into the same recording after the resolve, as a debug
         /// view draws over the set and uniforms the resolve bound.</summary>
         public void Resolve(in TemporalResolveUniforms uniforms, IGpuTexture? visibility = null,
-            Action<IGpuCommandList>? afterResolve = null)
+            Action<IGpuCommandList>? afterResolve = null, List<RecordingGpuCommandList.Step>? submittedSteps = null)
         {
             _renderer.BindInputs(new TemporalResolveInputs(_outlineTargets?.PingA ?? _scene,
                 _outlineTargets?.PingB ?? _opaque, _depth, _motion, visibility), _history);
-            using IGpuCommandList cl = _gd.Factory.CreateCommandList();
+            using IGpuCommandList native = _gd.Factory.CreateCommandList();
+            IGpuCommandList cl = submittedSteps is null ? native : new RecordingGpuCommandList(native) { Steps = submittedSteps };
             using (GpuRecording.Open(_gd, cl, nameof(TemporalResolveRig)))
             {
                 _renderer.PrepareUniforms(cl, uniforms, new TemporalDepthStoreUniforms { CurrentDepth = uniforms.CurrentDepth });
@@ -176,7 +177,7 @@ namespace KhaozEngine.Tests.Gpu
                 _history.DetailStore?.Update(cl, _history.WriteIndex);
                 afterResolve?.Invoke(cl);
             }
-            _gd.Submit(cl);
+            _gd.Submit(native);
             _gd.WaitForIdle();
             Assert.NotNull(_renderer.CurrentSet);
         }
@@ -196,7 +197,7 @@ namespace KhaozEngine.Tests.Gpu
             _opaque.Dispose();
             _depth.Dispose();
             _motion.Dispose();
-            _gpu.Dispose();
+            _gpu?.Dispose();
         }
     }
 }

@@ -18,3 +18,13 @@ The declarations, whitespace and order belong to the original compiler inputs. T
 Pre-fold Fine's four roles are composed by `TemporalDetailFrozenPrograms.Program` from the existing six assets in
 [`taa-fine-frozen`](../taa-fine-frozen/README.md). The shared vertex above completes each pair. D3D11's [historical
 visibility listings](../taa-visibility-dxbc/) retain the source hash associated with each of their original captures.
+
+`temporal-oracles.json.gz` holds the v2 graphics payloads captured from these closures and pre-fold
+Fine through Shaderc and SPIRV-Cross. It uses the Metal current-load policy for pre-fold Fine's
+Metal payloads and the original full precision on Vulkan and Direct3D 11. The Fine half-precision
+variant remains distinct. D and D-prime share the prepare and depth store. Their resolve and both
+accumulate roles keep separate precise and ordered lock helpers.
+
+The capture runs only when `KE_CAPTURE_TEMPORAL_ORACLES` names an output path and the Render test
+filter selects `TemporalFrozenOracleProgramTests`. The device tests compare the prebuilt payloads
+against the same-backend GLSL references and associate the submitted draw with its compiled role.

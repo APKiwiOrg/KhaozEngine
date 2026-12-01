@@ -16,7 +16,7 @@ public sealed class TemporalVisibilitySlangMathGpuTests(ITestOutputHelper output
     public void SlangMathKeepsLockRoundingHalfPackingAndBinadeBits(float value, float motion, float reactive,
         float edge, int column, float jitter)
     {
-        GpuShaderProgram program = TemporalVisibilitySlangFixture.Program("math");
+        GpuShaderProgram program = TemporalVisibilityProbePrograms.Program("math");
         using var gpu = GpuDeviceContext.CreateHeadless();
         var device = gpu.GpuDevice;
         var factory = device.Factory;

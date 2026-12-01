@@ -447,7 +447,7 @@ void main() {
     readonly List<IDisposable> _owned = [];
     readonly IGpuResourceLayout _caseLayout, _layout;
     readonly Pass _case, _d, _production, _classifier, _unruled;
-    readonly Pass? _legacyD;
+    readonly Pass? _legacyD, _translatedD;
     readonly IGpuBuffer _uniforms;
     readonly IGpuTexture[] _caseTargets;
     internal IGpuDevice Device => _gpu.GpuDevice;
@@ -480,7 +480,10 @@ void main() {
             : MakePass("frozen D", TemporalVisibilityFrozenDClosure.Decision, _layout, 2,
                 vertex: TemporalVisibilityFrozenDClosure.FullscreenVertex);
         if (compiledDecision is not null)
+        {
             _legacyD = MakePass("legacy D", DSource, _layout, 2);
+            _translatedD = MakePass("translated D", "", _layout, 2, compiled: TemporalFrozenOraclePrograms.DecisionProgram);
+        }
         _production = compiledDecision is null ? MakePass("production decision",
             productionSourceForTests?.Invoke(ProductionSource)
                 ?? TemporalVisibilityGatherPolicy.ForBackend(ProductionSource, Device.Backend), _layout, 2)
@@ -591,6 +594,15 @@ void main() {
             float[] legacyChange = TemporalTextureIo.Read(Device, _legacyD.Targets[1]);
             Assert.True(MemoryMarshal.AsBytes(legacyChange.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(dChange.AsSpan())),
                 "The materialized D decision changed the legacy oracle's change bits.");
+        }
+        if (_translatedD is not null)
+        {
+            Draw(_translatedD, set);
+            float[] translatedFlags = TemporalTextureIo.Read(Device, _translatedD.Targets[0]);
+            float[] translatedChange = TemporalTextureIo.Read(Device, _translatedD.Targets[1]);
+            TemporalHistorySample.Exact(seed, "translated D decision flags", dFlags, translatedFlags);
+            TemporalHistorySample.Exact(seed, "translated D signed change", dChange, translatedChange);
+            (dFlags, dChange) = (translatedFlags, translatedChange);
         }
         Draw(_production, set);
         Draw(_classifier, set);

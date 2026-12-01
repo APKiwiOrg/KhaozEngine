@@ -4,8 +4,10 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using Xunit;
 using Xunit.Abstractions;
+using Role = KhaozEngine.Tests.Gpu.TemporalDetailFrozenPrograms.Role;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -37,29 +39,47 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
     public void Shipped_fine_programs_store_and_present_what_the_frozen_programs_do(
         TemporalUpscale preset, bool shadowed, CameraPath path)
     {
-        fixture.Reset(preset, shadowed);
-        TemporalDetailExactCostFixture.View shipped = fixture.Shipped, frozen = fixture.Frozen;
+        fixture.Reset(preset, shadowed, qualify: true);
+        TemporalDetailExactCostFixture.View shipped = fixture.Shipped, frozen = fixture.Frozen, translated = fixture.Translated;
         IGpuDevice device = fixture.Device;
         string label = $"{preset} {(shadowed ? "shadowed" : "fully lit")} {path}";
         output.WriteLine($"{device.Backend} on {device.Capabilities.DeviceName}, {label}, {TemporalDetailExactCostFixture.Width}x"
             + $"{TemporalDetailExactCostFixture.Height}, {Frames} frames, cut at {CutFrame}");
         var comparison = new TemporalStillHistoryComparison(output, device, $"{label} frozen vs shipped");
+        var qualification = new TemporalStillHistoryComparison(output, device, $"{label} frozen vs translated");
+        var precision = TemporalResolvePrecisionPolicy.For(device);
+        Role[] roles = [Role.Classify, Role.Resolve, Role.DepthStore, Role.Update];
+        var translatedRoles = roles
+            .Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).ToArray();
         Action<Scene3D, int> shippedPath = Path(shipped.Stage, path), frozenPath = Path(frozen.Stage, path);
+        Action<Scene3D, int> translatedPath = Path(translated.Stage, path);
         for (int frame = 0; frame < Frames; frame++)
         {
             if (frame == CutFrame)
             {
                 frozen.Frame.Scene.CameraCut();
+                translated.Frame.Scene.CameraCut();
                 shipped.Frame.Scene.CameraCut();
             }
-            byte[] expected = frozen.Draw(frozenPath, frame), actual = shipped.Draw(shippedPath, frame);
+            byte[] expected = frozen.Draw(frozenPath, frame), prebuilt = translated.Draw(translatedPath, frame);
             CheckFrame(frozen.Frame, frame, shadowed);
+            CheckFrame(translated.Frame, frame, shadowed);
+            fixture.TranslatedDraws.RequireSubmitted(translated.Recorder.Steps!, device.Backend, output,
+                report: frame == 0, translatedRoles);
+            qualification.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
+                TemporalStillHistoryComparison.Side.Of(translated.Frame), expected, prebuilt);
+            CompareStores(device, frame, frozen.Frame, translated.Frame);
+            Assert.Equal(TemporalDetailStoreStructure.Expected(TemporalDetailStores.SeparateForTests, preset == TemporalUpscale.Native),
+                TemporalDetailStoreStructure.Recorded(translated.Recorder, translated.Frame.Scene));
+
+            byte[] actual = shipped.Draw(shippedPath, frame);
             CheckFrame(shipped.Frame, frame, shadowed);
             comparison.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
                 TemporalStillHistoryComparison.Side.Of(shipped.Frame), expected, actual);
             CompareStores(device, frame, frozen.Frame, shipped.Frame);
             CheckStructure(preset, frame, frozen, shipped, device);
         }
+        qualification.AssertComplete();
         comparison.AssertComplete();
         Assert.Empty(fixture.Rewrite!.FinePassedThrough);
         Assert.Equal(Enum.GetValues<TemporalDetailFrozenPrograms.Role>(), fixture.Rewrite.Replaced);

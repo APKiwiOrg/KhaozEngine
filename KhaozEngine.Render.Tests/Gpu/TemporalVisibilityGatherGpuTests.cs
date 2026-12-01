@@ -73,7 +73,7 @@ void main() {
     [InlineData(false)]
     [InlineData(true)]
     public void SlangGatherComponentsKeepTheLegacyLoadBits(bool depth)
-        => CheckGather(1707, 960, depth, TemporalVisibilitySlangFixture.Program("gather"));
+        => CheckGather(1707, 960, depth, TemporalVisibilityProbePrograms.Program("gather"));
 
     void CheckGather(int width, int height, bool depth, GpuShaderProgram? compiled)
     {

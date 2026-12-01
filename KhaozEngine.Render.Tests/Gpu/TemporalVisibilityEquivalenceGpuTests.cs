@@ -151,7 +151,7 @@ public sealed class TemporalVisibilityEquivalenceGpuTests(ITestOutputHelper outp
     [InlineData(true)]
     public void SlangDecisionMatchesMaterializedDOnOrdinaryAndBinadeCases(bool binade)
     {
-        var program = TemporalVisibilitySlangFixture.Program("decision");
+        var program = TemporalVisibilityProbePrograms.Program("decision");
         using var run = new TemporalVisibilityEquivalenceProbe(512, SoftwareTarget, compiledDecision: program);
         var inputs = new TemporalVisibilityEquivalenceInputs(1707, 960, 1707UL * 7919 + 960);
         using var textures = new TemporalVisibilityEquivalenceProbe.Textures(run.Device, inputs);

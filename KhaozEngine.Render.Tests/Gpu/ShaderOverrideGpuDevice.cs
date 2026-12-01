@@ -14,7 +14,9 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
     Action<GpuResourceSetDescription, IGpuResourceSet>? setCreated = null,
     Action<GpuPipelineDescription, IGpuPipeline>? pipelineCreated = null,
     Func<GpuComputeProgram, Exception?>? computeRefusal = null,
-    Func<GpuShaderProgram, GpuShaderProgram>? programRewrite = null) : IGpuDevice, IGpuResourceFactory
+    Func<GpuShaderProgram, GpuShaderProgram>? programRewrite = null,
+    Func<string, string, GpuShaderProgram?>? legacyProgram = null,
+    Action<GpuShaderProgram, IGpuShaderSet>? programCreated = null) : IGpuDevice, IGpuResourceFactory
 {
     public GpuBackendKind Backend => inner.Backend;
     public GpuCapabilities Capabilities => inner.Capabilities;
@@ -67,8 +69,18 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
         setCreated?.Invoke(description, set);
         return set;
     }
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => inner.Factory.CreateShadersFromSpirv(rewrite(vertex), rewrite(fragment));
-    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => inner.Factory.CreateShaders(programRewrite?.Invoke(program) ?? program);
+    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) =>
+        legacyProgram?.Invoke(vertex, fragment) is { } program
+            ? CreateShaders(program)
+            : inner.Factory.CreateShadersFromSpirv(rewrite(vertex), rewrite(fragment));
+
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program)
+    {
+        var selected = programRewrite?.Invoke(program) ?? program;
+        var shaders = inner.Factory.CreateShaders(selected);
+        programCreated?.Invoke(selected, shaders);
+        return shaders;
+    }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.Factory.CreateComputeShaderFromSpirv(rewrite(source));
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => computeRefusal?.Invoke(program) is { } refusal
         ? throw refusal

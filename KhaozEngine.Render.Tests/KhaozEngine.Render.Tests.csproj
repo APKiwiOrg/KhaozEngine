@@ -14,6 +14,7 @@
     <ArchitectureTestSourceRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../test-shared'))</ArchitectureTestSourceRoot>
     <RenderShaderFixtureDirectory>$(BaseIntermediateOutputPath)$(Configuration)/$(TargetFramework)/shader-fixtures/</RenderShaderFixtureDirectory>
     <KhaozShaderManifest>$(RenderShaderFixtureDirectory)programs.json</KhaozShaderManifest>
+    <KhaozShaderStrictDiagnostics>true</KhaozShaderStrictDiagnostics>
   </PropertyGroup>
   <ItemGroup>
     <RenderShaderFixture Include="Gpu/Shaders/**/*.slang;Gpu/Shaders/**/programs.json">
@@ -49,6 +50,11 @@
     </RenderShaderFixture>
     <None Update="Fixtures/water-optics-frozen/*.glsl.gz" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/water-optics-dxbc/*.fxcasm" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/temporalLockRelease.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalPrecision.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalVisibility.generated.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalVisibility.slang">
+      <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
   </ItemGroup>
   <Import Project="Gpu/PointShadowOracle.targets" />
   <Target Name="StageRenderShaderFixtures" BeforeTargets="_KhaozRecordShaderInputs"
@@ -95,6 +101,7 @@
          exactness oracle for its cost changes, pinned by Render3D/TemporalDetailFrozenProgramsTests.cs. -->
     <None Update="Fixtures/taa-fine-frozen/*.glsl" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/taa-visibility-frozen/*.glsl" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/taa-visibility-frozen/temporal-oracles.json.gz" CopyToOutputDirectory="PreserveNewest" />
     <!-- Bundled libre font (Roboto, Apache-2.0) so the 2D golden has identical glyph input on every OS/runner,
          instead of a hard-coded macOS system-font path that doesn't exist on Windows/Linux CI. Loaded from the
          test output dir ("Assets/Roboto-Regular.ttf") by the Gpu/Render2D font tests. -->

@@ -45,6 +45,25 @@ public sealed class SpirvFragmentDerivativeOrderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void PlainGatherCanFollowAPixelDependentExit(bool callee)
+    {
+        const string gather = "textureGather(SceneDepth, uv)";
+        string source = EarlyExit.Replace("texture(SceneDepth, uv)", gather);
+        if (callee)
+            source = source.Replace("void main()", $"vec4 readDepth(vec2 uv) {{ return {gather}; }}\nvoid main()")
+                .Replace($"color = {gather}.r", "color = readDepth(uv).r");
+
+        Require(source);
+        Assert.ThrowsAny<XunitException>(() => Require(source.Replace(gather, "texture(SceneDepth, uv)")));
+        Assert.ThrowsAny<XunitException>(() => Require(source.Replace(gather,
+            "textureGatherOffset(SceneDepth, uv, ivec2(1, 0))")));
+        Assert.ThrowsAny<XunitException>(() => Require(source.Replace("sampler2D SceneDepth", "sampler2DShadow SceneDepth")
+            .Replace(gather, "textureGather(SceneDepth, uv, 0.5)")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void AHelperInheritsTheEntryDiscardAtTheCallSite(bool crlf)
     {
         string source = HelperAfterKill.ReplaceLineEndings(crlf ? "\r\n" : "\n");

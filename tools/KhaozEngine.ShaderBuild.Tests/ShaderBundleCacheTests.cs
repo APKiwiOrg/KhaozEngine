@@ -85,6 +85,23 @@ public sealed class ShaderBundleCacheTests : IDisposable
         Assert.Equal(clean, warm);
     }
 
+    [Fact]
+    public void Strict_diagnostics_refuse_a_successful_compile_without_replacing_the_bundle()
+    {
+        var folder = BundleBuildTests.CopyFragmentTargetFixture(Path.Combine(_folder, "diagnostics"));
+        var manifest = Path.Combine(folder, "programs.json");
+        var source = Path.Combine(folder, "precision.slang");
+        var output = Path.Combine(_folder, "bundle.json");
+        var clean = BuildCached(manifest);
+        File.AppendAllText(source, "\n#if UNDEFINED_DIAGNOSTIC_PROBE\n#endif\n");
+        using var diagnostics = new StringWriter();
+        Assert.Equal(0, RunBuild(manifest, Path.Combine(_folder, "warning-control.json"), diagnostics));
+        Assert.NotEmpty(diagnostics.ToString());
+
+        Assert.Equal(1, RunBuild(manifest, output, TextWriter.Null, strictDiagnostics: true));
+        Assert.Equal(clean, File.ReadAllBytes(output));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -171,7 +188,8 @@ public sealed class ShaderBundleCacheTests : IDisposable
         return File.ReadAllBytes(output);
     }
 
-    private int RunBuild(string manifest, string output, TextWriter error, string? compiler = null)
+    private int RunBuild(string manifest, string output, TextWriter error, string? compiler = null,
+        bool strictDiagnostics = false)
     {
         string? EnvironmentForBuild(string name) => name switch
         {
@@ -179,9 +197,9 @@ public sealed class ShaderBundleCacheTests : IDisposable
             SlangcResolver.OverrideVariable => compiler,
             _ => Environment.GetEnvironmentVariable(name),
         };
-        return Program.Run(
-            ["--manifest", manifest, "--out", output, "--pins", PinsPath, "--cache-dir", Cache],
-            TextWriter.Null, error, EnvironmentForBuild);
+        string[] arguments = ["--manifest", manifest, "--out", output, "--pins", PinsPath, "--cache-dir", Cache];
+        if (strictDiagnostics) arguments = [.. arguments, "--strict-diagnostics", "true"];
+        return Program.Run(arguments, TextWriter.Null, error, EnvironmentForBuild);
     }
 
     public void Dispose()

@@ -34,7 +34,7 @@ public sealed class TemporalVisibilityGatherArithmeticGpuTests(ITestOutputHelper
     [InlineData("historyLoads")]
     public void SlangHistorySubstitutionsMatchFrozenD(string variant)
     {
-        var program = TemporalVisibilitySlangFixture.Program("decision", variant);
+        var program = TemporalVisibilityProbePrograms.Program("decision", variant);
         using var run = new TemporalVisibilityEquivalenceProbe(512, 256, compiledDecision: program);
         var (decisions, changes, paths) = Compare(run, variant);
         Assert.Equal((0L, 0L, 0L), (decisions, changes, paths));

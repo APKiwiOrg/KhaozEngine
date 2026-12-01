@@ -240,12 +240,21 @@ the window opens, so the richer path is wired in the reference head too.
 
 Publish each game **self-contained** for its RID (`dotnet publish -c Release -r <rid> --self-contained`): the
 game ships its own pinned .NET runtime plus the native libs (GLFW, the platform's own graphics loader, the
-`libshaderc_shared` and `libspirv-cross` shader toolchain, OpenAL) so a runtime or
+`libshaderc_shared` and `libspirv-cross` shader toolchain, OpenAL, and `khaoz_native` with its
+adjacent `THIRD-PARTY-NOTICES.txt`) so a runtime or
 native-lib CVE is patched by re-publishing, not by waiting on an engine package bump. See
 [SECURITY-BASELINE.md](SECURITY-BASELINE.md).
 
+When repinning to a release with the shared native runtime, put the matching `KhaozEngine.Native` nupkg in
+the game's vendored feed alongside the engine packages that depend on it. The nupkg carries all four RID
+payloads (`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). See the
+[managed image codec rollback](../KhaozEngine.Render2D/README.md#visual-image-decoding),
+[OpenAL rollback](../KhaozEngine.Audio/README.md#native-desktop-provider),
+[SDL window opt-in](../KhaozEngine.Windowing/README.md#native-desktop-provider) and
+[Showcase source staging](../KhaozEngine.Showcase/README.md).
+
 If you also single-file publish (`PublishSingleFile=true`), the native libs **must stay loose** next to the
-exe. KhaozEngine reaches GLFW, the graphics loaders, `libshaderc_shared`, `libspirv-cross` and OpenAL through
+exe. KhaozEngine reaches GLFW, the graphics loaders, `libshaderc_shared`, `libspirv-cross`, OpenAL and `khaoz_native` through
 native libraries the runtime locates by probing the apphost
 directory. .NET's default for single-file is `IncludeNativeLibrariesForSelfExtract=true`, which packs them into
 the self-extracting exe where Silk.NET's loader can't find them, so the game dies at boot with *"Couldn't find a
@@ -28467,8 +28476,8 @@ it needs directly: `KhaozEngine.Snapshot` for 2D, plus `KhaozEngine.Snapshot.Ren
 lives in `SnapshotTool` (`dotnet run --project SnapshotTool -- /tmp/ke-snapshot-demo`), the canonical shape every
 game's `tools/SnapshotTool` mirrors (same `SnapshotHost.Main(args, Register)` entry point and `SnapshotTool` name).
 
-**Comparing renders from the command line: `SnapshotTool diff` / `score`.** Two GPU-free subcommands built on
-`GoldenGrid`, so an agent or dev can compare renders without touching xUnit. Both exit `0` within tolerance, `1`
+**Comparing renders from the command line: `SnapshotTool diff` / `score`.** Both subcommands compare PNGs through
+the BCL codec and `GoldenGrid` without a GPU or native image library. Both exit `0` within tolerance, `1`
 over tolerance, `2` on a usage or IO error (bad args, missing file, dimension mismatch), and print the worst diff,
 the offender count, and the top 8 cells in the same style as a golden-test failure. Any other first argument is the
 original render form, unchanged.

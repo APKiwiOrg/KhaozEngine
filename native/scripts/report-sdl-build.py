@@ -4,23 +4,18 @@
 import argparse
 import json
 from pathlib import Path
-import subprocess
 
 from compile_commands import read_compile_commands
 from native_compile_sources import is_sdl_target_output
 from native_isa import ISA, audit_target_flags
-from ninja_qualification import COMPILE_RULE
-
-
-def ninja_tool(build, *options):
-    return subprocess.check_output(["ninja", "-C", str(build), "-t", *options], text=True)
+from ninja_qualification import COMPILE_RULE, ninja_tool
 
 
 def audit_sdl(build, rid):
-    rules = [rule for rule in ninja_tool(build, "rules").splitlines() if COMPILE_RULE.match(rule)]
+    rules = [rule for rule in ninja_tool(build, "rules").decode("utf-8").splitlines() if COMPILE_RULE.match(rule)]
     if not rules:
         raise ValueError("Expected Ninja compiler rules")
-    entries = read_compile_commands(ninja_tool(build, "compdb", "-x", *rules))
+    entries = read_compile_commands(ninja_tool(build, "compdb", "-x", *rules).decode("utf-8"))
     sdl_commands = [entry for entry in entries if is_sdl_target_output(build, Path(entry["directory"]), entry)]
     flags = audit_target_flags(rid, sdl_commands)
     print(f"Audited {len(sdl_commands)} SDL compile commands at the {ISA[rid]} floor: {' '.join(flags)}")
@@ -50,7 +45,7 @@ def main():
     for path in sorted(generated_sources):
         print(f"generated/{path}")
 
-    dependencies = ninja_tool(build, "deps")
+    dependencies = ninja_tool(build, "deps").decode("utf-8")
     included = set()
     for line in dependencies.splitlines():
         if not line.startswith("    "):

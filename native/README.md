@@ -13,7 +13,9 @@ matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified b
 native inputs from the current commit. In the example, `native_build` is an absolute path
 to a new directory. The shipping build matrix and toolchains come from
 [`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact CMake and Ninja
-versions from SHA-256-pinned release archives on every shipping RID. Qualified staging compares
+versions from SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID
+and recipe hash, verifies restored archives before extraction and downloads replacements for any
+that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
 the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
 compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
 

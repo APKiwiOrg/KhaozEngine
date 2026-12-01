@@ -1,9 +1,9 @@
 #include "gpu/abi_u32.hpp"
 #include "gpu/vulkan/loader.hpp"
+#include "gpu_buffer_lifetime_observer.hpp"
 #include "gpu_fixture_control.hpp"
 #include "gpu_mipmap_observer.hpp"
 #include "gpu_portability_profile.hpp"
-#include "gpu_transfer_source_observer.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -47,7 +47,15 @@ struct geometry_lifetime_observer {
     bool armed{};
 };
 geometry_lifetime_observer geometry_observer;
-khaoz::gpu::test::transfer_source_observer transfer_source;
+khaoz::gpu::test::buffer_lifetime_observer transfer_source;
+khaoz::gpu::test::buffer_lifetime_observer upload_target;
+struct setup_texture_observer {
+    VkCommandBuffer recording{};
+    VkImage image{};
+    gpu_fixture_setup_lifetime lifetime{};
+    bool armed{};
+};
+setup_texture_observer setup_texture;
 bool lose_submit{};
 bool fail_idle{};
 bool hold_wait{};
@@ -173,6 +181,12 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
     work.waitSemaphoreInfoCount = 1;
     work.pWaitSemaphoreInfos = &hold;
     const auto result = find<PFN_vkQueueSubmit2>(held_device, "vkQueueSubmit2")(queue, 1, &work, fence);
+    if (result == VK_SUCCESS && setup_texture.recording != VK_NULL_HANDLE) {
+        const std::span commands{work.pCommandBufferInfos, work.commandBufferInfoCount};
+        if (std::ranges::any_of(commands,
+                                [](const auto& info) { return info.commandBuffer == setup_texture.recording; }))
+            setup_texture.lifetime.submitted = true;
+    }
     if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
         find<PFN_vkDestroySemaphore>(held_device, "vkDestroySemaphore")(held_device, gates.back(), nullptr);
         gates.pop_back();
@@ -596,8 +610,32 @@ VKAPI_ATTR void VKAPI_CALL clear_color_image(VkCommandBuffer command, VkImage im
         std::lock_guard lock(control);
         last_attachment_initialization = initialization_range(ranges[0]);
         std::ranges::copy(std::span(clear->float32), last_attachment_initialization.color.begin());
+        if (setup_texture.armed)
+            setup_texture = {command,
+                             image,
+                             {.clear_recorded = true, .upload_recorded = false, .submitted = false, .live = true},
+                             false};
     }
     find<PFN_vkCmdClearColorImage>(held_device, "vkCmdClearColorImage")(command, image, layout, clear, count, ranges);
+}
+
+VKAPI_ATTR void VKAPI_CALL copy_buffer_to_image(VkCommandBuffer command, VkBuffer source, VkImage image,
+                                                VkImageLayout layout, uint32_t count,
+                                                const VkBufferImageCopy* regions) {
+    {
+        std::lock_guard lock(control);
+        if (count != 0 && image == setup_texture.image && command == setup_texture.recording)
+            setup_texture.lifetime.upload_recorded = true;
+    }
+    find<PFN_vkCmdCopyBufferToImage>(held_device, "vkCmdCopyBufferToImage")(command, source, image, layout, count,
+                                                                            regions);
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_image(VkDevice device, VkImage image, const VkAllocationCallbacks* allocator) {
+    find<PFN_vkDestroyImage>(device, "vkDestroyImage")(device, image, allocator);
+    std::lock_guard lock(control);
+    if (image == setup_texture.image)
+        setup_texture.lifetime.live = false;
 }
 
 VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDependencyInfo* dependency) {
@@ -647,8 +685,10 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
                                        const VkBufferCopy* regions) {
     {
         std::lock_guard lock(control);
-        if (count != 0)
+        if (count != 0) {
             transfer_source.observe(source);
+            upload_target.observe(target);
+        }
         if (write_observer.armed && count != 0) {
             const auto& write = regions[0];
             const bool ordered = command == write_observer.command &&
@@ -699,6 +739,8 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
             geometry_observer.lifetime.index_live = false;
     }
     find<PFN_vkDestroyBuffer>(device, "vkDestroyBuffer")(device, buffer, allocator);
+    std::lock_guard lock(control);
+    upload_target.destroy(buffer);
 }
 
 void require_fixture_device(VkDevice device) {
@@ -722,6 +764,10 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(bind_vertex_buffers);
     if (symbol == "vkCmdBindIndexBuffer")
         return entry_point<PFN_vkVoidFunction>(bind_index_buffer);
+    if (symbol == "vkCmdCopyBufferToImage")
+        return entry_point<PFN_vkVoidFunction>(copy_buffer_to_image);
+    if (symbol == "vkDestroyImage")
+        return entry_point<PFN_vkVoidFunction>(destroy_image);
     if (symbol == "vkDestroyBuffer")
         return entry_point<PFN_vkVoidFunction>(destroy_buffer);
     if (symbol == "vkCreateImageView")
@@ -915,6 +961,13 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::observe_transfer_source:
         transfer_source.arm();
         break;
+    case gpu_fixture_command::observe_setup_texture:
+        setup_texture = {};
+        setup_texture.armed = true;
+        break;
+    case gpu_fixture_command::observe_upload_target:
+        upload_target.arm();
+        break;
     case gpu_fixture_command::observe_geometry_lifetime:
         geometry_observer = {};
         geometry_observer.armed = true;
@@ -925,6 +978,17 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_mipmap_view_state(gpu_fixture_mipmap_state* out) {
     std::lock_guard lock(control);
     *out = {mipmaps.live(), mipmaps.ordered(), mipmaps.pass_broken(), mipmaps.adjacent_blits_ordered()};
+}
+
+extern "C" __attribute__((visibility("default"))) void
+gpu_fixture_setup_texture_state(gpu_fixture_setup_lifetime* out) {
+    std::lock_guard lock(control);
+    *out = setup_texture.lifetime;
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_upload_target_state(uint32_t* out) {
+    std::lock_guard lock(control);
+    *out = upload_target.code();
 }
 
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_transfer_source_state() {

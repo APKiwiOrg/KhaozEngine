@@ -1990,6 +1990,14 @@ entire attachment. Framebuffers use mip zero and layer zero of their attachments
 clears fold into dynamic-rendering load operations and an open pass clears its attachments
 in command order. Color attachments can be copied to staging for readback.
 
+The candidate retains textures referenced by an open setup recording. Disposing the texture
+revokes its public handle immediately. The setup recording keeps the image alive until
+a release point collects it after completion. Device teardown releases images in setup
+recordings it never submitted. A device-level buffer update submits its own recording
+and retains its destination through completion. Render3D's shared construction rollback
+drains before releasing resources because the managed Vulkan provider still needs that
+ordering. [Issue #1997](https://github.com/APKiwiOrg/KhaozEngine/issues/1997)
+
 The candidate generates mip levels for single-sample, non-array 2D color textures with sampled
 image usage. A partial or full chain can use `Sampled`, `GenerateMipmaps` or both. The adapter
 must support linear blits and the image's sampled and transfer usages. The candidate reports

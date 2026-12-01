@@ -6,24 +6,24 @@
 
 namespace khaoz::gpu::test {
 
-class transfer_source_observer {
+class buffer_lifetime_observer {
   public:
     void arm() {
-        source_ = {};
+        buffer_ = {};
         state_ = state::unobserved;
         armed_ = true;
     }
 
-    void observe(VkBuffer source) {
+    void observe(VkBuffer buffer) {
         if (!armed_)
             return;
-        source_ = source;
+        buffer_ = buffer;
         state_ = state::live;
         armed_ = false;
     }
 
     void destroy(VkBuffer buffer) {
-        if (state_ == state::live && buffer == source_)
+        if (state_ == state::live && buffer == buffer_)
             state_ = state::released;
     }
 
@@ -32,7 +32,7 @@ class transfer_source_observer {
   private:
     enum class state : uint8_t { unobserved, live, released };
 
-    VkBuffer source_{};
+    VkBuffer buffer_{};
     state state_{};
     bool armed_{};
 };

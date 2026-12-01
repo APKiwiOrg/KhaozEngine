@@ -145,6 +145,7 @@ REQUIRED = {
     "managed-gpu-wait": {
         GPU_CLASS + case for case in (
             "InconclusiveWaitPreservesWorkForTheNextDrain",
+            "InterleavedRecordingsKeepTheirDataAcrossListAndFenceReuse",
             "GraphicsPipelineReportsStageResourceLimit",
             "GraphicsPipelineReportsColorAttachmentBlendFormat",
             "UnusedVertexLayoutStreamDoesNotRequireABuffer(sameStream: False)",

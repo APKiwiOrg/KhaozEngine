@@ -82,6 +82,10 @@ namespace KhaozEngine.Tests.Gpu
         internal List<FakeTexture> PendingTextureSetup { get; } = [];
         internal bool SetupReferencedDisposedTexture { get; private set; }
         internal Action? BeforeWaitForIdle { get; set; }
+        internal Action<IGpuTexture, byte[]>? OnTextureUpload
+        {
+            set => _inner.OnTextureUpload = value;
+        }
 
         /// <summary>How many times <see cref="Present"/> ran.</summary>
         internal int Presents { get; private set; }
@@ -177,10 +181,11 @@ namespace KhaozEngine.Tests.Gpu
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged { }
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, T[] data) where T : unmanaged { }
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged { }
-        public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height) { }
+        public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height)
+            => _inner.UpdateTexture(texture, data, x, y, width, height);
         public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height,
             uint mipLevel, uint arrayLayer)
-        { }
+            => _inner.UpdateTexture(texture, data, x, y, width, height, mipLevel, arrayLayer);
 
         public MappedData Map(IGpuTexture staging, GpuMapMode mode) => _inner.Map(staging, mode);
         public void Unmap(IGpuTexture staging) { }

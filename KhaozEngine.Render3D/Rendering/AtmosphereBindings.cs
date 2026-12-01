@@ -67,9 +67,15 @@ internal sealed class AtmosphereBindings : IDisposable
     public void Dispose()
     {
         var release = new ResourceRelease();
+        Release(ref release, drained: true);
+        release.ThrowIfFailed();
+    }
+
+    internal void Release(ref ResourceRelease release, bool drained)
+    {
         if (!_skySamplerReleased) _skySamplerReleased = release.TryFree(SkySampler);
+        if (!drained) return;
         if (!_skyViewReleased) _skyViewReleased = release.TryFree(SkyView);
         if (!_uniformsReleased) _uniformsReleased = release.TryFree(Uniforms);
-        release.ThrowIfFailed();
     }
 }

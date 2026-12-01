@@ -56,15 +56,20 @@ internal sealed class WaterColumnBindings : IDisposable
         }
         catch
         {
-            ResourceConstruction.TryRelease(device.WaitForIdle);
-            ResourceConstruction.TryRelease(Dispose);
+            if (ResourceConstruction.TryRelease(device.WaitForIdle))
+                ResourceConstruction.TryRelease(Dispose);
+            else
+            {
+                ResourceConstruction.TryRelease(() => retired.Retire(_ownedAtlas, _ownedUniforms, _ownedColor));
+                ResourceConstruction.TryRelease(() => ResourceRelease.DisposeAll(_ownedSampler, _colorSampler));
+            }
             throw;
         }
     }
 
     IGpuTexture CreateNeutralColor()
     {
-        using var construction = new ResourceConstruction(_device.WaitForIdle);
+        using var construction = new ResourceConstruction(_device.WaitForIdle, ConstructionRollback.ReleaseThrough(_retired));
         var color = construction.Own(_device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled)));
         _device.UpdateTexture(color, new byte[4], 0, 0, 1, 1);
@@ -105,6 +110,22 @@ internal sealed class WaterColumnBindings : IDisposable
         FrameUniforms = frameUniforms;
     }
 
-    public void Dispose() =>
-        ResourceRelease.DisposeAll(_ownedAtlas, _ownedSampler, _ownedUniforms, _ownedColor, _colorSampler);
+    internal void Release(ref ResourceRelease release, bool drained)
+    {
+        if (drained) release.Free(ref _ownedAtlas);
+        release.Free(ref _ownedSampler);
+        if (drained)
+        {
+            release.Free(ref _ownedUniforms);
+            release.Free(ref _ownedColor);
+        }
+        release.Free(ref _colorSampler);
+    }
+
+    public void Dispose()
+    {
+        var release = new ResourceRelease();
+        Release(ref release, drained: true);
+        release.ThrowIfFailed();
+    }
 }

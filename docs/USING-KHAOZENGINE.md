@@ -27324,14 +27324,13 @@ Bundled compute uses default math. Slang graphics can opt in to
 
 ### A shader source is compiled to SPIR-V once per process (17.37.0)
 
-Nothing to call and nothing to configure, but worth knowing about if you have ever wondered why standing up a
-scene was slow. Every GLSL-to-SPIR-V compile in the engine, whichever backend you are on and whether it comes
-through `CreateShadersFromSpirv`, `CreateComputeShaderFromSpirv` or `ShaderValidation`, now goes through a
-process-wide memo keyed on the source, the stage and the compile options. A repeat is a dictionary lookup.
-Bundled programs bypass that memo and load their build-time payloads.
+The engine memoizes GLSL-to-SPIR-V compilation across backends for `CreateShadersFromSpirv`,
+`CreateComputeShaderFromSpirv` and `ShaderValidation`. The key includes the source, stage and compile
+options. Bundled programs load their build-time payloads.
 
-`Scene3D` loads bundled programs at construction, so the first and later scenes compile zero GLSL sources.
-Callers that still request GLSL share the process-wide memo across devices because SPIR-V is device-free.
+`Scene3D` loads bundled programs at construction, so the first and later scenes compile zero GLSL sources
+even with the memo disabled. Runtime GLSL callers share memo entries across devices because the SPIR-V
+depends on the source and compile options.
 
 - **A cold cache still pays once.** This memo is memory-only. Native backends check their disk caches before
   reaching it, including Vulkan's GLSL-to-SPIR-V byte cache, so a warm disk cache can avoid the first compile

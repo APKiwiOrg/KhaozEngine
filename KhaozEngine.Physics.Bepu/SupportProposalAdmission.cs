@@ -60,5 +60,5 @@ internal static class SupportProposalAdmission
         ? reader(out controls) : PhysicsFloatingPointControls.TryRead(out controls);
     static int Bits(float value) => BitConverter.SingleToInt32Bits(value);
     static bool Original(in Pose pose) =>
-        InstalledPoseOperator.TryCreateSupport(new RigidPose(pose.Position, pose.Orientation), out _);
+        BepuInstalledPose.TryCreateSupport(new RigidPose(pose.Position, pose.Orientation), out _);
 }

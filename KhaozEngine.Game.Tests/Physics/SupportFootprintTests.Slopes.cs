@@ -58,7 +58,7 @@ public partial class SupportFootprintTests
                 scratch.Reset();
                 Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodPolyhedra.Capture(simulation,
                     description.Shape, description.Pose, scratch, leaves));
-                foreach (var leaf in leaves) SupportNeighborhoodPolyhedra.Polygons(new StaticHandle(owner), leaf, pool, polygons, footprint: true);
+                foreach (var leaf in leaves) SupportPolygons.Polygons(new StaticHandle(owner), leaf, pool, polygons, footprint: true);
             }
         }
         Assert.NotEmpty(polygons);

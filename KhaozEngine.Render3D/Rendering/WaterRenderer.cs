@@ -181,18 +181,25 @@ namespace KhaozEngine.Render3D.Rendering
 
         internal WaterRenderer(IGpuDevice gd, GpuOutputDescription colorOutput)
             : this(gd, colorOutput,
-                GpuRetireQueue.CreateFrameCounted(gd, GpuRetireQueue.DefaultFrameDelay))
+                GpuRetireQueue.CreateFrameCounted(gd, GpuRetireQueue.DefaultFrameDelay), ownsRetired: true)
         {
-            _ownsRetired = true;
         }
 
         public WaterRenderer(IGpuDevice gd, GpuOutputDescription colorOutput, GpuRetireQueue retired,
             AtmosphereBindings? atmosphere = null,
             (IGpuTexture Atlas, IGpuSampler Sampler, IGpuBuffer FrameUniforms)? columnShadows = null)
+            : this(gd, colorOutput, retired, ownsRetired: false, atmosphere, columnShadows)
         {
-            using var construction = new ResourceConstruction(gd.WaitForIdle);
+        }
+
+        WaterRenderer(IGpuDevice gd, GpuOutputDescription colorOutput, GpuRetireQueue retired, bool ownsRetired,
+            AtmosphereBindings? atmosphere = null,
+            (IGpuTexture Atlas, IGpuSampler Sampler, IGpuBuffer FrameUniforms)? columnShadows = null)
+        {
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
             _gd = gd;
-            _retired = retired;
+            _retired = ownsRetired ? construction.OwnPrivateQueue(retired) : retired;
+            _ownsRetired = ownsRetired;
             ColumnShadows = construction.Own(new WaterColumnBindings(gd, retired, columnShadows));
             Optics = construction.Own(new WaterOpticsResources(gd, retired));
             _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
@@ -644,16 +651,24 @@ namespace KhaozEngine.Render3D.Rendering
         /// they took. Internal, for the perf test that pins #311's cost as a measured number.</summary>
         internal (int Stalls, double StallMs) LastOceanCost => (_ocean.LastStallCount, _ocean.LastStallMs);
 
-        public void Dispose()
+        public void Dispose() => Dispose(sceneDrained: null);
+
+        internal void Dispose(bool? sceneDrained)
         {
             var release = new ResourceRelease();
-            DisposeBounded(ref release);
-            release.FreeEach(Optics, _ownsRetired ? _retired : null, _ocean, _bathymetry);
+            // Vulkan's pending setup batch can still reference textures and uploaded buffers.
+            bool drained = sceneDrained ?? release.TryRun(_gd.WaitForIdle);
+            DisposeBounded(ref release, drained);
+            release.TryFree(Optics);
+            if (_ownsRetired && drained) release.TryFree(_retired);
+            _ocean.Release(ref release, drained);
+            _bathymetry.Release(ref release, drained);
             release.TryFree(_set);
             foreach (IGpuResourceSet set in _opticsSets.Values) release.TryFree(set);
-            release.FreeEach(ColumnShadows, _ownsAtmosphere ? _atmosphere : null);
+            ColumnShadows.Release(ref release, drained);
+            if (_ownsAtmosphere) _atmosphere.Release(ref release, drained);
             DisposeWaterPrograms(ref release);
-            release.FreeEach(_ubo, _vb, _ib, _clipVb, _clipIb, _flatVb, _flatIb);
+            if (drained) release.FreeEach(_ubo, _vb, _ib, _clipVb, _clipIb, _flatVb, _flatIb);
             release.ThrowIfFailed();
         }
     }

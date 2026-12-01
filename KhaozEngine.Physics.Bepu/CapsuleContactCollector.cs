@@ -15,9 +15,8 @@ namespace KhaozEngine.Physics.Bepu;
 internal sealed class CapsuleContactCollector
 {
     const int MaximumChildren = 4096;
-    const int MaximumContacts = 16384;
     readonly List<Pair> _pairs = new();
-    readonly List<CapsuleContact> _contacts = new();
+    internal CapsuleContactProof Proof { get; } = new();
     readonly List<(Pair Owner, int ChildIndex)> _leaves = new();
 
     internal sealed class Pair
@@ -34,7 +33,6 @@ internal sealed class CapsuleContactCollector
     internal readonly record struct Child(int Index, ConvexContactManifold Manifold);
 
     public int PairCount { get; private set; }
-    public int ContactCount => _contacts.Count;
     public bool Valid { get; private set; }
     public float Margin { get; set; }
     public Pair PairAt(int index) => _pairs[index];
@@ -43,7 +41,7 @@ internal sealed class CapsuleContactCollector
     {
         PairCount = 0;
         _leaves.Clear();
-        _contacts.Clear();
+        Proof.Reset();
         Valid = true;
     }
 
@@ -77,20 +75,7 @@ internal sealed class CapsuleContactCollector
         for (int i = 0; i < manifold.Count && Valid; i++)
         {
             manifold.GetContact(i, out _, out Vector3 normal, out float depth, out int feature);
-            float separation = -depth;
-            if (!float.IsFinite(separation) || !float.IsFinite(normal.LengthSquared()) ||
-                MathF.Abs(normal.LengthSquared() - 1f) > 0.0001f)
-            {
-                Valid = false;
-                return;
-            }
-            if (separation > Margin) continue;
-            if (_contacts.Count == MaximumContacts)
-            {
-                Valid = false;
-                return;
-            }
-            _contacts.Add(new CapsuleContact(-normal, separation, pair.Dynamic, pair.Handle, childIndex, feature));
+            Valid = Proof.Add(pair.Handle, pair.Dynamic, childIndex, new(-normal, depth, feature), Margin);
         }
     }
 
@@ -112,45 +97,6 @@ internal sealed class CapsuleContactCollector
                 ConvexContactManifold manifold = child.Manifold;
                 AddManifold(pair, child.Index, ref manifold);
             }
-        }
-    }
-
-    public void SortAndDeduplicate()
-    {
-        _contacts.Sort(ContactOrder.Instance);
-        int written = 0;
-        for (int i = 0; i < _contacts.Count; i++)
-        {
-            CapsuleContact contact = _contacts[i];
-            if (written > 0)
-            {
-                CapsuleContact previous = _contacts[written - 1];
-                if ((previous with { FeatureId = contact.FeatureId }) == contact) continue;
-            }
-            _contacts[written++] = contact;
-        }
-        if (written < _contacts.Count) _contacts.RemoveRange(written, _contacts.Count - written);
-    }
-
-    public void CopyTo(Span<CapsuleContact> destination)
-    {
-        for (int i = 0; i < _contacts.Count; i++) destination[i] = _contacts[i];
-    }
-
-    sealed class ContactOrder : IComparer<CapsuleContact>
-    {
-        public static readonly ContactOrder Instance = new();
-
-        public int Compare(CapsuleContact x, CapsuleContact y)
-        {
-            int c = x.Normal.X.CompareTo(y.Normal.X);
-            if (c == 0) c = x.Normal.Y.CompareTo(y.Normal.Y);
-            if (c == 0) c = x.Normal.Z.CompareTo(y.Normal.Z);
-            if (c == 0) c = x.Separation.CompareTo(y.Separation);
-            if (c == 0) c = x.Dynamic.CompareTo(y.Dynamic);
-            if (c == 0) c = x.BodyHandle.CompareTo(y.BodyHandle);
-            if (c == 0) c = x.ChildIndex.CompareTo(y.ChildIndex);
-            return c != 0 ? c : x.FeatureId.CompareTo(y.FeatureId);
         }
     }
 

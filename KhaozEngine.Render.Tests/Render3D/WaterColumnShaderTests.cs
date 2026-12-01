@@ -53,6 +53,14 @@ public sealed class WaterColumnShaderTests
     public void PreparedSurfaceUsesTheBundleForItsGeometryAndOptics(bool clipmap, bool triangle, string id)
     {
         using var device = new FakeGpuDevice();
+        var request = CapturePreparedSurface(device, clipmap, triangle);
+        Assert.Equal(id, request.ProgramId);
+        Assert.Equal(clipmap ? 4 : 1, Assert.Single(request.Description.VertexLayouts).Elements.Length);
+        Assert.All(request.Program!.Bindings, b => Assert.Equal(0, b.Set));
+    }
+
+    internal static FakeGraphicsPipelineRequest CapturePreparedSurface(FakeGpuDevice device, bool clipmap, bool triangle)
+    {
         using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
         scene.Post.Water.GridMode = clipmap ? WaterGridMode.Clipmap : WaterGridMode.CameraFocused;
         var binding = triangle
@@ -68,10 +76,7 @@ public sealed class WaterColumnShaderTests
         var draw = Assert.Single(commands.Bindings, d => d.Pipeline is FakePipeline { Request: { } p }
             && p.Description.ResourceLayouts.FirstOrDefault() is FakeResourceLayout layout
             && layout.Description.Elements.Any(e => e.Name == "ColumnSceneColor"));
-        var request = Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value;
-        Assert.Equal(id, request.ProgramId);
-        Assert.Equal(clipmap ? 4 : 1, Assert.Single(request.Description.VertexLayouts).Elements.Length);
-        Assert.All(request.Program!.Bindings, b => Assert.Equal(0, b.Set));
+        return Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value;
     }
 
     [Fact]

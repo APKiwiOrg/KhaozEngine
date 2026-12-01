@@ -42,6 +42,15 @@ public struct WaterSurfaceLighting
     public float shoreFade;
 };
 
+public struct WaterSurfaceFrame
+{
+    public float3 view;
+    public float3 normal;
+    public float lostSlopeVariance;
+    public float crestFold;
+    public float3 reflection;
+};
+
 public WaterFragmentInputs prepareWaterFragment(WaterParameters water, Texture2D<float4> bathy,
     SamplerState bathySampler, Texture2DArray<float4> ocean, SamplerState oceanSampler,
     Texture2D<float4> depth, WaterVaryings input)
@@ -93,17 +102,12 @@ public WaterFragmentInputs prepareWaterFragment(WaterParameters water, Texture2D
         bathyDepth, surfBand, V, camDist, oceanSlope, oceanFoam, oceanLost, groundDepth, depthBelowSurface);
 }
 
-public WaterSurfaceLighting waterSurfaceLighting(WaterParameters water, Texture2D<float4> bathy,
-    SamplerState bathySampler, AtmosphereParameters atmosphere, Texture2D<float4> sky,
-    SamplerState skySampler, WaterFragmentInputs data, float bedDepth)
+public WaterSurfaceFrame prepareWaterSurfaceFrame(WaterParameters water, AtmosphereParameters atmosphere,
+    Texture2D<float4> sky, SamplerState skySampler, WaterFragmentInputs data)
 {
-    float3 vWorldPos = data.world, V = data.view;
-    float columnDepth = bedDepth;
+    float3 V = data.view;
     if (water.ColumnExtinction.w > 0.5)
-    {
         V = -waterColumnIncident(water.InvViewProj, data.ndc);
-        columnDepth = waterColumnDepth(water, data.groundDepth, bedDepth);
-    }
 
     float3 N;
     float lostSlopeVariance;
@@ -119,18 +123,29 @@ public WaterSurfaceLighting waterSurfaceLighting(WaterParameters water, Texture2
             data.stillFootprint, lostSlopeVariance, crestFold);
     }
 
-    float3 Lsun = -normalize(water.LightDir.xyz);
     float3 reflectColor = waterSkyReflection(water, atmosphere, sky, skySampler, V, N);
+    return WaterSurfaceFrame(V, N, lostSlopeVariance, crestFold, reflectColor);
+}
+
+public WaterSurfaceLighting waterSurfaceLighting(WaterParameters water, Texture2D<float4> bathy,
+    SamplerState bathySampler, WaterFragmentInputs data, float bedDepth, WaterSurfaceFrame frame)
+{
+    float columnDepth = bedDepth;
+    if (water.ColumnExtinction.w > 0.5)
+        columnDepth = waterColumnDepth(water, data.groundDepth, bedDepth);
+
+    float3 N = frame.normal, V = frame.view;
+    float3 Lsun = -normalize(water.LightDir.xyz);
     float ndotv = clamp(dot(N, V), 0.0, 1.0);
 
     float fx = clamp(1.0 - ndotv, 0.0, 1.0);
     float fresnel = fx * fx * fx * fx * fx;
-    float glint = waterSurfaceGlint(water, N, V, Lsun, ndotv, data.cameraDistance, data.footprint, lostSlopeVariance);
-    float foam = waterSurfaceFoam(water, bathy, bathySampler, data.absoluteXZ, vWorldPos.y, data.bathyDepth,
-        data.surfBand, bedDepth, data.oceanSlope, data.oceanFoam, crestFold);
+    float glint = waterSurfaceGlint(water, N, V, Lsun, ndotv, data.cameraDistance, data.footprint, frame.lostSlopeVariance);
+    float foam = waterSurfaceFoam(water, bathy, bathySampler, data.absoluteXZ, data.world.y, data.bathyDepth,
+        data.surfBand, bedDepth, data.oceanSlope, data.oceanFoam, frame.crestFold);
     float shoreFade = waterShoreFade(water, bedDepth);
 
-    return WaterSurfaceLighting(N, columnDepth, reflectColor, fresnel, glint, foam, shoreFade);
+    return WaterSurfaceLighting(N, columnDepth, frame.reflection, fresnel, glint, foam, shoreFade);
 }
 
 public float4 waterColumnOutput(WaterParameters water, WaterColumnFrame frame, AtmosphereParameters atmosphere,

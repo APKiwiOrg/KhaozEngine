@@ -22,7 +22,7 @@ internal sealed class StaticEvidenceMeshIndex(InstalledMeshSweepGeometry mesh)
         _status = PhysicsEvidenceStatus.Complete;
         for (int triangle = 0; triangle < mesh.Count; triangle++)
             for (int i = 0; i < 3; i++)
-                if (!Point(map, mesh.Vertex(triangle * 3 + i), out _))
+                if (!PhysicsEvidenceGeometry.TryPoint(map, mesh.Vertex(triangle * 3 + i), out _))
                 { _firstUnresolved = triangle; _status = PhysicsEvidenceStatus.Unresolved; return; }
     }
 
@@ -103,9 +103,9 @@ internal sealed class StaticEvidenceMeshIndex(InstalledMeshSweepGeometry mesh)
         {
             StaticEvidenceDiagnostics.Triangle();
             for (int i = 0; i < 3; i++)
-                if (!Point(_map, mesh.Vertex(triangle * 3 + i), out points[i]))
+                if (!PhysicsEvidenceGeometry.TryPoint(_map, mesh.Vertex(triangle * 3 + i), out points[i]))
                     return PhysicsEvidenceStatus.Unresolved;
-            if (!BepuPhysicsWorld.EvidenceTouches(points, min, max)) continue;
+            if (!PhysicsEvidenceGeometry.Touches(points, min, max)) continue;
             if (++count > limit) return PhysicsEvidenceStatus.CapacityExceeded;
             var face = new PhysicsEvidenceFace(owner, 0, triangle, PhysicsEvidenceKind.Triangle, default, 0, 0);
             if (!visitor(face, points)) return PhysicsEvidenceStatus.CapacityExceeded;
@@ -114,13 +114,4 @@ internal sealed class StaticEvidenceMeshIndex(InstalledMeshSweepGeometry mesh)
     }
 
     internal PhysicsEvidenceStatus Status => _status;
-
-    internal static bool Point(InstalledPoseOperator map, Vector3 local, out PhysicsEvidencePoint point)
-    {
-        FeaturePoint exact = map.Point(local, exactZeroProducts: true);
-        point = default;
-        if (!exact.X.IsExact || !exact.Y.IsExact || !exact.Z.IsExact) return false;
-        point = new(exact.X.Value, exact.Y.Value, exact.Z.Value);
-        return true;
-    }
 }

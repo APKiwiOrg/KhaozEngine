@@ -76,7 +76,7 @@ public sealed class InstalledSupportPoseTests
         foreach (Quaternion q in Rotations())
         {
             var pose = new RigidPose(new(0.125f, -0.25f, 0.5f), q);
-            Assert.True(InstalledPoseOperator.TryCreateSupport(pose, out var map));
+            Assert.True(BepuInstalledPose.TryCreateSupport(pose, out var map));
             int[] expectedCoefficientBits = CoefficientBits(q);
             Matrix3x3.CreateFromQuaternion(q, out var scalar);
             int[] scalarCoefficientBits = Bits(scalar.X, scalar.Y, scalar.Z);
@@ -113,7 +113,7 @@ public sealed class InstalledSupportPoseTests
                     foreach (float w in new[] { 1f, -1f })
                     {
                         var pose = new RigidPose(new(negative, 0, negative), new(x, y, z, w));
-                        Assert.True(InstalledPoseOperator.TryCreateSupport(pose, out var map));
+                        Assert.True(BepuInstalledPose.TryCreateSupport(pose, out var map));
                         Assert.Equal(CoefficientBits(pose.Orientation), Bits(Point(map.X), Point(map.Y), Point(map.Z)));
                         Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits((float)map.Translation.X.Value));
                         Assert.True(InstalledSweepBounds.OperationalCoefficientsMatch(map, pose.Orientation));
@@ -125,21 +125,21 @@ public sealed class InstalledSupportPoseTests
     {
         foreach (Quaternion q in new[] { default(Quaternion), new Quaternion(0, 0, 0, 2),
                      new Quaternion(float.NaN, 0, 0, 1), new Quaternion(0, float.PositiveInfinity, 0, 1) })
-            Assert.False(InstalledPoseOperator.TryCreateSupport(new RigidPose(Vector3.Zero, q), out _));
+            Assert.False(BepuInstalledPose.TryCreateSupport(new RigidPose(Vector3.Zero, q), out _));
         foreach (float value in new[] { float.NaN, float.PositiveInfinity, MathF.BitIncrement(2048) })
-            Assert.False(InstalledPoseOperator.TryCreateSupport(new RigidPose(new(value, 0, 0), Quaternion.Identity), out _));
+            Assert.False(BepuInstalledPose.TryCreateSupport(new RigidPose(new(value, 0, 0), Quaternion.Identity), out _));
         Quaternion[] endpoints = [new(0, 0, 1, 1f / 1024), new(1023f / 1024, 43f / 1024, 14f / 1024, 1f / 1024)];
         for (int i = 0; i < endpoints.Length; i++)
             foreach (int step in new[] { -1, 0, 1 })
             {
                 Quaternion q = endpoints[i];
                 q.W = step < 0 ? MathF.BitDecrement(q.W) : step > 0 ? MathF.BitIncrement(q.W) : q.W;
-                Assert.Equal(InBand(q), InstalledPoseOperator.TryCreateSupport(new RigidPose(Vector3.Zero, q), out _));
+                Assert.Equal(InBand(q), BepuInstalledPose.TryCreateSupport(new RigidPose(Vector3.Zero, q), out _));
             }
-        Assert.True(InstalledPoseOperator.TryCreateSupport(new RigidPose(new(2048, 0, 0), Quaternion.Identity), out var boundary));
-        Assert.Equal(CapsuleFeatureStatus.Complete, CapsuleFeatureGeometry.TransformVertex(Vector3.Zero, boundary, out _));
-        Assert.Equal(CapsuleFeatureStatus.Unsupported, CapsuleFeatureGeometry.TransformVertex(Vector3.UnitX, boundary, out _));
-        Assert.Equal(CapsuleFeatureStatus.Unsupported, CapsuleFeatureGeometry.TransformVertex(new(MathF.BitIncrement(2048), 0, 0), boundary, out _));
+        Assert.True(BepuInstalledPose.TryCreateSupport(new RigidPose(new(2048, 0, 0), Quaternion.Identity), out var boundary));
+        Assert.Equal(CapsuleFeatureStatus.Complete, CapsuleFeatureTopology.TransformVertex(Vector3.Zero, boundary, out _));
+        Assert.Equal(CapsuleFeatureStatus.Unsupported, CapsuleFeatureTopology.TransformVertex(Vector3.UnitX, boundary, out _));
+        Assert.Equal(CapsuleFeatureStatus.Unsupported, CapsuleFeatureTopology.TransformVertex(new(MathF.BitIncrement(2048), 0, 0), boundary, out _));
     }
 
     [Fact]
@@ -169,14 +169,14 @@ public sealed class InstalledSupportPoseTests
                 Pose expected = Composed(local, root);
                 BepuCompound.GetWorldPose(child.LocalPose, installed.Pose, out var actual);
                 Assert.Equal(PoseBits(expected), PoseBits(new(actual.Position, actual.Orientation)));
-                Assert.True(InstalledPoseOperations.ProveSupportComposition(child.LocalPose, installed.Pose, actual));
+                Assert.True(BepuPoseComposition.ProveSupportComposition(child.LocalPose, installed.Pose, actual));
                 Assert.Equal(i, leaves[i].LeafId);
                 Assert.Equal(Bits(Represented(expected.Orientation).X.AsSingle(), Represented(expected.Orientation).Y.AsSingle(),
                     Represented(expected.Orientation).Z.AsSingle()), Bits(Point(leaves[i].SourceMap.X), Point(leaves[i].SourceMap.Y), Point(leaves[i].SourceMap.Z)));
                 foreach (Vector3 vertex in leaves[i].LocalVertices)
                     Encloses(leaves[i].SourceMap.Point(vertex).Bounds, Represented(expected.Orientation).Apply(V.From(vertex)) + V.From(expected.Position));
                 actual.Position.X = MathF.BitIncrement(actual.Position.X);
-                Assert.False(InstalledPoseOperations.ProveSupportComposition(child.LocalPose, installed.Pose, actual));
+                Assert.False(BepuPoseComposition.ProveSupportComposition(child.LocalPose, installed.Pose, actual));
             }
         }
     }
@@ -209,7 +209,7 @@ public sealed class InstalledSupportPoseTests
             var elements = new SupportElement[256];
             var joins = new ulong[1024];
             var dualAdmissions = new StrongBox<int>();
-            StrongBox<int>? prior = InstalledPoseOperator.ObserveDualAdmissions(dualAdmissions);
+            StrongBox<int>? prior = BepuInstalledPose.ObserveDualAdmissions(dualAdmissions);
             SupportNeighborhoodResult neighborhood;
             SupportFootprintResult footprint;
             try
@@ -219,7 +219,7 @@ public sealed class InstalledSupportPoseTests
                 footprint = ((IPhysicsSupportFootprint)world).QuerySupportFootprint(
                     lease, SupportFootprintTests.Request(), members, joins);
             }
-            finally { InstalledPoseOperator.ObserveDualAdmissions(prior); }
+            finally { BepuInstalledPose.ObserveDualAdmissions(prior); }
             Assert.True(CapsuleFeatureStatus.Complete == neighborhood.Status, $"{name} neighborhood {neighborhood.Status}");
             Assert.True(neighborhood.Elements > 0, name);
             Assert.True(CapsuleFeatureStatus.Complete == footprint.Status, $"{name} footprint {footprint.Status}");

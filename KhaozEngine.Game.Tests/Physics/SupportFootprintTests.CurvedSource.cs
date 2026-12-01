@@ -134,7 +134,7 @@ public partial class SupportFootprintTests
             stratum.StartsWith("capsule", StringComparison.Ordinal) ? SupportCurvedShape.Capsule : SupportCurvedShape.Cylinder;
         Quaternion orientation = stratum == "capsule-horizontal" ? new(0.5f, 0.5f, 0.5f, 0.5f) : Quaternion.Identity;
         CheckCurvedCoreLine(shape, new(new(0, -0.25f, 0), orientation), stratum == "sphere" ? 0 : 0.8125f,
-            stratum == "cylinder-cap" ? SupportNeighborhoodCurved.TopCap : 0, 0, z,
+            stratum == "cylinder-cap" ? SupportCurvedGeometry.TopCap : 0, 0, z,
             stratum == "cylinder-side" ? 0.25f : 0.2f);
     }
 
@@ -148,7 +148,7 @@ public partial class SupportFootprintTests
         var exactAxis = new P((B)source.X / norm, (B)source.Y / norm, (B)source.Z / norm);
         P centre = P.Exact(V.From(pose.Position));
         OracleSurface surface = shape != SupportCurvedShape.Cylinder ? OracleSurface.Round :
-            part == SupportNeighborhoodCurved.Side ? OracleSurface.CylinderSide : OracleSurface.CylinderTop;
+            part == SupportCurvedGeometry.Side ? OracleSurface.CylinderSide : OracleSurface.CylinderTop;
         var exactPart = new SupportFootprintCurvedProofOracle.InstalledPart(new(default, part, surface,
             centre.Middle, exactAxis.Middle, 0.25, half)
         { ExactAxis = exactAxis }, centre, exactAxis,
@@ -186,7 +186,7 @@ public partial class SupportFootprintTests
     // A synthetic leaf at the represented support column of an admitted pose.
     static SupportCurvedLeaf RepresentedLeaf(SupportCurvedShape shape, RigidPose pose, double radius, double half)
     {
-        Assert.True(InstalledPoseOperator.TryCreateSupport(pose, out var map));
+        Assert.True(BepuInstalledPose.TryCreateSupport(pose, out var map));
         Vector3 column = InstalledSupportPoseTests.Point(map.Y);
         return new SupportCurvedLeaf(0, shape, FeaturePoint.Exact(pose.Position).Bounds,
             GeometryVectorOperations.Normalize(FeaturePoint.Exact(column).Bounds), radius, half, default, default,

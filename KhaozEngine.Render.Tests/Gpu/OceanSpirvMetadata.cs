@@ -14,7 +14,7 @@ internal sealed class OceanSpirvMetadata
     const uint Constant = 43, Variable = 59, Load = 61, Decorate = 71, MemberDecorate = 72;
     const uint ImageRead = 98, ImageWrite = 99, ControlBarrier = 224, MemoryBarrier = 225;
     const uint Uniform = 2, Workgroup = 4, StorageBuffer = 12;
-    const uint Block = 2, BufferBlock = 3, ArrayStride = 6, Binding = 33, Offset = 35;
+    const uint Block = 2, BufferBlock = 3, ArrayStride = 6, Location = 30, Binding = 33, Offset = 35;
 
     readonly List<(uint Op, uint[] Words)> _instructions = [];
 
@@ -128,11 +128,27 @@ internal sealed class OceanSpirvMetadata
     }
 
     internal (uint Location, GpuVertexElementFormat Format)[] VertexInputs()
-    {
-        const uint Input = 1, Location = 30;
-        return Of(Variable).Where(w => w[2] == Input && HasDecoration(w[1], Location))
+        => LocatedVertexVariables()
             .Select(w => (Location: DecorationOf(w[1], Location), Format: FloatInputFormat(PointeeType(w[0]))))
             .OrderBy(input => input.Location).ToArray();
+
+    IEnumerable<uint[]> LocatedVertexVariables()
+    {
+        const uint Input = 1;
+        return Of(Variable).Where(w => w[2] == Input && HasDecoration(w[1], Location));
+    }
+
+    internal static OceanSpirvMetadata WithIntegerVertexComponents(ReadOnlySpan<byte> spirv)
+    {
+        const uint TypeInt = 21;
+        var metadata = new OceanSpirvMetadata(spirv);
+        uint type = metadata.PointeeType(metadata.LocatedVertexVariables().First()[0]);
+        uint scalar = metadata.Of(TypeVector).SingleOrDefault(w => w[0] == type)?[1] ?? type;
+        int index = metadata._instructions.FindIndex(i => i.Op == TypeFloat && i.Words[0] == scalar);
+        Assert.True(index >= 0);
+        uint bits = metadata._instructions[index].Words[1];
+        metadata._instructions[index] = (TypeInt, [scalar, bits, 1]);
+        return metadata;
     }
 
     GpuVertexElementFormat FloatInputFormat(uint type)

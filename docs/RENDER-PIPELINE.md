@@ -390,6 +390,11 @@ created only for the first opted-in column frame, so scenes and frames without w
 resources. Later replacements retain deferred retirement. The colour source is released in the existing water
 disposal stage, after its water sets, preserving the later scene disposal stages.
 
+If initialization of a neutral resource fails, rollback attempts to drain device setup before releasing the
+candidate. A failed drain transfers the candidate to the retirement queue. Standalone water construction
+releases its private queue during rollback. Standalone teardown retains setup resources for a later disposal
+attempt after a failed drain, and releases independent samplers and pipelines immediately.
+
 The compiled water column reads the model frame's shadow prefix. Both compiled receivers use the same
 clip-space projection, Y flip, atlas margin and depth checks, and cascade PCF. Each receiver transforms
 its own offset sample into clip space and rejects non-positive W before projecting.
@@ -700,11 +705,16 @@ atlas. On refusal the live atlas stays bound. Rollback attempts a device drain b
 images because Vulkan may still have setup commands queued for them. After a successful replacement the
 old atlas and its receiver bindings retire through the scene queue.
 
-Failed constructors and unpublished candidates roll back their owned resources. Effect construction transfers a
-failed release and the remaining rollback resources to the shared GPU retirement queue so it can retry them in
-dependency order. Cleanup reports secondary failures when possible and suppresses their propagation so the
-original refusal reaches the caller or the optional AO fallback. The AO refusal stays available on the scene and the ordinary frame continues
-if reporting fails. Published effect, decal, atmosphere and AO teardown attempts every owned child and
+Failed constructors and unpublished candidates roll back their owned resources. After a failed setup drain,
+rollback paths with a surviving retirement owner can defer setup resources to its queue. Rollback paths without
+one still attempt to release their resources in reverse ownership order. A failed constructor also releases
+the entries on any queue it created, using the same queue cleanup after either drain outcome. The Vulkan setup
+batch hazard is tracked in [#1997](https://github.com/APKiwiOrg/KhaozEngine/issues/1997).
+Effect construction also defers a failed release and the remaining rollback resources to preserve dependency
+order. Cleanup reports secondary failures when possible and suppresses their propagation so the original
+refusal reaches the caller or the optional AO fallback. The AO refusal stays available on the scene and the
+ordinary frame continues if reporting fails. Scene teardown shares its completed drain with water.
+Published effect, decal, atmosphere and AO teardown attempts every owned child and
 rethrows the first release failure with its original stack. If a standalone pipeline replacement
 cannot dispose an outgoing handle, the renderer keeps ownership for a later disposal attempt.
 

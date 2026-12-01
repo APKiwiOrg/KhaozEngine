@@ -199,10 +199,57 @@ public sealed class SpirvFragmentDerivativeOrderTests
         else Assert.ThrowsAny<XunitException>(() => Require(source.Replace("params.mode", "gl_FragCoord.x")));
     }
 
-    static void Require(string fragmentSource)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DerivativesInACountedLoopRequireADrawUniformExit(bool uniform)
+    {
+        const string source = """
+            #version 450
+            layout(location = 0) out float color;
+            layout(set = 0, binding = 0) uniform Params { float count; float weights[8]; } params;
+            void main() {
+                float x = gl_FragCoord.x;
+                float result = 0.0;
+                for (int i = 0; i < 8; ++i) {
+                    if (i >= int(params.count)) break;
+                    if (params.weights[i] > 0.0) result += fwidth(x * float(i));
+                }
+                color = result;
+            }
+            """;
+        if (uniform) Require(source, preciseMath: false);
+        else Assert.ThrowsAny<XunitException>(() => Require(source.Replace("params.count", "x"), preciseMath: false));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALocalExitReconvergesAtTheEnclosingSwitchMerge(bool afterMerge)
+    {
+        const string source = """
+            #version 450
+            layout(location = 0) out float color;
+            void main() {
+                float x = gl_FragCoord.x;
+                float result = 0.0;
+                switch (0) {
+                    default:
+                        if (x < 4.0) break;
+                        result = 1.0;
+                }
+                color = result + fwidth(x);
+            }
+            """;
+        if (afterMerge) Require(source);
+        else Assert.ThrowsAny<XunitException>(() => Require(source.Replace("result = 1.0", "result = fwidth(x)")
+            .Replace("result + fwidth(x)", "result")));
+    }
+
+    static void Require(string fragmentSource, bool preciseMath = true)
     {
         byte[] spirv = SpirvFrontEnd.ToSpirv(fragmentSource.ReplaceLineEndings("\n"), GpuShaderStages.Fragment,
-            nameof(SpirvFragmentDerivativeOrderTests), new GpuShaderCompileOptions(PreciseMath: true));
+            nameof(SpirvFragmentDerivativeOrderTests), new GpuShaderCompileOptions(PreciseMath: preciseMath));
         var fragment = new GpuShaderStageCode("main", spirv, "", "");
         var program = new GpuShaderProgram("derivative-order-control", "", false, fragment, fragment, []);
         SpirvFragmentDerivativeOrder.RequireBeforeDiscardOrReturn(program);

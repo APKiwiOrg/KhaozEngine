@@ -226,8 +226,10 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Empty(LiveResources(device));
         }
 
-        [Fact]
-        public void A_failed_setup_drain_leaves_the_rejected_textures_alive_until_retry()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void RebakePreservesTheOriginalRefusalWhenCleanupFails(bool failDrain)
         {
             using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
             using var producer = new OceanFftProducer(device);
@@ -236,31 +238,47 @@ namespace KhaozEngine.Tests.Render3D
             Frame(device, producer, settings, 0f, frameList);
             var originalMap = producer.Map;
             settings.SeaState.CascadeResolution = 64;
-            device.Resources.FailResourceSetCreationAfter(successfulCreates: 1);
-            var drainFailure = new InvalidOperationException("planned setup drain failure");
-            device.BeforeWaitForIdle = () => throw drainFailure;
+            var setupFailure = new InvalidOperationException();
+            var cleanupFailure = new InvalidOperationException();
+            FakeTexture[] rejectedTextures = [];
+            FakeBuffer? foam = null;
+            device.Resources.ResourceSetCreationFailure = description =>
+            {
+                if (description.Resources is not [_, _, FakeBuffer candidate, IGpuTexture { Width: 64 }])
+                    return null;
+                rejectedTextures = device.PendingTextureSetup.ToArray();
+                foam = candidate;
+                if (!failDrain) candidate.OnDispose = () => throw cleanupFailure;
+                return setupFailure;
+            };
+            if (failDrain) device.BeforeWaitForIdle = () => throw cleanupFailure;
             Exception failure;
             try
             {
                 failure = Assert.Throws<InvalidOperationException>(() => producer.Prepare(settings, Dt, wantOcean: true));
             }
-            finally { device.BeforeWaitForIdle = null; }
+            finally
+            {
+                device.BeforeWaitForIdle = null;
+                if (foam is not null) foam.OnDispose = null;
+            }
 
-            Assert.Same(drainFailure, failure);
+            Assert.Same(setupFailure, failure);
             Assert.Same(originalMap, producer.Map);
-            var rejectedTextures = device.PendingTextureSetup.ToArray();
             Assert.NotEmpty(rejectedTextures);
-            Assert.All(rejectedTextures, texture => Assert.False(texture.Disposed));
+            Assert.All(rejectedTextures, texture => Assert.Equal(!failDrain, texture.Disposed));
+            Assert.False(Assert.IsType<FakeBuffer>(foam).Disposed);
 
-            device.Resources.ThrowOnResourceSetCreate = 0;
+            device.Resources.ResourceSetCreationFailure = null;
             Frame(device, producer, settings, Dt, frameList);
             Assert.Equal(64, producer.Resolution);
             Assert.All(rejectedTextures, texture => Assert.True(texture.Disposed));
+            Assert.True(Assert.IsType<FakeBuffer>(foam).Disposed);
             Assert.False(device.SetupReferencedDisposedTexture);
         }
 
         [Fact]
-        public void RendererDisposalKeepsRejectedOceanTexturesUntilSetupDrains()
+        public void RendererDisposalKeepsTheLiveAndRejectedOceanTexturesUntilSetupDrains()
         {
             using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
             using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
@@ -281,7 +299,7 @@ namespace KhaozEngine.Tests.Render3D
             FakeTexture[] rejected;
             try
             {
-                Assert.Same(rebakeDrainFailure, Assert.Throws<InvalidOperationException>(() =>
+                Assert.Same(setupFailure, Assert.Throws<InvalidOperationException>(() =>
                     water.PrepareFrame(new FramePrepare(settings, planes, Dt))));
                 rejected = device.PendingTextureSetup.ToArray();
                 Assert.NotEmpty(rejected);
@@ -293,11 +311,54 @@ namespace KhaozEngine.Tests.Render3D
             finally { device.BeforeWaitForIdle = null; }
 
             Assert.All(rejected, texture => Assert.False(texture.Disposed));
-            Assert.True(liveMap.Disposed);
+            Assert.False(liveMap.Disposed);
             Assert.True(liveProgram.Disposed);
             water.Dispose();
             Assert.Empty(device.PendingTextureSetup);
+            Assert.True(liveMap.Disposed);
             Assert.All(rejected, texture => Assert.True(texture.Disposed));
+            Assert.False(device.SetupReferencedDisposedTexture);
+        }
+
+        [Fact]
+        public void SceneDisposalReleasesWaterWithTheCompletedSceneDrain()
+        {
+            using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+            using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+            scene.Post.Bloom.Enabled = false;
+            scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
+            scene.Post.Water.SeaState.CascadeResolution = 32;
+            scene.Post.Water.SeaState.CascadeCount = 1;
+            scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0, 0, 10);
+            scene.Begin();
+            scene.DrawWater(new WaterPlane(1, 0, 1, .25f));
+            int width = scene.Post.RenderWidth, height = scene.Post.RenderHeight;
+            scene.PrepareFrame(width, height);
+            using var commands = new RecordingGpuCommandList(new NullGpuCommandList());
+            using var target = device.Factory.CreateFramebuffer(null, scene.ResolvedDepthTarget);
+            scene.RenderInternal(commands, width, height, target);
+
+            var oceanMap = Assert.Single(device.Resources.Textures, texture => texture.Usage.HasFlag(GpuTextureUsage.Storage));
+            var bathymetry = Assert.Single(device.Resources.Textures, texture => texture.Width == 8
+                && texture.Height == 8 && texture.Format == GpuPixelFormat.R16G16B16A16Float);
+            var waterDraw = Assert.Single(commands.IndexedDraws,
+                draw => draw.Pipeline is FakePipeline { Request.ProgramId: "water.surface" });
+            var vertices = Assert.IsType<FakeBuffer>(waterDraw.VertexBuffer);
+            var indices = Assert.IsType<FakeBuffer>(waterDraw.IndexBuffer);
+            var drainRefusal = new InvalidOperationException();
+            device.BeforeWaitForIdle = () =>
+            {
+                if (scene.DisposalSafeForDependants && !oceanMap.Disposed) throw drainRefusal;
+            };
+            Exception? failure;
+            try { failure = Record.Exception(scene.Dispose); }
+            finally { device.BeforeWaitForIdle = null; }
+
+            Assert.True(oceanMap.Disposed);
+            Assert.True(bathymetry.Disposed);
+            Assert.True(vertices.Disposed);
+            Assert.True(indices.Disposed);
+            Assert.Null(failure);
             Assert.False(device.SetupReferencedDisposedTexture);
         }
 

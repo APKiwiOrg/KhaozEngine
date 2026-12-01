@@ -67,23 +67,27 @@ internal sealed class SpirvUniformValues
 
     internal void RecordPureExtInst(ReadOnlySpan<uint> w) => _expressions.Add(w[2], w[5..].ToArray());
 
-    internal bool IsUniform(uint id)
+    internal bool IsUniform(uint id) => IsUniform(id, assumedCounter: 0);
+
+    internal bool IsUniform(uint id, uint assumedCounter)
     {
         if (_excluded.Contains(id)) return false;
-        if (_uniform.Contains(id)) return true;
+        if (id == assumedCounter || _uniform.Contains(id)) return true;
         bool proved = _loads.TryGetValue(id, out uint address)
-            ? IsBufferAddress(address)
-            : _expressions.TryGetValue(id, out var inputs) && inputs.All(IsUniform);
-        if (proved) _uniform.Add(id);
+            ? IsBufferAddress(address, assumedCounter)
+            : _expressions.TryGetValue(id, out var inputs) && inputs.All(input => IsUniform(input, assumedCounter));
+        if (proved && assumedCounter == 0) _uniform.Add(id);
         return proved;
     }
 
-    bool IsBufferAddress(uint id)
+    bool IsBufferAddress(uint id, uint assumedCounter)
     {
         if (_bufferRoots.Contains(id)) return true;
         return _addresses.TryGetValue(id, out var chain) &&
-            IsBufferAddress(chain[0]) && chain.Skip(1).All(IsUniform);
+            IsBufferAddress(chain[0], assumedCounter) && chain.Skip(1).All(index => IsUniform(index, assumedCounter));
     }
+
+    internal void AcceptCounter(uint id) => _uniform.Add(id);
 
     internal bool ProvePhi(uint result, uint[] incoming, Func<uint, bool> uniformEdge)
     {

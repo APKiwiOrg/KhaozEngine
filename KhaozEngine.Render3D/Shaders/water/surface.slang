@@ -62,10 +62,9 @@ WaterVaryings clipmapVertex(ClipmapVertex input)
 }
 
 
-float4 surfaceOutput(WaterFragmentInputs data, float bedDepth)
+float4 surfaceOutput(WaterFragmentInputs data, float bedDepth, WaterSurfaceFrame frame)
 {
-    WaterSurfaceLighting lighting = waterSurfaceLighting(Water, BathyTex, BathySamp,
-        Atmosphere, AtmoSkyView, AtmoSkySampler, data, bedDepth);
+    WaterSurfaceLighting lighting = waterSurfaceLighting(Water, BathyTex, BathySamp, data, bedDepth, frame);
     if (Water.ColumnExtinction.w > 0.5)
         return waterColumnOutput(Water, WaterLitFrame, Atmosphere, AtmoSkyView, AtmoSkySampler,
             ColumnShadowAtlas, ColumnShadowSampler, ColumnSceneColor, data, lighting);
@@ -77,18 +76,20 @@ float4 surfaceFragment(WaterVaryings input) : SV_Target0
 {
     WaterFragmentInputs data = prepareWaterFragment(Water, BathyTex, BathySamp, OceanMap, OceanSamp, DepthTex, input);
     float bedDepth = opticalBedDepth(Water, OpticsTex, data.world, data.legacyDepth);
-    return surfaceOutput(data, bedDepth);
+    WaterSurfaceFrame frame = prepareWaterSurfaceFrame(Water, Atmosphere, AtmoSkyView, AtmoSkySampler, data);
+    return surfaceOutput(data, bedDepth, frame);
 }
 
 [shader("fragment")]
 float4 triangleFragment(WaterVaryings input) : SV_Target0
 {
     WaterFragmentInputs data = prepareWaterFragment(Water, BathyTex, BathySamp, OceanMap, OceanSamp, DepthTex, input);
+    WaterSurfaceFrame frame = prepareWaterSurfaceFrame(Water, Atmosphere, AtmoSkyView, AtmoSkySampler, data);
     if (isnan(data.groundDepth)) discard;
 
     float bedDepth;
     if (!tryTriangleOpticalBedDepth(OpticsTex, Water.OpticsRect, Water.OpticsParams, data.world, bedDepth))
         discard;
 
-    return surfaceOutput(data, bedDepth);
+    return surfaceOutput(data, bedDepth, frame);
 }

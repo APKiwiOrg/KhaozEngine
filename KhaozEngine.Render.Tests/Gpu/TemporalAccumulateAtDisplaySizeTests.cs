@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
@@ -9,30 +8,9 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// THE SPLIT'S SECOND PASS AT THE DISPLAY'S OWN SIZE, PINNED
-    /// (<see cref="ShaderSources.TemporalAccumulateAtDisplaySizeFrag"/>). It is the upscaling program with one switch
-    /// after the precision header, validates, and is what the split records on a frame whose display is no larger than
-    /// its internal size, the test the shader makes before a pixel may take the display-sized reconstruction.
-    /// Device-free. That it writes the same history as the upscaling program there is held on a GPU by the temporal
-    /// facts' printed lines and by <c>TemporalEntryIdentityGpuTests</c> at Native.
-    /// </summary>
+    /// <summary>Verifies the split's submitted size and certification variants and their compiled reconstruction paths.</summary>
     public sealed class TemporalAccumulateAtDisplaySizeTests
     {
-        [Theory]
-        [InlineData("Full")]
-        [InlineData("Half")]
-        public void TheProgramIsTheUpscalingOneWithTheSwitchAfterThePrecisionHeader(string precisionName)
-        {
-            var precision = System.Enum.Parse<TemporalResolvePrecision>(precisionName);
-            string header = precision == TemporalResolvePrecision.Half
-                ? ShaderSources.TemporalHalfPrecisionGlsl : ShaderSources.TemporalFullPrecisionGlsl;
-            string upscaling = ShaderSources.TemporalAccumulateFragment(precision, upscales: true);
-            string atDisplaySize = ShaderSources.TemporalAccumulateFragment(precision, upscales: false);
-            Assert.Equal(ShaderSources.TemporalAccumulateFragment(precision), upscaling);
-            Assert.Equal(upscaling.Replace(header, header + ShaderSources.TemporalAtDisplaySizeGlsl), atDisplaySize);
-        }
-
         [Fact]
         public void TheFullProgramValidates() => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert,
             ShaderSources.TemporalAccumulateAtDisplaySizeFrag, "TemporalAccumulateAtDisplaySize");
@@ -59,32 +37,49 @@ namespace KhaozEngine.Tests.Gpu
         {
             using var rig = new HeadlessSceneRig(backend);
             rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+            rig.Scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
             rig.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Split;
             using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { Steps = [] };
-            rig.Scene.Post.Temporal.Upscale = TemporalUpscale.Native;
-            rig.Frame(commands: commands);
-            TemporalResolveRenderer resolve = rig.Scene.TemporalResolveRendererForTests!;
-            Assert.False(TemporalSplitResolve.Upscales(resolve.LastUniforms));
-            IGpuPipeline first = CheckDraw("temporal.accumulate-display");
+            var native = RecordSize(TemporalUpscale.Native, upscales: false);
+            var upscale = RecordSize(TemporalUpscale.Performance, upscales: true);
+            var nativeAgain = RecordSize(TemporalUpscale.Native, upscales: false);
 
-            rig.Scene.Post.Temporal.Upscale = TemporalUpscale.Performance;
-            commands.Steps!.Clear();
-            rig.Frame(commands: commands);
-            Assert.True(TemporalSplitResolve.Upscales(resolve.LastUniforms));
-            Assert.NotSame(first, CheckDraw("temporal.accumulate"));
+            Assert.Same(native.Checked.Pipeline, nativeAgain.Checked.Pipeline);
+            Assert.Same(native.Certified.Pipeline, nativeAgain.Certified.Pipeline);
+            AssertSpecialization(native.Checked.Program, upscale.Checked.Program);
+            AssertSpecialization(native.Certified.Program, upscale.Certified.Program);
 
-            rig.Scene.Post.Temporal.Upscale = TemporalUpscale.Native;
-            commands.Steps.Clear();
-            rig.Frame(commands: commands);
-            Assert.Same(first, CheckDraw("temporal.accumulate-display"));
-
-            IGpuPipeline CheckDraw(string id)
+            ((IGpuPipeline Pipeline, GpuShaderProgram Program) Checked, (IGpuPipeline Pipeline, GpuShaderProgram Program) Certified)
+                RecordSize(TemporalUpscale preset, bool upscales)
             {
-                var step = Assert.Single(commands.Steps!, s => (s.Pipeline as FakePipeline)?.Request?.Program?.Id == id);
-                Assert.Same(resolve.LastEntryProgramsForTests.Second, (step.Pipeline as FakePipeline)?.Request?.Program);
-                return step.Pipeline!;
+                rig.Scene.Post.Temporal.Upscale = preset;
+                return (CheckDraw(upscales, certified: false), CheckDraw(upscales, certified: true));
             }
 
+            (IGpuPipeline Pipeline, GpuShaderProgram Program) CheckDraw(bool upscales, bool certified)
+            {
+                commands.Steps!.Clear();
+                rig.Frame(commands: commands);
+                TemporalResolveRenderer resolve = rig.Scene.TemporalResolveRendererForTests!;
+                Assert.Equal(upscales, TemporalSplitResolve.Upscales(resolve.LastUniforms));
+                Assert.Equal(certified, resolve.LastVisibilityDecisionSkipped);
+                string id = upscales ? "temporal.accumulate" : "temporal.accumulate-display";
+                var step = Assert.Single(commands.Steps!, s => (s.Pipeline as FakePipeline)?.Request?.Program?.Id == id);
+                var program = ((FakePipeline)step.Pipeline!).Request!.Value.Program!;
+                Assert.Equal(certified ? "certified" : "checked", program.Variant);
+                return (step.Pipeline!, program);
+            }
+        }
+
+        static void AssertSpecialization(GpuShaderProgram native, GpuShaderProgram upscale)
+        {
+            foreach (string reconstruction in new[] { "temporalDisplayShare_", "temporalDisplayCurrent_" })
+            {
+                Assert.Contains(reconstruction, upscale.Fragment.Msl);
+                Assert.DoesNotContain(reconstruction, native.Fragment.Msl);
+                Assert.Contains(reconstruction, upscale.Fragment.Hlsl);
+                Assert.DoesNotContain(reconstruction, native.Fragment.Hlsl);
+            }
         }
 
         [Fact]

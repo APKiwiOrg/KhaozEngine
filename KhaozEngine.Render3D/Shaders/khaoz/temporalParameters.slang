@@ -32,6 +32,7 @@ public float temporalViewDepth(float2 motion, float ndcDepth, float4 currentDept
     return temporalVisibilityViewDepth(motion, ndcDepth, currentDepth);
 }
 
+// Metal rounds the fused projection before the UV subtraction that feeds the stored edge lock.
 [ForceInline]
 public float2 temporalUvToNdc(float2 uv)
 {

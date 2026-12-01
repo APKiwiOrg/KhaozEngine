@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Text.RegularExpressions;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
@@ -109,21 +110,26 @@ namespace KhaozEngine.Tests.Render3D
             string legacy = Compact(ShaderSources.TemporalVisibilityReleasesGlsl);
             string module = Module;
             string decision = Function(module, "TemporalVisibilityReleasetemporalVisibilityReleaseChecked");
+            const string identifier = @"([a-zA-Z_]\w*)";
+            string hoistedJitter = Assert.Single(Captures(decision,
+                @"float2" + identifier + @"=parameters\.previousJitter/parameters\.size;"))[0];
             var legacyOffsets = Captures(legacy, @"ivec2at\d=clamp\(centre\+ivec2\((-?\d),\1\),ivec2\(0\),last\);");
-            var slangOffsets = Captures(decision, @"=historyAxisPair\(site,parameters,(-?\d),previousJitterUv\);");
+            var slangOffsets = Captures(decision,
+                @"=historyAxisPair\(site,parameters,(-?\d)," + Regex.Escape(hoistedJitter) + @"\);");
             Assert.Equal(3, legacyOffsets.Length);
             Assert.Equal(legacyOffsets.Select(row => row[0]), slangOffsets.Select(row => row[0]));
             string axis = Function(module, "HistoryAxisPairhistoryAxisPair");
+            string axisJitter = LastFloat2Parameter("HistoryAxisPairhistoryAxisPair");
             Assert.Equal("clamp(site.centre+int2(offset,offset),int2(0),site.last)", Expression(axis, "axis.texel="));
-            Assert.Equal("visibilityHistoryPosition(site,parameters,axis.texel,previousJitterUv)",
+            Assert.Equal($"visibilityHistoryPosition(site,parameters,axis.texel,{axisJitter})",
                 Expression(axis, "float2position="));
-            Assert.Equal("parameters.previousJitter/parameters.size", Expression(decision, "float2previousJitterUv="));
             string legacyUv = Expression(legacy, "vec2historyUv0=");
             string texelUv = Assert.Single(Captures(legacyUv, @"^previousUv\+(.+)-uv\+PreviousJitter\.xy/Sizes\.xy$"))[0]
                 .Replace("vec2(at0)", "float2(at)", StringComparison.Ordinal)
                 .Replace("Jitter.xy", "parameters.jitter", StringComparison.Ordinal)
                 .Replace("Sizes.xy", "parameters.size", StringComparison.Ordinal);
-            string portableUv = $"((site.previousUv+({texelUv}))-site.uv)+previousJitterUv";
+            string positionJitter = LastFloat2Parameter("float2visibilityHistoryPosition");
+            string portableUv = $"((site.previousUv+({texelUv}))-site.uv)+{positionJitter}";
             string legacyPosition = Expression(legacy, "vec2position0=");
             Assert.Equal(legacyPosition.Replace("fma(historyUv0,Sizes.xy,vec2(",
                     $"mad({portableUv},parameters.size,float2(", StringComparison.Ordinal),
@@ -149,6 +155,9 @@ namespace KhaozEngine.Tests.Render3D
                     $"temporalVisibilitySlowForBinade({sites[row[0][0] - '0']}.texel.{row[1]},parameters.jitter.{row[1]})")),
                 Expression(decision, "boolbinade="));
             Assert.Contains("if(!blockFits||binade)", decision, StringComparison.Ordinal);
+
+            string LastFloat2Parameter(string signature) => Assert.Single(Captures(module,
+                Regex.Escape(signature) + @"\([^()]*,float2" + identifier + @"\)"))[0];
         }
 
         // The chain as the source writes it, one rounding at the subtraction, since at + 0.5 is exact below 2^23.

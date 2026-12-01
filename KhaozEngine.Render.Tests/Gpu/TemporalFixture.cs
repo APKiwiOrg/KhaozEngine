@@ -30,9 +30,11 @@ public sealed class TemporalFixture : IDisposable
         : this(displayWidth, displayHeight, setup, null) { }
 
     // An injected device is borrowed. The caller keeps it alive until this fixture finishes disposing.
-    internal TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup, IGpuDevice? device)
+    internal TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup, IGpuDevice? device,
+        TemporalSubmittedPrograms? submittedPrograms = null)
     {
         Device = device ?? (_ownedGpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
+        if (submittedPrograms is not null) Device = submittedPrograms.Record(Device, recordSets: false);
         IGpuResourceFactory f = Device.Factory;
         _targetTexture = CreateTarget(f, displayWidth, displayHeight);
         Target = f.CreateFramebuffer(null, _targetTexture);

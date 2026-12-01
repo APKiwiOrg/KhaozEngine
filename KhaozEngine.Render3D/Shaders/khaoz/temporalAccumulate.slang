@@ -501,6 +501,7 @@ public TemporalPixel temporalAccumulatePixel(TemporalHistoryInputs inputs, float
 
     float gamma = lerp(GammaStill, GammaMoving, clamp(motionPixels / GammaMotionPixels, 0.0, 1.0));
     float3 clipRadius = gamma * deviation;
+    // Fuse the variance bounds from the sum on Metal to preserve the stored Quality history color.
     float3 boxMin = mad(n.momentSum, float3(neighbourhoodShare), -clipRadius);
     float3 boxMax = mad(n.momentSum, float3(neighbourhoodShare), clipRadius);
     float3 boxCentre = 0.5 * (boxMin + boxMax);

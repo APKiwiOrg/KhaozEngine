@@ -32,11 +32,12 @@ namespace KhaozEngine.Tests.Gpu
         public TemporalResolveRig(int internalWidth, int internalHeight, int displayWidth, int displayHeight, float sceneNdc,
             PixelPostProcessSettings? outlineSettings = null, Func<string, string>? fragmentSource = null,
             TemporalHistoryDetail detail = TemporalHistoryDetail.Display, IGpuDevice? device = null,
-            Func<IGpuDevice, TemporalProgramResolver>? programs = null)
+            Func<IGpuDevice, TemporalProgramResolver>? programs = null, TemporalSubmittedPrograms? submittedPrograms = null)
         {
             _width = internalWidth;
             _height = internalHeight;
             _gd = device ?? (_gpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
+            if (submittedPrograms is not null) _gd = submittedPrograms.Record(_gd, recordSets: false);
             _renderer = new TemporalResolveRenderer(_gd, fragmentSource ?? DetailRewrite(detail),
                 programResolverForTests: programs?.Invoke(_gd));
             _history.EnsureTargets(_gd, displayWidth, displayHeight, internalWidth, internalHeight, detail: detail);

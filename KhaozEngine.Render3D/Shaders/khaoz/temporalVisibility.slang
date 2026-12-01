@@ -228,6 +228,7 @@ public TemporalVisibilityRelease temporalVisibilityReleaseChecked(TemporalVisibi
     SamplerState sampler)
 {
     // The diagonal taps carry all three columns and rows because the history position chain is componentwise.
+    // Share the normalized jitter in Metal's history position chain so rounding preserves threshold releases.
     float2 previousJitterUv = parameters.previousJitter / parameters.size;
     HistoryAxisPair first = historyAxisPair(site, parameters, -1, previousJitterUv);
     HistoryAxisPair middle = historyAxisPair(site, parameters, 0, previousJitterUv);

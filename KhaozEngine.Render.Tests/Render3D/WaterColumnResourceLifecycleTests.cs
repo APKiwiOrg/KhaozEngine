@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
@@ -158,10 +159,13 @@ public sealed partial class WaterColumnResourceLifecycleTests
         {
             if (texture.Format != GpuPixelFormat.R8G8B8A8UNorm) return;
             neutral = device.PendingTextureSetup[^1];
+            // Both inner drains refuse, so only the outer construction scope's drain can clear the pending setup.
             device.BeforeWaitForIdle = () =>
             {
-                if (outerDrainSucceeds) device.BeforeWaitForIdle = null;
-                throw drainRefusal;
+                if (outerDrainSucceeds && device.Resources.Samplers.Any(sampler => sampler.Disposed))
+                    device.BeforeWaitForIdle = null;
+                else
+                    throw drainRefusal;
             };
             throw uploadRefusal;
         };

@@ -151,7 +151,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version, fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (7), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -195,7 +195,7 @@ The sized `khaoz_gpu_device_describe_v2` record reports the adapter's
 `maxPerStageDescriptorStorageBuffers` for fragment layouts. Initialize its size and version
 before calling. The legacy describe entry keeps its original output layout.
 
-GPU ABI 6 uses size and shape version fields on input descriptors. Device, buffer, texture,
+The GPU ABI uses size and shape version fields on input descriptors. Device, buffer, texture,
 sampler, shader program, resource layout, resource set, command list and fence handles are
 opaque 64-bit tokens. They are valid only in the
 creating process.

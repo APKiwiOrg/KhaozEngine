@@ -30,7 +30,8 @@ logs its path; a `done -> <dir> (N shots)` line ends the run. Writes `hello2d.pn
 Two subcommands compare PNGs through the BCL codec and `KhaozEngine.Imaging.GoldenGrid`. Both run
 without a GPU or native image library and exit `0` within tolerance, `1` over tolerance, `2` on a usage or IO
 error, and print the worst diff, the offender count, and the top 8 cells like a golden-test failure.
-Each comparison buffer can use up to the .NET byte-array limit, including filtered rows and packed RGBA8.
+Each comparison buffer can use up to the .NET byte-array limit, including filtered rows and packed RGBA8. A PNG that
+needs more exits `2` with the reader's typed size refusal, which no capture or golden comes near.
 
 ```bash
 # Compare two rendered PNGs (default grid 32x18, tolerance 0.06). --out writes a per-cell heat map PNG.

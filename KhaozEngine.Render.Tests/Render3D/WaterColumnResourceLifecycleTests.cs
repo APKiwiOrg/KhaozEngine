@@ -100,6 +100,51 @@ public sealed partial class WaterColumnResourceLifecycleTests
         WaterRenderer CreateRenderer() => new(device, targets.ColorDepthFB.Outputs, retired, columnShadows: shadows);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedNeutralColourSetupDrainKeepsTheUnpublishedTexturesUntilQueueFlush(bool borrowShadows)
+    {
+        using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+        using var retired = GpuRetireQueue.Create(device, frameDelay: 1);
+        using var atlas = new FakeTexture(1, 1, 1, 1, GpuPixelFormat.R32Float);
+        using var sampler = new FakeSampler();
+        using var uniforms = new FakeBuffer(1024);
+        using var borrowed = borrowShadows ? new WaterColumnBindings(device, retired, (atlas, sampler, uniforms)) : null;
+        var uploadRefusal = new InvalidOperationException();
+        device.OnTextureUpload = (texture, _) =>
+        {
+            if (texture.Format == GpuPixelFormat.R8G8B8A8UNorm) throw uploadRefusal;
+        };
+        device.BeforeWaitForIdle = () => throw new InvalidOperationException();
+        try
+        {
+            var actual = borrowShadows
+                ? Assert.Throws<InvalidOperationException>(() => borrowed!.SceneColor)
+                : Assert.Throws<InvalidOperationException>(() => new WaterColumnBindings(device, retired));
+            Assert.Same(uploadRefusal, actual);
+        }
+        finally { device.BeforeWaitForIdle = null; }
+
+        var pending = device.PendingTextureSetup.ToArray();
+        Assert.Contains(pending, texture => texture.Format == GpuPixelFormat.R8G8B8A8UNorm);
+        Assert.All(pending, texture => Assert.False(texture.Disposed));
+        if (!borrowShadows) Assert.True(Assert.Single(device.Resources.Samplers).Disposed);
+        retired.FlushAll();
+        Assert.Empty(device.PendingTextureSetup);
+        Assert.All(pending, texture => Assert.True(texture.Disposed));
+        Assert.False(device.SetupReferencedDisposedTexture);
+
+        if (borrowed is not null)
+        {
+            device.OnTextureUpload = null;
+            Assert.Equal(GpuPixelFormat.R8G8B8A8UNorm, borrowed.SceneColor.Format);
+            Assert.Same(atlas, borrowed.ShadowAtlas);
+            Assert.False(atlas.Disposed);
+            device.WaitForIdle();
+        }
+    }
+
     [Fact]
     public void BathymetryReleaseFailureStillReleasesNeutralDepthAndCanRetry()
     {
@@ -137,19 +182,28 @@ public sealed partial class WaterColumnResourceLifecycleTests
     }
 
     [Fact]
-    public void OceanDrainFailureStillReleasesTheIdleArray()
+    public void FirstProceduralPrepareKeepsSetupResourcesWhenTeardownCannotDrain()
     {
-        using var device = new FakeGpuDevice();
+        using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
         using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
-        var factory = (FakeGpuResourceFactory)device.Factory;
         using var water = new WaterRenderer(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), retired);
-        water.PrepareFrame(new FramePrepare(new WaterSettings(), [new WaterPlane(0, 0, 0, 5)], 0));
-        var idle = Assert.Single(factory.Textures, texture => texture.IsArray);
+        var settings = new WaterSettings { WaveSource = WaterWaveSource.Procedural };
+        water.PrepareFrame(new FramePrepare(settings, [new WaterPlane(0, 0, 0, 5)], 0));
+        var pending = device.PendingTextureSetup.ToArray();
+        var idle = Assert.Single(pending, texture => texture.IsArray);
         var refusal = new InvalidOperationException();
-        device.OnWaitForIdle = () => throw refusal;
-        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(water.Dispose));
-        device.OnWaitForIdle = null;
+        device.BeforeWaitForIdle = () => throw refusal;
+        try { Assert.Same(refusal, Assert.Throws<InvalidOperationException>(water.Dispose)); }
+        finally { device.BeforeWaitForIdle = null; }
+        Assert.False(idle.Disposed);
+        Assert.All(pending, texture => Assert.False(texture.Disposed));
+        Assert.NotEmpty(device.Resources.Samplers);
+        Assert.All(device.Resources.Samplers, sampler => Assert.True(sampler.Disposed));
+        water.Dispose();
+        Assert.Empty(device.PendingTextureSetup);
         Assert.True(idle.Disposed);
+        Assert.All(pending, texture => Assert.True(texture.Disposed));
+        Assert.False(device.SetupReferencedDisposedTexture);
     }
 
     [Fact]

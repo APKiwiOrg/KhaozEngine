@@ -390,6 +390,11 @@ created only for the first opted-in column frame, so scenes and frames without w
 resources. Later replacements retain deferred retirement. The colour source is released in the existing water
 disposal stage, after its water sets, preserving the later scene disposal stages.
 
+If initialization of a neutral resource fails, rollback drains device setup before releasing the candidate.
+When the drain fails, the scene's completion queue takes ownership of candidates that may still be referenced
+by setup. Water teardown retains its live setup resources for a later disposal attempt and releases independent
+samplers and pipelines immediately.
+
 The compiled water column reads the model frame's shadow prefix. Both compiled receivers use the same
 clip-space projection, Y flip, atlas margin and depth checks, and cascade PCF. Each receiver transforms
 its own offset sample into clip space and rejects non-positive W before projecting.
@@ -700,9 +705,10 @@ atlas. On refusal the live atlas stays bound. Rollback attempts a device drain b
 images because Vulkan may still have setup commands queued for them. After a successful replacement the
 old atlas and its receiver bindings retire through the scene queue.
 
-Failed constructors and unpublished candidates roll back their owned resources. Effect construction transfers a
-failed release and the remaining rollback resources to the shared GPU retirement queue so it can retry them in
-dependency order. Cleanup reports secondary failures when possible and suppresses their propagation so the
+Failed constructors and unpublished candidates roll back their owned resources. When a setup drain fails, a
+constructor with a shared retirement queue can defer setup resources to it. Without a surviving queue, the
+resources stay unreleased. Effect construction also defers a failed release and the remaining rollback resources
+to preserve dependency order. Cleanup reports secondary failures when possible and suppresses their propagation so the
 original refusal reaches the caller or the optional AO fallback. The AO refusal stays available on the scene and the ordinary frame continues
 if reporting fails. Published effect, decal, atmosphere and AO teardown attempts every owned child and
 rethrows the first release failure with its original stack. If a standalone pipeline replacement

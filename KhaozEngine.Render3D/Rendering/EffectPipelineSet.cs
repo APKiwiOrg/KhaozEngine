@@ -8,7 +8,7 @@ namespace KhaozEngine.Render3D.Rendering;
 internal record struct EffectPipelineSet(IGpuPipeline? Primary, IGpuPipeline? Secondary)
 {
     internal static EffectPipelineSet Build(IGpuShaderSet shaders, Func<IGpuShaderSet, IGpuPipeline> primary,
-        Func<IGpuShaderSet, IGpuPipeline>? secondary = null, Action<IDisposable>? releaseOnRollback = null)
+        Func<IGpuShaderSet, IGpuPipeline>? secondary = null, ResourceRollback? releaseOnRollback = null)
     {
         using var construction = new ResourceConstruction(releaseOnRollback: releaseOnRollback);
         var pipelines = Acquire(shaders, construction, primary, secondary);

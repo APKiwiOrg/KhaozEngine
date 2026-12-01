@@ -190,7 +190,7 @@ namespace KhaozEngine.Render3D.Rendering
             AtmosphereBindings? atmosphere = null,
             (IGpuTexture Atlas, IGpuSampler Sampler, IGpuBuffer FrameUniforms)? columnShadows = null)
         {
-            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
             _gd = gd;
             _retired = retired;
             ColumnShadows = construction.Own(new WaterColumnBindings(gd, retired, columnShadows));
@@ -647,13 +647,19 @@ namespace KhaozEngine.Render3D.Rendering
         public void Dispose()
         {
             var release = new ResourceRelease();
-            DisposeBounded(ref release);
-            release.FreeEach(Optics, _ownsRetired ? _retired : null, _ocean, _bathymetry);
+            // Vulkan's pending setup batch can still reference textures and uploaded buffers.
+            bool drained = release.TryRun(_gd.WaitForIdle);
+            DisposeBounded(ref release, drained);
+            release.TryFree(Optics);
+            if (_ownsRetired && drained) release.TryFree(_retired);
+            _ocean.Release(ref release, drained);
+            _bathymetry.Release(ref release, drained);
             release.TryFree(_set);
             foreach (IGpuResourceSet set in _opticsSets.Values) release.TryFree(set);
-            release.FreeEach(ColumnShadows, _ownsAtmosphere ? _atmosphere : null);
+            ColumnShadows.Release(ref release, drained);
+            if (_ownsAtmosphere) _atmosphere.Release(ref release, drained);
             DisposeWaterPrograms(ref release);
-            release.FreeEach(_ubo, _vb, _ib, _clipVb, _clipIb, _flatVb, _flatIb);
+            if (drained) release.FreeEach(_ubo, _vb, _ib, _clipVb, _clipIb, _flatVb, _flatIb);
             release.ThrowIfFailed();
         }
     }

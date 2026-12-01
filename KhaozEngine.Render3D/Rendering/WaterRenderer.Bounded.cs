@@ -194,15 +194,15 @@ internal sealed partial class WaterRenderer
             cl.DrawIndexed(checked((uint)draw.IndexCount), 1, 0, 0, 0);
         }
     }
-    void DisposeBounded(ref ResourceRelease release)
+    void DisposeBounded(ref ResourceRelease release, bool drained)
     {
         foreach (var (mesh, domain) in _boundedDomains)
         {
             release.Free(ref domain.Set);
-            if (domain.OwnsBuffer && release.TryFree(domain.Buffer)) domain.OwnsBuffer = false;
+            if (drained && domain.OwnsBuffer && release.TryFree(domain.Buffer)) domain.OwnsBuffer = false;
             if (domain.Set is null && !domain.OwnsBuffer) _boundedDomains.Remove(mesh);
         }
-        release.Free(ref _boundedTransforms);
+        if (drained) release.Free(ref _boundedTransforms);
         release.Free(ref _boundedPipe);
         release.Free(ref _boundedShaders);
         release.Free(ref _boundedLayout);

@@ -5,11 +5,13 @@ using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Render3D.Internal;
 
-internal sealed class ResourceConstruction(Action? drain = null, Action<IDisposable>? releaseOnRollback = null) : IDisposable
+internal delegate void ResourceRollback(IDisposable resource, bool canReleaseInline);
+
+internal sealed class ResourceConstruction(Action? drain = null, ResourceRollback? releaseOnRollback = null) : IDisposable
 {
     readonly List<IDisposable> _owned = [];
 
-    internal Action<IDisposable>? RollbackRelease => releaseOnRollback;
+    internal ResourceRollback? RollbackRelease => releaseOnRollback;
 
     internal T Own<T>(T resource) where T : IDisposable
     {
@@ -30,11 +32,12 @@ internal sealed class ResourceConstruction(Action? drain = null, Action<IDisposa
         if (_owned.Count == 0) return;
 
         // Vulkan records texture setup and device uploads before submission.
-        if (drain is not null) TryRelease(drain);
+        bool canReleaseInline = drain is null || TryRelease(drain);
+        if (!canReleaseInline && releaseOnRollback is null) return;
         for (int i = _owned.Count - 1; i >= 0; i--)
         {
             var resource = _owned[i];
-            if (TryRelease(releaseOnRollback is { } release ? () => release(resource) : resource.Dispose))
+            if (TryRelease(releaseOnRollback is { } release ? () => release(resource, canReleaseInline) : resource.Dispose))
                 _owned.RemoveAt(i);
         }
     }

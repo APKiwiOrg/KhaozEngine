@@ -370,9 +370,11 @@ namespace KhaozEngine.Render3D.Rendering
             }
             catch
             {
-                if (_gd is not null) ResourceConstruction.TryRelease(gd.WaitForIdle);
-                if (rollback.HasDeferredPipeline && !_ownsRetired) retired.Retire(this);
-                else ResourceConstruction.TryRelease(Dispose);
+                bool drained = _gd is null || ResourceConstruction.TryRelease(gd.WaitForIdle);
+                if (!_ownsRetired && (!drained || rollback.HasDeferredPipeline))
+                    ResourceConstruction.TryRelease(() => retired.Retire(this));
+                else if (drained)
+                    ResourceConstruction.TryRelease(Dispose);
                 throw;
             }
         }

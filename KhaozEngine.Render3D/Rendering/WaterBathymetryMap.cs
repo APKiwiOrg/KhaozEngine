@@ -177,10 +177,18 @@ namespace KhaozEngine.Render3D.Rendering
         public void Dispose()
         {
             var release = new ResourceRelease();
-            release.Free(ref _map);
-            release.Free(ref _idle);
-            release.Free(ref _sampler);
+            Release(ref release, drained: true);
             release.ThrowIfFailed();
+        }
+
+        internal void Release(ref ResourceRelease release, bool drained)
+        {
+            if (drained)
+            {
+                release.Free(ref _map);
+                release.Free(ref _idle);
+            }
+            release.Free(ref _sampler);
         }
     }
 }

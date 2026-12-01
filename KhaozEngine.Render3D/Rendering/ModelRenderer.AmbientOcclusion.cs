@@ -236,16 +236,16 @@ internal sealed partial class ModelRenderer
     {
         internal bool HasDeferredPipeline { get; private set; }
 
-        internal void ReleasePipeline(IDisposable pipeline)
+        internal void ReleasePipeline(IDisposable pipeline, bool canReleaseInline = true)
         {
-            if (ResourceConstruction.TryRelease(pipeline.Dispose)) return;
+            if (canReleaseInline && ResourceConstruction.TryRelease(pipeline.Dispose)) return;
             retired.Retire(pipeline);
             HasDeferredPipeline = true;
         }
 
-        internal void ReleaseDependency(IDisposable? resource)
+        internal void ReleaseDependency(IDisposable? resource, bool canReleaseInline = true)
         {
-            if (resource is not null && (HasDeferredPipeline || !ResourceConstruction.TryRelease(resource.Dispose)))
+            if (resource is not null && (!canReleaseInline || HasDeferredPipeline || !ResourceConstruction.TryRelease(resource.Dispose)))
                 retired.Retire(resource);
         }
     }

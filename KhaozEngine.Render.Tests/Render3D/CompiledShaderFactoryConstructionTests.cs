@@ -161,7 +161,7 @@ public sealed class CompiledShaderFactoryConstructionTests
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
     [InlineData(false, true, true)]
-    public void ParticleRollbackPreservesTheRefusalAndReleasesOtherHandles(
+    public void ParticleRollbackPreservesTheRefusalAndReleasesTheOwnedResources(
         bool refuseSkyDisposal, bool refuseDrain, bool refuseTimestamp)
     {
         using var gpu = new FakeGpuDevice(Backend);
@@ -195,9 +195,12 @@ public sealed class CompiledShaderFactoryConstructionTests
             Assert.Equal(0, caught.Set);
             Assert.Equal(0, caught.Binding);
             Assert.NotNull(sky);
-            Assert.Equal(!refuseSkyDisposal, sky.Disposed);
+            Assert.Equal(!refuseSkyDisposal && !refuseDrain, sky.Disposed);
             if (refuseTimestamp) Assert.True(clock.TimestampRequested);
-            AssertNoLiveResources(handles, factory, failedRelease: refuseSkyDisposal ? sky : null);
+            gpu.OnWaitForIdle = null;
+            sky.OnDispose = null;
+            retired.FlushAll();
+            AssertNoLiveResources(handles, factory);
         }
         finally
         {
@@ -232,6 +235,62 @@ public sealed class CompiledShaderFactoryConstructionTests
         construction.Dispose();
         Assert.True(sky.Disposed);
         Assert.Null(Record.Exception(atmosphere.Dispose));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void ConstructionRollbackRequiresCompletedSetup(bool drainSucceeds, bool hasQueue)
+    {
+        using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+        using var retired = GpuRetireQueue.Create(device, frameDelay: 1);
+        using var construction = new ResourceConstruction(device.WaitForIdle,
+            ConstructionRollback.ReleaseThrough(hasQueue ? retired : null));
+        construction.Own(device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled)));
+        var texture = Assert.Single(device.PendingTextureSetup);
+        if (!drainSucceeds) device.BeforeWaitForIdle = () => throw new InvalidOperationException();
+        try
+        {
+            construction.Dispose();
+            Assert.Equal(drainSucceeds, texture.Disposed);
+        }
+        finally { device.BeforeWaitForIdle = null; }
+
+        if (hasQueue) retired.FlushAll();
+        else construction.Dispose();
+        Assert.True(texture.Disposed);
+        Assert.False(device.SetupReferencedDisposedTexture);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ModelConstructionFailurePreservesTexturesWhenSetupCannotDrain(bool hasSharedQueue)
+    {
+        using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+        using var retired = GpuRetireQueue.Create(device, frameDelay: 1);
+        var refusal = new InvalidOperationException();
+        device.Resources.CompiledShaderCreationFailure = program => program.Id == "model.rigid" ? refusal : null;
+        device.BeforeWaitForIdle = () => throw new InvalidOperationException();
+        var output = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
+        try
+        {
+            Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() => hasSharedQueue
+                ? new ModelRenderer(device, output, 64, 1, retired)
+                : new ModelRenderer(device, output, 64, 1)));
+        }
+        finally { device.BeforeWaitForIdle = null; }
+
+        var pending = device.PendingTextureSetup.ToArray();
+        Assert.NotEmpty(pending);
+        Assert.All(pending, texture => Assert.False(texture.Disposed));
+        if (hasSharedQueue) retired.FlushAll();
+        else device.WaitForIdle();
+        Assert.All(pending, texture => Assert.Equal(hasSharedQueue, texture.Disposed));
+        Assert.False(device.SetupReferencedDisposedTexture);
     }
 
     sealed class CleanupClock(bool refuse) : IClock
@@ -373,11 +432,10 @@ public sealed class CompiledShaderFactoryConstructionTests
         Render3DSnapshot.CaptureSequence(8, 8, _ => { }, (_, _) => { }, frames: 1, onFrame: (_, _) => { }, warmupFrames: 1, shadows: shadows);
     }
 
-    static void AssertNoLiveResources(FakeGpuResourceFactory handles, LegacyFactory factory, AtmosphereBindings? borrowed = null,
-        FakeTexture? failedRelease = null)
+    static void AssertNoLiveResources(FakeGpuResourceFactory handles, LegacyFactory factory, AtmosphereBindings? borrowed = null)
     {
         Assert.DoesNotContain(handles.Textures, texture => !texture.Disposed
-            && !ReferenceEquals(texture, borrowed?.SkyView) && !ReferenceEquals(texture, failedRelease));
+            && !ReferenceEquals(texture, borrowed?.SkyView));
         Assert.DoesNotContain(handles.Framebuffers, framebuffer => !framebuffer.Disposed);
         Assert.DoesNotContain(handles.Buffers, buffer => !buffer.Disposed && !ReferenceEquals(buffer, borrowed?.Uniforms));
         Assert.DoesNotContain(handles.Samplers, sampler => !sampler.Disposed && !ReferenceEquals(sampler, borrowed?.SkySampler));

@@ -1,6 +1,5 @@
-#include <ostream>
-
 #include <doctest/doctest.h>
+#include <ostream>
 
 #include "abi/abi_guard.hpp"
 #include "khaoz/khaoz_native.h"

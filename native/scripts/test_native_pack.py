@@ -4,11 +4,17 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
+
+from native_source import source_identity
+from native_build_recipe import read_recipe
+from native_stage import abi_version, domain_set
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "native/KhaozEngine.Native.csproj"
@@ -23,8 +29,11 @@ ASSETS = {
 }
 
 
-def git(revision):
-    return subprocess.check_output(["git", "rev-parse", revision], cwd=ROOT, text=True).strip()
+def shipping_domains(repo=ROOT):
+    return domain_set(subprocess.check_output(
+        [sys.executable, "-B", str(ROOT / "native/scripts/check-native-abi.py"),
+         "--root", str(repo), "--list-domains"], text=True,
+    ).strip())
 
 
 def write_asset(stage, relative, data):
@@ -44,9 +53,21 @@ def fixture_library(rid):
     return dos + b"PE\x00\x00" + struct.pack("<HHIIIHHH", 0x8664, 0, 0, 0, 0, 2, 0x2002, 0x020b)
 
 
-def fixture(stage):
-    source = {"commit": git("HEAD"), "tree": git("HEAD^{tree}"), "native_inputs": git("HEAD:native")}
+def fixture_toolchain(recipe, rid):
+    values = recipe["toolchain"].copy()
+    if not rid.startswith("linux-"):
+        values.update(compiler_version="1.2.3.4",
+                      image="macos26 20261123.0526.1" if rid == "osx-arm64" else "win25-vs2026 20261123.321.1")
+    return values
+
+
+def fixture(stage, repo=ROOT, *, domains=None):
+    native = repo / "native"
+    source = source_identity(native)
+    abi = abi_version(native)
+    domains = shipping_domains(repo) if domains is None else domains
     entries = {}
+    shipping = read_recipe(native)["shipping"]
     for rid, (name, symbol, isa, flags) in ASSETS.items():
         facts = {
             "dependencies": {"osx-arm64": ["/usr/lib/libc++.1.dylib"], "win-x64": ["kernel32.dll"]}.get(rid, ["libc.so.6"]),
@@ -66,9 +87,8 @@ def fixture(stage):
         entries[rid] = {
             "library": write_asset(stage, f"lib/{rid}/{name}", fixture_library(rid)),
             "symbols": symbols,
-            "abi": 5, "domains": [], "source": source.copy(), "runtime": facts, "notice_inputs": [],
-            "toolchain": {"compiler_id": "fixture", "compiler_version": "1", "cmake_version": "3.28",
-                          "generator": "Ninja", "generator_version": "1.13", "image": "fixture", "target_flags": flags,
+            "abi": abi, "domains": domains.copy(), "source": source.copy(), "runtime": facts, "notice_inputs": [],
+            "toolchain": {**fixture_toolchain(shipping[rid], rid), "target_flags": flags,
                           "compile_database_sha256": "a" * 64, "build_library_sha256": "b" * 64},
         }
     return entries
@@ -81,14 +101,16 @@ def write_core_notices(stage):
 class NativePackTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.domains = shipping_domains()
         result = subprocess.run(["dotnet", "build", str(PROJECT), "-c", "Release"],
                                 cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if result.returncode:
             raise RuntimeError(result.stdout)
 
     def pack(self, output, stage=None):
+        domains = "%3B".join(self.domains)
         args = ["dotnet", "pack", str(PROJECT), "-c", "Release", "--no-build",
-                "-o", str(output)]
+                "-o", str(output), f"-p:KhaozNativeDomains={domains}"]
         if stage is not None:
             args.append(f"-p:KhaozNativeStage={stage}")
         return subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -97,7 +119,7 @@ class NativePackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             stage = root / "stage with spaces"
-            entries = fixture(stage)
+            entries = fixture(stage, domains=self.domains)
             write_core_notices(stage)
             (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
             result = self.pack(root / "feed", stage)
@@ -118,14 +140,30 @@ class NativePackTests(unittest.TestCase):
                 self.assertFalse(any(name.endswith((".pdb", ".debug")) or ".dSYM/" in name
                                      for name in package.namelist()))
 
+            package = packages[0]
+            version = package.name.removeprefix("KhaozEngine.Native.").removesuffix(".nupkg")
+            receipt = root / "receipt.json"
+            inspector = ROOT / "native/scripts/check-native-package.py"
+            for arguments in ((stage, version, "--receipt", receipt), ("--verify-receipt", receipt)):
+                result = subprocess.run([sys.executable, "-B", str(inspector), str(package), *map(str, arguments)],
+                                        cwd=ROOT, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_invalid_stages_are_refused_before_any_package_is_published(self):
-        for error in ("absent", "missing-rid", "extra-file", "wrong-rid", "wrong-machine", "wrong-digest",
-                      "wrong-size", "stale-inputs", "wrong-abi", "wrong-domains", "unmapped-component",
-                      "wrong-notices"):
+        reasons = {
+            "absent": "MISSING", "missing-rid": "RID_SET", "extra-file": "FILE_SET",
+            "wrong-rid": "LIBRARY_PATH", "wrong-machine": "BINARY_IDENTITY", "wrong-digest": "ASSET_DIGEST",
+            "wrong-size": "ASSET_SIZE", "stale-inputs": "NATIVE_INPUTS", "wrong-abi": "ABI",
+            "wrong-domains": "DOMAINS", "unmapped-component": "MISSING_VENDOR_NOTICE",
+            "wrong-notices": "NOTICE_CONTENT",
+            "wrong-image": "BUILD_RECIPE", "wrong-compiler": "BUILD_RECIPE",
+            "wrong-cmake": "BUILD_RECIPE", "wrong-ninja": "BUILD_RECIPE",
+        }
+        for error, reason in reasons.items():
             with self.subTest(error=error), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 stage = root / "stage"
-                entries = fixture(stage)
+                entries = fixture(stage, domains=self.domains)
                 write_core_notices(stage)
                 rid = "linux-arm64"
                 entry = entries[rid]
@@ -153,8 +191,16 @@ class NativePackTests(unittest.TestCase):
                         candidate["source"]["native_inputs"] = "0" * 40
                 if error == "wrong-abi":
                     entry["abi"] -= 1
+                if error == "wrong-image":
+                    entry["toolchain"]["image"] = entries["linux-x64"]["toolchain"]["image"]
+                if error == "wrong-compiler":
+                    entry["toolchain"]["compiler_version"] = "99.2.1"
+                if error == "wrong-cmake":
+                    entries["osx-arm64"]["toolchain"]["cmake_version"] = "4.3.0"
+                if error == "wrong-ninja":
+                    entries["win-x64"]["toolchain"]["generator_version"] = "1.12.1"
                 if error == "wrong-domains":
-                    entry["domains"] = ["extra"]
+                    entry["domains"].append("fixture-invalid")
                 if error == "unmapped-component":
                     entry["notice_inputs"] = ["third_party/fixture/vendor.c"]
                 if error == "wrong-notices":
@@ -162,6 +208,8 @@ class NativePackTests(unittest.TestCase):
                 (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
                 result = self.pack(root / "feed", None if error == "absent" else stage)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(set(re.findall(r"\bKHAOZ_STAGE_[A-Z_]+\b", result.stdout)),
+                                 {f"KHAOZ_STAGE_{reason}"}, result.stdout)
                 self.assertEqual(list((root / "feed").glob("*")), [])
 
 

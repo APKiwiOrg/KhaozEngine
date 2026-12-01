@@ -20,10 +20,15 @@ fi
 : "${KHAOZ_NATIVE_FEED:?Set the private package feed}"
 : "${KHAOZ_NATIVE_VERSION:?Set the exact engine version}"
 : "${NUGET_PACKAGES:?Set an isolated NuGet cache}"
-smoke_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+smoke_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
+mkdir -p "$NUGET_PACKAGES"
+entries=$(ls -A "$NUGET_PACKAGES")
+[ -z "$entries" ] || { echo "Package smoke requires an empty NuGet cache" >&2; exit 2; }
+unset LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH \
+    DYLD_INSERT_LIBRARIES DYLD_FRAMEWORK_PATH DYLD_FALLBACK_FRAMEWORK_PATH
 
 publish() {
-    dotnet publish "$smoke_dir/NativeSmoke.csproj" -c Release "$@" -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" \
+    dotnet publish "$smoke_dir/NativeSmoke.csproj" -c Release "$@" -p:RestoreConfigFile="$smoke_dir/nuget.config" -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" \
         --artifacts-path "$out/artifacts" -o "$out/app"
 }
 

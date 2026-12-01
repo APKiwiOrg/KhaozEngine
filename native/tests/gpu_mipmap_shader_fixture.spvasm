@@ -1,0 +1,69 @@
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %vert "vert" %vertex_index %position %uv_out
+               OpEntryPoint Fragment %frag "frag" %color %uv_in
+               OpExecutionMode %frag OriginUpperLeft
+               OpDecorate %vertex_index BuiltIn VertexIndex
+               OpDecorate %position BuiltIn Position
+               OpDecorate %uv_out Location 0
+               OpDecorate %uv_in Location 0
+               OpDecorate %color Location 0
+               OpDecorate %texture DescriptorSet 0
+               OpDecorate %texture Binding 0
+               OpDecorate %sampler DescriptorSet 0
+               OpDecorate %sampler Binding 1
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+      %float = OpTypeFloat 32
+       %vec2 = OpTypeVector %float 2
+       %vec4 = OpTypeVector %float 4
+      %image = OpTypeImage %float 2D 0 0 0 1 Unknown
+%sampler_type = OpTypeSampler
+    %sampled = OpTypeSampledImage %image
+  %index_ptr = OpTypePointer Input %uint
+ %output_vec = OpTypePointer Output %vec4
+  %output_uv = OpTypePointer Output %vec2
+   %input_uv = OpTypePointer Input %vec2
+  %image_ptr = OpTypePointer UniformConstant %image
+%sampler_ptr = OpTypePointer UniformConstant %sampler_type
+%vertex_index = OpVariable %index_ptr Input
+   %position = OpVariable %output_vec Output
+     %uv_out = OpVariable %output_uv Output
+      %uv_in = OpVariable %input_uv Input
+      %color = OpVariable %output_vec Output
+    %texture = OpVariable %image_ptr UniformConstant
+    %sampler = OpVariable %sampler_ptr UniformConstant
+       %uone = OpConstant %uint 1
+       %utwo = OpConstant %uint 2
+       %half = OpConstant %float 0.5
+        %one = OpConstant %float 1
+        %two = OpConstant %float 2
+       %vert = OpFunction %void None %fn
+     %vertex = OpLabel
+        %idx = OpLoad %uint %vertex_index
+      %shift = OpShiftLeftLogical %uint %idx %uone
+         %ix = OpBitwiseAnd %uint %shift %utwo
+         %iy = OpBitwiseAnd %uint %idx %utwo
+         %fx = OpConvertUToF %float %ix
+         %fy = OpConvertUToF %float %iy
+        %sx2 = OpFMul %float %fx %two
+        %sy2 = OpFMul %float %fy %two
+         %sx = OpFSub %float %sx2 %one
+         %sy = OpFSub %float %sy2 %one
+        %pos = OpCompositeConstruct %vec4 %sx %sy %half %one
+         %uv = OpCompositeConstruct %vec2 %fx %fy
+               OpStore %position %pos
+               OpStore %uv_out %uv
+               OpReturn
+               OpFunctionEnd
+       %frag = OpFunction %void None %fn
+   %fragment = OpLabel
+        %img = OpLoad %image %texture
+        %smp = OpLoad %sampler_type %sampler
+       %pair = OpSampledImage %sampled %img %smp
+      %coord = OpLoad %vec2 %uv_in
+      %pixel = OpImageSampleImplicitLod %vec4 %pair %coord
+               OpStore %color %pixel
+               OpReturn
+               OpFunctionEnd

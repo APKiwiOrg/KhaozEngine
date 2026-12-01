@@ -36,6 +36,7 @@
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
     <!-- Render3D closes its unpublished retirement queues after constructor rollback. -->
     <InternalsVisibleTo Include="KhaozEngine.Render3D" />

@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 import re
 
 from native_binary_identity import check_binary_identity
+from native_build_recipe import read_recipe, toolchain_mismatch
 from native_isa import BASELINE_OPTIONS, ISA, allowed_machine_options
 from native_notices import NOTICE_FILE, render_notices
 from native_source import NATIVE
@@ -16,6 +17,12 @@ LIBRARIES = {
     "osx-arm64": "libkhaoz_native.dylib",
     "win-x64": "khaoz_native.dll",
 }
+
+
+class StageRefusal(ValueError):
+    def __init__(self, reason, detail):
+        super().__init__(detail)
+        self.reason = f"KHAOZ_STAGE_{reason}"
 
 
 def abi_version(native=NATIVE):
@@ -70,13 +77,15 @@ def write_inventory(stage, entries):
     (stage / "inventory.json").write_text(json.dumps(entries, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def check_entry(rid, entry, domains, abi):
+def check_entry(rid, entry, domains, abi, recipe):
     source = entry["source"]
     if set(source) != {"commit", "tree", "native_inputs"} or any(
             not re.fullmatch(r"[0-9a-f]{40}", identity) for identity in source.values()):
         raise ValueError(f"{rid} has invalid source provenance")
-    if type(entry["abi"]) is not int or entry["abi"] != abi or entry["domains"] != domains:
-        raise ValueError(f"{rid} does not match requested ABI {abi} and domains {domains}")
+    if type(entry["abi"]) is not int or entry["abi"] != abi:
+        raise StageRefusal("ABI", f"{rid} does not match requested ABI {abi}")
+    if entry["domains"] != domains:
+        raise StageRefusal("DOMAINS", f"{rid} does not match requested domains {domains}")
     inputs = entry["notice_inputs"]
     if (not isinstance(inputs, list) or any(
             not isinstance(name, str) or "\\" in name or ".." in PurePosixPath(name).parts
@@ -95,9 +104,8 @@ def check_entry(rid, entry, domains, abi):
     if any(not re.fullmatch(r"[0-9a-f]{64}", toolchain[field])
            for field in ("compile_database_sha256", "build_library_sha256")):
         raise ValueError(f"{rid} is missing qualified build digests")
-    if any(not isinstance(toolchain[key], str) or not toolchain[key] for key in
-           ("compiler_id", "compiler_version", "cmake_version", "generator", "generator_version", "image")):
-        raise ValueError(f"{rid} is missing toolchain provenance")
+    if mismatch := toolchain_mismatch(recipe, toolchain):
+        raise StageRefusal("BUILD_RECIPE", f"{rid} recorded {mismatch} differs from the native build recipe")
     if not isinstance(facts["dependencies"], list) or not facts["dependencies"]:
         raise ValueError(f"{rid} is missing runtime imports")
     if rid == "osx-arm64" and facts["minimum_os"] != "15.0":
@@ -111,7 +119,7 @@ def check_entry(rid, entry, domains, abi):
 def inventory_files(rid, entry):
     library = entry["library"]
     if library["path"] != library_path(rid):
-        raise ValueError(f"{rid} declares a library outside its RID path: {library['path']}")
+        raise StageRefusal("LIBRARY_PATH", f"{rid} declares a library outside its RID path: {library['path']}")
     symbols = entry["symbols"]
     symbol_paths = {asset["path"] for asset in symbols}
     primary = symbol_path(rid)
@@ -131,14 +139,15 @@ def inventory_files(rid, entry):
 def validate(stage, domains, expected_rids, source, require_current_commit=False, native=NATIVE):
     entries = read_inventory(stage)
     if set(entries) != expected_rids:
-        raise ValueError(f"Expected RIDs {sorted(expected_rids)}, found {sorted(entries)}")
+        raise StageRefusal("RID_SET", f"Expected RIDs {sorted(expected_rids)}, found {sorted(entries)}")
     abi = abi_version(native)
+    recipe = read_recipe(native)["shipping"]
     files = {}
     for rid, entry in entries.items():
-        check_entry(rid, entry, domains, abi)
+        check_entry(rid, entry, domains, abi, recipe[rid]["toolchain"])
         provenance = entry["source"]
         if provenance["native_inputs"] != source["native_inputs"]:
-            raise ValueError(f"{rid} native inputs do not match the packing tree")
+            raise StageRefusal("NATIVE_INPUTS", f"{rid} native inputs do not match the packing tree")
         if require_current_commit and provenance != source:
             raise ValueError(f"{rid} does not belong to this build commit and tree")
         files.update(inventory_files(rid, entry))
@@ -160,13 +169,19 @@ def validate(stage, domains, expected_rids, source, require_current_commit=False
         if path.is_file():
             actual_files.add(relative)
     if expected_files != actual_files:
-        raise ValueError(f"Stage files differ: missing {sorted(expected_files - actual_files)}, "
+        raise StageRefusal("FILE_SET", f"Stage files differ: missing {sorted(expected_files - actual_files)}, "
                          f"extra {sorted(actual_files - expected_files)}")
     if NOTICE_FILE in expected_files and (stage / NOTICE_FILE).read_bytes() != notices:
-        raise ValueError("Staged third-party notices differ from the selected domain notices")
+        raise StageRefusal("NOTICE_CONTENT", "Staged third-party notices differ from the selected domain notices")
     for relative, asset in files.items():
-        if type(asset["size"]) is not int or asset["size"] <= 0 or asset != describe_asset(stage, relative):
-            raise ValueError(f"Size or SHA-256 mismatch: {relative}")
+        actual = describe_asset(stage, relative)
+        if type(asset["size"]) is not int or asset["size"] <= 0 or asset["size"] != actual["size"]:
+            raise StageRefusal("ASSET_SIZE", f"Size mismatch: {relative}")
+        if asset != actual:
+            raise StageRefusal("ASSET_DIGEST", f"SHA-256 or metadata mismatch: {relative}")
     for rid in entries:
-        check_binary_identity(rid, stage / library_path(rid))
+        try:
+            check_binary_identity(rid, stage / library_path(rid))
+        except ValueError as error:
+            raise StageRefusal("BINARY_IDENTITY", str(error)) from error
     return entries

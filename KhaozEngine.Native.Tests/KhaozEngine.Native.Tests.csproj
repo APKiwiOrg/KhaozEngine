@@ -23,6 +23,7 @@
       <_NativeTestFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_stale_abi_fixture$(_KhaozNativeExtension)" />
       <_NativeTestFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_abi_layout_fixture$(_KhaozNativeExtension)" />
       <_NativeTestFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_missing_export_fixture$(_KhaozNativeExtension)" />
+      <_NativeTestFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_missing_abi_fixture$(_KhaozNativeExtension)" />
       <_NativeTestFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_diagnostics_fixture$(_KhaozNativeExtension)" />
     </ItemGroup>
     <Error Condition="!Exists('%(_NativeTestFixture.Identity)')" Text="Missing native test asset '%(_NativeTestFixture.Identity)' for '$(_KhaozNativeRid)'." />

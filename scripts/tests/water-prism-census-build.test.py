@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -57,6 +58,7 @@ with tempfile.TemporaryDirectory(prefix='khaozengine-census-build-') as temporar
         shutil.copy2(ROOT / 'build' / name, root / 'build' / name)
     (root / 'Directory.Build.props').write_text('''<Project><PropertyGroup>
 <TargetFramework>net10.0</TargetFramework><KhaozEngineVersion>0.0.0</KhaozEngineVersion>
+<Version>$(KhaozEngineVersion)</Version><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
 </PropertyGroup><Import Project="build/WaterPrismCensus.props" /></Project>''')
     (root / 'Directory.Build.targets').write_text('<Project><Import Project="build/WaterPrismCensus.targets" /></Project>')
     for name, packable in (('Library', 'true'), ('Tests', 'false')):
@@ -66,6 +68,13 @@ with tempfile.TemporaryDirectory(prefix='khaozengine-census-build-') as temporar
     for name in ('pack-packages.sh', 'pack-local-feed.sh', 'pack-standard.sh', 'tag-standard.sh'):
         shutil.copy2(ROOT / 'scripts' / name, root / 'scripts' / name)
     (root / 'scripts/check-doc-versions.sh').touch()
+    fixture = ROOT / 'scripts/tests/pack-stage-fixture.py'
+    run(root, sys.executable, '-B', str(fixture), 'copy', str(root))
+    tool = root / 'tools/Coverage.Verify'
+    tool.mkdir(parents=True)
+    (tool / 'Coverage.Verify.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk" />')
+    for name in ('KhaozEngine.Native.csproj', 'README.md'):
+        shutil.copy2(ROOT / 'native' / name, root / 'native' / name)
     run(root, 'git', 'init', '-q', '--initial-branch=main')
     run(root, 'git', 'add', '.')
     run(root, 'git', '-c', 'user.name=Build fixture', '-c', 'user.email=build@example.invalid',
@@ -123,13 +132,27 @@ with tempfile.TemporaryDirectory(prefix='khaozengine-census-build-') as temporar
             code=1, diagnostic='KECENSUS001')
     run(root, 'dotnet', 'publish', 'Library.csproj', '--no-build', '--no-restore', '-p:WaterPrismCensus=true',
         code=1, diagnostic='KECENSUS001')
-    environment = dict(os.environ, KHAOZENGINE_FEED=str(scratch / 'private-feed'))
-    for script in ('pack-packages.sh', 'pack-local-feed.sh'):
-        run(root, 'sh', 'scripts/' + script, '--no-build', '--no-restore', '-p:WaterPrismCensus=true',
-            code=1, env=environment, diagnostic='KECENSUS001')
-    assert not list(scratch.rglob('*.nupkg'))
-    assert not list(scratch.rglob('*.dll'))
-print('census build policy passed for packable, nonpackable, solution, publish, overrides and both pack scripts')
+    stage = scratch / 'native-stage'
+    run(root, sys.executable, '-B', str(fixture), 'stage', str(root), str(stage))
+    direct_feed = scratch / 'distribution-feed'
+    private_feed = scratch / 'private-feed'
+    environment = dict(os.environ, KHAOZENGINE_FEED=str(private_feed), KHAOZ_NATIVE_STAGE=str(stage))
+    pack_commands = (
+        (('sh', 'scripts/pack-packages.sh', '-c', 'Release', '-o', str(direct_feed)), direct_feed),
+        (('sh', 'scripts/pack-local-feed.sh'), private_feed),
+    )
+    expected_packages = {'Library.0.0.0.nupkg', 'Coverage.Verify.0.0.0.nupkg', 'KhaozEngine.Native.0.0.0.nupkg'}
+    for census_enabled in (True, False):
+        for command, feed in pack_commands:
+            run(root, *command, f'-p:WaterPrismCensus={str(census_enabled).lower()}',
+                env=environment, code=1 if census_enabled else 0, diagnostic='KECENSUS001' if census_enabled else None)
+            if census_enabled:
+                assert not list(scratch.rglob('*.nupkg'))
+                assert set(scratch.rglob('*.dll')) == {stage / 'lib/win-x64/khaoz_native.dll'}
+            else:
+                packages = {package.name for package in feed.glob('*.nupkg')}
+                assert packages == expected_packages, (command, packages)
+print('census build policy passed with paired controls and refusals for both pack scripts')
 
 if options.artifact_proof:
     start = time.monotonic()

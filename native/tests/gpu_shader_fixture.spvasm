@@ -1,0 +1,27 @@
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %vert "vert" %position
+               OpEntryPoint Fragment %frag "frag" %color
+               OpExecutionMode %frag OriginUpperLeft
+               OpDecorate %position BuiltIn Position
+               OpDecorate %color Location 0
+       %void = OpTypeVoid
+       %fn = OpTypeFunction %void
+      %float = OpTypeFloat 32
+       %vec = OpTypeVector %float 4
+        %ptr = OpTypePointer Output %vec
+   %position = OpVariable %ptr Output
+      %color = OpVariable %ptr Output
+        %zero = OpConstant %float 0
+         %one = OpConstant %float 1
+         %value = OpConstantComposite %vec %zero %zero %zero %one
+        %vert = OpFunction %void None %fn
+           %v = OpLabel
+                OpStore %position %value
+                OpReturn
+                OpFunctionEnd
+        %frag = OpFunction %void None %fn
+           %f = OpLabel
+                OpStore %color %value
+                OpReturn
+                OpFunctionEnd

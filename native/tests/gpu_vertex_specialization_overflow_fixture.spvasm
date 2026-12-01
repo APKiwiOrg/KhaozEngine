@@ -1,0 +1,44 @@
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %srem_entry "srem_overflow" %srem_inputs %position
+               OpEntryPoint Vertex %smod_entry "smod_overflow" %smod_inputs %position
+               OpDecorate %srem_inputs Location 0
+               OpDecorate %smod_inputs Location 0
+               OpDecorate %position BuiltIn Position
+       %void = OpTypeVoid
+        %fun = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+        %int = OpTypeInt 32 1
+      %float = OpTypeFloat 32
+      %vec4f = OpTypeVector %float 4
+       %zero = OpConstant %uint 0
+    %int_min = OpConstant %int -2147483648
+  %minus_one = OpConstant %int -1
+      %two_i = OpConstant %int 2
+  %srem_zero = OpSpecConstantOp %int SRem %int_min %minus_one
+   %srem_len = OpSpecConstantOp %int IAdd %srem_zero %two_i
+  %smod_zero = OpSpecConstantOp %int SMod %int_min %minus_one
+   %smod_len = OpSpecConstantOp %int IAdd %smod_zero %two_i
+ %srem_array = OpTypeArray %vec4f %srem_len
+ %smod_array = OpTypeArray %vec4f %smod_len
+%p_srem_array = OpTypePointer Input %srem_array
+%p_smod_array = OpTypePointer Input %smod_array
+       %p_in = OpTypePointer Input %vec4f
+      %p_out = OpTypePointer Output %vec4f
+%srem_inputs = OpVariable %p_srem_array Input
+%smod_inputs = OpVariable %p_smod_array Input
+   %position = OpVariable %p_out Output
+ %srem_entry = OpFunction %void None %fun
+ %srem_label = OpLabel
+ %srem_first = OpAccessChain %p_in %srem_inputs %zero
+ %srem_value = OpLoad %vec4f %srem_first
+               OpStore %position %srem_value
+               OpReturn
+               OpFunctionEnd
+ %smod_entry = OpFunction %void None %fun
+ %smod_label = OpLabel
+ %smod_first = OpAccessChain %p_in %smod_inputs %zero
+ %smod_value = OpLoad %vec4f %smod_first
+               OpStore %position %smod_value
+               OpReturn
+               OpFunctionEnd

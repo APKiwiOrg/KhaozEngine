@@ -168,7 +168,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // must be tellable apart from a refusal about the PACKAGE (a window kind with no surface extension is the
         // one left, now that every work-breakdown row has landed and no member refuses by naming one) and from
         // GpuBackendProviderMissingException, which is about the WIRING. That three-way split is decision V-I4.
-        static VulkanBackendCreationUnsupportedException ThisMachineCannot(string missing)
+        internal static VulkanBackendCreationUnsupportedException ThisMachineCannot(string missing)
             => new(VulkanBackendCreationRefusal.MachineUnsupported, "The native Vulkan backend cannot create a device on this machine: " + missing
                 + ". This is a statement about the MACHINE rather than about the package, which returns a real "
                 + "device on both its headless and its windowed path wherever the probe answers yes. It is the "

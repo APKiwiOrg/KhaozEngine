@@ -10,8 +10,12 @@ project builds without a stage. The loader and ABI fixture project runs outside 
 
 Use CMake 3.28 or newer, Ninja and Python 3.12 or newer. Configure and build on the host that
 matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified builds read
-native inputs from the current commit. In the example, `native_build` and `native_part` are
-absolute paths to new directories.
+native inputs from the current commit. In the example, `native_build` is an absolute path
+to a new directory. The shipping build matrix and toolchains come from
+[`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact CMake and Ninja
+versions from SHA-256-pinned release archives on every shipping RID. Qualified staging compares
+the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
+compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
@@ -25,9 +29,8 @@ python3 -B native/scripts/build-qualified.py osx-arm64 macos-arm64 "$native_buil
 (cd "$native_build/source/native" && ctest --preset macos-arm64 --test-dir "$native_build" --no-tests=error --output-junit "$native_build/ctest.xml")
 python3 -B native/scripts/check-required-tests.py "$native_build/ctest.xml" --suite ctest
 mkdir -p local-feed
-sh native/scripts/stage-library.sh "$native_build" osx-arm64 "$native_part" "$(sw_vers -productVersion)"
 KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Category=Native \
-  -p:KhaozNativeLibPath="$native_part/lib/osx-arm64" -p:KhaozNativeFixturePath="$native_build"
+  -p:KhaozNativeLibPath="$native_build" -p:KhaozNativeFixturePath="$native_build"
 ```
 
 The `linux-x64-asan` preset enables AddressSanitizer and UndefinedBehaviorSanitizer. Builds use
@@ -178,6 +181,157 @@ sh native/scripts/generate-bindings.sh --check
 python3 native/scripts/check-native-abi.py --source
 ```
 
+## GPU domain
+
+The `gpu` domain implements headless C++ Vulkan transfers and shader module creation. Product CI builds it into
+all four RIDs. The library loads without a Vulkan driver. Device creation resolves the system
+loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
+host-visible memory. A missing instance-version export is treated as a Vulkan 1.0 loader.
+An error returned by that export carries the original function name and result. A caller can pass a name or a synchronous selection callback. The managed
+candidate applies the same environment selector and frozen adapter pin as the managed provider.
+Selection uses an enumerated snapshot and may create another device before returning.
+The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
+The sized `khaoz_gpu_device_describe_v2` record reports the adapter's
+`maxPerStageDescriptorStorageBuffers` for fragment layouts. Initialize its size and version
+before calling. The legacy describe entry keeps its original output layout.
+
+GPU ABI 6 uses size and shape version fields on input descriptors. Device, buffer, texture,
+sampler, shader program, resource layout, resource set, command list and fence handles are
+opaque 64-bit tokens. They are valid only in the
+creating process.
+The refusal record supplies a reason and, for ownership and kind refusals, the offending
+handle and the expected and actual identifiers. Vulkan call failures carry the function name and result.
+The core thread-local error buffer also carries a human-readable diagnostic.
+
+The candidate supports buffer and texture upload, copy, staging map and fenced readback.
+Textures can be single-sample 2D images, arrays, single cubemaps or CPU-mappable staging
+resources. Supported formats are RGBA8, BGRA8 and R8 UNorm, R32, RG16, RGBA16 and RGBA32
+float, subject to the adapter's format and shape limits. Texture transfers select mip levels
+and array layers. Regional copies accept color formats with the same texel size. Staging maps
+expose mip 0 and layer 0. An ordinary map reserves its staging resource before waiting,
+flushes setup, and drains for read modes.
+A write map waits only through the staging resource's last submitted use before exposing
+host memory. A fenced texture map checks the fence and last submitted use without draining.
+Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
+Mip generation supports partial or full sampled 2D color chains with one layer and one sample.
+The adapter must support the requested sampled image with both transfer usages and the source,
+destination and linear filter blit features. Mip generation ends an open rendering pass, then
+blits each level to the next while preserving level zero and retaining the image until completion.
+Each recording tracks layouts by image, aspect, mip and layer and restores resting layouts
+when it ends. Upload storage is reused after the
+completion timeline releases it. Samplers support point and linear filters and use
+anisotropy when it is available. LOD bias is disabled on portability-subset adapters.
+Compiled graphics programs supply SPIR-V, entry names, precision flags and reflected
+bindings. The device caches modules by the effective words, entry name and precision.
+Precise shaders require the adapter's binary32 signed-zero, infinity and NaN preservation.
+Creation releases the device mutex for module lookup and driver work. Teardown waits for
+active creation before releasing the module cache.
+Resource layouts cache native descriptor set layouts by descriptor type and graphics
+stage visibility in binding order. Resource sets allocate from shared pools with separate
+budgets for each descriptor type and set slot. A set owns strong references to its layout
+and resources. Its final reference returns the allocation to the pool, so a recording can
+keep the full set alive through submission retirement. The descriptor profile covers plain
+and dynamic uniform buffers, read-only structured buffers, sampled textures and samplers.
+Graphics pipelines compile from the program's shader modules and entry points. Each ordered
+set layout list shares one pipeline layout. Dynamic rendering takes the color and depth formats
+from the pipeline description, and the driver cache lives in memory for the device's lifetime.
+The pipeline and its layout stay alive through any recording that retains them.
+Color and depth attachments and graphics pipelines are single-sampled. The C device description
+reports separate format masks for attachment-only and sampled attachment use. Pipeline admission
+uses the same attachment usage flags as texture creation and capability reporting, including
+the transfer destination needed for the initial clear. Attachment creation queues a clear to
+transparent black or zero depth and stencil in the device's setup recording.
+The clear covers every mip and layer and returns the image to its resting layout. Framebuffers
+retain their textures and use mip zero and layer zero. Rendering opens on the first draw and flushes
+pending clears at a framebuffer change, before a transfer or at command-list end. Combined depth
+and stencil share a layout transition and have separate store actions.
+
+Graphics pipelines accept packed float vertex attributes, declared or computed strides and
+per-vertex or per-instance stepping. Vertex and index binds record byte offsets, with 16-bit and
+32-bit index formats. Indexed and non-indexed draws forward their instance counts and starts.
+Indexed draws also carry a first index and signed base vertex. Pipeline creation checks the
+named vertex entry point's user inputs by location and numeric class. Scalar integer and
+Boolean specialization expressions use their default values to determine array lengths.
+An unsupported construct in such an expression returns its opcode in `invalid_value`.
+Vertex attributes, strides and bound offsets are component aligned. Portability stride and
+attribute-end limits apply to the matched input descriptions sent to Vulkan.
+
+Draws check non-indexed vertex windows and all instance windows within the bound buffers.
+The device leaves robust buffer access disabled. Indexed vertex values plus the signed base
+vertex must address valid elements in each per-vertex stream, even for GPU-written indices.
+
+A framebuffer bind sets a full viewport and scissor. Draw preparation checks output signatures,
+required resource sets and geometry buffers before recording. It refuses sampling a bound
+framebuffer attachment. Deferred resource set binds emit one zero offset per dynamic uniform
+for an ordinary bind. A nonzero byte offset selects a window within the set's single dynamic
+uniform. Buffer transfers order the written range after earlier graphics reads, including
+vertex and index input. Recordings retain geometry buffers, pipelines, sets and attachments
+through submission completion. Eligible color textures support recorded mipmap generation. Depth
+transfers, multisampling, compute, timestamps and presentation are unavailable.
+
+Submission and recording operations serialize per device. Every drain flushes pending setup,
+snapshots the submitted timeline and releases the device lock before waiting. The timeout
+bounds waiting for GPU completion and lock admission. Successful drains collect recordings
+through their captured timeline value. Driver submission and destruction run as CPU work
+outside the wait budget. Fence polls and fenced buffer readback
+return not-ready if the registry or device is busy. Buffer readback validates token generations,
+ownership, the staging window and device fault status before trying either lock. A busy buffer
+read leaves its destination untouched.
+The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
+maps and buffer readback only observe completion. Submit, ordinary maps, explicit resource
+disposal and successful drains release completed recordings outside the device lock.
+A descriptor free defers while its pool is busy. All release points retry these frees for
+already retired work, and subsequent allocation services the pending frees before using pool capacity.
+Recordings retain their resources through observed completion, including a submission that
+reports device loss after it may have accepted the work. Teardown waits for device idle even
+after loss before releasing outstanding recordings, resources and caches. An inconclusive
+teardown leaves native children available for retry.
+A managed child disposed during teardown is revoked immediately. A successful teardown
+or entry to the next untimed drain releases its native token.
+
+Validation can be off, logging, strict or synchronization validation. The driver callback copies
+diagnostics, and the ABI delivers them outside native locks at blocking call boundaries.
+If a sink is already delivering diagnostics, drains and maps leave messages for a later
+call. A validation sink borrows the message ID, name and UTF-8 text for the duration of delivery. The
+ABI refuses calls into the same device on the delivering thread with `KHAOZ_GPU_REASON_VALIDATION_REENTRY`.
+Calls from a sink defer exit delivery to the next blocking boundary or teardown. Teardown from a sink
+uses the same refusal when the target's delivery is busy. The
+managed candidate logs warnings and errors through the shared pump, which reports a strict
+error at creation, submission or wait. The native error count remains available in every armed mode.
+
+The internal Vulkan candidate uses the existing managed provider slot. The package's public
+registration selects the managed Vulkan provider. The candidate requires the shared native
+package at the engine version and reports the RID and both ABI values when its runtime is
+unavailable. The headless candidate reports `DriverCommandLists=true`,
+`DriverConcurrentCreates=false`, completion fences available and timestamps unavailable.
+
+Product CI tests the driver-free GPU ABI on every RID. A hosted Linux x64 job uses the staged
+shipping binary, native test binaries from the qualified Linux build and managed candidate
+tests from the product build. The tests run with the Khronos validation layer armed and check
+for zero validation errors. The pump's lines would otherwise be discarded, so an armed candidate test
+process prints warnings and errors to the console and a failed zero-error check lists the latest ones. The timeout fixture holds work behind a real timeline semaphore
+so the first wait is inconclusive regardless of driver speed.
+
+The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
+in separate processes with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate` or `control`.
+Each test pins the adapter, verifies the concrete provider and device and counts validation
+errors through device teardown. The lavapipe result gate requires both named passing results
+and the corresponding Vulkan evidence in their TRX outputs. Changes selected by the render segment
+require these two processes. Partial scene scopes can use the verified Linux x64 asset from a
+prior four-RID stage when the native inputs match the scope baseline and the scope selects no native
+projects or tests. The gate always runs the current managed scene and trace tests. A run that builds
+native code also repeats the candidate test against the dedicated ASan and UBSan library and retains
+all three TRX results.
+
+The sanitized `gpu-driver` CTest roster runs on the pinned lavapipe driver with ASan, UBSan and
+LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only
+Mesa, LLVM, loader and validation-layer module suppressions. ASan and UBSan stay fatal in the
+managed golden. Candidate allocation stacks there include managed runtime frames, so suppressing
+those frames could mask native leaks. The golden's Vulkan validation checks for leaked Vulkan
+objects at destruction. Host-memory paths reached only through the managed host have no leak check.
+
+## Audio and image domains
+
 ### Device-free audio mixer
 
 The [audio ABI](include/khaoz/khaoz_audio.h) owns mixer contexts with 16 one-shot voices, four
@@ -313,26 +467,37 @@ RID-specific publish and the `runtimes/<rid>/native` directories for a portable 
 Keep symbols in the stage artifact. Pack verification
 uses an isolated feed outside the checkout.
 
-Product CI selects the native jobs when the interop project or a registered managed native test is selected.
-Each of the four RID jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
+Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
+to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
+`${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
+a cache miss from matching artifacts on a successful Product CI run. A pull request run counts only
+when its head repository is this repository, because a fork's pull request runs the fork's workflow
+and its logged checkout and uploads cannot be trusted. If the stage is unavailable,
+dispatch `product-ci.yml` on the ref to regenerate the artifacts. The release workflow resolves and
+validates the stage before packing. A host-only stage supports development builds and tests.
+
+Product CI selects the native jobs through the native compile scope rows. Each of the four RID
+jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
 CTest JUnit results must include each required case, with no skipped or failed results.
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
+The required GPU roster is independent of CTest registration. Both ABI and driver groups
+must contain cases, and their filters are case-sensitive. Driver-free jobs require the `gpu.Abi.` cases,
+and the staged Vulkan job requires the `gpu.Device.` and `gpu.Wait.` cases.
 The jobs build every optional domain in `areas.txt` in sorted order and validate the package
 against that same domain set.
 `Package: native` assembles and validates the four parts, checks the nupkg against its inventory
-and reports the package and installed runtime sizes. Separate smoke jobs consume the exact
-nupkg version with an empty NuGet cache. The four supported RID jobs require the expected RID,
-ABI, loaded package asset and the packaged notices beside it in both JIT and NativeAOT. The
-Linux JIT smokes check the dynamic loader cache, library directories and `LD_LIBRARY_PATH`
-inside the pinned containers for X11, Wayland, xkbcommon, ALSA, PulseAudio, PipeWire and Vulkan
-libraries immediately before the probe, using the probe's fresh working directory and loader
-environment. The scan skips directories the loader's user cannot
-search and fails if a searchable directory cannot be enumerated. Both smokes
-exercise the entire selected domain set through core queries without initializing domain state.
-The macOS smoke uses a macOS 15 arm64 runner and also checks the portable publish layout.
-The Linux musl smoke requires the typed
-unsupported RID refusal.
+and reports the package and installed runtime sizes. Its receipt records the archive SHA-256
+and source identity. The smoke jobs match the receipt against the downloaded bytes and their
+checkout before restoring the exact version. The smoke runner requires an empty NuGet cache,
+uses its own configuration and clears inherited native search overrides. The four supported
+RID jobs require the expected RID, ABI and packaged binary and notice digests in both JIT and
+NativeAOT. The headless Linux JIT smoke checks the loader cache and system library directories for
+X11, Wayland, xkbcommon, ALSA, PulseAudio, PipeWire and Vulkan immediately before the probe. The
+scan skips directories the loader's user cannot search and fails if a searchable directory cannot be
+enumerated. Core queries exercise library loading without initializing any domain. The macOS smoke uses
+a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
+the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
 includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
 These jobs contribute to `CI passed`.

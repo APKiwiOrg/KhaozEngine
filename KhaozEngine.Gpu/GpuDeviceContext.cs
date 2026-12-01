@@ -60,13 +60,7 @@ namespace KhaozEngine.Gpu
         /// </summary>
         public GpuCapabilities Capabilities { get; }
 
-        /// <summary>
-        /// The graphics driver's multi-threading capabilities, on Direct3D11 only. Null on every other backend, off
-        /// Windows, and when the query failed: those all mean "no answer", and
-        /// <see cref="GpuThreadingDiagnostics.Describe"/> renders them the same way. Read once at device creation
-        /// and logged next to the backend line, so a tester's log answers whether their driver is emulating
-        /// command lists without them reproducing anything. A game debug overlay can surface it too.
-        /// </summary>
+        /// <summary>The threading capabilities supplied by the backend at creation, or null when unavailable.</summary>
         public GpuThreadingCaps? ThreadingCaps { get; }
 
         /// <summary>

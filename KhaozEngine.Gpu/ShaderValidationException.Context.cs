@@ -21,6 +21,7 @@ public sealed partial class ShaderValidationException
             RepairSourcePaths = RepairSourcePaths,
             Set = Set,
             Binding = Binding,
+            Location = Location,
             ElementCount = ElementCount,
             Space = Space,
             ArgumentIndex = ArgumentIndex,

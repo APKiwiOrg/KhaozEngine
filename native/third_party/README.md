@@ -2,16 +2,19 @@
 
 CMake reads vendored sources from the checkout. Each component directory contains its upstream
 license and a file manifest with the archive SHA-256 and the SHA-256 of every retained file.
-Manifest paths are relative to this directory.
+Vendor paths are relative to this directory. Notice manifests and excerpts under `notices/` are relative to `native/`.
 
-| Component | Version | Upstream repository | Archive reference | Commit |
-| --- | --- | --- | --- | --- |
-| doctest | 2.5.0 | https://github.com/doctest/doctest | refs/tags/v2.5.0 | d44d4f6e66232d716af82f00a063759e9d0e50d6 |
-| miniaudio | 0.11.26 | https://github.com/mackron/miniaudio | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 |
-| ogg | 1.3.6+git20260302 | https://github.com/xiph/ogg | 06a5e0262cdc28aa4ae6797627a783b5010440f0 | 06a5e0262cdc28aa4ae6797627a783b5010440f0 |
-| sdl3 | 3.4.20+git20261130 | https://github.com/libsdl-org/SDL | d6467bd8e02db10365ed6cfc9cc830d966d0c943 | d6467bd8e02db10365ed6cfc9cc830d966d0c943 |
-| stb | 2.34 | https://github.com/nothings/stb | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 |
-| vorbis | 1.3.7+git20260803 | https://github.com/xiph/vorbis | 1b75110b5a2754ba1931d82dd83cb822b266a21d | 1b75110b5a2754ba1931d82dd83cb822b266a21d |
+| Component | Version | Upstream repository | Archive reference | Commit | License | Notice |
+| --- | --- | --- | --- | --- | --- | --- |
+| doctest | 2.5.0 | https://github.com/doctest/doctest | refs/tags/v2.5.0 | d44d4f6e66232d716af82f00a063759e9d0e50d6 | MIT | `doctest/LICENSE.txt` |
+| miniaudio | 0.11.26 | https://github.com/mackron/miniaudio | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | MIT-0 | `notices/audio-miniaudio.txt` |
+| ogg | 1.3.6+git20260302 | https://github.com/xiph/ogg | 06a5e0262cdc28aa4ae6797627a783b5010440f0 | 06a5e0262cdc28aa4ae6797627a783b5010440f0 | BSD-3-Clause | `notices/audio-ogg.txt` |
+| sdl3 | 3.4.20+git20261130 | https://github.com/libsdl-org/SDL | d6467bd8e02db10365ed6cfc9cc830d966d0c943 | d6467bd8e02db10365ed6cfc9cc830d966d0c943 | Zlib and bundled licenses | `sdl3/LICENSE.txt, notices/platform.json` |
+| stb | 2.34 | https://github.com/nothings/stb | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 | 6b5799bae8a1fe3792691ef4b72ae26434c3e799 | MIT | `notices/image-stb.txt, notices/ijg.txt` |
+| vma | 3.5.0 | https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator | refs/tags/v3.5.0 | 0f1a757da579831283413295cc7f3b47eb521c77 | MIT | `vma/LICENSE.txt` |
+| volk | 1.4.363 | https://github.com/zeux/volk | refs/tags/vulkan-sdk-1.4.363.0 | 54fc0d7a72887cbfc5b030d26897b2b40ac53fb8 | MIT | `volk/LICENSE.md` |
+| vorbis | 1.3.7+git20260803 | https://github.com/xiph/vorbis | 1b75110b5a2754ba1931d82dd83cb822b266a21d | 1b75110b5a2754ba1931d82dd83cb822b266a21d | BSD-3-Clause and bundled licenses | `notices/audio-vorbis.txt` |
+| vulkan-headers | 1.4.363 | https://github.com/KhronosGroup/Vulkan-Headers | refs/tags/vulkan-sdk-1.4.363.0 | 6802bb4733b63ed5efd3adb308a6c885ef180ea1 | Apache-2.0 OR MIT | `vulkan-headers/LICENSE.md, vulkan-headers/LICENSES/` |
 
 The [Win32 clipboard build-tree patch](../src/platform/windows-sdl.cmake) reports an SDL error
 when Unicode or ANSI text is available and the clipboard stays locked through the open attempts.

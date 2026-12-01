@@ -74,13 +74,16 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             ArgumentNullException.ThrowIfNull(modules);
             ArgumentNullException.ThrowIfNull(program);
-            // slangc cannot emit the float-controls mode, so a precise vertex stage gains it here as the GLSL path does.
-            ReadOnlySpan<byte> vertexSpirv = program.VertexPreciseMath
-                ? SpirvPreciseMath.Declare(program.Vertex.Spirv.ToArray())
-                : program.Vertex.Spirv.Span;
+            ReadOnlySpan<byte> vertexSpirv = program.Vertex.Spirv.Span;
+            ReadOnlySpan<byte> fragmentSpirv = program.Fragment.Spirv.Span;
+            SpirvValidation.RequireLength(vertexSpirv.Length);
+            SpirvValidation.RequireLength(fragmentSpirv.Length);
+            // slangc omits the SPIR-V float-controls mode.
+            if (program.VertexPreciseMath)
+                vertexSpirv = SpirvPreciseMath.Declare(vertexSpirv.ToArray());
             VulkanShaderIdentity identity = VulkanShaderIdentity.Program(program, vertexSpirv);
             ulong vertex = modules.GetOrCreate(vertexSpirv);
-            ulong fragment = modules.GetOrCreate(program.Fragment.Spirv.Span);
+            ulong fragment = modules.GetOrCreate(fragmentSpirv);
             return new VulkanShaderSet(vertex, fragment, identity, program);
         }
 

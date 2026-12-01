@@ -1847,8 +1847,15 @@ measured against.
 ```
 KhaozEngine.Gpu.Vulkan -> KhaozEngine.Gpu      (the only direction, again)
 KhaozEngine.Gpu.Vulkan -> KhaozEngine.Diagnostics   (the probe's one log line, same as the D3D11 instance)
+KhaozEngine.Gpu.Vulkan -> KhaozEngine.Native
 KhaozEngine.Gpu.Vulkan -> Silk.NET.Vulkan(+.Extensions.KHR/.EXT)
 ```
+
+The opt-in headless C++ candidate calls the shared native interop assembly through friend access.
+It supports transfers, staging readback, eligible color mip chains, and single-sample graphics draws
+with color and depth attachments. Compute, timestamps and presentation stay with the managed provider.
+Its checked ABI and staged runtime are documented in [the native package](../native/README.md).
+
 
 Two things differ from the Direct3D 11 instance, and both are worth knowing before reading one package as a
 template for the other.

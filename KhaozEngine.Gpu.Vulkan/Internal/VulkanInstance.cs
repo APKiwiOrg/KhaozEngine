@@ -11,11 +11,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// DECISION V-N1, V-N2 and V-N6: the ONE <c>VkInstance</c> this process ever has, refcounted, created on the
     /// first device and destroyed with the last.
     /// <para>
-    /// <b>THE VERSION IS ASKED FOR RATHER THAN ASSUMED</b> (V-N2):
-    /// <c>apiVersion = min(VK_API_VERSION_1_3, vkEnumerateInstanceVersion())</c>. The incumbent hardcoded
-    /// <c>1.0.0</c> at two sites and never calls <c>vkEnumerateInstanceVersion</c> at all, which is why everything
-    /// past 1.0 has to arrive there as an extension. Here 1.3 is the floor the whole design is built on, so a
-    /// loader below it is turned away by the probe before this type is reached.
+    /// Instance creation asks the loader for its version and requires the Vulkan 1.3 floor.
     /// </para>
     /// <para>
     /// <b>A MISSING LAYER OR EXTENSION IS DROPPED WITH A WARNING outside CI.</b>
@@ -61,8 +57,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary>The instance handle itself.</summary>
         internal Instance Handle { get; }
 
-        /// <summary>The <c>VkApplicationInfo.apiVersion</c> this instance was created with, which is
-        /// <c>min(1.3, loader version)</c> and is therefore 1.3 on every machine that got this far.</summary>
+        /// <summary>The Vulkan API version requested when creating the instance.</summary>
         internal uint ApiVersion { get; }
 
         /// <summary>The requested validation rung. An unavailable layer is dropped during creation.</summary>
@@ -128,33 +123,36 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             }
             catch (Exception ex)
             {
-                // Caught and RENAMED rather than left to escape, because what comes out of the loader here is a
-                // DllNotFoundException or an EntryPointNotFoundException naming a native library, and a tester
-                // who selected this backend reads that as the engine being broken. This is the one failure that
-                // is about the MACHINE rather than about anything the caller did, and the D3D11 package answers
-                // its equivalent with a named PlatformNotSupportedException off a static guard. Vulkan has no
-                // static guard to answer from (V-P1), so the rename happens where the loader actually fails.
+                // Keep the loader's exception type in the diagnostic refusal.
                 RefuseLoaderFailureForTests(ex);
                 throw;
             }
 
-            uint loaderVersion = 0;
-            VulkanResultCodes.Require(vk.EnumerateInstanceVersion(ref loaderVersion),
-                "vkEnumerateInstanceVersion");
-
-            // V-N2's clamp, written as the min it is rather than folded to the constant. The probe has already
-            // refused a loader below the floor, so this always answers 1.3 today, and writing the min anyway is
-            // what keeps the line readable as the decision it implements when somebody moves the floor.
-            uint apiVersion = Math.Min(loaderVersion, VulkanDeviceRequirements.MinimumApiVersion);
+            uint apiVersion;
+            VulkanGlobalEntryPoints globals;
+            delegate* unmanaged<uint*, LayerProperties*, Result> enumerateLayers;
+            try
+            {
+                apiVersion = VulkanInstanceVersion.Require(vk);
+                if (!VulkanGlobalEntryPoints.TryLoad(vk, out var loaded, out string? missing))
+                    throw VulkanBackendProvider.ThisMachineCannot(missing);
+                globals = loaded;
+                enumerateLayers = VulkanGlobalEntryPoints.RequireLayerEnumerator(vk);
+            }
+            catch
+            {
+                vk.Dispose();
+                throw;
+            }
 
             VulkanValidationMode validation = key.Validation;
             IReadOnlyList<string> wantedExtensions = key.Windowed
                 ? VulkanInstanceLayout.WindowedInstanceExtensions(key.Window, validation)
                 : VulkanInstanceLayout.HeadlessInstanceExtensions(validation);
 
-            string[] extensions = Available(wantedExtensions, EnumerateExtensionNames(vk), "instance extension");
+            string[] extensions = Available(wantedExtensions, EnumerateExtensionNames(globals), "instance extension");
             string[] layers = Available(VulkanInstanceLayout.InstanceLayers(validation),
-                EnumerateLayerNames(vk), "instance layer");
+                EnumerateLayerNames(enumerateLayers), "instance layer");
 
             if (VulkanValidation.WantsMessenger(validation) && Array.IndexOf(layers, VulkanValidation.LayerName) < 0)
             {
@@ -162,7 +160,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             }
 
             VulkanInstanceValidation configuration = VulkanInstanceValidation.Select(validation, layers);
-            Instance handle = Create(vk, apiVersion, extensions, layers, configuration.EnabledFeatures.AsSpan());
+            Instance handle = Create(globals, apiVersion, extensions, layers, configuration.EnabledFeatures.AsSpan());
 
             VulkanDebugMessenger? messenger = null;
             try
@@ -191,7 +189,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // vkCreateInstance itself, with everything it needs pinned. The unmanaged string arrays are freed on every
         // path including the throwing one: a failed creation that leaked its own argument list would leak once per
         // failed attempt, and the failed-attempt path is the one a fallback retries.
-        static Instance Create(Vk vk, uint apiVersion, string[] extensions, string[] layers,
+        static Instance Create(VulkanGlobalEntryPoints globals, uint apiVersion, string[] extensions, string[] layers,
             ReadOnlySpan<ValidationFeatureEnableEXT> enabledFeatures)
         {
             nint applicationName = SilkMarshal.StringToPtr("KhaozEngine");
@@ -226,8 +224,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                         enabledLayerCount: (uint)layers.Length,
                         ppEnabledLayerNames: (byte**)layerNames);
 
-                    VulkanResultCodes.Require(vk.CreateInstance(in createInfo, null, out Instance instance),
-                        "vkCreateInstance");
+                    VulkanResultCodes.Require(globals.CreateInstance(in createInfo, out Instance instance),
+                        VulkanGlobalEntryPoints.CreateInstanceName);
                     return instance;
                 }
             }
@@ -260,18 +258,18 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return kept.ToArray();
         }
 
-        static HashSet<string> EnumerateExtensionNames(Vk vk)
+        static HashSet<string> EnumerateExtensionNames(VulkanGlobalEntryPoints globals)
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
 
             uint count = 0;
-            Result counted = vk.EnumerateInstanceExtensionProperties((byte*)null, &count, null);
+            Result counted = globals.EnumerateExtensions(&count, null);
             if ((counted != Result.Success && counted != Result.Incomplete) || count == 0) return names;
 
             var properties = new ExtensionProperties[count];
             fixed (ExtensionProperties* handles = properties)
             {
-                Result filled = vk.EnumerateInstanceExtensionProperties((byte*)null, &count, handles);
+                Result filled = globals.EnumerateExtensions(&count, handles);
                 if (filled != Result.Success && filled != Result.Incomplete) return names;
 
                 for (uint i = 0; i < count; i++)
@@ -283,18 +281,18 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return names;
         }
 
-        static HashSet<string> EnumerateLayerNames(Vk vk)
+        static HashSet<string> EnumerateLayerNames(delegate* unmanaged<uint*, LayerProperties*, Result> enumerate)
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
 
             uint count = 0;
-            Result counted = vk.EnumerateInstanceLayerProperties(&count, null);
+            Result counted = enumerate(&count, null);
             if ((counted != Result.Success && counted != Result.Incomplete) || count == 0) return names;
 
             var properties = new LayerProperties[count];
             fixed (LayerProperties* handles = properties)
             {
-                Result filled = vk.EnumerateInstanceLayerProperties(&count, handles);
+                Result filled = enumerate(&count, handles);
                 if (filled != Result.Success && filled != Result.Incomplete) return names;
 
                 for (uint i = 0; i < count; i++)

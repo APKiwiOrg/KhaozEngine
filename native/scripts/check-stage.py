@@ -7,9 +7,9 @@ import shutil
 import subprocess
 import sys
 
-from native_notices import NOTICE_FILE, render_notices
+from native_notices import MissingVendorNotice, NOTICE_FILE, render_notices
 from native_source import NATIVE, pack_source_identity
-from native_stage import LIBRARIES, domain_set, validate, write_inventory
+from native_stage import LIBRARIES, StageRefusal, domain_set, validate, write_inventory
 
 
 def merge(parts, stage, domains, source, native=NATIVE):
@@ -46,6 +46,10 @@ def main():
         if args.merge_parts:
             merge(args.merge_parts, args.stage, domains, source)
         validate(args.stage, domains, set(LIBRARIES), source)
+    except StageRefusal as error:
+        sys.exit(f"Native stage refused [{error.reason}]: {error}")
+    except MissingVendorNotice as error:
+        sys.exit(f"Native stage refused [KHAOZ_STAGE_MISSING_VENDOR_NOTICE]: {error}")
     except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as error:
         sys.exit(f"Native stage refused: {error}")
     print(f"Verified four-RID native stage: {args.stage}")

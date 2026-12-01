@@ -1,12 +1,14 @@
 """Ship baseline and refusal cases for the production ISA and ELF note checks."""
 
 from pathlib import Path
+import struct
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from native_isa import audit_target_flags
-from native_runtime_floor import linux, tool
+from native_runtime_floor import linux, macos, tool
 
 CASES = {
     "linux-x64": (("-march=x86-64", "-msse2", "-mfpmath=sse", "-m64"),
@@ -105,10 +107,122 @@ class FloorAuditTests(unittest.TestCase):
             with self.subTest(dependency=dependency, glibc=glibc), self.assertRaises(ValueError):
                 self.inspect_linux("linux-x64", dependency=dependency, glibc=glibc)
 
+    def test_linux_requires_libc_beside_an_allowed_extension(self):
+        def imports(*names):
+            return "\n".join(f"(NEEDED) Shared library: [{name}]" for name in names)
+
+        for dependencies in (("libc.so.6", "libpthread.so.0"), ("libpthread.so.0",)):
+            with self.subTest(dependencies=dependencies), patch("native_runtime_floor.tool", side_effect=[
+                    imports(*dependencies), "Version needs section\n Name: GLIBC_2.28", ""]):
+                if "libc.so.6" in dependencies:
+                    self.assertEqual(linux("linux-x64", "fixture.so")["dependencies"], list(dependencies))
+                else:
+                    with self.assertRaises(ValueError):
+                        linux("linux-x64", "fixture.so")
+
+    def test_macos_requires_libsystem_beside_libcxx(self):
+        system = "/usr/lib/libSystem.B.dylib"
+        commands = self.macho_commands()
+        with tempfile.TemporaryDirectory() as temp:
+            library = Path(temp) / "fixture.dylib"
+            library.write_bytes(self.macho_file(commands))
+            self.assertIn(system, macos(library)["dependencies"])
+            library.write_bytes(self.macho_file([commands[0], commands[-1]]))
+            with self.assertRaises(ValueError):
+                macos(library)
+
+    def test_macos_accounts_for_every_dylib_load_directive(self):
+        extension = "/usr/lib/libz.1.dylib"
+        commands = self.macho_commands()
+        with tempfile.TemporaryDirectory() as temp:
+            library = Path(temp) / "fixture.dylib"
+            for command in (0x0c, 0x80000018, 0x8000001f, 0x80000023, 0x20):
+                with self.subTest(command=command):
+                    library.write_bytes(self.macho_file([*commands, self.dylib(command, extension)]))
+                    self.assertIn(extension, macos(library)["dependencies"])
+            library.write_bytes(self.macho_file([*commands, self.dylib(0x0d, "@rpath/fixture.dylib")]))
+            self.assertEqual(macos(library)["dependencies"],
+                             ["/usr/lib/libc++.1.dylib", "/usr/lib/libSystem.B.dylib"])
+            for command in (0x10, 0x8000001c, 0xff):
+                with self.subTest(command=command), self.assertRaises(ValueError):
+                    library.write_bytes(self.macho_file([*commands, self.dylib(command, extension)]))
+                    macos(library)
+
+    def test_macos_checks_the_command_table_envelope(self):
+        baseline = self.macho_commands()
+        with tempfile.TemporaryDirectory() as temp:
+            library = Path(temp) / "fixture.dylib"
+            library.write_bytes(self.macho_file(baseline))
+            self.assertEqual(macos(library)["minimum_os"], "15.0")
+            for fault, image in (
+                ("partial command header", self.macho_file(baseline + [struct.pack("<I", 0x1b)])),
+                ("table beyond EOF", self.macho_file(baseline, size=sum(map(len, baseline)) + 8)),
+                ("too few commands", self.macho_file(baseline, count=len(baseline) - 1)),
+                ("too many commands", self.macho_file(baseline, count=len(baseline) + 1)),
+                ("short command size", self.macho_file(baseline + [struct.pack("<II", 0x1b, 4)])),
+                ("command beyond table", self.macho_file(baseline + [struct.pack("<II", 0x1b, 16)])),
+            ):
+                with self.subTest(fault=fault), self.assertRaises(ValueError):
+                    library.write_bytes(image)
+                    macos(library)
+
+    def test_macos_checks_the_build_version_tool_table(self):
+        baseline = self.macho_commands()
+        with tempfile.TemporaryDirectory() as temp:
+            library = Path(temp) / "fixture.dylib"
+            library.write_bytes(self.macho_file(baseline))
+            self.assertEqual(macos(library)["minimum_os"], "15.0")
+            for malformed in (
+                struct.pack("<4I", 0x32, 16, 1, 15 << 16),
+                struct.pack("<6I", 0x32, 24, 1, 15 << 16, 0, 1),
+                struct.pack("<8I", 0x32, 32, 1, 15 << 16, 0, 0, 3, 1),
+            ):
+                with self.subTest(command=malformed), self.assertRaises(ValueError):
+                    library.write_bytes(self.macho_file([*baseline[:-1], malformed]))
+                    macos(library)
+
+    def test_macos_requires_the_dylib_name_and_nul_inside_the_command(self):
+        extension = "/usr/lib/libz.1.dylib"
+        baseline = self.macho_commands()
+        with tempfile.TemporaryDirectory() as temp:
+            library = Path(temp) / "fixture.dylib"
+            library.write_bytes(self.macho_file([self.dylib(0xc, extension), *baseline]))
+            self.assertIn(extension, macos(library)["dependencies"])
+            for command in (
+                struct.pack("<6I", 0xc, 32, 24, 0, 0, 0) + b"/usr/lib",
+                struct.pack("<6I", 0xc, 24, 24, 0, 0, 0),
+                struct.pack("<4I", 0xc, 16, 8, 0),
+            ):
+                with self.subTest(command=command), self.assertRaises(ValueError):
+                    library.write_bytes(self.macho_file([command, *baseline]))
+                    macos(library)
+
+    @staticmethod
+    def macho_file(commands, *, count=None, size=None):
+        table = b"".join(commands)
+        return struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 6,
+                           len(commands) if count is None else count,
+                           len(table) if size is None else size, 0, 0) + table
+
+    @staticmethod
+    def dylib(command, name):
+        payload = name.encode() + b"\0"
+        payload += bytes(-len(payload) % 8)
+        return struct.pack("<6I", command, 24 + len(payload), 24, 0, 0, 0) + payload
+
+    @classmethod
+    def macho_commands(cls):
+        return [
+            cls.dylib(0xc, "/usr/lib/libc++.1.dylib"),
+            cls.dylib(0xc, "/usr/lib/libSystem.B.dylib"),
+            struct.pack("<8I", 0x32, 32, 1, 15 << 16, 0, 1, 3, 1),
+        ]
+
     @staticmethod
     def inspect_linux(rid, note="", dependency="libc.so.6", glibc="2.28"):
+        dependencies = {"libc.so.6", dependency}
         with patch("native_runtime_floor.tool", side_effect=[
-                f"(NEEDED) Shared library: [{dependency}]",
+                "\n".join(f"(NEEDED) Shared library: [{name}]" for name in sorted(dependencies)),
                 f"Version needs section\n Name: GLIBC_{glibc}", note]):
             return linux(rid, "fixture.so")
 

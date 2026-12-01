@@ -10,12 +10,12 @@ import subprocess
 import tempfile
 import unittest
 
-from native_source import pack_source_identity
+from native_source import NATIVE, pack_source_identity
 from native_notices import MissingVendorNotice
 from native_stage import LIBRARIES
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands
 from qualified_build import verify_build
-from test_native_pack import fixture
+from test_native_pack import fixture, shipping_domains
 
 MERGE = runpy.run_path(str(Path(__file__).with_name("check-stage.py")))["merge"]
 BUILD = runpy.run_path(str(Path(__file__).with_name("build-qualified.py")))["build_qualified"]
@@ -212,18 +212,19 @@ add_library(khaoz_native SHARED core.c "${code}")
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             stage = root / "fixture"
-            entries = fixture(stage)
+            domains = shipping_domains()
+            entries = fixture(stage, domains=domains)
             source = entries["linux-x64"]["source"]
             parts = root / "parts"
             split_fixture_parts(stage, entries, parts)
             assembled = root / "assembled"
-            MERGE(parts, assembled, [], source)
+            MERGE(parts, assembled, domains, source)
             self.assertEqual(json.loads((assembled / "inventory.json").read_text()), entries)
             self.assertTrue((assembled / "THIRD-PARTY-NOTICES.txt").is_file())
             (parts / "khaoz-native-stage-linux-extra").mkdir()
             refused = root / "refused"
             with self.assertRaises(ValueError):
-                MERGE(parts, refused, [], source)
+                MERGE(parts, refused, domains, source)
             self.assertFalse(refused.exists())
 
     def test_selected_domain_notices_follow_qualified_components_per_rid(self):
@@ -232,7 +233,9 @@ add_library(khaoz_native SHARED core.c "${code}")
             native, rid = native_project(root)
             header = native / "include/khaoz/khaoz_core.h"
             header.parent.mkdir(parents=True)
-            header.write_text("#define KHAOZ_NATIVE_ABI_VERSION 5u\n")
+            shutil.copyfile(NATIVE / "include/khaoz/khaoz_core.h", header)
+            (native / "ci").mkdir()
+            shutil.copyfile(NATIVE / "ci/build-recipe.json", native / "ci/build-recipe.json")
             (native / "areas.txt").write_text("core core\nfixture fixture\n")
             notices = native / "notices"
             notices.mkdir()

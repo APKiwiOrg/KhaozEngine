@@ -25,4 +25,22 @@ public enum GpuRecordingStateRefusal
     /// <summary>Refuses Dispatch without a compute pipeline bound in the current recording.
     /// Carries Backend and Command, naming Dispatch.</summary>
     ComputePipelineNotBound,
+
+    /// <summary>Refuses a draw when the pipeline requires a resource set at an unbound slot.</summary>
+    ResourceSetNotBound,
+
+    /// <summary>Refuses a draw when the bound resource set layout differs from the pipeline layout at that slot.</summary>
+    ResourceSetIncompatible,
+
+    /// <summary>Refuses a draw when a vertex input slot required by the pipeline is unbound.</summary>
+    VertexBufferNotBound,
+
+    /// <summary>Refuses an indexed draw when no index buffer is bound.</summary>
+    IndexBufferNotBound,
+
+    /// <summary>Refuses a draw whose vertex or instance fetch exceeds the bound vertex stream.</summary>
+    VertexFetchOutOfRange,
+
+    /// <summary>Refuses same-thread device reentry or teardown from a sink when the target's validation delivery is busy.</summary>
+    ValidationSinkReentry,
 }

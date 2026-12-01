@@ -229,8 +229,8 @@ any more, and plain equality against it asks about a retired token rather than a
 ## The instance, the device and the queue
 
 **One `VkInstance` for the process, refcounted.** The first device creates it, the last one destroys it, and
-every device in between shares it. `VkApplicationInfo.apiVersion` is `min(1.3, vkEnumerateInstanceVersion())`,
-asked rather than assumed. The instance extension list is the whole list: nothing at all on the headless path,
+every device in between shares it. Instance creation requires the loader to report at least Vulkan 1.3 before
+requesting 1.3 in `VkApplicationInfo.apiVersion`. The instance extension list is the whole list: nothing at all on the headless path,
 which is why the golden suite runs on a machine with no display server, plus `VK_EXT_debug_utils` under the
 validation knob. The support probe is deliberately NOT a holder: it creates and destroys its own throwaway
 instance, because it has to answer before any device exists.
@@ -1954,9 +1954,74 @@ pass forever.
 ```
 KhaozEngine.Gpu.Vulkan -> KhaozEngine.Gpu                     (the only direction. Gpu never references a backend package)
 KhaozEngine.Gpu.Vulkan -> KhaozEngine.Diagnostics             (the probe's one log line, same as the D3D11 instance)
+KhaozEngine.Gpu.Vulkan -> KhaozEngine.Native
 KhaozEngine.Gpu.Vulkan -> Silk.NET.Vulkan(+.Extensions.KHR/.EXT)   (its subject matter)
 KhaozEngine.Gpu.Vulkan -> Veldrid*                            (never, asserted two ways)
 ```
+
+The internal headless candidate uses the native GPU domain for buffer and texture transfers,
+samplers, compiled graphics shaders, submission and readback. The candidate uses the
+SPIR-V entry point emitted by the shader build and preserves the managed float-controls
+policy for precise vertex stages. The shared shader request observer sees bundle payloads and
+refused legacy attempts at candidate factory ingress, so the textured scene's bundle-only guard
+covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
+for supported texture formats, validation and runtime requirements.
+
+A candidate write map waits for the staging resource's last submitted use before exposing
+host memory. The wait targets that submission and runs outside the device lock.
+The managed Vulkan write map has no GPU wait, so callers using it must avoid overlapping
+GPU access themselves.
+
+Candidate graphics resource sets create pooled descriptors for direct uniform and read-only
+structured buffer windows, sampled textures and samplers. A uniform layout's per-draw option
+selects a dynamic descriptor. Layout visibility follows
+the declared graphics stages. Both Vulkan providers report the adapter's per-stage storage
+buffer limit through `GpuCapabilities.MaxFragmentStorageBuffers`. Writable descriptors
+require compute support.
+
+Candidate graphics pipeline creation checks the compiled program's bindings against the
+declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering
+formats from its output description and shares a pipeline layout with the same ordered set layouts.
+
+The candidate reports single-sample color and depth attachment usage combinations under
+`GpuCapabilities.AttachmentUsages`. Its graphics pipelines also require one sample. Texture
+creation queues a transparent black color clear or a zero depth and stencil clear over the
+entire attachment. Framebuffers use mip zero and layer zero of their attachments. Deferred
+clears fold into dynamic-rendering load operations and an open pass clears its attachments
+in command order. Color attachments can be copied to staging for readback.
+
+The candidate generates mip levels for single-sample, non-array 2D color textures with sampled
+image usage. A partial or full chain can use `Sampled`, `GenerateMipmaps` or both. The adapter
+must support linear blits and the image's sampled and transfer usages. The candidate reports
+`VulkanFeatureException` with `CandidateFeatureUnavailable` for formats without these features,
+array or cube views and multisampled mip requests. Single-level images and staging textures
+use the shared `GpuTextureTransferArgumentException` with `MipChainRequired`.
+`GenerateMipmaps` preserves mip zero, records a linear blit per remaining level and leaves
+the chain ready for sampling or readback.
+
+The candidate checks the compiled vertex entry point's input locations and numeric types
+during pipeline creation. SPIR-V vertex input array lengths use the default values of scalar
+integer and Boolean specialization expressions. An array length that requires a construct
+outside those expressions throws `VulkanFeatureException` with
+`VulkanFeatureRefusal.VertexInputSpecializationUnsupported` and the specialization feature
+name. The draw requires the streams the entry point uses. Vertex buffers accept byte offsets. Managed index binds start at byte zero and accept either index width.
+Use `DrawIndexed`'s first index to select an index subrange. Both draw forms validate the
+current framebuffer output, resource sets, sampled attachments and required vertex slots.
+
+Vertex offsets and strides must align to the vertex format's component size. On portability
+adapters each matched stream must meet the adapter's stride alignment and cover its matched
+attributes.
+The candidate checks non-indexed vertex windows and both forms' instance windows against
+the bound stream. Indexed vertex values, after applying the signed base vertex, must address
+valid elements in every per-vertex stream. The caller supplies valid indices, including
+indices written by the GPU.
+
+The framebuffer supplies the full viewport and default scissor. Resource set binds are
+deferred until the next draw. An ordinary bind passes a zero offset for each dynamic uniform.
+A nonzero byte offset applies to the set's single dynamic uniform. A transfer into a graphics
+buffer orders the written range after earlier draws on the queue. Geometry buffer, pipeline,
+resource set and framebuffer ownership follows the recording through completion.
+
 
 See [docs/DEPENDENCY-SEAMS.md](../docs/DEPENDENCY-SEAMS.md), "Out-of-package graphics backends", for the
 inverted-edge pattern this package is the second instance of.
@@ -1981,6 +2046,18 @@ where the guard has those values. Mapping-state and staging-usage refusals stay 
 including when consumer code initializes them. Neither source mutation nor a cast of the exposed list can
 change the captured diagnostics.
 
+Both Vulkan providers report `MachineUnsupported` from parameterless `CreateHeadless()` when
+the loader is missing, the version query fails, or the loader cannot meet the Vulkan 1.3 floor.
+The refusal carries `MissingRequirement` and `Probe` for selection and fallback. Frozen settings
+preserve a negative version-query result as `NativeCallFailed` with `Call`, `ResultCode` and
+`ResultToken`. A missing version export or a reported version below 1.3 gives `MachineUnsupported`
+on that path too.
+
+Both creation paths report `MachineUnsupported` if the loader lacks `vkGetInstanceProcAddr`,
+or if the version check succeeds and the loader lacks `vkCreateInstance`,
+`vkEnumerateInstanceExtensionProperties` or `vkEnumerateInstanceLayerProperties`.
+`MissingRequirement` names the missing command. The support probes are independent of layer enumeration.
+
 | Exception and reason | What it refuses | Identifiers |
 |---|---|---|
 | `GpuBufferUsageArgumentException`, `GpuBufferUsageRefusal.UniformBindingCombination` | Refuses a uniform buffer combined with another binding of the same bytes. | `ParamName`, `Usage`, `ConflictingUsage` |
@@ -1995,7 +2072,7 @@ change the captured diagnostics.
 | `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.PhysicalDevicesMissing` | Refuses a native Vulkan loader with no physical devices after the support probe. | `PhysicalDeviceCount` |
 | `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.EligibleDeviceMissing` | Refuses native Vulkan creation when every candidate is ineligible. | `CandidateCount`, `CandidateNames`, `CandidateRejections` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CocoaSurfaceUnsupported` | Refuses Cocoa presentation because the native Vulkan package does not carry the Metal translation layer. | `WindowKind`, `RequiredTranslationLayer`, `RequiredExtension` |
-| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.MachineUnsupported` | Refuses Vulkan creation when the machine support probe reports a missing requirement. | `MissingRequirement`, `Probe`, `DriverPackage` |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.MachineUnsupported` | Refuses Vulkan creation if the machine probe, version check or required global command check fails. | `MissingRequirement` names the missing command when applicable, `Probe`, `DriverPackage` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.WindowKindUnsupported` | Refuses a window kind with no supported Vulkan surface extension. | `WindowKind` |
 | `VulkanDeviceMapException`, `VulkanDeviceMapRefusal.DeadWithoutLossRecord` | Refuses mapping a dead device whose token has no latched driver loss. | `LossReason` |
 | `VulkanDeviceMapException`, `VulkanDeviceMapRefusal.LossLatched` | Refuses mapping after a native device loss was latched. | `LossReason`, `LossSite`, `ResultCode` |
@@ -2003,17 +2080,26 @@ change the captured diagnostics.
 | `VulkanFeatureException`, `VulkanFeatureRefusal.RequiredFeatureMissing` | Refuses a Vulkan device missing a mandatory Vulkan 1.3 feature. | `FeatureName`, `DeviceName` |
 | `VulkanInstanceUnsupportedException`, `VulkanInstanceRefusal.ConfigurationIncompatible` | Refuses acquiring an instance configuration not satisfied by the live process-wide instance. | `LiveWindowed`, `LiveWindowKind`, `LiveValidationMode`, `RequestedWindowed`, `RequestedWindowKind`, `RequestedValidationMode` |
 | `VulkanInstanceStateException`, `VulkanInstanceRefusal.FactoryReturnedNull` | Refuses an instance factory that returns no instance. | No additional identifiers |
-| `VulkanResultException`, `VulkanResultRefusal.NativeCallFailed` | Refuses a native Vulkan call returning a negative result code. | `Call`, `ResultCode`, `ResultToken` |
+| `VulkanResultException`, `VulkanResultRefusal.NativeCallFailed` | Refuses a Vulkan or allocator call returning an error result. | `Call`, `ResultCode`, `ResultToken` |
+| `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceLost` | Refuses a candidate operation after device loss. | `Call`, `ResultCode` |
+| `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses a candidate operation when the device cannot proceed. | `Call` |
+| `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses reuse of a pending candidate fence. | `Call`, `FenceHandle` |
+| `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses candidate windowed creation. | `WindowKind` |
+| `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.MessengerUnavailable` | Refuses validation-enabled CI instance creation without a debug-utils messenger. | `Site` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.LoaderUnavailable` | Refuses native instance creation when the Vulkan loader cannot be resolved. | `LoaderExceptionType`, `Probe` |
-| `ShaderValidationArgumentException`, `ShaderValidationRefusal.SpirvLengthInvalid` | Refuses an empty or unaligned SPIR-V module at shader-cache admission. | `ParamName`, `ByteLength`, `WordBytes` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.SpirvLengthInvalid` | Refuses an incomplete five-word SPIR-V header or a partial word before rewriting or module creation. | `ParamName`, `ByteLength`, `WordBytes` |
 | `VulkanVertexInputException`, `VulkanVertexInputRefusal.InstanceDivisorUnsupported` | Refuses an instance divisor that the enabled Vulkan core vertex input cannot express. | `ParamName`, `InstanceStepRate`, `Slot`, `MaximumStepRate` |
 | `VulkanResourceSetRingException`, `VulkanResourceSetRingRefusal.RingBufferUsedAsStorage` | Refuses a ring-backed uniform buffer through a storage binding that cannot apply its frame base. | `ParamName`, `ElementName`, `Binding`, `ResourceKind` |
 | `VulkanResourceSetRingException`, `VulkanResourceSetRingRefusal.UniformBufferNotRingBacked` | Refuses a Vulkan uniform binding without its required ring. | `ParamName`, `ElementName`, `Binding`, `ActualUsage` |
 | `VulkanBufferBindingException`, `VulkanBufferBindingRefusal.RequiredUsageMissing` | Refuses binding a Vulkan buffer without the required native usage declaration. | `ParamName`, `Usage`, `RequiredUsage`, `Context` |
 | `VulkanBufferCopyException`, `VulkanBufferCopyRefusal.EmptyCopy` | Refuses an empty VkBufferCopy region. | `ParamName`, `ActualValue`, `Side`, `SizeBytes` |
 | `VulkanDescriptorLimitException`, `VulkanDescriptorLimitRefusal.DynamicUniformLimitExceeded` | Refuses a pipeline layout exceeding the device dynamic uniform descriptor limit. | `LimitName`, `RequestedCount`, `Limit`, `SetLayoutCount` |
+| `VulkanDescriptorLimitException`, `VulkanDescriptorLimitRefusal.PipelineDescriptorLimitExceeded` | Refuses a candidate pipeline exceeding a set, descriptor or resource budget. | `LimitName`, `RequestedCount`, `Limit`, `Stage` for per-stage limits |
+| `VulkanFeatureException`, `VulkanFeatureRefusal.ColorAttachmentBlendUnsupported` | Refuses candidate pipeline blending on a color format without blend support. | `FeatureName`, `Format`, `AttachmentIndex` |
 | `VulkanLayoutArgumentException`, `VulkanLayoutRefusal.ImageHandleMissing` | Refuses a layout transition for a staging or null image handle. | `ParamName`, `Image` |
 | `VulkanLayoutStateException`, `VulkanLayoutRefusal.NoSingleLayout` | Refuses querying one layout for a range spanning narrower tracked pieces. | `Image`, `CoveredRangeCount`, `BaseMip`, `MipCount`, `BaseLayer`, `LayerCount` |
 | `VulkanLayoutStateException`, `VulkanLayoutRefusal.PartialOverlap` | Refuses partially overlapping tracked subresource rectangles that neither contain one another. | `Image`, `RequestedBaseMip`, `RequestedMipCount`, `RequestedBaseLayer`, `RequestedLayerCount`, `TrackedBaseMip`, `TrackedMipCount`, `TrackedBaseLayer`, `TrackedLayerCount` |

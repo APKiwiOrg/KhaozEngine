@@ -10,6 +10,9 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDeviceDiagnosticConfi
     GpuEffectiveDiagnosticConfiguration? _diagnosticConfiguration;
     internal VulkanPipelineCacheIdentity? DiagnosticAdapterIdentity { get; private set; }
     internal VulkanValidationMode DiagnosticValidationRequest { get; private set; }
+    internal VulkanValidationPump? EnabledValidationPump =>
+        Instance.ValidationConfiguration.EnabledLayers.Contains(VulkanValidation.LayerName)
+            ? Instance.Messenger?.Pump : null;
     public GpuEffectiveDiagnosticConfiguration DiagnosticConfiguration => _diagnosticConfiguration
         ?? throw new InvalidOperationException("This device did not use explicit frozen diagnostic settings.");
     static string AdapterKey(Vk vk, PhysicalDevice device)

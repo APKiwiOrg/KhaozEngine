@@ -8,6 +8,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-01
 
+- The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
+  The new `KhaozEngine.Native` package supplies ABI 6 binaries for Linux x64 and arm64, macOS arm64
+  and Windows x64. Public GPU refusals identify unavailable native assets, candidate feature and
+  draw-state limits, driver results and validation sink reentry.
+  [Native package](native/README.md)
+- The managed Vulkan diagnostic path enforces the 1.3 floor with a structured refusal.
+  Instance-based global entry point resolution avoids a crash on Vulkan 1.0 loaders.
 - Terrain splat, plain tile ground, relief and hex relief load compiled Slang shaders, including their motion,
   shadow visibility and ambient diffuse variants. Relief programs still load on demand.
   [Shader programs](docs/SHADERS.md#lit-ground)

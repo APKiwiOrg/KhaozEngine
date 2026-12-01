@@ -1,0 +1,56 @@
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %vert "vert" %in_pos %in_tint %instance %position %out_tint
+               OpEntryPoint Fragment %frag "frag" %frag_tint %color
+               OpExecutionMode %frag OriginUpperLeft
+               OpDecorate %in_pos Location 0
+               OpDecorate %in_tint Location 1
+               OpDecorate %instance Location 2
+               OpDecorate %position BuiltIn Position
+               OpDecorate %out_tint Location 0
+               OpDecorate %frag_tint Location 0
+               OpDecorate %color Location 0
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+      %float = OpTypeFloat 32
+       %vec3 = OpTypeVector %float 3
+       %vec4 = OpTypeVector %float 4
+    %in_vec3 = OpTypePointer Input %vec3
+    %in_vec4 = OpTypePointer Input %vec4
+   %out_vec3 = OpTypePointer Output %vec3
+   %out_vec4 = OpTypePointer Output %vec4
+     %in_pos = OpVariable %in_vec3 Input
+    %in_tint = OpVariable %in_vec3 Input
+   %instance = OpVariable %in_vec4 Input
+   %position = OpVariable %out_vec4 Output
+   %out_tint = OpVariable %out_vec3 Output
+  %frag_tint = OpVariable %in_vec3 Input
+      %color = OpVariable %out_vec4 Output
+        %one = OpConstant %float 1
+       %vert = OpFunction %void None %fn
+          %v = OpLabel
+        %pos = OpLoad %vec3 %in_pos
+       %tint = OpLoad %vec3 %in_tint
+       %data = OpLoad %vec4 %instance
+         %dx = OpCompositeExtract %float %data 0
+          %x = OpCompositeExtract %float %pos 0
+          %y = OpCompositeExtract %float %pos 1
+          %z = OpCompositeExtract %float %pos 2
+          %s = OpFAdd %float %x %dx
+       %clip = OpCompositeConstruct %vec4 %s %y %z %one
+        %rgb = OpVectorShuffle %vec3 %data %data 1 2 3
+      %shaded = OpFMul %vec3 %tint %rgb
+               OpStore %position %clip
+               OpStore %out_tint %shaded
+               OpReturn
+               OpFunctionEnd
+       %frag = OpFunction %void None %fn
+          %f = OpLabel
+      %value = OpLoad %vec3 %frag_tint
+          %r = OpCompositeExtract %float %value 0
+          %g = OpCompositeExtract %float %value 1
+          %b = OpCompositeExtract %float %value 2
+       %rgba = OpCompositeConstruct %vec4 %r %g %b %one
+               OpStore %color %rgba
+               OpReturn
+               OpFunctionEnd

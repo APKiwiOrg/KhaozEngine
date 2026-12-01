@@ -4,7 +4,7 @@
 # dotnet command it wraps:
 #
 #   scripts/pack-local-feed.sh              # guard, pack fresh, then replace generated files in <feed>
-#   scripts/pack-local-feed.sh --dry-run    # guard only, print the command it would run
+#   scripts/pack-local-feed.sh --dry-run    # resolve inputs and print the pack destination
 #   PACK_RELEASED_OK=1 scripts/pack-local-feed.sh    # pack anyway over a released version
 #   KHAOZENGINE_FEED=DIR scripts/pack-local-feed.sh  # pack into DIR instead
 #
@@ -87,8 +87,9 @@ esac
 
 if [ "$pack_message_stderr" = 1 ]; then echo "$pack_message" >&2; else echo "$pack_message"; fi
 
-# This tree's local-feed is gitignored, so a fresh checkout or worktree has none, and the nuget.config
-# source the pack's restore reads would not resolve. It is needed even when the output goes elsewhere.
+native_stage=$(python3 -B scripts/resolve-native-stage.py)
+echo "pack-local-feed: verified native stage is $native_stage"
+# The checkout's local-feed must exist for NuGet restore even when the pack output is private.
 mkdir -p local-feed
 echo "pack-local-feed: dotnet pack -c Release -o $feed${*:+ $*}"
 if [ "$dry" = 1 ]; then
@@ -113,7 +114,7 @@ trap cleanup_pack_stage EXIT
 trap 'exit 1' HUP INT TERM
 
 echo "pack-local-feed: building through fresh output $pack_stage"
-sh scripts/pack-packages.sh -c Release "$@" -o "$pack_stage"
+KHAOZ_NATIVE_STAGE=$native_stage sh scripts/pack-packages.sh -c Release "$@" -o "$pack_stage"
 
 pack_count=0
 pack_manifest="$pack_stage/.package-names"

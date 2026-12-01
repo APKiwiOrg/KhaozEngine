@@ -34,6 +34,7 @@
       "name": "linux-x64-asan",
       "inherits": "linux-x64",
       "cacheVariables": {
+        "BUILD_TESTING": true,
         "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer"
       }

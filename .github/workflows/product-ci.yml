@@ -32,7 +32,10 @@ jobs:
       build: ${{ steps.plan.outputs.build }}
       water: ${{ steps.plan.outputs.water }}
       native: ${{ steps.plan.outputs.native }}
+      candidate: ${{ steps.plan.outputs.candidate }}
       native-domains: ${{ steps.native-domains.outputs.domains }}
+      native-matrix: ${{ steps.native-recipe.outputs.matrix }}
+      native-llvm: ${{ steps.native-recipe.outputs.llvm }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,8 +60,11 @@ jobs:
           SCOPE_REASON: ${{ steps.scope.outputs.reason }}
           TESTED: ${{ steps.tested.outputs.reuse }}
           TESTED_RUN: ${{ steps.tested.outputs.run-url }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          SCOPE_EVENT: ${{ github.event_name }}
         run: |
-          plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS")
+          plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
+            --native-base "$PR_BASE" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON")
           echo "$SCOPE_REASON"
           jq . <<< "$plan"
           {
@@ -76,6 +82,7 @@ jobs:
             fi
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
             echo "native=$(jq -r '.native' <<< "$plan")"
+            echo "candidate=$(jq -r '.candidate' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
       - id: native-domains
@@ -85,6 +92,13 @@ jobs:
         run: |
           domains=$(python3 -B native/scripts/check-native-abi.py --list-domains)
           echo "domains=$domains" >> "$GITHUB_OUTPUT"
+      - id: native-recipe
+        name: Read the native build recipe
+        run: |
+          matrix=$(python3 -B native/scripts/native_build_recipe.py shipping)
+          llvm=$(python3 -B native/scripts/native_build_recipe.py linux_verification)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "llvm=$llvm" >> "$GITHUB_OUTPUT"
 
   linux:
     name: Linux x64 product
@@ -167,7 +181,7 @@ jobs:
           mkdir -p obj/ci-product
           plan=obj/ci-product/selection.json
           python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" \
-            --solutions obj/ci-product > "$plan"
+            --include-candidate-gate --solutions obj/ci-product > "$plan"
           echo "test=$(jq -r '.test_roots | length > 0' "$plan")" >> "$GITHUB_OUTPUT"
           for name in sql-catalog sql-accounts sql-server; do
             echo "$name=$(jq -r --arg name "$name" '.overlays | index($name) != null' "$plan")" >> "$GITHUB_OUTPUT"
@@ -190,6 +204,20 @@ jobs:
             printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
             exit 1
           fi
+      - name: Archive native GPU test output
+        if: needs.scope.outputs.candidate == 'true'
+        run: |
+          tar -C KhaozEngine.Gpu.Vulkan.Tests/bin/Release/net10.0 -cf "$RUNNER_TEMP/gpu-managed.tar" .
+          tar -C KhaozEngine.Render.Tests/bin/Release/net10.0 -cf "$RUNNER_TEMP/gpu-render.tar" .
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: needs.scope.outputs.candidate == 'true'
+        with:
+          name: native-gpu-managed
+          path: |
+            ${{ runner.temp }}/gpu-managed.tar
+            ${{ runner.temp }}/gpu-render.tar
+          if-no-files-found: error
+          retention-days: 1
       - name: 'Test: product'
         if: steps.plan.outputs.test == 'true'
         run: bash scripts/ci-product-test.sh product
@@ -291,22 +319,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - rid: osx-arm64
-            runner: macos-26
-            preset: macos-arm64
-          - rid: win-x64
-            runner: windows-2025
-            preset: windows-x64
-          - rid: linux-x64
-            runner: ubuntu-24.04
-            preset: linux-x64
-            image: quay.io/pypa/manylinux_2_28_x86_64@sha256:55a36963bc0504cdf004011001c1072306402f0b8b83be5a5eba7068f93eec53
-          - rid: linux-arm64
-            runner: ubuntu-24.04-arm
-            preset: linux-arm64
-            image: quay.io/pypa/manylinux_2_28_aarch64@sha256:126d9eea9d6b1717f3e17b2b3ac51da04ef159a5f935dac36fe92d621dc8f246
+      matrix: ${{ fromJSON(needs.scope.outputs.native-matrix) }}
     env:
       BUILD_DIR: native/out/build/${{ matrix.preset }}
       DOMAINS: ${{ needs.scope.outputs.native-domains }}
@@ -319,6 +332,10 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+      - id: tools
+        name: Install and verify recipe build tools
+        shell: bash
+        run: python -B native/scripts/install-build-tools.py "$RID" "$RUNNER_TEMP/native-build-tools" >> "$GITHUB_OUTPUT"
       - name: Provision pinned Linux build image
         if: runner.os == 'Linux'
         shell: bash
@@ -332,17 +349,24 @@ jobs:
         shell: bash
         env:
           IMAGE: ${{ matrix.image }}
+          BUILD_PYTHON: ${{ matrix.python }}
+          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
         run: |
-          docker run --rm --network none --pull never -i -v "$PWD:/src" -w /src/native -e RID -e PRESET -e DOMAINS \
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -e RID -e PRESET -e DOMAINS -e BUILD_PYTHON -e CMAKE_EXE -e CTEST_EXE -e NINJA_EXE \
             khaoz-native-manylinux bash -euxo pipefail -s <<'OFFLINE'
           for tool in pkg-config pkgconf; do
             while executable=$(type -P "$tool"); do mv -- "$executable" "$executable.disabled"; done
             if command -v "$tool"; then exit 1; fi
           done
           build="$PWD/out/build/$PRESET"
-          /opt/python/cp312-cp312/bin/python -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS"
+          "$BUILD_PYTHON" -B scripts/build-qualified.py "$RID" "$PRESET" "$build" --domains="$DOMAINS" \
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
           cd "$build/source/native"
-          ctest --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
+          "$CTEST_EXE" -LE gpu-driver --preset "$PRESET" --test-dir "$build" --no-tests=error --output-junit "$build/ctest.xml"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             platform_probe="$build/src/platform/tests/khaoz_native_sdl_dependency_probe"
             platform_deps=$(readelf -d "$platform_probe")
@@ -352,7 +376,7 @@ jobs:
               echo "::error::Unexpected SDL probe dependencies: $unexpected"
               exit 1
             fi
-            /opt/python/cp312-cp312/bin/python -B scripts/report-sdl-build.py "$build" --rid "$RID"
+            "$BUILD_PYTHON" -B scripts/report-sdl-build.py "$build" --rid "$RID"
           fi
           OFFLINE
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
@@ -366,16 +390,20 @@ jobs:
           python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/tests/khaoz_native_tests"
       - name: Build and test macOS
         if: runner.os == 'macOS'
+        shell: bash
         env:
           KE_NATIVE_COCOA_WARP_TESTS: '1'
-        shell: bash
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
         run: |
-          python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS"
+          python3 -B native/scripts/build-qualified.py "$RID" "$PRESET" "$BUILD_DIR" --domains="$DOMAINS" \
+            --cmake "$CMAKE_EXE" --ninja "$NINJA_EXE"
           build="$PWD/$BUILD_DIR"
-          (cd "$build/source/native" && ctest --preset "$PRESET" --test-dir "$build" -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
+          (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -LE gpu-driver -E '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest.xml")
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
-            (cd "$build/source/native" && ctest --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
+            (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
             KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/tests/khaoz_native_tests" \
               --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiDesktopDriver
             KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/tests/khaoz_native_tests" \
@@ -385,26 +413,32 @@ jobs:
             KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/tests/khaoz_native_tests" \
               --khaoz-expect-cases=1 --test-suite=platform --test-case=CocoaGestureDelivery
             otool -L "$build/src/platform/tests/khaoz_native_sdl_dependency_probe"
-            ninja -C "$build" -t commands khaoz_native_sdl_dependency_probe | tail -1
+            "$NINJA_EXE" -C "$build" -t commands khaoz_native_sdl_dependency_probe | tail -1
           fi
           sh native/scripts/stage-library.sh "$BUILD_DIR" "$RID" "$RUNNER_TEMP/native-stage" "${ImageOS:?} ${ImageVersion:?}"
       - name: Build and test Windows
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          CC: cl
-          CXX: cl
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+          MSVC_ARCH: ${{ matrix.msvc_arch }}
+          MSVC_COMPONENT: ${{ matrix.msvc_component }}
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          CTEST_EXE: ${{ steps.tools.outputs.ctest }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
-            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS"
+            -requires $env:MSVC_COMPONENT -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch $env:MSVC_ARCH -HostArch $env:MSVC_ARCH -SkipAutomaticLocation
+          python -B native/scripts/build-qualified.py $env:RID $env:PRESET $env:BUILD_DIR "--domains=$env:DOMAINS" `
+            --cmake $env:CMAKE_EXE --ninja $env:NINJA_EXE
           $build = Join-Path $PWD $env:BUILD_DIR
           $ctestResults = Join-Path $build "ctest.xml"
           Push-Location (Join-Path $build "source/native")
-          ctest --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
+          & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS"
 
@@ -414,12 +448,29 @@ jobs:
             & (Join-Path $build "tests/khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32IconPair
             & (Join-Path $build "tests/khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32ClipboardContention
             dumpbin /NOLOGO /DEPENDENTS (Join-Path $build "src/platform/tests/khaoz_native_sdl_dependency_probe.exe")
-            ninja -C $build -t commands khaoz_native_sdl_dependency_probe | Select-Object -Last 1
+            & $env:NINJA_EXE -C $build -t commands khaoz_native_sdl_dependency_probe | Select-Object -Last 1
           }
 
           $env:KhaozNativePython = 'python'
           $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
           & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
+      - name: 'Test: native GPU ABI'
+        shell: bash
+        run: python -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest-gpu-abi
+      - name: Archive Linux GPU fixtures
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          tar -C "$BUILD_DIR" -cf "$RUNNER_TEMP/gpu-native.tar" \
+            khaoz_native_gpu_tests libkhaoz_gpu_wait_fixture.so gpu-ctest/CTestTestfile.cmake \
+            libkhaoz_gpu_partial_fixture.so libkhaoz_native_stale_abi_fixture.so
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: matrix.rid == 'linux-x64'
+        with:
+          name: native-gpu-fixtures-linux-x64
+          path: ${{ runner.temp }}/gpu-native.tar
+          if-no-files-found: error
+          retention-days: 1
       - name: Record SDL compile inputs and verify qualified vendor bytes
         shell: bash
         run: |
@@ -474,7 +525,7 @@ jobs:
           version=$(dotnet msbuild native/KhaozEngine.Native.csproj -getProperty:KhaozEngineVersion)
           dotnet pack native/KhaozEngine.Native.csproj -c Release -p:KhaozNativeStage="$stage" -o "$output/feed"
           python3 -B native/scripts/check-native-package.py "$output/feed/KhaozEngine.Native.$version.nupkg" "$stage" "$version" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
+            --receipt "$output/receipt.json" | tee -a "$GITHUB_STEP_SUMMARY"
           cp "$stage/inventory.json" "$output/"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -516,6 +567,14 @@ jobs:
         with:
           name: khaoz-native-package
           path: ${{ runner.temp }}/native-package
+      - name: Verify native package receipt
+        shell: bash
+        run: |
+          package="$RUNNER_TEMP/native-package"
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" -B native/scripts/check-native-package.py "$package/feed/KhaozEngine.Native.$KHAOZ_NATIVE_VERSION.nupkg" \
+            --verify-receipt "$package/receipt.json"
       - name: Verify macOS smoke host
         if: runner.os == 'macOS'
         shell: bash
@@ -570,6 +629,14 @@ jobs:
         with:
           name: khaoz-native-package
           path: ${{ runner.temp }}/native-package
+      - name: Verify native package receipt
+        shell: bash
+        run: |
+          package="$RUNNER_TEMP/native-package"
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" -B native/scripts/check-native-package.py "$package/feed/KhaozEngine.Native.$KHAOZ_NATIVE_VERSION.nupkg" \
+            --verify-receipt "$package/receipt.json"
       - name: 'Test: UnsupportedRid on Linux musl'
         shell: bash
         env:
@@ -582,6 +649,186 @@ jobs:
             -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
             -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" sh native/smoke/run.sh linux-musl-x64 unsupported /out
 
+  native-gpu-linux-x64:
+    name: 'Test: native-gpu-linux-x64'
+    needs: [scope, linux, native-build]
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.linux.result == 'success' &&
+          needs.scope.outputs.reuse == 'false' && needs.scope.outputs.candidate == 'true' &&
+          (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 20
+    env:
+      KE_NATIVE_TESTS: '1'
+      KE_GPU_TESTS: '1'
+      KE_VULKAN_DEVICE: llvmpipe
+      KE_VULKAN_VALIDATION: '1'
+      CC: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
+      CXX: ${{ fromJSON(needs.scope.outputs.native-llvm).cxx }}
+      CLANG_RUNTIME_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).runtime_package }}
+      SANITIZER_PRESET: ${{ fromJSON(needs.scope.outputs.native-llvm).preset }}
+      SANITIZER_DOMAINS: ${{ fromJSON(needs.scope.outputs.native-llvm).scene_domains }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.1
+        if: needs.scope.outputs.native == 'true'
+        with:
+          name: khaoz-native-stage-linux-x64
+          path: ${{ runner.temp }}/native-stage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.1
+        if: needs.scope.outputs.native == 'true'
+        with:
+          name: native-gpu-fixtures-linux-x64
+          path: ${{ runner.temp }}/gpu-artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.1
+        with:
+          name: native-gpu-managed
+          path: ${{ runner.temp }}/gpu-artifacts
+      - name: Resolve unchanged native stage
+        if: needs.scope.outputs.native == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          XDG_CACHE_HOME: ${{ runner.temp }}
+        run: |
+          stage=$(python3 -B scripts/resolve-native-stage.py)
+          echo "KHAOZ_GPU_STAGE=$stage" >> "$GITHUB_ENV"
+      - name: Select current native stage
+        if: needs.scope.outputs.native == 'true'
+        run: echo "KHAOZ_GPU_STAGE=$RUNNER_TEMP/native-stage" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/lavapipe-debs
+          key: lavapipe-noble-amd64-${{ hashFiles('native/scripts/lavapipe-packages.txt') }}
+      - name: Install pinned driver and validation layer
+        run: sh native/scripts/ci-install-lavapipe.sh
+      - name: 'Test: native GPU CTest'
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          native="$RUNNER_TEMP/gpu-native"
+          mkdir -p "$native"
+          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-native.tar" -C "$native"
+          mv "$native/gpu-ctest/CTestTestfile.cmake" "$native"
+          export LD_LIBRARY_PATH="$KHAOZ_GPU_STAGE/lib/linux-x64"
+          ctest --test-dir "$native" --timeout 300 --no-tests=error --output-on-failure --output-junit "$native/ctest.xml"
+          python3 -B native/scripts/check-required-tests.py "$native/ctest.xml" --suite ctest-gpu
+      - name: 'Test: managed GPU candidate'
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          managed="$RUNNER_TEMP/gpu-managed"
+          results="$RUNNER_TEMP/gpu-results"
+          mkdir -p "$managed" "$results"
+          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-managed.tar" -C "$managed"
+          project=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
+          dotnet msbuild "$project" -target:StageNativeAssets -property:TargetDir="$managed/" \
+            -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$KHAOZ_GPU_STAGE/lib/linux-x64"
+          tests="$managed/KhaozEngine.Gpu.Vulkan.Tests.dll"
+          export KE_GPU_PARTIAL_NATIVE_LIBRARY="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_partial_fixture.so"
+          export KE_GPU_STALE_NATIVE_LIBRARY="$RUNNER_TEMP/gpu-native/libkhaoz_native_stale_abi_fixture.so"
+          dotnet vstest "$tests" '/TestCaseFilter:Category=Native&VulkanFixture!=Required' \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=managed.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/managed.trx" --suite managed-gpu
+          KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so" \
+            dotnet vstest "$tests" '/TestCaseFilter:Category=Native&VulkanFixture=Required' \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=wait.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/wait.trx" --suite managed-gpu-wait
+      - name: Stage the candidate for the current render tests
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          mkdir -p "$render" "$results"
+          tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-render.tar" -C "$render"
+          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          dotnet msbuild "$project" -target:StageNativeAssets -property:TargetDir="$render/" \
+            -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$KHAOZ_GPU_STAGE/lib/linux-x64"
+      - name: 'Test: native GPU scene preflight'
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so" \
+            dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName=KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage' \
+            "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-preflight.trx'
+          python3 -B native/scripts/check-required-tests.py "$results/render-preflight.trx" --suite managed-gpu-render
+
+      - name: 'Test: textured Vulkan golden on the control and candidate'
+        env:
+          KE_GRAPHICS_BACKEND: vulkan-native
+          KE_VULKAN_VALIDATION: sync
+          KE_UPDATE_GOLDENS: '0'
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          for provider in control candidate; do
+            KE_VULKAN_TEXTURED_GOLDEN_PROVIDER="$provider" KE_GOLDEN_EVIDENCE_DIR="$results/$provider" \
+              dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+              '/TestCaseFilter:FullyQualifiedName~Golden3D_TexturedMesh' \
+              "/ResultsDirectory:$results" \
+              "/Logger:trx;LogFileName=textured-$provider.trx" '/Logger:console;verbosity=detailed'
+            python3 -B native/scripts/check-required-tests.py "$results/textured-$provider.trx" \
+              --suite "vulkan-textured-$provider"
+          done
+      - name: Install and verify recipe build tools
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          python3 -B native/scripts/install-build-tools.py linux-x64 "$RUNNER_TEMP/native-build-tools" --github-path "$GITHUB_PATH"
+      - name: Build native GPU sanitizer binaries
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          sudo apt-get -o Acquire::Retries=6 install -y --no-install-recommends "$CC" "$CLANG_RUNTIME_PACKAGE"
+          cd native
+          cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$SANITIZER_DOMAINS"
+          cmake --build --preset "$SANITIZER_PRESET"
+      - name: 'Test: sanitized native GPU resource lifetimes'
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          sh native/scripts/test-sanitized-gpu-driver.sh "$PWD/native/out/build/$SANITIZER_PRESET" \
+            "$RUNNER_TEMP/gpu-results/sanitized-gpu-driver.xml"
+      - name: 'Test: textured Vulkan golden with ASan and UBSan'
+        if: needs.scope.outputs.native == 'true'
+        env:
+          KE_GRAPHICS_BACKEND: vulkan-native
+          KE_VULKAN_VALIDATION: sync
+          KE_UPDATE_GOLDENS: '0'
+          KE_VULKAN_TEXTURED_GOLDEN_PROVIDER: candidate
+        run: |
+          render="$RUNNER_TEMP/gpu-render"
+          results="$RUNNER_TEMP/gpu-results"
+          project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+          sanitized="$PWD/native/out/build/$SANITIZER_PRESET"
+          dotnet msbuild "$project" -target:StageNativeAssets -property:TargetDir="$render/" \
+            -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$sanitized"
+          cmp "$sanitized/libkhaoz_native.so" "$render/runtimes/linux-x64/native/libkhaoz_native.so"
+          asan="$("$CC" -print-file-name=libclang_rt.asan-x86_64.so)"
+          test -f "$asan"
+          # Managed frames make host leak suppressions too broad, so managed-only host-memory paths lack a leak check.
+          # Golden validation checks Vulkan objects. The sanitized driver CTest checks native host memory.
+          LD_PRELOAD="$asan" ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
+            KE_GOLDEN_EVIDENCE_DIR="$results/sanitized" dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName~Golden3D_TexturedMesh' \
+            "/ResultsDirectory:$results" \
+            '/Logger:trx;LogFileName=textured-sanitized.trx' '/Logger:console;verbosity=detailed'
+          python3 -B native/scripts/check-required-tests.py "$results/textured-sanitized.trx" \
+            --suite vulkan-textured-candidate
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: vulkan-textured-results
+          path: |
+            ${{ runner.temp }}/gpu-results/textured-*.trx
+            ${{ runner.temp }}/gpu-results/sanitized-gpu-driver.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
   native-lint:
     name: 'Test: native-lint'
     needs: scope
@@ -590,9 +837,13 @@ jobs:
     timeout-minutes: 90
     env:
       DOMAINS: ${{ needs.scope.outputs.native-domains }}
-      CLANG: clang-18
-      CC: clang-18
-      CXX: clang++-18
+      CLANG: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
+      CC: ${{ fromJSON(needs.scope.outputs.native-llvm).cc }}
+      CXX: ${{ fromJSON(needs.scope.outputs.native-llvm).cxx }}
+      CLANG_FORMAT_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).format_package }}
+      CLANG_TIDY_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).tidy_package }}
+      CLANG_RUNTIME_PACKAGE: ${{ fromJSON(needs.scope.outputs.native-llvm).runtime_package }}
+      SANITIZER_PRESET: ${{ fromJSON(needs.scope.outputs.native-llvm).preset }}
       ASAN_OPTIONS: detect_leaks=1
       UBSAN_OPTIONS: halt_on_error=1
     steps:
@@ -604,6 +855,10 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - id: tools
+        name: Install and verify recipe build tools
+        run: |
+          python3 -B native/scripts/install-build-tools.py linux-x64 "$RUNNER_TEMP/native-build-tools" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Provision pinned sanitizer image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -611,16 +866,27 @@ jobs:
           context: native
           file: native/ci/sanitizer.Dockerfile
           build-contexts: host-ca=/etc/ssl/certs
-          build-args: DOMAINS=${{ env.DOMAINS }}
+          build-args: |
+            DOMAINS=${{ env.DOMAINS }}
+            CC=${{ env.CC }}
+            CLANG_RUNTIME_PACKAGE=${{ env.CLANG_RUNTIME_PACKAGE }}
+            CLANG_FORMAT_PACKAGE=${{ env.CLANG_FORMAT_PACKAGE }}
+            CLANG_TIDY_PACKAGE=${{ env.CLANG_TIDY_PACKAGE }}
           tags: khaoz-native-sanitizer
           load: true
           cache-from: type=gha,scope=native-lint
           cache-to: type=gha,mode=max,scope=native-lint
       - name: Check and test native sources offline
+        env:
+          BUILD_TOOLS: ${{ runner.temp }}/native-build-tools
+          CMAKE_EXE: ${{ steps.tools.outputs.cmake }}
+          NINJA_EXE: ${{ steps.tools.outputs.ninja }}
         run: |
-          docker run --rm --network none --pull never -i -v "$PWD:/src" -w /src/native \
-            -e CC -e CXX -e CLANG -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS \
+          docker run --rm --network none --pull never -i -v "$PWD:/src" -v "$BUILD_TOOLS:$BUILD_TOOLS:ro" -w /src/native \
+            -e CC -e CXX -e CLANG -e DOMAINS -e ASAN_OPTIONS -e UBSAN_OPTIONS -e SANITIZER_PRESET \
+            -e CMAKE_EXE -e NINJA_EXE \
             khaoz-native-sanitizer bash -euxo pipefail -s <<'OFFLINE'
+          export PATH="$(dirname "$CMAKE_EXE"):$(dirname "$NINJA_EXE"):$PATH"
           git config --global --add safe.directory /src
           git -C /src rev-parse --verify HEAD
           if command -v pkg-config || command -v pkgconf; then exit 1; fi
@@ -630,6 +896,7 @@ jobs:
           python3 -B scripts/test_floor_audit.py
           python3 -B scripts/test_stage_qualification.py
           python3 -B scripts/test_native_ci.py
+          python3 -B scripts/test_native_build_tools.py
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             wayland-scanner --version
             dpkg-query -W libwayland-bin libwayland-dev
@@ -637,20 +904,21 @@ jobs:
             cmake -S src/platform/tests/pkg-config-isolation -B out/build/pkg-config-isolation -G Ninja \
               -DPKG_CONFIG_EXECUTABLE=/opt/native-tools/pkg-config-fixture/pkgconf
           fi
-          cmake --preset linux-x64-asan -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
-          python3 scripts/check-vendored-includes.py -p out/build/linux-x64-asan
+          cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
+          python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET"
           git ls-files -z -- \
             'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --
           python3 -c '
           import json
+          import os
           from pathlib import Path
           import sys
           sys.path.insert(0, "scripts")
           from native_compile_sources import is_sdl_generated_source
 
           vendor = Path("third_party").resolve()
-          build = Path("out/build/linux-x64-asan").resolve()
+          build = (Path("out/build") / os.environ["SANITIZER_PRESET"]).resolve()
           commands = json.loads((build / "compile_commands.json").read_text())
           sources = set()
           for command in commands:
@@ -660,10 +928,11 @@ jobs:
                   sources.add(source)
           for source in sorted(sources):
               print(source)
-          ' | xargs -n 1 -P 4 clang-tidy -quiet -p out/build/linux-x64-asan --config-file="$PWD/.clang-tidy"
-          cmake --build --preset linux-x64-asan
-          ctest --preset linux-x64-asan --no-tests=error --output-junit "$PWD/out/build/linux-x64-asan/ctest.xml"
-          python3 -B scripts/check-required-tests.py out/build/linux-x64-asan/ctest.xml --suite ctest "--domains=$DOMAINS"
+          ' | xargs -n 1 -P 4 clang-tidy -quiet -p "out/build/$SANITIZER_PRESET" --config-file="$PWD/.clang-tidy"
+          cmake --build --preset "$SANITIZER_PRESET"
+          ctest -LE gpu-driver --preset "$SANITIZER_PRESET" --no-tests=error --output-junit "$PWD/out/build/$SANITIZER_PRESET/ctest.xml"
+          python3 -B scripts/check-required-tests.py "out/build/$SANITIZER_PRESET/ctest.xml" --suite ctest "--domains=$DOMAINS"
+          python3 -B scripts/check-required-tests.py "out/build/$SANITIZER_PRESET/ctest.xml" --suite ctest-gpu-abi
           sh scripts/refresh-third-party.sh --check
           OFFLINE
       - name: 'Test: native pack contract'
@@ -678,7 +947,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported]
+    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -693,10 +962,11 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: >-
-            ${{ needs.scope.result == 'success' && format('{0} {1} {2}',
+            ${{ needs.scope.result == 'success' && format('{0} {1} {2} {3}',
                 needs.scope.outputs.reuse == 'true' && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false') && 'water-arm64' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-lint native-pack native-smoke native-smoke-unsupported' || '') || '' }}
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-lint native-pack native-smoke native-smoke-unsupported' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64' || '') || '' }}
           full: ${{ needs.scope.result == 'success' && needs.scope.outputs.reuse == 'true' && 'false' || needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           scope-reason: ${{ needs.scope.outputs.reason }}

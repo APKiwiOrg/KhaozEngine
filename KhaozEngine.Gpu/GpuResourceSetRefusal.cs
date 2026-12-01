@@ -17,4 +17,10 @@ public enum GpuResourceSetRefusal
     StagingTextureCannotBind,
     /// <summary>Refuses a texture lacking the usage required by the layout binding.</summary>
     TextureUsageMissing,
+    /// <summary>Refuses a buffer without the usage required by its descriptor.</summary>
+    BufferUsageMissing,
+    /// <summary>Refuses a buffer offset that does not satisfy the adapter's descriptor alignment.</summary>
+    BufferOffsetMisaligned,
+    /// <summary>Refuses a buffer window larger than the adapter can expose through a descriptor.</summary>
+    BufferWindowExceedsDescriptorLimit,
 }

@@ -10,7 +10,6 @@ macro fails the check instead of hiding an include.
 
 import argparse
 import codecs
-import json
 import os
 import re
 import shlex
@@ -19,6 +18,9 @@ import sys
 import tempfile
 from functools import lru_cache
 from pathlib import Path
+
+from compile_commands import read_compile_commands
+from native_isa import INDIRECT_OPTION_PREFIXES, audit_clang_pch, cmake_target_directory
 
 
 LINEMARKER = re.compile(rb'^#\s+\d+\s+"((?:\\.|[^"\\])*)"((?:\s+\d+)*)\s*$')
@@ -221,25 +223,64 @@ def check_linemarkers(lines, directory, source, vendor):
     return not reported
 
 
+def vendor_pch_generation(entry):
+    options = iter(compile_arguments(entry)[1:])
+    emits_pch = False
+    for option in options:
+        if option == "-Xclang":
+            emits_pch |= audit_clang_pch(entry, options) == "-emit-pch"
+        elif option.startswith(("@", *INDIRECT_OPTION_PREFIXES)):
+            raise ValueError(f"{entry['file']}: unexpected compiler forwarding option {option!r}")
+    return emits_pch
+
+
+def first_party_entries(entries, build, vendor):
+    commands = []
+    vendored_targets = set()
+    first_party_targets = set()
+    for entry in entries:
+        directory = (build / entry["directory"]).resolve()
+        source = (directory / entry["file"]).resolve()
+        target = cmake_target_directory(entry)
+        commands.append((entry, directory, source, target))
+        if target is None:
+            continue
+        if source.is_relative_to(vendor):
+            vendored_targets.add(target)
+        elif source.name != "cmake_pch.hxx.cxx" or source != (target / source.name).resolve():
+            first_party_targets.add(target)
+
+    vendor_only = vendored_targets - first_party_targets
+    for entry, directory, source, target in commands:
+        if source.is_relative_to(vendor):
+            continue
+        if target in vendor_only and source.name == "cmake_pch.hxx.cxx" and vendor_pch_generation(entry):
+            continue
+        yield entry, directory, source
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-p", required=True, type=Path, metavar="BUILD_DIR")
-    build = parser.parse_args().p.resolve()
+    parser.add_argument("--list-first-party", action="store_true", help="Print NUL-delimited sources for clang-tidy")
+    args = parser.parse_args()
+    build = args.p.resolve()
     vendor = (Path(__file__).resolve().parents[1] / "third_party").resolve()
 
     subject = build / "compile_commands.json"
     try:
-        entries = json.loads(subject.read_text(encoding="utf-8"))
+        entries = list(first_party_entries(read_compile_commands(subject.read_bytes()), build, vendor))
+        if not entries:
+            raise ValueError("compilation database contains no first-party translation units")
+        if args.list_first_party:
+            for source in sorted({source for _, _, source in entries}):
+                sys.stdout.write(str(source) + "\0")
+            return 0
+
         failed = False
-        checked = 0
         macro_sets = {}
-        for entry in entries:
-            directory = (build / entry["directory"]).resolve()
-            source = (directory / entry["file"]).resolve()
-            if source.is_relative_to(vendor):
-                continue
+        for entry, directory, source in entries:
             subject = source
-            checked += 1
             flags = (directory, Path(entry["file"]).suffix, tuple(own_options(entry)))
             if flags not in macro_sets:
                 macro_sets[flags] = check_predefined_macros(entry, directory)
@@ -248,8 +289,6 @@ def main():
                     failed = True
             if not check_translation_unit(entry, directory, source, vendor):
                 failed = True
-        if checked == 0:
-            raise ValueError("compilation database contains no first-party translation units")
     except (OSError, KeyError, TypeError, ValueError) as error:
         print(f"{subject}: {error}", file=sys.stderr)
         return 1

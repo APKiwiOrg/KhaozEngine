@@ -401,6 +401,9 @@ jobs:
           $env:KhaozNativePython = 'python'
           $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
           & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
+      - name: Verify production physics compile options
+        shell: bash
+        run: python -B native/scripts/check-physics-build-flags.py "$RID" "$BUILD_DIR/qualified-compile-commands.json"
       - name: 'Test: native GPU ABI'
         shell: bash
         run: python -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest-gpu-abi
@@ -420,6 +423,8 @@ jobs:
           retention-days: 1
       - name: 'Test: managed native'
         shell: bash
+        env:
+          KE_NATIVE_PHYSICS: '1'
         run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -798,27 +803,24 @@ jobs:
           sh native/scripts/refresh-third-party.sh --check
           python3 native/scripts/check-native-abi.py --source
           python3 native/scripts/test_native_abi.py
+          python3 -B native/scripts/test_physics_build_flags.py
+          python3 -B native/scripts/test_physics_fp_scope.py
+          python3 -B native/scripts/test_vendored_includes.py
           python3 -B native/scripts/test_floor_audit.py
           python3 -B native/scripts/test_stage_qualification.py
           python3 -B native/scripts/test_native_ci.py
           python3 -B native/scripts/test_native_build_tools.py
       - name: Check first-party compile commands and sources
+        shell: bash
         working-directory: native
         run: |
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET"
+          python3 -B scripts/check-physics-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json"
           git ls-files -z -- 'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --
-          python3 -c '
-          import json
-          import os
-          from pathlib import Path
-          vendor = Path("third_party").resolve()
-          commands = json.loads((Path("out/build") / os.environ["SANITIZER_PRESET"] / "compile_commands.json").read_text())
-          for source in sorted({Path(c["file"]).resolve() for c in commands}):
-              if not source.is_relative_to(vendor):
-                  print(source)
-          ' | xargs -n 1 -P 4 clang-tidy -quiet -p "out/build/$SANITIZER_PRESET" --config-file="$PWD/.clang-tidy"
+          python3 -B scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --list-first-party |
+            xargs -0 -n 1 -P 4 clang-tidy -quiet -p "out/build/$SANITIZER_PRESET" --config-file="$PWD/.clang-tidy"
       - name: Test with ASan and UBSan
         working-directory: native
         env:

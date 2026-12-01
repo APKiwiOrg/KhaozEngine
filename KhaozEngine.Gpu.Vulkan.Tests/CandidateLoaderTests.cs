@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using Silk.NET.Core.Loader;
 using Xunit;
@@ -15,7 +16,7 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    const uint ExpectedAbi = 6;
+    const uint ExpectedAbi = KhaozNative.KHAOZ_NATIVE_ABI_VERSION;
 
     [NativeTheory]
     [InlineData("missing")]

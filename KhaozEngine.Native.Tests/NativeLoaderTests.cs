@@ -398,10 +398,10 @@ public sealed class NativeLoaderTests
                 AssertRefused(NativeProbeStatus.LoadFailed, null);
                 break;
             case "stale":
-                AssertRefused(NativeProbeStatus.AbiMismatch, 5u);
+                AssertRefused(NativeProbeStatus.AbiMismatch, KhaozNative.KHAOZ_NATIVE_ABI_VERSION - 1u);
                 break;
             case "missing-export":
-                AssertRefused(NativeProbeStatus.MissingExport, 6u);
+                AssertRefused(NativeProbeStatus.MissingExport, KhaozNative.KHAOZ_NATIVE_ABI_VERSION);
                 break;
             case "missing-abi":
                 AssertRefused(NativeProbeStatus.MissingExport, null);
@@ -420,8 +420,9 @@ public sealed class NativeLoaderTests
                 NativeTestGateProbe.VerifyDeferred(args[1], args[0] == "native-deferred-ready").GetAwaiter().GetResult();
                 break;
             case "current":
-                Assert.Equal(6u, KhaozNative.khaoz_native_abi_version());
-                Assert.Equal(new(NativeProbeStatus.Ready, RuntimeInformation.RuntimeIdentifier, 6u, 6u), NativeLibraryGate.Probe());
+                Assert.Equal(KhaozNative.KHAOZ_NATIVE_ABI_VERSION, KhaozNative.khaoz_native_abi_version());
+                Assert.Equal(new(NativeProbeStatus.Ready, RuntimeInformation.RuntimeIdentifier,
+                    KhaozNative.KHAOZ_NATIVE_ABI_VERSION, KhaozNative.KHAOZ_NATIVE_ABI_VERSION), NativeLibraryGate.Probe());
                 Assert.NotEqual(nint.Zero, NativeLibraryGate.Require());
                 byte initial = 1;
                 Assert.Equal(0u, KhaozNative.khaoz_last_error_message((sbyte*)&initial, 1u));
@@ -438,7 +439,8 @@ public sealed class NativeLoaderTests
     {
         var importFailure = Assert.Throws<NativeLibraryUnavailableException>(() => KhaozNative.khaoz_native_abi_version());
         var explicitFailure = Assert.Throws<NativeLibraryUnavailableException>(() => NativeLibraryGate.Require());
-        Assert.Equal(new(reason, RuntimeInformation.RuntimeIdentifier, 6u, actualAbi), NativeLibraryGate.Probe());
+        Assert.Equal(new(reason, RuntimeInformation.RuntimeIdentifier,
+            KhaozNative.KHAOZ_NATIVE_ABI_VERSION, actualAbi), NativeLibraryGate.Probe());
         AssertRefusal(importFailure, reason, actualAbi);
         AssertRefusal(explicitFailure, reason, actualAbi);
     }
@@ -447,7 +449,7 @@ public sealed class NativeLoaderTests
     {
         Assert.Equal(reason, error.Reason);
         Assert.Equal(RuntimeInformation.RuntimeIdentifier, error.RuntimeIdentifier);
-        Assert.Equal(6u, error.ExpectedAbi);
+        Assert.Equal(KhaozNative.KHAOZ_NATIVE_ABI_VERSION, error.ExpectedAbi);
         Assert.Equal(actualAbi, error.ActualAbi);
     }
 }

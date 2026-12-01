@@ -87,7 +87,7 @@ The sized `khaoz_gpu_device_describe_v2` record reports the adapter's
 `maxPerStageDescriptorStorageBuffers` for fragment layouts. Initialize its size and version
 before calling. The legacy describe entry keeps its original output layout.
 
-GPU ABI 6 uses size and shape version fields on input descriptors. Device, buffer, texture,
+GPU input descriptors use size and shape version fields. Device, buffer, texture,
 sampler, shader program, resource layout, resource set, command list and fence handles are
 opaque 64-bit tokens. They are valid only in the
 creating process.
@@ -222,6 +222,25 @@ managed golden. Candidate allocation stacks there include managed runtime frames
 those frames could mask native leaks. The golden's Vulkan validation checks for leaked Vulkan
 objects at destruction. Host-memory paths reached only through the managed host have no leak check.
 
+## Physics domain
+
+The optional `physics` domain supplies the `world` ABI. It links a static CPU build of Jolt
+with float simulation, the baseline instruction set for the RID and cross-platform determinism
+enabled. Physics entry points and workers use round-to-nearest and preserve subnormals.
+Calls restore the caller's FP controls before returning. The ABI exposes only engine records
+and opaque tokens.
+
+Worlds own their static boxes and apply validated batches in order. A batch can reference a
+body created by an earlier operation in that batch. Failed preflight leaves the world and
+result buffer untouched. The preparing thread can inspect a pending tick before publishing.
+A completed tick retains its body and contact records until the next successful publication,
+and a short read returns the required count while leaving the destination untouched.
+
+`KhaozEngine.Physics.Jolt` is the source-only managed adapter. Its explicit factory checks the
+runtime ABI and the world exports before constructing a world. A refusal carries its reason,
+the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
+thread, admits concurrent readers and keeps the owner alive until it releases.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses
@@ -309,4 +328,7 @@ RID jobs require the expected RID, ABI and loaded package asset in both JIT and 
 runner. The Linux musl smoke requires the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
 includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
+The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
+translation unit is excluded only for a vendor-only target, with the expected source and output
+paths and validated forwarding options.
 These jobs contribute to `CI passed`.

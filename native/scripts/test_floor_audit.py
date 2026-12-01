@@ -70,6 +70,20 @@ class FloorAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit_target_flags("osx-arm64", [generator, consumer])
 
+    def test_accepts_two_spellings_of_the_same_generated_pch_directory(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch).resolve()
+            real = directory / "build"
+            real.mkdir()
+            alias = directory / "alias"
+            alias.symlink_to(real, target_is_directory=True)
+            target = alias / "CMakeFiles" / "native.dir"
+            baseline = CASES["osx-arm64"][0]
+            header = ("-Xclang", "-include", "-Xclang", str(target / "cmake_pch.hxx"))
+            generator = entry(str(target / "cmake_pch.hxx.cxx"), (*baseline, "-Xclang", "-emit-pch", *header))
+            generator.update(directory=str(real), output="CMakeFiles/native.dir/cmake_pch.hxx.pch")
+            audit_target_flags("osx-arm64", [generator])
+
     def test_requires_baseline_evidence_for_each_production_rid(self):
         for rid in CASES:
             for entries in ([], [entry("baseline.cpp", ())]):

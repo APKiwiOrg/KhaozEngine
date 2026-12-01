@@ -21,33 +21,42 @@ TARGET_SELECTORS = {
 INDIRECT_OPTION_PREFIXES = (
     "-X", "--config", "-Wa,", "-Wp,", "-Wl,", "-specs", "--specs", "-wrapper", "-fplugin",
 )
-MACOS_CLANG_PCH_FILES = {
+CLANG_PCH_FILES = {
     "-emit-pch": "cmake_pch.hxx.pch",
     "-include": "cmake_pch.hxx",
     "-include-pch": "cmake_pch.hxx.pch",
 }
 
 
+def cmake_target_directory(entry):
+    directory = Path(entry.get("directory", ""))
+    if not directory.is_absolute():
+        return None
+    directory = directory.resolve()
+    output = (directory / entry.get("output", "")).resolve()
+    return next((parent for parent in output.parents
+                 if parent.name.endswith(".dir") and parent.parent.name == "CMakeFiles"
+                 and directory in parent.parents), None)
+
+
 def audit_clang_pch(entry, arguments):
     option = next(arguments, "")
-    filename = MACOS_CLANG_PCH_FILES.get(option)
+    filename = CLANG_PCH_FILES.get(option)
     require(filename is not None, f"{entry['file']}: unexpected Clang forwarding option {option!r}")
-    directory = Path(entry.get("directory", ""))
-    output = directory / entry.get("output", "")
-    target = next((parent for parent in output.parents
-                   if parent.name.endswith(".dir") and parent.parent.name == "CMakeFiles"
-                   and directory in parent.parents), None)
-    require(directory.is_absolute() and target is not None,
-            f"{entry['file']}: expected a CMake output for Clang precompiled header options")
+    target = cmake_target_directory(entry)
+    require(target is not None, f"{entry['file']}: expected a CMake output for Clang precompiled header options")
+    directory = Path(entry["directory"]).resolve()
+    output = (directory / entry["output"]).resolve()
     expected = target / filename
     if option == "-emit-pch":
-        require(output == expected and directory / entry["file"] == target / "cmake_pch.hxx.cxx",
+        require(output == expected and (directory / entry["file"]).resolve() == target / "cmake_pch.hxx.cxx",
                 f"{entry['file']}: unexpected Clang precompiled header generation")
     else:
         marker = next(arguments, "")
         operand = next(arguments, "")
-        require(marker == "-Xclang" and directory / operand == expected,
+        require(marker == "-Xclang" and (directory / operand).resolve() == expected,
                 f"{entry['file']}: {option} must forward the target's generated {filename}")
+    return option
 
 
 def machine_options(rid, entry):

@@ -1,0 +1,38 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
+
+namespace KhaozEngine.Tests.Physics;
+
+internal enum PhysicsBackend
+{
+    Bepu,
+    Jolt,
+}
+
+internal static class PhysicsBackendWorlds
+{
+    internal static bool CandidateEnabled => Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") == "1";
+
+    public static IEnumerable<object[]> Backends()
+    {
+        yield return new object[] { false };
+        if (CandidateEnabled)
+            yield return new object[] { true };
+    }
+
+    internal static IPhysicsWorld Create(bool candidate, Vector3? gravity = null)
+        => Create(candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu, gravity);
+
+    internal static IPhysicsWorld Create(PhysicsBackend backend, Vector3? gravity = null) => backend switch
+    {
+        PhysicsBackend.Bepu => new BepuPhysicsWorld(gravity ?? BepuPhysicsWorld.DefaultGravity),
+        PhysicsBackend.Jolt when CandidateEnabled => JoltPhysicsWorld.Create(
+            JoltWorldOptions.Default with { Gravity = gravity ?? JoltWorldOptions.Default.Gravity }),
+        PhysicsBackend.Jolt => throw new InvalidOperationException("Set KE_NATIVE_PHYSICS=1 to run candidate physics fixtures."),
+        _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, "Unknown physics backend."),
+    };
+}

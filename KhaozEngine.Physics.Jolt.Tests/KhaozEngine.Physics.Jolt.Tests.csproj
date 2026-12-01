@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>KhaozEngine.Tests.Physics.Jolt</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateProgramFile>false</GenerateProgramFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
+    <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
+  </ItemGroup>
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
+  <Target Name="StageNativePhysicsFixtures" AfterTargets="StageNativeTestAssets">
+    <PropertyGroup>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+    </PropertyGroup>
+    <ItemGroup>
+      <_NativePhysicsFixture Include="$(KhaozNativeFixturePath)/$(_NativeTestPrefix)khaoz_native_stale_abi_fixture$(_NativeTestExtension)" />
+      <_NativePhysicsFixture Include="$(KhaozNativeFixturePath)/$(_NativeTestPrefix)khaoz_native_world_partial_fixture$(_NativeTestExtension)" />
+      <_NativePhysicsFixture Include="$(KhaozNativeFixturePath)/$(_NativeTestPrefix)khaoz_native_abi_layout_fixture$(_NativeTestExtension)" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(_NativePhysicsFixture.Identity)')" Text="Missing native physics fixture '%(_NativePhysicsFixture.Identity)'." />
+    <Copy SourceFiles="@(_NativePhysicsFixture)" DestinationFolder="$(TargetDir)NativeTestAssets">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+</Project>

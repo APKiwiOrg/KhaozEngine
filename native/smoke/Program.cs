@@ -9,7 +9,7 @@ namespace KhaozEngine.NativeSmoke;
 
 internal static class Program
 {
-    private const uint ExpectedAbi = 7;
+    private const uint ExpectedAbi = KhaozNative.KHAOZ_NATIVE_ABI_VERSION;
     private const string NoticeFile = "THIRD-PARTY-NOTICES.txt";
 
     private static int Main(string[] args)

@@ -186,7 +186,7 @@ class retirement_device {
         api.vkCreateGraphicsPipelines = create_pipeline;
         api.vkDestroyPipeline = destroy_pipeline;
         api.vkCmdBindPipeline = bind_pipeline;
-        id = khaoz::gpu::registry().add(0, KHAOZ_GPU_KIND_DEVICE, owner);
+        id = khaoz::gpu::registry().add_device(owner);
         owner->bind_token(id);
     }
 

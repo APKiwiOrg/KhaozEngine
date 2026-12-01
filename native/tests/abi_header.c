@@ -22,5 +22,6 @@ _Static_assert(offsetof(khaoz_audio_status, device_backend) == 52, "audio status
 
 int main(void) {
     char message = '?';
-    return khaoz_native_abi_version() != 7u || khaoz_last_error_message(&message, 1u) != 0u || message != '\0';
+    return khaoz_native_abi_version() != KHAOZ_NATIVE_ABI_VERSION || khaoz_last_error_message(&message, 1u) != 0u ||
+           message != '\0';
 }

@@ -16,6 +16,8 @@
     <InternalsVisibleTo Include="KhaozEngine.Audio" />
     <InternalsVisibleTo Include="KhaozEngine.Native.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan" />
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Metal" />
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Native" />
     <InternalsVisibleTo Include="NativeSmoke" />
     <InternalsVisibleTo Include="KhaozEngine.Render2D" />

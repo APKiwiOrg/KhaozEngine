@@ -35,6 +35,8 @@ public sealed class FoliageCutPixelIdentityGpuTests
     {
         using var context = GpuDeviceContext.CreateHeadless();
         bool restored = false;
+        var baselineRoutes = new HashSet<(string Id, string Variant)>();
+        var liveRoutes = new HashSet<(string Id, string Variant)>();
         GpuResourceLayoutDescription? genericLayout = null;
         IGpuBindableResource[]? defaults = null;
         var foliageLayouts = new HashSet<IGpuResourceLayout>(ReferenceEqualityComparer.Instance);
@@ -56,15 +58,26 @@ public sealed class FoliageCutPixelIdentityGpuTests
             if (IsFoliageLayout(requested)) foliageLayouts.Add(created);
         }, programRewrite: program =>
         {
+            RecordColourRoute(baselineRoutes, program);
             if (program.Id is not ("foliage.opaque" or "foliage.opaque-motion")) return program;
             restored = true;
             return Render3DShaderBundle.Get(program.Id == "foliage.opaque" ? "foliage.lit" : "foliage.lit-motion",
                 program.Variant);
         });
+        using var live = new ShaderOverrideGpuDevice(context.GpuDevice, static source => source, programRewrite: program =>
+        {
+            RecordColourRoute(liveRoutes, program);
+            return program;
+        });
         byte[][] expected = Render(baseline, materialKind: materialKind, model: model);
-        byte[][] actual = Render(context.GpuDevice, materialKind: materialKind, model: model);
+        byte[][] actual = Render(live, materialKind: materialKind, model: model);
         byte[][] control = Render(context.GpuDevice, changeColor: true, materialKind: materialKind, model: model);
         Assert.Equal(materialKind == 0, restored);
+        Assert.NotEmpty(liveRoutes);
+        Assert.Equal(baselineRoutes.Order(), liveRoutes.Order());
+        Assert.All(liveRoutes, route => Assert.Contains(route.Id,
+            new[] { "foliage.lit", "foliage.lit-motion", "foliage.opaque", "foliage.opaque-motion" }));
+        Assert.Equal(materialKind == 0, liveRoutes.Any(route => route.Id is "foliage.opaque" or "foliage.opaque-motion"));
         Assert.Equal(4 * 11, expected.Length);
         GBufferByteIdentity.AssertAll(expected, actual, imagesPerFrame: 11);
         Assert.False(actual[11].SequenceEqual(control[11]), "Foliage must contribute HDR pixels.");
@@ -73,7 +86,15 @@ public sealed class FoliageCutPixelIdentityGpuTests
     static bool IsFoliageLayout(GpuResourceLayoutDescription layout) =>
         layout.Elements.Length == 13 && layout.Elements[3].Name == "ShadowMap";
 
-    internal static byte[][] Render(IGpuDevice device, bool changeColor = false, int materialKind = 0, string? model = null)
+    static void RecordColourRoute(HashSet<(string Id, string Variant)> routes, GpuShaderProgram program)
+    {
+        if (program.Id.StartsWith("foliage.", StringComparison.Ordinal)
+            && !BundledFragmentDerivativeTests.FoliageCasterIds.Contains(program.Id))
+            routes.Add((program.Id, program.Variant));
+    }
+
+    internal static byte[][] Render(IGpuDevice device, bool changeColor = false, int materialKind = 0, string? model = null,
+        bool requireCoverage = true)
     {
         using var display = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
@@ -164,7 +185,8 @@ public sealed class FoliageCutPixelIdentityGpuTests
             float[] pointShadow = scene.DebugReadPointShadowAtlas(out _, out _);
             frames.Add(System.Runtime.InteropServices.MemoryMarshal.AsBytes(pointShadow.AsSpan()).ToArray());
         }
-        Assert.Contains(Enumerable.Range(0, Width * Height), pixel => BitConverter.ToSingle(frames[2], pixel * 4) < 1f);
+        if (requireCoverage)
+            Assert.Contains(Enumerable.Range(0, Width * Height), pixel => BitConverter.ToSingle(frames[2], pixel * 4) < 1f);
         return frames.ToArray();
     }
 }

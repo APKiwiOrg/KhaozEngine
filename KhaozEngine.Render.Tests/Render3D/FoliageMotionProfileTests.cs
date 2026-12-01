@@ -1,8 +1,11 @@
 using System;
+using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -105,8 +108,19 @@ public sealed class FoliageMotionProfileTests
         var program = Assert.IsType<GpuShaderProgram>(request.Program);
         Assert.Equal(variant, program.Variant);
         var declared = new OceanSpirvMetadata(program.Vertex.Spirv.Span).VertexInputs();
-        VulkanVertexInput.Build(request.Description.VertexLayouts, out VulkanVertexAttribute[] attributes);
+        var bindings = VulkanVertexInput.Build(request.Description.VertexLayouts, out VulkanVertexAttribute[] attributes);
         Assert.Equal(declared, Array.ConvertAll(attributes, a => (a.Location, a.Format)));
+        Assert.Equal(new[] { new VulkanVertexBinding(0, ModelVertex.SizeInBytes, false),
+            new VulkanVertexBinding(1, ModelRenderer.FoliageInstanceData.SizeInBytes, true) }, bindings);
+        string[] meshFields = [nameof(ModelVertex.Position), nameof(ModelVertex.Normal),
+            nameof(ModelVertex.Color), nameof(ModelVertex.Uv), nameof(ModelVertex.Tangent)];
+        Assert.Equal(meshFields.Select(field => (uint)Marshal.OffsetOf<ModelVertex>(field)),
+            attributes.Where(attribute => attribute.Binding == 0).Select(attribute => attribute.Offset));
+        uint model = (uint)Marshal.OffsetOf<ModelRenderer.FoliageInstanceData>(nameof(ModelRenderer.FoliageInstanceData.Model));
+        uint parameters = (uint)Marshal.OffsetOf<ModelRenderer.FoliageInstanceData>(nameof(ModelRenderer.FoliageInstanceData.Parameters));
+        uint motionOffset = (uint)Marshal.OffsetOf<ModelRenderer.FoliageInstanceData>(nameof(ModelRenderer.FoliageInstanceData.Motion));
+        Assert.Equal(new[] { model, model + 16, model + 32, model + 48, parameters, motionOffset },
+            attributes.Where(attribute => attribute.Binding == 1).Select(attribute => attribute.Offset));
         var profile = Assert.Single(attributes, a => a.Location == 10);
         Assert.Equal(1u, profile.Binding);
         Assert.Equal(80u, profile.Offset);

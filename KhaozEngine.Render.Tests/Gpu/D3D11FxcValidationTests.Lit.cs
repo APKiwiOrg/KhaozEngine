@@ -41,6 +41,8 @@ public sealed partial class D3D11FxcValidationTests
         var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
         Assert.NotEmpty(compiled.VertexDxbc);
         Assert.NotEmpty(compiled.FragmentDxbc);
+        if (id.StartsWith("foliage.", StringComparison.Ordinal))
+            FoliageFxcInspection.Read(compiled).AssertLinkage(new FoliageFxcKey(id, variant));
     }
 
     [Theory, MemberData(nameof(LitProgramKeys))]

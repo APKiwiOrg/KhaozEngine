@@ -3,16 +3,16 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>Frozen hosted FXC listings and source pins for every opaque foliage fragment variant.
-/// Hosted run 42442873750, job 128615660172, captured FXC 10.1 on windows-2025-vs2026 20261103.298.1.
-/// Each listing retains the complete numbered dump, including its terminal newline. A source pin may move without a
-/// recapture only when the change is dead code to FXC, such as the model sample helper the shared header carries
-/// (#1776). The Windows leg proves it by disassembling the current source against the frozen listing.</summary>
+/// <summary>Hosted FXC listings and source pins for the opaque foliage fragment variants.</summary>
 public sealed class FoliageOpaqueDxbcFixtureTests
 {
     internal static ShippedGraphicsProgram[] Programs =>
@@ -27,6 +27,42 @@ public sealed class FoliageOpaqueDxbcFixtureTests
 
     public static IEnumerable<object[]> Cases => Programs.Select(program => new object[] { program.Name });
     static string Fixtures => Path.Combine(AppContext.BaseDirectory, "Fixtures", "foliage-opaque-dxbc");
+    static string BundledFixtures => Path.Combine(Fixtures, "bundled");
+
+    [Fact]
+    public void FixturesCoverExactlyTheShippedOpaqueFoliageKeys()
+    {
+        var expected = FoliageFxcKey.Opaque
+            .SelectMany(key => new[] { key.FixtureName + ".hlsl.pin", key.FixtureName + ".dxbc.gz" })
+            .Order(StringComparer.Ordinal);
+        string[] pins = (Directory.Exists(BundledFixtures) ? Directory.GetFiles(BundledFixtures) : [])
+            .Select(path => Path.GetFileName(path))
+            .Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(expected, pins);
+    }
+
+    [Theory]
+    [MemberData(nameof(D3D11FxcValidationTests.OpaqueFoliageKeys), MemberType = typeof(D3D11FxcValidationTests))]
+    public void HostedFxcListingMatchesBundledPayload(string id, string variant)
+    {
+        var key = new FoliageFxcKey(id, variant);
+        GpuShaderProgram program = key.Load();
+        string stem = Path.Combine(BundledFixtures, key.FixtureName);
+        Assert.Equal(FoliageFxcKey.HlslPin(program), File.ReadAllText(stem + ".hlsl.pin").TrimEnd('\r', '\n'));
+        string listing = ReadListing(stem + ".dxbc.gz");
+        Assert.Contains("ps_5_0", listing.Split('\n'));
+        Assert.EndsWith("\n", listing, StringComparison.Ordinal);
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(listing, DisassembleBundledFragment(program));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [SupportedOSPlatform("windows")]
+    static string DisassembleBundledFragment(GpuShaderProgram program)
+    {
+        var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+        return D3D11FxcValidationTests.Disassemble(compiled.FragmentDxbc).ReplaceLineEndings("\n");
+    }
 
     [Fact]
     public void FixturesCoverTheFourHistoricalOpaqueFoliageVariants()
@@ -43,12 +79,17 @@ public sealed class FoliageOpaqueDxbcFixtureTests
     {
         string source = Programs.Single(program => program.Name == name).FragmentGlsl;
         Assert.Equal(TemporalVisibilityFrozenD.Sha256(source), File.ReadAllText(Path.Combine(Fixtures, name + ".glsl.sha256")).Trim());
-        using var input = File.OpenRead(Path.Combine(Fixtures, name + ".dxbc.gz"));
-        using var gzip = new GZipStream(input, CompressionMode.Decompress);
-        using var reader = new StreamReader(gzip);
-        string listing = reader.ReadToEnd();
+        string listing = ReadListing(Path.Combine(Fixtures, name + ".dxbc.gz"));
         Assert.Contains("ps_5_0", listing);
         if (OperatingSystem.IsWindows())
             Assert.Equal(listing, D3D11FxcValidationTests.Disassemble(source, name).ReplaceLineEndings("\n"));
+    }
+
+    static string ReadListing(string path)
+    {
+        using var input = File.OpenRead(path);
+        using var gzip = new GZipStream(input, CompressionMode.Decompress);
+        using var reader = new StreamReader(gzip);
+        return reader.ReadToEnd();
     }
 }

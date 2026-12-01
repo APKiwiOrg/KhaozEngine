@@ -1300,15 +1300,15 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   dissolve keeps its complement interpolant live before any cutout or interior-cut inputs.
   `D3D11FxcValidationTests` checks the compiled shadow programs' input signatures in HLSL and DXBC.
   [Slang varying rules](SHADERS.md#direct3d-11-varyings) describe the required declaration order.
-- **The legacy opaque foliage FXC fixtures preserve the GLSL baseline.** The four historical `FoliageOpaque`
-  fragment variants retain hosted Windows disassembly and GLSL pins under `Fixtures/foliage-opaque-dxbc`.
-  To reproduce those listings, dispatch
-  `cross-platform-gpu` on the source branch with `legs=direct3d11-native`, `tier=push`, `bake=false` and
-  `renderTestFilter=FullyQualifiedName~DumpFoliageOpaqueDisassembly` to arm its Windows-only dump.
-  The deliberate dump failure prints numbered `FOLIAGEDXBC` lines and `FOLIAGEDXBCSOURCE` hashes.
-  Import contiguous lines with carriage returns removed and the terminal newline retained, then validate
-  with the dump disarmed. Windows compares every frozen listing with FXC output for that GLSL baseline.
-  Ordinary and prepared opaque foliage use the [bundled colour programs](SHADERS.md#foliage-colour).
+- **The opaque foliage FXC capture uses the shipped bundle.** Dispatch `cross-platform-gpu` on the
+  source branch with `legs=direct3d11-native`, `tier=push`, `bake=false`, `dumpDxbc=false` and
+  `renderTestFilter=FullyQualifiedName~DumpFoliageOpaqueDisassembly`. The dump deliberately fails
+  after writing the `foliage-dxbc-direct3d11-native` artifact. It includes the actual FXC linkage and
+  pixel costs of all 37 foliage keys, plus full numbered pixel listings for the 16 opaque keys.
+  Require the complete marker, match the entry names and HLSL hashes to the embedded bundle, and
+  import contiguous listing lines with the terminal newline retained. Run
+  `FoliageOpaqueDxbcFixtureTests` on Windows with the dump disarmed to compare the exact listings.
+  The four historical `FoliageOpaque` GLSL listings and source pins retain their original provenance.
   Existing temporal DXBC fixtures keep their empty stale-source allowance.
 - **Emitted MSL ends the fragment at a discard.** GLSL's `discard` terminates the invocation, but SPIRV-Cross
   emits a bare `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a

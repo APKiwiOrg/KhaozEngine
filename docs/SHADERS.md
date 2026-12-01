@@ -160,6 +160,12 @@ the same relative anchor. All eight programs use the [model framebuffer output v
 Preparation and drawing create the required pipelines on first use. Changes to active
 opaque outputs rebuild the required pipelines before publishing the replacement.
 
+The Windows FXC validation compiles all 32 colour keys and five caster keys from the embedded
+bundle with their named entries. It checks both sides of the vertex and pixel register linkage,
+including lane masks and output widths. The 16 opaque keys also check the material sampling cut
+against their full variants with the same outputs. The [capture procedure](CROSS-PLATFORM.md#authoring-shaders-that-pass-on-all-three-backends)
+records the optimized pixel listings and both stage payload pins for those keys.
+
 ### Lit ground
 
 `ground.splat` and `ground.tile` load at model renderer construction. Their `-motion` programs load

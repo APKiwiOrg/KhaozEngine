@@ -233,7 +233,9 @@ point rejection return from the fragment entry after discarding so Metal skips t
 point caster's distance and clearance rules, with the dynamic face uniform at set 0 and the scene
 anchor at set 1. Ordinary foliage point shadows use `shadow.point`. All five foliage caster ids
 use the empty variant. Pass preparation queues the required pipelines before the cascade upload or
-point atlas clear and joins native compilation at the first foliage draw. Pulled coverage uses GLSL.
+point atlas clear and joins native compilation at the first foliage draw. If culling leaves no
+foliage draws, a successful pass finishes preparation at its end so later passes reuse the
+pipelines. Pulled coverage uses GLSL.
 
 ### Ocean FFT
 

@@ -86,6 +86,7 @@ public sealed partial class Scene3D
         ReportSkippedTransientPointRows(cl);
         if (activeAtlas is not null)
             using (ProfilePass(cl, "shadow.point.finish")) renderer.EndPass(cl);
+        foliagePreparation?.Publish();
         return draws;
     }
 

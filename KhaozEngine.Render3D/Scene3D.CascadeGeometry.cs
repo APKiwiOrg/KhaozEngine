@@ -185,6 +185,7 @@ public sealed partial class Scene3D
             for (int c = 0; c < count; c++) SkipProfilePass(cl, "shadow.cascade.gpu-skinned", c);
         }
         using (ProfilePass(cl, "shadow.directional.finish")) _model.EndShadowPass(cl);
+        foliagePreparation?.Publish();
     }
 
     FoliageShadowPreparation? BeginDirectionalShadowPass(IGpuCommandList cl, int count)

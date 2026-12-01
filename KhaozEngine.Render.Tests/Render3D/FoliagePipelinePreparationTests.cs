@@ -3,9 +3,11 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
+using KhaozEngine.Tests.MapDoc;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
@@ -292,6 +294,71 @@ public sealed class FoliagePipelinePreparationTests
         Assert.Equal(ModelRenderer.FoliageUniforms.SlotBytes, draw.Sets[1].DynamicOffset);
         if (cutout) Assert.Same(rig.Material, draw.Sets[2].Set);
         if (prepared) Assert.Same(rig.Anchor, draw.Sets[3].Set);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CulledFoliageShadowPassReusesItsPipelinesWithoutDraining(bool pointShadow)
+    {
+        var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        using var host = new NativeUploadTestScene(device);
+        var scene = host.Scene;
+        var anchor = new RenderAnchor(10000, 0, 10000);
+        var mesh = scene.LoadMesh(NativeResourceUploadTests.Triangle());
+        var source = new SceneFoliageSource(anchor, new[] { Matrix4x4.Identity }, new[] { .1f }, new[] { 0 },
+            [new("caster", [mesh], default, true)], SceneFoliageTransformSpace.AnchorLocal);
+        var handle = NativeResourceUploadTests.Publish(scene, new(null, null, source, default));
+
+        void AddLight() => scene.AddLight(new(0, 2, 0), Color.White, 6, 1, LightShadow.Dynamic);
+        void RenderCulledPass()
+        {
+            scene.Begin();
+            Assert.Equal(1, scene.DrawPreparedFoliage(handle, Vector3.Zero, new(), anchor, colour: false));
+            if (pointShadow) AddLight();
+            host.Render();
+            if (pointShadow)
+            {
+                Assert.Equal(1, scene.LastShadowPassDiagnostics.PointDynamicRenders);
+                Assert.Equal(0, scene.FoliagePointShadowDrawCalls);
+            }
+            else
+            {
+                Assert.False(scene.ShadowPassSkippedLastFrame);
+                Assert.Equal(0, scene.FoliageShadowDrawCalls);
+            }
+        }
+
+        FakePipeline[] CasterPipelines() => factory.Pipelines.Where(pipeline => pointShadow
+            ? pipeline.Request?.ProgramId == "foliage.prepared-point"
+            : pipeline.Request?.ProgramId is "foliage.prepared-cascade" or "foliage.prepared-cascade-cutout").ToArray();
+
+        if (pointShadow)
+        {
+            scene.Begin();
+            AddLight();
+            host.Render();
+        }
+        else scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
+
+        RenderCulledPass();
+        var first = CasterPipelines();
+        Assert.NotEmpty(first);
+        bool drained = false;
+        device.OnWaitForIdle = () => drained = true;
+        try { RenderCulledPass(); }
+        finally { device.OnWaitForIdle = null; }
+
+        Assert.Multiple(
+            () => Assert.Equal(first, CasterPipelines()),
+            () => Assert.False(drained, "The second caster pass drained the device."));
+        Assert.All(first, pipeline =>
+        {
+            Assert.True(pipeline.DeviceReady);
+            Assert.False(pipeline.Disposed);
+        });
+        scene.ReleaseResource(handle);
     }
 
     [Fact]

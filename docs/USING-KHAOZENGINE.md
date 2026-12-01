@@ -27704,6 +27704,10 @@ of pending clears. Graphics and compute bindings are separate, survive framebuff
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
 
+Once the backend admits `Dispatch`, each group count may be zero or any count up to the
+backend limit for that axis. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals)
+lists the exception fields for the first axis over its limit.
+
 `SetPipeline(null)` and `SetComputePipeline(null)` throw `ArgumentNullException` with `ParamName` equal to `p`
 at the call on Metal, Vulkan and both Direct3D 11 drivers. Null is not an unbind operation. Refusal emits or records
 nothing and preserves the current binding

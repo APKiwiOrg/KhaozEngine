@@ -169,6 +169,24 @@ internal enum khaoz_gpu_map_mode
     KHAOZ_GPU_MAP_READ_WRITE = 2,
 }
 
+internal partial struct khaoz_gpu_dynamic_offset_refusal
+{
+    [NativeTypeName("uint64_t")]
+    public ulong ring_base;
+
+    [NativeTypeName("uint32_t")]
+    public uint range_offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint caller_offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint range_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint segment_stride;
+}
+
 internal unsafe partial struct khaoz_gpu_refusal
 {
     [NativeTypeName("uint32_t")]
@@ -215,6 +233,8 @@ internal unsafe partial struct khaoz_gpu_refusal
 
     [NativeTypeName("const char *")]
     public sbyte* driver_call;
+
+    public khaoz_gpu_dynamic_offset_refusal dynamic_offset;
 }
 
 internal enum khaoz_gpu_validation_mode

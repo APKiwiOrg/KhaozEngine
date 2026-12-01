@@ -100,7 +100,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             return new VulkanCommandList(
                 ring, _retired, uploads, assertBoundSetLayouts, render, bindPipeline, layouts, draws, transfers,
-                timestampTimeline: Capabilities.SupportsTimestamps ? _timeline : null);
+                timestampTimeline: Capabilities.SupportsTimestamps ? _timeline : null)
+            { DispatchLimits = _dispatchLimits };
         }
 
         /// <summary>How many frames this device pipelines at (MV3), resolved once at creation from

@@ -1433,6 +1433,11 @@ of pending clears. Graphics and compute bindings are separate, survive framebuff
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
 
+The managed provider checks dispatch group counts against the selected physical device's
+`maxComputeWorkGroupCount` before ending an open render pass. The dormant candidate returns
+`CandidateFeatureUnavailable` before the group-count check.
+See the [shared dispatch refusal](../KhaozEngine.Gpu/README.md#refusals).
+
 `SetPipeline(null)` and `SetComputePipeline(null)` throw `ArgumentNullException` with `ParamName` equal to `p`
 at the call, before any native command, pass change or bound-state change. Null is not an unbind operation,
 and a refused bind preserves the current pipeline

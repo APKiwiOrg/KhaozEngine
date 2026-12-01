@@ -94,19 +94,71 @@ public sealed partial class CandidateTests
 
 public sealed class SharedComputeRecordingRefusalTests
 {
-    [Fact]
-    public void DispatchLimitKeepsTheRejectedAxisAndCount()
+    [Theory]
+    [InlineData(0u, "groupCountX", 33u)]
+    [InlineData(1u, "groupCountY", 17u)]
+    [InlineData(2u, "groupCountZ", 9u)]
+    public void DispatchLimitKeepsTheRejectedAxisAndCount(uint axis, string parameter, uint count)
     {
         var native = new khaoz_gpu_refusal
         {
             reason = (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DISPATCH_GROUP_COUNT,
-            binding = 1,
-            invalid_value = 17,
+            binding = axis,
+            invalid_value = count,
         };
         var failure = Assert.IsType<ArgumentOutOfRangeException>(NativeGpuRecordingRefusal.Translate(
             in native, GpuBackendKind.VulkanNative, nameof(IGpuCommandList.Dispatch), "Dispatch group count"));
-        Assert.Equal("groupCountY", failure.ParamName);
-        Assert.Equal(17u, failure.ActualValue);
+        Assert.Equal(parameter, failure.ParamName);
+        Assert.Equal(count, failure.ActualValue);
+    }
+
+    [Theory]
+    [InlineData(GpuBackendKind.VulkanNative, false)]
+    [InlineData(GpuBackendKind.VulkanNative, true)]
+    [InlineData(GpuBackendKind.MetalNative, false)]
+    [InlineData(GpuBackendKind.MetalNative, true)]
+    public void DynamicBindingRefusalKeepsDrawDiagnostics(GpuBackendKind backend, bool outside)
+    {
+        bool metal = backend == GpuBackendKind.MetalNative;
+        uint rangeBytes = outside ? 256u : 32u;
+        var native = new khaoz_gpu_refusal
+        {
+            reason = (uint)(outside
+                ? khaoz_gpu_reason.KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE
+                : khaoz_gpu_reason.KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT),
+            binding = 2,
+            shader_stage = 3,
+            limit = 16,
+            dynamic_offset = new()
+            {
+                ring_base = metal ? 512ul : 0ul,
+                range_offset = 16,
+                caller_offset = 3,
+                range_bytes = rangeBytes,
+                segment_stride = 256,
+            },
+        };
+
+        var failure = Assert.IsType<GpuDynamicBindingRangeException>(NativeGpuRecordingRefusal.Translate(
+            in native, backend, nameof(IGpuCommandList.Draw), "Dynamic buffer offset"));
+        Assert.Equal(outside ? GpuDynamicBindingRefusal.WindowOutsideSegment : GpuDynamicBindingRefusal.OffsetMisaligned,
+            failure.Reason);
+        Assert.Equal(outside ? "range" : metal ? "dynamicOffset" : "dynamicUniform", failure.ParamName);
+        if (outside && metal) Assert.Equal(rangeBytes, failure.ActualValue);
+        else if (outside) Assert.Equal((ulong)rangeBytes, failure.ActualValue);
+        else if (metal) Assert.Equal(3u, failure.ActualValue);
+        else Assert.Equal(19ul, failure.ActualValue);
+
+        Assert.Equal(outside || metal ? null : 2u, failure.Set);
+        Assert.Equal(outside || metal ? null : 3u, failure.Binding);
+        Assert.Equal(outside ? null : metal ? 531ul : 19ul, failure.ComposedOffset);
+        Assert.Equal(outside ? null : 16ul, failure.AlignmentBytes);
+        Assert.Equal(outside ? null : metal ? 512ul : 0ul, failure.RingBase);
+        Assert.Equal(16ul, failure.RangeOffset);
+        Assert.Equal(3ul, failure.DynamicOffset);
+        Assert.Equal((ulong)rangeBytes, failure.RangeBytes);
+        Assert.Equal(256ul, failure.SegmentStride);
+        Assert.Equal(outside && metal ? "GpuBufferRange" : null, failure.RecoveryOperation);
     }
 
     [Fact]

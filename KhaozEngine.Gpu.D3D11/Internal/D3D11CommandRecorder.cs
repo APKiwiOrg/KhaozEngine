@@ -43,7 +43,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// silently corrupts a frame over: a double <see cref="Begin"/>, an <see cref="End"/> with no recording open,
     /// a command recorded outside a Begin and End pair (see <see cref="RequireRecording"/>, which is the one
     /// place the two drivers would otherwise answer differently), a command on a disposed list, and submitting a
-    /// list that was never ended. One argument check also runs at record on both drivers: a nonzero dynamic
+    /// list that was never ended. Both drivers check dispatch group counts and refuse a nonzero dynamic
     /// offset against a set with no dynamic uniform buffer, refused by the emitter at the bind call (see
     /// <see cref="D3D11BindFlush.RequireOffsetCarried"/>). Both drivers also require a framebuffer at the draw
     /// call, through <see cref="D3D11BindResolve.RequireDrawFramebuffer"/> before any bind flush or draw op.
@@ -53,6 +53,10 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     internal sealed partial class D3D11CommandRecorder<TEmitter> : IGpuCommandList, ID3D11SwapchainBindTracking
         where TEmitter : struct, ID3D11Emitter
     {
+        const uint MaxDispatchThreadGroupsPerDimension = 65535;
+        static readonly GpuDispatchLimits DispatchLimits = new(MaxDispatchThreadGroupsPerDimension,
+            MaxDispatchThreadGroupsPerDimension, MaxDispatchThreadGroupsPerDimension);
+
         TEmitter _emitter;
         bool _recording;
         bool _disposed;
@@ -327,6 +331,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ)
         {
             RequirePipeline(compute: true);
+            DispatchLimits.Validate(groupCountX, groupCountY, groupCountZ);
             _emitter.Dispatch(groupCountX, groupCountY, groupCountZ);
         }
 

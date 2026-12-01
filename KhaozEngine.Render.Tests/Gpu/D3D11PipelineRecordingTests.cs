@@ -8,6 +8,32 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class D3D11PipelineRecordingTests
 {
     [Theory]
+    [InlineData((int)D3D11RecordMode.Deferred)]
+    [InlineData((int)D3D11RecordMode.Immediate)]
+    public void DispatchRefusesOverLimitCountsBeforeRecording(int mode)
+    {
+        var log = new D3D11NativeCallLog();
+        var state = new D3D11DeviceState();
+        var emitter = new D3D11NativeTraceEmitter(state, log);
+        using IGpuCommandList list = D3D11CommandDrivers.Create((D3D11RecordMode)mode, emitter);
+        using var layout = D3D11BindFixtures.ShadowLayout();
+        using var compute = new D3D11BindFlushTests.FakeComputePipeline(layout);
+        list.Begin();
+        list.SetComputePipeline(compute);
+        log.Reset();
+        var stream = (list as D3D11CommandRecorder<D3D11StreamEmitter>)?.Emitter.Stream;
+        int recorded = stream?.Count ?? 0;
+
+        var refusal = Assert.Throws<ArgumentOutOfRangeException>(() => list.Dispatch(1, 65536, 1));
+        Assert.Equal("groupCountY", refusal.ParamName);
+        Assert.Equal(65536u, refusal.ActualValue);
+        Assert.Empty(log.Trace);
+        if (stream is not null) Assert.Equal(recorded, stream.Count);
+
+        list.End();
+    }
+
+    [Theory]
     [InlineData((int)D3D11RecordMode.Deferred, false)]
     [InlineData((int)D3D11RecordMode.Deferred, true)]
     [InlineData((int)D3D11RecordMode.Immediate, false)]

@@ -98,8 +98,9 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_SCISSOR_COORDINATE = 67,
     /* binding: set slot, invalid_value: requested dynamic offset. */
     KHAOZ_GPU_REASON_DRAW_DYNAMIC_ELEMENT = 68,
-    /* binding: set, shader_stage: binding, invalid_value: dynamic offset, limit: alignment. */
-    /* expected_owner: descriptor offset, actual_owner: descriptor size, subject: buffer size. */
+    /* dynamic_offset: offset window, limit: alignment, binding: set, shader_stage: binding. */
+    /* Legacy unringed draw fields retain invalid_value: caller offset, expected_owner: range offset, */
+    /* actual_owner: range bytes and subject: buffer bytes. */
     KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT = 69,
     KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE = 70,
     /* binding: missing set slot. */
@@ -212,6 +213,15 @@ enum khaoz_gpu_buffer_usage {
 
 enum khaoz_gpu_map_mode { KHAOZ_GPU_MAP_READ = 0, KHAOZ_GPU_MAP_WRITE = 1, KHAOZ_GPU_MAP_READ_WRITE = 2 };
 
+typedef struct khaoz_gpu_dynamic_offset_refusal {
+    uint64_t ring_base;
+    uint32_t range_offset;
+    uint32_t caller_offset;
+    uint32_t range_bytes;
+    /* Ring segment stride, zero when absent, or buffer bytes for the legacy unringed draw. */
+    uint32_t segment_stride;
+} khaoz_gpu_dynamic_offset_refusal;
+
 typedef struct khaoz_gpu_refusal {
     uint32_t reason;
     int32_t driver_result;
@@ -229,6 +239,7 @@ typedef struct khaoz_gpu_refusal {
     uint64_t limit;
     /* Static UTF-8 operation name when driver_result comes from a native call. Otherwise NULL. */
     const char* driver_call;
+    khaoz_gpu_dynamic_offset_refusal dynamic_offset;
 } khaoz_gpu_refusal;
 
 enum khaoz_gpu_validation_mode {

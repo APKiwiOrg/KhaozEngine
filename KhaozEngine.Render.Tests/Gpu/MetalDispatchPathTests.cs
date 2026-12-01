@@ -153,8 +153,10 @@ void main() { Values[gl_GlobalInvocationID.x] = Tint; }
         /// twice or that transposes the axes. A wrong group size dispatches the wrong number of threads, which
         /// leaves a compute result partly written rather than failing.</para>
         /// </summary>
-        [Fact]
-        public void ADispatchCarriesTheKernelsOwnThreadgroupSize()
+        [Theory]
+        [InlineData(2u, 3u, 5u)]
+        [InlineData(uint.MaxValue, 0u, uint.MaxValue)]
+        public void ADispatchCarriesTheKernelsOwnThreadgroupSize(uint x, uint y, uint z)
         {
             (MetalCommandList list, FakeMetalEncoderCalls calls, _, _) = NewList();
 
@@ -163,9 +165,9 @@ void main() { Values[gl_GlobalInvocationID.x] = Tint; }
 
             list.Begin();
             list.SetComputePipeline(ComputePipeline());
-            list.Dispatch(2, 3, 5);
+            list.Dispatch(x, y, z);
 
-            Assert.Equal(new FakeMetalDispatchCall(2, 3, 5, 8, 4, 2), calls.Dispatches[0].Call);
+            Assert.Equal(new FakeMetalDispatchCall(x, y, z, 8, 4, 2), calls.Dispatches[0].Call);
 
             list.End();
         }

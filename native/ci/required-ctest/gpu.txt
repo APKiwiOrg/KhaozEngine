@@ -27,6 +27,8 @@ gpu.Abi.ComputePipelineRejectsGraphicsProgram
 gpu.Abi.ComputePipelineRejectsForeignLayout
 gpu.Abi.ComputeBindRejectsGraphicsPipeline
 gpu.Abi.ComputeBindRoutesSetSlotAndCallerOffset
+gpu.Abi.ComputeBindsUseTheirCommandList
+gpu.Abi.ComputeBindsPreserveGraphicsBindings
 gpu.Abi.DispatchChecksEachAxisAndAllowsZero
 gpu.Abi.ComputeProgramChecksSize
 gpu.Abi.ComputeProgramChecksVersion

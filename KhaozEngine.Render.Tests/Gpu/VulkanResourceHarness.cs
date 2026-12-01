@@ -254,12 +254,15 @@ namespace KhaozEngine.Tests.Gpu
             return new VulkanCommandList(
                 new VulkanCommandPoolRing(CommandApi, FramesInFlight, Timeline, Backpressure), Retired, uploads,
                 render: RenderApi, pipelines: PipelineBinder, layouts: Layouts, draws: draws ?? DrawEmitter,
-                transfers: TransferSink);
+                transfers: TransferSink)
+            { DispatchLimits = DispatchLimits };
         }
 
         /// <summary>The ONE ordering trace every fake below appends to, so a test can assert that a copy's layout
         /// transitions precede its region and that a draw's transitions precede the render pass begin.</summary>
         internal List<string> Trace { get; } = new();
+
+        internal GpuDispatchLimits DispatchLimits { get; init; } = GpuDispatchLimits.FullUIntRange;
 
         /// <summary>Row 14's barrier emitter, shared by every list this fixture hands out.</summary>
         internal FakeVulkanBarrierRecorder Barriers { get; }

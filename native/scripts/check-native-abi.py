@@ -339,6 +339,31 @@ def validate_public_header(include_root, path, contents):
     return guard, fixture_export_line
 
 
+def check_gpu_refusal_layout(include_root, target):
+    layouts = {
+        "khaoz_gpu_dynamic_offset_refusal": (24, {
+            "ring_base": 0,
+            "range_offset": 8,
+            "caller_offset": 12,
+            "range_bytes": 16,
+            "segment_stride": 20,
+        }),
+        "khaoz_gpu_refusal": (104, {"dynamic_offset": 80}),
+    }
+    checks = ['#include "khaoz/khaoz_gpu.h"']
+    for record, (size, offsets) in layouts.items():
+        checks.append(f'_Static_assert(sizeof({record}) == {size}, "gpu-refusal-layout: {record} size");')
+        for member, offset in offsets.items():
+            checks.append(f'_Static_assert(__builtin_offsetof({record}, {member}) == {offset}, '
+                          f'"gpu-refusal-layout: {record}.{member} offset");')
+    clang = os.environ.get("CLANG") or "clang"
+    subprocess.run(
+        [clang, "-x", "c", "-std=c11", "-pedantic-errors", "-ffreestanding", f"--target={target}",
+         "-fsyntax-only", "-I", include_root, "-"],
+        input="\n".join(checks) + "\n", check=True, capture_output=True, text=True,
+    )
+
+
 def generated_exports(path):
     source = uncomment(path.read_text(encoding="utf-8"))
     check_vendor_tokens(path, source)
@@ -389,6 +414,8 @@ def source_check(root, exports):
     for rid, target in C_TARGETS.items():
         target_declarations, target_exports[rid] = c_declarations(include_root, umbrella, headers, fixture_exports, rid, target)
         declarations.update(target_declarations)
+        if "gpu" in exports:
+            check_gpu_refusal_layout(include_root, target)
     for path, kind, name in sorted(declarations):
         require_engine_name(path, name, ENGINE_CONSTANT if kind == "EnumConstantDecl" else ENGINE_NAME)
 

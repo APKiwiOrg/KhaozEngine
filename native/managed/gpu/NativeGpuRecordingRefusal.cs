@@ -19,17 +19,10 @@ internal static class NativeGpuRecordingRefusal
             KHAOZ_GPU_REASON_DRAW_DYNAMIC_ELEMENT => new GpuDynamicBindingException(
                 GpuDynamicBindingRefusal.DynamicElementMissing, message, "dynamicOffset")
                 { Backend = backend, Set = refusal.binding, DynamicOffset = refusal.invalid_value },
-            KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT => Misaligned(in refusal, message),
-            KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE => new GpuDynamicBindingRangeException(
-                GpuDynamicBindingRefusal.WindowOutsideSegment, "range", refusal.actual_owner, message)
-                {
-                    RangeOffset = refusal.expected_owner,
-                    DynamicOffset = refusal.invalid_value,
-                    RangeBytes = refusal.actual_owner,
-                    SegmentStride = refusal.subject,
-                },
-            KHAOZ_GPU_REASON_DISPATCH_GROUP_COUNT => new ArgumentOutOfRangeException(
-                GroupCountParameter(refusal.binding), refusal.invalid_value, message),
+            KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT => Misaligned(in refusal, backend, message),
+            KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE => OutsideWindow(in refusal, backend, message),
+            KHAOZ_GPU_REASON_DISPATCH_GROUP_COUNT => GpuDispatchLimits.CreateRefusal(
+                refusal.binding, refusal.invalid_value, message),
             _ => null,
         };
 
@@ -37,28 +30,38 @@ internal static class NativeGpuRecordingRefusal
         string command, string message, uint slot)
         => new(reason, message) { Backend = backend, Command = command, Slot = slot };
 
-    static GpuDynamicBindingRangeException Misaligned(in khaoz_gpu_refusal refusal, string message)
+    static GpuDynamicBindingRangeException Misaligned(in khaoz_gpu_refusal refusal, GpuBackendKind backend, string message)
     {
-        ulong composed = refusal.expected_owner + refusal.invalid_value;
-        return new(GpuDynamicBindingRefusal.OffsetMisaligned, "dynamicUniform", composed, message)
+        var offset = refusal.dynamic_offset;
+        bool metal = backend == GpuBackendKind.MetalNative;
+        ulong composed = offset.ring_base + offset.range_offset + offset.caller_offset;
+        return new(GpuDynamicBindingRefusal.OffsetMisaligned, metal ? "dynamicOffset" : "dynamicUniform",
+            metal ? (object)offset.caller_offset : composed, message)
         {
-            Set = refusal.binding,
-            Binding = refusal.shader_stage,
+            Set = metal ? null : refusal.binding,
+            Binding = metal ? null : refusal.shader_stage,
             ComposedOffset = composed,
             AlignmentBytes = refusal.limit,
-            RingBase = 0,
-            RangeOffset = refusal.expected_owner,
-            DynamicOffset = refusal.invalid_value,
-            RangeBytes = refusal.actual_owner,
-            SegmentStride = refusal.subject,
+            RingBase = offset.ring_base,
+            RangeOffset = offset.range_offset,
+            DynamicOffset = offset.caller_offset,
+            RangeBytes = offset.range_bytes,
+            SegmentStride = metal && offset.segment_stride == 0 ? null : offset.segment_stride,
         };
     }
 
-    static string? GroupCountParameter(uint axis) => axis switch
+    static GpuDynamicBindingRangeException OutsideWindow(in khaoz_gpu_refusal refusal, GpuBackendKind backend, string message)
     {
-        0 => "groupCountX",
-        1 => "groupCountY",
-        2 => "groupCountZ",
-        _ => null,
-    };
+        var offset = refusal.dynamic_offset;
+        bool metal = backend == GpuBackendKind.MetalNative;
+        return new(GpuDynamicBindingRefusal.WindowOutsideSegment, "range",
+            metal ? (object)offset.range_bytes : (ulong)offset.range_bytes, message)
+        {
+            RangeOffset = offset.range_offset,
+            DynamicOffset = offset.caller_offset,
+            RangeBytes = offset.range_bytes,
+            SegmentStride = offset.segment_stride,
+            RecoveryOperation = metal ? "GpuBufferRange" : null,
+        };
+    }
 }

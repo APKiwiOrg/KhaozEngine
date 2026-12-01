@@ -36,7 +36,7 @@ if(BUILD_TESTING)
     foreach(case ComputePipelineChecksSize ComputePipelineChecksVersion DispatchChecksSize
         DispatchChecksVersion ComputePipelineRoutesProgramAndLogicalLayouts ComputePipelineRejectsGraphicsProgram
         ComputePipelineRejectsForeignLayout ComputeBindRejectsGraphicsPipeline ComputeBindRoutesSetSlotAndCallerOffset
-        DispatchChecksEachAxisAndAllowsZero)
+        ComputeBindsUseTheirCommandList ComputeBindsPreserveGraphicsBindings DispatchChecksEachAxisAndAllowsZero)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuComputeContract "--test-case=${case}")
     endforeach()

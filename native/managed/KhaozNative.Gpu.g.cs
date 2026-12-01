@@ -97,6 +97,13 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT = 89,
 }
 
+internal enum khaoz_gpu_loader_entry_point
+{
+    KHAOZ_GPU_LOADER_ENTRY_POINT_GET_INSTANCE_PROC_ADDR = 0,
+    KHAOZ_GPU_LOADER_ENTRY_POINT_CREATE_INSTANCE = 1,
+    KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_EXTENSIONS = 2,
+}
+
 internal enum khaoz_gpu_pipeline_limit
 {
     KHAOZ_GPU_PIPELINE_LIMIT_BOUND_SETS = 0,

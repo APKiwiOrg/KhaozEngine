@@ -68,9 +68,17 @@ void device::create_instance(uint32_t validation_mode) {
         details.invalid_value = loader_version;
         throw gpu::refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The reported loader version is below Vulkan 1.3"};
     }
-    if (vkCreateInstance == nullptr || vkEnumerateInstanceExtensionProperties == nullptr) {
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_LOADER_ENTRY_POINT,
-               "The loader does not expose the required instance entry points");
+    const bool missing_create = vkCreateInstance == nullptr;
+    if (missing_create || vkEnumerateInstanceExtensionProperties == nullptr) {
+        khaoz_gpu_refusal details{};
+        details.reason = gpu::abi_u32(KHAOZ_GPU_REASON_LOADER_ENTRY_POINT);
+        details.invalid_value =
+            gpu::abi_u32(missing_create ? KHAOZ_GPU_LOADER_ENTRY_POINT_CREATE_INSTANCE
+                                        : KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_EXTENSIONS);
+        throw gpu::refusal_error{KHAOZ_ERROR_UNSUPPORTED, details,
+                                 missing_create
+                                     ? "The Vulkan loader does not expose vkCreateInstance"
+                                     : "The Vulkan loader does not expose vkEnumerateInstanceExtensionProperties"};
     }
 
     std::vector<VkExtensionProperties> available;

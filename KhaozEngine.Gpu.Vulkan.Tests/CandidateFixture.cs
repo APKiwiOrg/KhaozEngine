@@ -44,6 +44,9 @@ internal sealed class CandidateFixture : IDisposable
         FailInstanceVersion = 41,
         OmitInstanceVersion = 42,
         LimitInstanceVersion = 43,
+        OmitCreateInstance = 44,
+        OmitInstanceExtensions = 45,
+        FailNextInstanceCreation = 46,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

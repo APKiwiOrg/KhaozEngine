@@ -1,8 +1,10 @@
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.khaoz_gpu_loader_entry_point;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
@@ -101,6 +103,14 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
     {
         switch ((khaoz_gpu_reason)refusal.reason)
         {
+            case KHAOZ_GPU_REASON_LOADER_ENTRY_POINT
+                when refusal.invalid_value == (uint)KHAOZ_GPU_LOADER_ENTRY_POINT_CREATE_INSTANCE:
+                throw VulkanBackendProvider.ThisMachineCannot(
+                    VulkanGlobalEntryPoints.MissingEntryPoint(VulkanGlobalEntryPoints.CreateInstanceName));
+            case KHAOZ_GPU_REASON_LOADER_ENTRY_POINT
+                when refusal.invalid_value == (uint)KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_EXTENSIONS:
+                throw VulkanBackendProvider.ThisMachineCannot(
+                    VulkanGlobalEntryPoints.MissingEntryPoint(VulkanGlobalEntryPoints.EnumerateExtensionsName));
             case KHAOZ_GPU_REASON_LOADER:
             case KHAOZ_GPU_REASON_LOADER_ENTRY_POINT:
                 if (selecting)
@@ -110,7 +120,7 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
                 {
                     Probe = "GpuBackendSelector.IsBackendSupported",
                     LoaderExceptionType = refusal.reason == (uint)KHAOZ_GPU_REASON_LOADER
-                        ? typeof(DllNotFoundException) : typeof(EntryPointNotFoundException),
+                        ? typeof(FileNotFoundException) : typeof(EntryPointNotFoundException),
                 };
             case KHAOZ_GPU_REASON_DRIVER when selecting
                 && Marshal.PtrToStringUTF8((nint)refusal.driver_call) == VulkanInstanceVersion.EntryPoint:

@@ -8,6 +8,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Tests.Native;
+using Silk.NET.Core.Loader;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
@@ -103,24 +104,17 @@ public sealed partial class CandidateTests
         if (args[0].StartsWith("version-", StringComparison.Ordinal))
             return VerifyInstanceVersion(args[0]);
         var provider = KhaozEngineVulkan.CreateCandidate();
-        var error = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateHeadless());
         if (args[0] == "missing-driver-loader")
         {
-            Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, error.Reason);
-            Assert.Equal("GpuBackendSelector.IsBackendSupported", error.Probe);
-            Assert.StartsWith(VulkanSupportProbe.NoLoaderResolved, error.MissingRequirement);
-            Assert.Null(error.DriverPackage);
-            Assert.Null(error.LoaderExceptionType);
-
-            var diagnostic = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(provider);
-            var settings = diagnostic.ResolveHeadlessSettings(new(false, false));
-            var loader = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => diagnostic.CreateHeadless(settings));
-            Assert.Equal(VulkanBackendCreationRefusal.LoaderUnavailable, loader.Reason);
-            Assert.Equal("GpuBackendSelector.IsBackendSupported", loader.Probe);
-            Assert.Equal(typeof(DllNotFoundException), loader.LoaderExceptionType);
+            PointSilkAt(FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
+            var control = MissingLoaderRefusal(new VulkanBackendProvider());
+            var candidate = MissingLoaderRefusal(provider);
+            Assert.Equal(typeof(FileNotFoundException), control.LoaderExceptionType);
+            Assert.Equal(control.LoaderExceptionType, candidate.LoaderExceptionType);
             return 0;
         }
 
+        var error = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateHeadless());
         Assert.Equal(VulkanBackendCreationRefusal.NativeLibraryUnavailable, error.Reason);
         Assert.Equal(RuntimeInformation.RuntimeIdentifier, error.RuntimeIdentifier);
         Assert.Equal(ExpectedAbi, error.ExpectedAbi);
@@ -133,4 +127,24 @@ public sealed partial class CandidateTests
         }, error.ActualAbi);
         return 0;
     }
+    static void PointSilkAt(string loader)
+        => Assert.IsAssignableFrom<DefaultPathResolver>(PathResolver.Default).Resolvers = [_ => [loader]];
+
+    static VulkanBackendCreationUnsupportedException MissingLoaderRefusal(IGpuBackendProvider provider)
+    {
+        var error = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateHeadless());
+        Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, error.Reason);
+        Assert.Equal("GpuBackendSelector.IsBackendSupported", error.Probe);
+        Assert.StartsWith(VulkanSupportProbe.NoLoaderResolved, error.MissingRequirement);
+        Assert.Null(error.DriverPackage);
+        Assert.Null(error.LoaderExceptionType);
+
+        var diagnostic = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(provider);
+        var settings = diagnostic.ResolveHeadlessSettings(new(false, false));
+        var loader = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => diagnostic.CreateHeadless(settings));
+        Assert.Equal(VulkanBackendCreationRefusal.LoaderUnavailable, loader.Reason);
+        Assert.Equal(error.Probe, loader.Probe);
+        return loader;
+    }
+
 }

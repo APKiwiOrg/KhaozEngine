@@ -1,24 +1,15 @@
-using Silk.NET.Core.Loader;
 using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal;
 
-internal static class VulkanInstanceVersion
+internal static unsafe class VulkanInstanceVersion
 {
     internal const string EntryPoint = "vkEnumerateInstanceVersion";
 
     internal static uint Require(Vk vk)
     {
-        uint version = 0;
-        Result result;
-        try
-        {
-            result = vk.EnumerateInstanceVersion(ref version);
-        }
-        catch (SymbolLoadingException exception)
-        {
-            throw VulkanBackendProvider.ThisMachineCannot(MissingExport(exception.GetType().Name));
-        }
+        if (!TryQuery(vk, out Result result, out uint version))
+            throw VulkanBackendProvider.ThisMachineCannot(MissingExport());
 
         VulkanResultCodes.Require(result, EntryPoint);
         if (version < VulkanDeviceRequirements.MinimumApiVersion)
@@ -27,12 +18,27 @@ internal static class VulkanInstanceVersion
         return VulkanDeviceRequirements.MinimumApiVersion;
     }
 
+    internal static bool TryQuery(Vk vk, out Result result, out uint version)
+    {
+        var query = (delegate* unmanaged<uint*, Result>)VulkanGlobalEntryPoints.Resolve(vk, EntryPoint);
+        version = 0;
+        if (query == null)
+        {
+            result = default;
+            return false;
+        }
+
+        fixed (uint* output = &version)
+            result = query(output);
+
+        return true;
+    }
+
     internal static string QueryFailed(int result)
         => $"the Vulkan loader could not report its instance version ({EntryPoint} returned {(Result)result})";
 
-    internal static string MissingExport(string exceptionName = nameof(SymbolLoadingException))
-        => $"the Vulkan loader exposes no {EntryPoint}, which means a 1.0 loader, and "
-            + $"this backend needs 1.3 ({exceptionName})";
+    internal static string MissingExport()
+        => $"the Vulkan loader exposes no {EntryPoint}. A Vulkan 1.0 loader is below the 1.3 floor";
 
     internal static string BelowFloor(uint version)
         => $"the Vulkan loader reports instance version {VulkanDeviceRequirements.FormatApiVersion(version)}, "

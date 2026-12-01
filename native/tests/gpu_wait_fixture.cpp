@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <bit>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <new>
@@ -69,6 +70,10 @@ bool fail_device_creation{};
 bool fail_instance_version{};
 bool omit_instance_version{};
 bool limit_instance_version{};
+bool report_supported_version{};
+bool omit_create_instance{};
+bool omit_instance_extensions{};
+bool fail_instance_creation{};
 bool observe_shader_modes{};
 bool hold_descriptor_allocation{};
 bool descriptor_allocation_entered{};
@@ -425,6 +430,11 @@ VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical, const Vk
 
 VKAPI_ATTR VkResult VKAPI_CALL fail_version(uint32_t*) { return VK_ERROR_INITIALIZATION_FAILED; }
 
+VKAPI_ATTR VkResult VKAPI_CALL supported_version(uint32_t* version) {
+    *version = VK_API_VERSION_1_3;
+    return VK_SUCCESS;
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL old_version(uint32_t* version) {
     *version = VK_API_VERSION_1_2;
     return VK_SUCCESS;
@@ -432,6 +442,11 @@ VKAPI_ATTR VkResult VKAPI_CALL old_version(uint32_t* version) {
 
 VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc, const VkAllocationCallbacks* allocator,
                                                VkInstance* result) {
+    {
+        std::lock_guard lock(control);
+        if (std::exchange(fail_instance_creation, false))
+            return VK_ERROR_INITIALIZATION_FAILED;
+    }
     reject_adapters = std::exchange(reject_next_adapters, false);
     disable_float_controls = std::exchange(disable_next_float_controls, false);
     limit_pipeline_descriptors = std::exchange(limit_next_pipeline_descriptors, false);
@@ -685,10 +700,17 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
     find<PFN_vkDestroyBuffer>(device, "vkDestroyBuffer")(device, buffer, allocator);
 }
 
-VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
-    const std::string_view symbol{name};
+void require_fixture_device(VkDevice device) {
     if (device != VK_NULL_HANDLE)
-        held_device = device;
+        return;
+    std::fputs("The Vulkan fixture rejects vkGetDeviceProcAddr with a null device.\n", stderr);
+    std::abort();
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
+    require_fixture_device(device);
+    const std::string_view symbol{name};
+    held_device = device;
     if (symbol == "vkQueueSubmit2")
         return entry_point<PFN_vkVoidFunction>(submit);
     if (symbol == "vkCmdPipelineBarrier2")
@@ -802,6 +824,18 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::fail_instance_version:
         fail_instance_version = true;
+        break;
+    case gpu_fixture_command::omit_create_instance:
+        report_supported_version = true;
+        omit_create_instance = true;
+        break;
+    case gpu_fixture_command::omit_instance_extensions:
+        report_supported_version = true;
+        omit_instance_extensions = true;
+        break;
+    case gpu_fixture_command::fail_next_instance_creation:
+        report_supported_version = true;
+        fail_instance_creation = true;
         break;
     case gpu_fixture_command::limit_instance_version:
         limit_instance_version = true;
@@ -937,6 +971,15 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
             return entry_point<PFN_vkVoidFunction>(fail_version);
         if (std::exchange(limit_instance_version, false))
             return entry_point<PFN_vkVoidFunction>(old_version);
+        if (std::exchange(report_supported_version, false))
+            return entry_point<PFN_vkVoidFunction>(supported_version);
+    }
+    if (instance == VK_NULL_HANDLE) {
+        std::lock_guard lock(control);
+        if (symbol == "vkCreateInstance" && std::exchange(omit_create_instance, false))
+            return nullptr;
+        if (symbol == "vkEnumerateInstanceExtensionProperties" && std::exchange(omit_instance_extensions, false))
+            return nullptr;
     }
     if (instance_proc == nullptr)
         instance_proc = system_loader.open(std::getenv("KE_GPU_FIXTURE_SYSTEM_LOADER"));
@@ -971,7 +1014,8 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
 
 extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
 vkGetDeviceProcAddr(VkDevice device, const char* name) {
-    if (device == VK_NULL_HANDLE || instance_proc == nullptr)
+    require_fixture_device(device);
+    if (instance_proc == nullptr)
         return nullptr;
     const auto query = entry_point<PFN_vkGetDeviceProcAddr>(instance_proc(held_instance, "vkGetDeviceProcAddr"));
     return query == nullptr ? nullptr : query(device, name);

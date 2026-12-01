@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.IO;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
@@ -21,37 +20,41 @@ public sealed partial class CandidateTests
     [InlineData("version-diagnostic-negative")]
     [InlineData("version-diagnostic-missing")]
     [InlineData("version-diagnostic-low")]
+    [InlineData("version-select-missing-create")]
+    [InlineData("version-select-missing-extensions")]
+    [InlineData("version-diagnostic-missing-create")]
+    [InlineData("version-diagnostic-missing-extensions")]
+    [InlineData("version-globals-create-failure")]
     public async Task InstanceVersionRefusalsMatchControl(string scenario)
     {
-        DirectoryInfo probe = Directory.CreateTempSubdirectory("ke-vk-version-");
-        try
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
-            bool mac = OperatingSystem.IsMacOS();
-            string loader = Path.Combine(probe.FullName, mac ? "libvulkan.dylib" : "libvulkan.so.1");
-            File.CreateSymbolicLink(loader, FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
-            var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-            {
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            start.Environment[mac ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH"] = probe.FullName;
-            start.Environment["KHAOZ_NATIVE_VULKAN_LOADER"] = loader;
-            if (!mac && !start.Environment.ContainsKey("KE_GPU_FIXTURE_SYSTEM_LOADER"))
-                start.Environment["KE_GPU_FIXTURE_SYSTEM_LOADER"] = "/usr/lib/x86_64-linux-gnu/libvulkan.so.1";
-            start.ArgumentList.Add(typeof(CandidateTests).Assembly.Location);
-            start.ArgumentList.Add(scenario);
-            await VerifyLoaderProbe(start);
-        }
-        finally
-        {
-            probe.Delete(recursive: true);
-        }
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        start.ArgumentList.Add(typeof(CandidateTests).Assembly.Location);
+        start.ArgumentList.Add(scenario);
+        await VerifyLoaderProbe(start);
     }
 
     static int VerifyInstanceVersion(string scenario)
     {
+        PointSilkAt(FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
         using var fixture = new CandidateFixture();
+        if (scenario == "version-globals-create-failure")
+        {
+            var stock = new VulkanBackendProvider();
+            fixture.Invoke(CandidateFixture.Command.FailNextInstanceCreation);
+            var settings = stock.ResolveHeadlessSettings(new(false, false));
+            var error = Assert.Throws<VulkanResultException>(() => stock.CreateHeadless(settings));
+            Assert.Equal(VulkanResultRefusal.NativeCallFailed, error.Reason);
+            Assert.Equal("vkCreateInstance", error.Call);
+            Assert.Equal(-3, error.ResultCode);
+            Assert.Equal("VK_ERROR_INITIALIZATION_FAILED", error.ResultToken);
+            return 0;
+        }
+
         if (scenario == "version-fallback-negative")
         {
             AssertVersionFallback(fixture);
@@ -63,6 +66,8 @@ public sealed partial class CandidateTests
             "version-select-negative" or "version-diagnostic-negative" => CandidateFixture.Command.FailInstanceVersion,
             "version-select-missing" or "version-diagnostic-missing" => CandidateFixture.Command.OmitInstanceVersion,
             "version-select-low" or "version-diagnostic-low" => CandidateFixture.Command.LimitInstanceVersion,
+            "version-select-missing-create" or "version-diagnostic-missing-create" => CandidateFixture.Command.OmitCreateInstance,
+            "version-select-missing-extensions" or "version-diagnostic-missing-extensions" => CandidateFixture.Command.OmitInstanceExtensions,
             _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
         };
         bool diagnostic = scenario.StartsWith("version-diagnostic-", StringComparison.Ordinal);
@@ -89,6 +94,10 @@ public sealed partial class CandidateTests
             Assert.Equal("GpuBackendSelector.IsBackendSupported", expected.Probe);
             Assert.Equal(expected.Probe, actual.Probe);
             Assert.NotEmpty(expected.MissingRequirement!);
+            if (command == CandidateFixture.Command.OmitCreateInstance)
+                Assert.Contains("vkCreateInstance", expected.MissingRequirement);
+            if (command == CandidateFixture.Command.OmitInstanceExtensions)
+                Assert.Contains("vkEnumerateInstanceExtensionProperties", expected.MissingRequirement);
             Assert.Equal(expected.MissingRequirement, actual.MissingRequirement);
             Assert.Null(expected.DriverPackage);
             Assert.Null(actual.DriverPackage);

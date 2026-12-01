@@ -37,8 +37,8 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_VALIDATION = 22,
     KHAOZ_GPU_REASON_INVALID_ARGUMENT = 23,
     KHAOZ_GPU_REASON_NO_DEVICES = 24,
-    KHAOZ_GPU_REASON_LOADER_ENTRY_POINT = 25,
-    KHAOZ_GPU_REASON_LOADER_VERSION = 26, /* invalid_value: reported instance version below the floor. */
+    KHAOZ_GPU_REASON_LOADER_ENTRY_POINT = 25, /* invalid_value: khaoz_gpu_loader_entry_point. */
+    KHAOZ_GPU_REASON_LOADER_VERSION = 26,     /* invalid_value: reported instance version below the floor. */
     KHAOZ_GPU_REASON_TEXTURE_BUSY = 27,
     KHAOZ_GPU_REASON_ALREADY_MAPPED = 28,
     KHAOZ_GPU_REASON_UPLOAD_DATA = 29,
@@ -137,6 +137,12 @@ enum khaoz_gpu_reason {
     /* The device cannot execute this operation. No Vulkan result is attached. */
     KHAOZ_GPU_REASON_DEVICE_STATE = 88,
     KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT = 89
+};
+
+enum khaoz_gpu_loader_entry_point {
+    KHAOZ_GPU_LOADER_ENTRY_POINT_GET_INSTANCE_PROC_ADDR = 0,
+    KHAOZ_GPU_LOADER_ENTRY_POINT_CREATE_INSTANCE = 1,
+    KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_EXTENSIONS = 2
 };
 
 enum khaoz_gpu_pipeline_limit {

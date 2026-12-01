@@ -229,8 +229,8 @@ any more, and plain equality against it asks about a retired token rather than a
 ## The instance, the device and the queue
 
 **One `VkInstance` for the process, refcounted.** The first device creates it, the last one destroys it, and
-every device in between shares it. `VkApplicationInfo.apiVersion` is `min(1.3, vkEnumerateInstanceVersion())`,
-asked rather than assumed. The instance extension list is the whole list: nothing at all on the headless path,
+every device in between shares it. Instance creation requires the loader to report at least Vulkan 1.3 before
+requesting 1.3 in `VkApplicationInfo.apiVersion`. The instance extension list is the whole list: nothing at all on the headless path,
 which is why the golden suite runs on a machine with no display server, plus `VK_EXT_debug_utils` under the
 validation knob. The support probe is deliberately NOT a holder: it creates and destroys its own throwaway
 instance, because it has to answer before any device exists.

@@ -58,7 +58,7 @@ public sealed partial class D3D11FxcValidationTests
         Assert.DoesNotContain("StructuredBuffer<", hlsl, StringComparison.Ordinal);
     }
 
-    [Theory, MemberData(nameof(GroundAndOutlineDerivativeTests.GroundKeys), MemberType = typeof(GroundAndOutlineDerivativeTests))]
+    [Theory, MemberData(nameof(BundledFragmentDerivativeTests.GroundKeys), MemberType = typeof(BundledFragmentDerivativeTests))]
     public void BundledGroundVaryingsAreContiguousAndMatchBetweenStages(string id, string variant)
     {
         var program = Render3DShaderBundle.Get(id, variant);

@@ -342,6 +342,10 @@ on a compute entry, or any `computePreciseMath` field is invalid.
   ([shader-slang/slang#8183](https://github.com/shader-slang/slang/issues/8183)).
 - Slang lowers a scalar `?:` to a branch, so a derivative (`fwidth`, `ddx`, `ddy`) that feeds one is hoisted
   out of the select into its own statement, keeping it in uniform control flow.
+- Fragment derivatives and implicit-LOD samples execute in uniform control flow before any discard or
+  pixel-dependent return. Water measures the footprint and shades reflected sky discs before triangle
+  depth and optics rejection, then carries the prepared reflection into surface lighting. The SPIR-V
+  guard checks every bundled ground, outline and water fragment against this rule.
 - Write shifts and masks with unsigned literals (`1u`). A signed literal reaches the HLSL as a 64-bit `L`
   literal.
 - A vertex stage that reads its vertex index takes `SV_VertexID` and, on SPIR-V, reads the `VertexIndex`

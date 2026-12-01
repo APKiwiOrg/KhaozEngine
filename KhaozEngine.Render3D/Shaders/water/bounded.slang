@@ -70,8 +70,8 @@ float4 boundedFragment(WaterVaryings input) : SV_Target0
 {
     WaterFragmentInputs data = prepareWaterFragment(Water, BathyTex, BathySamp, OceanMap, OceanSamp, DepthTex, input);
     float bedDepth = opticalBedDepth(Water, OpticsTex, data.world, data.legacyDepth);
-    WaterSurfaceLighting lighting = waterSurfaceLighting(Water, BathyTex, BathySamp,
-        Atmosphere, AtmoSkyView, AtmoSkySampler, data, bedDepth);
+    WaterSurfaceFrame frame = prepareWaterSurfaceFrame(Water, Atmosphere, AtmoSkyView, AtmoSkySampler, data);
+    WaterSurfaceLighting lighting = waterSurfaceLighting(Water, BathyTex, BathySamp, data, bedDepth, frame);
     if (Water.ColumnExtinction.w > 0.5)
     {
         if (!containsOriginalDomain(data.world)) discard;

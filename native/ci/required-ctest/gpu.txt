@@ -18,6 +18,16 @@ gpu.Abi.RetiringASetLeavesQueueOperationsAvailable
 gpu.Abi.ZeroTimeoutDrainReturnsWhileDescriptorFreeIsParked
 gpu.Abi.DrainRetiresOnlyItsWaitedSubmissionCutoff
 gpu.Abi.TimedDrainReturnsWhileALaterSubmitHoldsTheDevice
+gpu.Abi.ComputePipelineChecksSize
+gpu.Abi.ComputePipelineChecksVersion
+gpu.Abi.DispatchChecksSize
+gpu.Abi.DispatchChecksVersion
+gpu.Abi.ComputePipelineRoutesProgramAndLogicalLayouts
+gpu.Abi.ComputePipelineRejectsGraphicsProgram
+gpu.Abi.ComputePipelineRejectsForeignLayout
+gpu.Abi.ComputeBindRejectsGraphicsPipeline
+gpu.Abi.ComputeBindRoutesSetSlotAndCallerOffset
+gpu.Abi.DispatchChecksEachAxisAndAllowsZero
 gpu.Abi.ComputeProgramChecksSize
 gpu.Abi.ComputeProgramChecksVersion
 gpu.Abi.GraphicsProgramChecksSize

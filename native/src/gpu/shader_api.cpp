@@ -1,7 +1,7 @@
 #include "abi/utf8.hpp"
+#include "backend_device.hpp"
 #include "dispatch.hpp"
 #include "handles.hpp"
-#include "shader_backend.hpp"
 
 #include <limits>
 #include <unordered_set>
@@ -132,11 +132,6 @@ std::array<uint32_t, 3> checked_workgroup(const khaoz_gpu_compute_program_desc& 
     return size;
 }
 
-auto backend_for(khaoz_gpu_handle owner) {
-    auto backend = registry().get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
-    backend->require_call(owner);
-    return backend;
-}
 } // namespace
 
 khaoz_status KHAOZ_CALL khaoz_gpu_compute_program_create(khaoz_gpu_handle owner,

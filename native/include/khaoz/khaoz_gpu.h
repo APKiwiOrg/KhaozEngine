@@ -157,7 +157,10 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_SHADER_BINDING_DUPLICATE = 99,
     /* Metal binding refusals also carry expected_kind: supplied namespace, invalid_value: argument index. */
     KHAOZ_GPU_REASON_METAL_BINDING_NAMESPACE = 100,
-    KHAOZ_GPU_REASON_METAL_BINDING_DUPLICATE = 101
+    KHAOZ_GPU_REASON_METAL_BINDING_DUPLICATE = 101,
+    KHAOZ_GPU_REASON_COMPUTE_PIPELINE_NOT_BOUND = 102,
+    /* binding: zero-based axis, invalid_value: group count, limit: maximum, shader_stage: Compute. */
+    KHAOZ_GPU_REASON_DISPATCH_GROUP_COUNT = 103
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -192,7 +195,8 @@ enum khaoz_gpu_kind {
     KHAOZ_GPU_KIND_RESOURCE_SET = 9,
     KHAOZ_GPU_KIND_GRAPHICS_PIPELINE = 10,
     KHAOZ_GPU_KIND_FRAMEBUFFER = 11,
-    KHAOZ_GPU_KIND_COMPUTE_PROGRAM = 12
+    KHAOZ_GPU_KIND_COMPUTE_PROGRAM = 12,
+    KHAOZ_GPU_KIND_COMPUTE_PIPELINE = 13
 };
 
 enum khaoz_gpu_buffer_usage {
@@ -493,6 +497,22 @@ typedef struct khaoz_gpu_graphics_program_desc {
     uint32_t binding_count;
 } khaoz_gpu_graphics_program_desc;
 
+typedef struct khaoz_gpu_compute_pipeline_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_handle program;
+    const khaoz_gpu_handle* layouts;
+    uint32_t layout_count;
+} khaoz_gpu_compute_pipeline_desc;
+
+typedef struct khaoz_gpu_dispatch_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t group_count_x;
+    uint32_t group_count_y;
+    uint32_t group_count_z;
+} khaoz_gpu_dispatch_desc;
+
 typedef struct khaoz_gpu_resource_layout_element {
     uint32_t size;
     uint32_t version;
@@ -718,6 +738,24 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_program_create(khaoz_gpu_ha
                                                                     const khaoz_gpu_graphics_program_desc* desc,
                                                                     khaoz_gpu_handle* program,
                                                                     khaoz_gpu_refusal* refusal);
+/* The layout span is in logical set order and is borrowed for the duration of the call. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_compute_pipeline_create(khaoz_gpu_handle device,
+                                                                    const khaoz_gpu_compute_pipeline_desc* desc,
+                                                                    khaoz_gpu_handle* pipeline,
+                                                                    khaoz_gpu_refusal* refusal);
+/* Compute binds never change graphics binds. A zero set token clears a compute slot. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_compute_pipeline(khaoz_gpu_handle device,
+                                                                          khaoz_gpu_handle commands,
+                                                                          khaoz_gpu_handle pipeline,
+                                                                          khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_compute_resource_set(khaoz_gpu_handle device,
+                                                                              khaoz_gpu_handle commands,
+                                                                              khaoz_gpu_handle set, uint32_t slot,
+                                                                              uint32_t dynamic_offset,
+                                                                              khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_dispatch(khaoz_gpu_handle device, khaoz_gpu_handle commands,
+                                                              const khaoz_gpu_dispatch_desc* groups,
+                                                              khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle device,
                                                                      const khaoz_gpu_graphics_pipeline_desc* desc,
                                                                      khaoz_gpu_handle* pipeline,

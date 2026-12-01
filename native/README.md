@@ -120,6 +120,17 @@ unique index within that namespace. The refusal reason identifies the failed che
 meanings documented in `khaoz_gpu.h`. The program handle is written on success. Vulkan currently
 refuses the new typed entries after validation and continues using its existing SPIR-V graphics entry.
 
+The compute pipeline descriptor names a compute program and a borrowed layout span in
+logical set order. The ABI checks the descriptor header, the span and the ownership and kinds
+of each token before backend dispatch. Pipeline creation publishes a compute pipeline token on
+success. The compute bind calls address separate pipeline and set state, with a caller byte
+offset for a dynamic binding and a zero set token for clearing a slot. Dispatch has one sized
+record with three unsigned group counts. Each count is checked against the corresponding
+backend limit, with the axis, count and limit reported on refusal. Zero is valid.
+
+The Vulkan candidate reports these compute pipeline and recording operations as unavailable
+after admission checks. The compute capability stays disabled.
+
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.
 The adapter must support the requested sampled image with both transfer usages and the source,

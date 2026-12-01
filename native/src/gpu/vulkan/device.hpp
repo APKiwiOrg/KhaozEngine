@@ -3,7 +3,7 @@
 #include "descriptor_pools.hpp"
 #include "framebuffer.hpp"
 #include "geometry_bindings.hpp"
-#include "gpu/shader_backend.hpp"
+#include "gpu/backend_device.hpp"
 #include "graphics_draw_state.hpp"
 #include "graphics_pipeline.hpp"
 #include "image_layout_tracker.hpp"
@@ -118,6 +118,9 @@ class device final : public gpu::backend_device {
     ~device() override;
     gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::vulkan; }
     void require_call(khaoz_gpu_handle owner) override;
+    void require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands) override;
+    void set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                  const gpu::resource_set_binding& binding) override;
     device(const device&) = delete;
     device& operator=(const device&) = delete;
 

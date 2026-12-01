@@ -1972,7 +1972,10 @@ Bindings use logical descriptor sets and slots. Distinct SPIR-V slots can share 
 Metal index. Malformed requests report `ShaderValidationArgumentException` with the relevant
 [shader refusal identifiers](../KhaozEngine.Gpu/README.md#refusals).
 The candidate reports `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` for a well-formed
-request, with its program ID, variant and factory type. Compute capability remains disabled.
+request, with its program ID, variant and factory type. The shared native pipeline, set bind
+and dispatch entries report `CandidateFeatureUnavailable` with the refusing operation as
+`FeatureName` for valid work. Their admission checks preserve the relevant binding, slot and
+recording refusals. Compute capability remains disabled.
 
 A candidate write map waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.

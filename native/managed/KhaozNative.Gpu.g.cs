@@ -107,6 +107,8 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_SHADER_BINDING_DUPLICATE = 99,
     KHAOZ_GPU_REASON_METAL_BINDING_NAMESPACE = 100,
     KHAOZ_GPU_REASON_METAL_BINDING_DUPLICATE = 101,
+    KHAOZ_GPU_REASON_COMPUTE_PIPELINE_NOT_BOUND = 102,
+    KHAOZ_GPU_REASON_DISPATCH_GROUP_COUNT = 103,
 }
 
 internal enum khaoz_gpu_loader_entry_point
@@ -145,6 +147,7 @@ internal enum khaoz_gpu_kind
     KHAOZ_GPU_KIND_GRAPHICS_PIPELINE = 10,
     KHAOZ_GPU_KIND_FRAMEBUFFER = 11,
     KHAOZ_GPU_KIND_COMPUTE_PROGRAM = 12,
+    KHAOZ_GPU_KIND_COMPUTE_PIPELINE = 13,
 }
 
 internal enum khaoz_gpu_buffer_usage
@@ -726,6 +729,42 @@ internal unsafe partial struct khaoz_gpu_graphics_program_desc
     public uint binding_count;
 }
 
+internal unsafe partial struct khaoz_gpu_compute_pipeline_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("khaoz_gpu_handle")]
+    public ulong program;
+
+    [NativeTypeName("const khaoz_gpu_handle *")]
+    public ulong* layouts;
+
+    [NativeTypeName("uint32_t")]
+    public uint layout_count;
+}
+
+internal partial struct khaoz_gpu_dispatch_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint group_count_x;
+
+    [NativeTypeName("uint32_t")]
+    public uint group_count_y;
+
+    [NativeTypeName("uint32_t")]
+    public uint group_count_z;
+}
+
 internal partial struct khaoz_gpu_resource_layout_element
 {
     [NativeTypeName("uint32_t")]
@@ -1174,6 +1213,22 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_graphics_program_create([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_graphics_program_desc *")] khaoz_gpu_graphics_program_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* program, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_compute_pipeline_create([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_compute_pipeline_desc *")] khaoz_gpu_compute_pipeline_desc* desc, [NativeTypeName("khaoz_gpu_handle *")] ulong* pipeline, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_set_compute_pipeline([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("khaoz_gpu_handle")] ulong pipeline, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_set_compute_resource_set([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("khaoz_gpu_handle")] ulong set, [NativeTypeName("uint32_t")] uint slot, [NativeTypeName("uint32_t")] uint dynamic_offset, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_commands_dispatch([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong commands, [NativeTypeName("const khaoz_gpu_dispatch_desc *")] khaoz_gpu_dispatch_desc* groups, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

@@ -1,8 +1,8 @@
 #include <doctest/doctest.h>
 
+#include "gpu/backend_device.hpp"
 #include "gpu/dispatch.hpp"
 #include "gpu/handles.hpp"
-#include "gpu/shader_backend.hpp"
 
 #include <memory>
 #include <string>

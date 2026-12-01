@@ -31714,6 +31714,8 @@ SPIR-V uses the logical binding slots and permits repeated Metal indices. For MS
 contract also reports `MetalBindingNamespaceMismatch` and `MetalBindingIndexDuplicate` with
 `MetalNamespace` and `MetalIndex`. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals)
 lists the `ShaderValidationArgumentException` reasons and identifiers.
+The native Vulkan candidate's compute pipeline, compute bindings and dispatch reject valid work
+with `CandidateFeatureUnavailable`. Check `SupportsCompute` before requesting compute work.
 A validation sink call into its own device on the delivering thread, or a sink's request to destroy
 a device with busy validation delivery, throws `GpuRecordingStateException` with
 `ValidationSinkReentry`, `Backend` and `Command`. Operations called from a sink defer exit delivery

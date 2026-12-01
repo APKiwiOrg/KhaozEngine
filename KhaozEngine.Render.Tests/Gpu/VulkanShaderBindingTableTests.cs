@@ -51,15 +51,6 @@ namespace KhaozEngine.Tests.Gpu
         static readonly IReadOnlyDictionary<string, string> ProgramPipelines =
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["PreparedFoliageDepth"] = "FoliageShadowRenderer prepared depth",
-                ["PreparedFoliageDepthCutout"] = "FoliageShadowRenderer prepared cutout depth",
-                ["PreparedFoliagePoint"] = "PointShadowRenderer prepared foliage",
-
-                ["FoliageDepth"] = "FoliageShadowRenderer depth",
-                ["FoliageDepthCutout"] = "FoliageShadowRenderer cutout depth",
-
-
-
                 ["PostTemporalSharpen"] = "TemporalSharpenPass",
 
 
@@ -287,6 +278,11 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "ao.composite", "", "OpaqueAmbientOcclusion composite"),
             ("KhaozEngine.Render3D", "decal.ground", "", "GroundDecalRenderer"),
             ("KhaozEngine.Render3D", "decal.ground", "ambient-blob", "GroundDecalRenderer ambient blob"),
+            ("KhaozEngine.Render3D", "foliage.cascade", "", "FoliageShadowRenderer depth"),
+            ("KhaozEngine.Render3D", "foliage.cascade-cutout", "", "FoliageShadowRenderer cutout depth"),
+            ("KhaozEngine.Render3D", "foliage.prepared-cascade", "", "FoliageShadowRenderer prepared depth"),
+            ("KhaozEngine.Render3D", "foliage.prepared-cascade-cutout", "", "FoliageShadowRenderer prepared cutout depth"),
+            ("KhaozEngine.Render3D", "foliage.prepared-point", "", "PointShadowRenderer prepared foliage"),
             ("KhaozEngine.Render3D", "foliage.lit", "", "ModelRenderer foliage"),
             ("KhaozEngine.Render3D", "foliage.lit", "visibility3", "ModelRenderer foliage"),
             ("KhaozEngine.Render3D", "foliage.lit", "ambient3", "ModelRenderer foliage"),

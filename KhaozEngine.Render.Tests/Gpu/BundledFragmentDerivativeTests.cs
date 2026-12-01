@@ -23,6 +23,15 @@ public sealed class BundledFragmentDerivativeTests
         }
     }
 
+    internal static IReadOnlyList<string> FoliageCasterIds { get; } =
+    [
+        "foliage.cascade",
+        "foliage.cascade-cutout",
+        "foliage.prepared-cascade",
+        "foliage.prepared-cascade-cutout",
+        "foliage.prepared-point",
+    ];
+
     public static IEnumerable<object[]> FragmentKeys()
     {
         foreach (string material in new[] { "lit", "opaque", "prepared-lit", "prepared-opaque" })
@@ -32,6 +41,8 @@ public sealed class BundledFragmentDerivativeTests
             foreach (string variant in new[] { "", "visibility4", "ambient4", "visibility4-ambient5" })
                 yield return [$"foliage.{material}-motion", variant];
         }
+        foreach (string id in FoliageCasterIds)
+            yield return [id, ""];
         foreach (var key in GroundKeys())
             yield return key;
         yield return ["outline.silhouette", ""];

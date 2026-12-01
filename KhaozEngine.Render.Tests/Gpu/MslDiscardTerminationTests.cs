@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
@@ -33,27 +32,20 @@ public sealed class MslDiscardTerminationTests
     }
 
     [Fact]
-    public void EveryShippedDiscardEndsTheFragmentEntryPoint()
+    public void PulledPointShadowDiscardsEndTheFragmentEntryPoint()
     {
-        int discarding = 0;
-        var offenders = new List<string>();
-        foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
-        {
-            string msl = SpirvCrossCompile.VertexFragmentToMsl(
-                SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, program.Name),
-                SpirvFrontEnd.ToSpirv(TemporalVisibilityGatherPolicy.ForBackend(program.FragmentGlsl,
-                    GpuBackendKind.MetalNative), GpuShaderStages.Fragment, program.Name),
-                program.Name).FragmentSource;
-            int entry = msl.IndexOf(" main0(", StringComparison.Ordinal);
-            int total = Count(msl, "discard_fragment();");
-            if (total == 0) continue;
-            discarding++;
-            if (entry < 0 || Count(msl[..entry], "discard_fragment();") != 0
-                || total != Count(msl, "{ discard_fragment(); return"))
-                offenders.Add(program.Name);
-        }
-        Assert.True(discarding > 0, "No shipped program discards, so this guard cannot fail.");
-        Assert.Empty(offenders);
+        const string name = "pulled point shadow";
+        var options = new GpuShaderCompileOptions(PreciseMath: true);
+        string msl = SpirvCrossCompile.VertexFragmentToMsl(
+            SpirvFrontEnd.ToSpirv(ShaderSources.CoveragePointVert, GpuShaderStages.Vertex, name, options),
+            SpirvFrontEnd.ToSpirv(ShaderSources.PointShadowRigidFrag, GpuShaderStages.Fragment, name),
+            name, options).FragmentSource;
+        int entry = msl.IndexOf(" main0(", StringComparison.Ordinal);
+        int total = Count(msl, "discard_fragment();");
+        Assert.True(entry >= 0);
+        Assert.True(total > 0);
+        Assert.Equal(0, Count(msl[..entry], "discard_fragment();"));
+        Assert.Equal(total, Count(msl, "{ discard_fragment(); return"));
     }
 
     static int Count(string text, string value)

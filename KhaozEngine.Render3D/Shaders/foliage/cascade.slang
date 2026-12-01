@@ -1,0 +1,29 @@
+import khaoz.foliage;
+import khaoz.foliagecaster;
+import khaoz.shadowcaster;
+
+[[vk::binding(0, 0)]] ConstantBuffer<FoliageCascadeFrame> U;
+[[vk::binding(0, 1)]] ConstantBuffer<FoliageFrame> Foliage;
+#if defined(KHAOZ_CUTOUT)
+[[vk::binding(0, 2)]] Texture2D<float4> Albedo;
+[[vk::binding(1, 2)]] SamplerState Samp;
+#endif
+
+[shader("vertex")]
+FoliageCascadeVaryings vertexMain(FoliageVertex input)
+{
+    return projectFoliageCaster(input, Foliage, U.RenderOrigin.xyz, float2(0.0, 0.0),
+        U.LightViewProj, U.CameraViewProj);
+}
+
+[shader("fragment")]
+float4 fragmentMain(FoliageCascadeVaryings input) : SV_Target0
+{
+#if defined(KHAOZ_CUTOUT)
+    // Implicit LOD needs the quad before the varying cutoff can discard a lane.
+    float alpha = Albedo.Sample(Samp, input.uv).a;
+    return writeFoliageCutoutDepth(input, alpha);
+#else
+    return writeCascadeDepth(input.lightDepth);
+#endif
+}

@@ -94,7 +94,8 @@ public sealed partial class D3D11FxcValidationTests
         Assert.Equal(vertex.OutputParameters.Select(Binding), inputs);
     }
 
-    public static TheoryData<string> ShadowProgramIds => new(VulkanShaderBindingTableTests.ShadowPrograms.Select(row => row.Id));
+    public static TheoryData<string> ShadowProgramIds => new(VulkanShaderBindingTableTests.ShadowPrograms
+        .Select(row => row.Id).Concat(BundledFragmentDerivativeTests.FoliageCasterIds));
 
     [Theory, MemberData(nameof(ShadowProgramIds))]
     public void BundledShadowProgramKeepsTheHlslStageSignatures(string id)
@@ -111,7 +112,7 @@ public sealed partial class D3D11FxcValidationTests
 
         Assert.Equal(ShadowVertexSemantics(id), Semantics(program.Vertex.Hlsl, EntrySignature(program.Vertex).Groups["input"].Value));
         Assert.Equal(ShadowFragmentSemantics(id), Semantics(program.Fragment.Hlsl, EntrySignature(program.Fragment).Groups["input"].Value));
-        AssertShadowHlslLinkage(program.Vertex, program.Fragment);
+        AssertHlslStageLinkage(program.Vertex, program.Fragment);
     }
 
     [Fact]
@@ -125,7 +126,7 @@ public sealed partial class D3D11FxcValidationTests
         string hlsl = program.Vertex.Hlsl[..declaration.Index] + changed
             + program.Vertex.Hlsl[(declaration.Index + declaration.Length)..];
         var vertex = new GpuShaderStageCode(program.Vertex.EntryPoint, program.Vertex.Spirv, program.Vertex.Msl, hlsl);
-        Assert.ThrowsAny<XunitException>(() => AssertShadowHlslLinkage(vertex, program.Fragment));
+        Assert.ThrowsAny<XunitException>(() => AssertHlslStageLinkage(vertex, program.Fragment));
     }
 
     [Theory, MemberData(nameof(ShadowProgramIds))]
@@ -151,11 +152,18 @@ public sealed partial class D3D11FxcValidationTests
         Assert.Equal(vertex.OutputParameters.Select(Binding).Take(pixelSignature.Length), pixelSignature);
     }
 
-    static void AssertShadowHlslLinkage(GpuShaderStageCode vertex, GpuShaderStageCode pixel)
+    internal static void AssertHlslStageLinkage(GpuShaderStageCode vertex, GpuShaderStageCode pixel)
     {
         var outputs = HlslSemantics(vertex.Hlsl, EntrySignature(vertex).Groups["output"].Value);
-        var inputs = HlslSemantics(pixel.Hlsl, EntrySignature(pixel).Groups["input"].Value).ToArray();
+        Match entry = EntrySignature(pixel);
+        string inputType = entry.Groups["input"].Value;
+        (string Type, string Semantic)[] inputs = entry.Groups["semantic"] is { Success: true } semantic
+            ? [(inputType, semantic.Value.ToUpperInvariant())]
+            : HlslSemantics(pixel.Hlsl, inputType).ToArray();
         Assert.NotEmpty(inputs);
+        var texcoords = inputs.Where(field => field.Semantic.StartsWith("TEXCOORD", StringComparison.Ordinal))
+            .Select(field => field.Semantic).ToArray();
+        Assert.Equal(Enumerable.Range(0, texcoords.Length).Select(index => $"TEXCOORD{index}"), texcoords);
         Assert.Equal(outputs.Take(inputs.Length), inputs);
     }
 
@@ -181,7 +189,7 @@ public sealed partial class D3D11FxcValidationTests
     static Match EntrySignature(GpuShaderStageCode stage)
     {
         var entry = Regex.Match(stage.Hlsl,
-            $@"\b(?<output>\w+)\s+{Regex.Escape(stage.EntryPoint)}\(\s*(?<input>\w+)\s+\w+");
+            $@"\b(?<output>\w+)\s+{Regex.Escape(stage.EntryPoint)}\(\s*(?<input>\w+)\s+\w+(?:\s*:\s*(?<semantic>\w+)\s*\))?");
         Assert.True(entry.Success);
         return entry;
     }
@@ -189,6 +197,7 @@ public sealed partial class D3D11FxcValidationTests
     static IEnumerable<uint> ShadowVertexSemantics(string id) => Locations(id switch
     {
         "shadow.point-clear" => 0,
+        _ when id.StartsWith("foliage.", StringComparison.Ordinal) => 11,
         _ when id.Contains("-skinned", StringComparison.Ordinal) => 7,
         "shadow.cascade" or "shadow.point" => 12,
         _ => 15,
@@ -196,6 +205,7 @@ public sealed partial class D3D11FxcValidationTests
 
     static IEnumerable<uint> ShadowFragmentSemantics(string id) => Locations(id switch
     {
+        "foliage.cascade-cutout" or "foliage.prepared-cascade-cutout" => 3,
         _ when id.Contains("-cutout", StringComparison.Ordinal) => 7,
         _ when id.Contains("-skinned-dissolve", StringComparison.Ordinal) => 4,
         _ when id.Contains("-dissolve", StringComparison.Ordinal) => 5,

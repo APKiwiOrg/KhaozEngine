@@ -19,9 +19,8 @@ internal sealed partial class FoliageShadowRenderer : IDisposable
     readonly IGpuBuffer _buffer;
     readonly IGpuResourceSet _set;
     readonly byte[] _image = new byte[ShadowSettings.MaxCascades * CascadeSlotBytes];
-    IGpuShaderSet? _opaqueShaders, _cutoutShaders;
-    IGpuPipeline? _opaque, _cutout;
-    GpuOutputDescription _outputs;
+    CascadePipelines? _ordinary, _prepared;
+    IGpuResourceLayout? _preparedAnchorLayout, _emptyMaterialLayout;
 
     internal FoliageShadowRenderer(IGpuDevice device, ShadowMapRenderer shadows,
         IGpuResourceLayout foliageLayout, GpuRetireQueue retired)
@@ -30,12 +29,14 @@ internal sealed partial class FoliageShadowRenderer : IDisposable
         _shadows = shadows;
         _foliageLayout = foliageLayout;
         _retired = retired;
-        _layout = device.Factory.CreateResourceLayout(new GpuResourceLayoutDescription(
-            new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
-        _buffer = device.Factory.CreateBuffer(
-            new GpuBufferDescription((uint)_image.Length, GpuBufferUsage.UniformBuffer));
-        _set = device.Factory.CreateResourceSet(new GpuResourceSetDescription(_layout,
-            new GpuBufferRange(_buffer, 0, CascadeSlotBytes)));
+        using var construction = new ResourceConstruction(_device.WaitForIdle, RollbackResource);
+        _layout = construction.Own(device.Factory.CreateResourceLayout(new GpuResourceLayoutDescription(
+            new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true))));
+        _buffer = construction.Own(device.Factory.CreateBuffer(
+            new GpuBufferDescription((uint)_image.Length, GpuBufferUsage.UniformBuffer)));
+        _set = construction.Own(device.Factory.CreateResourceSet(new GpuResourceSetDescription(_layout,
+            new GpuBufferRange(_buffer, 0, CascadeSlotBytes))));
+        construction.Commit();
     }
 
     internal void UploadCascades(IGpuCommandList cl, ReadOnlySpan<Matrix4x4> lightViewProjections,
@@ -44,9 +45,7 @@ internal sealed partial class FoliageShadowRenderer : IDisposable
     {
         if (lightViewProjections.Length > ShadowSettings.MaxCascades)
             throw new ArgumentOutOfRangeException(nameof(lightViewProjections));
-        // Queue every demanded variant before any cascade can bind one and join its compile.
-        if (ordinary) EnsurePipelines();
-        if (preparedAnchorLayout is not null) PrepareAnchoredPipelines(preparedAnchorLayout);
+        PreparePipelines(ordinary, preparedAnchorLayout);
         var origin = new Vector4(renderOrigin, 0f);
         for (int i = 0; i < lightViewProjections.Length; i++)
         {
@@ -63,8 +62,8 @@ internal sealed partial class FoliageShadowRenderer : IDisposable
         GpuIndexFormat indexFormat, IGpuBuffer instances, uint start, uint count,
         IGpuResourceSet foliageSet, uint foliageSlot, IGpuResourceSet? cutoutMaterial)
     {
-        EnsurePipelines();
-        cl.SetPipeline(cutoutMaterial is null ? _opaque! : _cutout!);
+        PreparePipelines(ordinary: true, anchorLayout: null);
+        cl.SetPipeline(cutoutMaterial is null ? _ordinary!.Opaque : _ordinary!.Cutout);
         _shadows.SetCascadeScissor(cl, cascade);
         cl.SetGraphicsResourceSet(0, _set, (uint)cascade * CascadeSlotBytes);
         cl.SetGraphicsResourceSet(1, foliageSet, foliageSlot * ModelRenderer.FoliageUniforms.SlotBytes);
@@ -75,21 +74,69 @@ internal sealed partial class FoliageShadowRenderer : IDisposable
         cl.DrawIndexed((uint)indexCount, count, 0, 0, start);
     }
 
-    void EnsurePipelines()
+    void PreparePipelines(bool ordinary, IGpuResourceLayout? anchorLayout)
     {
-        GpuOutputDescription outputs = _shadows.Outputs;
-        if (_opaque is not null && _outputs.Depth == outputs.Depth && _outputs.SampleCount == outputs.SampleCount
-            && _outputs.Colour.AsSpan().SequenceEqual(outputs.Colour)) return;
-        if (_opaque is not null) _retired.Retire(_opaque);
-        if (_cutout is not null) _retired.Retire(_cutout);
-        _opaqueShaders ??= _device.Factory.CreateShadersFromSpirv(ShaderSources.FoliageDepthVert, ShaderSources.ShadowDepthFrag);
-        _cutoutShaders ??= _device.Factory.CreateShadersFromSpirv(ShaderSources.FoliageDepthVert, ShaderSources.FoliageDepthCutoutFrag);
-        _outputs = outputs;
-        _opaque = Pipeline(_opaqueShaders, cutout: false);
-        _cutout = Pipeline(_cutoutShaders, cutout: true);
+        var outputs = _shadows.Outputs;
+        bool replaceOrdinary = ordinary && !MatchesOutputs(_ordinary, outputs);
+        bool replacePrepared = anchorLayout is not null
+            && (!MatchesOutputs(_prepared, outputs) || !ReferenceEquals(_preparedAnchorLayout, anchorLayout));
+        if (!replaceOrdinary && !replacePrepared) return;
+
+        using var construction = new ResourceConstruction(_device.WaitForIdle, RollbackResource);
+        var emptyMaterial = _emptyMaterialLayout;
+        if (replacePrepared)
+            emptyMaterial ??= construction.Own(_device.Factory.CreateResourceLayout(new([])));
+
+        var ordinaryCandidate = replaceOrdinary
+            ? StagePipelines(construction, _ordinary, outputs, null, null) : null;
+        var preparedCandidate = replacePrepared
+            ? StagePipelines(construction, _prepared, outputs, anchorLayout, emptyMaterial) : null;
+        construction.Commit();
+
+        if (ordinaryCandidate is not null)
+        {
+            _retired.Retire(_ordinary?.Opaque, _ordinary?.Cutout, null);
+            _ordinary = ordinaryCandidate;
+        }
+        if (preparedCandidate is not null)
+        {
+            _retired.Retire(_prepared?.Opaque, _prepared?.Cutout, null);
+            _prepared = preparedCandidate;
+            _preparedAnchorLayout = anchorLayout;
+            _emptyMaterialLayout = emptyMaterial;
+        }
     }
 
-    IGpuPipeline Pipeline(IGpuShaderSet shaders, bool cutout) =>
+    CascadePipelines StagePipelines(ResourceConstruction construction, CascadePipelines? live,
+        GpuOutputDescription outputs, IGpuResourceLayout? anchor, IGpuResourceLayout? emptyMaterial)
+    {
+        bool prepared = anchor is not null;
+        var opaqueShaders = live?.OpaqueShaders ?? construction.Own(_device.Factory.CreateShaders(
+            Render3DShaderBundle.Get(prepared ? "foliage.prepared-cascade" : "foliage.cascade")));
+        var cutoutShaders = live?.CutoutShaders ?? construction.Own(_device.Factory.CreateShaders(
+            Render3DShaderBundle.Get(prepared ? "foliage.prepared-cascade-cutout" : "foliage.cascade-cutout")));
+        IGpuResourceLayout[] opaqueLayouts = prepared
+            ? [_layout, _foliageLayout, emptyMaterial!, anchor!] : [_layout, _foliageLayout];
+        IGpuResourceLayout[] cutoutLayouts = prepared
+            ? [_layout, _foliageLayout, _shadows.CutoutMaterialLayout, anchor!]
+            : [_layout, _foliageLayout, _shadows.CutoutMaterialLayout];
+        var opaque = construction.Own(Pipeline(opaqueShaders, opaqueLayouts, cutout: false, outputs));
+        var cutout = construction.Own(Pipeline(cutoutShaders, cutoutLayouts, cutout: true, outputs));
+        return new(opaque, cutout, opaqueShaders, cutoutShaders, outputs);
+    }
+
+    static bool MatchesOutputs(CascadePipelines? pipelines, GpuOutputDescription outputs) =>
+        pipelines is { Outputs: var live } && live.Depth == outputs.Depth && live.SampleCount == outputs.SampleCount
+        && live.Colour.AsSpan().SequenceEqual(outputs.Colour);
+
+    void RollbackResource(IDisposable resource, bool canReleaseInline)
+    {
+        if (canReleaseInline) resource.Dispose();
+        else _retired.Retire(resource);
+    }
+
+    IGpuPipeline Pipeline(IGpuShaderSet shaders, IGpuResourceLayout[] layouts, bool cutout,
+        GpuOutputDescription outputs) =>
         _device.Factory.CreateGraphicsPipeline(new GpuPipelineDescription
         {
             BlendFactor = Vector4.Zero,
@@ -98,23 +145,17 @@ internal sealed partial class FoliageShadowRenderer : IDisposable
             Rasterizer = new GpuRasterizerState(cutout ? GpuFaceCull.None : GpuFaceCull.Front,
                 GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: true),
             Topology = GpuPrimitiveTopology.TriangleList,
-            ResourceLayouts = cutout
-                ? [_layout, _foliageLayout, _shadows.CutoutMaterialLayout]
-                : [_layout, _foliageLayout],
+            ResourceLayouts = layouts,
             ShaderSet = shaders,
             VertexLayouts = new(FoliageVertexLayouts.Create()),
-            Outputs = _outputs,
+            Outputs = outputs,
         });
 
-    public void Dispose()
-    {
-        DisposePrepared();
-        _cutout?.Dispose();
-        _opaque?.Dispose();
-        _cutoutShaders?.Dispose();
-        _opaqueShaders?.Dispose();
-        _set.Dispose();
-        _buffer.Dispose();
-        _layout.Dispose();
-    }
+    public void Dispose() => ResourceRelease.DisposeAll(
+        _prepared?.Cutout, _prepared?.Opaque, _ordinary?.Cutout, _ordinary?.Opaque,
+        _prepared?.CutoutShaders, _prepared?.OpaqueShaders, _ordinary?.CutoutShaders, _ordinary?.OpaqueShaders,
+        _emptyMaterialLayout, _set, _buffer, _layout);
+
+    sealed record CascadePipelines(IGpuPipeline Opaque, IGpuPipeline Cutout, IGpuShaderSet OpaqueShaders,
+        IGpuShaderSet CutoutShaders, GpuOutputDescription Outputs);
 }

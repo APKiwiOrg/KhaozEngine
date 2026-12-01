@@ -17,15 +17,6 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>Every distinct shipped vertex and fragment pair.</summary>
         static IEnumerable<ShippedGraphicsProgram> BaseGraphicsPrograms()
         {
-            // R-GPU-1 / T8-R1. Both depth programs keep anchor set 3. Opaque has an empty set 2 in the resource catalog.
-            yield return new("PreparedFoliageDepth", ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.ShadowDepthFrag);
-            yield return new("PreparedFoliageDepthCutout", ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.FoliageDepthCutoutFrag);
-            yield return new("PreparedFoliagePoint", ShaderSources.PreparedPointFoliageVert, ShaderSources.PointShadowRigidFrag);
-
-            yield return new("FoliageDepth", ShaderSources.FoliageDepthVert, ShaderSources.ShadowDepthFrag);
-            yield return new("FoliageDepthCutout", ShaderSources.FoliageDepthVert, ShaderSources.FoliageDepthCutoutFrag);
-
-
             // Render3D fullscreen passes, all sharing FullscreenVert.
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);
             // Render3D temporal resolve and its depth store, sharing FullscreenVert.

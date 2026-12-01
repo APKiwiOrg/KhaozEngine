@@ -24,7 +24,7 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/decal/programs.json` | `decal.ground` (default and `ambient-blob`) | `GroundDecalRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
-| `KhaozEngine.Render3D` | `Shaders/foliage/programs.json` | [Foliage colour](#foliage-colour) | `ModelRenderer`, `ModelMotionResources` |
+| `KhaozEngine.Render3D` | `Shaders/foliage/programs.json` | [Foliage colour](#foliage-colour), [shadow casters](#shadow-casters) | `ModelRenderer`, `ModelMotionResources`, `FoliageShadowRenderer`, `PointShadowRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/ground/programs.json` | [Lit ground](#lit-ground) | `ModelRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/model/programs.json` | [Lit model and motion programs](#lit-models) | `ModelRenderer`, `ModelMotionResources` |
 | `KhaozEngine.Render3D` | `Shaders/outline/programs.json` | [Silhouettes and target outlines](#silhouettes-and-target-outlines) | `SilhouetteRenderer`, `TargetOutlineRenderer` |
@@ -219,8 +219,19 @@ The dissolve programs share the model noise function. They scale the world-ancho
 vertex with the cascade or face slot's scale. The inverted programs keep the other half of the noise mask
 during an HLOD transition. Rigid dissolve binds the interior-cut texture and sampler at set 1. Cascade cutout
 binds albedo at set 1 and interior cut at set 2. Skinned casters use the model palette at set 1 for cascades
-and set 2 for point shadows, with point casters reading their per-draw transform from set 1. Foliage and pulled
-coverage keep their GLSL programs and existing set numbers.
+and set 2 for point shadows, with point casters reading their per-draw transform from set 1.
+
+`foliage.cascade` and `foliage.cascade-cutout` use the same displacement as foliage colour, with
+the camera projection for wind fade and the light projection for rasterization. The two dynamic
+uniform blocks are at sets 0 and 1. The cutout programs sample material albedo at set 2 with implicit
+LOD before branching on the varying alpha cutoff. `foliage.prepared-cascade` and
+`foliage.prepared-cascade-cutout` also bind the scene anchor at set 3. The opaque prepared
+pipeline leaves set 2 empty so both prepared routes keep the same anchor slot.
+
+`foliage.prepared-point` draws the anchored instances at their rest transforms. It shares the
+point caster's distance and clearance rules, with the dynamic face uniform at set 0 and the scene
+anchor at set 1. Ordinary foliage point shadows use `shadow.point`. All five foliage caster ids
+use the empty variant and load on demand during pass preparation. Pulled coverage uses GLSL.
 
 ### Ocean FFT
 
@@ -420,6 +431,7 @@ because it requires no pipeline binding.
 | `khaoz.dissolve` | Shares the world-space mask, complement test and edge weight between model and shadow programs. |
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
 | `khaoz.effectQuad` | Shares the instanced frame block and polynomial noise between particle and distortion entries. The hash avoids backend-dependent sine rounding. |
+| `khaoz.foliagecaster` | Projects the shared deformed foliage pose into a cascade and applies its cutout threshold. |
 | `khaoz.fullscreen` | `fullscreenTriangle` generates UV at `TEXCOORD0` before `SV_Position`. `instancedQuadUv` generates the six quad corners in draw order. Both use the backend-specific vertex index. |
 | `khaoz.interiorcut` | Loads the cut interval at the render-relative cell with an integer texture load. |
 | `khaoz.lighting` | Decodes point lights and clusters, evaluates direct lighting and selects indirect diffuse. |
@@ -427,6 +439,7 @@ because it requires no pipeline binding.
 | `khaoz.material` | Samples model maps and combines direct light, indirect diffuse and shadow visibility. |
 | `khaoz.motion` | Defines the motion frame block, previous-clip and bone transforms, and UV motion encoding. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
+| `khaoz.pointcaster` | Defines the point face uniform and applies the near radius, exclusion box and distance normalization. |
 | `khaoz.sceneanchor` | Defines the two-vector prepared anchor block and composes its relative translation into view-projection matrices. |
 | `khaoz.shadowcaster` | Shares caster vertex inputs, skinning and dissolve tests. |
 | `khaoz.shadowvisibility` | Shares cascade projection and PCF between lit models and the water column. Evaluates shadow visibility and shadowed atmosphere fog. |

@@ -177,7 +177,6 @@ public sealed class RendererPerfGeometryTraceTests
             || request.Program?.Id.StartsWith("shadow.", StringComparison.Ordinal) == true
             || request.Program?.Id.StartsWith("foliage.", StringComparison.Ordinal) == true
             || request.Program?.Id is "ground.splat-motion" or "ground.tile-motion" or "ground.relief-motion" or "ground.relief-hex-motion"
-            || request.VertexGlsl == ShaderSources.FoliageDepthVert
             || request.Program is { Variant: "",
                 Id: "sky.transmittance" or "sky.multi-scattering" or "sky.sky-view" or "sky.background" or "sky.starfield" };
     }

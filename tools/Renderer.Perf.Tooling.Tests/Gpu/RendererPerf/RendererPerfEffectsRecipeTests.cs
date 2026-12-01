@@ -28,7 +28,7 @@ public sealed class RendererPerfEffectsRecipeTests
         Assert.Equal(64, rig.Scene.LastFoliageStats.SubmittedPatches);
         Assert.Equal(4096, rig.Scene.LastFoliageStats.CandidateInstances);
         Assert.True(rig.Scene.FoliageShadowDrawCalls > 0);
-        Assert.Contains(rig.Record.IndexedDraws, d => Shader(d)?.FragmentGlsl == ShaderSources.FoliageDepthCutoutFrag);
+        Assert.Contains(rig.Record.IndexedDraws, d => Shader(d)?.ProgramId == "foliage.cascade-cutout");
         Assert.Equal(2, rig.Scene.WaterPlaneCount);
         Assert.Equal(WaterRenderer.PlaneRoute.Clipmap, rig.Scene.WaterRouteForTests(0));
         Assert.Equal(WaterRenderer.PlaneRoute.Clipmap, rig.Scene.WaterRouteForTests(1));

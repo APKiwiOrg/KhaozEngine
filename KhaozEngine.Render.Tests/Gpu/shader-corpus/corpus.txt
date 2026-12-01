@@ -9,23 +9,7 @@
 # corpus.veldrid-spirv.txt sibling are that comparison, taken in two processes.
 #
 # Rebuild: KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
-# Rows: 320
-FoliageDepth.fragment.hlsl fe25680158d32541b71f9b25acd31950e87083e6b0ec1827ca8f90071c42ae8e 419
-FoliageDepth.fragment.msl 1c08c344e56821da4b766bce31185c34fb66bbd295d90e9772f8b83af9373675 336
-FoliageDepth.fragment.spirv 475068619bbc72bb527dfc6846b3340f7b95fdb130ab0dd827f60fb8a24b79c7 400
-FoliageDepth.layout.hlsl f07f6752baea677e66ccc5c808f6e7d4c24549a46c9696834396edd508951333 13 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]
-FoliageDepth.layout.msl f07f6752baea677e66ccc5c808f6e7d4c24549a46c9696834396edd508951333 13 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]
-FoliageDepth.vertex.hlsl b9fc07facd9a99260d68472eeb338c92f3e0081347415474807828bf50beb9b1 6823
-FoliageDepth.vertex.msl e662624cbcc2bd21c769007c88fbe1272c893600c4e7f17067dbf47d1d6a6c3c 5855
-FoliageDepth.vertex.spirv 9f747a28e02d78106528ea667eb0c394b08ef3d9a4f100eede10d270b0ea0e57 9180
-FoliageDepthCutout.fragment.hlsl cffe58409b656d5941ebc7afb4c5b0024367f15536ba51f33eddc6924b9e9092 828
-FoliageDepthCutout.fragment.msl 1f5f2275de61384d9225a3934feadbc36e1188ae020bc968ea38cf6063ea59b0 695
-FoliageDepthCutout.fragment.spirv 8525e5660ba54d16b73eff4cf54a7db7ed5d18d2c8c3c261f704043b3a8242bb 988
-FoliageDepthCutout.layout.hlsl d0dd5f39fb09c902fe923867754afa11a1fe4456e701e1a58b801b3c390236a7 15 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-FoliageDepthCutout.layout.msl d0dd5f39fb09c902fe923867754afa11a1fe4456e701e1a58b801b3c390236a7 15 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]
-FoliageDepthCutout.vertex.hlsl b9fc07facd9a99260d68472eeb338c92f3e0081347415474807828bf50beb9b1 6823
-FoliageDepthCutout.vertex.msl e662624cbcc2bd21c769007c88fbe1272c893600c4e7f17067dbf47d1d6a6c3c 5855
-FoliageDepthCutout.vertex.spirv 9f747a28e02d78106528ea667eb0c394b08ef3d9a4f100eede10d270b0ea0e57 9180
+# Rows: 280
 PostTemporalSharpen.fragment.hlsl e52411f076558088a8866c7e1cd79a05f4cb6d0bdc154d3001988a1897dca750 2518
 PostTemporalSharpen.fragment.msl c1378071bc2ca915ddd93f8d213a5ebccbd9fc6597534c012c21d3612bd7c8ab 2257
 PostTemporalSharpen.fragment.spirv 66ec708376ae337974aad470f097ba0170fb266b258ada0b0812fee2eb1e4bc2 3920
@@ -34,30 +18,6 @@ PostTemporalSharpen.layout.msl b7b3dda74dfddf250657578823d795ff8f4812fdc622bab2f
 PostTemporalSharpen.vertex.hlsl a347eabae7dfefaef4fe9f4309e8a35ca7e6e43ba7af4fa24ea8c19f596b7c23 691
 PostTemporalSharpen.vertex.msl 7d3fc4137f5af6120bc9543820004323db6f99a6317b2ce1c32efaa3721a3bc1 451
 PostTemporalSharpen.vertex.spirv 70c6c952e9d7169003b08630f6c4ab41cedc76249a6ee43bd2aa849822574fc4 916
-PreparedFoliageDepth.fragment.hlsl fe25680158d32541b71f9b25acd31950e87083e6b0ec1827ca8f90071c42ae8e 419
-PreparedFoliageDepth.fragment.msl 1c08c344e56821da4b766bce31185c34fb66bbd295d90e9772f8b83af9373675 336
-PreparedFoliageDepth.fragment.spirv 475068619bbc72bb527dfc6846b3340f7b95fdb130ab0dd827f60fb8a24b79c7 400
-PreparedFoliageDepth.layout.hlsl 9c92191d2d5ea36b6c4da3fa20cc2f405b8135f091eff9ea1127b5fdb6b81323 14 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]|set2[]|set3[<unnamed>:UniformBuffer:V]
-PreparedFoliageDepth.layout.msl 9c92191d2d5ea36b6c4da3fa20cc2f405b8135f091eff9ea1127b5fdb6b81323 14 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]|set2[]|set3[<unnamed>:UniformBuffer:V]
-PreparedFoliageDepth.vertex.hlsl d6462d25d5b9ca334633abe1e1e72e0fd0af5653dfb6aae7fd7f615e1b424907 6961
-PreparedFoliageDepth.vertex.msl c54cf3e837ba9226199f1ef87135ba4f41114396f13907e66f41b97c883f8f40 5954
-PreparedFoliageDepth.vertex.spirv 340464b3f972c260c15b8c22da8acbbd047d53c8550c00f43fa9cf4d607a0ee1 9428
-PreparedFoliageDepthCutout.fragment.hlsl cffe58409b656d5941ebc7afb4c5b0024367f15536ba51f33eddc6924b9e9092 828
-PreparedFoliageDepthCutout.fragment.msl 1f5f2275de61384d9225a3934feadbc36e1188ae020bc968ea38cf6063ea59b0 695
-PreparedFoliageDepthCutout.fragment.spirv 8525e5660ba54d16b73eff4cf54a7db7ed5d18d2c8c3c261f704043b3a8242bb 988
-PreparedFoliageDepthCutout.layout.hlsl accaaa1ca41053d83f40c0d8940862922df3268e5bde4cae8e6f94ba7d0eb24b 16 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]|set3[<unnamed>:UniformBuffer:V]
-PreparedFoliageDepthCutout.layout.msl accaaa1ca41053d83f40c0d8940862922df3268e5bde4cae8e6f94ba7d0eb24b 16 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:V]|set1[<unnamed>:UniformBuffer:V]|set2[<unnamed>:TextureReadOnly:F,<unnamed>:Sampler:F]|set3[<unnamed>:UniformBuffer:V]
-PreparedFoliageDepthCutout.vertex.hlsl d6462d25d5b9ca334633abe1e1e72e0fd0af5653dfb6aae7fd7f615e1b424907 6961
-PreparedFoliageDepthCutout.vertex.msl c54cf3e837ba9226199f1ef87135ba4f41114396f13907e66f41b97c883f8f40 5954
-PreparedFoliageDepthCutout.vertex.spirv 340464b3f972c260c15b8c22da8acbbd047d53c8550c00f43fa9cf4d607a0ee1 9428
-PreparedFoliagePoint.fragment.hlsl 5ab6ceaebdbd0411a43c304e258119911da8307364c5516dac52fa7a7507c902 1162
-PreparedFoliagePoint.fragment.msl d39fbb84e4210f9eb54349779d53ee809c625040590cd40fa632958dbb3299a8 915
-PreparedFoliagePoint.fragment.spirv c408f674c5b9d3493a85b85ce3fae9561075b57e0bc30b382708300fe22fe7eb 1544
-PreparedFoliagePoint.layout.hlsl 7be83275e0045be119fe7fc4aff3b853821e5120b4cece356d853086b6328363 13 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:UniformBuffer:V]
-PreparedFoliagePoint.layout.msl 7be83275e0045be119fe7fc4aff3b853821e5120b4cece356d853086b6328363 13 in[<unnamed>:Float3,<unnamed>:Float3,<unnamed>:Float4,<unnamed>:Float2,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4,<unnamed>:Float4]|set0[<unnamed>:UniformBuffer:VF]|set1[<unnamed>:UniformBuffer:V]
-PreparedFoliagePoint.vertex.hlsl 247eb8b40d9334c3af6e0d607c20d6b90bee52ead8730b27a22138ae37a5aaa9 1955
-PreparedFoliagePoint.vertex.msl 8e12d1efc373e5816b6ee76e609d3b74567d75098402110242ba7da85e703a72 1272
-PreparedFoliagePoint.vertex.spirv a31f30dc173de191951decdec4c6d87d73ccf5d8a6bc71a3d6e479bb965e11cd 2412
 TemporalAccumulate.fragment.hlsl 142a7e8663302105d87c5cee4c2476dadf43433796284fd5f3c7fefb471496be 90758
 TemporalAccumulate.fragment.msl ea84f56a772b13e1c753a4cc1d3df8a366d4e9c63290bd652725546f59f8803b 91402
 TemporalAccumulate.fragment.spirv 63705f0dd24ce5b14c0504bb9e0b4149521136719d9b5d038f6b5f93280de6db 71036

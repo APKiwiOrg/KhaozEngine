@@ -257,21 +257,6 @@ public sealed class NativeResourceUploadTests
         Assert.Equal(1, reservation.DisposeCount);
     }
 
-    [Theory]
-    [InlineData("cascade")]
-    [InlineData("cutout")]
-    [InlineData("point")]
-    public void PreparedFoliage_LegacyCastersValidateWithoutADevice(string pass)
-    {
-        var pair = pass switch
-        {
-            "cascade" => (ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.ShadowDepthFrag),
-            "cutout" => (ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.FoliageDepthCutoutFrag),
-            _ => (ShaderSources.PreparedPointFoliageVert, ShaderSources.PointShadowRigidFrag)
-        };
-        ShaderValidation.ValidatePair(pair.Item1, pair.Item2, "prepared-foliage-" + pass);
-    }
-
     /// <summary>Texture writes progress within bounded rows. A model material texture writes level 0 and has its
     /// chain generated once those writes complete, the way every texture in the scene's material residency is built,
     /// so a texture the convenience path and an admitted upload share is the same whichever path built it (#1776). A

@@ -55,6 +55,15 @@
         { "name": "visibility4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4" } },
         { "name": "ambient4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_AMBIENT_SLOT": "4" } },
         { "name": "visibility4-ambient5", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_AMBIENT_SLOT": "5" } }
-      ] }
+      ] },
+    { "id": "foliage.cascade", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "", "defines": { "KHAOZ_PRESCALED_DISSOLVE": "1" } }] },
+    { "id": "foliage.cascade-cutout", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "", "defines": { "KHAOZ_CUTOUT": "1", "KHAOZ_PRESCALED_DISSOLVE": "1" } }] },
+    { "id": "foliage.prepared-cascade", "source": "prepared-cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "", "defines": { "KHAOZ_PRESCALED_DISSOLVE": "1" } }] },
+    { "id": "foliage.prepared-cascade-cutout", "source": "prepared-cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "", "defines": { "KHAOZ_CUTOUT": "1", "KHAOZ_PRESCALED_DISSOLVE": "1" } }] },
+    { "id": "foliage.prepared-point", "source": "prepared-point.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
   ]
 }

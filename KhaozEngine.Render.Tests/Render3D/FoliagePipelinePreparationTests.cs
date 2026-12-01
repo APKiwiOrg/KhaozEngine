@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
@@ -257,59 +259,238 @@ public sealed class FoliagePipelinePreparationTests
         }
     }
 
-    [Fact]
-    public void CascadeUpload_QueuesBothDepthProgramsBeforeTheFirstDraw()
-    {
-        using var device = new FakeGpuDevice();
-        using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
-        using var palette = new SkinnedBonePalette(device);
-        using var shadows = new ShadowMapRenderer(device, 16, 1, palette, retired);
-        using var layout = device.Factory.CreateResourceLayout(new([]));
-        using var renderer = new FoliageShadowRenderer(device, shadows, layout, retired);
-        var factory = Assert.IsType<FakeGpuResourceFactory>(device.Factory);
-        int before = factory.ShaderRequests.Count;
-        using var commands = new RecordingGpuCommandList(new NullGpuCommandList());
-        renderer.UploadCascades(commands, [Matrix4x4.Identity], Matrix4x4.Identity, Vector3.Zero);
-        Assert.Equal(2, factory.ShaderRequests.Count - before);
-        Assert.Equal(0, commands.DrawCount);
-        renderer.UploadCascades(commands, [Matrix4x4.Identity], Matrix4x4.Identity, Vector3.Zero);
-        Assert.Equal(2, factory.ShaderRequests.Count - before);
-    }
-
     [Theory]
-    [InlineData(false, 2)]
-    [InlineData(true, 4)]
-    public void CascadeUpload_PreparesOnlyDemandedCoordinateSpaces(bool ordinary, int expected)
+    [InlineData(false, false, "foliage.cascade", "FoliageShadow,Foliage")]
+    [InlineData(false, true, "foliage.cascade-cutout", "FoliageShadow,Foliage,Shadow.cutout")]
+    [InlineData(true, false, "foliage.prepared-cascade", "FoliageShadow,Foliage,FoliageShadow.emptyCutout,SceneAnchor")]
+    [InlineData(true, true, "foliage.prepared-cascade-cutout", "FoliageShadow,Foliage,Shadow.cutout,SceneAnchor")]
+    public void CascadePreparationAndDrawUseTheBundledCaster(
+        bool prepared, bool cutout, string id, string layoutNames)
     {
-        using var device = new FakeGpuDevice();
-        using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
-        using var palette = new SkinnedBonePalette(device);
-        using var shadows = new ShadowMapRenderer(device, 16, 1, palette, retired);
-        using var foliage = device.Factory.CreateResourceLayout(new([]));
-        using var anchor = device.Factory.CreateResourceLayout(new([]));
-        using var renderer = new FoliageShadowRenderer(device, shadows, foliage, retired);
-        var factory = Assert.IsType<FakeGpuResourceFactory>(device.Factory);
-        int before = factory.ShaderRequests.Count;
-        using var commands = new RecordingGpuCommandList(new NullGpuCommandList());
-        renderer.UploadCascades(commands, [Matrix4x4.Identity], Matrix4x4.Identity, Vector3.Zero, ordinary, anchor);
-        Assert.Equal(expected, factory.ShaderRequests.Count - before);
-        Assert.Equal(0, commands.DrawCount);
-        renderer.UploadCascades(commands, [Matrix4x4.Identity], Matrix4x4.Identity, Vector3.Zero, ordinary, anchor);
-        Assert.Equal(expected, factory.ShaderRequests.Count - before);
+        using var rig = new CascadeRig();
+        using var commands = rig.RecordCommands();
+        rig.Prepare(commands, prepared);
+
+        var owned = rig.Factory.Pipelines.Where(pipeline =>
+            pipeline.Request?.Description is { } description
+            && description.Outputs.Colour is [GpuPixelFormat.R32Float]
+            && description.ResourceLayouts.Contains(rig.Model.FoliageLayout)).ToArray();
+        string prefix = prepared ? "foliage.prepared-cascade" : "foliage.cascade";
+        Assert.Equal(new[] { prefix, prefix + "-cutout" },
+            owned.Select(pipeline => pipeline.Request!.Value.ProgramId).Order(StringComparer.Ordinal));
+
+        rig.Prepare(commands, prepared);
+        rig.Draw(commands, prepared, cutout);
+        var draw = Assert.Single(commands.Bindings);
+        AssertCaster(draw, id, layoutNames.Split(','));
+        Assert.Contains(draw.Pipeline, owned);
+        Assert.Equal(FoliageShadowRenderer.CascadeSlotBytes, draw.Sets[0].DynamicOffset);
+        Assert.Equal(ModelRenderer.FoliageUniforms.SlotBytes, draw.Sets[1].DynamicOffset);
+        if (cutout) Assert.Same(rig.Material, draw.Sets[2].Set);
+        if (prepared) Assert.Same(rig.Anchor, draw.Sets[3].Set);
     }
 
     [Fact]
-    public void PointShadowPreparation_QueuesAnchoredProgramBeforeAnyFaceBindAndReusesIt()
+    public void RefusedPreparedCascadeReplacementPreservesLiveDrawsAndRetiresCandidates()
     {
-        using var device = new FakeGpuDevice();
-        using var palette = new SkinnedBonePalette(device);
-        using var renderer = new PointShadowRenderer(device, palette.Layout);
-        using var anchor = device.Factory.CreateResourceLayout(new([]));
-        var factory = Assert.IsType<FakeGpuResourceFactory>(device.Factory);
-        int before = factory.ShaderRequests.Count;
-        renderer.PrepareFoliagePipeline(anchor);
-        Assert.Equal(1, factory.ShaderRequests.Count - before);
-        renderer.PrepareFoliagePipeline(anchor);
-        Assert.Equal(1, factory.ShaderRequests.Count - before);
+        using var rig = new CascadeRig();
+        using var commands = rig.RecordCommands();
+        rig.Prepare(commands, prepared: true, ordinary: true);
+        rig.Draw(commands, prepared: true, cutout: false);
+        rig.Draw(commands, prepared: false, cutout: true);
+        var live = commands.Bindings.Select(draw => Assert.IsType<FakePipeline>(draw.Pipeline)).ToArray();
+
+        using var replacement = rig.Factory.CreateResourceLayout(VulkanDescriptorLimitTests.ShippedLayouts["SceneAnchor"]);
+        var refusal = new InvalidOperationException();
+        rig.Factory.PipelineReadinessFailure = description =>
+            description.ResourceLayouts.Contains(replacement)
+            && description.ShaderSet is FakeShaderSet { Program.Id: "foliage.prepared-cascade-cutout" }
+                ? refusal : null;
+        rig.Device.OnWaitForIdle = () => throw new InvalidOperationException();
+        try
+        {
+            Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() =>
+                rig.Prepare(commands, prepared: true, anchor: replacement)));
+        }
+        finally
+        {
+            rig.Device.OnWaitForIdle = null;
+            rig.Factory.PipelineReadinessFailure = null;
+        }
+
+        var candidates = rig.Factory.Pipelines
+            .Where(pipeline => pipeline.Request?.Description.ResourceLayouts.Contains(replacement) == true).ToArray();
+        Assert.Equal(new[] { "foliage.prepared-cascade", "foliage.prepared-cascade-cutout" },
+            candidates.Select(pipeline => pipeline.Request!.Value.ProgramId).Order(StringComparer.Ordinal));
+        Assert.All(candidates, pipeline => Assert.False(pipeline.Disposed));
+        rig.Retired.BeginFrame();
+        Assert.All(candidates, pipeline => Assert.True(pipeline.Disposed));
+        Assert.All(live, pipeline => Assert.False(pipeline.Disposed));
+
+        using var next = rig.RecordCommands();
+        rig.Draw(next, prepared: true, cutout: false);
+        rig.Draw(next, prepared: false, cutout: true);
+        Assert.Equal(live, next.Bindings.Select(draw => draw.Pipeline));
+    }
+
+    [Fact]
+    public void PointShadowPreparationReusesTheBundledCasterAtTheFirstFace()
+    {
+        using var rig = new ColourRig(ModelTargets.Base);
+        using var palette = new SkinnedBonePalette(rig.Device);
+        using var renderer = new PointShadowRenderer(rig.Device, palette.Layout);
+        using var atlas = PointShadowAtlas.TryCreate(rig.Device, 16, 1)!;
+        using var vertices = rig.Factory.CreateBuffer(new(96, GpuBufferUsage.VertexBuffer));
+        using var indices = rig.Factory.CreateBuffer(new(6, GpuBufferUsage.IndexBuffer));
+        using var anchorBuffer = rig.Factory.CreateBuffer(new(256, GpuBufferUsage.UniformBuffer));
+        using var anchor = rig.Model.CreatePreparedFoliageAnchorSet(anchorBuffer);
+        var anchorLayout = rig.Model.PreparedAnchorLayout;
+        renderer.PrepareFoliagePipeline(anchorLayout);
+        var queued = Assert.Single(rig.Factory.Pipelines,
+            pipeline => pipeline.Request?.Description.ResourceLayouts.Contains(anchorLayout) == true);
+        Assert.Equal("foliage.prepared-point", queued.Request!.Value.ProgramId);
+
+        renderer.PrepareFoliagePipeline(anchorLayout);
+        using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { CaptureBindings = true };
+        renderer.BeginFace(commands, atlas, 1, 1, 0, ShadowCastKind.Opaque);
+        renderer.DrawPreparedFoliage(commands, vertices, indices, 3, GpuIndexFormat.UInt16, vertices, 0, 1,
+            anchor, anchorLayout);
+
+        var draw = Assert.Single(commands.Bindings);
+        AssertCaster(draw, "foliage.prepared-point", ["PointShadow", "SceneAnchor"]);
+        Assert.Same(queued, draw.Pipeline);
+        Assert.Equal(PointShadowRenderer.FaceSlotBytes, draw.Sets[0].DynamicOffset);
+        Assert.Same(anchor, draw.Sets[1].Set);
+    }
+
+    [Fact]
+    public void RefusedPreparedPointPipelinesLeaveNoPublishedCandidate()
+    {
+        using var rig = new ColourRig(ModelTargets.Base);
+        using var palette = new SkinnedBonePalette(rig.Device);
+        var renderer = new PointShadowRenderer(rig.Device, palette.Layout);
+        var refusal = new InvalidOperationException();
+        rig.Factory.PipelineReadinessFailure = description =>
+            description.ShaderSet is FakeShaderSet { Program.Id: "foliage.prepared-point" } ? refusal : null;
+        rig.Device.OnWaitForIdle = () => throw new InvalidOperationException();
+        FakePipeline rejected;
+        FakeShaderSet shaders;
+        try
+        {
+            try
+            {
+                Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() =>
+                    renderer.PrepareFoliagePipeline(rig.Model.PreparedAnchorLayout)));
+            }
+            finally
+            {
+                rig.Device.OnWaitForIdle = null;
+                rig.Factory.PipelineReadinessFailure = null;
+            }
+            rejected = Assert.Single(rig.Factory.Pipelines, pipeline => pipeline.Request?.ProgramId == "foliage.prepared-point");
+            shaders = Assert.IsType<FakeShaderSet>(rejected.Request!.Value.Description.ShaderSet);
+            Assert.False(rejected.Disposed);
+            Assert.False(shaders.Disposed);
+
+            renderer.PrepareFoliagePipeline(rig.Model.PreparedAnchorLayout);
+            var accepted = Assert.Single(rig.Factory.Pipelines,
+                pipeline => pipeline.Request?.ProgramId == "foliage.prepared-point" && pipeline.DeviceReady);
+            Assert.NotSame(shaders, accepted.Request!.Value.Description.ShaderSet);
+        }
+        finally { renderer.Dispose(); }
+
+        Assert.True(rejected.Disposed);
+        Assert.True(shaders.Disposed);
+    }
+
+    static void AssertCaster(RecordingGpuCommandList.DrawBindings draw, string id, string[] layoutNames)
+    {
+        var request = Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value;
+        var program = Assert.IsType<GpuShaderProgram>(request.Program);
+        Assert.Equal(id, program.Id);
+        Assert.Empty(program.Variant);
+        var layouts = request.Description.ResourceLayouts;
+        Assert.Equal(layoutNames.Length, layouts.Length);
+        Assert.Equal(new uint[] { 0, 1 }, draw.VertexBuffers.Keys.Order());
+        VulkanVertexInput.Build(request.Description.VertexLayouts, out VulkanVertexAttribute[] attributes);
+        var reflected = new LitModelPackingTests.SpirvPacking(program.Vertex.Spirv.Span).VertexInputs()
+            .OrderBy(input => input.Location);
+        Assert.Equal(reflected, attributes.Select(attribute => (attribute.Location, attribute.Format)));
+        Assert.Equal(Enumerable.Range(0, layouts.Length).Where(slot => layoutNames[slot] != "FoliageShadow.emptyCutout")
+            .Select(slot => (uint)slot), draw.Sets.Keys.Order());
+        for (uint slot = 0; slot < layouts.Length; slot++)
+        {
+            var layout = Assert.IsType<FakeResourceLayout>(layouts[slot]);
+            Assert.Equal(VulkanDescriptorLimitTests.ShippedLayouts[layoutNames[slot]].Elements,
+                layout.Description.Elements);
+            if (layout.Description.Elements.Length == 0) Assert.DoesNotContain(slot, draw.Sets.Keys);
+            else Assert.Same(layout, Assert.IsType<FakeResourceSet>(draw.Sets[slot].Set).Layout);
+        }
+    }
+
+    sealed class CascadeRig : IDisposable
+    {
+        readonly ColourRig _colour = new(ModelTargets.Base);
+        readonly SkinnedBonePalette _palette;
+        readonly ShadowMapRenderer _shadows;
+        readonly FoliageShadowRenderer _renderer;
+        readonly IGpuBuffer _vertices, _indices, _anchorBuffer;
+        readonly IGpuTexture _albedo;
+
+        internal ModelRenderer Model => _colour.Model;
+        internal FakeGpuDevice Device => _colour.Device;
+        internal FakeGpuResourceFactory Factory => _colour.Factory;
+        internal GpuRetireQueue Retired => _colour.Retired;
+        internal IGpuResourceSet Anchor { get; }
+        internal IGpuResourceSet Material { get; }
+
+        internal CascadeRig()
+        {
+            using var commands = new NullGpuCommandList();
+            Model.UploadFoliageUniforms(commands, [default, default]);
+            _palette = new SkinnedBonePalette(_colour.Device);
+            _shadows = new ShadowMapRenderer(_colour.Device, 16, 2, _palette, _colour.Retired);
+            _renderer = new FoliageShadowRenderer(_colour.Device, _shadows, Model.FoliageLayout, _colour.Retired);
+            _vertices = Factory.CreateBuffer(new(96, GpuBufferUsage.VertexBuffer));
+            _indices = Factory.CreateBuffer(new(6, GpuBufferUsage.IndexBuffer));
+            _anchorBuffer = Factory.CreateBuffer(new(256, GpuBufferUsage.UniformBuffer));
+            Anchor = Model.CreatePreparedFoliageAnchorSet(_anchorBuffer);
+            _albedo = Factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1,
+                GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
+            Material = _shadows.CreateCutoutMaterialSet(_albedo);
+        }
+
+        internal RecordingGpuCommandList RecordCommands() =>
+            new(new NullGpuCommandList()) { CaptureBindings = true };
+
+        internal void Prepare(IGpuCommandList commands, bool prepared, bool ordinary = false,
+            IGpuResourceLayout? anchor = null) =>
+            _renderer.UploadCascades(commands, [Matrix4x4.Identity, Matrix4x4.Identity], Matrix4x4.Identity,
+                Vector3.Zero, ordinary || !prepared, prepared ? anchor ?? Model.PreparedAnchorLayout : null);
+
+        internal void Draw(IGpuCommandList commands, bool prepared, bool cutout)
+        {
+            var material = cutout ? Material : null;
+            if (prepared)
+                _renderer.DrawPrepared(commands, 1, _vertices, _indices, 3, GpuIndexFormat.UInt16, _vertices, 0, 1,
+                    Model.FoliageSet, 1, material, Anchor, Model.PreparedAnchorLayout);
+            else
+                _renderer.Draw(commands, 1, _vertices, _indices, 3, GpuIndexFormat.UInt16, _vertices, 0, 1,
+                    Model.FoliageSet, 1, material);
+        }
+
+        public void Dispose()
+        {
+            _renderer.Dispose();
+            Material.Dispose();
+            _albedo.Dispose();
+            Anchor.Dispose();
+            _anchorBuffer.Dispose();
+            _indices.Dispose();
+            _vertices.Dispose();
+            _shadows.Dispose();
+            _palette.Dispose();
+            _colour.Dispose();
+        }
     }
 }

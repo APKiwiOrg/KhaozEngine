@@ -3,6 +3,7 @@
 
 #include "khaoz_core.h"
 #include "khaoz_gpu.h"
+#include "khaoz_shapes.h"
 #include "khaoz_world.h"
 
 #endif

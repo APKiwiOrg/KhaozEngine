@@ -1,0 +1,139 @@
+#pragma once
+
+#include "khaoz/khaoz_shapes.h"
+
+#include <Jolt/Jolt.h>
+#include <Jolt/Physics/Collision/Shape/Shape.h>
+
+#include <cstring>
+#include <exception>
+#include <map>
+#include <memory>
+#include <span>
+#include <vector>
+
+namespace JPH {
+class BodyInterface;
+class ConvexHullShape;
+class MeshShape;
+} // namespace JPH
+
+namespace khaoz::physics {
+
+struct RepresentedLeaf {
+    JPH::RefConst<JPH::Shape> solver;
+    JPH::Vec3 position_com;
+    JPH::Quat rotation;
+};
+
+struct PartitionedBody {
+    uint64_t logical_id;
+    khaoz_pose install_pose;
+    JPH::Vec3 install_center;
+    JPH::Quat install_rotation;
+};
+
+struct PartitionedHull {
+    khaoz_pose leaf_pose{};
+    std::vector<JPH::Vec3> authored_points;
+    std::vector<std::vector<uint32_t>> polygons;
+    std::vector<JPH::Vec3> points;
+    uint32_t first_face = 0;
+    uint32_t face_count = 0;
+    uint32_t vertex_entries = 0;
+};
+
+struct RepresentedGeometry {
+    std::vector<RepresentedLeaf> leaves;
+    std::vector<khaoz_geometry_leaf> records;
+    std::vector<khaoz_geometry_manifest> manifest;
+    std::map<uint32_t, PartitionedHull> partitions;
+    std::vector<khaoz_geometry_face> faces;
+    std::vector<khaoz_geometry_vertex> vertices;
+    std::vector<khaoz_geometry_triangle> triangles;
+};
+
+enum class GeometryRecordKind : uint8_t {
+    unsupported = 0,
+    leaf = KHAOZ_GEOMETRY_LEAF,
+    face = KHAOZ_GEOMETRY_FACE,
+    vertex = KHAOZ_GEOMETRY_VERTEX,
+    triangle = KHAOZ_GEOMETRY_TRIANGLE,
+    manifest = KHAOZ_GEOMETRY_MANIFEST
+};
+
+struct PreparedShape {
+    JPH::RefConst<JPH::Shape> solver;
+    std::shared_ptr<const RepresentedGeometry> geometry;
+};
+
+struct PlacedGeometry {
+    std::shared_ptr<const RepresentedGeometry> geometry;
+    JPH::RVec3 center;
+    JPH::Quat rotation;
+    uint64_t logical_id;
+    khaoz_token shape;
+    uint32_t mobility;
+    uint32_t layer_mask;
+};
+
+using BodyInstall = khaoz_body_install;
+
+struct BodyInstallRefusal final : std::exception {
+    explicit BodyInstallRefusal(khaoz_status status,
+                                khaoz_shape_refusal_reason reason = KHAOZ_SHAPE_REFUSAL_NONE) noexcept
+        : status(status), reason(reason) {}
+
+    khaoz_status status;
+    khaoz_shape_refusal_reason reason;
+};
+
+struct UnassignedBodyDeleter {
+    JPH::BodyInterface* bodies;
+    void operator()(JPH::Body* body) const noexcept;
+};
+
+using UnassignedBody = std::unique_ptr<JPH::Body, UnassignedBodyDeleter>;
+
+JPH::Quat to_quat(khaoz_quat value) noexcept;
+khaoz_quat from_quat(JPH::QuatArg value) noexcept;
+bool valid_pose(const khaoz_pose& pose) noexcept;
+bool valid_box(khaoz_vec3 size) noexcept;
+bool valid_body_install(const BodyInstall& install) noexcept;
+uint32_t mobility(const JPH::Body& body) noexcept;
+khaoz_token shape_token(khaoz_token body) noexcept;
+PreparedShape prepare_box(khaoz_vec3 half_extents);
+khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output,
+                           khaoz_shape_refusal_reason* detail = nullptr);
+UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install);
+bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGeometry& placed, uint64_t generation);
+
+struct PartitionedHullCook {
+    JPH::RefConst<JPH::Shape> shape;
+    float error = 0;
+    std::vector<khaoz_vec3> stock_points;
+    khaoz_shape_refusal_reason refusal = KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE;
+};
+
+PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, RepresentedGeometry& geometry);
+bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented, float& error);
+bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,
+                float& error);
+bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, std::span<const uint32_t> indices,
+                RepresentedGeometry& geometry, float& error);
+
+template <class Record>
+khaoz_status copy_records(std::span<const Record> records, void* dst, uint32_t cap, khaoz_counts& counts) {
+    counts.required = uint32_t(records.size());
+    if (cap < counts.required)
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+    if (!records.empty()) {
+        if (!dst)
+            return KHAOZ_ERROR_INVALID_ARGUMENT;
+        std::memcpy(dst, records.data(), records.size_bytes());
+    }
+    counts.written = counts.required;
+    return KHAOZ_OK;
+}
+
+} // namespace khaoz::physics

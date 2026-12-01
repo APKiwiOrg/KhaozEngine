@@ -1,2 +1,3 @@
+KhaozEngine.Game.Tests/KhaozEngine.Game.Tests.csproj
 KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj
 KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj

@@ -48,6 +48,13 @@ internal sealed unsafe class NativeWorldHandle : SafeHandle
         return status;
     }
 
+    internal int ReadShapeGeometry(ulong shape, uint kind, void* destination, uint capacity, khaoz_counts* counts)
+    {
+        int status = KhaozNative.khaoz_physics_shape_geometry(Token, shape, kind, destination, capacity, counts);
+        GC.KeepAlive(this);
+        return status;
+    }
+
     protected override bool ReleaseHandle()
         => KhaozNative.khaoz_physics_world_destroy(Token) == (int)khaoz_status_code.KHAOZ_OK;
 }

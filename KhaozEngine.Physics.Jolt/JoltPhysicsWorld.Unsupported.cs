@@ -21,14 +21,6 @@ public sealed partial class JoltPhysicsWorld
     void IPhysicsWorld.RemoveConstraint(ConstraintHandle handle) => throw Unsupported();
     void IPhysicsWorld.SetConstraintTarget(ConstraintHandle handle, float target) => throw Unsupported();
 
-    bool IPhysicsWorld.Raycast(Vector3 origin, Vector3 direction, float maxDistance, out RayHit hit, QueryFilter filter)
-        => throw Unsupported();
-
-    bool IPhysicsWorld.SweepCapsule(CapsuleShape capsule, Pose pose, Vector3 direction, float maxDistance,
-        out SweepHit hit, QueryFilter filter) => throw Unsupported();
-
-    bool IPhysicsWorld.ComputePenetration(CapsuleShape capsule, Pose pose, out Vector3 mtv) => throw Unsupported();
-
     private NotSupportedException Unsupported()
     {
         using var read = _gate.EnterRead();

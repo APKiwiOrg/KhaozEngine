@@ -8,7 +8,7 @@
 
 namespace khaoz::physics {
 
-enum class HandleKind : uint8_t { world = 1, body = 3 };
+enum class HandleKind : uint8_t { world = 1, shape = 2, body = 3 };
 
 struct Token {
     static constexpr uint32_t slot_count = 1u << 20u;

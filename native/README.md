@@ -224,7 +224,7 @@ objects at destruction. Host-memory paths reached only through the managed host 
 
 ## Physics domain
 
-The optional `physics` domain supplies the `world` ABI. It links a static CPU build of Jolt
+The optional `physics` domain supplies the `world` and `shapes` ABI areas. It links a static CPU build of Jolt
 with float simulation, the baseline instruction set for the RID and cross-platform determinism
 enabled. Physics entry points and workers use round-to-nearest and preserve subnormals.
 Calls restore the caller's FP controls before returning. The ABI exposes only engine records
@@ -241,16 +241,26 @@ fatal report. The failure path needs no heap allocation. On POSIX it disables th
 cancellation before reporting. This applies on the simulation thread and workers, including
 when the solver needs temporary memory beyond the arena.
 
-Worlds own their static boxes and apply validated batches in order. A batch can reference a
+Worlds own their installed static shapes and apply validated batches in order. A batch can reference a
 body created by an earlier operation in that batch. Failed preflight leaves the world and
 result buffer untouched. The preparing thread can inspect a pending tick before publishing.
 A completed tick retains its body and contact records until the next successful publication,
 and a short read returns the required count while leaving the destination untouched.
 
+Static shapes cover boxes, spheres, capsules, base-aligned cylinders and hulls, one-sided triangle
+meshes and flattened convex compounds. Installation copies represented geometry, including authored
+leaf and feature identities, and refuses a geometry audit whose error exceeds 1 mm. Shape tokens and
+live and retained leaf bounds describe the installed representation. Rays, capsule sweeps and static
+penetration queries address a stable world generation. They filter by mobility, layer and excluded
+static IDs before comparing distance or penetration depth. Equal results prefer stable logical body,
+authored leaf and feature IDs, followed by witness and normal ordering.
+
 `KhaozEngine.Physics.Jolt` is the source-only managed adapter. Its explicit factory checks the
-runtime ABI and the world exports before constructing a world. A refusal carries its reason,
+runtime ABI and the world and shapes exports before constructing a world. A refusal carries its reason,
 the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
-thread, admits concurrent readers and keeps the owner alive until it releases.
+thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
+the exact source world, copies the requested logical static exclusions and rejects mutations. Removing
+an excluded static leaves a later replacement visible to the view.
 
 ## Managed loader
 
@@ -277,9 +287,10 @@ Builds without the property need no native files. The loader suite also takes
 `KhaozNativeFixturePath` for its test-only libraries.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Each native RID job runs the listed projects with `KE_NATIVE_TESTS=1` and
-`Category=Native`, using its staged shipping library. An empty registration runs no managed
-tests. Each listed project must produce a passing, nonempty result with no skips. The loader
+project path per line. Each native RID job uses its staged shipping library and runs the listed
+projects with `KE_NATIVE_TESTS=1` and the filter `Category=Native|Category=PhysicsParity`.
+The parity theories include Jolt when the job sets `KE_NATIVE_PHYSICS=1`. An empty registration runs
+no managed tests. Each listed project must produce a passing, nonempty result with no skips. The loader
 suite additionally requires its named cases.
 
 ## Verified staging and packaging

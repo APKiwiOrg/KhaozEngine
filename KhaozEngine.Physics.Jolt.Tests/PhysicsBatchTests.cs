@@ -38,6 +38,21 @@ public sealed class PhysicsBatchTests
             CheckLayout<khaoz_counts>(layout, 11);
             CheckLayout<khaoz_body_record>(layout, 12);
             CheckLayout<khaoz_contact_record>(layout, 13);
+
+            layout = (delegate* unmanaged[Cdecl]<uint, uint, uint>)NativeLibrary.GetExport(fixture, "khaoz_test_shapes_layout");
+            CheckLayout<khaoz_shape_leaf_desc>(layout, 0);
+            CheckLayout<khaoz_shape_desc>(layout, 1);
+            CheckLayout<khaoz_body_install>(layout, 2);
+            CheckLayout<khaoz_installed_shape>(layout, 3);
+            CheckLayout<khaoz_geometry_leaf>(layout, 4);
+            CheckLayout<khaoz_geometry_face>(layout, 5);
+            CheckLayout<khaoz_geometry_vertex>(layout, 6);
+            CheckLayout<khaoz_geometry_triangle>(layout, 7);
+            CheckLayout<khaoz_leaf_bounds>(layout, 8);
+            CheckLayout<khaoz_selection>(layout, 9);
+            CheckLayout<khaoz_query>(layout, 10);
+            CheckLayout<khaoz_query_result>(layout, 11);
+            CheckLayout<khaoz_geometry_manifest>(layout, 12);
         }
         finally
         {

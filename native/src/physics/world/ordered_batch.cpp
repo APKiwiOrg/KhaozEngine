@@ -2,10 +2,6 @@
 
 #include "fp_scope.hpp"
 
-#include <Jolt/Physics/Body/BodyCreationSettings.h>
-#include <Jolt/Physics/Collision/Shape/BoxShape.h>
-
-#include <cmath>
 #include <cstring>
 #include <unordered_set>
 #include <variant>
@@ -17,13 +13,9 @@ using BodyReservations = HandleTable<BodyEntry, HandleKind::body>::Reservation;
 
 using LogicalIds = std::unordered_map<uint64_t, khaoz_token>;
 
-struct UnassignedBodyDeleter {
-    JPH::BodyInterface* bodies;
-    void operator()(JPH::Body* body) const noexcept { bodies->DestroyBodyWithoutID(body); }
-};
-
 struct AddBox {
-    std::unique_ptr<JPH::Body, UnassignedBodyDeleter> body;
+    UnassignedBody body;
+    PreparedShape shape;
     LogicalIds::node_type logical_key;
 };
 
@@ -64,12 +56,9 @@ struct BatchPreflight {
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         error.logical_id = payload.logical_id;
         const auto size = payload.half_extents;
-        const auto q = payload.pose.orientation;
-        const JPH::Quat rotation(q.x, q.y, q.z, q.w);
-        if (payload.logical_id == 0 || !finite(size) || size.x <= 0 || size.y <= 0 || size.z <= 0 ||
-            !finite(payload.pose.position) || !rotation.IsNormalized() || !std::isfinite(payload.friction) ||
-            payload.friction < 0 || !std::isfinite(payload.restitution) || payload.restitution < 0 ||
-            payload.restitution > 1)
+        const BodyInstall install{
+            payload.logical_id, payload.pose, KHAOZ_MOBILITY_STATIC, 1, payload.friction, payload.restitution, 0};
+        if (!valid_box(size) || !valid_body_install(install))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
 
         const auto key = presence.try_emplace(payload.logical_id, logical_ids.contains(payload.logical_id)).first;
@@ -81,23 +70,14 @@ struct BatchPreflight {
         if (token == 0)
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
 
-        const auto shape = JPH::BoxShapeSettings(to_vec(size)).Create();
-        if (shape.HasError())
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-        JPH::BodyCreationSettings settings(shape.Get().GetPtr(), to_vec(payload.pose.position), rotation.Normalized(),
-                                           JPH::EMotionType::Static, static_layer);
-        settings.mFriction = payload.friction;
-        settings.mRestitution = payload.restitution;
-        settings.mUserData = payload.logical_id;
-        std::unique_ptr<JPH::Body, UnassignedBodyDeleter> body(bodies.CreateBodyWithoutID(settings), {&bodies});
-        if (!body)
-            return KHAOZ_ERROR_OUT_OF_MEMORY;
-        const auto& bounds = body->GetWorldSpaceBounds();
-        if (!bounds.IsValid() || !finite(from_vec(bounds.mMin)) || !finite(from_vec(bounds.mMax)))
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
-
-        auto node = detached_keys.extract(detached_keys.emplace(payload.logical_id, token).first);
-        staged.emplace_back(AddBox{std::move(body), std::move(node)});
+        try {
+            auto shape = prepare_box(size);
+            auto body = stage_body(bodies, shape, install);
+            auto node = detached_keys.extract(detached_keys.emplace(payload.logical_id, token).first);
+            staged.emplace_back(AddBox{std::move(body), std::move(shape), std::move(node)});
+        } catch (const BodyInstallRefusal& refusal) {
+            return refusal.status;
+        }
         key->second = true;
         ++live_bodies;
         ++adds;
@@ -174,7 +154,7 @@ khaoz_status execute_add(JPH::BodyInterface& bodies, HandleTable<BodyEntry, Hand
     const auto id = add.body.release()->GetID();
     const auto logical_id = add.logical_key.key();
     bodies.AddBody(id, JPH::EActivation::DontActivate);
-    const auto token = installed.insert({id, logical_id});
+    const auto token = installed.insert({id, logical_id, std::move(add.shape), 1});
     if (token != add.logical_key.mapped() || !logical_ids.insert(std::move(add.logical_key)).inserted)
         return KHAOZ_ERROR_INTERNAL;
     output = {token, logical_id};
@@ -182,10 +162,13 @@ khaoz_status execute_add(JPH::BodyInterface& bodies, HandleTable<BodyEntry, Hand
 }
 
 khaoz_status execute_remove(JPH::BodyInterface& bodies, HandleTable<BodyEntry, HandleKind::body>& installed,
-                            LogicalIds& logical_ids, const RemoveBody& remove) {
+                            LogicalIds& logical_ids, std::vector<PartitionedBody>& partitioned,
+                            const RemoveBody& remove) {
     const BodyEntry* body = nullptr;
     if (installed.find(remove.token, body) != KHAOZ_OK)
         return KHAOZ_ERROR_INTERNAL;
+    if (!body->shape.geometry->partitions.empty())
+        std::erase_if(partitioned, [&](const auto& entry) { return entry.logical_id == remove.logical_id; });
     bodies.RemoveBody(body->id);
     bodies.DestroyBody(body->id);
     installed.erase(remove.token);
@@ -247,7 +230,7 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
             } else {
                 const auto& remove = std::get<RemoveBody>(entry);
                 error = {remove.logical_id, remove.token, index, 0};
-                status = execute_remove(preflight.bodies, bodies_, logical_ids_, remove);
+                status = execute_remove(preflight.bodies, bodies_, logical_ids_, partitioned_bodies_, remove);
             }
             if (status != KHAOZ_OK) {
                 faulted_ = true;

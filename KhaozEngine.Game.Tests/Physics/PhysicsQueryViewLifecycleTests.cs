@@ -15,10 +15,12 @@ public class PhysicsQueryViewLifecycleTests
     static readonly BoxShape UnitBox = new(new Vector3(0.5f));
     static readonly CapsuleShape Capsule = new(0.3f, 0.9f);
 
-    [Fact]
-    public void InputSnapshotSurvivesArrayMutation()
+    [Theory]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void InputSnapshotSurvivesArrayMutation(bool candidate)
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         SeamStaticHandle near = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
         SeamStaticHandle far = owner.AddStatic(UnitBox, Pose.At(new Vector3(5f, 0f, 0f)));
         SeamStaticHandle[] requested = { near, near };
@@ -36,18 +38,21 @@ public class PhysicsQueryViewLifecycleTests
         Assert.Equal(near, complete.Body);
     }
 
-    [Fact]
-    public void RemovedExcludedHandleDoesNotExcludeReplacement()
+    [Theory]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void RemovedExcludedHandleDoesNotExcludeReplacement(bool candidate)
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         SeamStaticHandle excluded = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
-        BepuStaticHandle backendHandle = BackendHandle(owner, excluded);
+        BepuStaticHandle? backendHandle = owner is BepuPhysicsWorld bepu ? BackendHandle(bepu, excluded) : null;
         using IPhysicsWorldQueryView view = owner.CreateQueryViewExcludingStatics(new[] { excluded });
         owner.RemoveStatic(excluded);
         SeamStaticHandle replacement = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
 
         Assert.NotEqual(excluded, replacement);
-        Assert.Equal(backendHandle, BackendHandle(owner, replacement));
+        if (owner is BepuPhysicsWorld replacementOwner)
+            Assert.Equal(backendHandle, BackendHandle(replacementOwner, replacement));
         Assert.True(view.Raycast(Vector3.Zero, Vector3.UnitX, 8f, out RayHit ray));
         Assert.Equal(replacement, ray.Body);
         Assert.True(view.SweepCapsule(Capsule, Pose.Identity, Vector3.UnitX, 8f, out SweepHit sweep));
@@ -55,10 +60,12 @@ public class PhysicsQueryViewLifecycleTests
         Assert.True(view.ComputePenetration(Capsule, Pose.At(new Vector3(2f, 0f, 0f)), out _));
     }
 
-    [Fact]
-    public void EmptySelectionReturnsViewWithOwnerQueryParity()
+    [Theory]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void EmptySelectionReturnsViewWithOwnerQueryParity(bool candidate)
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
         using IPhysicsWorldQueryView view = owner.CreateQueryViewExcludingStatics(Array.Empty<SeamStaticHandle>());
 
@@ -77,10 +84,12 @@ public class PhysicsQueryViewLifecycleTests
         Assert.Equal(expectedMtv, actualMtv);
     }
 
-    [Fact]
-    public void MissingOrStaleStaticIsRejected()
+    [Theory]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void MissingOrStaleStaticIsRejected(bool candidate)
     {
-        using IPhysicsWorld owner = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld owner = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         SeamStaticHandle live = owner.AddStatic(UnitBox, Pose.At(new Vector3(2f, 0f, 0f)));
         ArgumentException missing = Assert.Throws<ArgumentException>(() =>
             owner.CreateQueryViewExcludingStatics(new[] { live, new SeamStaticHandle(int.MaxValue) }));
@@ -275,8 +284,8 @@ public class PhysicsQueryViewLifecycleTests
             ((BepuPhysicsWorld)owner).RegistrationCountsForTests.Constraints);
     }
 
-    static BepuStaticHandle BackendHandle(IPhysicsWorld owner, SeamStaticHandle seam) =>
-        new(Assert.Single(((BepuPhysicsWorld)owner).ReverseStaticHandlesForTests, pair => pair.Value == seam.Value).Key);
+    static BepuStaticHandle BackendHandle(BepuPhysicsWorld owner, SeamStaticHandle seam) =>
+        new(Assert.Single(owner.ReverseStaticHandlesForTests, pair => pair.Value == seam.Value).Key);
 
     readonly record struct OwnerState(RayHit Ray, Pose MovingPose, Pose JointPose, Vector3 Linear, Vector3 Angular,
         bool Awake, Vector3 Origin, int StaticCount, int DynamicCount, int ConstraintCount);

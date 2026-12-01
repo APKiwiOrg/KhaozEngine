@@ -108,6 +108,14 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
         return _evidence.Contacts.ToArray();
     }
 
+    internal ReadOnlyMemory<khaoz_leaf_bounds> ReadCompletedLeafBounds()
+    {
+        using var read = _gate.EnterRead();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        khaoz_leaf_bounds[] records = [];
+        return CopyTick(_evidence.Tick, (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS, ref records);
+    }
+
     public unsafe void Step(float dt)
     {
         using var write = _gate.EnterWrite();
@@ -141,37 +149,6 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
             _faulted = true;
             throw;
         }
-    }
-
-    private unsafe ReadOnlyMemory<T> CopyTick<T>(ulong tick, khaoz_record_kind kind, ref T[] records)
-        where T : unmanaged
-    {
-        const int shortBuffer = (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
-        khaoz_counts counts = default;
-        int status = _native.Read(tick, kind, null, 0, &counts);
-        if (status == 0)
-        {
-            RequireCopyCounts(0, counts);
-            return default;
-        }
-        if (status != shortBuffer)
-            PhysicsBatch.Check(status);
-        if (counts.written != 0 || counts.required == 0 || counts.required > Array.MaxLength)
-            throw new PhysicsWorldException(PhysicsWorldFailureReason.Internal, null, 0);
-
-        uint capacity = counts.required;
-        if (records.Length < capacity)
-            records = new T[capacity];
-        fixed (T* destination = records)
-            PhysicsBatch.Check(_native.Read(tick, kind, destination, capacity, &counts));
-        RequireCopyCounts(capacity, counts);
-        return records.AsMemory(0, (int)capacity);
-    }
-
-    private static void RequireCopyCounts(uint capacity, in khaoz_counts counts)
-    {
-        if (counts.required != capacity || counts.written != capacity)
-            throw new PhysicsWorldException(PhysicsWorldFailureReason.Internal, null, 0);
     }
 
     private unsafe void RefreshFaultState()

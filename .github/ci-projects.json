@@ -27,7 +27,6 @@
   "compile-native-tests": {"role": "compile", "roots": ["KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"]},
   "compile-nav-capture-research": {"role": "compile", "roots": ["tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj"]},
   "compile-physics-aot-probe": {"role": "compile", "roots": ["KhaozEngine.Physics.AotProbe/KhaozEngine.Physics.AotProbe.csproj"]},
-  "compile-physics-jolt": {"role": "compile", "roots": ["KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj"]},
   "compile-physics-jolt-tests": {"role": "compile", "roots": ["KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj"]},
   "compile-physics-rebase-perf": {"role": "compile", "roots": ["tools/Physics.Rebase.Perf.Tests/Physics.Rebase.Perf.Tests.csproj"]},
   "compile-prop-surface-tool": {"role": "compile", "roots": ["KhaozEngine.PropSurface.Tool/KhaozEngine.PropSurface.Tool.csproj"]},

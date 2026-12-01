@@ -15,3 +15,7 @@ KHAOZ_API void KHAOZ_CALL khaoz_physics_world_destroy(void) { abort(); }
 KHAOZ_API void KHAOZ_CALL khaoz_physics_apply(void) { abort(); }
 KHAOZ_API void KHAOZ_CALL khaoz_physics_step_prepare(void) { abort(); }
 KHAOZ_API void KHAOZ_CALL khaoz_physics_publish(void) { abort(); }
+
+KHAOZ_API void KHAOZ_CALL khaoz_physics_install_shape(void) { abort(); }
+KHAOZ_API void KHAOZ_CALL khaoz_physics_shape_geometry(void) { abort(); }
+KHAOZ_API void KHAOZ_CALL khaoz_physics_query(void) { abort(); }

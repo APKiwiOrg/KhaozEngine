@@ -33,8 +33,8 @@ namespace KhaozEngine.Tests.Gpu
             int dw = preset == TemporalUpscale.Native ? iw : iw * 3 / 2, dh = preset == TemporalUpscale.Native ? ih : ih * 3 / 2;
             using var fused = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc);
             using var split = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc);
-            using var dFused = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, fragmentSource: TemporalVisibilityFrozenD.ToD);
-            using var dSplit = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, fragmentSource: TemporalVisibilityFrozenD.ToD);
+            using var dFused = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, programs: TemporalTestResolve.FrozenOrdered);
+            using var dSplit = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, programs: TemporalTestResolve.FrozenOrdered);
             TemporalResolveRig[] rigs = [fused, split, dFused, dSplit];
             TemporalResolveEntry[] entries = [TemporalResolveEntry.Fused, TemporalResolveEntry.Split,
                 TemporalResolveEntry.Fused, TemporalResolveEntry.Split];

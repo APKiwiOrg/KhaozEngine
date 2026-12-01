@@ -37,7 +37,7 @@ void main() {
         for (int write = 0; write < 2; write++)
             _sets[write] = factory.CreateResourceSet(new GpuResourceSetDescription(_layout,
                 fixture.Scene.TemporalHistory.DetailStore!.Color(1 - write)));
-        _programs = new TemporalVisibilityPipelinePair(fixture.Device, source,
+        _programs = TemporalVisibilityPipelinePair.CreateLegacy(fixture.Device, source, static text => text,
             [renderer.ResolveLayout, _layout], [renderer.FullyLitResolveLayout, _layout], _target.Outputs);
     }
 
@@ -50,7 +50,7 @@ void main() {
             renderer.PrepareUniforms(_commands, uniforms,
                 new TemporalDepthStoreUniforms { CurrentDepth = uniforms.CurrentDepth });
             _commands.SetFramebuffer(_target);
-            _commands.SetPipeline(_programs.Select(renderer.LastVisibilityDecisionSkipped));
+            _commands.SetPipeline(_programs.Select(renderer.LastVisibilityDecisionSkipped).Pipeline);
             _commands.SetGraphicsResourceSet(0, renderer.CurrentSet!);
             _commands.SetGraphicsResourceSet(1, _sets[_fixture.Scene.TemporalHistory.WriteIndex]);
             _commands.Draw(3);

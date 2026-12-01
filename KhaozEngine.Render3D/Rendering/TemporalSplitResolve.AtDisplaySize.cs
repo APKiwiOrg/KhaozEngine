@@ -26,16 +26,15 @@ namespace KhaozEngine.Render3D.Rendering
         TemporalVisibilityPipelinePair AccumulatePrograms(bool upscales)
         {
             if (upscales || UpscalingProgramForTests) return _accumulatePrograms;
-            _atDisplaySizePrograms ??= new TemporalVisibilityPipelinePair(_gd,
-                ShaderSources.TemporalAccumulateFragment(TemporalResolvePrecisionPolicy.For(_gd), upscales: false),
+            _atDisplaySizePrograms ??= _programs.CreatePair(TemporalProgramRole.AccumulateDisplay,
+                precision => ShaderSources.TemporalAccumulateFragment(precision, upscales: false),
                 [_accumulateLayout], [_fullyLitAccumulateLayout],
-                new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence),
-                _fragmentSourceForTests);
+                new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence));
             return _atDisplaySizePrograms;
         }
 
-        internal bool UsesVisibility(bool upscales, bool withoutVisibility)
-            => AccumulatePrograms(upscales).UsesVisibility(withoutVisibility);
+        internal TemporalVisibilityPipelinePair.Selection SelectAccumulate(bool upscales, bool withoutVisibility)
+            => AccumulatePrograms(upscales).Select(withoutVisibility);
 
         void DisposeAtDisplaySize()
         {

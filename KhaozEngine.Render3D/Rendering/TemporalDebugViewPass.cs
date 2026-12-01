@@ -32,31 +32,37 @@ namespace KhaozEngine.Render3D.Rendering
 
         public TemporalDebugViewPass(IGpuDevice gd, IGpuResourceLayout resolveLayout,
             IGpuResourceLayout fullyLitLayout, GpuOutputDescription targetOutput, Func<string, string>? rewrite = null,
-            IGpuResourceLayout? detailLayout = null)
+            IGpuResourceLayout? detailLayout = null, TemporalProgramResolver? programResolver = null,
+            GpuRetireQueue? retired = null)
         {
             IGpuResourceFactory f = gd.Factory;
-            _modeLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                new GpuResourceLayoutElement("DebugView", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
-            for (int i = 0; i < Views.Length; i++)
-            {
-                _modeBuffers[i] = f.CreateBuffer(new GpuBufferDescription(DebugViewBufferBytes,
-                    GpuBufferUsage.UniformBuffer));
-                gd.UpdateBuffer(_modeBuffers[i], 0, new DebugViewUbo { Mode = new Vector4((int)Views[i], 0f, 0f, 0f) });
-                _modeSets[i] = f.CreateResourceSet(new GpuResourceSetDescription(_modeLayout, _modeBuffers[i]));
-            }
+            using var construction = new ResourceConstruction(gd.WaitForIdle,
+                (resource, canRelease) => ResourceRetirement.Free(resource, canRelease ? null : retired));
+            _modeLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                new GpuResourceLayoutElement("DebugView", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment))));
             if (detailLayout is null)
-                _programs = new TemporalVisibilityPipelinePair(gd,
-                    ShaderSources.TemporalDebugFragment(TemporalResolvePrecisionPolicy.For(gd)),
-                    [resolveLayout, _modeLayout], [fullyLitLayout, _modeLayout], targetOutput, rewrite);
+                _programs = construction.Own(new TemporalPrograms(gd, rewrite, programResolver).CreatePair(
+                    TemporalProgramRole.Debug, ShaderSources.TemporalDebugFragment,
+                    [resolveLayout, _modeLayout], [fullyLitLayout, _modeLayout], targetOutput));
             else
             {
                 string source = ShaderSources.TemporalDetailDebugFragment(TemporalResolvePrecisionPolicy.For(gd));
-                _detailShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                    TemporalVisibilityGatherPolicy.ForBackend(rewrite?.Invoke(source) ?? source, gd.Backend));
-                _detailPipeline = TemporalResolveRenderer.Fullscreen(f, _detailShaders,
-                    [resolveLayout, _modeLayout, detailLayout], targetOutput);
+                _detailShaders = construction.Own(f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
+                    TemporalVisibilityGatherPolicy.ForBackend(rewrite?.Invoke(source) ?? source, gd.Backend)));
+                _detailPipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _detailShaders,
+                    [resolveLayout, _modeLayout, detailLayout], targetOutput));
             }
+            for (int i = 0; i < Views.Length; i++)
+            {
+                _modeBuffers[i] = construction.Own(f.CreateBuffer(new GpuBufferDescription(DebugViewBufferBytes,
+                    GpuBufferUsage.UniformBuffer)));
+                _modeSets[i] = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(_modeLayout, _modeBuffers[i])));
+                gd.UpdateBuffer(_modeBuffers[i], 0, new DebugViewUbo { Mode = new Vector4((int)Views[i], 0f, 0f, 0f) });
+            }
+            construction.Commit();
         }
+
+        internal bool UsesVisibility(bool certified) => _programs?.Select(certified).UsesVisibility ?? true;
 
         /// <summary>Replace <paramref name="target"/>'s image with <paramref name="view"/>. Any other view draws
         /// nothing.</summary>
@@ -73,7 +79,7 @@ namespace KhaozEngine.Render3D.Rendering
             };
             if (slot < 0) return;
             cl.SetFramebuffer(target);
-            cl.SetPipeline(_detailPipeline ?? _programs!.Select(withoutVisibility));
+            cl.SetPipeline(_detailPipeline ?? _programs!.Select(withoutVisibility).Pipeline);
             cl.SetGraphicsResourceSet(0, resolveSet);
             cl.SetGraphicsResourceSet(1, _modeSets[slot]);
             if (detailSet is not null) cl.SetGraphicsResourceSet(2, detailSet);

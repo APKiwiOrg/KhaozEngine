@@ -105,6 +105,20 @@ void main() {
             Assert.Equal((fetches, gathers, loops), (f, g, l));
         }
 
+        [Theory]
+        [InlineData("temporal.resolve")]
+        [InlineData("temporal.accumulate")]
+        [InlineData("temporal.accumulate-display")]
+        [InlineData("temporal.debug")]
+        [InlineData("temporal.probe")]
+        public void OnlyTheCheckedBundleVariantGathersVisibility(string id)
+        {
+            var checkedStage = Render3DShaderBundle.Get(id, "checked").Fragment;
+            var certifiedStage = Render3DShaderBundle.Get(id, "certified").Fragment;
+            Assert.Equal(12, Count(checkedStage.Spirv.Span, OpImageGather));
+            Assert.Equal(0, Count(certifiedStage.Spirv.Span, OpImageGather));
+        }
+
         /// <summary>The decision helper compiles through the shipped front end and both emitters, so the hosted DXBC
         /// check meets no text the other legs never compiled.</summary>
         [Fact]
@@ -166,12 +180,12 @@ void main() {
 
         /// <summary>Instructions with <paramref name="opcode"/> in a SPIR-V module, walked by word count after the
         /// five-word header.</summary>
-        static int Count(byte[] spirv, uint opcode)
+        static int Count(ReadOnlySpan<byte> spirv, uint opcode)
         {
             int n = 0;
             for (int i = 5 * 4; i + 4 <= spirv.Length;)
             {
-                uint word = BitConverter.ToUInt32(spirv, i);
+                uint word = BitConverter.ToUInt32(spirv[i..]);
                 if ((word & 0xFFFF) == opcode) n++;
                 int words = (int)(word >> 16);
                 if (words == 0) throw new InvalidOperationException("A zero-length SPIR-V instruction.");

@@ -74,23 +74,27 @@ namespace KhaozEngine.Tests.Gpu
             rig.Scene.RequestTemporalCounts();
             rig.Frame();
 
-            TemporalResolvePrecision precision = TemporalResolvePrecisionPolicy.For(backend);
-            string[] requested = rig.Factory.GraphicsPipelines.Select(p => p.FragmentGlsl).ToArray();
-            string[] wanted = [.. TemporalResolveRenderer.EntryFragments(entry, precision, upscales: true, backend),
-                TemporalVisibilityGatherPolicy.ForBackend(ShaderSources.TemporalDebugFragment(precision), backend),
-                TemporalVisibilityGatherPolicy.ForBackend(ShaderSources.TemporalProbeFragment(precision), backend)];
-            foreach (string fragment in wanted) Assert.Contains(fragment, requested);
-            TemporalResolvePrecision other = precision == TemporalResolvePrecision.Half
-                ? TemporalResolvePrecision.Full : TemporalResolvePrecision.Half;
-            foreach (string fragment in new[]
+            string[] expected = entry == TemporalResolveEntry.Fused
+                ? ["temporal.resolve", "temporal.depth-store", "temporal.debug", "temporal.probe"]
+                : ["temporal.prepare", "temporal.accumulate", "temporal.debug", "temporal.probe"];
+            var programs = rig.Factory.GraphicsPipelines.Select(p => p.Program).OfType<GpuShaderProgram>().ToArray();
+            foreach (string id in expected)
             {
-                ShaderSources.TemporalResolveFragment(other), ShaderSources.TemporalAccumulateFragment(other),
-                ShaderSources.TemporalAccumulateFragment(other, upscales: false),
-                ShaderSources.TemporalDebugFragment(other), ShaderSources.TemporalProbeFragment(other),
-            })
-            {
-                Assert.DoesNotContain(TemporalVisibilityGatherPolicy.ForBackend(fragment, backend), requested);
+                var checkedProgram = Assert.Single(programs, p => p.Id == id && p.Variant ==
+                    (id is "temporal.prepare" or "temporal.depth-store" ? "" : "checked"));
+                if (id is "temporal.prepare" or "temporal.depth-store")
+                    continue;
+                AssertTargetPrecision(checkedProgram);
+                AssertTargetPrecision(Assert.Single(programs, p => p.Id == id && p.Variant == "certified"));
             }
+            Assert.DoesNotContain(programs, p => p.Id == "temporal.accumulate-display");
+        }
+
+        static void AssertTargetPrecision(GpuShaderProgram program)
+        {
+            Assert.Matches(@"\bhalf[234]?\b", program.Fragment.Msl);
+            Assert.DoesNotMatch(@"\b(half[234]?|float16_t|min16float)\b", program.Fragment.Hlsl);
+
         }
     }
 }

@@ -103,8 +103,8 @@ namespace KhaozEngine.Tests.Gpu
             using var dSplit = nvidia ? new TemporalFixture(W, H, s => Setup(s, dSplitWalk, preset, outline)) : null;
             if (dFused is not null && dSplit is not null)
             {
-                TemporalTestResolve.Install(dFused, TemporalVisibilityFrozenD.ToD);
-                TemporalTestResolve.Install(dSplit, TemporalVisibilityFrozenD.ToD);
+                TemporalTestResolve.Install(dFused, TemporalTestResolve.FrozenOrdered(dFused.Device));
+                TemporalTestResolve.Install(dSplit, TemporalTestResolve.FrozenOrdered(dSplit.Device));
                 dFused.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Fused;
                 dSplit.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Split;
             }
@@ -129,14 +129,13 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.Equal(TemporalResolveEntry.Split, split.Scene.TemporalResolveRendererForTests?.LastEntry);
                 // At Native the split records its second pass compiled without the display-sized reconstruction,
                 // and the fused resolve keeps it, so this walk also holds that program to the rule's own output.
-                string splitProgram = ShaderSources.TemporalAccumulateFragment(
-                    TemporalResolvePrecisionPolicy.For(split.Device), upscales: preset != TemporalUpscale.Native);
-                if (split.Scene.TemporalResolveRendererForTests!.LastVisibilityDecisionSkipped)
-                    splitProgram = TemporalVisibilityPrograms.WithoutDecision(splitProgram);
-                Assert.Equal(TemporalVisibilityGatherPolicy.ForBackend(splitProgram, split.Device.Backend),
-                    split.Scene.TemporalResolveRendererForTests.LastEntryFragmentsForTests()[1]);
                 var fusedRenderer = fused.Scene.TemporalResolveRendererForTests!;
                 var splitRenderer = split.Scene.TemporalResolveRendererForTests!;
+                var splitProgram = splitRenderer.LastEntryProgramsForTests.Second;
+                Assert.NotNull(splitProgram);
+                Assert.Equal(preset == TemporalUpscale.Native ? "temporal.accumulate-display" : "temporal.accumulate",
+                    splitProgram.Id);
+                Assert.Equal(splitRenderer.LastVisibilityDecisionSkipped ? "certified" : "checked", splitProgram.Variant);
                 Assert.Equal(fusedRenderer.LastVisibilityUniforms.PreviousJitter,
                     splitRenderer.LastVisibilityUniforms.PreviousJitter);
                 Assert.Equal(new Vector4(previousJitter, n > 0 ? 1f : 0f, 0f),

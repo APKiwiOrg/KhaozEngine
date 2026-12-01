@@ -1,0 +1,166 @@
+{
+  "programs": [
+    {
+      "id": "temporal.resolve",
+      "source": "resolve.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "checked",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "certified",
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporal.prepare",
+      "source": "prepare.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain"
+    },
+    {
+      "id": "temporal.accumulate",
+      "source": "accumulate.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "checked",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "certified",
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporal.accumulate-display",
+      "source": "accumulate.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "checked",
+          "defines": {
+            "KHAOZ_TEMPORAL_DISPLAY_SIZE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "certified",
+          "defines": {
+            "KHAOZ_TEMPORAL_DISPLAY_SIZE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporal.depth-store",
+      "source": "depthStore.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain"
+    },
+    {
+      "id": "temporal.debug",
+      "source": "debug.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "checked",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "certified",
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporal.probe",
+      "source": "probe.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "checked",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "certified",
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporal.sharpen",
+      "source": "sharpen.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain"
+    }
+  ]
+}

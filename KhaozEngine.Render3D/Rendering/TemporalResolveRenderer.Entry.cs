@@ -39,32 +39,13 @@ namespace KhaozEngine.Render3D.Rendering
             if (entry == TemporalResolveEntry.Fused) _split?.ReleaseTargets(retired);
         }
 
-        /// <summary>The fragment programs of the draws <see cref="Run"/> records for an entry point at a precision, in
-        /// order, before any count probe, on a frame that upscales or not
-        /// (<see cref="TemporalSplitResolve.Upscales"/>). For tests that find the resolve in recorded
-        /// commands.</summary>
-        internal static string[] EntryFragments(TemporalResolveEntry entry, TemporalResolvePrecision precision,
-            bool upscales, GpuBackendKind? backend = null, bool withoutVisibility = false)
-        {
-            string[] fragments = entry == TemporalResolveEntry.Split
-                ? [ShaderSources.TemporalPrepareFrag, ShaderSources.TemporalAccumulateFragment(precision, upscales)]
-                : [ShaderSources.TemporalResolveFragment(precision), ShaderSources.TemporalDepthStoreFrag];
-            if (withoutVisibility)
-                for (int i = 0; i < fragments.Length; i++)
-                    fragments[i] = TemporalVisibilityPrograms.WithoutDecision(fragments[i]);
-            if (backend is { } selected)
-                for (int i = 0; i < fragments.Length; i++)
-                    fragments[i] = TemporalVisibilityGatherPolicy.ForBackend(fragments[i], selected);
-            return fragments;
-        }
+        /// <summary>The compiled programs from the most recent entry draws, in recording order.</summary>
+        internal (GpuShaderProgram? First, GpuShaderProgram? Second) LastEntryProgramsForTests { get; private set; }
 
-        /// <summary><see cref="EntryFragments"/> for the entry point, the device's precision and the uniforms of the
-        /// last <see cref="Run"/>. For tests.</summary>
-        internal string[] LastEntryFragmentsForTests()
+        /// <summary>The legacy Fine fixture sources for the last resolve.</summary>
+        internal string[] LastDetailEntryFragmentsForTests()
         {
-            if (_boundHistory?.DetailStore is null) return EntryFragments(
-                LastEntry ?? throw new System.InvalidOperationException("the resolve recorded no entry point"),
-                TemporalResolvePrecisionPolicy.For(_gd), TemporalSplitResolve.Upscales(LastUniforms), _gd.Backend, LastVisibilityDecisionSkipped);
+            if (_boundHistory?.DetailStore is null) throw new System.InvalidOperationException("The resolve did not bind Fine history.");
             TemporalResolvePrecision precision = TemporalResolvePrecisionPolicy.For(_gd);
             return DetailEntryFragments(_boundHistory, precision, ShaderSources.TemporalDetailResolveFragment(precision,
                 _boundHistory.CaptureDetailPathForTests));
@@ -82,7 +63,7 @@ namespace KhaozEngine.Render3D.Rendering
             }
             if (Entry == TemporalResolveEntry.Split)
             {
-                _split ??= new TemporalSplitResolve(_gd, _fragmentSourceForTests);
+                _split ??= new TemporalSplitResolve(_gd, _fragmentSourceForTests, _programs.ResolveOverride);
                 _split.Bind(inputs, history, _clampSampler, _resolveBuffer, VisibilityHistory, _visibilityBuffer, retired);
                 return;
             }
@@ -90,13 +71,10 @@ namespace KhaozEngine.Render3D.Rendering
             EnsureFused();
         }
 
-        // Run's branch: records the split's two passes when it is the entry point, and says whether it did.
-        bool RunSplit(IGpuCommandList cl, TemporalHistory history)
+        void RunSplit(IGpuCommandList cl, TemporalHistory history, TemporalVisibilityPipelinePair.Selection selection)
         {
-            if (Entry != TemporalResolveEntry.Split) return false;
             _split!.Profiling = Profiling;
-            _split.Run(cl, history, TemporalSplitResolve.Upscales(LastUniforms), LastVisibilityDecisionSkipped);
-            return true;
+            LastEntryProgramsForTests = _split.Record(cl, history, selection);
         }
     }
 }

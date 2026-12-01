@@ -137,7 +137,7 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
             Assert.Equal(TemporalDetailStoreStructure.Expected(view.Stores, matching),
                 TemporalDetailStoreStructure.Recorded(view.Recorder, scene));
             Assert.Equal(TemporalDetailStoreStructure.ExpectedFragments(view.Stores, matching, device),
-                scene.TemporalResolveRendererForTests!.LastEntryFragmentsForTests());
+                scene.TemporalResolveRendererForTests!.LastDetailEntryFragmentsForTests());
         }
         Assert.True(frozen.Frame.Scene.LastFrameStats.DrawCalls - shipped.Frame.Scene.LastFrameStats.DrawCalls
             == (matching ? 1 : 0), $"frame {frame}: the folded depth store draws once fewer only at matching grids");

@@ -28,10 +28,9 @@ public sealed class TemporalCountProbeSceneTests
         return rig;
     }
 
-    static bool Is(IGpuPipeline? p, string fragment) => (p as FakePipeline)?.Request?.FragmentGlsl == fragment;
+    static GpuShaderProgram? Program(IGpuPipeline? pipeline) => (pipeline as FakePipeline)?.Request?.Program;
 
-    static bool IsProbe(IGpuPipeline? p) => Is(p, ShaderSources.TemporalProbeFrag)
-        || Is(p, TemporalVisibilityPrograms.WithoutDecision(ShaderSources.TemporalProbeFrag));
+    static bool IsProbe(IGpuPipeline? pipeline) => Program(pipeline)?.Id == "temporal.probe";
 
     static bool IsGridCopy(ProbeCapture.Copy c) => c.Destination is FakeTexture
     {
@@ -54,18 +53,19 @@ public sealed class TemporalCountProbeSceneTests
         // which the renderer builds on either entry point for the counts.
         TemporalResolveEntry entry = resolve.LastEntry
             ?? throw new InvalidOperationException("the resolve recorded no entry point");
-        string[] fragments = resolve.LastEntryFragmentsForTests();
-        int resolveDraw = capture.Draws.FindIndex(d => Is(d.Pipeline, fragments[0]));
+        var (first, second) = resolve.LastEntryProgramsForTests;
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        int resolveDraw = capture.Draws.FindIndex(d => ReferenceEquals(first, Program(d.Pipeline)));
         ProbeCapture.Drawn probe = Assert.Single(capture.Draws, d => IsProbe(d.Pipeline));
         int probeDraw = capture.Draws.IndexOf(probe);
         Assert.True(resolveDraw >= 0 && probeDraw == resolveDraw + 2,
             $"the probe draw {probeDraw} follows the {entry} resolve's two draws from {resolveDraw}");
-        Assert.True(Is(capture.Draws[resolveDraw + 1].Pipeline, fragments[1]));
+        Assert.Same(second, Program(capture.Draws[resolveDraw + 1].Pipeline));
         if (entry == TemporalResolveEntry.Fused) Assert.Same(capture.Draws[resolveDraw].Set0, probe.Set0);
         Assert.Same(resolve.CurrentSet, probe.Set0);
-        FakeGraphicsPipelineRequest pipeline = Assert.Single(rig.Factory.GraphicsPipelines,
-            p => p.FragmentGlsl == (resolve.LastVisibilityDecisionSkipped
-                ? TemporalVisibilityPrograms.WithoutDecision(ShaderSources.TemporalProbeFrag) : ShaderSources.TemporalProbeFrag));
+        var pipeline = Assert.IsType<FakePipeline>(probe.Pipeline).Request!.Value;
+        Assert.Equal(resolve.LastVisibilityDecisionSkipped ? "certified" : "checked", pipeline.Program!.Variant);
         Assert.Same(resolve.LastVisibilityDecisionSkipped ? resolve.FullyLitResolveLayout : resolve.ResolveLayout,
             Assert.Single(pipeline.Description.ResourceLayouts));
         // The grid goes to the staging copy straight after the probe draw, and nothing else is copied there.
@@ -162,7 +162,7 @@ public sealed class TemporalCountProbeSceneTests
         Assert.True(rig.Scene.TemporalResolveRendererForTests is not null);
         Assert.False(rig.Scene.TemporalCountProbeBuiltForTests);
         Assert.Equal(0, rig.Scene.TemporalCountReadbacksForTests);
-        Assert.DoesNotContain(rig.Factory.GraphicsPipelines, p => p.FragmentGlsl == ShaderSources.TemporalProbeFrag);
+        Assert.DoesNotContain(rig.Factory.GraphicsPipelines, p => p.Program?.Id == "temporal.probe");
         Assert.DoesNotContain(rig.Factory.Textures, t => t.Usage == GpuTextureUsage.Staging);
         Assert.DoesNotContain(capture.Draws, d => IsProbe(d.Pipeline));
         Assert.DoesNotContain(capture.Copies, IsGridCopy);

@@ -34,16 +34,18 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             IGpuResourceFactory f = gd.Factory;
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);
-            _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            using var construction = new ResourceConstruction();
+            _shaders = construction.Own(f.CreateShaders(TemporalProgramChoice.Get(TemporalProgramRole.Sharpen).Program));
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Src", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Sharpen", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
-            _ubo = f.CreateBuffer(new GpuBufferDescription(SharpenBufferBytes, GpuBufferUsage.UniformBuffer));
+                new GpuResourceLayoutElement("Sharpen", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment))));
+            _ubo = construction.Own(f.CreateBuffer(new GpuBufferDescription(SharpenBufferBytes, GpuBufferUsage.UniformBuffer)));
             // Point sampling with clamp addressing (GpuSamplerDescription.Point clamps every axis): exact texels, and
             // the ring repeats the edge at the frame border instead of wrapping.
-            _sampler = f.CreateSampler(GpuSamplerDescription.Point);
-            _pipeline = BuildPipeline(output);
+            _sampler = construction.Own(f.CreateSampler(GpuSamplerDescription.Point));
+            _pipeline = construction.Own(BuildPipeline(output));
+            construction.Commit();
         }
 
         /// <summary>The colour format the pipeline was last built for. Internal, for the tests.</summary>

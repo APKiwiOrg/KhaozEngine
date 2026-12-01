@@ -101,10 +101,12 @@ float viewDepthAt(Texture2D<float4> motion, Texture2D<float4> depth, int2 at, fl
     return temporalVisibilityViewDepth(motion.Load(int3(at, 0)).rg, depth.Load(int3(at, 0)).r, depthParameters);
 }
 
-float2 visibilityHistoryUv(TemporalVisibilitySite site, TemporalVisibilityParameters parameters, int2 at)
+[ForceInline]
+float2 visibilityHistoryPosition(TemporalVisibilitySite site, TemporalVisibilityParameters parameters, int2 at,
+    float2 previousJitterUv)
 {
-    return site.previousUv + (float2(at) + 0.5 - parameters.jitter) / parameters.size
-        - site.uv + parameters.previousJitter / parameters.size;
+    return mad(((site.previousUv + ((float2(at) + 0.5 - parameters.jitter) / parameters.size))
+        - site.uv) + previousJitterUv, parameters.size, float2(-0.5));
 }
 
 // FXC's two association orders can round apart at positive powers of two under positive jitter.
@@ -113,12 +115,13 @@ public bool temporalVisibilitySlowForBinade(int at, float jitter)
     return at > 0 && (at & (at - 1)) == 0 && asint(jitter) > 0;
 }
 
-HistoryAxisPair historyAxisPair(TemporalVisibilitySite site, TemporalVisibilityParameters parameters, int offset)
+[ForceInline]
+HistoryAxisPair historyAxisPair(TemporalVisibilitySite site, TemporalVisibilityParameters parameters, int offset,
+    float2 previousJitterUv)
 {
     HistoryAxisPair axis;
     axis.texel = clamp(site.centre + int2(offset, offset), int2(0), site.last);
-    float2 historyUv = visibilityHistoryUv(site, parameters, axis.texel);
-    float2 position = mad(historyUv, parameters.size, float2(-0.5));
+    float2 position = visibilityHistoryPosition(site, parameters, axis.texel, previousJitterUv);
     axis.origin = int2(floor(position));
     axis.fraction = position - float2(axis.origin);
     return axis;
@@ -173,7 +176,8 @@ TemporalVisibilityRelease finishVisibility(TemporalVisibilityPath path, CurrentA
     return { path, TemporalVisibilityStatus.Computed, change, abs(change) > VisibilityReleaseThreshold };
 }
 
-TemporalVisibilityRelease slowVisibility(TemporalVisibilitySite site, TemporalVisibilityParameters parameters,
+[ForceInline]
+TemporalVisibilityRelease slowVisibility(TemporalVisibilitySite site, TemporalVisibilityParameters parameters, float2 previousJitterUv,
     TemporalVisibilityPath path, Texture2D<float4> motion, Texture2D<float4> sceneDepth,
     Texture2D<float4> currentVisibility, Texture2D<float4> previousVisibility, Texture2D<float4> previousDepth)
 {
@@ -194,8 +198,7 @@ TemporalVisibilityRelease slowVisibility(TemporalVisibilitySite site, TemporalVi
             if (!temporalVisibilityFiniteDepth(depth) || !(abs(depth - centreDepth) <= currentTolerance)) continue;
             addCurrent(current, currentVisibility.Load(int3(at, 0)).r);
 
-            float2 historyUv = visibilityHistoryUv(site, parameters, at);
-            float2 position = mad(historyUv, parameters.size, float2(-0.5));
+            float2 position = visibilityHistoryPosition(site, parameters, at, previousJitterUv);
             int2 origin = int2(floor(position));
             float2 fraction = position - float2(origin);
             for (int j = 0; j < 2; j++)
@@ -218,15 +221,17 @@ TemporalVisibilityRelease slowVisibility(TemporalVisibilitySite site, TemporalVi
 
 #include "temporalVisibility.generated.slang"
 
+[ForceInline]
 public TemporalVisibilityRelease temporalVisibilityReleaseChecked(TemporalVisibilitySite site,
     TemporalVisibilityParameters parameters, uint currentMask, Texture2D<float4> motion, Texture2D<float4> sceneDepth,
     Texture2D<float4> currentVisibility, Texture2D<float4> previousVisibility, Texture2D<float4> previousDepth,
     SamplerState sampler)
 {
     // The diagonal taps carry all three columns and rows because the history position chain is componentwise.
-    HistoryAxisPair first = historyAxisPair(site, parameters, -1);
-    HistoryAxisPair middle = historyAxisPair(site, parameters, 0);
-    HistoryAxisPair last = historyAxisPair(site, parameters, 1);
+    float2 previousJitterUv = parameters.previousJitter / parameters.size;
+    HistoryAxisPair first = historyAxisPair(site, parameters, -1, previousJitterUv);
+    HistoryAxisPair middle = historyAxisPair(site, parameters, 0, previousJitterUv);
+    HistoryAxisPair last = historyAxisPair(site, parameters, 1, previousJitterUv);
     bool blockFits = all(first.origin == middle.origin - 1) && all(last.origin == middle.origin + 1)
         && all(middle.origin >= int2(1)) && all(middle.origin <= site.last - 2);
     bool binade = temporalVisibilitySlowForBinade(first.texel.x, parameters.jitter.x)
@@ -238,7 +243,7 @@ public TemporalVisibilityRelease temporalVisibilityReleaseChecked(TemporalVisibi
     if (!blockFits || binade)
     {
         TemporalVisibilityPath path = blockFits ? TemporalVisibilityPath.SlowBinade : TemporalVisibilityPath.Slow;
-        return slowVisibility(site, parameters, path, motion, sceneDepth, currentVisibility, previousVisibility,
+        return slowVisibility(site, parameters, previousJitterUv, path, motion, sceneDepth, currentVisibility, previousVisibility,
             previousDepth);
     }
 

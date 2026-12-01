@@ -44,6 +44,7 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceLayout _resolveLayout, _fullyLitResolveLayout, _storeLayout;
         IGpuShaderSet? _storeShaders;
         IGpuPipeline? _storePipeline;
+        GpuShaderProgram? _storeProgram;
         TemporalVisibilityPipelinePair? _resolvePrograms;
         readonly IGpuBuffer _resolveBuffer, _storeBuffer;
         readonly IGpuSampler _clampSampler;
@@ -54,14 +55,17 @@ namespace KhaozEngine.Render3D.Rendering
         TemporalResolveInputs _boundInputs;
         int _boundTargets = int.MinValue;
         TemporalHistory? _boundHistory;
+        GpuRetireQueue? _boundRetirement;
         readonly Func<string, string>? _fragmentSourceForTests;
+        readonly TemporalPrograms _programs;
 
-        /// <summary>A renderer on <paramref name="gd"/>. The source rewrite and the separate Fine stores are for tests alone.</summary>
+        /// <summary>A renderer with optional test substitutions for its temporal passes.</summary>
         public TemporalResolveRenderer(IGpuDevice gd, Func<string, string>? fragmentSourceForTests = null,
-            TemporalDetailStores detailStores = TemporalDetailStores.Folded)
+            TemporalDetailStores detailStores = TemporalDetailStores.Folded, TemporalProgramResolver? programResolverForTests = null)
         {
             _gd = gd;
             _fragmentSourceForTests = fragmentSourceForTests;
+            _programs = new(gd, fragmentSourceForTests, programResolverForTests);
             _detailStores = detailStores;
             IGpuResourceFactory f = gd.Factory;
             _resolveLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
@@ -79,20 +83,23 @@ namespace KhaozEngine.Render3D.Rendering
             _clampSampler = f.CreateSampler(GpuSamplerDescription.Linear);
         }
 
-        // The fused entry point's programs and pipelines, built on the first frame that records it, so a device that
-        // records the split never compiles them.
         void EnsureFused()
         {
             if (_resolvePrograms is not null) return;
             IGpuResourceFactory f = _gd.Factory;
-            _resolvePrograms = new TemporalVisibilityPipelinePair(_gd,
-                ShaderSources.TemporalResolveFragment(TemporalResolvePrecisionPolicy.For(_gd)), [_resolveLayout], [_fullyLitResolveLayout],
-                new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence),
-                _fragmentSourceForTests);
-            _storeShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                FragmentSource(ShaderSources.TemporalDepthStoreFrag));
-            _storePipeline = Fullscreen(f, _storeShaders, _storeLayout,
-                new GpuOutputDescription(null, TemporalFormats.PreviousDepth));
+            using var construction = new ResourceConstruction();
+            var resolve = construction.Own(_programs.CreatePair(TemporalProgramRole.Resolve, ShaderSources.TemporalResolveFragment,
+                [_resolveLayout], [_fullyLitResolveLayout],
+                new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence)));
+            var shaders = construction.Own(_programs.CreateFixed(TemporalProgramRole.DepthStore,
+                ShaderSources.TemporalDepthStoreFrag, out var program));
+            var pipeline = construction.Own(Fullscreen(f, shaders, _storeLayout,
+                new GpuOutputDescription(null, TemporalFormats.PreviousDepth)));
+            construction.Commit();
+            _resolvePrograms = resolve;
+            _storeShaders = shaders;
+            _storeProgram = program;
+            _storePipeline = pipeline;
         }
 
         // Apply fixture rewrites before selecting this backend's current visibility reads.
@@ -150,7 +157,10 @@ namespace KhaozEngine.Render3D.Rendering
             BindEntry(effective, history, retired);
             if (_storeSet is not null && SameInputs(inputs, _boundInputs) && ReferenceEquals(history, _boundHistory)
                 && history.TargetGeneration == _boundTargets)
+            {
+                _boundRetirement = retired;
                 return;
+            }
             FreeSets(retired);
             IGpuResourceFactory f = _gd.Factory;
             for (int read = 0; read < 2; read++)
@@ -174,6 +184,7 @@ namespace KhaozEngine.Render3D.Rendering
             _boundInputs = inputs;
             _boundTargets = history.TargetGeneration;
             _boundHistory = history;
+            _boundRetirement = retired;
         }
 
         // By reference: the sets name these objects, and holding them keeps a replacement from ever being the same one.
@@ -216,13 +227,13 @@ namespace KhaozEngine.Render3D.Rendering
             // The detail history never skips the decision: one checked program serves every certificate state. Its
             // pipelines are built over the full layout, so it takes the full set whatever Display's programs use.
             LastVisibilityDecisionSkipped = history.DetailStore is null && LastCurrentVisibilityFullyLit && _readVisibilityFullyLit;
-            bool usesVisibility = history.DetailStore is not null || (Entry == TemporalResolveEntry.Split
-                ? _split!.UsesVisibility(TemporalSplitResolve.Upscales(LastUniforms), LastVisibilityDecisionSkipped)
-                : _resolvePrograms!.UsesVisibility(LastVisibilityDecisionSkipped));
-            IGpuResourceSet set = (usesVisibility ? _resolveSets : _fullyLitResolveSets)[history.ReadIndex]
-                ?? throw new InvalidOperationException("TemporalResolveRenderer.Run was called before BindInputs.");
+            var selection = history.DetailStore is not null ? default : Entry == TemporalResolveEntry.Split
+                ? _split!.SelectAccumulate(TemporalSplitResolve.Upscales(LastUniforms), LastVisibilityDecisionSkipped)
+                : _resolvePrograms!.Select(LastVisibilityDecisionSkipped);
+            IGpuResourceSet set = ResolveSet(history.ReadIndex, history.DetailStore is not null || selection.UsesVisibility);
             CurrentSet = set;
             LastEntry = history.DetailStore is null ? Entry : TemporalResolveEntry.Fused;
+            LastEntryProgramsForTests = default;
             LastRunFoldedDepthStore = false;
             if (FoldsDetailStores(history)) RunFoldedDetail(cl, set, history, history.DetailStore!);
             else if (history.DetailStore is { } detail)
@@ -234,14 +245,17 @@ namespace KhaozEngine.Render3D.Rendering
                     cl.SetPipeline(_storePipeline!);
                     cl.SetGraphicsResourceSet(0, _storeSet!);
                     cl.Draw(3);
+                    LastEntryProgramsForTests = (null, _storeProgram);
                 }
             }
-            else if (!RunSplit(cl, history))
+            else if (Entry == TemporalResolveEntry.Split)
+                RunSplit(cl, history, selection);
+            else
             {
                 using (Profiling?.Pass(cl, "temporal.resolve", 0) ?? default)
                 {
                     cl.SetFramebuffer(history.ResolveFramebuffer(history.WriteIndex));
-                    cl.SetPipeline(_resolvePrograms!.Select(LastVisibilityDecisionSkipped));
+                    cl.SetPipeline(selection.Pipeline);
                     cl.SetGraphicsResourceSet(0, set);
                     cl.Draw(3);
                 }
@@ -252,10 +266,15 @@ namespace KhaozEngine.Render3D.Rendering
                     cl.SetGraphicsResourceSet(0, _storeSet!);
                     cl.Draw(3);
                 }
+                LastEntryProgramsForTests = (selection.Program, _storeProgram);
             }
             StoreVisibility(cl, history);
             RecordFinishProbe(cl);   // an armed temporal count request, over the set this run bound (Finish partial)
         }
+
+        IGpuResourceSet ResolveSet(int readIndex, bool usesVisibility) =>
+            (usesVisibility ? _resolveSets : _fullyLitResolveSets)[readIndex]
+            ?? throw new InvalidOperationException("Temporal resolve inputs have not been bound.");
 
         /// <summary>Let go of the resolve and depth store sets into <paramref name="retired"/>, or at once without
         /// one.</summary>
@@ -277,6 +296,7 @@ namespace KhaozEngine.Render3D.Rendering
             _boundInputs = default;
             _boundTargets = int.MinValue;
             _boundHistory = null;
+            _boundRetirement = null;
         }
 
         public void Dispose()

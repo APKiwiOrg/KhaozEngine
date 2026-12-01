@@ -38,10 +38,11 @@ internal sealed class TemporalMotionClarityProbe : IDisposable
         var precision = TemporalResolvePrecisionPolicy.For(_device);
         string source = _fine ? ShaderSources.TemporalDetailResolveFragment(precision)
             : ShaderSources.TemporalResolveFragment(precision);
-        _programs = new TemporalVisibilityPipelinePair(_device, source,
+        _programs = TemporalVisibilityPipelinePair.CreateLegacy(_device, source,
+            text => Instrument(TemporalDetailGateVariants.Rewrite(text, gate), _fine),
             _fine ? [renderer.ResolveLayout, _detailLayout!] : [renderer.ResolveLayout],
             _fine ? [renderer.FullyLitResolveLayout, _detailLayout!] : [renderer.FullyLitResolveLayout],
-            _target.Outputs, text => Instrument(TemporalDetailGateVariants.Rewrite(text, gate), _fine));
+            _target.Outputs);
     }
 
     static string Instrument(string source, bool fine)
@@ -81,7 +82,7 @@ internal sealed class TemporalMotionClarityProbe : IDisposable
             renderer.PrepareUniforms(_commands, uniforms,
                 new TemporalDepthStoreUniforms { CurrentDepth = uniforms.CurrentDepth });
             _commands.SetFramebuffer(_target);
-            _commands.SetPipeline(_programs.Select(renderer.LastVisibilityDecisionSkipped));
+            _commands.SetPipeline(_programs.Select(renderer.LastVisibilityDecisionSkipped).Pipeline);
             _commands.SetGraphicsResourceSet(0, renderer.CurrentSet!);
             if (_fine) _commands.SetGraphicsResourceSet(1, fx.Scene.TemporalHistory.DetailStore!.ReadSet(
                 fx.Scene.TemporalHistory.WriteIndex));

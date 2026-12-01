@@ -55,6 +55,9 @@ public sealed class RendererPerfReconciliationTests
         var requests = rig.Commands.Events.Select(e => e.Pipeline).OfType<FakePipeline>()
             .Where(p => p.Request is not null).Select(p => p.Request!.Value).Distinct().ToArray();
         Assert.NotEmpty(requests);
+        if (mode is "effects-ui" or "outdoors" or "split")
+            Assert.Contains(requests, request => request.Program?.Id ==
+                (mode == "split" ? "temporal.prepare" : "temporal.depth-store"));
         var bundles = RendererPerfExecutable.ShaderBundlesByName();
         var hashed = bundles.SelectMany(entry =>
         {

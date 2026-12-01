@@ -77,6 +77,9 @@ namespace KhaozEngine.Render3D
             TemporalDetailStores detailStores = TemporalDetailStores.Folded) =>
             _temporalResolve = new TemporalResolveRenderer(_gd, rewrite, detailStores);
 
+        internal void InstallTemporalResolveForTests(Internal.TemporalProgramResolver resolver) =>
+            _temporalResolve = new TemporalResolveRenderer(_gd, programResolverForTests: resolver);
+
         /// <summary>RendererPerfColdLifecycleTests prepares owned post targets before injecting fake disposal failures.</summary>
         internal void PrepareTemporalPostForTests(int width, int height)
         {

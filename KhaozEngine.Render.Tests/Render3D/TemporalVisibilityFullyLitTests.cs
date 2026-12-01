@@ -49,7 +49,7 @@ public sealed class TemporalVisibilityFullyLitTests
                 scene.RenderInternal(commands, 160, 90, target);
             // The detail history keeps one checked program for every certificate state, so it never drops the decision.
             Assert.Equal(frame.Skip && detail == TemporalHistoryDetail.Display,
-                DecisionIsAbsent(scene.TemporalResolveRendererForTests!));
+                scene.TemporalResolveRendererForTests!.LastVisibilityDecisionSkipped);
         }
     }
 
@@ -125,11 +125,15 @@ public sealed class TemporalVisibilityFullyLitTests
     }
 
     [Theory]
-    [InlineData(0, TemporalHistoryDetail.Display)]
-    [InlineData(1, TemporalHistoryDetail.Display)]
-    [InlineData(0, TemporalHistoryDetail.Fine)]
-    [InlineData(1, TemporalHistoryDetail.Fine)]
-    public void ResolveDebugAndCountUseCachedProgramsForTheSameCertificate(int choice, TemporalHistoryDetail detail)
+    [InlineData(0, TemporalHistoryDetail.Display, false, false)]
+    [InlineData(1, TemporalHistoryDetail.Display, false, false)]
+    [InlineData(0, TemporalHistoryDetail.Display, true, false)]
+    [InlineData(1, TemporalHistoryDetail.Display, true, false)]
+    [InlineData(0, TemporalHistoryDetail.Display, true, true)]
+    [InlineData(0, TemporalHistoryDetail.Fine, false, false)]
+    [InlineData(1, TemporalHistoryDetail.Fine, false, false)]
+    public void ResolveDebugAndCountUseCachedProgramsForTheSameCertificate(int choice, TemporalHistoryDetail detail,
+        bool forceCheck, bool diagnosticsOnly)
     {
         using var rig = new HeadlessSceneRig();
         rig.Scene.Post.Temporal.HistoryDetail = detail;
@@ -138,8 +142,11 @@ public sealed class TemporalVisibilityFullyLitTests
         rig.Scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
         rig.Scene.DebugView = SceneDebugView.History;
         rig.Scene.TemporalResolveEntryForTests = (TemporalResolveEntry)choice;
-        using var commands = new RecordingGpuCommandList(new NullGpuCommandList())
-        { CommandTrace = new List<RecordingGpuCommandList.Command>() };
+        if (forceCheck)
+            rig.Scene.InstallTemporalResolveForTests((role, usesVisibility) =>
+                !diagnosticsOnly || role is TemporalProgramRole.Debug or TemporalProgramRole.Probe
+                    ? TemporalTestResolve.ForceChecked(role, usesVisibility) : null);
+        using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { Steps = [] };
         rig.Frame();
         rig.Scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
         rig.Frame();
@@ -149,21 +156,44 @@ public sealed class TemporalVisibilityFullyLitTests
             rig.Scene.Post.Quality.Shadows.Mode = frame == 1 ? ShadowMode.ShadowMap : ShadowMode.Off;
             rig.Scene.TemporalResolveRendererForTests!.ArmCounts();
             commands.Clear();
-            commands.CommandTrace!.Clear();
+            commands.Steps!.Clear();
             rig.Frame(commands: commands);
             // Frames 0 and 3 are certified. Display skips the decision there. The detail history's resolve, count and
             // debug view keep the checked program in both certificate states.
             bool skip = frame is 0 or 3 && detail == TemporalHistoryDetail.Display;
             var renderer = rig.Scene.TemporalResolveRendererForTests!;
             Assert.Equal(skip, renderer.LastVisibilityDecisionSkipped);
-            string[] actual = commands.CommandTrace!.Where(c => c.Kind == "draw")
-                .Select(c => (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl)
-                .Where(s => s is not null && !s.Contains("out vec4 oClassification;", StringComparison.Ordinal)
-                    && s.Contains("bool visibilityReleased = ", StringComparison.Ordinal))
-                .Select(s => s!).ToArray();
-            Assert.Equal(3, actual.Length); // Resolve, sampled count and debug re-evaluation.
-            Assert.All(actual, source => Assert.Equal(skip,
-                source.Contains("bool visibilityReleased = false;", StringComparison.Ordinal)));
+            FakeGraphicsPipelineRequest? Request(RecordingGpuCommandList.Step step) => (step.Pipeline as FakePipeline)?.Request;
+            if (detail == TemporalHistoryDetail.Display)
+            {
+                string entry = choice == 0 ? "temporal.resolve" : "temporal.accumulate";
+                foreach (string id in new[] { entry, "temporal.probe", "temporal.debug" })
+                {
+                    var draw = Assert.Single(commands.Steps!, s => Request(s)?.Program?.Id == id);
+                    var request = Request(draw)!.Value;
+                    bool certified = skip && (!forceCheck || diagnosticsOnly && id == entry);
+                    Assert.Equal(certified ? "certified" : "checked", request.Program!.Variant);
+                    var set = Assert.IsType<FakeResourceSet>(draw.Set0);
+                    Assert.Same(request.Description.ResourceLayouts[0], set.Layout);
+                    Assert.Equal((id == "temporal.accumulate" ? 12 : 9) + (certified ? 0 : 3), set.Resources.Length);
+                    if (!certified)
+                    {
+                        Assert.Same(rig.Scene.ResolvedVisibilityTarget ?? renderer.VisibilityHistory.FullyLit(),
+                            set.Bound("KeyShadowVisibility"));
+                        Assert.Same(renderer.VisibilityHistory.Texture(rig.Scene.TemporalHistory.ReadIndex),
+                            set.Bound("PreviousKeyShadowVisibility"));
+                        Assert.IsAssignableFrom<IGpuBuffer>(set.Bound("VisibilityHistory"));
+                    }
+                }
+            }
+            else
+            {
+                var checkedDraws = commands.Steps!.Select(Request).OfType<FakeGraphicsPipelineRequest>()
+                    .Where(d => !d.FragmentGlsl.Contains("out vec4 oClassification;", StringComparison.Ordinal)
+                    && d.FragmentGlsl.Contains("bool visibilityReleased = ", StringComparison.Ordinal)).ToArray();
+                Assert.Equal(3, checkedDraws.Length);
+                Assert.All(checkedDraws, d => Assert.DoesNotContain("bool visibilityReleased = false;", d.FragmentGlsl));
+            }
             if (frame == 0) { shaders = rig.Factory.ShaderRequests.Count; sets = rig.Factory.ResourceSets.Count; }
             if (frame > 0)
             {
@@ -176,17 +206,19 @@ public sealed class TemporalVisibilityFullyLitTests
     [Fact]
     public void AFailedVariantConstructionReleasesTheShadersItAlreadyCreated()
     {
-        using var device = new FakeGpuDevice(maxColorAttachments: 4);
+        using var device = new FakeGpuDevice();
+        using var renderer = new TemporalResolveRenderer(device);
         var factory = (FakeGpuResourceFactory)device.Factory;
-        Assert.Throws<InvalidOperationException>(() => new TemporalVisibilityPipelinePair(device,
-            ShaderSources.TemporalResolveFrag, [], [], new GpuOutputDescription(null,
-                GpuPixelFormat.R8UNorm, GpuPixelFormat.R8UNorm, GpuPixelFormat.R8UNorm,
-                GpuPixelFormat.R8UNorm, GpuPixelFormat.R8UNorm)));
-        Assert.Equal(2, factory.ShaderSets.Count);
+        var failure = new InvalidOperationException("Injected certified shader refusal.");
+        factory.CompiledShaderCreationFailure = program => program.Variant == "certified" ? failure : null;
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => new TemporalVisibilityPipelinePair(
+            factory, TemporalProgramChoice.Get(TemporalProgramRole.Resolve, true),
+            TemporalProgramChoice.Get(TemporalProgramRole.Resolve),
+            [renderer.ResolveLayout], [renderer.FullyLitResolveLayout], new GpuOutputDescription(null,
+                TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence))));
+        Assert.NotEmpty(factory.ShaderSets);
         Assert.All(factory.ShaderSets, shader => Assert.True(shader.Disposed));
+        Assert.NotEmpty(factory.Pipelines);
+        Assert.All(factory.Pipelines, pipeline => Assert.True(pipeline.Disposed));
     }
-
-    internal static bool DecisionIsAbsent(TemporalResolveRenderer renderer)
-        => Array.Exists(renderer.LastEntryFragmentsForTests(), source =>
-            source.Contains("bool visibilityReleased = false;", StringComparison.Ordinal));
 }

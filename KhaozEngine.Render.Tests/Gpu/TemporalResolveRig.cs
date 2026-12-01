@@ -31,13 +31,14 @@ namespace KhaozEngine.Tests.Gpu
 
         public TemporalResolveRig(int internalWidth, int internalHeight, int displayWidth, int displayHeight, float sceneNdc,
             PixelPostProcessSettings? outlineSettings = null, Func<string, string>? fragmentSource = null,
-            TemporalHistoryDetail detail = TemporalHistoryDetail.Display, IGpuDevice? device = null)
+            TemporalHistoryDetail detail = TemporalHistoryDetail.Display, IGpuDevice? device = null,
+            Func<IGpuDevice, TemporalProgramResolver>? programs = null)
         {
             _width = internalWidth;
             _height = internalHeight;
             _gd = device ?? (_gpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
-            _renderer = new TemporalResolveRenderer(_gd, fragmentSource
-                ?? (source => TemporalDetailGateVariants.Rewrite(source, TemporalDetailGateVariants.Selected)));
+            _renderer = new TemporalResolveRenderer(_gd, fragmentSource ?? DetailRewrite(detail),
+                programResolverForTests: programs?.Invoke(_gd));
             _history.EnsureTargets(_gd, displayWidth, displayHeight, internalWidth, internalHeight, detail: detail);
             _scene = Input(GpuPixelFormat.R16G16B16A16Float);
             _opaque = Input(GpuPixelFormat.R16G16B16A16Float);
@@ -79,8 +80,7 @@ namespace KhaozEngine.Tests.Gpu
                 _renderer.Dispose();
                 // The history owns the fine pass compiled against the preceding renderer and gate.
                 _history.ReleaseTargets();
-                _renderer = new TemporalResolveRenderer(_gd, fragmentSource
-                ?? (source => TemporalDetailGateVariants.Rewrite(source, TemporalDetailGateVariants.Selected)));
+                _renderer = new TemporalResolveRenderer(_gd, fragmentSource ?? DetailRewrite(detail));
             }
             if (_width != width || _height != height)
             {
@@ -96,6 +96,13 @@ namespace KhaozEngine.Tests.Gpu
             var depths = new float[width * height];
             Array.Fill(depths, ndc);
             FillDepth(depths);
+        }
+
+        static Func<string, string>? DetailRewrite(TemporalHistoryDetail detail)
+        {
+            TemporalDetailGate gate = TemporalDetailGateVariants.Selected;
+            return detail == TemporalHistoryDetail.Fine && gate != TemporalDetailGate.Production
+                ? source => TemporalDetailGateVariants.Rewrite(source, gate) : null;
         }
 
         internal IGpuDevice Device => _gd;

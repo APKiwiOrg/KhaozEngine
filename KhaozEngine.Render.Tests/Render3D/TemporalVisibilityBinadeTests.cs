@@ -110,14 +110,24 @@ namespace KhaozEngine.Tests.Render3D
             string module = Module;
             string decision = Function(module, "TemporalVisibilityReleasetemporalVisibilityReleaseChecked");
             var legacyOffsets = Captures(legacy, @"ivec2at\d=clamp\(centre\+ivec2\((-?\d),\1\),ivec2\(0\),last\);");
-            var slangOffsets = Captures(decision, @"=historyAxisPair\(site,parameters,(-?\d)\);");
+            var slangOffsets = Captures(decision, @"=historyAxisPair\(site,parameters,(-?\d),previousJitterUv\);");
             Assert.Equal(3, legacyOffsets.Length);
             Assert.Equal(legacyOffsets.Select(row => row[0]), slangOffsets.Select(row => row[0]));
             string axis = Function(module, "HistoryAxisPairhistoryAxisPair");
             Assert.Equal("clamp(site.centre+int2(offset,offset),int2(0),site.last)", Expression(axis, "axis.texel="));
-            string legacyPosition = Expression(legacy, "vec2position0=");
-            Assert.Equal(legacyPosition.Replace("fma(historyUv0,Sizes.xy,vec2(", "mad(historyUv,parameters.size,float2("),
+            Assert.Equal("visibilityHistoryPosition(site,parameters,axis.texel,previousJitterUv)",
                 Expression(axis, "float2position="));
+            Assert.Equal("parameters.previousJitter/parameters.size", Expression(decision, "float2previousJitterUv="));
+            string legacyUv = Expression(legacy, "vec2historyUv0=");
+            string texelUv = Assert.Single(Captures(legacyUv, @"^previousUv\+(.+)-uv\+PreviousJitter\.xy/Sizes\.xy$"))[0]
+                .Replace("vec2(at0)", "float2(at)", StringComparison.Ordinal)
+                .Replace("Jitter.xy", "parameters.jitter", StringComparison.Ordinal)
+                .Replace("Sizes.xy", "parameters.size", StringComparison.Ordinal);
+            string portableUv = $"((site.previousUv+({texelUv}))-site.uv)+previousJitterUv";
+            string legacyPosition = Expression(legacy, "vec2position0=");
+            Assert.Equal(legacyPosition.Replace("fma(historyUv0,Sizes.xy,vec2(",
+                    $"mad({portableUv},parameters.size,float2(", StringComparison.Ordinal),
+                Expression(Function(module, "float2visibilityHistoryPosition"), "return"));
             Assert.Equal("int2(floor(position))", Expression(axis, "axis.origin="));
 
             string legacyFit = Expression(legacy, "boolblockFits=");

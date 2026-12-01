@@ -24,11 +24,14 @@ namespace KhaozEngine.Render3D.Rendering
             if (_boundHistory?.DetailStore is { } detail)
             {
                 (_detailDebugView ??= new TemporalDebugViewPass(_gd, ResolveLayout, FullyLitResolveLayout,
-                    targetOutput, _fragmentSourceForTests, _detailLayout)).Draw(cl, view, set, target,
+                    targetOutput, _fragmentSourceForTests, _detailLayout, retired: _boundRetirement)).Draw(cl, view, set, target,
                         detailSet: detail.ReadSet(_boundHistory.WriteIndex));
                 return;
             }
-            (_debugView ??= new TemporalDebugViewPass(_gd, ResolveLayout, FullyLitResolveLayout, targetOutput, _fragmentSourceForTests)).Draw(cl, view, set, target, LastVisibilityDecisionSkipped);
+            var pass = _debugView ??= new TemporalDebugViewPass(_gd, ResolveLayout, FullyLitResolveLayout, targetOutput,
+                _fragmentSourceForTests, programResolver: _programs.ResolveOverride, retired: _boundRetirement);
+            bool certified = LastVisibilityDecisionSkipped;
+            pass.Draw(cl, view, ResolveSet(_boundHistory!.ReadIndex, pass.UsesVisibility(certified)), target, certified);
         }
 
         TemporalCountProbe? _countProbe;
@@ -57,11 +60,14 @@ namespace KhaozEngine.Render3D.Rendering
             if (_boundHistory?.DetailStore is { } detail)
             {
                 (_detailCountProbe ??= new TemporalCountProbe(_gd, ResolveLayout, FullyLitResolveLayout,
-                    _fragmentSourceForTests, _detailLayout)).Record(cl, set,
+                    _fragmentSourceForTests, _detailLayout, retired: _boundRetirement)).Record(cl, set,
                         detailSet: detail.ReadSet(_boundHistory.WriteIndex));
                 return;
             }
-            (_countProbe ??= new TemporalCountProbe(_gd, ResolveLayout, FullyLitResolveLayout, _fragmentSourceForTests)).Record(cl, set, LastVisibilityDecisionSkipped);
+            var pass = _countProbe ??= new TemporalCountProbe(_gd, ResolveLayout, FullyLitResolveLayout,
+                _fragmentSourceForTests, programResolver: _programs.ResolveOverride, retired: _boundRetirement);
+            bool certified = LastVisibilityDecisionSkipped;
+            pass.Record(cl, ResolveSet(_boundHistory!.ReadIndex, pass.UsesVisibility(certified)), certified);
         }
 
         /// <summary>Harvest the armed frame's grid (TemporalCountProbe.TryHarvest). Drains on Metal and

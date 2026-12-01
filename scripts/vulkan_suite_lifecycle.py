@@ -66,6 +66,8 @@ class Lifecycle:
         instance = self.physicals[row["physical"]]
         if row["purpose"] != instance["purpose"]:
             raise ValueError("Device purpose differs from its instance")
+        if instance["purpose"] == EXPECTED_CREATION_REFUSAL:
+            self.issues.add("EXPECTED_REFUSAL_DEVICE_CREATED")
         if instance["purpose"] == SUITE:
             session = row["session"]
             if not valid_session(session):

@@ -205,6 +205,14 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(1, self.receipt()["validation_errors"])
         self.assertIn("VALIDATION_ERRORS", self.receipt()["problems"])
 
+    def test_expected_creation_refusal_rejects_a_created_device(self):
+        created = lifetime(2, purpose=4)
+        device = created[3]["handle"]
+        self.suite_instances = [row for row in created if device not in (row.get("handle"), row.get("teardown"))]
+        self.assertEqual([], self.receipt()["problems"])
+        self.suite_instances = created
+        self.assertIn("EXPECTED_REFUSAL_DEVICE_CREATED", self.receipt()["problems"])
+
     def test_suite_teardown_must_finish(self):
         self.pumps.append(pump(2))
         self.suite_instances = lifetime(2)

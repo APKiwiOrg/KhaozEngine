@@ -558,7 +558,8 @@ each instance's validation layer and synchronization feature, the device's drive
 the active validation messenger's mode and subscription masks. The receipt matches each suite
 pump to its messenger, instance and devices through teardown. The messenger must subscribe to
 error severity and validation message type. Deliberate support probes, pre-device creation
-refusals and validation fixtures are reported separately. Callback totals come from the pumps. Console lines remain available
+refusals and validation fixtures are reported separately. A logical device created under a pre-device refusal
+fails the receipt, so that purpose cannot hide a suite device. Callback totals come from the pumps. Console lines remain available
 for diagnosis.
 
 The selected discovery list is reconciled with the TRX, including theory rows expanded at

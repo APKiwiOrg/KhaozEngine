@@ -1,6 +1,9 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Render3D;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
@@ -89,5 +92,25 @@ public sealed class FoliageMotionProfileTests
         var authored = new FoliageInstance(mesh, transform, rank, motion, true);
         Assert.Equal(motion, authored.Motion);
         Assert.True(authored.CastsShadows);
+    }
+
+    [Theory]
+    [MemberData(nameof(FoliagePipelinePreparationTests.ColourRoutes), MemberType = typeof(FoliagePipelinePreparationTests))]
+    public void EachColourProgramReadsTheTwoInstanceStreams(
+        bool motion, bool visibility, bool ambient, string variant, bool opaque)
+    {
+        var outputs = FoliagePipelinePreparationTests.ColourOutputs(motion, visibility, ambient);
+        using var rig = new FoliagePipelinePreparationTests.ColourRig(outputs);
+        var request = Assert.IsType<FakePipeline>(rig.Draw(opaque).Pipeline).Request!.Value;
+        var program = Assert.IsType<GpuShaderProgram>(request.Program);
+        Assert.Equal(variant, program.Variant);
+        var declared = new OceanSpirvMetadata(program.Vertex.Spirv.Span).VertexInputs();
+        VulkanVertexInput.Build(request.Description.VertexLayouts, out VulkanVertexAttribute[] attributes);
+        Assert.Equal(declared, Array.ConvertAll(attributes, a => (a.Location, a.Format)));
+        var profile = Assert.Single(attributes, a => a.Location == 10);
+        Assert.Equal(1u, profile.Binding);
+        Assert.Equal(80u, profile.Offset);
+        Assert.Equal(GpuVertexElementFormat.Float4, profile.Format);
+        Assert.Equal(96u, request.Description.VertexLayouts[1].Stride);
     }
 }

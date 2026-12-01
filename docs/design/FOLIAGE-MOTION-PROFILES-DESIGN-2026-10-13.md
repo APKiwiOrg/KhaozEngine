@@ -83,8 +83,9 @@ The public seams, from lowest to highest:
 
 ### 3. One displacement function
 
-Displacement is factored into a single GLSL function shared by `FoliageVert`, the temporal motion variant and the
-new foliage depth shader (ruling S4). Colour, motion vectors and shadows can then never disagree.
+Displacement uses the same equations for colour, motion vectors and cascade shadows (ruling S4).
+Ordinary colour and motion share the typed `khaoz.foliage` module. Prepared colour and cascade shadows
+share the GLSL displacement function.
 
 - **Wind.** Today's wind bend, multiplied by `WindScale`.
 - **Lean.** Today's per-interactor push, multiplied by `BendScale`. The combined wind and lean bend is capped at

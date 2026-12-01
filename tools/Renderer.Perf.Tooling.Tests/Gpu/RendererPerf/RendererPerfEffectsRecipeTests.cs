@@ -41,17 +41,20 @@ public sealed class RendererPerfEffectsRecipeTests
         Assert.Equal(0, rig.Scene.PointShadowedLights);
         Assert.True(rig.Scene.TemporalHistory.IsValid);
         Assert.Equal(2, rig.Commands.Tally[GpuCommandKind.Dispatch]);
-        Assert.Equal(64, rig.Record.CommandTrace!.Count(c => c.Kind == "draw"
-            && (c.Pipeline as FakePipeline)?.Request?.VertexGlsl == ShaderSources.FoliageMotionVert));
-        Assert.Equal(4096u, (uint)rig.Record.CommandTrace!.Where(c => c.Kind == "draw"
-            && (c.Pipeline as FakePipeline)?.Request?.VertexGlsl == ShaderSources.FoliageMotionVert).Sum(c => c.Value));
+        var foliageDraws = rig.Record.CommandTrace!.Where(c => c.Kind == "draw"
+            && IsFoliageMotion((c.Pipeline as FakePipeline)?.Request)).ToArray();
+        Assert.Equal(64, foliageDraws.Length);
+        Assert.Equal(4096u, (uint)foliageDraws.Sum(c => c.Value));
         Assert.Equal(2, recipe.Facts.Schedule.Features!.OceanDispatches);
         Assert.Equal(4, rig.Record.TextureCopies.Count(c => c.Width == 256 && c.Height == 256));
-        Assert.Contains(rig.Record.IndexedDraws, d => Shader(d)?.VertexGlsl == ShaderSources.FoliageMotionVert);
+        Assert.Contains(rig.Record.IndexedDraws, d => IsFoliageMotion(Shader(d)));
         using var frozen = JsonDocument.Parse(recipe.Describe());
         Assert.Equal(4096, frozen.RootElement.GetProperty("Expected").GetProperty("Foliage").GetInt32());
         Assert.Equal(2, frozen.RootElement.GetProperty("Expected").GetProperty("Water").GetInt32());
     }
+
+    static bool IsFoliageMotion(FakeGraphicsPipelineRequest? request) =>
+        request?.Program?.Id is "foliage.lit-motion" or "foliage.opaque-motion";
 
     [Fact]
     public void Ui_quads_textures_and_clips_are_fixed()

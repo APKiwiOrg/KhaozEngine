@@ -51,7 +51,6 @@ namespace KhaozEngine.Tests.Gpu
         static readonly IReadOnlyDictionary<string, string> ProgramPipelines =
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["Foliage"] = "ModelRenderer foliage",
                 ["PreparedFoliage"] = "ModelRenderer prepared foliage",
                 ["PreparedFoliageOpaque"] = "ModelRenderer prepared foliage opaque",
                 ["PreparedFoliageOpaqueMotion"] = "ModelRenderer prepared foliage opaque motion",
@@ -59,19 +58,12 @@ namespace KhaozEngine.Tests.Gpu
                 ["PreparedFoliageDepth"] = "FoliageShadowRenderer prepared depth",
                 ["PreparedFoliageDepthCutout"] = "FoliageShadowRenderer prepared cutout depth",
                 ["PreparedFoliagePoint"] = "PointShadowRenderer prepared foliage",
-                ["FoliageOpaque"] = "ModelRenderer foliage opaque",
-                ["FoliageMotion"] = "ModelRenderer foliage motion",
-                ["FoliageOpaqueMotion"] = "ModelRenderer foliage opaque motion",
 
                 // Visibility adds fragment outputs and preserves each program's resource layout.
-                ["FoliageVisibility"] = "ModelRenderer foliage",
                 ["PreparedFoliageVisibility"] = "ModelRenderer prepared foliage",
                 ["PreparedFoliageOpaqueVisibility"] = "ModelRenderer prepared foliage opaque",
                 ["PreparedFoliageOpaqueMotionVisibility"] = "ModelRenderer prepared foliage opaque motion",
                 ["PreparedFoliageMotionVisibility"] = "ModelRenderer prepared foliage motion",
-                ["FoliageOpaqueVisibility"] = "ModelRenderer foliage opaque",
-                ["FoliageMotionVisibility"] = "ModelRenderer foliage motion",
-                ["FoliageOpaqueMotionVisibility"] = "ModelRenderer foliage opaque motion",
 
                 ["FoliageDepth"] = "FoliageShadowRenderer depth",
                 ["FoliageDepthCutout"] = "FoliageShadowRenderer cutout depth",
@@ -305,6 +297,22 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "ao.composite", "", "OpaqueAmbientOcclusion composite"),
             ("KhaozEngine.Render3D", "decal.ground", "", "GroundDecalRenderer"),
             ("KhaozEngine.Render3D", "decal.ground", "ambient-blob", "GroundDecalRenderer ambient blob"),
+            ("KhaozEngine.Render3D", "foliage.lit", "", "ModelRenderer foliage"),
+            ("KhaozEngine.Render3D", "foliage.lit", "visibility3", "ModelRenderer foliage"),
+            ("KhaozEngine.Render3D", "foliage.lit", "ambient3", "ModelRenderer foliage"),
+            ("KhaozEngine.Render3D", "foliage.lit", "visibility3-ambient4", "ModelRenderer foliage"),
+            ("KhaozEngine.Render3D", "foliage.lit-motion", "", "ModelRenderer foliage motion"),
+            ("KhaozEngine.Render3D", "foliage.lit-motion", "visibility4", "ModelRenderer foliage motion"),
+            ("KhaozEngine.Render3D", "foliage.lit-motion", "ambient4", "ModelRenderer foliage motion"),
+            ("KhaozEngine.Render3D", "foliage.lit-motion", "visibility4-ambient5", "ModelRenderer foliage motion"),
+            ("KhaozEngine.Render3D", "foliage.opaque", "", "ModelRenderer foliage opaque"),
+            ("KhaozEngine.Render3D", "foliage.opaque", "visibility3", "ModelRenderer foliage opaque"),
+            ("KhaozEngine.Render3D", "foliage.opaque", "ambient3", "ModelRenderer foliage opaque"),
+            ("KhaozEngine.Render3D", "foliage.opaque", "visibility3-ambient4", "ModelRenderer foliage opaque"),
+            ("KhaozEngine.Render3D", "foliage.opaque-motion", "", "ModelRenderer foliage opaque motion"),
+            ("KhaozEngine.Render3D", "foliage.opaque-motion", "visibility4", "ModelRenderer foliage opaque motion"),
+            ("KhaozEngine.Render3D", "foliage.opaque-motion", "ambient4", "ModelRenderer foliage opaque motion"),
+            ("KhaozEngine.Render3D", "foliage.opaque-motion", "visibility4-ambient5", "ModelRenderer foliage opaque motion"),
             ("KhaozEngine.Render3D", "ground.relief", "", "ModelRenderer tile ground relief"),
             ("KhaozEngine.Render3D", "ground.relief", "visibility3", "ModelRenderer tile ground relief"),
             ("KhaozEngine.Render3D", "ground.relief", "ambient3", "ModelRenderer tile ground relief"),
@@ -459,8 +467,8 @@ namespace KhaozEngine.Tests.Gpu
                     // Other programs do not export the opaque receiver's atmosphere layout.
                     int prefix = name switch
                     {
-                        "Foliage" or "FoliageMotion" or "PreparedFoliage" or "PreparedFoliageMotion" => 11,
-                        "FoliageOpaque" or "FoliageOpaqueMotion" or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion" => 7,
+                        "PreparedFoliage" or "PreparedFoliageMotion" => 11,
+                        "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion" => 7,
                         _ => -1,
                     };
                     if (prefix >= 0) cases.Add(program.Name, prefix);

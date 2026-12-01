@@ -8,8 +8,9 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class ShaderSourceValidationTests
     {
         [Fact]
-        public void Foliage()
-            => ShaderValidation.ValidatePair(ShaderSources.FoliageVert, ShaderSources.ModelFrag, "Foliage");
+        public void PreparedFoliage()
+            => ShaderValidation.ValidatePair(ShaderSources.PreparedFoliage(ShaderSources.FoliageVert, 2),
+                ShaderSources.ModelFrag, "PreparedFoliage");
 
         [Fact]
         public void LegacyAtmosphereSolarClippingMirrorsCpuHorizonCosine()
@@ -59,8 +60,9 @@ namespace KhaozEngine.Tests.Gpu
                 "TemporalAccumulate");
 
         [Fact]
-        public void FoliageMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, "FoliageMotion");
+        public void PreparedFoliageMotion()
+            => ShaderValidation.ValidatePair(ShaderSources.PreparedFoliage(ShaderSources.FoliageMotionVert, 3),
+                ShaderSources.ModelMotionFrag, "PreparedFoliageMotion");
 
         [Fact]
         public void BrokenSourceThrows()

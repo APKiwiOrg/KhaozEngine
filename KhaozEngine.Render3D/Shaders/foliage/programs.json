@@ -1,0 +1,32 @@
+{
+  "programs": [
+    { "id": "foliage.lit", "source": "lit.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "" },
+        { "name": "visibility3", "defines": { "KHAOZ_VISIBILITY_SLOT": "3" } },
+        { "name": "ambient3", "defines": { "KHAOZ_AMBIENT_SLOT": "3" } },
+        { "name": "visibility3-ambient4", "defines": { "KHAOZ_VISIBILITY_SLOT": "3", "KHAOZ_AMBIENT_SLOT": "4" } }
+      ] },
+    { "id": "foliage.lit-motion", "source": "lit.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_MOTION": "1" } },
+        { "name": "visibility4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4" } },
+        { "name": "ambient4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_AMBIENT_SLOT": "4" } },
+        { "name": "visibility4-ambient5", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_AMBIENT_SLOT": "5" } }
+      ] },
+    { "id": "foliage.opaque", "source": "opaque.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "" },
+        { "name": "visibility3", "defines": { "KHAOZ_VISIBILITY_SLOT": "3" } },
+        { "name": "ambient3", "defines": { "KHAOZ_AMBIENT_SLOT": "3" } },
+        { "name": "visibility3-ambient4", "defines": { "KHAOZ_VISIBILITY_SLOT": "3", "KHAOZ_AMBIENT_SLOT": "4" } }
+      ] },
+    { "id": "foliage.opaque-motion", "source": "opaque.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_MOTION": "1" } },
+        { "name": "visibility4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4" } },
+        { "name": "ambient4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_AMBIENT_SLOT": "4" } },
+        { "name": "visibility4-ambient5", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_AMBIENT_SLOT": "5" } }
+      ] }
+  ]
+}

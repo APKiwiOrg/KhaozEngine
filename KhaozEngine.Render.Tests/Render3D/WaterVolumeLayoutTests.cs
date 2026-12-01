@@ -83,14 +83,13 @@ public sealed class WaterVolumeLayoutTests
     }
 
     [Fact]
-    public void EveryLitVariantRetainsItsWaterReaderAfterOptimization()
+    public void EveryPreparedGlslVariantRetainsItsWaterReaderAfterOptimization()
     {
         ShippedGraphicsProgram[] programs = ShippedShaderPrograms.GraphicsPrograms()
             .Where(p => p.WaterVolumeBinding.HasValue).ToArray();
         string[] litPrograms =
         [
-            "Foliage", "FoliageOpaque", "FoliageOpaqueMotion", "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion",
-            "PreparedFoliage", "PreparedFoliageMotion", "FoliageMotion"
+            "PreparedFoliage", "PreparedFoliageMotion", "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion"
         ];
         Assert.Equal(litPrograms.SelectMany(name => new[] { name, name + "Visibility" }).Order(StringComparer.Ordinal),
             programs.Select(program => program.Name).Order(StringComparer.Ordinal));
@@ -104,27 +103,37 @@ public sealed class WaterVolumeLayoutTests
             Assert.Equal(GpuResourceKind.StructuredBufferReadOnly, elements[binding].Kind);
             Assert.Equal(GpuResourceKind.TextureReadOnly, elements[binding + 1].Kind);
             Assert.Equal(GpuResourceKind.Sampler, elements[binding + 2].Kind);
-            (string water, string map, string sampler) = binding switch
-            {
-                15 => ("t10", "t11", "s3"),
-                10 => ("t6", "t7", "s2"),
-                _ => ("t3", "t4", "s1"),
-            };
-            AssertWaterRegisters(compiled.FragmentSource, water, map, sampler);
+            if (binding == 15) AssertWaterRegisters(compiled.FragmentSource, "t10", "t11", "s3");
+            else AssertWaterRegisters(compiled.FragmentSource, "t6", "t7", "s2");
         }
+    }
 
-        var bundle = GpuShaderBundle.FromAssembly(typeof(ModelRenderer).Assembly);
-        var models = bundle.Programs.Where(program => program.Id.StartsWith("model.", StringComparison.Ordinal)).ToArray();
-        Assert.NotEmpty(models);
-        foreach (var program in models)
+    public static TheoryData<string, string> BundledWaterReaders
+    {
+        get
         {
-            bool skinned = program.Id.StartsWith("model.skinned", StringComparison.Ordinal);
-            if (skinned) AssertWaterRegisters(program.Fragment.Hlsl, "t3", "t4", "s1");
-            else AssertWaterRegisters(program.Fragment.Hlsl, "t10", "t11", "s3");
+            var cases = new TheoryData<string, string>();
+            foreach (var program in GpuShaderBundle.FromAssembly(typeof(ModelRenderer).Assembly).Programs)
+            {
+                if (program.Id.StartsWith("model.", StringComparison.Ordinal)
+                    || program.Id.StartsWith("ground.", StringComparison.Ordinal)
+                    || program.Id.StartsWith("foliage.", StringComparison.Ordinal))
+                    cases.Add(program.Id, program.Variant);
+            }
+            return cases;
         }
+    }
 
-        foreach (var program in bundle.Programs.Where(program => program.Id.StartsWith("ground.", StringComparison.Ordinal)))
+    [Theory, MemberData(nameof(BundledWaterReaders))]
+    public void EveryBundledLitVariantRetainsItsWaterReaderAfterOptimization(string id, string variant)
+    {
+        var program = Render3DShaderBundle.Get(id, variant);
+        if (id is "foliage.opaque" or "foliage.opaque-motion")
+            AssertWaterRegisters(program.Fragment.Hlsl, "t6", "t7", "s2");
+        else if (id.StartsWith("model.skinned", StringComparison.Ordinal) || id.StartsWith("ground.", StringComparison.Ordinal))
             AssertWaterRegisters(program.Fragment.Hlsl, "t3", "t4", "s1");
+        else
+            AssertWaterRegisters(program.Fragment.Hlsl, "t10", "t11", "s3");
     }
 
     static void AssertWaterRegisters(string fragment, string water, string map, string sampler)

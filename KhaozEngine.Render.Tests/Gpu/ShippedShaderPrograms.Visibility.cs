@@ -19,8 +19,8 @@ public static partial class ShippedShaderPrograms
         }
         foreach (ShippedGraphicsProgram program in BaseGraphicsPrograms())
         {
-            bool lit = program.Name is "Foliage" or "PreparedFoliage" or "PreparedFoliageMotion" or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion"
-                or "FoliageOpaque" or "FoliageOpaqueMotion" or "FoliageMotion";
+            bool lit = program.Name is "PreparedFoliage" or "PreparedFoliageMotion"
+                or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion";
             if (!lit) continue;
             yield return new(program.Name + "Visibility", program.VertexGlsl,
                 ShadowVisibilityTargets.Fragment(program.FragmentGlsl,

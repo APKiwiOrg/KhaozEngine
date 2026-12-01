@@ -18,10 +18,12 @@ internal sealed partial class ModelRenderer
     {
         var old = new OpaqueOutputState(this);
         var key = ModelShaderOutputs.From(outputs);
-        bool keepModelShaders = _modelOutputShaders.ContainsKey(key);
+        var restoreModelShaders = _modelOutputShaders.TryGetValue(key, out var retainedShaders)
+            ? retainedShaders.CaptureRollback() : null;
         var rollbackVisibility = _visibilityShaders.CaptureRollback();
         var rollbackCoverageVisibility = _coverageVisibility.CaptureRollback();
         var rollbackLegacyDefaults = CaptureLegacyDefaultRollback();
+        var rollbackFoliage = CaptureFoliageRollback();
         var rollbackTileDefaults = CaptureTileGroundDefaultRollback();
         ModelMotionResources? oldMotion = _motion;
         var rollbackMotionShaders = oldMotion?.CaptureShaderRollback();
@@ -32,8 +34,8 @@ internal sealed partial class ModelRenderer
         try
         {
             BuildPipelines(_gd.Factory, outputs, rollback);
-            if (ambient || old.Foliage is not null) EnsureFoliagePipeline();
-            if (ambient || old.OpaqueFoliage is not null) OpaqueFoliagePipeline();
+            if (ambient || old.Foliage is not null) EnsureFoliagePipeline(rollback);
+            if (ambient || old.OpaqueFoliage is not null) OpaqueFoliagePipeline(rollback);
             if (ambient || old.PreparedFoliage is not null) EnsurePreparedFoliagePipeline();
             if (ambient || old.PreparedOpaqueFoliage is not null) EnsurePreparedFoliagePipeline(opaqueMaterial: true);
             if (ambient)
@@ -62,11 +64,13 @@ internal sealed partial class ModelRenderer
             rollbackVisibility(detached);
             rollbackCoverageVisibility(detached);
             rollbackLegacyDefaults(detached);
+            rollbackFoliage(detached);
             rollbackTileDefaults(detached);
             rollbackMotionShaders?.Invoke(detached);
             if (!ReferenceEquals(failedMotion, oldMotion) && failedMotion is not null)
                 detached.Add(failedMotion);
-            if (!keepModelShaders && _modelOutputShaders.Remove(key, out var failedShaders))
+            if (restoreModelShaders is not null) restoreModelShaders(detached);
+            else if (_modelOutputShaders.Remove(key, out var failedShaders))
                 detached.Add(failedShaders);
 
             failed.ReleaseAfterRefusal(rollback);
@@ -86,14 +90,10 @@ internal sealed partial class ModelRenderer
     Action<List<IDisposable>> CaptureLegacyDefaultRollback()
     {
         var (coverageMotion, coverageDissolve) = (_coverageMotionShaders, _coverageDissolveMotionShaders);
-        var (foliage, opaqueFoliage, opaqueFoliageMotion) = (_foliageShaders, _foliageOpaqueShaders, _foliageOpaqueMotionShaders);
         return detached =>
         {
             ResourceConstruction.RestoreShaderSelection(ref _coverageMotionShaders, coverageMotion, detached);
             ResourceConstruction.RestoreShaderSelection(ref _coverageDissolveMotionShaders, coverageDissolve, detached);
-            ResourceConstruction.RestoreShaderSelection(ref _foliageShaders, foliage, detached);
-            ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueShaders, opaqueFoliage, detached);
-            ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueMotionShaders, opaqueFoliageMotion, detached);
         };
     }
 

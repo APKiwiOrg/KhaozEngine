@@ -175,7 +175,7 @@ public sealed class RendererPerfGeometryTraceTests
         if ((pipeline as FakePipeline)?.Request is not { } request) return false;
         return request.Program?.Id.StartsWith("model.", StringComparison.Ordinal) == true
             || request.Program?.Id.StartsWith("shadow.", StringComparison.Ordinal) == true
-            || request.VertexGlsl == ShaderSources.FoliageVert || request.VertexGlsl == ShaderSources.FoliageMotionVert
+            || request.Program?.Id.StartsWith("foliage.", StringComparison.Ordinal) == true
             || request.Program?.Id is "ground.splat-motion" or "ground.tile-motion" or "ground.relief-motion" or "ground.relief-hex-motion"
             || request.VertexGlsl == ShaderSources.FoliageDepthVert
             || request.Program is { Variant: "",

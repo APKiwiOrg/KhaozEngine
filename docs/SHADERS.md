@@ -24,6 +24,7 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/decal/programs.json` | `decal.ground` (default and `ambient-blob`) | `GroundDecalRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/foliage/programs.json` | [Foliage colour](#foliage-colour) | `ModelRenderer`, `ModelMotionResources` |
 | `KhaozEngine.Render3D` | `Shaders/ground/programs.json` | [Lit ground](#lit-ground) | `ModelRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/model/programs.json` | [Lit model and motion programs](#lit-models) | `ModelRenderer`, `ModelMotionResources` |
 | `KhaozEngine.Render3D` | `Shaders/outline/programs.json` | [Silhouettes and target outlines](#silhouettes-and-target-outlines) | `SilhouetteRenderer`, `TargetOutlineRenderer` |
@@ -35,7 +36,8 @@ Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBun
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
 transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals,
-effects, lit ground and models, silhouettes and target outlines, shadow casters, water surfaces and caustics.
+effects, lit ground and models, ordinary foliage colour, silhouettes and target outlines, shadow casters,
+water surfaces and caustics.
 The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
 with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
@@ -62,7 +64,7 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The GLSL atmosphere helpers serve remaining GLSL receivers such as foliage and pulled coverage.
+The GLSL atmosphere helpers still serve prepared foliage and pulled coverage.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -138,6 +140,21 @@ All model programs use the [framebuffer output variants](#model-framebuffer-outp
 attachment records the same key-shadow sample used for lighting. The ambient diffuse attachment stores
 albedo times indirect diffuse times fog transmission, with coverage alpha one, so AO subtracts only
 the indirect contribution.
+
+### Foliage colour
+
+`foliage.lit` and `foliage.lit-motion` use the full model receiver layout at set 0. Eligible untextured
+opaque meshes use `foliage.opaque` and `foliage.opaque-motion`. Their reduced set 0 binds the frame,
+point lights and clusters, key shadow texture and sampler, base and transient point shadow textures,
+atmosphere uniform and sky view pair, water volumes and caustic pair in that order. The first draw
+after a receiver replacement builds the subset from the new default generation before retiring the old set.
+
+Both routes use the same foliage placement and analytic displacement. Set 1 binds the 288-byte foliage
+uniform block in a 512-byte dynamic slot. The vertex stage reads the model mesh and the 96-byte foliage
+instance stream. Motion adds the frame uniform at set 2 and evaluates displacement with both frames'
+inputs. All four programs use the [model framebuffer output variants](#model-framebuffer-outputs).
+Ordinary preparation and drawing create the required pipelines on first use. Changes to active
+opaque outputs rebuild the required pipelines before publishing the replacement.
 
 ### Lit ground
 
@@ -345,7 +362,7 @@ on a compute entry, or any `computePreciseMath` field is invalid.
 - Fragment derivatives and implicit-LOD samples execute in uniform control flow before any discard or
   pixel-dependent return. Water measures the footprint and shades reflected sky discs before triangle
   depth and optics rejection, then carries the prepared reflection into surface lighting. The SPIR-V
-  guard checks every bundled ground, outline and water fragment against this rule.
+  guard checks every bundled foliage, ground, outline and water fragment against this rule.
 - Write shifts and masks with unsigned literals (`1u`). A signed literal reaches the HLSL as a 64-bit `L`
   literal.
 - A vertex stage that reads its vertex index takes `SV_VertexID` and, on SPIR-V, reads the `VertexIndex`
@@ -372,8 +389,8 @@ variant uses the decimal attachment slots, which gives each output a matching sh
 owners can load ordinary defaults at construction and defer motion sets until needed. It loads other keys
 from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
 [construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Both tile relief
-modes use this compiled selector. Each manifest lists the variants its programs use. Foliage and pulled
-coverage still use `ModelVisibilityShaders`.
+modes and ordinary foliage colour use this compiled selector. Each manifest lists the variants its programs use.
+Prepared foliage and pulled coverage still use `ModelVisibilityShaders`.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the

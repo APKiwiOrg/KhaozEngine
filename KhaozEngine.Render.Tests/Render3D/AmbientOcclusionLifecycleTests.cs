@@ -348,8 +348,8 @@ public sealed class AmbientOcclusionLifecycleTests
 
         var failure = new InvalidOperationException("Pipeline creation refused.");
         rig.Factory.PipelineCreationFailure = description =>
-            description.ShaderSet is FakeShaderSet shader &&
-            (foliage ? shader.VertexGlsl == ShaderSources.FoliageVert : shader.Program?.Id == "model.rigid")
+            description.ShaderSet is FakeShaderSet { Program: { } program } &&
+            program.Id == (foliage ? "foliage.lit" : "model.rigid")
                 ? failure : null;
         rig.Scene.Post.AmbientOcclusion.Enabled = false;
         rig.Scene.Begin();

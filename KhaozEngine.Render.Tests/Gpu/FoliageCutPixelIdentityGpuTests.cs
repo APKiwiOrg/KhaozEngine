@@ -34,19 +34,11 @@ public sealed class FoliageCutPixelIdentityGpuTests
     public void OpaqueMaterialCutPreservesAttachmentsAndHistory(int materialKind, string? model)
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        int restored = 0;
+        bool restored = false;
         GpuResourceLayoutDescription? genericLayout = null;
         IGpuBindableResource[]? defaults = null;
         var foliageLayouts = new HashSet<IGpuResourceLayout>(ReferenceEqualityComparer.Instance);
-        using var baseline = new ShaderOverrideGpuDevice(context.GpuDevice, source =>
-        {
-            if (!source.Contains("// Opaque no-map foliage material.", StringComparison.Ordinal)) return source;
-            restored++;
-            bool motion = source.Contains("out vec4 oMotion;", StringComparison.Ordinal);
-            string generic = motion ? ShaderSources.ModelMotionFrag : ShaderSources.ModelFrag;
-            return source.Contains("out float oKeyVisibility;", StringComparison.Ordinal)
-                ? ShadowVisibilityTargets.Fragment(generic, motion) : generic;
-        }, layout =>
+        using var baseline = new ShaderOverrideGpuDevice(context.GpuDevice, static source => source, layout =>
         {
             if (layout.Elements.Length == RigidLayoutLength && layout.Elements[0].Name == "U") genericLayout = layout;
             return IsFoliageLayout(layout) ? genericLayout!.Value : layout;
@@ -62,11 +54,17 @@ public sealed class FoliageCutPixelIdentityGpuTests
         }, layoutCreated: (requested, created) =>
         {
             if (IsFoliageLayout(requested)) foliageLayouts.Add(created);
+        }, programRewrite: program =>
+        {
+            if (program.Id is not ("foliage.opaque" or "foliage.opaque-motion")) return program;
+            restored = true;
+            return Render3DShaderBundle.Get(program.Id == "foliage.opaque" ? "foliage.lit" : "foliage.lit-motion",
+                program.Variant);
         });
         byte[][] expected = Render(baseline, materialKind: materialKind, model: model);
         byte[][] actual = Render(context.GpuDevice, materialKind: materialKind, model: model);
         byte[][] control = Render(context.GpuDevice, changeColor: true, materialKind: materialKind, model: model);
-        Assert.Equal(materialKind == 0, restored > 0);
+        Assert.Equal(materialKind == 0, restored);
         Assert.Equal(4 * 11, expected.Length);
         GBufferByteIdentity.AssertAll(expected, actual, imagesPerFrame: 11);
         Assert.False(actual[11].SequenceEqual(control[11]), "Foliage must contribute HDR pixels.");

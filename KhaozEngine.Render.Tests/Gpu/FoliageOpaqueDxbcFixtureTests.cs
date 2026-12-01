@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -14,14 +15,21 @@ namespace KhaozEngine.Tests.Gpu;
 /// (#1776). The Windows leg proves it by disassembling the current source against the frozen listing.</summary>
 public sealed class FoliageOpaqueDxbcFixtureTests
 {
-    internal static ShippedGraphicsProgram[] Programs => ShippedShaderPrograms.GraphicsPrograms()
-        .Where(program => program.Name.StartsWith("FoliageOpaque", StringComparison.Ordinal)).ToArray();
+    internal static ShippedGraphicsProgram[] Programs =>
+    [
+        new("FoliageOpaque", ShaderSources.FoliageVert, ShaderSources.FoliageOpaqueFrag),
+        new("FoliageOpaqueMotion", ShaderSources.FoliageMotionVert, ShaderSources.FoliageOpaqueMotionFrag),
+        new("FoliageOpaqueVisibility", ShaderSources.FoliageVert,
+            ShadowVisibilityTargets.Fragment(ShaderSources.FoliageOpaqueFrag, motion: false)),
+        new("FoliageOpaqueMotionVisibility", ShaderSources.FoliageMotionVert,
+            ShadowVisibilityTargets.Fragment(ShaderSources.FoliageOpaqueMotionFrag, motion: true)),
+    ];
 
     public static IEnumerable<object[]> Cases => Programs.Select(program => new object[] { program.Name });
     static string Fixtures => Path.Combine(AppContext.BaseDirectory, "Fixtures", "foliage-opaque-dxbc");
 
     [Fact]
-    public void FixturesCoverEveryShippedOpaqueFoliageVariant()
+    public void FixturesCoverTheFourHistoricalOpaqueFoliageVariants()
     {
         Assert.Equal(4, Programs.Length);
         string[] expected = Programs.SelectMany(program => new[] { program.Name + ".dxbc.gz",

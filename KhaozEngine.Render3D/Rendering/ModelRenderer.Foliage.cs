@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
@@ -117,43 +118,64 @@ internal sealed partial class ModelRenderer
     byte[] _foliageImage = Array.Empty<byte>();
     uint _foliageSlots;
 
-    void SetFoliageOutputs(GpuOutputDescription outputs)
+    void SetFoliageOutputs(GpuOutputDescription outputs) => _foliageOutputs = outputs;
+
+    IGpuResourceLayout EnsureFoliageLayout() => _foliageLayout ??= _gd.Factory.CreateResourceLayout(new(
+        new GpuResourceLayoutElement("Foliage", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
+
+    void EnsureFoliagePipeline(ModelOutputRollback? rollback = null)
     {
-        _foliageOutputs = outputs;
-        if (_foliageOpaquePipeline is not null) _retired.Retire(_foliageOpaquePipeline);
-        _foliageOpaquePipeline = null;
-        if (_foliagePipeline is null) return;
-        _retired.Retire(_foliagePipeline);
-        _foliagePipeline = null;
-        EnsureFoliagePipeline();
+        _foliagePipeline ??= PromoteFoliagePipeline(rollback, candidate =>
+            BuildFoliageColourPipeline(_layout, "foliage.lit", "foliage.lit-motion",
+                () => _foliageShaders ??= _gd.Factory.CreateShaders(_modelPrograms.Get("foliage.lit")),
+                () => RequireMotion().FoliageShaders, candidate));
     }
 
-    void EnsureFoliagePipeline()
+    IGpuPipeline BuildFoliageColourPipeline(IGpuResourceLayout materialLayout, string ordinaryId, string motionId,
+        Func<IGpuShaderSet> ordinary, Func<IGpuShaderSet> motion, ModelOutputRollback rollback)
     {
-        if (_foliagePipeline is not null) return;
-        var factory = _gd.Factory;
-        _foliageLayout ??= factory.CreateResourceLayout(new GpuResourceLayoutDescription(
-            new GpuResourceLayoutElement("Foliage", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
-        // The temporal variant against a target with the motion attachment, the base program otherwise.
-        ModelMotionResources? motion = MotionMath.IsTemporal(_foliageOutputs) ? _motion : null;
-        _foliagePipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
+        IGpuResourceLayout foliage = EnsureFoliageLayout();
+        IGpuResourceLayout[] layouts = _motion is { } temporal
+            ? [materialLayout, foliage, temporal.FrameLayout] : [materialLayout, foliage];
+        return ModelOutputShaders(_foliageOutputs).Select(_foliageOutputs, ordinaryId, motionId, ordinary, motion,
+            shaders => ReadyModelPipeline(_gd.Factory, _foliageOutputs, shaders, layouts,
+                new(FoliageVertexLayouts.Create()), rollback), rollback.ReleaseDependency);
+    }
+
+    IGpuPipeline PromoteFoliagePipeline(ModelOutputRollback? parent, Func<ModelOutputRollback, IGpuPipeline> build)
+    {
+        if (parent is not null) return build(parent);
+        var rollback = new ModelOutputRollback(_retired);
+        var restore = CaptureFoliageRollback();
+        var restoreMotion = _motion?.CaptureShaderRollback();
+        try
         {
-            BlendFactor = Vector4.Zero,
-            BlendAttachments = ModelTargetBlends.Opaque(_foliageOutputs),
-            DepthStencil = GpuDepthStencilState.DepthOnlyLessEqual,
-            Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise,
-                depthClipEnabled: true, scissorTestEnabled: false),
-            Topology = GpuPrimitiveTopology.TriangleList,
-            ResourceLayouts = motion is null
-                ? new[] { _layout, _foliageLayout }
-                : new[] { _layout, _foliageLayout, motion.FrameLayout },
-            ShaderSet = _visibilityShaders.TrySelect(factory, _foliageOutputs, motion is null ? ShaderSources.FoliageVert : ShaderSources.FoliageMotionVert,
-                motion is null ? ShaderSources.ModelFrag : ShaderSources.ModelMotionFrag, preserve: false, out IGpuShaderSet visibilityShaders)
-                ? visibilityShaders : motion?.FoliageShaders
-                    ?? (_foliageShaders ??= factory.CreateShadersFromSpirv(ShaderSources.FoliageVert, ShaderSources.ModelFrag)),
-            VertexLayouts = new(FoliageVertexLayouts.Create()),
-            Outputs = _foliageOutputs,
-        });
+            return build(rollback);
+        }
+        catch
+        {
+            var detached = new List<IDisposable>();
+            restore(detached);
+            restoreMotion?.Invoke(detached);
+            foreach (var resource in detached) rollback.ReleaseDependency(resource);
+            throw;
+        }
+    }
+
+    Action<List<IDisposable>> CaptureFoliageRollback()
+    {
+        var (lit, opaque, opaqueMotion) = (_foliageShaders, _foliageOpaqueShaders, _foliageOpaqueMotionShaders);
+        var (layout, opaqueLayout, anchorLayout) = (_foliageLayout, _foliageOpaqueLayout, _preparedAnchorLayout);
+        return detached =>
+        {
+            ResourceConstruction.RestoreShaderSelection(ref _foliageShaders, lit, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueShaders, opaque, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueMotionShaders, opaqueMotion, detached);
+            if (layout is null && _foliageLayout is not null) detached.Add(_foliageLayout);
+            if (opaqueLayout is null && _foliageOpaqueLayout is not null) detached.Add(_foliageOpaqueLayout);
+            if (anchorLayout is null && _preparedAnchorLayout is not null) detached.Add(_preparedAnchorLayout);
+            (_foliageLayout, _foliageOpaqueLayout, _preparedAnchorLayout) = (layout, opaqueLayout, anchorLayout);
+        };
     }
 
     public long UploadFoliageUniforms(IGpuCommandList cl, ReadOnlySpan<FoliageUniforms> uniforms)
@@ -162,13 +184,18 @@ internal sealed partial class ModelRenderer
         EnsureFoliagePipeline();
         if (_foliageUbo is null || _foliageSlots < uniforms.Length)
         {
-            if (_foliageSet is not null) _retired.Retire(_foliageSet);
-            if (_foliageUbo is not null) _retired.Retire(_foliageUbo);
-            _foliageSlots = Math.Max((uint)uniforms.Length, _foliageSlots == 0 ? 4u : _foliageSlots * 2);
-            _foliageImage = new byte[checked((int)(_foliageSlots * FoliageUniforms.SlotBytes))];
-            _foliageUbo = _gd.Factory.CreateBuffer(new GpuBufferDescription((uint)_foliageImage.Length, GpuBufferUsage.UniformBuffer));
-            _foliageSet = _gd.Factory.CreateResourceSet(new GpuResourceSetDescription(_foliageLayout!,
-                new GpuBufferRange(_foliageUbo, 0, FoliageUniforms.SlotBytes)));
+            uint slots = Math.Max((uint)uniforms.Length, _foliageSlots == 0 ? 4u : _foliageSlots * 2);
+            byte[] image = new byte[checked((int)(slots * FoliageUniforms.SlotBytes))];
+            var rollback = new ModelOutputRollback(_retired);
+            using var construction = new ResourceConstruction(_gd.WaitForIdle, rollback.ReleaseDependency);
+            var buffer = construction.Own(_gd.Factory.CreateBuffer(new((uint)image.Length, GpuBufferUsage.UniformBuffer)));
+            var set = construction.Own(_gd.Factory.CreateResourceSet(new(_foliageLayout!,
+                new GpuBufferRange(buffer, 0, FoliageUniforms.SlotBytes))));
+            construction.Commit();
+            var (oldSet, oldBuffer) = (_foliageSet, _foliageUbo);
+            (_foliageSet, _foliageUbo, _foliageImage, _foliageSlots) = (set, buffer, image, slots);
+            _retired.Retire(oldSet);
+            _retired.Retire(oldBuffer);
         }
         for (int i = 0; i < uniforms.Length; i++)
             MemoryMarshal.Write(_foliageImage.AsSpan(i * (int)FoliageUniforms.SlotBytes), in uniforms[i]);
@@ -181,10 +208,12 @@ internal sealed partial class ModelRenderer
         GpuIndexFormat indexFormat, IGpuBuffer instances, uint start, uint count, uint uniformSlot,
         IGpuResourceSet? materialSet, bool opaqueMaterial)
     {
-        cl.SetPipeline(opaqueMaterial ? OpaqueFoliagePipeline() : _foliagePipeline!);
-        cl.SetGraphicsResourceSet(0, opaqueMaterial ? OpaqueFoliageSet() : materialSet ?? _defaultSet);
+        var pipeline = opaqueMaterial ? OpaqueFoliagePipeline() : _foliagePipeline!;
+        var receiver = opaqueMaterial ? OpaqueFoliageSet() : materialSet ?? _defaultSet;
+        cl.SetPipeline(pipeline);
+        cl.SetGraphicsResourceSet(0, receiver);
         cl.SetGraphicsResourceSet(1, _foliageSet!, uniformSlot * FoliageUniforms.SlotBytes);
-        if (_motion is { } motion) cl.SetGraphicsResourceSet(2, motion.FrameSet);   // the foliage variant's motion block
+        if (_motion is { } motion) cl.SetGraphicsResourceSet(2, motion.FrameSet);
         cl.SetVertexBuffer(0, vb);
         cl.SetVertexBuffer(1, instances);
         cl.SetIndexBuffer(ib, indexFormat);

@@ -25,7 +25,8 @@ public sealed partial class D3D11FxcValidationTests
             foreach (var program in bundle.Programs.Where(program =>
                          program.Id.StartsWith("model.", StringComparison.Ordinal)
                          || program.Id.StartsWith("shadow.", StringComparison.Ordinal)
-                         || program.Id.StartsWith("ground.", StringComparison.Ordinal)))
+                         || program.Id.StartsWith("ground.", StringComparison.Ordinal)
+                         || program.Id.StartsWith("foliage.", StringComparison.Ordinal)))
                 keys.Add(program.Id, program.Variant);
             return keys;
         }

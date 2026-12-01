@@ -63,12 +63,11 @@ runs:
         } >> "$GITHUB_ENV"
         filter='FullyQualifiedName~VulkanSuiteSelectionTests|FullyQualifiedName~PublishedTestKitIgnoresTheCandidateSelector'
         results=TestResults/vulkan-probe
-        KE_VULKAN_SUITE_EVIDENCE='' dotnet test "$project" -c Release --no-build \
-          --filter "$filter" --list-tests > "$results/discovery.log"
+        sh scripts/vulkan-suite-discover.sh "$results/discovery.jsonl" "$filter" "$project"
         dotnet test "$project" -c Release --no-build --filter "$filter" \
           --results-directory "$PWD/$results" --logger trx
         library=()
         if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then library=(--library "$RUNNER_TEMP/vulkan-suite-native/libkhaoz_native.so"); fi
         python3 scripts/vulkan-suite-evidence.py check "$KE_VULKAN_TEST_PROVIDER" "$KE_VULKAN_SUITE_EVIDENCE" \
           "$results" "$results/probe.json" --scope probe --validation "$KE_VULKAN_VALIDATION" \
-          --discovery "$results/discovery.log" "${library[@]}"
+          --discovery "$results/discovery.jsonl" "${library[@]}"

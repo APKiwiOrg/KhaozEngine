@@ -90,11 +90,12 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     if not inventory or not (totals["Passed"] or totals["Failed"]):
         problems.append("EMPTY_SELECTION")
     census = reconcile(inventory, rows)
-    if census["missing"] or census["unexpected"]:
+    if any(census.values()):
         problems.append("TEST_CENSUS_MISMATCH")
 
     declared = roster["required"].get(scope, [])
-    hosts = {assembly for assembly, _ in inventory} & set(roster["gpu_hosts"])
+    discovered_assemblies = {assembly for assembly, _, _, _ in inventory}
+    hosts = discovered_assemblies & set(roster["gpu_hosts"])
     hosts.update(assembly for assembly, _ in declared)
     control_only = set(roster.get("control_only_hosts", []))
     hosts -= control_only
@@ -105,7 +106,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     consumer_hosts = [
         {"assembly": assembly, "provider": "control",
          "outcomes": dict(Counter(row["outcome"] for row in rows if row["assembly"] == assembly))}
-        for assembly in sorted(control_only & {assembly for assembly, _ in inventory})
+        for assembly in sorted(control_only & discovered_assemblies)
     ]
     host_keys = {(device["assembly"], device["host"].rsplit("-", 1)[1]) for device in devices}
     missing_hosts = [row["test"] for row in rows if row["assembly"] in hosts and row["outcome"] != "NotExecuted"
@@ -118,21 +119,22 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
         outcomes.setdefault((row["assembly"], row["method"]), []).append(row["outcome"])
     required = set(map(tuple, declared))
     anchors = set(map(tuple, roster["positive"]))
-    required.update(key for key in anchors if any((assembly, name.split("(", 1)[0]) == key for assembly, name in inventory))
+    required.update(anchors & {(assembly, method) for assembly, method, _, _ in inventory})
     missing = sorted(key for key in required if not outcomes.get(key)
                      or "NotExecuted" in outcomes[key] or (key in anchors and set(outcomes[key]) != {"Passed"}))
     if missing:
         problems.append("REQUIRED_FACT_MISSING")
 
-    allowed = {(row.get("assembly"), method, row["reason"]) for row in roster["skips"]
-               if row.get("provider", provider) == provider
+    if any(not row.get("assembly") for row in roster["skips"]):
+        problems.append("SKIP_APPROVAL_ASSEMBLY_MISSING")
+    allowed = {(row["assembly"], method, row["reason"]) for row in roster["skips"] if row.get("assembly")
+               and row.get("provider", provider) == provider
                and (not row.get("requires_missing_msaa") or (devices and all(not entry["device"]["MsaaFour"]
                                                                             for entry in devices)))
                for method in row["methods"]}
     skipped = [{key: row[key] for key in ("assembly", "test", "method", "reason")}
                for row in rows if row["outcome"] == "NotExecuted"]
-    unexpected = [row for row in skipped if (row["assembly"], row["method"], row["reason"]) not in allowed
-                  and (None, row["method"], row["reason"]) not in allowed]
+    unexpected = [row for row in skipped if (row["assembly"], row["method"], row["reason"]) not in allowed]
     if unexpected:
         problems.append("UNRECOGNIZED_SKIP")
 

@@ -1,5 +1,5 @@
 """Reconcile VSTest discovery and execution inventories for Vulkan evidence."""
-from collections import Counter, defaultdict
+from collections import Counter
 import json
 from pathlib import PurePosixPath
 import re
@@ -16,18 +16,8 @@ def assembly_name(path):
 def discoveries(path):
     if not path.is_file():
         return Counter()
-    tests, listing, assembly = Counter(), False, None
-    for line in path.read_text(errors="replace").split("\n"):
-        host = re.fullmatch(r"Test run for (.+\.dll)(?: \(.*\))?", line.strip())
-        if host:
-            assembly, listing = assembly_name(host[1]), False
-        elif line.strip() == "The following Tests are available:":
-            listing = True
-        elif assembly is not None and listing and line.startswith("    ") and line.strip():
-            tests[assembly, line.strip()] += 1
-        elif line.strip():
-            listing = False
-    return tests
+    with path.open(encoding="utf-8") as inventory:
+        return Counter(tuple(json.loads(line)) for line in inventory)
 
 
 def result_rows(paths):
@@ -48,50 +38,19 @@ def result_rows(paths):
             payloads = [line.strip().removeprefix(FAILURE_PREFIX) for line in stdout.splitlines()
                         if line.strip().startswith(FAILURE_PREFIX)]
             yield {"assembly": assembly, "test": result.attrib["testName"], "method": identity,
+                   "case_id": result.attrib["testId"],
                    "outcome": result.attrib["outcome"], "reason": message or stdout.strip(),
                    "boundary": payloads, "execution": result.get("executionId"),
                    "hosts": re.findall(r"^[ \t]*KE_VULKAN_TEST_HOST (\d+)[ \t]*$", stdout, re.MULTILINE)}
 
 
 def reconcile(expected, rows):
-    counters = Counter((row["assembly"], row["test"]) for row in rows)
-    missing, extra = expected - counters, counters - expected
-    methods = defaultdict(list)
+    actual = Counter((row["assembly"], row["method"], row["test"], row["case_id"]) for row in rows)
     executions = Counter(row["execution"] for row in rows)
-    for row in rows:
-        if (row["assembly"], row["test"]) in extra:
-            methods[row["assembly"], row["method"]].append(row)
-
-    deferred = []
-    for key, count in list(missing.items()):
-        assembly, display = key
-        method, sep, _ = display.partition("(")
-        if not sep and count == 1:
-            matches = [row for row in methods[assembly, method] if row["test"].startswith(method + "(")]
-            if consume_rows(extra, matches, executions):
-                del missing[key]
-                deferred.append({"assembly": assembly, "method": method, "rows": len(matches)})
-        elif is_truncated(display):
-            matches = [row for row in methods[assembly, method] if row["test"].startswith(display[:-3])]
-            if len(matches) == count and consume_rows(extra, matches, executions):
-                del missing[key]
-    return {"missing": sorted(missing.elements()), "unexpected": sorted(extra.elements()), "deferred": deferred}
-
-
-def is_truncated(display):
-    # The discovery console clips long test names at 444 UTF-16 code units, then emits three middle dots.
-    return display.endswith("···") and len(display.encode("utf-16-le")) == 2 * 447
-
-
-def consume_rows(extra, matches, executions):
-    if not matches or any(not row["execution"] or executions[row["execution"]] != 1 for row in matches):
-        return False
-    consumed = Counter((row["assembly"], row["test"]) for row in matches)
-    if any(extra[key] != count for key, count in consumed.items()):
-        return False
-    for key in consumed:
-        del extra[key]
-    return True
+    return {"missing": sorted((expected - actual).elements()),
+            "unexpected": sorted((actual - expected).elements()),
+            "non_unique_executions": sorted(identity or "" for identity, count in executions.items()
+                                            if not identity or count != 1)}
 
 
 def classify(rows):

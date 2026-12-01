@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
@@ -44,25 +46,27 @@ public class PhysicsColumnProbeSolidTests
         Assert.True(float.IsPositiveInfinity(hits[0].Headroom));
     }
 
-    // Distinct solid columns, including their original headroom bands and full box geometry.
-    public static TheoryData<string, Vector3, Vector3, Vector3, Vector3, float, float, float, float> StackedSolids => new()
+    static readonly Dictionary<string, (Vector3 FirstCenter, Vector3 FirstHalf, Vector3 SecondCenter, Vector3 SecondHalf,
+        float LowerTop, float UpperTop, float MinimumHeadroom, float MaximumHeadroom)> Columns = new()
     {
-        {
-            "stacked boxes", new(5f, 3.1f, 5f), new(0.5f, 0.1f, 0.5f),
+        ["stacked boxes"] = (
+            new(5f, 3.1f, 5f), new(0.5f, 0.1f, 0.5f),
             new(5f, 2.2f, 5f), new(0.5f, 0.2f, 0.5f), 2.4f, 3.2f, 0.58f, 0.62f
-        },
-        {
-            "deck over ground", new(0f, -0.5f, 0f), new(4f, 0.5f, 4f),
+        ),
+        ["deck over ground"] = (
+            new(0f, -0.5f, 0f), new(4f, 0.5f, 4f),
             new(0f, 1.9f, 0f), new(1f, 0.1f, 1f), 0f, 2f, 1.78f, 1.82f
-        },
+        ),
     };
+
+    public static IEnumerable<object[]> StackedSolids() => Columns.Keys.Select(name => new object[] { name });
 
     [Theory]
     [MemberData(nameof(StackedSolids))]
-    public void StackedSolids_ExposeOnlyTheirTops_WithHeadroomToTheUnderside(string scenario,
-        Vector3 firstCenter, Vector3 firstHalf, Vector3 secondCenter, Vector3 secondHalf,
-        float lowerTop, float upperTop, float minimumHeadroom, float maximumHeadroom)
+    public void StackedSolids_ExposeOnlyTheirTops_WithHeadroomToTheUnderside(string scenario)
     {
+        var (firstCenter, firstHalf, secondCenter, secondHalf, lowerTop, upperTop, minimumHeadroom, maximumHeadroom) =
+            Columns[scenario];
         using var w = SettledWorld();
         AddBox(w, firstCenter, firstHalf);
         AddBox(w, secondCenter, secondHalf);

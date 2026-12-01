@@ -14,6 +14,10 @@ EVIDENCE = runpy.run_path(str(SCRIPTS / "vulkan-suite-evidence.py"))
 TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 
 
+def case_id(assembly, display):
+    return f"{assembly}:{display}"
+
+
 def lifetime(identity, sync=False, mode=2, layer=True, purpose=0):
     handles = [identity * 100 + index for index in range(4)]
     instance, physical, device, messenger = handles
@@ -64,12 +68,14 @@ class ReceiptTests(unittest.TestCase):
                        "positive": [[self.ASSEMBLY, self.CASE]], "skips": []}
 
     def row(self, test, outcome, reason="", boundary="", method=None, process=1, assembly=None):
-        identity = str(len(self.results) // 2)
+        assembly = assembly or self.ASSEMBLY
+        identity = case_id(assembly, test)
         unit = ET.SubElement(self.results, TRX + "UnitTest", id=identity)
         class_name, method_name = (method or test).rsplit(".", 1)
-        ET.SubElement(unit, TRX + "TestMethod", codeBase=f"/tests/{assembly or self.ASSEMBLY}.dll",
+        ET.SubElement(unit, TRX + "TestMethod", codeBase=f"/tests/{assembly}.dll",
                       className=class_name, name=method_name)
-        result = ET.SubElement(self.results, TRX + "UnitTestResult", testId=identity, testName=test, outcome=outcome, executionId=identity)
+        result = ET.SubElement(self.results, TRX + "UnitTestResult", testId=identity, testName=test,
+                               outcome=outcome, executionId=str(len(self.results)))
         output = ET.SubElement(result, TRX + "Output")
         ET.SubElement(output, TRX + "StdOut").text = (boundary + f"\nKE_VULKAN_TEST_HOST {process}"
                                                             if process is not None and outcome != "NotExecuted" else boundary)
@@ -86,12 +92,11 @@ class ReceiptTests(unittest.TestCase):
 
 
     def receipt(self, validation="strict", observed=True, provider="candidate"):
-        discovery = self.root / "discover.log"
-        discovery.write_text(f"Test run for /tests/{self.ASSEMBLY}.dll (.NETCoreApp,Version=v10.0)\n"
-                             + "The following Tests are available:\n"
-                             + "".join(f"    {test}\n" for test in self.inventory)
-                             + "".join(f"Test run for /tests/{assembly}.dll\nThe following Tests are available:\n    {test}\n"
-                                       for assembly, test in self.consumer_inventory))
+        discovery = self.root / "discover.jsonl"
+        entries = [(self.ASSEMBLY, test) for test in self.inventory] + self.consumer_inventory
+        discovery.write_text("".join(
+            json.dumps([assembly, test.partition("(")[0], test, case_id(assembly, test)]) + "\n"
+            for assembly, test in entries))
         if observed:
             self.write_observations(self.observations)
         ET.ElementTree(self.results).write(self.root / "suite.trx")
@@ -134,36 +139,48 @@ class ReceiptTests(unittest.TestCase):
         self.inventory.append("Example.Second")
         result = self.receipt()
         self.assertIn("TEST_CENSUS_MISMATCH", result["problems"])
-        self.assertEqual([(self.ASSEMBLY, "Example.Second")], result["census"]["missing"])
+        self.assertEqual([(self.ASSEMBLY, "Example.Second", "Example.Second", case_id(self.ASSEMBLY, "Example.Second"))],
+                         result["census"]["missing"])
 
-    def test_deferred_theory_expands_but_enumerated_row_has_to_match(self):
+    def test_deferred_theory_cannot_expand_without_discovered_rows(self):
         theory = "Example.Theory"
-        self.inventory.append(theory)
-        for value in (3, 4):
-            self.row(f"{theory}(value: {value})", "Passed", method=theory)
-        receipt = self.receipt()
-        self.assertEqual([], receipt["problems"])
-        self.assertEqual(2, receipt["census"]["deferred"][0]["rows"])
-        self.inventory[-1] = f"{theory}(value: 5)"
+        display = theory + "(value: 3)"
+        self.inventory.append(display)
+        self.row(display, "Passed", method=theory)
+        self.assertEqual([], self.receipt()["problems"])
+        self.inventory[-1] = theory
         self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
 
-    def test_deferred_rows_can_share_a_display_name_but_must_be_distinct_executions(self):
-        method = "Example.Mesh"
-        display = method + "(mesh: Mesh { Vertices = ... })"
-        self.inventory.append(method)
-        self.row(display, "Passed", method=method)
-        self.row(display, "Passed", method=method)
+    def test_same_prefix_theory_replacement_is_rejected(self):
+        method = "KhaozEngine.Tests.Catalog.Authoring.BundleTests.ASchemaFieldTheSchemaRefusesNamesItsRuleAndField"
+        full = (method + r'''(original: "\"kind\": 0, \"referenceTarget\": null", replacement: "\"kind\": 4, \"referenceTarget\": \"Tag\"", '''
+                r'''control: "\"kind\": 4, \"referenceTarget\": \"tag\"", refusal: BundleTagReferenceTargetInvalid, '''
+                'path: "$.types[0].fields[0].referenceTarget", fieldName: "number", actualKind: null, '
+                'actualInteger: null, minimumInteger: null, maximumInteger: null)')
+        self.inventory.append(full)
+        self.row(full, "Passed", method=method)
         self.assertEqual([], self.receipt()["problems"])
-        self.results[-1].set("executionId", self.results[-3].get("executionId"))
+        self.results[-1].set("testName", full.removesuffix("null)") + "99)")
+        self.results[-1].set("executionId", "fresh-execution")
+        self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
+        self.results[-1].set("testName", full)
+        self.results[-2].set("id", "other-case")
+        self.results[-1].set("testId", "other-case")
         self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
 
-    def test_truncated_discovery_requires_one_matching_full_row(self):
-        method = "Example.LongTheory"
-        prefix = method + "(value: " + ("x" * (444 - len(method) - 8))
-        self.inventory.append(prefix + "···")
-        self.row(prefix + 'value")', "Passed", method=method)
+    def test_repeated_mesh_data_with_fresh_execution_id_is_rejected(self):
+        method = "KhaozEngine.Tests.Render3D.MeshPrimitivesTests.Primitive_Normals_Are_Unit_Length"
+        for primitive in ("Cylinder", "UncappedCylinder"):
+            display = f'{method}(primitive: "{primitive}")'
+            self.inventory.append(display)
+            self.row(display, "Passed", method=method)
         self.assertEqual([], self.receipt()["problems"])
-        self.row(prefix + 'other")', "Passed", method=method)
+        original, replacement = self.results[-3], self.results[-1]
+        replacement.set("executionId", original.get("executionId"))
+        self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
+        replacement.set("executionId", "fresh-execution")
+        replacement.set("testId", original.get("testId"))
+        replacement.set("testName", original.get("testName"))
         self.assertIn("TEST_CENSUS_MISMATCH", self.receipt()["problems"])
 
     def test_unicode_line_separators_inside_test_names_are_literal(self):
@@ -214,10 +231,26 @@ class ReceiptTests(unittest.TestCase):
     def test_capability_skip_requires_the_declared_test_and_reason(self):
         self.inventory.append("Example.Optional")
         self.row("Example.Optional", "NotExecuted", "Four samples required")
-        self.roster["skips"] = [{"methods": ["Example.Optional"], "reason": "Four samples required"}]
+        self.roster["skips"] = [{"assembly": self.ASSEMBLY, "methods": ["Example.Optional"],
+                                 "reason": "Four samples required"}]
         self.assertEqual([], self.receipt()["problems"])
         self.inventory.append("Example.New")
         self.row("Example.New", "NotExecuted", "Four samples required")
+        self.assertIn("UNRECOGNIZED_SKIP", self.receipt()["problems"])
+
+    def test_skip_approval_requires_and_matches_the_exact_assembly(self):
+        assembly = "KhaozEngine.Audio.Tests"
+        method = "KhaozEngine.Tests.OpenAlDeviceReopenTests.AReopenKeepsSourcesAndBuffersAndAQueuedStreamKeepsPlaying"
+        reason = "set KE_AUDIO_DEVICE_TESTS=1 to run tests against the real audio output device"
+        self.consumer_inventory.append(("Other.Tests", method))
+        self.row(method, "NotExecuted", reason, assembly="Other.Tests")
+        approval = {"assembly": "Other.Tests", "methods": [method], "reason": reason}
+        self.roster["skips"] = [approval]
+        self.assertEqual([], self.receipt()["problems"])
+        approval["assembly"] = assembly
+        self.assertIn("UNRECOGNIZED_SKIP", self.receipt()["problems"])
+        del approval["assembly"]
+        self.assertIn("SKIP_APPROVAL_ASSEMBLY_MISSING", self.receipt()["problems"])
         self.assertIn("UNRECOGNIZED_SKIP", self.receipt()["problems"])
 
     def test_armed_messenger_without_requested_sync_refuses(self):

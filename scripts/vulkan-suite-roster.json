@@ -155,6 +155,7 @@
   ],
   "skips": [
     {
+      "assembly": "KhaozEngine.BugReports.Relay.Azure.Tests",
       "reason": "set KE_BUGREPORTS_STORAGE to a test storage account name to run against pre-created kebugtest resources",
       "methods": [
         "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Blob_StoresExplicitContentType",
@@ -181,6 +182,7 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Catalog.AzureBlob.Tests",
       "reason": "set KE_PACKSTORE_BLOB to a container URL to run",
       "methods": [
         "KhaozEngine.Tests.Catalog.AzureBlob.AzureBlobPackStoreLiveTests.A_live_container_round_trips_a_chunk_and_a_delete",
@@ -193,6 +195,7 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Server.Tests",
       "reason": "set KE_CATALOG_SQLSERVER to run",
       "methods": [
         "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogNonmutatingOpenTests.ConflictingStoredIdOrKeyIsRefusedWithoutChangingRows",
@@ -321,6 +324,7 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Server.Tests",
       "reason": "set KE_COMMERCE_SQLSERVER to run",
       "methods": [
         "KhaozEngine.Tests.Commerce.SqlServerWalletStoreBootstrapTests.A_widening_failure_rolls_back_prior_tables_and_indexes_and_releases_the_lock",
@@ -343,12 +347,14 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Render.Tests",
       "reason": "The running backend is vulkan-native, so this Direct3D 11 timestamp guarantee does not apply.",
       "methods": [
         "KhaozEngine.Tests.Gpu.D3D11TimestampTests.FeatureLevel10OrAboveGuaranteesNativeTimestampBatch"
       ]
     },
     {
+      "assembly": "KhaozEngine.Render.Tests",
       "reason": "the VulkanNative device reports SupportedMsaaSampleCounts = One, without the 4 this test asks for, so AntiAliasing.ResolveFor would downgrade the request and the test would measure a different sample count",
       "provider": "candidate",
       "requires_missing_msaa": true,
@@ -367,12 +373,14 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Game.Tests",
       "reason": "measurement, not an assertion: see the procedure above, it needs an engine edit to mean anything",
       "methods": [
         "KhaozEngine.Tests.Locomotion.WallContactOwnColumnTests.The_perturbation_control_for_every_sensitivity_claim_in_this_chain"
       ]
     },
     {
+      "assembly": "KhaozEngine.Audio.Tests",
       "reason": "set KE_AUDIO_DEVICE_TESTS=1 to run tests against the real audio output device",
       "methods": [
         "KhaozEngine.Tests.OpenAlDeviceReopenTests.AReopenKeepsSourcesAndBuffersAndAQueuedStreamKeepsPlaying",
@@ -381,6 +389,7 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Server.Tests",
       "reason": "set KE_SQLSERVER_TEST_CONNSTRING to run SQL Server world-store conformance",
       "methods": [
         "KhaozEngine.Tests.WorldStore.Journal.MutationJournalCompactionTests.Sql_server_snapshot_prune_and_retry_horizon_are_independent",

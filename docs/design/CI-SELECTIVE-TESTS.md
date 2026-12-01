@@ -209,7 +209,9 @@ requires a passing receipt, which reconciles discovery, execution and GPU host p
 joins each suite validation pump to its native instance, messenger and devices, checking the
 layer, sync feature, messenger mode, error and validation subscription and teardown. Deliberate
 support probes, pre-device creation refusals and validation fixtures have distinct audit purposes.
-Serial discovery keeps each test list with its own assembly. Consumer-shaped WorldMap GUI tests
+The discovery inventory preserves full xUnit names and case IDs before the adapter clips names for
+display. Serializable theory arguments expose each expected row before execution. Skip approvals
+match the exact assembly, method and reason. Consumer-shaped WorldMap GUI tests
 run on stock registration in both arms and appear as control-only outcomes. The receipt reports
 known stock validation findings with the filed issue, test and exact VUID. The cap and callback
 counts keep other validation errors failing the check. Comparison inventories exclude tests

@@ -1411,7 +1411,7 @@ jobs:
             local filter="$suite_filter"
             if [ -n "$KE_VULKAN_SUITE_EVIDENCE" ]; then
               filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$filter") || return
-              KE_VULKAN_SUITE_EVIDENCE='' dotnet test "$@" -c Release --no-build -m:1 "${build_args[@]}" --filter "$filter" --list-tests >> TestResults/vulkan-discovery.log 2>&1 || return
+              sh scripts/vulkan-suite-discover.sh TestResults/vulkan-discovery.jsonl "$filter" "$@" "${build_args[@]}" || return
             fi
             dotnet test "$@" -c Release --no-build "${build_args[@]}" --filter "$filter" --blame --results-directory "$PWD/TestResults" "${logger_args[@]}" "${extra_args[@]}" 2>&1 | tee -a TestResults/suite-output.log
           }
@@ -1478,14 +1478,13 @@ jobs:
           filter='Category=Native&VulkanFixture!=Required&FullyQualifiedName!~CandidateNativeAssetRefusals'
           results=TestResults/vulkan-native-contracts
           mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"
-          KE_VULKAN_SUITE_EVIDENCE='' dotnet test "$project" -c Release --no-build \
-            --filter "$filter" --list-tests > "$results/discovery.log"
+          sh scripts/vulkan-suite-discover.sh "$results/discovery.jsonl" "$filter" "$project"
           outcome=0
           dotnet test "$project" -c Release --no-build --filter "$filter" \
             --logger trx --results-directory "$results" || outcome=$?
           python3 scripts/vulkan-suite-evidence.py check candidate "$KE_VULKAN_SUITE_EVIDENCE" "$results" \
             "$results/receipt.json" --scope contracts --validation strict --library "$VULKAN_SUITE_NATIVE" \
-            --discovery "$results/discovery.log"
+            --discovery "$results/discovery.jsonl"
           exit "$outcome"
 
       - name: Validate the Vulkan suite receipt
@@ -1500,7 +1499,7 @@ jobs:
           if [ "$PROVIDER" = candidate ]; then library=(--library "$VULKAN_SUITE_NATIVE"); fi
           python3 scripts/vulkan-suite-evidence.py check "$PROVIDER" TestResults/vulkan-observations TestResults \
             TestResults/vulkan-suite.json --validation strict --scope "$SCOPE" \
-            --discovery TestResults/vulkan-discovery.log "${library[@]}"
+            --discovery TestResults/vulkan-discovery.jsonl "${library[@]}"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always() && matrix.vulkanEvidence
@@ -1508,7 +1507,7 @@ jobs:
           name: vulkan-suite-strict${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: |
             TestResults/vulkan-suite.json
-            TestResults/vulkan-discovery.log
+            TestResults/vulkan-discovery.jsonl
             TestResults/vulkan-observations
             TestResults/vulkan-native-contracts
             TestResults/vulkan-probe
@@ -2072,7 +2071,7 @@ jobs:
           filter='(FullyQualifiedName~Golden|FullyQualifiedName~Compute|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic'
           if [ "$VULKAN_SUITE" = 1 ]; then
             filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$filter")
-            KE_VULKAN_SUITE_EVIDENCE='' dotnet test -c Release --no-build -m:1 --filter "$filter" --list-tests > TestResults/vulkan-discovery.log 2>&1
+            sh scripts/vulkan-suite-discover.sh TestResults/vulkan-discovery.jsonl "$filter" || exit $?
           fi
           dotnet test -c Release --no-build --filter "$filter" --blame --results-directory TestResults --logger "console;verbosity=detailed" "${logger[@]}" 2>&1 | tee TestResults/sync-validation.log
         shell: bash
@@ -2088,7 +2087,7 @@ jobs:
           if [ "$PROVIDER" = candidate ]; then library=(--library "$VULKAN_SUITE_NATIVE"); fi
           python3 scripts/vulkan-suite-evidence.py check "$PROVIDER" TestResults/vulkan-observations TestResults \
             TestResults/vulkan-suite.json --validation sync --scope sync \
-            --discovery TestResults/vulkan-discovery.log "${library[@]}"
+            --discovery TestResults/vulkan-discovery.jsonl "${library[@]}"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always() && matrix.vulkanEvidence
@@ -2096,7 +2095,7 @@ jobs:
           name: vulkan-suite-sync${{ matrix.providerSuffix }}
           path: |
             TestResults/vulkan-suite.json
-            TestResults/vulkan-discovery.log
+            TestResults/vulkan-discovery.jsonl
             TestResults/vulkan-observations
             TestResults/vulkan-probe
             TestResults/*.trx

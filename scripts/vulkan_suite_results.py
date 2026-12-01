@@ -51,24 +51,3 @@ def reconcile(expected, rows):
             "unexpected": sorted((actual - expected).elements()),
             "non_unique_executions": sorted(identity or "" for identity, count in executions.items()
                                             if not identity or count != 1)}
-
-
-def classify(rows):
-    refusals, unattributed = [], []
-    for result in rows:
-        boundaries = result["boundary"]
-        identity = {"assembly": result["assembly"], "test": result["test"]}
-        if result["outcome"] != "Failed":
-            if boundaries:
-                unattributed.append({**identity, "issue": "BOUNDARY_ON_NONFAILURE"})
-            continue
-        if len(boundaries) != 1:
-            issue = "AMBIGUOUS_FAILURE_BOUNDARY" if boundaries else "UNMATCHED_FAILURE"
-            unattributed.append({**identity, "issue": issue})
-            continue
-        for entry in json.loads(boundaries[0]):
-            if "reason" in entry:
-                refusals.append({**identity, **entry})
-            else:
-                unattributed.append({**identity, "issue": "UNCLASSIFIED_EXCEPTION", "type": entry["type"]})
-    return refusals, unattributed

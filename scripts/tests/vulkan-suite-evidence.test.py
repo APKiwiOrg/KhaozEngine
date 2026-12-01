@@ -344,6 +344,35 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual([{"assembly": self.ASSEMBLY, "test": "Example.Escaping", **refusal}], result["refusals"])
         self.assertEqual([], result["unattributed_failures"])
 
+    def test_each_failure_reports_its_first_blocking_family_and_wrapper_chain(self):
+        self.roster["parity_families"] = [
+            {"family": "frame-boundary", "owner": "S2 cut 3", "reason": ["CandidateFeatureUnavailable"],
+             "operation": ["Present"], "feature": ["Present"]},
+            {"family": "textures-msaa", "owner": "S4", "reason": ["CandidateFeatureUnavailable"],
+             "operation": ["CreateTexture"]},
+        ]
+        self.inventory.extend(("Example.Water(fixture: 0)", "Example.Water(fixture: 1)", "Example.Map", "Example.Assertion"))
+        frame = {"type": "KhaozEngine.Gpu.Vulkan.VulkanFeatureException", "reason": "CandidateFeatureUnavailable",
+                 "call": "Present", "identifiers": {"FeatureName": "Present"},
+                 "wrappers": ["System.InvalidOperationException"]}
+        texture = {**frame, "call": "CreateTexture", "identifiers": {"FeatureName": "CreateTexture"},
+                   "wrappers": ["KhaozEngine.MapEdit.MapRenderException"]}
+        for value in (0, 1):
+            self.row(f"Example.Water(fixture: {value})", "Failed", method="Example.Water",
+                     boundary="KE_VULKAN_FAILURE " + json.dumps([frame, texture]))
+        self.row("Example.Map", "Failed", boundary="KE_VULKAN_FAILURE " + json.dumps([texture]))
+        self.row("Example.Assertion", "Failed", boundary='KE_VULKAN_FAILURE [{"type":"Xunit.Sdk.TrueException"}]')
+        result = self.receipt()
+        self.assertEqual([], result["problems"])
+        self.assertEqual(4, result["outcomes"]["Failed"])
+        self.assertEqual({"frame-boundary": 2, "textures-msaa": 1, "unattributed": 1}, result["parity_family_counts"])
+        self.assertEqual({"S2 cut 3": 2, "S4": 1, "unattributed": 1}, result["parity_owner_counts"])
+        actual = {row["test"]: row for row in result["failure_attribution"]}
+        self.assertEqual(frame, actual["Example.Water(fixture: 0)"]["first_refusal"])
+        self.assertEqual(texture, actual["Example.Map"]["first_refusal"])
+        self.assertIsNone(actual["Example.Assertion"]["first_refusal"])
+        self.assertEqual(4, len({row["execution"] for row in actual.values()}))
+
     def test_unmatched_and_ambiguous_failures_are_retained(self):
         self.inventory.extend(("Example.Unmatched", "Example.Ambiguous"))
         self.row("Example.Unmatched", "Failed")

@@ -13,7 +13,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vulkan_suite_findings import validation_findings
 from vulkan_suite_lifecycle import SUITE, check_lifecycle
-from vulkan_suite_results import classify, discoveries, reconcile, result_rows
+from vulkan_suite_attribution import classify
+from vulkan_suite_results import discoveries, reconcile, result_rows
 
 PROVIDERS = {
     "control": ("VulkanBackendProvider", "VulkanGpuDevice"),
@@ -142,13 +143,17 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
         devices, rows, provider, roster.get("known_control_findings", []))
     if errors:
         problems.append("VALIDATION_ERRORS")
-    refusals, unattributed = classify(rows)
+    rules = roster.get("parity_families", []) if provider == "candidate" else []
+    refusals, unattributed, failures = classify(rows, rules)
     return {"provider": provider, "devices": devices, "control_only_hosts": consumer_hosts, "discovered": sum(inventory.values()),
             "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals), "census": census,
             "required_capabilities": {"completion_fences": True, "sample_mask": 5 if provider == "control" else 1},
             "unproven_result_hosts": missing_hosts, "missing_required": missing, "skipped": skipped, "unexpected_skips": unexpected,
             "validation_errors": errors, "expected_validation_errors": expected_errors,
             "known_control_findings": findings, "refusals": refusals, "unattributed_failures": unattributed,
+            "failure_attribution": failures,
+            "parity_family_counts": dict(Counter(row["family"] for row in failures)),
+            "parity_owner_counts": dict(Counter(row["owner"] for row in failures)),
             "problems": sorted(set(problems))}
 
 
@@ -185,6 +190,8 @@ def main():
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(f"Vulkan {args.provider} {args.validation}: {result['outcomes']}, "
           f"{result['validation_errors']} errors, {len(result['refusals'])} classified refusals")
+    if args.provider == "candidate":
+        print(f"Parity families {result['parity_family_counts']}, owners {result['parity_owner_counts']}")
     for problem in result["problems"]:
         print(f"::error::{problem}")
     return bool(result["problems"])

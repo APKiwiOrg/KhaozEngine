@@ -214,7 +214,9 @@ display. Serializable theory arguments expose each expected row before execution
 match the exact assembly, method and reason. Consumer-shaped WorldMap GUI tests
 run on stock registration in both arms and appear as control-only outcomes. The receipt reports
 known stock validation findings with the filed issue, test and exact VUID. The cap and callback
-counts keep other validation errors failing the check. Comparison inventories exclude tests
+counts keep other validation errors failing the check. The candidate receipt records the first
+typed refusal, its wrapper chain and the parity family and owner from the roster. Failed tests
+without a matching refusal remain visible. Comparison inventories exclude tests
 requiring a separate Vulkan fixture. Full candidate dispatches produce a separate census for the fixture-free native
 contracts. The short Product CI textured gate and change-based selection continue independently.
 

@@ -570,8 +570,11 @@ control-only. The comparison roster names required GPU facts and exact assembly,
 reason triples for permitted skips, including the candidate's 4x MSAA skips. A filed control
 validation finding is reported against its issue only for the named test and VUID within the recorded
 count limit. An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
-census fails the receipt and the shard check. Typed refusals come from the exception at the failed test boundary. Unattributed failures
-remain visible in the receipt.
+census fails the receipt and the shard check. The failed test boundary preserves typed refusals
+through exception wrappers and MapEditor render results. Each candidate failure records its first
+typed refusal and wrapper chain. Ordered roster rules match the operation, reason, feature and
+caller to a parity family and owner. The receipt counts both and lists failures with no match as
+unattributed. Attribution leaves test and validation outcomes intact.
 
 Comparison discovery and execution omit `VulkanFixture=Required` cases. Their separate fixture
 jobs retain those tests. Only the full candidate dispatch runs the additional fixture-free native contracts. Their discovery

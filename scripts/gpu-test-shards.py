@@ -372,18 +372,36 @@ def cmd_expand(_args):
     event = os.environ.get("EVENT", "")
     bake = os.environ.get("BAKE", "") == "true"
     render_filter = os.environ.get("RENDER_FILTER", "")
-    entries, summaries = [], []
+    selection = os.environ.get("VULKAN_IMPLEMENTATION", "control") if event == "workflow_dispatch" else "control"
+    if selection not in ("control", "candidate", "both"):
+        fail(f"unsupported Vulkan implementation: {selection}")
+    if bake and selection != "control":
+        fail("The C++ candidate compares against the checked-in Vulkan golden family")
+    compare = event == "workflow_dispatch" and not bake and (
+        selection != "control" or os.environ.get("WANT") == "vulkan-native")
+    entries, summaries, sync = [], [], []
     for leg in legs:
-        sharded = (leg["backend"] in RENDER_SLICES and full_suite_trigger(leg, event)
-                   and event in SHARD_EVENTS and not bake and not render_filter)
-        if not sharded:
-            entries.append(dict(leg, shard="", primary="1"))
-            continue
-        summaries.append({"os": leg["os"], "backend": leg["backend"]})
-        for shard in shards(leg["backend"]):
-            entries.append(dict(leg, shard=shard, primary="1" if shard == REST else ""))
+        vulkan = leg["backend"] == "vulkan-native"
+        providers = (["control", "candidate"] if selection == "both" else [selection]) if vulkan else [""]
+        for provider in providers:
+            evidence = vulkan and compare
+            row = dict(leg, provider=provider, vulkanEvidence=evidence,
+                       providerSuffix=f"-{provider}" if evidence else "")
+            if vulkan and event in SHARD_EVENTS and not bake:
+                sync.append(row)
+            sharded = (leg["backend"] in RENDER_SLICES and full_suite_trigger(leg, event)
+                       and event in SHARD_EVENTS and not bake and not render_filter)
+            if not sharded:
+                entries.append(dict(row, shard="", primary="1"))
+                continue
+            summaries.append({key: row[key] for key in ("os", "backend", "providerSuffix")})
+            for shard in shards(leg["backend"]):
+                entries.append(dict(row, shard=shard, primary="1" if shard == REST else ""))
     print(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}")
     print(f"sharded={json.dumps(summaries, separators=(',', ':'))}")
+    print(f"sync={json.dumps(sync, separators=(',', ':'))}")
+    candidate = any(entry["provider"] == "candidate" for entry in entries)
+    print(f"candidate={'true' if candidate else 'false'}")
     for entry in entries:
         label = entry["backend"] + (f" / {entry['shard']}" if entry["shard"] else "")
         print(f"  job: {entry['os']} / {label}", file=sys.stderr)

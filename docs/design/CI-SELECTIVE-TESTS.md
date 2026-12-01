@@ -200,6 +200,12 @@ Vulkan one-device-at-a-time serialization is now per-assembly only, so Render.Te
 MapEditor.Tests device work can overlap on the full path. The first full dispatch over the split
 (run 29636574022) passed all three legs, so the overlap is tolerated so far, tracked as lead #218.
 
+Manual Vulkan runs can also select `control`, `candidate` or `both` with `vulkanImplementation`.
+The provider tag partitions the strict shards, sync subset and artifacts. Candidate rows stage
+a native library from a verified same-repository Product CI stage whose recipe and native
+inputs match the checkout. This dispatch lane reports parity separately from Product CI and
+leaves its short textured gate and change-based selection in place.
+
 ## Decision 7: a tag run reuses the hosted pre-tag gate
 
 Added 2026-10-17. The release ritual dispatches `ci` on `main` at the release commit as the hosted

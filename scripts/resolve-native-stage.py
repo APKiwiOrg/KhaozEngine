@@ -129,7 +129,7 @@ def same_repository(metadata):
 
 
 def matches_run(metadata, run):
-    expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": "pull_request",
+    expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": run["event"],
                 "path": f".github/workflows/{WORKFLOW}", "status": "completed", "conclusion": "success"}
     return all(metadata.get(key) == value for key, value in expected.items()) and same_repository(metadata)
 
@@ -333,7 +333,7 @@ def named_stage_inputs(run, scratch, native_inputs):
     return match
 
 
-def hosted_stage(cache, domains, source):
+def hosted_stage(cache, domains, source, *, verify_repository=False):
     for run in successful_runs():
         if not trusted_run(run):
             continue
@@ -343,6 +343,8 @@ def hosted_stage(cache, domains, source):
         with tempfile.TemporaryDirectory(prefix=".stage-", dir=cache.parent) as temp:
             scratch = Path(temp)
             try:
+                if verify_repository and not pull_request and not matches_run(github_object(f"actions/runs/{run_id}"), run):
+                    continue
                 collect = pr_stage_inputs if pull_request else named_stage_inputs
                 match = collect(run, scratch, source["native_inputs"])
                 if match is None:
@@ -369,11 +371,14 @@ def hosted_stage(cache, domains, source):
     raise StageUnavailable(f"No successful Product CI run has an available stage for {source['native_inputs']}.")
 
 
-def resolve(explicit):
+def resolve(explicit, *, hosted_only=False):
     source = pack_source_identity()
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
     ).strip())
+    if hosted_only:
+        destination = Path(tempfile.mkdtemp(prefix="verified-native-stage-")) / "stage"
+        return hosted_stage(destination, domains, source, verify_repository=True)
     if explicit:
         return check_stage(Path(explicit).resolve(strict=True), domains, source)
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -388,14 +393,16 @@ def resolve(explicit):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--explicit-only", action="store_true", help="Require KHAOZ_NATIVE_STAGE")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--hosted-only", action="store_true", help="Resolve a fresh same-repository Product CI stage")
+    mode.add_argument("--explicit-only", action="store_true", help="Require KHAOZ_NATIVE_STAGE")
     args = parser.parse_args()
     explicit = os.environ.get("KHAOZ_NATIVE_STAGE")
     if args.explicit_only and not explicit:
         print("native-stage: set KHAOZ_NATIVE_STAGE to a verified four-RID stage.", file=sys.stderr)
         return 20
     try:
-        print(resolve(explicit))
+        print(resolve(explicit, hosted_only=args.hosted_only))
     except StageUnavailable as error:
         print(f"native-stage: {error}", file=sys.stderr)
         print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)

@@ -543,10 +543,24 @@ for the same pull request. A rerun uses its own group, and each main push has a 
 The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
 tiers. The matrix reports its own result independently of Product CI.
 
+For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.
+The default is `control`. Pushes, pull requests and the schedule use the managed control.
+Set `legs=vulkan-native` for a control-only dispatch with comparison evidence. An all-leg
+control dispatch keeps the stock setup. Dispatch comparisons pin the same lavapipe packages and adapter in both implementations.
+They run in separate processes against the `vulkan-native` goldens and each gets the strict
+shards and the sync subset. Candidate comparisons require a verified Product CI native stage
+for the committed native inputs. Golden bakes use the control.
+
+The `vulkan-suite-*` artifacts contain the actual provider and device, native SHA-256, adapter
+and package versions, discovery and TRX results, skip reasons, validation error counts and
+typed failures. The candidate's current lack of 4x MSAA is recorded as an expected skip.
+Provider substitution, an empty selector, a disarmed validation layer and unexpected
+reference capability skips fail the comparison.
+
 For diagnosis, a dispatch may set `renderTestFilter` to a vstest filter. That targets only
 `KhaozEngine.Render.Tests` on the selected native legs while retaining their compiler and validation steps.
 Filtered dispatches retain detailed output from passing tests on every leg in the
-`filtered-render-measurements-<backend>` artifact, so per-device figures remain available on Windows too.
+`filtered-render-measurements-<backend>` artifact, with the provider suffix on Vulkan comparisons, so per-device figures remain available on Windows too.
 Leave it empty for release verification and the standard full-suite policy. The filter is passed through
 a quoted environment value, never interpolated into shell source.
 

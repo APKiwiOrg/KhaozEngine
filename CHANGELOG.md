@@ -18,6 +18,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Shader programs](docs/SHADERS.md#silhouettes-and-target-outlines)
 - Beams, overlay meshes, textured billboards and trails retain shader sets for GPU retirement if a later
   shader acquisition fails and the immediate rollback release throws.
+- Water, the ocean FFT, models and particles keep resources that may still have pending GPU setup when a
+  rollback or teardown drain fails, and release them through their owner's retirement queue after a later
+  successful drain. A failed constructor releases everything on a retirement queue it created, and scene
+  teardown hands its drain result to water.
+  [Resource creation failures](docs/RENDER-PIPELINE.md#render-resource-creation-failures)
 - Width-bounded swing guides form a collision sheet from their roots to their virtual tips. Capsules and
   lower-layer chains can contact the cloth between guides. A detected crossing keeps its opening side
   while the row solves guide lengths and local contact. [Attachment motion](docs/design/ATTACHMENT-MOTION-DESIGN.md)

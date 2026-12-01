@@ -8,6 +8,7 @@ target_compile_definitions(khaoz_native_gpu_deps PUBLIC
 target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
+    shader_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/adapter.cpp vulkan/device.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/validation.cpp
@@ -22,7 +23,16 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/texture_mipmaps.cpp)
 
 if(BUILD_TESTING)
-    target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp)
+    target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
+        ../../tests/test_gpu_shader_contract.cpp)
+    foreach(case ComputeProgramChecksSize ComputeProgramChecksVersion GraphicsProgramChecksSize GraphicsProgramChecksVersion
+        ShaderPayloadChecksSize ShaderPayloadChecksVersion ShaderBindingChecksSize ShaderBindingChecksVersion
+        ComputeProgramRejectsTheWrongStage ComputeProgramIdentifiesTheZeroWorkgroupAxis
+        ProgramRejectsTheWrongMetalNamespace ShaderPayloadRejectsAnOverlongEntryPoint
+        ComputeProgramRoutesTheTypedRequest GraphicsProgramRoutesTheTypedFragment)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuShaderContract "--test-case=${case}")
+    endforeach()
     target_link_libraries(khaoz_native_tests PRIVATE khaoz_native_gpu_deps Threads::Threads)
     foreach(case DescriptorSetAndResourcesRetireWithRecording RevokedPipelineRetiresWithItsRecording
         RetiringASetLeavesQueueOperationsAvailable

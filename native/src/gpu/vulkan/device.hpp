@@ -3,6 +3,7 @@
 #include "descriptor_pools.hpp"
 #include "framebuffer.hpp"
 #include "geometry_bindings.hpp"
+#include "gpu/shader_backend.hpp"
 #include "graphics_draw_state.hpp"
 #include "graphics_pipeline.hpp"
 #include "image_layout_tracker.hpp"
@@ -111,10 +112,12 @@ struct fence {
     uint64_t completion{};
 };
 
-class device {
+class device final : public gpu::backend_device {
   public:
     device();
-    ~device();
+    ~device() override;
+    gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::vulkan; }
+    void require_call(khaoz_gpu_handle owner) override;
     device(const device&) = delete;
     device& operator=(const device&) = delete;
 

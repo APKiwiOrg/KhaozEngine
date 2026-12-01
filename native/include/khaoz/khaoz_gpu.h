@@ -136,7 +136,17 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_VALIDATION_REENTRY = 87,
     /* The device cannot execute this operation. No Vulkan result is attached. */
     KHAOZ_GPU_REASON_DEVICE_STATE = 88,
-    KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT = 89
+    KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT = 89,
+    /* shader_stage: supplied stage bits. */
+    KHAOZ_GPU_REASON_SHADER_STAGE = 90,
+    /* shader_stage: owning stage, invalid_value: payload kind. */
+    KHAOZ_GPU_REASON_SHADER_PAYLOAD = 91,
+    /* shader_stage: owning stage, invalid_value: entry name size in bytes. */
+    KHAOZ_GPU_REASON_SHADER_ENTRY_POINT = 92,
+    /* expected_owner: logical set, binding: slot, shader_stage: visibility, actual_kind: resource kind. */
+    KHAOZ_GPU_REASON_SHADER_BINDING = 93,
+    /* shader_stage: compute, binding: zero-based axis, invalid_value: requested dimension. */
+    KHAOZ_GPU_REASON_WORKGROUP_DIMENSION = 94
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -170,7 +180,8 @@ enum khaoz_gpu_kind {
     KHAOZ_GPU_KIND_RESOURCE_LAYOUT = 8,
     KHAOZ_GPU_KIND_RESOURCE_SET = 9,
     KHAOZ_GPU_KIND_GRAPHICS_PIPELINE = 10,
-    KHAOZ_GPU_KIND_FRAMEBUFFER = 11
+    KHAOZ_GPU_KIND_FRAMEBUFFER = 11,
+    KHAOZ_GPU_KIND_COMPUTE_PROGRAM = 12
 };
 
 enum khaoz_gpu_buffer_usage {
@@ -418,6 +429,59 @@ typedef struct khaoz_gpu_shader_program_desc {
     uint32_t binding_count;
 } khaoz_gpu_shader_program_desc;
 
+enum khaoz_gpu_shader_payload_kind { KHAOZ_GPU_SHADER_PAYLOAD_SPIRV = 1, KHAOZ_GPU_SHADER_PAYLOAD_MSL = 2 };
+
+enum khaoz_gpu_metal_namespace {
+    KHAOZ_GPU_METAL_NAMESPACE_BUFFER = 0,
+    KHAOZ_GPU_METAL_NAMESPACE_TEXTURE = 1,
+    KHAOZ_GPU_METAL_NAMESPACE_SAMPLER = 2
+};
+
+#define KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES 255u
+
+typedef struct khaoz_gpu_shader_payload {
+    uint32_t size;
+    uint32_t version;
+    uint32_t stage;
+    uint32_t kind;
+    const void* bytes;
+    const char* entry_point;
+    uint32_t byte_count;
+    uint32_t entry_point_bytes;
+    uint32_t precise_math; /* 0 or 1. SPIR-V must already declare the requested policy. */
+} khaoz_gpu_shader_payload;
+
+typedef struct khaoz_gpu_shader_binding_v2 {
+    uint32_t size;
+    uint32_t version;
+    uint32_t set;
+    uint32_t binding;
+    uint32_t kind;
+    uint32_t stages;
+    uint32_t metal_index;
+    uint32_t metal_namespace;
+} khaoz_gpu_shader_binding_v2;
+
+typedef struct khaoz_gpu_compute_program_desc {
+    uint32_t size;
+    uint32_t version;
+    const khaoz_gpu_shader_payload* shader;
+    const khaoz_gpu_shader_binding_v2* bindings;
+    uint32_t binding_count;
+    uint32_t workgroup_x;
+    uint32_t workgroup_y;
+    uint32_t workgroup_z;
+} khaoz_gpu_compute_program_desc;
+
+typedef struct khaoz_gpu_graphics_program_desc {
+    uint32_t size;
+    uint32_t version;
+    const khaoz_gpu_shader_payload* vertex;
+    const khaoz_gpu_shader_payload* fragment;
+    const khaoz_gpu_shader_binding_v2* bindings;
+    uint32_t binding_count;
+} khaoz_gpu_graphics_program_desc;
+
 typedef struct khaoz_gpu_resource_layout_element {
     uint32_t size;
     uint32_t version;
@@ -634,6 +698,15 @@ typedef struct khaoz_gpu_draw_indexed_desc {
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* desc, khaoz_gpu_handle* device,
                                                           khaoz_gpu_refusal* refusal);
+/* Stage payload, entry name and binding spans are borrowed only for the call. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_compute_program_create(khaoz_gpu_handle device,
+                                                                   const khaoz_gpu_compute_program_desc* desc,
+                                                                   khaoz_gpu_handle* program,
+                                                                   khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_program_create(khaoz_gpu_handle device,
+                                                                    const khaoz_gpu_graphics_program_desc* desc,
+                                                                    khaoz_gpu_handle* program,
+                                                                    khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle device,
                                                                      const khaoz_gpu_graphics_pipeline_desc* desc,
                                                                      khaoz_gpu_handle* pipeline,

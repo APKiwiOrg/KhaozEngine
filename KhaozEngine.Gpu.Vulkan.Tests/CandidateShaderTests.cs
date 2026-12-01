@@ -88,6 +88,23 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
+    [NativeTheory]
+    [InlineData(4)]
+    [InlineData(21)]
+    public void CompiledComputeReportsMalformedSpirvBeforeCapabilityRefusal(int length)
+    {
+        using var device = Open();
+        var stage = new GpuShaderStageCode("compute", new byte[length], "", "");
+        var program = new GpuComputeProgram("malformed-compute", "", stage, [], 1, 1, 1);
+
+        var error = Assert.Throws<ShaderValidationArgumentException>(() => device.Factory.CreateComputeShader(program));
+
+        Assert.Equal(ShaderValidationRefusal.SpirvLengthInvalid, error.Reason);
+        Assert.Equal(length, error.ByteLength);
+        Assert.Equal(sizeof(uint), error.WordBytes);
+        AssertValidated(device);
+    }
+
     static GpuShaderRequest ObserveShaderRequest(Action create)
     {
         var requests = new List<GpuShaderRequest>();

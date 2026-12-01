@@ -62,6 +62,8 @@ REQUIRED = {
             "RefusedLegacyShaderRequestsRemainObservable(compute: False)",
             "RefusedLegacyShaderRequestsRemainObservable(compute: True)",
             "RefusedCompiledComputeRequestRemainsObservable",
+            "CompiledComputeReportsMalformedSpirvBeforeCapabilityRefusal(length: 4)",
+            "CompiledComputeReportsMalformedSpirvBeforeCapabilityRefusal(length: 21)",
             'CompiledGraphicsRejectsMalformedStage(length: 4, stage: "vertex")',
             'CompiledGraphicsRejectsMalformedStage(length: 21, stage: "fragment")',
             "BufferUploadAndReadbackUseTheCompletionFence",

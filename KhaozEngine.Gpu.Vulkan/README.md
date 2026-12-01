@@ -1967,6 +1967,10 @@ refused legacy attempts at candidate factory ingress, so the textured scene's bu
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
+Compiled compute requests reach the shared native shader contract for payload validation.
+The candidate reports `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` for a well-formed
+request, with its program and variant identifiers. Compute capability remains disabled.
+
 A candidate write map waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.
 The managed Vulkan write map has no GPU wait, so callers using it must avoid overlapping

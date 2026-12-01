@@ -102,13 +102,7 @@ internal static unsafe class CppGpuCall
     static VulkanResultException DeviceState(string operation, string message)
         => new(VulkanResultRefusal.CandidateDeviceFaulted, message) { Call = operation };
 
-    internal static string Message(string operation)
-    {
-        const int capacity = 2048;
-        sbyte* data = stackalloc sbyte[capacity];
-        KhaozNative.khaoz_last_error_message(data, capacity);
-        return $"{operation}: {Marshal.PtrToStringUTF8((nint)data)}";
-    }
+    internal static string Message(string operation) => NativeGpuApi.Message(operation);
 
     internal static GpuResourceOwnershipDisposedException Disposed(string operation, string kind, string message)
         => new(GpuResourceOwnershipRefusal.NativeHandleReleased, kind, message)
@@ -129,6 +123,7 @@ internal static unsafe class CppGpuCall
         khaoz_gpu_kind.KHAOZ_GPU_KIND_TEXTURE => "texture",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_SAMPLER => "sampler",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_SHADER_PROGRAM => "shader program",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_COMPUTE_PROGRAM => "compute program",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_RESOURCE_LAYOUT => "resource layout",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_RESOURCE_SET => "resource set",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_GRAPHICS_PIPELINE => "graphics pipeline",

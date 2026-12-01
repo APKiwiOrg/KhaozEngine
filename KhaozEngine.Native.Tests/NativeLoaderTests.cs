@@ -275,6 +275,41 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_draw_indexed_desc.first_index),
                 nameof(khaoz_gpu_draw_indexed_desc.vertex_offset),
                 nameof(khaoz_gpu_draw_indexed_desc.first_instance)]);
+            CheckGpuLayout<khaoz_gpu_shader_payload>(native, ref member,
+                [nameof(khaoz_gpu_shader_payload.size),
+                 nameof(khaoz_gpu_shader_payload.version),
+                 nameof(khaoz_gpu_shader_payload.stage),
+                 nameof(khaoz_gpu_shader_payload.kind),
+                 nameof(khaoz_gpu_shader_payload.bytes),
+                 nameof(khaoz_gpu_shader_payload.entry_point),
+                 nameof(khaoz_gpu_shader_payload.byte_count),
+                 nameof(khaoz_gpu_shader_payload.entry_point_bytes),
+                 nameof(khaoz_gpu_shader_payload.precise_math)]);
+            CheckGpuLayout<khaoz_gpu_shader_binding_v2>(native, ref member,
+                [nameof(khaoz_gpu_shader_binding_v2.size),
+                 nameof(khaoz_gpu_shader_binding_v2.version),
+                 nameof(khaoz_gpu_shader_binding_v2.set),
+                 nameof(khaoz_gpu_shader_binding_v2.binding),
+                 nameof(khaoz_gpu_shader_binding_v2.kind),
+                 nameof(khaoz_gpu_shader_binding_v2.stages),
+                 nameof(khaoz_gpu_shader_binding_v2.metal_index),
+                 nameof(khaoz_gpu_shader_binding_v2.metal_namespace)]);
+            CheckGpuLayout<khaoz_gpu_compute_program_desc>(native, ref member,
+                [nameof(khaoz_gpu_compute_program_desc.size),
+                 nameof(khaoz_gpu_compute_program_desc.version),
+                 nameof(khaoz_gpu_compute_program_desc.shader),
+                 nameof(khaoz_gpu_compute_program_desc.bindings),
+                 nameof(khaoz_gpu_compute_program_desc.binding_count),
+                 nameof(khaoz_gpu_compute_program_desc.workgroup_x),
+                 nameof(khaoz_gpu_compute_program_desc.workgroup_y),
+                 nameof(khaoz_gpu_compute_program_desc.workgroup_z)]);
+            CheckGpuLayout<khaoz_gpu_graphics_program_desc>(native, ref member,
+                [nameof(khaoz_gpu_graphics_program_desc.size),
+                 nameof(khaoz_gpu_graphics_program_desc.version),
+                 nameof(khaoz_gpu_graphics_program_desc.vertex),
+                 nameof(khaoz_gpu_graphics_program_desc.fragment),
+                 nameof(khaoz_gpu_graphics_program_desc.bindings),
+                 nameof(khaoz_gpu_graphics_program_desc.binding_count)]);
             Assert.Equal(0u, native(member));
         }
         finally
@@ -398,10 +433,10 @@ public sealed class NativeLoaderTests
                 AssertRefused(NativeProbeStatus.LoadFailed, null);
                 break;
             case "stale":
-                AssertRefused(NativeProbeStatus.AbiMismatch, 5u);
+                AssertRefused(NativeProbeStatus.AbiMismatch, KhaozNative.KHAOZ_NATIVE_ABI_VERSION - 1u);
                 break;
             case "missing-export":
-                AssertRefused(NativeProbeStatus.MissingExport, 6u);
+                AssertRefused(NativeProbeStatus.MissingExport, KhaozNative.KHAOZ_NATIVE_ABI_VERSION);
                 break;
             case "missing-abi":
                 AssertRefused(NativeProbeStatus.MissingExport, null);
@@ -420,8 +455,8 @@ public sealed class NativeLoaderTests
                 NativeTestGateProbe.VerifyDeferred(args[1], args[0] == "native-deferred-ready").GetAwaiter().GetResult();
                 break;
             case "current":
-                Assert.Equal(6u, KhaozNative.khaoz_native_abi_version());
-                Assert.Equal(new(NativeProbeStatus.Ready, RuntimeInformation.RuntimeIdentifier, 6u, 6u), NativeLibraryGate.Probe());
+                Assert.Equal(KhaozNative.KHAOZ_NATIVE_ABI_VERSION, KhaozNative.khaoz_native_abi_version());
+                Assert.Equal(new(NativeProbeStatus.Ready, RuntimeInformation.RuntimeIdentifier, KhaozNative.KHAOZ_NATIVE_ABI_VERSION, KhaozNative.KHAOZ_NATIVE_ABI_VERSION), NativeLibraryGate.Probe());
                 Assert.NotEqual(nint.Zero, NativeLibraryGate.Require());
                 byte initial = 1;
                 Assert.Equal(0u, KhaozNative.khaoz_last_error_message((sbyte*)&initial, 1u));
@@ -438,7 +473,7 @@ public sealed class NativeLoaderTests
     {
         var importFailure = Assert.Throws<NativeLibraryUnavailableException>(() => KhaozNative.khaoz_native_abi_version());
         var explicitFailure = Assert.Throws<NativeLibraryUnavailableException>(() => NativeLibraryGate.Require());
-        Assert.Equal(new(reason, RuntimeInformation.RuntimeIdentifier, 6u, actualAbi), NativeLibraryGate.Probe());
+        Assert.Equal(new(reason, RuntimeInformation.RuntimeIdentifier, KhaozNative.KHAOZ_NATIVE_ABI_VERSION, actualAbi), NativeLibraryGate.Probe());
         AssertRefusal(importFailure, reason, actualAbi);
         AssertRefusal(explicitFailure, reason, actualAbi);
     }
@@ -447,7 +482,7 @@ public sealed class NativeLoaderTests
     {
         Assert.Equal(reason, error.Reason);
         Assert.Equal(RuntimeInformation.RuntimeIdentifier, error.RuntimeIdentifier);
-        Assert.Equal(6u, error.ExpectedAbi);
+        Assert.Equal(KhaozNative.KHAOZ_NATIVE_ABI_VERSION, error.ExpectedAbi);
         Assert.Equal(actualAbi, error.ActualAbi);
     }
 }

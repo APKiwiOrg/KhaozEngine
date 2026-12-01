@@ -527,10 +527,6 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void LegacyGlsl_BothShaderStagesCarryTheSameSamplingFrameHelpersAndLiterals()
         {
-            // The GPU has the only copy that ships, so a mirror that drifts from it is worse than no mirror: every
-            // test above would keep passing while the surface did something else. Guard the helper names and the
-            // literals in both stages (the block is spliced into each), the same way UboLayoutTests guards the
-            // UBO members.
             foreach (string token in new[]
             {
                 "vec2 oceanRotAdd(", "vec2 oceanToSample(", "vec2 oceanToWorld(", "vec2 oceanUnitRot(",
@@ -540,9 +536,9 @@ namespace KhaozEngine.Tests.Render3D
             })
             {
                 Assert.True(FrozenWaterShaders.SurfaceVertex.Contains(token),
-                    $"WaterVert lost '{token}': the sampling frame drifted from OceanFocus. Fix ShaderSources.WaterFft.cs or the mirror.");
+                    $"Frozen water vertex fixture lacks '{token}'. Live sampling frame changes belong in khaoz.waterfft and OceanFocusGpuTests.");
                 Assert.True(FrozenWaterShaders.SurfaceFragment.Contains(token),
-                    $"WaterFrag lost '{token}': the sampling frame drifted from OceanFocus. Fix ShaderSources.WaterFft.cs or the mirror.");
+                    $"Frozen water fragment fixture lacks '{token}'. Live sampling frame changes belong in khaoz.waterfft and OceanFocusGpuTests.");
             }
 
             Assert.Equal(1e-8f, OceanFocus.MinFocusDistanceSquared);

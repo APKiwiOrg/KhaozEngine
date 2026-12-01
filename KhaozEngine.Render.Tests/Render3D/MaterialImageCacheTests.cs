@@ -68,6 +68,83 @@ public sealed class MaterialImageCacheTests
         Assert.Equal(2, decode.Calls);
     }
 
+    [Fact]
+    public void A_joined_waiters_filter_can_wait_for_a_sibling_waiter_to_receive_the_failure()
+    {
+        var failure = new NativeImageBackendFailure(NativeImageBackendStatus.AbiMismatch, "test-rid", 5, 4);
+        var thrown = new ImageDecodeException(ImageDecodeStatus.BackendUnavailable, "stale", failure);
+        byte[] png = MaterialGlbFixture.UniquePng();
+        using var ownerEntered = new ManualResetEventSlim();
+        using var releaseOwner = new ManualResetEventSlim();
+        using var firstJoined = new ManualResetEventSlim();
+        using var secondJoined = new ManualResetEventSlim();
+        using var releaseSecond = new ManualResetEventSlim();
+        Thread? second = null;
+        Exception? ownerOutcome = null, firstOutcome = null, secondOutcome = null;
+
+        var cache = new MaterialImageCache((_, _) =>
+        {
+            ownerEntered.Set();
+            releaseOwner.Wait();
+            throw thrown;
+        }, _ =>
+        {
+            if (Thread.CurrentThread != second)
+            {
+                firstJoined.Set();
+                return;
+            }
+
+            secondJoined.Set();
+            releaseSecond.Wait();
+            // A pending interrupt fires only on a blocking monitor entry, so a cache that still holds the entry
+            // monitor during the first waiter's filter ends this waiter with ThreadInterruptedException, not a hang.
+            Thread.CurrentThread.Interrupt();
+        });
+
+        bool SecondFinishes()
+        {
+            releaseSecond.Set();
+            second!.Join();
+            return true;
+        }
+
+        var owner = new Thread(() =>
+        {
+            try { cache.Resolve(Identity, png); }
+            catch (Exception ex) { ownerOutcome = ex; }
+        });
+        var first = new Thread(() =>
+        {
+            try { cache.Resolve(Identity, png); }
+            catch (ImageDecodeException ex) when (SecondFinishes()) { firstOutcome = ex; }
+            catch (Exception ex) { firstOutcome = ex; }
+        });
+        second = new Thread(() =>
+        {
+            try { cache.Resolve(Identity, png); }
+            catch (Exception ex) { secondOutcome = ex; }
+        });
+
+        owner.Start();
+        ownerEntered.Wait();
+        first.Start();
+        firstJoined.Wait();
+        second.Start();
+        secondJoined.Wait();
+        releaseOwner.Set();
+        owner.Join();
+        first.Join();
+        second.Join();
+
+        foreach (Exception? outcome in new[] { ownerOutcome, firstOutcome, secondOutcome })
+        {
+            var refusal = Assert.IsType<ImageDecodeException>(outcome);
+            Assert.Equal(ImageDecodeStatus.BackendUnavailable, refusal.Status);
+            Assert.Equal(failure, refusal.BackendFailure);
+        }
+    }
+
     /// <summary>A decode seam whose first call parks until released, then fails or throws on request.</summary>
     sealed class GatedDecode(bool failFirst, Exception? thrown = null, bool ownerFilterReenters = false) : IDisposable
     {

@@ -13,32 +13,15 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class WaterOpticsNarrowPredicateTests
 {
-    const string Evidence = "/tmp/khaozengine-water-triangles/task-2/predicate-fastpath";
     sealed record Probe(string Name, uint[] Bits, bool Narrow);
-
-    static string Source => @"#version 450
-#extension GL_EXT_control_flow_attributes : require
-layout(local_size_x=1) in;
-layout(std430,set=0,binding=0) buffer Results { ivec4 Values[]; };
-layout(std430,set=0,binding=1) readonly buffer Inputs { uvec4 Bits[]; };
-" + ShaderSources.WaterOpticsBinary32GlslForTests + ShaderSources.WaterOpticsPredicatesGlslForTests + @"
-void main() {
-    uint i = gl_GlobalInvocationID.x;
-    uvec2 a = Bits[2u*i].xy, b = Bits[2u*i].zw, p = Bits[2u*i+1u].xy;
-    int baseShift = opticsOrientBaseShift(a,b,p);
-    Values[i] = ivec4(opticsOrient(a,b,p),baseShift,
-        baseShift >= 0 ? opticsOrientNarrow(a,b,p,baseShift) : 0,opticsOrientWide(a,b,p));
-}";
 
     [Fact]
     public void ExactPredicateCompilesToAllBackendForms()
     {
-        Directory.CreateDirectory(Evidence);
-        byte[] spirv = SpirvFrontEnd.ToSpirv(Source, GpuShaderStages.Compute);
-        File.WriteAllText(Path.Combine(Evidence, "predicate.glsl"), Source);
-        File.WriteAllBytes(Path.Combine(Evidence, "predicate.spv"), spirv);
-        File.WriteAllText(Path.Combine(Evidence, "predicate.hlsl"), SpirvCrossCompile.GlslComputeToHlsl(Source).ComputeSource);
-        File.WriteAllText(Path.Combine(Evidence, "predicate.msl"), SpirvCrossCompile.ComputeToMsl(spirv).ComputeSource);
+        var program = WaterOpticsReadback.Program("waterOptics.predicate");
+        Assert.NotEmpty(program.Fragment.Spirv.ToArray());
+        Assert.Contains("ByteAddressBuffer", program.Fragment.Hlsl, StringComparison.Ordinal);
+        Assert.Contains("[[buffer(0)]]", program.Fragment.Msl, StringComparison.Ordinal);
     }
 
     [GpuFact]
@@ -52,71 +35,28 @@ void main() {
         for (int i = 0; i < probes.Length; i++) probes[i].Bits.CopyTo(bits, i * 8);
         using IGpuBuffer input = f.CreateBuffer(new GpuBufferDescription((uint)bits.Length * 4,
             GpuBufferUsage.StructuredBufferReadOnly, 16));
-        using IGpuBuffer result = f.CreateBuffer(new GpuBufferDescription((uint)probes.Length * 16,
-            GpuBufferUsage.StructuredBufferReadWrite, 16));
         device.UpdateBuffer(input, 0, bits);
-        using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-            new GpuResourceLayoutElement("Results", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute),
-            new GpuResourceLayoutElement("Inputs", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute)));
-        using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(layout, result, input));
-        using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(Source);
-        using IGpuComputePipeline pipeline = f.CreateComputePipeline(new GpuComputePipelineDescription(shader, layout));
-        using IGpuTimestampPool? pool = device.Capabilities.SupportsTimestamps ? f.CreateTimestampPool(2) : null;
-        using IGpuFence? completion = pool is not null ? f.CreateFence() : null;
-        double? dispatchGpuMs = null;
-        string timingStatus = "Unsupported";
-        using (IGpuCommandList commands = f.CreateCommandList())
-        {
-            commands.Begin();
-            if (pool is not null)
+        uint[] words = WaterOpticsReadback.Read(device, "waterOptics.predicate", probes.Length * 4, input);
+        var values = Array.ConvertAll(words, value => unchecked((int)value));
+        if (WaterOpticsReadback.EvidenceDirectory(device.Backend.ToString()) is { } directory)
+            File.WriteAllText(Path.Combine(directory, "predicate-results.json"), JsonSerializer.Serialize(new
             {
-                commands.BeginTimestamps(pool, 2);
-                commands.WriteTimestamp(pool, 0);
-            }
-            commands.SetComputePipeline(pipeline);
-            commands.SetComputeResourceSet(0, set);
-            commands.Dispatch((uint)probes.Length, 1, 1);
-            if (pool is not null)
-            {
-                commands.WriteTimestamp(pool, 1);
-                commands.EndTimestamps(pool);
-            }
-            commands.End();
-            if (completion is not null) device.Submit(commands, completion);
-            else device.Submit(commands);
-            device.WaitForIdle();
-            if (pool is not null)
-            {
-                Span<ulong> ticks = stackalloc ulong[2];
-                GpuTimestampStatus status = pool.TryResolve(completion!, ticks, out double period);
-                timingStatus = status.ToString();
-                if (status == GpuTimestampStatus.Ready && double.IsFinite(period) && period > 0)
-                    dispatchGpuMs = ticks[1] * period / 1_000_000;
-            }
-        }
-        int[] values = GpuReadback.ReadBuffer<int>(device, result, probes.Length * 4);
-        Directory.CreateDirectory(Evidence);
-        File.WriteAllText(Path.Combine(Evidence, "predicate-results.json"), JsonSerializer.Serialize(new
-        {
-            device.Backend,
-            device.Capabilities.DeviceName,
-            DispatchGpuMs = dispatchGpuMs,
-            TimingStatus = timingStatus,
-            ProbeCount = probes.Length,
-            OriginalProbeCount = 87,
-            TimingScope = "One fixed mixed-probe dispatch including dispatcher, direct narrow and forced wide outputs. Expanded batch is not comparable to the original 87 probes or wide-only.",
-            Probes = probes.Select((probe, i) => new
-            {
-                probe.Name,
-                probe.Bits,
-                probe.Narrow,
-                ExpectedSign = ExactSign(probe.Bits),
-                Sign = values[4 * i],
-                BaseShift = values[4 * i + 1],
-                NarrowSign = values[4 * i + 2],
-                WideSign = values[4 * i + 3]
-            })
-        }, new JsonSerializerOptions { WriteIndented = true }));
+                device.Backend,
+                device.Capabilities.DeviceName,
+                ProbeCount = probes.Length,
+                OriginalProbeCount = 87,
+                Probes = probes.Select((probe, i) => new
+                {
+                    probe.Name,
+                    probe.Bits,
+                    probe.Narrow,
+                    ExpectedSign = ExactSign(probe.Bits),
+                    Sign = values[4 * i],
+                    BaseShift = values[4 * i + 1],
+                    NarrowSign = values[4 * i + 2],
+                    WideSign = values[4 * i + 3],
+                })
+            }, new JsonSerializerOptions { WriteIndented = true }));
         for (int i = 0; i < probes.Length; i++)
         {
             Assert.True(ExactSign(probes[i].Bits) == values[4 * i], $"{probes[i].Name}: wrong exact orientation");

@@ -15,7 +15,7 @@ internal sealed class CompiledModelOutputShaders(IGpuResourceFactory factory, IG
 
     internal TResult Select<TResult>(in GpuOutputDescription outputs, string ordinaryId, string motionId,
         Func<IGpuShaderSet> ordinary, Func<IGpuShaderSet> motion, Func<IGpuShaderSet, TResult> build,
-        Action<IDisposable>? releaseOnRollback = null)
+        ResourceRollback? releaseOnRollback = null)
     {
         var output = ModelShaderOutputs.From(outputs);
         if (output.Variant.Length == 0)

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
@@ -40,6 +41,61 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class OceanFftGoldenTests
     {
         const int W = 480, H = 320;
+
+        [GpuFact]
+        public void CompiledSurfaceSamplesTheActiveFftArray()
+        {
+            const int width = 256, height = 192, resolution = 64, cascades = 2;
+            using var gpu = GpuDeviceContext.CreateHeadless();
+            using var device = new CoverageRecessionObservedDevice(gpu.GpuDevice);
+            Assert.True(device.Capabilities.SupportsCompute);
+            using var target = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(width, height,
+                GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
+            using var framebuffer = device.Factory.CreateFramebuffer(null, target);
+            using var scene = new Scene3D(device, framebuffer.Outputs);
+            using var commands = new RecordingGpuCommandList(device.Factory.CreateCommandList())
+            {
+                CaptureComputeBindings = true,
+                CaptureBindings = true,
+            };
+            scene.Post.Starfield = false;
+            scene.Camera.Frame(Vector3.Zero, new Vector3(46f, 30f, 46f));
+            scene.EffectTimeSeconds = 0f;
+            scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
+            scene.Post.Water.SeaState.CascadeResolution = resolution;
+            scene.Post.Water.SeaState.CascadeCount = cascades;
+            MeshHandle bed = scene.LoadMesh(MeshPrimitives.Tile(160f, 1f));
+
+            float[] first = Capture(20260726), second = Capture(20260727);
+            Assert.Contains(first.Zip(second), pair => MathF.Abs(pair.First - pair.Second) > 2f / 255f);
+
+            float[] Capture(int seed)
+            {
+                scene.Post.Water.SeaState.Seed = seed;
+                commands.Clear();
+                scene.Begin();
+                scene.Draw(bed, Matrix4x4.CreateTranslation(0f, -12f, 0f), new Color(0.18f, 0.20f, 0.18f));
+                scene.DrawWater(new WaterPlane(0, 0, 0, 70));
+                scene.PrepareFrame(width, height);
+                using (GpuRecording.Open(device, commands, nameof(CompiledSurfaceSamplesTheActiveFftArray)))
+                    scene.RenderInternal(commands, width, height, framebuffer);
+                device.Submit(commands.Inner);
+                byte[] rgba = GpuReadback.ToRgba(device, target, width, height);
+
+                var draw = Assert.Single(commands.Bindings, draw => draw.Pipeline is { } pipeline
+                    && device.CompiledGraphics.TryGetValue(device.Pipelines[pipeline].ShaderSet, out var program)
+                    && program.Id == "water.surface");
+                var column = Assert.Single(commands.ComputeBindings, dispatch =>
+                    device.Sets[dispatch.Sets[0].Set].Resources is [_, _, _, IGpuTexture]);
+                var map = Assert.IsAssignableFrom<IGpuTexture>(device.Sets[column.Sets[0].Set].Resources[3]);
+                Assert.Same(map, device.Sets[draw.Sets[0].Set].Resources[2]);
+                Assert.True(column.DrawOrdinal < draw.DrawOrdinal);
+                Assert.Equal(GpuPixelFormat.R16G16B16A16Float, map.Format);
+                Assert.Equal(((uint)resolution, (uint)resolution, 2u * cascades),
+                    (map.Width, map.Height, device.TextureDescriptions[map].ArrayLayers));
+                return GoldenCompare.Downsample(rgba, width, height);
+            }
+        }
 
         [GpuFact]
         public void Golden3D_FftOcean()

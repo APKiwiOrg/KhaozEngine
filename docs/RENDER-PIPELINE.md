@@ -390,16 +390,25 @@ created only for the first opted-in column frame, so scenes and frames without w
 resources. Later replacements retain deferred retirement. The colour source is released in the existing water
 disposal stage, after its water sets, preserving the later scene disposal stages.
 
-Cascade projection, coverage and blend policy agree between `khaoz.shadowvisibility` for lit models and the
-GLSL helpers for water and the remaining GLSL receivers. Water's refraction constant is shared separately
-from its sun-travel function. The model and shadow [bundle tables](SHADERS.md#bundle-hashes) pin their
-SPIR-V, MSL and HLSL payloads. The GLSL source and emission tables pin the runtime-compiled paths.
+If initialization of a neutral resource fails, rollback attempts to drain device setup before releasing the
+candidate. A failed drain transfers the candidate to the retirement queue. Standalone water construction
+releases its private queue during rollback. Standalone teardown retains setup resources for a later disposal
+attempt after a failed drain, and releases independent samplers and pipelines immediately.
+
+The compiled water column reads the model frame's shadow prefix. Both compiled receivers use the same
+clip-space projection, Y flip, atlas margin and depth checks, and cascade PCF. Each receiver transforms
+its own offset sample into clip space and rejects non-positive W before projecting.
+The Slang and remaining GLSL receivers follow the same cascade coverage and blend policy. The water
+refraction module provides the refractive index and sun-travel function. The [bundle tables](SHADERS.md#bundle-hashes)
+pin the SPIR-V, MSL and HLSL payloads for compiled programs. The GLSL source and emission tables pin
+the runtime-compiled paths. Regenerate them with the matching equality tests through `build-slot`
+and review each table diff.
 The point-shadow exact-zero banded-NdotL gate deliberately changes the lit fragments' source while preserving
 every contributing term. GPU comparisons against the ungated arithmetic hold the atlas and all main
 attachments byte for byte. Native Metal's [frame submission](METAL-FRAME-SUBMISSION.md) also defines the
 CPU write boundary and per-attachment store intent.
 
-The first landing reads the copy at the original pixel with mip-zero `texelFetch`. It unprojects two depths
+Water reads the copy at the original pixel with a mip-zero texel load. It unprojects two depths
 through `InvViewProj` to recover the incident direction for perspective and orthographic cameras, then refracts
 through the upward surface normal with the shared index `1.333`. Vertical `opticalBedDepth` gives the path
 `d = h / mu`, where `mu` is the downward refracted view cosine. The virtual endpoint is `S + v*d`.
@@ -598,7 +607,10 @@ for the latest rendered frame, and `Begin` and preparation preserve it.
 repeats the sizing, a no-op unless settings changed after preparation made another body participate, so a planned layer
 always has a column. A larger atlas replaces the lit sets through `ModelRenderer.SetCausticMap`. A failed replacement
 keeps the current sets, keeps the map they name alive and retries on the next frame. Replaced atlases leave through the
-scene's retire queue. They never shrink, including after every body opts out, and go in the water disposal stage. Sizing
+scene's retire queue. Rejected atlases drain creation-time texture setup before releasing their textures, or retire them
+behind the queue if the drain fails. The renderer keeps any rejected atlas or slot resources whose release fails
+and retries those releases at teardown. Atlases never shrink, including after every body opts out, and go in the
+water disposal stage. Caustic teardown attempts all releases and keeps failed handles for retry. Sizing
 ignores the window, so the frame can use fewer layers than the atlas holds. The window block and `CausticAtlas.y` carry
 the capacity, because both address the atlas by its width.
 
@@ -613,7 +625,7 @@ resolves to the same waves, so every rectangle of a tile river shares one layer.
 an offscreen surface still lights onscreen receivers. A sun at or below the horizon skips the pass.
 
 `Record` uploads one uniform image and one instance buffer before its first framebuffer, so a staging backend never
-reopens a target for them. Each body takes one 256-byte `CausticBody` slot through a dynamic offset. Its wave vectors
+reopens a target for them. The [bundled caustic passes](SHADERS.md#water-caustics) share one uniform slot per body. Its wave vectors
 come from `WaterWaveUniforms`, the helper the water pass packs through, so the bands track the visible ripple phase. It
 clears the field to zero and the map to 1 once per frame, as whole targets, and draws each rectangle into its layer's
 column with a scissor. It ends by restoring the full scissor. The blend on the map is one plus one on colour and alpha,
@@ -621,7 +633,7 @@ because the stock additive preset scales by source alpha, which would weight eac
 
 The field fragment evaluates `gerstnerEvaluate` at the texel's absolute still-water XZ and `waterSlope` at that XZ plus
 the swell's horizontal offset, at `EffectTimeSeconds`, the same two positions the water pass uses. It writes
-`(entryOffset.xz, slope.xz)`, with `entryOffset = offset.xz + t0.xz * offset.y / -t0.y` carrying the crest to the still
+`(entryOffset.xz, N.xz / N.y)`, with `entryOffset = offset.xz + t0.xz * offset.y / -t0.y` carrying the crest to the still
 plane. The field is world space, so detail is 1, the footprint is the lattice cell and the swell shading attenuation
 does not apply. The clipped rectangle grows by one cell here, because sheets read bilinearly at an edge that need not
 sit on the lattice.
@@ -693,11 +705,16 @@ atlas. On refusal the live atlas stays bound. Rollback attempts a device drain b
 images because Vulkan may still have setup commands queued for them. After a successful replacement the
 old atlas and its receiver bindings retire through the scene queue.
 
-Failed constructors and unpublished candidates roll back their owned resources. Effect construction transfers a
-failed release and the remaining rollback resources to the shared GPU retirement queue so it can retry them in
-dependency order. Cleanup reports secondary failures when possible and suppresses their propagation so the
-original refusal reaches the caller or the optional AO fallback. The AO refusal stays available on the scene and the ordinary frame continues
-if reporting fails. Published effect, decal, atmosphere and AO teardown attempts every owned child and
+Failed constructors and unpublished candidates roll back their owned resources. After a failed setup drain,
+rollback paths with a surviving retirement owner can defer setup resources to its queue. Rollback paths without
+one still attempt to release their resources in reverse ownership order. A failed constructor also releases
+the entries on any queue it created, using the same queue cleanup after either drain outcome. The Vulkan setup
+batch hazard is tracked in [#1997](https://github.com/APKiwiOrg/KhaozEngine/issues/1997).
+Effect construction also defers a failed release and the remaining rollback resources to preserve dependency
+order. Cleanup reports secondary failures when possible and suppresses their propagation so the original
+refusal reaches the caller or the optional AO fallback. The AO refusal stays available on the scene and the
+ordinary frame continues if reporting fails. Scene teardown shares its completed drain with water.
+Published effect, decal, atmosphere and AO teardown attempts every owned child and
 rethrows the first release failure with its original stack. If a standalone pipeline replacement
 cannot dispose an outgoing handle, the renderer keeps ownership for a later disposal attempt.
 
@@ -707,7 +724,7 @@ cannot dispose an outgoing handle, the renderer keeps ownership for a later disp
 |---|---|
 | Frame loop + window + swapchain | `KhaozEngine.Windowing/AppWindow.cs` (`Run`, `GpuDeviceContext.CreateForWindow`, `Present`) |
 | 3D submission API | `KhaozEngine.Render3D/Scene3D.cs` (`LoadMesh`, `Begin`, `Draw`) + `Render3DSurface.cs` |
-| Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Internal/ShaderSources.WaterOptics.cs` |
+| Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Shaders/khaoz/wateroptics.slang`, `Shaders/khaoz/wateropticstriangles.slang` |
 | Underwater key lighting | `KhaozEngine.Render3D/Scene3D.WaterVolumes.cs`, `Rendering/ModelRenderer.WaterVolumes.cs`, `Internal/WaterVolumeClusterBuilder.cs`, `Internal/ShaderSources.Underwater.cs` |
 | 3D instanced draws + post | `KhaozEngine.Render3D/Rendering/` (`ModelRenderer`), `PixelPostProcessSettings.cs` |
 | Model materials and texture residency | `KhaozEngine.Render3D/Scene3D.MaterialTextureResidency.cs`, `Scene3D.MaterialMeshes.cs`, `Scene3D.SurfaceMapUpload.cs`, `Rendering/ModelRenderer.MaterialSampling.cs`, `Models/MaterialImageSource.cs`, `Models/MaterialImageCache.cs`, `Models/GltfLoader.MaterialMapReading.cs` |

@@ -10,13 +10,7 @@ namespace KhaozEngine.Render3D.Internal
     /// </summary>
     internal static class WaterSwellReach
     {
-        /// <summary>
-        /// Whether a swell displaces the surface at all. The exact complement of the gate at the top of
-        /// <c>gerstnerEvaluate</c> (ShaderSources.WaterSwell.cs), which returns a zero offset unless the amplitude
-        /// AND the wavelength are positive, and of the same gate in the fragment's swell attenuation. So a zero or
-        /// negative amplitude and a zero or negative wavelength all leave the surface flat, which a test on a zero
-        /// amplitude alone misses.
-        /// </summary>
+        /// <summary>Matches the positive amplitude and wavelength gate in <c>gerstnerEvaluate</c> in <c>KhaozEngine.Render3D/Shaders/khaoz/waterwaves.slang</c>.</summary>
         public static bool Displaces(float amplitude, float wavelength) => amplitude > 0f && wavelength > 0f;
 
         const float InverseTwoPi = 0.15915494f;

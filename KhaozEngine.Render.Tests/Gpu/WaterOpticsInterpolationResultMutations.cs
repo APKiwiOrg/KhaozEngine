@@ -14,8 +14,7 @@ internal static class WaterOpticsInterpolationResultMutations
 {
     internal static void Verify(byte[] module, string hlsl, string body, string header)
     {
-        const string evidence = "/tmp/khaozengine-water-triangles/trace-result-fix/mutations";
-        Directory.CreateDirectory(evidence);
+        string? evidence = WaterOpticsReadback.EvidenceDirectory("legacy-result-mutations");
         uint[] words = MemoryMarshal.Cast<byte, uint>(module).ToArray();
         var code = new List<Instruction>();
         uint label = 0;
@@ -75,7 +74,7 @@ internal static class WaterOpticsInterpolationResultMutations
             }
         }
         Assert.Equal(19, outcomes.Count);
-        File.WriteAllText(Path.Combine(evidence, "results.json"), JsonSerializer.Serialize(outcomes,
+        if (evidence is not null) File.WriteAllText(Path.Combine(evidence, "results.json"), JsonSerializer.Serialize(outcomes,
             new JsonSerializerOptions { WriteIndented = true }));
 
         void Corrupt(string name, Instruction phi, int pair, uint replacement) =>
@@ -110,8 +109,11 @@ internal static class WaterOpticsInterpolationResultMutations
             changedHlsl = changedHlsl.Replace("MUTATED_", "_", StringComparison.Ordinal);
             changedBody = changedBody.Replace("MUTATED_", "_", StringComparison.Ordinal);
             byte[] bytes = MemoryMarshal.AsBytes(corrupted.AsSpan()).ToArray();
-            File.WriteAllBytes(Path.Combine(evidence, name + ".spv"), bytes);
-            File.WriteAllText(Path.Combine(evidence, name + ".hlsl"), changedHlsl);
+            if (evidence is not null)
+            {
+                File.WriteAllBytes(Path.Combine(evidence, name + ".spv"), bytes);
+                File.WriteAllText(Path.Combine(evidence, name + ".hlsl"), changedHlsl);
+            }
             Exception failure = Record.Exception(() => WaterOpticsInterpolationEmissionContract.Verify(
                 bytes, changedHlsl, changedBody, header));
             Assert.True(failure is Xunit.Sdk.XunitException, name + " was accepted by the result-routing guard.");

@@ -88,7 +88,7 @@ namespace KhaozEngine.Render3D.Rendering
             _gd = gd;
             _retired = retired;
             var f = gd.Factory;
-            using var construction = new ResourceConstruction(gd.WaitForIdle);
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
             _shaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("effects.particle")));
             _ownsAtmosphere = atmosphere is null;
             _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));

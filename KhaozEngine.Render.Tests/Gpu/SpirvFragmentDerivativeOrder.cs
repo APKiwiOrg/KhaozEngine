@@ -50,21 +50,29 @@ internal static class SpirvFragmentDerivativeOrder
                     pending.Enqueue(target);
             }
 
+            var counted = new List<SpirvCountedLoops.Loop>();
             foreach (uint blockId in function.Reachable)
             {
                 var header = function.Blocks[blockId];
-                if (header.Merge is not { Kind: Op.LoopMerge, Target: var merge }) continue;
-                if (ReachableUntil(function, header.Successors, merge).Contains(blockId))
-                    header.UnprovedLoop = $"OpLoopMerge at block %{blockId} has no proved exit";
+                if (header.Merge is not { Kind: Op.LoopMerge, Target: var merge, BackEdge: var backEdge }) continue;
+                var region = ReachableUntil(function, header.Successors, merge);
+                if (region.Contains(blockId))
+                {
+                    function.LoopRegions.Add(blockId, region);
+                    var loop = module.CountedLoops.Find(function, header, merge, backEdge, region);
+                    if (loop is null) header.UnprovedLoop = $"OpLoopMerge at block %{blockId} has no proved exit";
+                    else counted.Add(loop);
+                }
                 AssignLoopCondition(function, header, merge);
             }
+            FindLocalSelections(function);
 
             bool canReturn = function.Reachable.Any(blockId => function.Blocks[blockId].Returns);
             string? incomplete = function.Reachable.Select(blockId => function.Blocks[blockId].ProgressFailure)
                 .FirstOrDefault(failure => failure is not null);
             if (!canReturn) incomplete ??= $"function %{id} has no reachable OpReturn or OpReturnValue";
 
-            function.Divergence = ProveUniformControl(function);
+            function.Divergence = ProveUniformControl(function, counted);
             foreach (uint blockId in function.Reachable)
             {
                 var block = function.Blocks[blockId];
@@ -120,6 +128,21 @@ internal static class SpirvFragmentDerivativeOrder
             }
         }
 
+        static void FindLocalSelections(SpirvFragmentModule.Function function)
+        {
+            foreach (uint id in function.Reachable)
+            {
+                var header = function.Blocks[id];
+                if (!header.ConstantDefaultSwitch || header.Merge is not { Kind: Op.SelectionMerge, Target: var merge }) continue;
+                var region = ReachableUntil(function, header.Successors, merge);
+                if (region.Count == 0 || region.Contains(id) || CrossesIteration(function, id, merge, region) ||
+                    region.Any(target => EscapeBeforeMerge(function.Blocks[target]) is not null)) continue;
+                if (function.Reachable.Any(predecessor => predecessor != id && !region.Contains(predecessor) &&
+                    function.Blocks[predecessor].Successors.Any(region.Contains))) continue;
+                function.LocalSelections.Add((merge, region));
+            }
+        }
+
         void Check(uint id, string? missingLanes)
         {
             if (!_checked.Add((id, missingLanes is not null))) return;
@@ -151,7 +174,7 @@ internal static class SpirvFragmentDerivativeOrder
             }
         }
 
-        Dictionary<uint, string> ProveUniformControl(SpirvFragmentModule.Function function)
+        Dictionary<uint, string> ProveUniformControl(SpirvFragmentModule.Function function, List<SpirvCountedLoops.Loop> counted)
         {
             var phis = function.Reachable.SelectMany(id => function.Blocks[id].Phis).ToArray();
             var incomplete = ReachableUntil(function, function.Reachable
@@ -168,17 +191,41 @@ internal static class SpirvFragmentDerivativeOrder
                 bool changed = false;
                 foreach (var phi in phis)
                     changed |= module.Values.ProvePhi(phi.Result, phi.Incoming, UniformEdge);
+                for (int i = counted.Count - 1; i >= 0; i--)
+                {
+                    if (!TryProveCounter(function, counted[i])) continue;
+                    counted.RemoveAt(i);
+                    changed = true;
+                }
                 if (!changed) return divergent;
             }
         }
 
-        Dictionary<uint, string> FindDivergence(SpirvFragmentModule.Function function)
+        bool TryProveCounter(SpirvFragmentModule.Function function, SpirvCountedLoops.Loop loop)
+        {
+            if (loop.Region.Any(id => EscapeBeforeMerge(function.Blocks[id]) is not null)) return false;
+
+            // The zero seed and unit step prove the next counter only if this iteration's exits stay uniform.
+            var divergent = FindDivergence(function, loop.Region, loop.Counter);
+            foreach (uint id in loop.Edges)
+            {
+                if (divergent.ContainsKey(id)) return false;
+                uint condition = function.Blocks[id].Condition;
+                if (condition != 0 && !module.Values.IsUniform(condition, loop.Counter)) return false;
+            }
+
+            module.Values.AcceptCounter(loop.Counter);
+            return true;
+        }
+
+        Dictionary<uint, string> FindDivergence(SpirvFragmentModule.Function function,
+            IEnumerable<uint>? blocks = null, uint assumedCounter = 0)
         {
             var divergent = new Dictionary<uint, string>();
-            foreach (uint id in function.Reachable)
+            foreach (uint id in blocks ?? function.Reachable)
             {
                 var block = function.Blocks[id];
-                if (block.Condition == 0 || module.Values.IsUniform(block.Condition)) continue;
+                if (block.Condition == 0 || module.Values.IsUniform(block.Condition, assumedCounter)) continue;
 
                 uint merge = block.Merge?.Target ?? block.LoopConditionMerge;
                 string construct = $"{block.Terminator} at block %{id}";
@@ -186,6 +233,19 @@ internal static class SpirvFragmentDerivativeOrder
                 string? escape = merge == 0
                     ? "no proved OpSelectionMerge or OpLoopMerge"
                     : region.Select(target => EscapeBeforeMerge(function.Blocks[target])).FirstOrDefault(reason => reason is not null);
+                if (CrossesIteration(function, id, merge, region)) escape ??= "a path enters the next loop iteration";
+                if (escape is not null && merge != 0)
+                {
+                    // Slang inlines local returns as branches to the merge of a constant, default-only switch.
+                    var enclosing = function.LocalSelections.Where(scope => scope.Region.Contains(id))
+                        .OrderBy(scope => scope.Region.Count).FirstOrDefault();
+                    if (enclosing.Merge != 0)
+                    {
+                        merge = enclosing.Merge;
+                        region = ReachableUntil(function, block.Successors, merge);
+                        escape = null;
+                    }
+                }
                 if (escape is not null) region = ReachableUntil(function, block.Successors, stop: 0);
 
                 foreach (uint target in region)
@@ -195,6 +255,9 @@ internal static class SpirvFragmentDerivativeOrder
             }
             return divergent;
         }
+
+        static bool CrossesIteration(SpirvFragmentModule.Function function, uint start, uint merge, HashSet<uint> region) =>
+            function.LoopRegions.Any(loop => region.Contains(loop.Key) && loop.Value.Contains(start) && loop.Value.Contains(merge));
 
         static string? EscapeBeforeMerge(SpirvFragmentModule.Block block)
         {

@@ -15,8 +15,9 @@ public sealed class OceanFftShaderValidationTests
     public void Cascade_ceiling_and_ubo_layout_match_the_compiled_kernels()
     {
         Assert.Equal(3, OceanSpectrum.MaxCascades);
-        Assert.Contains($"const int KE_MAX_CASCADES = {OceanSpectrum.MaxCascades};", ShaderSources.WaterVert);
-        Assert.Contains($"const int KE_MAX_CASCADES = {OceanSpectrum.MaxCascades};", ShaderSources.WaterFrag);
+        // Legacy GLSL surface evidence. The water draw reads the live bundled array in OceanFftGoldenTests.
+        Assert.Contains($"const int KE_MAX_CASCADES = {OceanSpectrum.MaxCascades};", FrozenWaterShaders.SurfaceVertex);
+        Assert.Contains($"const int KE_MAX_CASCADES = {OceanSpectrum.MaxCascades};", FrozenWaterShaders.SurfaceFragment);
 
         string[] members = [nameof(OceanUbo.Cascade0), nameof(OceanUbo.Cascade1), nameof(OceanUbo.Cascade2),
             nameof(OceanUbo.Timing), nameof(OceanUbo.Foaming)];

@@ -4,6 +4,17 @@ import khaoz.litpacking;
 import khaoz.watervolumes;
 import khaoz.atmosphere;
 
+// Keep the final negation in the wrappers so the model HLSL and MSL retain their existing lowering.
+[ForceInline]
+public bool projectCascadeOutsideBounds(float4 lightClip, float margin, out float2 uv, out float z)
+{
+    float3 projected = lightClip.xyz / lightClip.w;
+    uv = projected.xy * 0.5 + 0.5;
+    uv.y = 1.0 - uv.y;
+    z = projected.z;
+    return uv.x < margin || uv.x > 1.0 - margin || uv.y < margin || uv.y > 1.0 - margin || z < 0.0 || z > 1.0;
+}
+
 public bool projectCascade(LitFrame frame, int cascade, float3 worldPos, float3 normal,
     float slopeSin, float margin, out float2 uv, out float z)
 {
@@ -12,11 +23,7 @@ public bool projectCascade(LitFrame frame, int cascade, float3 worldPos, float3 
     uv = float2(0.0);
     z = 0.0;
     if (lightClip.w <= 0.0) return false;
-    float3 projected = lightClip.xyz / lightClip.w;
-    uv = projected.xy * 0.5 + 0.5;
-    uv.y = 1.0 - uv.y;
-    z = projected.z;
-    return !(uv.x < margin || uv.x > 1.0 - margin || uv.y < margin || uv.y > 1.0 - margin || z < 0.0 || z > 1.0);
+    return !projectCascadeOutsideBounds(lightClip, margin, uv, z);
 }
 
 // Compare each point tap before applying the folded bilinear 3x3 weights.

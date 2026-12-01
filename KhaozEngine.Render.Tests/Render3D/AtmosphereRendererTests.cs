@@ -49,7 +49,7 @@ public sealed class AtmosphereRendererTests
     [InlineData("Foliage", 11)]
     [InlineData("SkinnedModel", 4)]
     [InlineData("SkinnedModelDissolve", 4)]
-    [InlineData("Water", 7)]
+    [InlineData("LegacyWater", 7)]
     public void ConsumerReflection_PinsSharedSlots(string program, int prefix)
     {
         var (vertex, fragment) = program switch
@@ -59,7 +59,7 @@ public sealed class AtmosphereRendererTests
             "Foliage" => (ShaderSources.FoliageVert, ShaderSources.ModelFrag),
             "SkinnedModel" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag),
             "SkinnedModelDissolve" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag),
-            "Water" => (ShaderSources.WaterVert, ShaderSources.WaterFrag),
+            "LegacyWater" => (FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.SurfaceFragment),
             _ => throw new ArgumentOutOfRangeException(nameof(program)),
         };
         var vertexBytes = SpirvFrontEnd.ToSpirv(vertex, GpuShaderStages.Vertex, program);
@@ -70,7 +70,7 @@ public sealed class AtmosphereRendererTests
             or "SkinnedModelDissolve";
         // The rigid model layout ends with the five-element material tail (#1776), after the water bindings.
         int materialTail = prefix == 11 ? 5 : 0;
-        Assert.Equal(prefix + 3 + (program == "Water" ? 7 : prefix == 11 ? 1 : 0)
+        Assert.Equal(prefix + 3 + (program == "LegacyWater" ? 7 : prefix == 11 ? 1 : 0)
             + (waterReceiver ? 3 : 0) + materialTail, elements.Length);
         if (waterReceiver)
         {

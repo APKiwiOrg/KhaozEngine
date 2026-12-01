@@ -14,6 +14,7 @@ internal sealed class SpirvFragmentModule
     internal readonly List<uint> Entries = [];
     internal readonly Dictionary<uint, Function> Functions = [];
     internal readonly SpirvUniformValues Values = new();
+    internal readonly SpirvCountedLoops CountedLoops = new();
 
     internal static SpirvFragmentModule Read(ReadOnlySpan<byte> code, string label)
     {
@@ -96,7 +97,7 @@ internal sealed class SpirvFragmentModule
                     if (function.Entry == 0) function.Entry = block.Id;
                     break;
                 case Op.SelectionMerge or Op.LoopMerge:
-                    block!.Merge = new Merge(opcode, words[1]);
+                    block!.Merge = new Merge(opcode, words[1], opcode == Op.LoopMerge ? words[2] : 0);
                     break;
                 case Op.Branch:
                     block!.Successors = [words[1]];
@@ -110,6 +111,7 @@ internal sealed class SpirvFragmentModule
                 case Op.Switch:
                     block!.Condition = words[1];
                     block.Successors = SwitchTargets(words, integerValues, integerConstants, label);
+                    block.ConstantDefaultSwitch = words.Length == 3 && integerConstants.ContainsKey(words[1]);
                     break;
                 case Op.Return or Op.ReturnValue:
                     block!.Returns = true;
@@ -131,6 +133,7 @@ internal sealed class SpirvFragmentModule
 
             if (block is not null) block.Terminator = opcode;
             module.Values.Read(opcode, words);
+            module.CountedLoops.Read(opcode, words, words.Length >= 3 && integerTypes.GetValueOrDefault(words[1]) == 32);
         }
         return module;
     }
@@ -169,6 +172,8 @@ internal sealed class SpirvFragmentModule
         internal uint LastBlock;
         internal readonly Dictionary<uint, Block> Blocks = [];
         internal readonly HashSet<uint> Reachable = [];
+        internal readonly Dictionary<uint, HashSet<uint>> LoopRegions = [];
+        internal readonly List<(uint Merge, HashSet<uint> Region)> LocalSelections = [];
         internal Dictionary<uint, string>? Divergence;
     }
 
@@ -182,12 +187,13 @@ internal sealed class SpirvFragmentModule
         internal uint LoopConditionMerge;
         internal Op Terminator;
         internal bool Returns;
+        internal bool ConstantDefaultSwitch;
         internal string? UnprovedLoop;
         internal string? OperationFailure;
         internal string? ProgressFailure => UnprovedLoop ?? OperationFailure;
         internal readonly List<Operation> Operations = [];
     }
 
-    internal readonly record struct Merge(Op Kind, uint Target);
+    internal readonly record struct Merge(Op Kind, uint Target, uint BackEdge);
     internal readonly record struct Operation(Op Kind, uint Callee = 0, bool Derivative = false);
 }

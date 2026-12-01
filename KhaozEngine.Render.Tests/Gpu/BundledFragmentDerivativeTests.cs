@@ -8,7 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
-public sealed class GroundAndOutlineDerivativeTests
+public sealed class BundledFragmentDerivativeTests
 {
     static readonly GpuShaderBundle Bundle = GpuShaderBundle.FromAssembly(typeof(Scene3D).Assembly);
 
@@ -36,14 +36,23 @@ public sealed class GroundAndOutlineDerivativeTests
         yield return ["outline.skinned-full", ""];
         yield return ["outline.skinned-visible", ""];
         yield return ["outline.composite", ""];
+        yield return ["water.bounded", ""];
+        yield return ["water.caustic-field", ""];
+        yield return ["water.caustic-sheet", ""];
+        yield return ["water.caustic-subtract", ""];
+        yield return ["water.clipmap", ""];
+        yield return ["water.clipmap-triangle", ""];
+        yield return ["water.surface", ""];
+        yield return ["water.triangle", ""];
     }
 
     [Fact]
-    public void RosterCoversTheProductionFamilies()
+    public void RosterCoversGroundOutlineAndWater()
     {
         var actual = Bundle.Programs
             .Where(program => program.Id.StartsWith("ground.", StringComparison.Ordinal)
-                || program.Id.StartsWith("outline.", StringComparison.Ordinal))
+                || program.Id.StartsWith("outline.", StringComparison.Ordinal)
+                || program.Id.StartsWith("water.", StringComparison.Ordinal))
             .Select(program => (program.Id, program.Variant));
         Assert.Equal(FragmentKeys().Select(row => ((string)row[0], (string)row[1])).Order(), actual.Order());
     }

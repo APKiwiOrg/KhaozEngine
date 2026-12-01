@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering;
 
@@ -55,18 +56,24 @@ internal sealed class WaterColumnBindings : IDisposable
         }
         catch
         {
-            Dispose();
+            if (ResourceConstruction.TryRelease(device.WaitForIdle))
+                ResourceConstruction.TryRelease(Dispose);
+            else
+            {
+                ResourceConstruction.TryRelease(() => retired.Retire(_ownedAtlas, _ownedUniforms, _ownedColor));
+                ResourceConstruction.TryRelease(() => ResourceRelease.DisposeAll(_ownedSampler, _colorSampler));
+            }
             throw;
         }
     }
 
     IGpuTexture CreateNeutralColor()
     {
-        // A scene with no water never builds a water set, so it never needs these colour resources.
-        IGpuTexture color = _device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
-            1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
-        try { _device.UpdateTexture(color, new byte[4], 0, 0, 1, 1); }
-        catch { color.Dispose(); throw; }
+        using var construction = new ResourceConstruction(_device.WaitForIdle, ConstructionRollback.ReleaseThrough(_retired));
+        var color = construction.Own(_device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled)));
+        _device.UpdateTexture(color, new byte[4], 0, 0, 1, 1);
+        construction.Commit();
         return _ownedColor = color;
     }
 
@@ -103,12 +110,22 @@ internal sealed class WaterColumnBindings : IDisposable
         FrameUniforms = frameUniforms;
     }
 
+    internal void Release(ref ResourceRelease release, bool drained)
+    {
+        if (drained) release.Free(ref _ownedAtlas);
+        release.Free(ref _ownedSampler);
+        if (drained)
+        {
+            release.Free(ref _ownedUniforms);
+            release.Free(ref _ownedColor);
+        }
+        release.Free(ref _colorSampler);
+    }
+
     public void Dispose()
     {
-        _ownedAtlas?.Dispose();
-        _ownedSampler?.Dispose();
-        _ownedUniforms?.Dispose();
-        _ownedColor?.Dispose();
-        _colorSampler?.Dispose();
+        var release = new ResourceRelease();
+        Release(ref release, drained: true);
+        release.ThrowIfFailed();
     }
 }

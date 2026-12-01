@@ -18,7 +18,8 @@ namespace KhaozEngine.Render3D
             if (_disposalComplete) return;
             DisposalSafeForDependants = false;
             var disposal = new ResourceDisposal();
-            if (!disposal.Release("drain", _gd.WaitForIdle)) disposal.ThrowIfFailed();
+            bool drained = disposal.Release("drain", _gd.WaitForIdle);
+            if (!drained) disposal.ThrowIfFailed();
             // Optical fields retire into the queue before it flushes. Sharing the stage keeps later ordinals stable.
             // A retirement.<n> failure is therefore either the optical field invalidation or the queue flush.
             if (!disposal.Release("retirement", () => { _water.Optics.Dispose(); DisposeCoverage(); _retired.Dispose(); })) disposal.ThrowIfFailed();
@@ -42,7 +43,7 @@ namespace KhaozEngine.Render3D
             Release("starfield", _starfield.Dispose);
             Release("water", () =>
             {
-                try { _water.Dispose(); }
+                try { _water.Dispose(drained); }
                 finally
                 {
                     try { _waterColumnColor?.Dispose(); }

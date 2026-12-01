@@ -25,12 +25,12 @@ namespace KhaozEngine.Tests.Gpu
         /// </para>
         /// </summary>
         [Fact]
-        public void TheWaterFragmentWithItsSceneDepthReadLifted_IsAcceptedBecauseTheIndexIsAuthored()
+        public void LegacyGlsl_TheWaterFragmentWithItsSceneDepthReadLifted_IsAcceptedBecauseTheIndexIsAuthored()
         {
             const string depthRead = "    ivec2 sz = textureSize(sampler2D(DepthTex, Samp), 0);\n";
             const string oceanBlock = "    vec2 oceanSlope = vec2(0.0);\n";
 
-            string lf = ShaderSources.WaterFrag.Replace("\r\n", "\n");
+            string lf = FrozenWaterShaders.SurfaceFragment.Replace("\r\n", "\n");
             Assert.Contains(depthRead, lf);
             Assert.Contains(oceanBlock, lf);
 
@@ -43,8 +43,8 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.NotEqual(source, broken);
 
                 ShaderValidation.ValidatePair(
-                    ShaderSources.WaterVert, broken, "WaterWithTheDepthReadLifted");
-                ShaderValidation.ValidatePair(ShaderSources.WaterVert, source, "WaterUnmodified");
+                    FrozenWaterShaders.SurfaceVertex, broken, "WaterWithTheDepthReadLifted");
+                ShaderValidation.ValidatePair(FrozenWaterShaders.SurfaceVertex, source, "WaterUnmodified");
             }
         }
 
@@ -66,19 +66,19 @@ namespace KhaozEngine.Tests.Gpu
         /// </para>
         /// </summary>
         [Fact]
-        public void TheWaterVertexThatStopsReadingTheBathymetry_IsAcceptedBecauseThePrefixCheckRetired()
+        public void LegacyGlsl_TheWaterVertexThatStopsReadingTheBathymetry_IsAcceptedBecauseThePrefixCheckRetired()
         {
             const string tap = "textureLod(sampler2D(BathyTex, BathySamp), buv, 0.0).r : KE_BATHY_DEEP;";
             const string dropped = "KE_BATHY_DEEP : KE_BATHY_DEEP;";
 
-            string lf = ShaderSources.WaterVert.Replace("\r\n", "\n");
+            string lf = FrozenWaterShaders.SurfaceVertex.Replace("\r\n", "\n");
             Assert.Contains(tap, lf);
 
             string broken = lf.Replace(tap, dropped);
             Assert.NotEqual(lf, broken);
 
-            ShaderValidation.ValidatePair(broken, ShaderSources.WaterFrag, "WaterWithoutTheVertexBathyTap");
-            ShaderValidation.ValidatePair(lf, ShaderSources.WaterFrag, "WaterUnmodified");
+            ShaderValidation.ValidatePair(broken, FrozenWaterShaders.SurfaceFragment, "WaterWithoutTheVertexBathyTap");
+            ShaderValidation.ValidatePair(lf, FrozenWaterShaders.SurfaceFragment, "WaterUnmodified");
         }
 
         /// <summary>

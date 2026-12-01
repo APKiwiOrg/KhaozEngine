@@ -18,6 +18,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Shader programs](docs/SHADERS.md#silhouettes-and-target-outlines)
 - Beams, overlay meshes, textured billboards and trails retain shader sets for GPU retirement if a later
   shader acquisition fails and the immediate rollback release throws.
+- Water, the ocean FFT, models and particles keep resources that may still have pending GPU setup when a
+  rollback or teardown drain fails, and release them through their owner's retirement queue after a later
+  successful drain. A failed constructor releases everything on a retirement queue it created, and scene
+  teardown hands its drain result to water.
+  [Resource creation failures](docs/RENDER-PIPELINE.md#render-resource-creation-failures)
 - Width-bounded swing guides form a collision sheet from their roots to their virtual tips. Capsules and
   lower-layer chains can contact the cloth between guides. A detected crossing keeps its opening side
   while the row solves guide lengths and local contact. [Attachment motion](docs/design/ATTACHMENT-MOTION-DESIGN.md)
@@ -92,6 +97,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   with their motion and dissolve variants, and cascade and point shadows from its embedded Slang shader
   bundle. Transparent effects preserve the opaque surface's motion and visibility.
   [Shaders](docs/SHADERS.md#engine-programs)
+- Render3D loads flat, clipmap, triangle-optics and bounded water surfaces and the caustic passes
+  from its embedded Slang shader bundle. Triangle optics preserve ordered binary32 interpolation
+  across shader targets. Scene construction makes zero GLSL compiles.
+  [Water shaders](docs/SHADERS.md#water-surface)
 - Render3D loads ordinary ground decals and the ambient occlusion blob decal from its embedded Slang shader bundle.
   The blob attenuates indirect light while retaining its coverage. [Shaders](docs/SHADERS.md#ground-decals)
 - Effect, decal, model and shadow pipeline replacements become device-ready before publication, so a refused

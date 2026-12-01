@@ -530,8 +530,9 @@ three MRTs. One UBO holds everything per material set: the frame block the model
 catalog larger than that is split across sets by the caller and is not a 2026 problem). The pipeline is built
 beside the splat one in `ModelRenderer.BuildPipelines` (same vertex + instance layouts, a resource layout of
 UBO, albedo array, sampler, then the shadow map and its sampler LAST because Metal samples in binding order),
-every interpolant the fragment reads sits gap-free from location 0 (the FXC rule the terrain pass learned), and
-it is one more entry in the memoised shader set, so the second `Scene3D` in a process compiles nothing new.
+every interpolant the fragment reads sits gap-free from location 0 (the FXC rule the terrain pass learned).
+The plain tile pipeline loads `ground.tile` from the Render3D bundle. Both the first and subsequent
+`Scene3D` constructors compile zero GLSL, even with the GLSL memo disabled.
 The ground CASTS shadows, as it does today through the model path (the splat terrain is the one that opts
 out), so the shadow-caster loop treats a tile-ground mesh like a model mesh, and the rebaked goldens move only
 for the texturing.

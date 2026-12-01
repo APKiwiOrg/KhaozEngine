@@ -19,7 +19,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>One cacheless production Water pair, without device or pipeline creation. Manual CI only.</summary>
+/// <summary>Manual Windows compiler evidence for frozen GLSL and embedded water programs.</summary>
 [Collection("GpuTimingSensitive")]
 public sealed class WaterOpticsCompilePhaseTests(ITestOutputHelper output)
 {
@@ -27,11 +27,84 @@ public sealed class WaterOpticsCompilePhaseTests(ITestOutputHelper output)
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     [WaterCompileProofFact]
-    public void ProductionWaterPair_RecordsCompilerPhases()
+    public void LegacyGlslWaterPair_RecordsCompilerPhases()
     {
         // A required run must fail off Windows, never pass through an early return or a platform skip.
         Assert.True(OperatingSystem.IsWindows(), "The required Water compile proof needs Windows FXC.");
         if (OperatingSystem.IsWindows()) RunWindows();
+    }
+
+    [WaterCompileProofFact]
+    public void BundledWaterPair_RecordsFxCompilation()
+    {
+        Assert.True(OperatingSystem.IsWindows(), "The required Water compile proof needs Windows FXC.");
+        if (OperatingSystem.IsWindows()) RunBundledWindows();
+    }
+
+    [SupportedOSPlatform("windows")]
+    void RunBundledWindows()
+    {
+        Assert.Equal("1", Required("KE_WATER_COMPILE_PROOF"));
+        Assert.Equal("off", Required("KE_SPIRV_CACHE"));
+        Assert.Equal("off", Required("KE_D3D11_SHADER_CACHE"));
+        Assert.Equal("off", Required("KE_D3D11_DEBUG"));
+        Assert.Equal("candidate", Required("KE_WATER_COMPILE_VARIANT"));
+        uint flags = D3D11ShaderDebug.FromEnvironment(out string? unknown);
+        Assert.Null(unknown);
+        Assert.Equal(D3D11ShaderDebug.Optimized, flags);
+        string choice = Required("KE_WATER_COMPILE_PROGRAM");
+        Assert.Contains(choice, new[] { "default", "clipmap", "triangle", "clipmap-triangle", "bounded" });
+        string id = "water." + (choice == "default" ? "surface" : choice);
+        string root = Required("KE_WATER_COMPILE_SOURCE_ROOT");
+        string sourceSha = GitHead(root);
+        Assert.Equal(Required("KE_WATER_COMPILE_SOURCE_SHA"), sourceSha);
+        Assert.Equal(Required("KE_WATER_COMPILE_HARNESS_SHA"), sourceSha);
+        string harnessHash = Hash(File.ReadAllBytes(Path.Combine(root, HarnessPath)));
+        Assert.Equal(Required("KE_WATER_COMPILE_HARNESS_SHA256"), harnessHash);
+        string directory = Path.GetFullPath(Required("KE_WATER_COMPILE_OUTPUT"));
+        Assert.False(Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any());
+        Directory.CreateDirectory(directory);
+
+        var program = Render3DShaderBundle.Get(id);
+        var options = new GpuShaderCompileOptions(program.VertexPreciseMath);
+        var phases = new List<object>();
+        byte[] vertex = Compile(program.Vertex, D3D11ShaderStage.Vertex, D3D11ShaderProfile.Vertex, "vertexFxc", "vert", 1);
+        byte[] fragment = Compile(program.Fragment, D3D11ShaderStage.Fragment, D3D11ShaderProfile.Fragment, "pixelFxc", "frag", 0);
+        long start = Stopwatch.GetTimestamp();
+        var inputs = D3D11Fxc.ReflectVertexInputs(vertex, id);
+        phases.Add(new { name = "vertexReflection", wallMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds });
+        uint[] locations = id is "water.clipmap" or "water.clipmap-triangle" ? [0, 1, 2, 3] : [0];
+        Assert.Equal(locations, inputs.Where(input => input.Name == "TEXCOORD").Select(input => input.Index));
+        string disassembly = D3D11FxcValidationTests.Disassemble(fragment);
+        File.WriteAllText(Path.Combine(directory, "fragment.dxbc.txt"), disassembly);
+        if (id is "water.triangle" or "water.clipmap-triangle")
+            WaterOpticsQuotientDxbc.Verify(disassembly);
+        string json = JsonSerializer.Serialize(new
+        {
+            schema = "water-bundle-fxc-phases-v1",
+            sourceSha,
+            harnessHash,
+            program.Id,
+            program.Variant,
+            d3d11ShaderCache = "bypassed",
+            phases,
+        }, JsonOptions);
+        File.WriteAllText(Path.Combine(directory, "measurements.json"), json + Environment.NewLine);
+        output.WriteLine(json);
+
+        byte[] Compile(GpuShaderStageCode code, D3D11ShaderStage stage, string profile, string name, string suffix, uint version)
+        {
+            uint effectiveFlags = D3D11ShaderCompileFlags.For(stage, flags, options);
+            long timestamp = Stopwatch.GetTimestamp();
+            byte[] dxbc = D3D11Fxc.Compile(code.Hlsl, profile, effectiveFlags, id, code.EntryPoint);
+            double wallMs = Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds;
+            byte[] hlsl = Encoding.UTF8.GetBytes(code.Hlsl);
+            VerifyDxbc(dxbc, version);
+            phases.Add(new { name, wallMs, code.EntryPoint, profile, effectiveFlags, hlslSha256 = Hash(hlsl), dxbcSha256 = Hash(dxbc) });
+            File.WriteAllBytes(Path.Combine(directory, suffix + ".hlsl"), hlsl);
+            File.WriteAllBytes(Path.Combine(directory, suffix + ".dxbc"), dxbc);
+            return dxbc;
+        }
     }
 
     [SupportedOSPlatform("windows")]
@@ -55,7 +128,7 @@ public sealed class WaterOpticsCompilePhaseTests(ITestOutputHelper output)
         Assert.Contains(programChoice, new[] { "default", "triangle" });
         bool triangle = programChoice == "triangle";
         string program = triangle ? "WaterTriangle" : "Water";
-        string fragmentIdentity = triangle ? "ShaderSources.WaterTriangleFrag" : "ShaderSources.WaterFrag";
+        string fragmentIdentity = triangle ? "FrozenWaterShaders.TriangleFragment" : "FrozenWaterShaders.SurfaceFragment";
         string artifactPrefix = "water-" + programChoice;
         string harnessSha = Required("KE_WATER_COMPILE_HARNESS_SHA");
         Assert.Matches("^[0-9a-f]{40}$", harnessSha);
@@ -84,8 +157,8 @@ public sealed class WaterOpticsCompilePhaseTests(ITestOutputHelper output)
         string? failure = null;
         try
         {
-            string vertex = ShaderSources.WaterVert;
-            string fragment = triangle ? ShaderSources.WaterTriangleFrag : ShaderSources.WaterFrag;
+            string vertex = FrozenWaterShaders.SurfaceVertex;
+            string fragment = triangle ? FrozenWaterShaders.TriangleFragment : FrozenWaterShaders.SurfaceFragment;
             Save(artifactPrefix + ".vert.glsl", Encoding.UTF8.GetBytes(vertex));
             Save(artifactPrefix + ".frag.glsl", Encoding.UTF8.GetBytes(fragment));
 
@@ -123,6 +196,7 @@ public sealed class WaterOpticsCompilePhaseTests(ITestOutputHelper output)
             var result = new
             {
                 schema = "water-compile-phases-v1",
+                legacySourceRevision = FrozenWaterShaders.Revision,
                 variant,
                 sourceSha,
                 expectedSourceSha = expectedSource,
@@ -132,7 +206,7 @@ public sealed class WaterOpticsCompilePhaseTests(ITestOutputHelper output)
                 failure,
                 program,
                 programChoice,
-                vertexSource = "ShaderSources.WaterVert",
+                vertexSource = "FrozenWaterShaders.SurfaceVertex",
                 fragmentSource = fragmentIdentity,
                 artifactPrefix,
                 vertexProfile = D3D11ShaderProfile.Vertex,

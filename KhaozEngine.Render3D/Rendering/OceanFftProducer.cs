@@ -118,23 +118,7 @@ namespace KhaozEngine.Render3D.Rendering
         /// inactive.</summary>
         public float SignificantHeight { get; private set; }
 
-        /// <summary>
-        /// The ocean map array, always bindable (a 1x1 placeholder when inactive). Layers
-        /// <c>[0, CascadeCount)</c> are DISPLACEMENT (xyz = world displacement); layers
-        /// <c>[CascadeCount, 2 * CascadeCount)</c> are DERIVATIVES (x/y = height slope, z = accumulated foam,
-        /// w = displacement Jacobian).
-        /// <para>
-        /// One texture rather than two, because the water pipeline needs a single ocean texture bound AHEAD of the
-        /// scene depth in its resource layout: the vertex stage uses the ocean map and nothing else, and the only
-        /// arrangement whose per-stage Metal slot numbering agrees with the layout's own is one where each stage's
-        /// resources are a prefix of the layout. See the layout note in <see cref="WaterRenderer"/>.
-        /// </para>
-        /// <para>
-        /// When a mip chain was asked for this is the MIPPED twin rather than the compute target itself (same
-        /// shape, same layer meanings, seeded from the target each frame). See <see cref="BuildMipChain"/> for why
-        /// it has to be a second texture. <see cref="MaxMip"/> reports which one a caller is looking at.
-        /// </para>
-        /// </summary>
+        /// <summary>The sampled ocean array holds displacement layers followed by slope, foam and Jacobian layers, with a bindable placeholder when inactive.</summary>
         public IGpuTexture Map => _resources?.MipMap ?? _resources?.StorageMap ?? _idleMap!;
 
         /// <summary>
@@ -456,13 +440,11 @@ namespace KhaozEngine.Render3D.Rendering
             }
             catch
             {
-                if (replacement is { MayHaveSetupWork: true })
+                if (replacement is not null)
                 {
                     _failedReplacement = replacement;
-                    DrainFailedReplacement();
+                    ResourceConstruction.TryRelease(DrainFailedReplacement);
                 }
-                else
-                    replacement?.Dispose();
                 throw;
             }
 
@@ -486,7 +468,7 @@ namespace KhaozEngine.Render3D.Rendering
         {
             if (_failedReplacement is not { } failed) return;
             // Vulkan queues texture transitions at creation and flushes them before waiting for idle.
-            _gd.WaitForIdle();
+            if (failed.MayHaveSetupWork) _gd.WaitForIdle();
             failed.Dispose();
             _failedReplacement = null;
         }
@@ -504,7 +486,7 @@ namespace KhaozEngine.Render3D.Rendering
             }
             catch
             {
-                sampler.Dispose();
+                ResourceConstruction.TryRelease(sampler.Dispose);
                 throw;
             }
             _sampler = sampler;
@@ -512,15 +494,22 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _gd.WaitForIdle();
-            _failedReplacement?.Dispose();
-            _failedReplacement = null;
-            _resources?.Dispose();
-            _resources = null;
-            _idleMap?.Dispose();
-            _idleMap = null;
-            _sampler?.Dispose();
-            _sampler = null;
+            var release = new ResourceRelease();
+            bool drained = release.TryRun(_gd.WaitForIdle);
+            Release(ref release, drained);
+            release.ThrowIfFailed();
+        }
+
+        internal void Release(ref ResourceRelease release, bool drained)
+        {
+            if (drained || _failedReplacement is { MayHaveSetupWork: false })
+                release.Free(ref _failedReplacement);
+            if (drained)
+            {
+                release.Free(ref _resources);
+                release.Free(ref _idleMap);
+            }
+            release.Free(ref _sampler);
         }
     }
 }

@@ -16,11 +16,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// Grounds Vulkan's flat vertex-location derivation in the GLSL and pipeline descriptions the renderers
-    /// actually ship. The factory captures each real renderer request, so neither side repeats its layouts in a
-    /// handwritten inventory.
-    /// </summary>
+    /// <summary>Compares shipped shader vertex inputs with the attributes of real renderer pipeline requests.</summary>
     public sealed class VulkanShippedVertexLayoutTests
     {
         static readonly Regex VertexInput = new(
@@ -54,8 +50,6 @@ namespace KhaozEngine.Tests.Gpu
             model.EnsureTileGroundRelief(hex: false);
             model.EnsureTileGroundRelief(hex: true);
             CaptureClipmapPipeline(device, framebuffer.Outputs, commands);
-            CaptureBoundedWaterPipeline(scene);
-            CaptureTriangleOpticsPipelines(device, framebuffer.Outputs);
             // The point-shadow pass is allocated lazily, so a scene that is never asked for one builds none of its
             // four pipelines and the three caster programs would read here as uncaptured.
             Assert.True(scene.EnsurePointShadowAtlas(PointShadowAtlas.MinFaceResolution, 1));
@@ -112,6 +106,49 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
         }
 
+        [Theory]
+        [InlineData("water.surface")]
+        [InlineData("water.clipmap")]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
+        [InlineData("water.bounded")]
+        public void BundledWaterVertexInputsMatchTheActualPipelineAttributes(string id)
+        {
+            using var device = new FakeGpuDevice();
+            FakeGraphicsPipelineRequest request;
+            if (id == "water.bounded")
+            {
+                using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+                CaptureBoundedWaterPipeline(scene);
+                var factory = (FakeGpuResourceFactory)device.Factory;
+                request = Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == id);
+            }
+            else
+                request = WaterColumnShaderTests.CapturePreparedSurface(device,
+                    clipmap: id is "water.clipmap" or "water.clipmap-triangle",
+                    triangle: id is "water.triangle" or "water.clipmap-triangle");
+
+            Assert.Equal(id, request.ProgramId);
+            VulkanVertexInput.Build(request.Description.VertexLayouts, out VulkanVertexAttribute[] attributes);
+            ReadOnlySpan<byte> spirv = request.Program!.Vertex.Spirv.Span;
+            var reflected = new OceanSpirvMetadata(spirv);
+            AssertVertexInputsMatch(reflected, attributes);
+
+            var wrong = (VulkanVertexAttribute[])attributes.Clone();
+            wrong[0] = wrong[0] with { Format = wrong[0].Format == GpuVertexElementFormat.Float3
+                ? GpuVertexElementFormat.Float2 : GpuVertexElementFormat.Float3 };
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertVertexInputsMatch(reflected, wrong));
+            var integerInput = OceanSpirvMetadata.WithIntegerVertexComponents(spirv);
+            Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertVertexInputsMatch(integerInput, attributes));
+        }
+
+        static void AssertVertexInputsMatch(OceanSpirvMetadata shader, VulkanVertexAttribute[] attributes)
+        {
+            var reflected = shader.VertexInputs();
+            Assert.NotEmpty(reflected);
+            Assert.Equal(reflected, attributes.Select(a => (a.Location, a.Format)));
+        }
+
         [Fact]
         public void ShippedModelVertexInputsMatchActualRendererRequests()
         {
@@ -163,11 +200,17 @@ namespace KhaozEngine.Tests.Gpu
             CaptureTemporalPipelines(device, commands, KhaozEngine.Tests.Render3D.TemporalVisibilityLayoutTests.Layout(false, true));
             CapturePreparedFoliagePipelines(device);
 
-            string[] programs = ["BoundedWater", "PreparedFoliage", "PreparedFoliageMotion",
+            string[] programs = ["PreparedFoliage", "PreparedFoliageMotion",
                 "PreparedFoliageDepth", "PreparedFoliageDepthCutout", "PreparedFoliagePoint",
                 "PreparedFoliageVisibility", "PreparedFoliageMotionVisibility",
                 "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion", "PreparedFoliageOpaqueVisibility", "PreparedFoliageOpaqueMotionVisibility"];
             var catalog = ShippedShaderPrograms.GraphicsPrograms().ToDictionary(program => program.Name);
+            var bounded = Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == "water.bounded");
+            Assert.Equal(2, bounded.Description.ResourceLayouts.Length);
+            Assert.Equal(VulkanDescriptorLimitTests.ShippedLayouts["Water"].Elements,
+                Assert.IsType<FakeResourceLayout>(bounded.Description.ResourceLayouts[0]).Description.Elements);
+            Assert.Equal(VulkanDescriptorLimitTests.ShippedLayouts["BoundedWater"].Elements,
+                Assert.IsType<FakeResourceLayout>(bounded.Description.ResourceLayouts[1]).Description.Elements);
             foreach (string name in programs)
             {
                 var problems = new List<string>();
@@ -257,24 +300,6 @@ namespace KhaozEngine.Tests.Gpu
             water.PrepareFrame(new FramePrepare(settings, planes, 0f));
             water.Draw(commands, resources, planes, Matrix4x4.Identity, Matrix4x4.Identity, -Vector3.UnitY, Color.White,
                 new Vector3(0f, 4f, 0f), settings, new SkySettings(), 0f);
-        }
-
-        // The triangle optics programs are created only when a bound triangle field is prepared, once per geometry.
-        static void CaptureTriangleOpticsPipelines(FakeGpuDevice device, GpuOutputDescription outputs)
-        {
-            using var resources = new RenderResources(device, 64, 64, false);
-            using var water = new WaterRenderer(device, outputs);
-            WaterOpticsHandle field = water.Optics.LoadTriangles(KhaozEngine.Tests.Render3D.WaterOpticsTriangleResourceTests.Field());
-            var look = new WaterLook { SwellAmplitude = .01f, SwellSteepness = 0f };
-            WaterPlane[] planes = [new WaterPlane(1f, 0f, 1f, .25f, look: look,
-                optics: new WaterOpticsBinding(field, Vector3.Zero, new Vector2(2f)))];
-            foreach (WaterGridMode mode in new[] { WaterGridMode.CameraFocused, WaterGridMode.Clipmap })
-            {
-                var settings = new WaterSettings { GridMode = mode, WaveSource = WaterWaveSource.Procedural };
-                var frame = new FramePrepare(settings, planes, 0f);
-                water.PrepareFrame(frame);
-                water.PrepareOpticsFrame(resources, frame);
-            }
         }
 
         static void CaptureTargetOutlinePipelines(Scene3D scene, IGpuFramebuffer framebuffer,

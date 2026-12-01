@@ -7,12 +7,12 @@ internal sealed class ConstructionRollback(GpuRetireQueue retired)
 {
     bool _deferred;
 
-    internal static Action<IDisposable>? ReleaseThrough(GpuRetireQueue? retired) =>
+    internal static ResourceRollback? ReleaseThrough(GpuRetireQueue? retired) =>
         retired is null ? null : new ConstructionRollback(retired).Release;
 
-    void Release(IDisposable resource)
+    void Release(IDisposable resource, bool canReleaseInline)
     {
-        if (!_deferred && ResourceConstruction.TryRelease(resource.Dispose)) return;
+        if (canReleaseInline && !_deferred && ResourceConstruction.TryRelease(resource.Dispose)) return;
         _deferred = true;
         retired.Retire(resource);
     }

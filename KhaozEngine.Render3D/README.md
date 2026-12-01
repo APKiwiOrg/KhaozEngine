@@ -8,12 +8,12 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
 
 Custom GPU factories and decorators used by `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
 must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled graphics
-programs. Initial scene construction loads lit models, splat and plain tile ground, shadow casters, the
-silhouette hull, and the rigid and skinned target outline masks and composite. Relief tile ground and its
-hex variant load on demand.
+programs. Scene construction makes zero GLSL compiles. It loads bundled shaders for lit models, splat and
+plain tile ground, shadow casters, the silhouette hull, target outline masks and composite, and `water.surface`.
+Relief and hex tile ground, clipmap, triangle-optics and bounded water, and caustics load on demand.
 See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
 The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3D passes, including effects,
-overlays, ground decals and AO blob shadows.
+  overlays, ground decals and AO blob shadows.
 
 - `IsoCamera3D` provides orthographic projection, `ScreenToRay` and `ScreenToGround` picking, and
   `Frame` to fit bounds. At the default azimuth and elevation, each ground axis rises about 0.447
@@ -1214,8 +1214,7 @@ overlays, ground decals and AO blob shadows.
   normal, domain warp, distance detail fade, grid layout and focus warp, absorption, reflection blend, GGX and
   legacy glint, roughness widening, foam), `RippleSpectrum` (the ripple spectrum, the footprint band-limit and the
   variance transfer) and `GerstnerWaves` (the swell, whose offset the vertex stage mirrors and whose normal and
-  fold the fragment stage mirrors), all internal, headless-tested and mirroring the GLSL `WaterVert`/`WaterFrag`
-  exactly.
+  fold the fragment stage mirrors). The bundled water surface programs share this math.
 - Water volume (`WaterPlane.FloorY`, default `null` = unbounded below): set the optional trailing constructor
   argument to the lowest world Y of the body's volume under the plane rectangle. Receivers below that floor are
   outside the body. This is a conservative slab rather than exact local containment, so a dry space inside the slab
@@ -1322,8 +1321,8 @@ overlays, ground decals and AO blob shadows.
   for reports below three, with `LitReceiverRefusal.FragmentStorageBufferLimitInsufficient`, `RequiredCount`,
   `AvailableCount` and `CapabilityName` (`maxPerStageDescriptorStorageBuffers`). The buffers are point-light
   records, point-light clusters and water volumes. A buffer joins a layout with its first shader reader:
-  optimization removes unread declarations and would shift Direct3D11 material registers away from the C#
-  layouts. Shaderc preserve-bindings stays unchanged.
+  optimization removes unread declarations and would shift Direct3D 11 material registers away from the C#
+  layouts. The [shader guide](../docs/SHADERS.md) describes how the bundle preserves the binding contract.
 - Per-plane water look (`WaterPlane.Look`, a `WaterLook`, since 17.7.0, **default `null` = the scene's look, byte-
   identical**): the optional `look` constructor parameter on `WaterPlane`, so every ordinary call written before this
   existed still compiles and still packs from the caller's own `WaterSettings` object unchanged. Every field on
@@ -1364,7 +1363,7 @@ overlays, ground decals and AO blob shadows.
   `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. Priming costs one GPU stall.
   Steady frames consume the previous frame's row results without a stall. `Internal.OceanSpectrum` bakes the
   spectrum. `Rendering.OceanFftProducer` selects the bundled Slang row and column variants at 32, 64, 128 or
-  256 points. The column pass writes the array sampled by the GLSL water shaders. Custom factories serving
+  256 points. The column pass writes the array sampled by the water surface programs. Custom factories serving
   this path forward `CreateComputeShader(GpuComputeProgram)`.
   See the [FFT ocean design](../docs/design/FFT-OCEAN-DESIGN-2026-07-26.md) and [attribution](../NOTICE.md).
 - Water surface grid (`WaterSettings.GridMode`, a `WaterGridMode`): `CameraFocused` (the default) is the fixed
@@ -1411,7 +1410,7 @@ overlays, ground decals and AO blob shadows.
   surf into a white slab. The surge direction is the DEPTH GRADIENT, not the wind heading, so
   anything shallow - a rock, a bar - breaks around itself with no authoring. Outside the rectangle the surface
   reads as deep open water, so a coastal strip can be baked at a useful resolution instead of an ocean at a
-  useless one. Pure math is `Internal.WaterShoaling` (headless-tested, mirrors the GLSL). Rationale:
+  useless one. The headless-tested `Internal.WaterShoaling` mirrors the compiled water shaders. See
   `docs/design/WATER-SHORE-DESIGN-2026-07-27.md`. `WaterSeaState.DepthMetres` is a separate bake-time reference
   depth for the whole FFT spectrum. Choose it from the broad water body, while bathymetry describes local shelves
   and shore. Different values are often intentional.
@@ -1425,7 +1424,7 @@ overlays, ground decals and AO blob shadows.
   is a two-tap blend over a ring of fixed lattice rotations rather than a per-position rotation of the sampling
   coordinate, because the latter is degenerate (it maps the whole plane onto one ray of the map and renders a
   bullseye); above strength 0 the surface takes two cascade samples per stage instead of one, and the sector count
-  is free. Pure math is `Internal.OceanFocus` (headless-tested, mirrors the GLSL). Rationale:
+  is free. The headless-tested `Internal.OceanFocus` mirrors the compiled surface shaders. Rationale:
   `docs/design/WATER-SAMPLING-FRAME-DESIGN-2026-07-26.md`.
 - `OceanPresets` + `OceanPresetKind` (17.6.0) - the `EnvironmentPresets` idea applied to the sea.
   `OceanPresets.Apply(kind, post.Water)` writes one coherent group of `Calm`/`Moderate`/`Rough` values: the

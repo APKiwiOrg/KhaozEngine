@@ -205,6 +205,9 @@ sampler address mode or texture slot, a broken shader (coarse 32×18 grid, per-c
 "Tolerance and rebakes" below). They do not see sparse, thin or low-contrast detail or intermediate targets, as
 measured in section 3 of [GOLDEN-TEST-AUDIT-2026-09-23.md](design/GOLDEN-TEST-AUDIT-2026-09-23.md).
 
+The textured mesh golden also has a companion that checks bundled shader routing on the same scene
+and uses the same backend and reference grid. [Factory request observation](SHADERS.md#factory-request-observation)
+
 **THREE FAMILIES SINCE `18.0.0`.** The token is a mapping rather than the enum name, and it has been through
 two moves. Until `17.41.0` it mapped seven kinds onto four families: `GpuBackendKind.Direct3D11Native` resolved
 to `direct3d11`, `VulkanNative` to `vulkan` and `MetalNative` to `metal`, so each native backend was held to
@@ -946,10 +949,11 @@ boots and cannot serve the stale entry #614 is looking for. It is on the switch 
 emission to every test in a process, which a cacheless A/B has to be able to rule out, and because a run
 described as cacheless that still memoized would be describing itself falsely.
 
-A normal Vulkan dispatch also verifies its front-end disk cache in three fresh test processes. A temporary
-cache starts cold, the next process reuses it, and a third disables both caching layers. Compiler counters
-must show work only in the first cold scene, no work in the warm process, and work in both disabled-cache
-scenes. `disableGpuDiskCache` skips this separate cache-on exercise so its requested run stays cacheless.
+A normal Vulkan dispatch also verifies its front-end disk cache in three fresh test processes. Each requests
+the same raw vertex and fragment shader pair twice with the process memo disabled. The compiler counters
+must show two stage compiles on the first cold request, zero in the warm process, and two per request when
+the disk cache is disabled. Scene construction has its own zero-GLSL-compile checks on shared and fresh
+devices. `disableGpuDiskCache` skips the separate cache-on exercise so its requested run stays cacheless.
 The cacheless dispatch exists for [#614](https://github.com/APKiwiOrg/KhaozEngine/issues/614), where the metal-native leg fails
 roughly one varying GPU test per boot on the hosted paravirtual adapter, bit-identically wrong when it is
 wrong, while the same commit passes on real Metal locally. A warm

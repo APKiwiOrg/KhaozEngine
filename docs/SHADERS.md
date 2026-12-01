@@ -24,15 +24,18 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/decal/programs.json` | `decal.ground` (default and `ambient-blob`) | `GroundDecalRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/ground/programs.json` | [Lit ground](#lit-ground) | `ModelRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/model/programs.json` | [Lit model and motion programs](#lit-models) | `ModelRenderer`, `ModelMotionResources` |
+| `KhaozEngine.Render3D` | `Shaders/outline/programs.json` | [Silhouettes and target outlines](#silhouettes-and-target-outlines) | `SilhouetteRenderer`, `TargetOutlineRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/shadow/programs.json` | [Cascade and point shadow programs](#shadow-casters) | `ShadowMapRenderer`, `PointShadowRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/water/programs.json` | [Water surface](#water-surface) and [caustic programs](#water-caustics) | `WaterRenderer`, `WaterCausticRenderer` |
 
 Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBundle>`. Graphics owners call
 `CreateShaders(bundle.Get(id, variant))`. The ocean producer calls `CreateComputeShader(bundle.GetCompute(id, variant))`
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
 transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals,
-effects, lit models and shadow casters.
+effects, lit ground and models, silhouettes and target outlines, shadow casters, water surfaces and caustics.
 The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
 with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
@@ -59,7 +62,7 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The GLSL atmosphere helpers still serve water and GLSL receivers such as foliage and pulled coverage.
+The GLSL atmosphere helpers serve remaining GLSL receivers such as foliage and pulled coverage.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -223,12 +226,51 @@ three cascade vectors followed by timing and foam vectors.
 
 The column shader uses store-only `WTexture2DArray<float4>` with `rgba16f`, so D3D11 needs no typed
 UAV load. For `C` cascades, the array's first `C` layers carry displacement and its next `C` layers
-carry slope, foam and Jacobian. The water shaders sample this array through the existing GLSL path.
+carry slope, foam and Jacobian. `water.surface` and `water.clipmap` sample displacement in the vertex
+stage and derivatives and foam in the fragment stage.
 The column dispatch and sampling draw share the scene's command list. When water uses mipmaps, the
 producer copies the output layers to a sampled array and builds its mip chain on that list before the draw.
 A shape change installs a replacement after both native shaders, pipeline build, spectrum upload and
 priming succeed. If preparation fails, the last completed bake stays live. Candidate textures and buffers
 are released after any queued setup work completes.
+
+### Water surface
+
+`water.surface` uses the position-only vertex stream for flat quads and the camera-focused grid.
+The renderer loads it during construction. `water.clipmap` adds the coarse-neighbour offset, cell
+size and morph weight and loads when a frame prepares a displaced clipmap plane. Triangle fields
+select `water.triangle` or `water.clipmap-triangle` with the same geometry. Their fragment stage
+uses a 27-step unsigned restoring quotient and nearest-even binary32 rounding so target fast math
+cannot change the ordered interpolation or its handling of signed zero and subnormal values.
+
+All five surface programs use the same 17 bindings in set 0. Bathymetry, the FFT array and the dynamic
+1136-byte Water block are visible to both stages. Each plane binds a 1280-byte range and advances
+the dynamic offset by 1280 bytes. The fragment stage uses resolved scene depth, the atmosphere LUT,
+the optics field, the shadow atlas, the 992-byte model frame prefix and the copied scene colour.
+The model frame and atmosphere may be borrowed. A standalone water renderer binds a 1024-byte
+frame buffer for neutral shadows. If pipeline creation or device readiness fails, output replacement
+preserves all current pipelines for retry.
+
+Only `water.bounded` uses set 1. Binding 0 holds local-to-render and render-to-local matrices in a
+256-byte dynamic slot. Binding 1 reads original-domain triangles through a read-only byte-address
+buffer, matching the raw Direct3D 11 view. The count is at byte 4 and each triangle has three
+16-byte points starting after the 16-byte header. The fragment transforms the displaced position
+back to the mesh domain before testing either winding, with shared edges included.
+
+The entry binds the textures and hands them to the shared water modules for sky reflection, waves,
+shore foam and surface lighting. A refused neutral colour upload drains queued device setup before
+releasing the candidate. Preparation can then retry without changing borrowed shadow bindings.
+
+### Water caustics
+
+The first participating body loads `water.caustic-field`, `water.caustic-subtract` and `water.caustic-sheet`
+from the Render3D bundle. The pipelines become device-ready before the scene takes ownership. Each entry
+declares its own set 0. Binding 0 is the dynamic 192-byte `CausticBody` block in a 256-byte range. The
+field reads it in both stages. Subtract and sheet read it in the vertex stage. Sheet also reads its
+surface-field texture and sampler at vertex bindings 1 and 2 and takes one 12-byte instance per patch and
+depth slice. The shared caustic module carries the block type and atlas coordinates without bound resources.
+
+See [Water caustics](RENDER-PIPELINE.md#water-caustics) for pass order, blend and atlas lifetime.
 
 ## The manifest
 
@@ -300,14 +342,18 @@ on a compute entry, or any `computePreciseMath` field is invalid.
   ([shader-slang/slang#8183](https://github.com/shader-slang/slang/issues/8183)).
 - Slang lowers a scalar `?:` to a branch, so a derivative (`fwidth`, `ddx`, `ddy`) that feeds one is hoisted
   out of the select into its own statement, keeping it in uniform control flow.
+- Fragment derivatives and implicit-LOD samples execute in uniform control flow before any discard or
+  pixel-dependent return. Water measures the footprint and shades reflected sky discs before triangle
+  depth and optics rejection, then carries the prepared reflection into surface lighting. The SPIR-V
+  guard checks every bundled ground, outline and water fragment against this rule.
 - Write shifts and masks with unsigned literals (`1u`). A signed literal reaches the HLSL as a 64-bit `L`
   literal.
 - A vertex stage that reads its vertex index takes `SV_VertexID` and, on SPIR-V, reads the `VertexIndex`
   built-in through a `__target_switch` (see `KhaozEngine.Gpu/Shaders/scaledCopy.slang`). On SPIR-V slangc lowers
   `SV_VertexID` to `VertexIndex` minus `BaseVertex`, which declares the `DrawParameters` capability the engine's
   Vulkan device does not enable, so Vulkan validation refuses the module.
-  `khaoz.fullscreen` force-inlines its triangle and instanced quad functions so imported calls retain no
-  `DrawParameters` capability.
+  `khaoz.fullscreen` force-inlines its triangle, instanced quad and procedural vertex index functions so
+  imported calls retain no `DrawParameters` capability.
 
 ### Model framebuffer outputs
 
@@ -361,7 +407,7 @@ because it requires no pipeline binding.
 | `khaoz.motion` | Defines the motion frame block, previous-clip and bone transforms, and UV motion encoding. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
 | `khaoz.shadowcaster` | Shares caster vertex inputs, skinning and dissolve tests. |
-| `khaoz.shadowvisibility` | Evaluates shadow visibility and shadowed atmosphere fog. |
+| `khaoz.shadowvisibility` | Shares cascade projection and PCF between lit models and the water column. Evaluates shadow visibility and shadowed atmosphere fog. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |
 | `khaoz.watervolumes` | Decodes water volume records and evaluates underwater key lighting and caustics. |
 
@@ -557,23 +603,33 @@ KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet exec
 | Render3D clean | Empty, 828 distinct stage keys compiled | 262.03 s | 9.44, 11.89, 9.72 |
 | One shader input edited | 6 stages compiled, 822 cache entries reused | 51.67 s | 11.81, 13.06, 10.88 |
 | Same inputs again | Target skipped, 0 stages compiled | 2.46 s | 13.10, 13.14, 11.04 |
+| Render3D with water, clean | Empty, 864 distinct stage keys compiled | 218.34 s | 9.04, 9.19, 8.78 |
+| Render3D with water, one input edited | 6 stages compiled, 858 cache entries reused | 66.02 s | 7.60, 8.98, 8.80 |
+| Render3D with water, same inputs again | Target skipped, 0 stages compiled | 6.12 s | 8.29, 8.88, 8.77 |
 
 The two #1965 cache runs populated 282 entries. All four #1965 bundles matched their pin, and total process
 CPU time was between 53.75 s and 55.29 s. The wall times reflect changing host contention.
 
-The last three rows measured Render3D at `58b950b96` on 2026-11-30 UTC, on the same Apple M2 Max using
-four jobs, verified slangc 2026.23 and required SPIR-V validation with SPIRV-Tools 2026.4. The wall times
-come from `/usr/bin/time -p` around the Release MSBuild target, with project references already built.
+The six MSBuild rows measured Render3D at `58b950b96` and `b468313ad` on 2026-11-30 UTC, on the same
+Apple M2 Max. Both sets used four jobs, verified slangc 2026.23 and required SPIR-V validation with
+SPIRV-Tools 2026.4. Wall times come from `/usr/bin/time -p` around the Release MSBuild target, with project
+references already built.
 
 ```sh
 KHAOZ_SHADER_BUILD_JOBS=4 KHAOZ_REQUIRE_SPIRV_VAL=1 /usr/bin/time -p dotnet msbuild KhaozEngine.Render3D/KhaozEngine.Render3D.csproj -p:Configuration=Release -p:BuildProjectReferences=false -t:KhaozBuildShaders -v:d -clp:PerformanceSummary
 ```
 
-The clean tree requested 834 stages across three targets and populated 828 distinct cache entries.
+At `58b950b96` the clean tree requested 834 stages across three targets and populated 828 distinct cache entries.
 Each rigid or skinned mask pair shares one vertex entry per target. A parallel cold build can launch
 a duplicate compile if both requests arrive before the first publishes. The edited run appended a
 newline to `outline/composite.slang` and republished its six stage entries. The remaining 822 entries
 kept their file identity and timestamps. All three outputs matched the committed bundle digest.
+
+With water, the clean target requested 882 stages across the three targets and populated 864 distinct
+cache entries. Appending a newline to `water/caustic-subtract.slang` republished six entries, with 858
+keeping their file identity and timestamps. The clean and edited target runs each validated all 294
+SPIR-V requests, including cache hits. The next build skipped the target. All three outputs matched
+the committed bundle digest.
 
 When MSBuild reruns the target, a stage cache hit skips slangc. The tool still validates cached SPIR-V when
 validation is enabled and assembles the bundle from the stage outputs. An unchanged build skips the target.
@@ -792,3 +848,21 @@ A bundled compute pipeline records one `compute` stage with its program id, vari
 workgroup dimensions.
 
 The frontend marker identifies the compiled source route. The JSON envelope has its own format version.
+
+### Factory request observation
+
+The managed Direct3D 11, Vulkan and Metal factories have an internal shader request observer for render
+tests. Each graphics or compute request goes through it once, including GLSL calls that forward default
+compile options. Registration is scoped to the test and restored on exit. An active observer sees the
+backend, compile route, options, program id and variant where available, and the entry point and digest
+of each target payload before the backend compiles, checks a cache or queues work. The observer is unset
+by default, so ordinary factory calls do not calculate request digests.
+
+The bundled-only trace checks the requested program key and target payload against shipped embedded
+entries. It records refusals before throwing, so a caught GLSL request still fails the trace. This covers
+eager and discarded shader requests before they contribute to a pipeline's construction identity.
+`Golden3D_TexturedMeshUsesOnlyBundledShaders` runs the textured mesh golden under this guard through
+capture, device drain and disposal. Every request must use the resolved backend and match the key,
+entry points and payloads of an expected Render3D graphics program. The test requires the full default
+roster used by the scene, including eager terrain, outline and `water.surface` requests. A raw request,
+compute request or backend fallback fails the companion. The golden still compares the rendered grid.

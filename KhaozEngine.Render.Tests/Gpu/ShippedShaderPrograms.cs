@@ -39,17 +39,6 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("FoliageDepth", ShaderSources.FoliageDepthVert, ShaderSources.ShadowDepthFrag);
             yield return new("FoliageDepthCutout", ShaderSources.FoliageDepthVert, ShaderSources.FoliageDepthCutoutFrag);
 
-            // Render3D background and water.
-            yield return new("Water", ShaderSources.WaterVert, ShaderSources.WaterFrag);
-            // Built lazily, only for a scene that asks for the clipmap grid, but it ships and it compiles.
-            yield return new("WaterClipmap", ShaderSources.WaterClipmapVert, ShaderSources.WaterFrag);
-            yield return new("BoundedWater", ShaderSources.BoundedWaterVert, ShaderSources.BoundedWaterFrag);
-            yield return new("WaterTriangle", ShaderSources.WaterVert, ShaderSources.WaterTriangleFrag);
-            yield return new("WaterClipmapTriangle", ShaderSources.WaterClipmapVert, ShaderSources.WaterTriangleFrag);
-            // The underwater caustic passes: the surface field, the map subtract and the sun-view sheets.
-            yield return new("WaterSurfaceField", ShaderSources.WaterSurfaceFieldVert, ShaderSources.WaterSurfaceFieldFrag);
-            yield return new("WaterCausticSubtract", ShaderSources.WaterCausticSubtractVert, ShaderSources.WaterCausticSubtractFrag);
-            yield return new("WaterCausticSheet", ShaderSources.WaterCausticSheetVert, ShaderSources.WaterCausticSheetFrag);
 
             // Render3D fullscreen passes, all sharing FullscreenVert.
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);

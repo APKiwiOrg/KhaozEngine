@@ -77,14 +77,6 @@ namespace KhaozEngine.Tests.Gpu
                 ["FoliageDepthCutout"] = "FoliageShadowRenderer cutout depth",
 
 
-                ["Water"] = "WaterRenderer",
-                ["WaterClipmap"] = "WaterRenderer",
-                ["BoundedWater"] = "WaterRenderer bounded",
-                ["WaterTriangle"] = "WaterRenderer",
-                ["WaterClipmapTriangle"] = "WaterRenderer",
-                ["WaterSurfaceField"] = "WaterCausticRenderer field",
-                ["WaterCausticSubtract"] = "WaterCausticRenderer subtract",
-                ["WaterCausticSheet"] = "WaterCausticRenderer sheet",
 
                 ["PostTemporalSharpen"] = "TemporalSharpenPass",
 
@@ -182,11 +174,9 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory]
-        [InlineData("Water")]
-        [InlineData("WaterClipmap")]
-        [InlineData("BoundedWater")]
-        [InlineData("WaterTriangle")]
-        [InlineData("WaterClipmapTriangle")]
+        [InlineData("water.bounded")]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
         public void WaterAndClipmap_AppendAtmosphereAfterTheDynamicWaterUniform(string name)
         {
             var elements = VulkanDescriptorLimitTests.ShippedLayouts["Water"].Elements!;
@@ -206,9 +196,9 @@ namespace KhaozEngine.Tests.Gpu
                 new(0, 15, GpuResourceKind.TextureReadOnly, "ColumnSceneColor"),
                 new(0, 16, GpuResourceKind.Sampler, "ColumnColorSampler"),
             ];
-            ShippedGraphicsProgram program = GraphicsByName[name];
-            Assert.Equal(atmosphere, Parse(program.FragmentGlsl).Where(d => d.Set == 0 && d.Binding >= 7)
-                .OrderBy(d => d.Binding).ToArray());
+            var program = Render3DShaderBundle.Get(name);
+            Assert.Equal(atmosphere, program.Bindings.Where(d => d.Set == 0 && d.Binding >= 7)
+                .Select(d => new Declaration(d.Set, d.Binding, d.Kind, d.Name)).ToArray());
         }
 
         /// <summary>
@@ -383,6 +373,14 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "model.skinned-motion", "visibility4", "ModelRenderer skinned motion"),
             ("KhaozEngine.Render3D", "model.skinned-motion", "ambient4", "ModelRenderer skinned motion"),
             ("KhaozEngine.Render3D", "model.skinned-motion", "visibility4-ambient5", "ModelRenderer skinned motion"),
+            ("KhaozEngine.Render3D", "water.bounded", "", "WaterRenderer bounded"),
+            ("KhaozEngine.Render3D", "water.caustic-field", "", "WaterCausticRenderer field"),
+            ("KhaozEngine.Render3D", "water.caustic-sheet", "", "WaterCausticRenderer sheet"),
+            ("KhaozEngine.Render3D", "water.caustic-subtract", "", "WaterCausticRenderer subtract"),
+            ("KhaozEngine.Render3D", "water.clipmap", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.clipmap-triangle", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.surface", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.triangle", "", "WaterRenderer"),
         ];
 
         internal static IEnumerable<(string Id, string Variant, string Pipeline)> ShadowPrograms =>

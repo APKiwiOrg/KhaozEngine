@@ -25,9 +25,20 @@ public sealed class WaterCausticsGpuTests(WaterCausticsScenes scenes, ITestOutpu
     {
         var flat = new WaterCausticsCase { NormalStrength = 0f };
         WaterCausticsImage on = scenes.Capture(flat);
+        CausticMapReadback map = scenes.ReadMap();
         WaterCausticsImage off = scenes.Capture(flat with { Caustics = false });
         Assert.Equal(1, on.Diagnostics.DrawnPlanes);
+        for (int slice = 0; slice < 4; slice++)
+            Assert.Equal(1f, map.Slice(0, map.Column(0f), map.Row(0f), slice));
         AssertIdentical(off, on, "flat surface");
+    }
+
+    [GpuFact]
+    public void ActivePassRestoresBothPreviouslyWrittenAtlases()
+    {
+        var (before, after) = scenes.CaptureAtlasWriteAndRestore();
+        Assert.Equal((3f, 3f), before);
+        Assert.Equal((0f, 1f), after);
     }
 
     [GpuFact]
@@ -65,6 +76,9 @@ public sealed class WaterCausticsGpuTests(WaterCausticsScenes scenes, ITestOutpu
         // 2 m inside the rectangle, beyond any deflection at these slices.
         var settings = new WaterCausticsCase { NormalStrength = 0.02f, Heading = 0f };
         scenes.Capture(settings);
+        var xSlopes = scenes.ReadField().Where((_, channel) => channel % 4 == 2);
+        Assert.Contains(xSlopes, slope => slope < 0f);
+        Assert.Contains(xSlopes, slope => slope > 0f);
         CausticMapReadback map = scenes.ReadMap();
         CausticOracle oracle = settings.Oracle();
         int column = map.Column(-4f), row = map.Row(-3f);
@@ -74,12 +88,13 @@ public sealed class WaterCausticsGpuTests(WaterCausticsScenes scenes, ITestOutpu
         for (int slice = 0; slice < 4; slice++)
         {
             double scaledDepth = settings.Strength * WaterCausticsScenes.SliceDepth * fractions[slice];
-            double sum = 0d, maximum = 0d;
+            double sum = 0d, minimum = double.PositiveInfinity, maximum = double.NegativeInfinity;
             for (int z = row; z < row + rows; z++)
                 for (int x = column; x < column + columns; x++)
                 {
                     float value = map.Slice(0, x, z, slice);
                     sum += value;
+                    minimum = Math.Min(minimum, value);
                     maximum = Math.Max(maximum, value);
                 }
             double mean = sum / (columns * rows);
@@ -87,6 +102,7 @@ public sealed class WaterCausticsGpuTests(WaterCausticsScenes scenes, ITestOutpu
             output.WriteLine($"slice {slice} at {scaledDepth:F3} m: mean={mean:F5}, maximum={maximum:F4}, oracle peak={oracle.PeakTerm(scaledDepth):F4}, focal depth={oracle.FocalDepth:F3} m, gated={shortOfFocus}");
             if (!shortOfFocus) continue;
             tested++;
+            Assert.True(minimum < 1d && maximum > 1d, $"Slice {slice} never crosses 1 ({minimum:F5} to {maximum:F5}).");
             Assert.True(maximum < 16d, $"Slice {slice} reaches the clamp ({maximum:F4}), so its mean is not conserved.");
             Assert.True(Math.Abs(mean - 1d) <= 0.01d, $"Slice {slice} mean {mean:F5} is not 1 within 1%.");
         }

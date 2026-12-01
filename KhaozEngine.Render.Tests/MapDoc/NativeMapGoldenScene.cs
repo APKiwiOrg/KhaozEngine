@@ -59,7 +59,8 @@ public sealed class NativeMapGoldenScene : IDisposable
     public Render3DCapture Capture(string variant, bool omitFeature = false, bool farOrigin = false) =>
         Capture(variant, omitFeature, farOrigin, MapRoofMode.AlwaysHidden, null);
     internal Render3DCapture Capture(string variant, bool omitFeature, bool farOrigin, MapRoofMode roofs, Vector3? focus,
-        bool omitRoofShadow = false, bool omitFoliagePatch = false, bool omitFarLight = false)
+        bool omitRoofShadow = false, bool omitFoliagePatch = false, bool omitFarLight = false,
+        WaterSurfaceMesh? bounded = null, bool resolveTemporal = true)
     {
         Open();
         using var setup = NativeMapGoldenSetup.Create(variant);
@@ -75,6 +76,7 @@ public sealed class NativeMapGoldenScene : IDisposable
         var frame = setup.Frame with { RoofMode = roofs };
         if (focus is { } f) frame = frame with { Focus = new(frame.Frame, f) };
         Configure(setup.Framing, variant, farOrigin);
+        if (!resolveTemporal) Scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
         long uploads = residency.Lifetime.UploadBytes, created = residency.Lifetime.Created;
         var filter = new NativeMapGoldenSubmission(sink, variant.StartsWith("water-", StringComparison.Ordinal) ? "water" : variant == "roof-hlod" ? "roofs" : variant, omitFeature, omitRoofShadow, omitFarLight);
         var expectedFoliage = ValidatePreparedFoliage(Scene, residency, frame);
@@ -84,6 +86,7 @@ public sealed class NativeMapGoldenScene : IDisposable
             Scene.Begin(); sink.BeginFrame(); filter.Reset();
             Scene.EffectTimeSeconds = 12;
             residency.Record(frame, filter);
+            if (bounded is { } surface) Scene.DrawWater(surface);
             if (omitFoliagePatch)
             {
                 Assert.True(Scene.FoliageDrawCountForTests > 1); Scene.OmitFirstFoliageDrawForTests();
@@ -118,6 +121,21 @@ public sealed class NativeMapGoldenScene : IDisposable
             Frames = frames
         };
         return new(rgba, Width, Height, _gpu.GpuDevice.Backend);
+    }
+
+    internal Render3DCapture CaptureBounded(GltfMesh mesh, byte[] domain, Matrix4x4 transform, WaterLook look)
+    {
+        Open();
+        MeshHandle handle = Scene.LoadWaterMesh(mesh, domain);
+        try
+        {
+            var surface = new WaterSurfaceMesh(handle, default, transform, look);
+            return Capture("water", true, false, MapRoofMode.AlwaysHidden, null, bounded: surface, resolveTemporal: false);
+        }
+        finally
+        {
+            Scene.UnloadMesh(handle);
+        }
     }
     internal static MapDrawSet SnapshotInventory(MapRenderResidency residency, MapFrameState frame)
     {

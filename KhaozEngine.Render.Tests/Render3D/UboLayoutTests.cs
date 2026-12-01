@@ -6,6 +6,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -100,7 +101,7 @@ namespace KhaozEngine.Tests.Render3D
                 ("SkinnedModelVert", ShaderSources.SkinnedModelVert),
                 ("SkinnedModelFrag", ShaderSources.SkinnedModelFrag),
                 ("SkinnedModelDissolveFrag", ShaderSources.SkinnedModelDissolveFrag),
-                ("WaterVert", ShaderSources.WaterVert), ("WaterFrag", ShaderSources.WaterFrag),
+                ("WaterVert", FrozenWaterShaders.SurfaceVertex), ("WaterFrag", FrozenWaterShaders.SurfaceFragment),
             }.Concat(MotionUboLayoutTests.FrameBlockSources))
                 Assert.True(src.Contains("vec4 RenderOrigin;"),
                     $"{name} lost 'vec4 RenderOrigin;': the camera-relative render origin dropped out of its uniform " +
@@ -498,12 +499,31 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(sky.SunEnabled ? 1 : 0, enabled.SkyDiscHalo[0].Z);
         }
 
+        [Theory]
+        [InlineData("water.surface")]
+        [InlineData("water.clipmap")]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
+        [InlineData("water.bounded")]
+        public void WaterBlock_MatchesTheEmbeddedStages(string id)
+        {
+            Type host = typeof(WaterRenderer.WaterUbo);
+            var members = host.GetFields().Select(field => (field.Name,
+                (uint)Marshal.OffsetOf(host, field.Name), (nuint)Marshal.SizeOf(field.FieldType)))
+                .OrderBy(member => member.Item2).ToArray();
+            var program = Render3DShaderBundle.Get(id);
+            BackgroundUboLayoutTests.VerifyUniformBlock<WaterRenderer.WaterUbo>(
+                program.Vertex.Spirv.Span, 6, 1136, members);
+            BackgroundUboLayoutTests.VerifyUniformBlock<WaterRenderer.WaterUbo>(
+                program.Fragment.Spirv.Span, 6, 1136, members);
+        }
+
         [Fact]
-        public void WaterFrag_DeclaresAllMembers()
+        public void LegacyGlsl_WaterFrag_DeclaresAllMembers()
         {
             // Assert every member of the Water block is present (in the fragment that reads it), so a
             // rename/reorder on the shader side that silently changes the layout trips here. Other half:
-            // ShaderSources.WaterFrag.
+            // FrozenWaterShaders.SurfaceFragment.
             foreach (var member in new[] { "mat4 ViewProj;", "mat4 InvViewProj;", "vec4 LightDir;", "vec4 LightColor;",
                 "vec4 CameraPos;", "vec4 DeepColor;", "vec4 ShallowColor;", "vec4 HorizonColor;", "vec4 WaveParams;",
                 "vec4 ShoreGlint;", "vec4 DetailParams;", "vec4 SkyHorizon;", "vec4 SkyZenith;",
@@ -513,12 +533,12 @@ namespace KhaozEngine.Tests.Render3D
                 "vec4 FftRotSin;", "vec4 FftSector;", "vec4 FftWave;", "vec4 BathyRect;", "vec4 BathyParams;",
                 "vec4 SurfParams;", "vec4 SurfShape;", "vec4 RenderOrigin;", "vec4 SkyGround;", "vec4 OpticsRect;", "vec4 OpticsParams;",
                 "vec4 SkyDiscColor[8];", "vec4 SkyDiscDir[8];", "vec4 SkyDiscHalo[8];", "vec4 ColumnExtinction;", "vec4 ColumnScattering;", "vec4 ColumnAlbedo;" })
-                Assert.True(ShaderSources.WaterFrag.Contains(member),
-                    $"WaterFrag lost '{member}': the Water UBO block drifted from WaterRenderer.WaterUbo. Fix ShaderSources.WaterFrag or the struct.");
+                Assert.True(FrozenWaterShaders.SurfaceFragment.Contains(member),
+                    $"WaterFrag lost '{member}': the Water UBO block drifted from WaterRenderer.WaterUbo. Fix FrozenWaterShaders.SurfaceFragment or the struct.");
         }
 
         [Fact]
-        public void WaterVert_DeclaresSameBlockAsWaterFrag()
+        public void LegacyGlsl_WaterVert_DeclaresSameBlockAsWaterFrag()
         {
             // The vertex stage only READS ViewProj, but the block must be declared identically in both stages
             // (same one-UBO-per-set buffer) or the two stages disagree on the layout the driver builds.
@@ -531,12 +551,12 @@ namespace KhaozEngine.Tests.Render3D
                 "vec4 FftRotSin;", "vec4 FftSector;", "vec4 FftWave;", "vec4 BathyRect;", "vec4 BathyParams;",
                 "vec4 SurfParams;", "vec4 SurfShape;", "vec4 RenderOrigin;", "vec4 SkyGround;", "vec4 OpticsRect;", "vec4 OpticsParams;",
                 "vec4 SkyDiscColor[8];", "vec4 SkyDiscDir[8];", "vec4 SkyDiscHalo[8];", "vec4 ColumnExtinction;", "vec4 ColumnScattering;", "vec4 ColumnAlbedo;" })
-                Assert.True(ShaderSources.WaterVert.Contains(member),
-                    $"WaterVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's. Fix ShaderSources.WaterVert.");
+                Assert.True(FrozenWaterShaders.SurfaceVertex.Contains(member),
+                    $"WaterVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's. Fix FrozenWaterShaders.SurfaceVertex.");
         }
 
         [Fact]
-        public void WaterClipmapVert_DeclaresSameBlockAsWaterFrag()
+        public void LegacyGlsl_WaterClipmapVert_DeclaresSameBlockAsWaterFrag()
         {
             // The clipmap grid runs its own vertex shader against the SAME resource set and the same dynamic-offset
             // buffer, so its block declaration has to match too - a drift here would reinterpret one plane's bytes
@@ -550,7 +570,7 @@ namespace KhaozEngine.Tests.Render3D
                 "vec4 FftRotSin;", "vec4 FftSector;", "vec4 FftWave;", "vec4 BathyRect;", "vec4 BathyParams;",
                 "vec4 SurfParams;", "vec4 SurfShape;", "vec4 RenderOrigin;", "vec4 SkyGround;", "vec4 OpticsRect;", "vec4 OpticsParams;",
                 "vec4 SkyDiscColor[8];", "vec4 SkyDiscDir[8];", "vec4 SkyDiscHalo[8];", "vec4 ColumnExtinction;", "vec4 ColumnScattering;", "vec4 ColumnAlbedo;" })
-                Assert.True(ShaderSources.WaterClipmapVert.Contains(member),
+                Assert.True(FrozenWaterShaders.ClipmapVertex.Contains(member),
                     $"WaterClipmapVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's.");
         }
 

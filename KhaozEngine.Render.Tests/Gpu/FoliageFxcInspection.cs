@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -55,9 +56,9 @@ internal sealed class FoliageFxcInspection
         var withPosition = userVaryings.Append(("SV_POSITION", 0, 4));
 
         Assert.Equal(Expected("TEXCOORD", VertexWidths), _vertexInputs.Select(row => row.Shape));
-        Assert.Equal(withPosition, _vertexOutputs.Select(row => row.Shape));
+        Assert.Equal(withPosition, VaryingShapes(_vertexOutputs));
         var expectedPixel = key.IsCaster && _pixelInputs.Length == varyings.Length ? userVaryings : withPosition;
-        Assert.Equal(expectedPixel, _pixelInputs.Select(row => row.Shape));
+        Assert.Equal(expectedPixel, VaryingShapes(_pixelInputs));
         Assert.Equal(_vertexOutputs.Take(_pixelInputs.Length), _pixelInputs);
 
         int[] targets = key.IsCaster ? [4] : [4, 4, 4];
@@ -86,6 +87,10 @@ internal sealed class FoliageFxcInspection
 
     static (string Semantic, int Index, int Width)[] Expected(string semantic, int[] widths) =>
         widths.Select((width, index) => (semantic, index, width)).ToArray();
+
+    // FXC enumerates packed rows in register order, which can place TEXCOORD8 in register 3.
+    static IEnumerable<(string Semantic, int Index, int Width)> VaryingShapes(Signature[] rows) =>
+        rows.OrderBy(row => row.Semantic == "SV_POSITION").ThenBy(row => row.Index).Select(row => row.Shape);
 
     readonly record struct Signature(string Semantic, int Index, int Register, uint Mask, int ComponentType)
     {

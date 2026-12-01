@@ -1308,7 +1308,11 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   Require the complete marker, match the entry names and HLSL hashes to the embedded bundle, and
   import contiguous listing lines with the terminal newline retained. Run
   `FoliageOpaqueDxbcFixtureTests` on Windows with the dump disarmed to compare the exact listings.
-  The four historical `FoliageOpaque` GLSL listings and source pins retain their original provenance.
+  The [bundled fixtures](../KhaozEngine.Render.Tests/Fixtures/foliage-opaque-dxbc/bundled/) come from
+  [Windows FXC run 46733168373](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/46733168373).
+  The [archive](../KhaozEngine.Render.Tests/Fixtures/foliage-opaque-dxbc/archive/) retains the four
+  historical GLSL listings and source pins from
+  [Windows FXC run 42442873750](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/42442873750).
   Existing temporal DXBC fixtures keep their empty stale-source allowance.
 - **Emitted MSL ends the fragment at a discard.** GLSL's `discard` terminates the invocation, but SPIRV-Cross
   emits a bare `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a

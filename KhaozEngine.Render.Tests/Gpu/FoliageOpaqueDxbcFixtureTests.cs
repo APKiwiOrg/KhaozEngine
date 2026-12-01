@@ -5,9 +5,9 @@ using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
-using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -15,19 +15,24 @@ namespace KhaozEngine.Tests.Gpu;
 /// <summary>Hosted FXC listings and source pins for the opaque foliage fragment variants.</summary>
 public sealed class FoliageOpaqueDxbcFixtureTests
 {
-    internal static ShippedGraphicsProgram[] Programs =>
+    static (string Name, string SourceHash, string ListingHash)[] Historical =>
     [
-        new("FoliageOpaque", ShaderSources.FoliageVert, ShaderSources.FoliageOpaqueFrag),
-        new("FoliageOpaqueMotion", ShaderSources.FoliageMotionVert, ShaderSources.FoliageOpaqueMotionFrag),
-        new("FoliageOpaqueVisibility", ShaderSources.FoliageVert,
-            ShadowVisibilityTargets.Fragment(ShaderSources.FoliageOpaqueFrag, motion: false)),
-        new("FoliageOpaqueMotionVisibility", ShaderSources.FoliageMotionVert,
-            ShadowVisibilityTargets.Fragment(ShaderSources.FoliageOpaqueMotionFrag, motion: true)),
+        ("FoliageOpaque", "30ef5c3d84adec5ee2acd55143472a536865a0cb466502c4cc3008dbf00cfd62",
+            "c0702878ef2dce9a5e36fd38c077fe5da1149311890ab7e837fd96b0a8d63f8b"),
+        ("FoliageOpaqueMotion", "6d346844fabb8140a3d492446fc1540fd79689f5059a2fa05486a73da775fb93",
+            "62c0b368b059dacae5dd7fb0bb62d80959146b476a40ff676f364b329ce5586d"),
+        ("FoliageOpaqueVisibility", "064425cefdc34ea201bfaebffc4b4ab705063e1d356fe064d56c454a5cb6ee49",
+            "cadb039d34958deca60721c7f827f43040b9fcebfe7ec64a594c42a7ff61b071"),
+        ("FoliageOpaqueMotionVisibility", "caf79f641b9b11bb77bbaa62526a7fa180b0530d23425ee4240e6b3692a94268",
+            "941e80a8a1d234be4009ae0a86d647f6f575f798eefe7ba53d4272686ff7a77f"),
     ];
 
-    public static IEnumerable<object[]> Cases => Programs.Select(program => new object[] { program.Name });
+    public static IEnumerable<object[]> HistoricalCases =>
+        Historical.Select(row => new object[] { row.Name, row.SourceHash, row.ListingHash });
+
     static string Fixtures => Path.Combine(AppContext.BaseDirectory, "Fixtures", "foliage-opaque-dxbc");
     static string BundledFixtures => Path.Combine(Fixtures, "bundled");
+    static string Archive => Path.Combine(Fixtures, "archive");
 
     [Fact]
     public void FixturesCoverExactlyTheShippedOpaqueFoliageKeys()
@@ -67,22 +72,20 @@ public sealed class FoliageOpaqueDxbcFixtureTests
     [Fact]
     public void FixturesCoverTheFourHistoricalOpaqueFoliageVariants()
     {
-        Assert.Equal(4, Programs.Length);
-        string[] expected = Programs.SelectMany(program => new[] { program.Name + ".dxbc.gz",
-            program.Name + ".glsl.sha256" }).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(expected, Directory.GetFiles(Fixtures).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        var expected = Historical.SelectMany(row => new[] { row.Name + ".dxbc.gz", row.Name + ".glsl.sha256" })
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(expected, Directory.GetFiles(Archive).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
     [Theory]
-    [MemberData(nameof(Cases))]
-    public void HostedFxcListingMatchesCurrentSource(string name)
+    [MemberData(nameof(HistoricalCases))]
+    public void HistoricalPinsAndListingsStayFrozen(string name, string sourceHash, string listingHash)
     {
-        string source = Programs.Single(program => program.Name == name).FragmentGlsl;
-        Assert.Equal(TemporalVisibilityFrozenD.Sha256(source), File.ReadAllText(Path.Combine(Fixtures, name + ".glsl.sha256")).Trim());
-        string listing = ReadListing(Path.Combine(Fixtures, name + ".dxbc.gz"));
-        Assert.Contains("ps_5_0", listing);
-        if (OperatingSystem.IsWindows())
-            Assert.Equal(listing, D3D11FxcValidationTests.Disassemble(source, name).ReplaceLineEndings("\n"));
+        string stem = Path.Combine(Archive, name);
+        Assert.Equal(sourceHash, File.ReadAllText(stem + ".glsl.sha256").TrimEnd('\r', '\n'));
+        using var input = File.OpenRead(stem + ".dxbc.gz");
+        using var gzip = new GZipStream(input, CompressionMode.Decompress);
+        Assert.Equal(listingHash, Convert.ToHexStringLower(SHA256.HashData(gzip)));
     }
 
     static string ReadListing(string path)

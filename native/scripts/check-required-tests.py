@@ -146,6 +146,8 @@ REQUIRED = {
             "CopyRejectsAResourceOwnedByAnotherCandidateDevice",
             "RecordedResourcesSurviveWrapperDisposal",
             "UnsupportedFeatureRefusesWithTheFeatureName",
+            "HeadlessPresentRefusesDisposal",
+            "HeadlessResizeIsIgnoredEvenAfterDisposal",
             "RefusedPinnedAdapterCarriesItsKey",
             "FragmentStorageLimitMatchesTheControlOnThePinnedAdapter",
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "command-list", parameter: "cl")',
@@ -166,6 +168,9 @@ REQUIRED = {
     "managed-gpu-wait": {
         GPU_CLASS + case for case in (
             "InconclusiveWaitPreservesWorkForTheNextDrain",
+            "PresentRetainsABufferUntilItsSubmissionCompletes",
+            "PresentReclaimsDisposedBuffersEveryCompletedFrame",
+            "PresentDoesNotSubmitQueuedAttachmentSetup",
             "GraphicsPipelineReportsStageResourceLimit",
             "GraphicsPipelineReportsColorAttachmentBlendFormat",
             "UnusedVertexLayoutStreamDoesNotRequireABuffer(sameStream: False)",

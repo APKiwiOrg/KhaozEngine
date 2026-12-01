@@ -3,6 +3,9 @@ gpu.Abi.DeviceDescribeRejectsShortOutputWithoutWriting
 gpu.Abi.DeviceDescribeRejectsWrongOutputVersionWithoutWriting
 gpu.Abi.DescriptorVersion
 gpu.Abi.InvalidDevice
+gpu.Abi.FrameBoundaryRoutesToTheOwningBackend
+gpu.Abi.FrameBoundaryRejectsAStaleDevice
+gpu.Abi.FrameBoundaryRejectsAResourceHandle
 gpu.Abi.LoaderUnavailable
 gpu.Abi.LayoutTrackerKeepsDepthStencilCoupled
 gpu.Abi.VertexReflectionEvaluatesSignedAndBooleanDefaults

@@ -326,6 +326,7 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_dispatch_desc.group_count_x),
                  nameof(khaoz_gpu_dispatch_desc.group_count_y),
                  nameof(khaoz_gpu_dispatch_desc.group_count_z)]);
+            Assert.Equal((uint)sizeof(ulong), native(member++));
             Assert.Equal(0u, native(member));
         }
         finally

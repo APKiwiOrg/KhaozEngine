@@ -118,6 +118,7 @@ class device final : public gpu::backend_device {
     ~device() override;
     gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::vulkan; }
     void require_call(khaoz_gpu_handle owner) override;
+    void frame_boundary(khaoz_gpu_handle owner) override;
     void require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands) override;
     void set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                   const gpu::resource_set_binding& binding) override;
@@ -227,7 +228,7 @@ class device final : public gpu::backend_device {
     validation validation_;
     VkQueue queue_{};
     VkSemaphore timeline_{};
-    uint64_t submitted_{};
+    std::atomic_uint64_t submitted_{};
     std::atomic_uint64_t completed_{};
     std::mutex retirement_mutex_;
     uint64_t retired_{};

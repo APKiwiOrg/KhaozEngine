@@ -63,11 +63,12 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
 }
 
 uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
-    if (submitted_ == std::numeric_limits<uint64_t>::max()) {
+    const auto submitted = submitted_.load();
+    if (submitted == std::numeric_limits<uint64_t>::max()) {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU completion timeline is exhausted");
     }
     poll();
-    const uint64_t index = submitted_ + 1;
+    const uint64_t index = submitted + 1;
     auto signal = info<VkSemaphoreSubmitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO);
     signal.semaphore = timeline_;
     signal.value = index;
@@ -94,18 +95,20 @@ uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
         queue_check(result, {"vkQueueSubmit2", "Could not submit GPU work"});
     }
 
-    submitted_ = index;
     for (const auto& resource : work->buffers)
         resource->last_use = index;
+    submitted_.store(index);
     return index;
 }
 
 uint64_t device::poll() {
-    if (!is_closing() && fault_.load() == VK_SUCCESS && completed() != submitted_) {
+    const auto cutoff = submitted_.load();
+    if (!is_closing() && fault_.load() == VK_SUCCESS && completed() < cutoff) {
         uint64_t through{};
         queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through),
                     {"vkGetSemaphoreCounterValue", "Could not poll GPU completion"});
-        observe_completion(through);
+        // The driver can signal a submission before its recording enters the retirement queue.
+        observe_completion(std::min(through, cutoff));
     }
     return completed();
 }
@@ -117,7 +120,7 @@ bool device::drain(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
     require_live();
 
     flush_texture_setup();
-    const timeline_wait request{submitted_, timeout_ns};
+    const timeline_wait request{submitted_.load(), timeout_ns};
     const active_operation active{*this};
     lock.unlock();
     return wait_and_release(request);
@@ -128,7 +131,7 @@ void* device::map_staging(std::unique_lock<std::mutex>& lock, std::shared_ptr<bu
     require_map_closed(target->mapping_mode(), {request.id, request.mode});
     constexpr auto forever = std::numeric_limits<uint64_t>::max();
     flush_texture_setup();
-    const auto cutoff = request.mode == gpu::abi_u32(KHAOZ_GPU_MAP_WRITE) ? target->last_use : submitted_;
+    const auto cutoff = request.mode == gpu::abi_u32(KHAOZ_GPU_MAP_WRITE) ? target->last_use : submitted_.load();
     const active_operation active{*this};
     auto lease = std::move(target);
     lease->reserve_map(request.mode);

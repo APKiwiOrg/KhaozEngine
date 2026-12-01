@@ -1972,6 +1972,11 @@ refused legacy attempts at candidate factory ingress, so the textured scene's bu
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
+Headless `Present()` recycles completed frame storage and releases retired resources once their
+submissions complete. It leaves queued setup work alone and returns while GPU work is pending.
+`Present()` throws `ObjectDisposedException` after disposal. Headless `ResizeSwapchain()`
+has no effect, including during teardown.
+
 Compiled compute requests reach the shared native shader contract for payload validation.
 Bindings use logical descriptor sets and slots. Distinct SPIR-V slots can share a reflected
 Metal index. Malformed requests report `ShaderValidationArgumentException` with the relevant

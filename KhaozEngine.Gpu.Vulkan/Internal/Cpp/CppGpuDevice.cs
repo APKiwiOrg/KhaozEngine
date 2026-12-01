@@ -269,6 +269,11 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         return completed != 0;
     }
 
-    public void ResizeSwapchain(uint w, uint h) => throw Unsupported(nameof(ResizeSwapchain));
-    public void Present() => throw Unsupported(nameof(Present));
+    public void ResizeSwapchain(uint w, uint h) { }
+
+    public void Present()
+    {
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_device_frame_boundary(Handle, &refusal), in refusal, nameof(Present));
+    }
 }

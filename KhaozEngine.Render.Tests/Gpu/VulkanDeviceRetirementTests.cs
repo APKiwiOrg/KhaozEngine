@@ -7,6 +7,23 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class VulkanDeviceRetirementTests
 {
+    [Fact]
+    public void PresentRetainsABufferUntilItsSubmissionCompletes()
+    {
+        using var fixture = new VulkanDeviceFixture();
+        using var buffer = fixture.Device.Factory.CreateBuffer(new(256, GpuBufferUsage.VertexBuffer));
+        using var list = fixture.RecordedList();
+        fixture.Device.Submit(list);
+        buffer.Dispose();
+
+        fixture.Device.Present();
+        Assert.Equal(1UL, fixture.Device.ReadMemorySnapshot().LiveResourceCount.Value!.UInt64);
+        fixture.Semaphore.Completed = fixture.Timeline.LastSubmitted;
+        Assert.Equal(1UL, fixture.Device.ReadMemorySnapshot().LiveResourceCount.Value!.UInt64);
+        fixture.Device.Present();
+        Assert.Equal(0UL, fixture.Device.ReadMemorySnapshot().LiveResourceCount.Value!.UInt64);
+    }
+
     [Theory]
     [InlineData(false, 0)]
     [InlineData(true, 0)]

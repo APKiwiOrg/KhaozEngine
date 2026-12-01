@@ -452,7 +452,7 @@ public sealed class NativeLoaderTests
                 AssertRefused(NativeProbeStatus.LoadFailed, null);
                 break;
             case "stale":
-                AssertRefused(NativeProbeStatus.AbiMismatch, KhaozNative.KHAOZ_NATIVE_ABI_VERSION - 1u);
+                AssertRefused(NativeProbeStatus.AbiMismatch, NativeTestAbi.Stale);
                 break;
             case "missing-export":
                 AssertRefused(NativeProbeStatus.MissingExport, KhaozNative.KHAOZ_NATIVE_ABI_VERSION);

@@ -23,8 +23,10 @@ def download(url, archive):
     retry_delays = (5, 15, 45)
     attempts = len(retry_delays) + 1
     for attempt in range(1, attempts + 1):
+        source_url = url
         try:
             with urlopen(url, timeout=45) as source, archive.open("wb") as output:
+                source_url = source.geturl()
                 shutil.copyfileobj(source, output)
             return
         except OSError as error:
@@ -33,7 +35,7 @@ def download(url, archive):
                 failure = f"HTTP {error.code}"
                 error.close()
             else:
-                host = urlsplit(url).hostname
+                host = urlsplit(source_url).hostname
                 failure = type(error).__name__
             print(f"Download attempt {attempt}/{attempts} from {host} failed ({failure})", file=sys.stderr)
             if attempt == attempts:

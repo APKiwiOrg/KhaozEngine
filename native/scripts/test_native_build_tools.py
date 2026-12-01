@@ -13,6 +13,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
+from urllib.response import addinfourl
 from zipfile import ZipFile
 
 
@@ -77,7 +78,7 @@ class NativeBuildToolsTests(unittest.TestCase):
             waits_at_attempt.append(len(delays))
             if len(waits_at_attempt) < 4:
                 raise HTTPError(REDIRECT_URL, 618, "jwt:expired", None, None)
-            return BytesIO(b"release bytes")
+            return addinfourl(BytesIO(b"release bytes"), {}, REDIRECT_URL)
 
         download = installer(opener=open_asset, sleep=delays.append)["download"]
         with tempfile.TemporaryDirectory() as scratch, redirect_stderr(StringIO()):
@@ -103,6 +104,21 @@ class NativeBuildToolsTests(unittest.TestCase):
             self.assertEqual(failure.exception.code, 618)
             self.assertFalse(archive.exists())
         self.assertEqual(len(delays), 3)
+
+    def test_body_read_failure_names_the_redirected_host(self):
+        class FailingBody(BytesIO):
+            def read(self, *args):
+                raise TimeoutError()
+
+        def redirected(url, *, timeout):
+            return addinfourl(FailingBody(), {}, REDIRECT_URL)
+
+        download = installer(opener=redirected, sleep=lambda seconds: None)["download"]
+        with tempfile.TemporaryDirectory() as scratch, redirect_stderr(StringIO()) as log:
+            with self.assertRaises(TimeoutError):
+                download(ASSET_URL, Path(scratch) / "tool.zip")
+        self.assertIn(urlsplit(REDIRECT_URL).hostname, log.getvalue())
+        self.assertNotIn(urlsplit(ASSET_URL).hostname, log.getvalue())
 
     def test_returns_paths_to_the_verified_tools(self):
         with tempfile.TemporaryDirectory() as scratch:

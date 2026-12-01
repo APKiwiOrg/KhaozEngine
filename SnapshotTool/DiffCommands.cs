@@ -3,7 +3,6 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using KhaozEngine.Imaging;
-using KhaozEngine.Render2D;
 
 namespace SnapshotTool
 {
@@ -71,8 +70,8 @@ namespace SnapshotTool
             aPath = positional[0];
             bPath = positional[1];
 
-            if (!TryLoad(aPath, log, out ImageRgba a)) return ExitUsage;
-            if (!TryLoad(bPath, log, out ImageRgba b)) return ExitUsage;
+            if (!TryLoad(aPath, log, out ComparisonPng a)) return ExitUsage;
+            if (!TryLoad(bPath, log, out ComparisonPng b)) return ExitUsage;
             if (a.Width != b.Width || a.Height != b.Height)
             {
                 log($"error: dimension mismatch: {aPath} is {a.Width}x{a.Height}, {bPath} is {b.Width}x{b.Height}.");
@@ -126,7 +125,7 @@ namespace SnapshotTool
                 return Usage(log, "usage: score <image.png> <golden.txt> [--tolerance t]");
             string imgPath = positional[0], goldenPath = positional[1];
 
-            if (!TryLoad(imgPath, log, out ImageRgba img)) return ExitUsage;
+            if (!TryLoad(imgPath, log, out ComparisonPng img)) return ExitUsage;
 
             string goldenText;
             try { goldenText = File.ReadAllText(goldenPath); }
@@ -219,11 +218,12 @@ namespace SnapshotTool
             }
         }
 
-        static bool TryLoad(string path, Action<string> log, out ImageRgba img)
+        static bool TryLoad(string path, Action<string> log, out ComparisonPng img)
         {
             img = default;
-            try { img = ImageRgba.Load(path); return true; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+            try { img = ComparisonPng.Load(path); return true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                or PngDecodeDataException or NotSupportedException)
             {
                 log($"error: cannot decode '{path}': {ex.Message}");
                 return false;

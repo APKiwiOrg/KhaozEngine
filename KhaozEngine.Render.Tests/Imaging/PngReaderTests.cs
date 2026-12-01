@@ -272,17 +272,19 @@ public class PngReaderTests
         }
     }
 
-    [Fact]
-    public void Oversized_decodes_are_rejected_before_allocation()
+    [Theory]
+    [InlineData(100_000, 100_000, 80_000_000_000L, 80_000_100_000L)]
+    [InlineData(int.MaxValue, int.MaxValue, long.MaxValue, long.MaxValue)]
+    public void Oversized_decodes_are_rejected_before_allocation(int width, int height, long rasterBytes, long filteredBytes)
     {
-        byte[] huge = Join(Signature, Chunk("IHDR", Header(100_000, 100_000, 16, 6, 0)), Chunk("IEND", Array.Empty<byte>()));
+        byte[] huge = Join(Signature, Chunk("IHDR", Header(width, height, 16, 6, 0)), Chunk("IEND", Array.Empty<byte>()));
 
         PngDecodeDataException error = Assert.Throws<PngDecodeDataException>(() => PngReader.Decode(huge));
 
         Assert.Equal(PngDecodeRefusal.DecodedAllocationCapExceeded, error.Reason);
-        Assert.Equal(80_000_000_000L, error.RasterBytes);
-        Assert.Equal(80_000_000_000L, error.ExpandedBytes);
-        Assert.Equal(80_000_100_000L, error.FilteredBytes);
+        Assert.Equal(rasterBytes, error.RasterBytes);
+        Assert.Equal(rasterBytes, error.ExpandedBytes);
+        Assert.Equal(filteredBytes, error.FilteredBytes);
         Assert.Equal(PngReader.MaxDecodedBytes, error.MaximumBytes);
     }
 

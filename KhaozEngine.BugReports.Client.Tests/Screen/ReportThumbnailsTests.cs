@@ -1,9 +1,11 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using KhaozEngine.BugReports;
 using KhaozEngine.BugReports.Client;
 using KhaozEngine.Imaging;
 using KhaozEngine.Render2D;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.BugReports.Client.Screen;
@@ -60,15 +62,41 @@ public sealed class ReportThumbnailsTests
             ReportThumbnails.FromScreenshot(new ReportImage("image/webp", 960, 540, jpeg)));
     }
 
+    [NativeTheory]
+    [InlineData("screenshot")]
+    [InlineData("clip")]
+    [InlineData("full-chroma-halves.jpg")]
+    [InlineData("grayscale-halves.jpg")]
+    public async Task Native_matches_managed_report_thumbnail_bytes(string fixture)
+    {
+        string managed = await ReportThumbnailProcess.Run("managed", "pixels", fixture);
+        string native = await ReportThumbnailProcess.Run("native", "pixels", fixture);
+        Assert.NotEmpty(managed);
+        Assert.Equal(managed, native);
+    }
+
+    [NativeTheory]
+    [InlineData("unsupported-process")]
+    [InlineData("incomplete-scan")]
+    public async Task Native_preserves_Jpeg_refusal_families(string defect)
+    {
+        await ReportThumbnailProcess.Run("managed", "refusal", defect);
+        await ReportThumbnailProcess.Run("native", "refusal", defect);
+    }
+
+    [NativeFact]
+    public Task Both_report_paths_require_the_selected_native_library() =>
+        ReportThumbnailProcess.Run("native", "stale-abi");
+
     [Fact]
-    public void Corrupt_frame_throws_a_decoder_exception()
+    public void Incomplete_frame_throws_invalid_data()
     {
         byte[] jpeg = JpegWriter.Encode(Solid(256, 144, 90, 160, 30), 256, 144, 80);
-        ReadOnlyMemory<byte> truncated = jpeg.AsMemory(0, jpeg.Length / 2);
+        ReadOnlyMemory<byte> incomplete = ReportThumbnailProcess.IncompleteScan(jpeg);
 
         Assert.Throws<InvalidDataException>(() =>
-            ReportThumbnails.FromClipFrame(new ReportClipFrame(TimeSpan.Zero, 16.6, 256, 144, truncated)));
+            ReportThumbnails.FromClipFrame(new ReportClipFrame(TimeSpan.Zero, 16.6, 256, 144, incomplete)));
         Assert.Throws<InvalidDataException>(() =>
-            ReportThumbnails.FromScreenshot(new ReportImage("image/jpeg", 256, 144, truncated)));
+            ReportThumbnails.FromScreenshot(new ReportImage("image/jpeg", 256, 144, incomplete)));
     }
 }

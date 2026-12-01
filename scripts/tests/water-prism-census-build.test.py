@@ -73,7 +73,8 @@ with tempfile.TemporaryDirectory(prefix='khaozengine-census-build-') as temporar
     tool = root / 'tools/Coverage.Verify'
     tool.mkdir(parents=True)
     (tool / 'Coverage.Verify.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk" />')
-    for name in ('KhaozEngine.Native.csproj', 'README.md'):
+    for name in ('KhaozEngine.Native.csproj', 'README.md', 'buildTransitive/KhaozEngine.Native.targets'):
+        (root / 'native' / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / 'native' / name, root / 'native' / name)
     run(root, 'git', 'init', '-q', '--initial-branch=main')
     run(root, 'git', 'add', '.')
@@ -152,6 +153,10 @@ with tempfile.TemporaryDirectory(prefix='khaozengine-census-build-') as temporar
             else:
                 packages = {package.name for package in feed.glob('*.nupkg')}
                 assert packages == expected_packages, (command, packages)
+                with zipfile.ZipFile(feed / 'KhaozEngine.Native.0.0.0.nupkg') as package:
+                    notices = package.read('THIRD-PARTY-NOTICES.txt')
+                    assert b'notices/physics-jolt.txt' in notices
+                    assert notices == (stage / 'THIRD-PARTY-NOTICES.txt').read_bytes()
 print('census build policy passed with paired controls and refusals for both pack scripts')
 
 if options.artifact_proof:

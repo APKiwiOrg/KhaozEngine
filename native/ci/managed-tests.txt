@@ -1,3 +1,6 @@
 KhaozEngine.Game.Tests/KhaozEngine.Game.Tests.csproj
 KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj
 KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj
+KhaozEngine.Audio.Tests/KhaozEngine.Audio.Tests.csproj
+KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+KhaozEngine.BugReports.Client.Tests/KhaozEngine.BugReports.Client.Tests.csproj

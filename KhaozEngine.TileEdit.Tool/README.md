@@ -371,8 +371,9 @@ than a verdict on the world. Widen `maxRadius` before concluding a place is cut 
 
 A physics consumer needs a height on every `Wall` and `WallCorner` archetype and on every `Solid` and `Diagonal`
 one that lists no `collisionBoxes` (each box carries its own top), and these two
-fill it from the kit. `kitRoot` resolves against the world directory when relative and must exist. Measuring has
-no greybox fallback, so a missing or unreadable glb is an error entry, never a guessed box, and so is a model top
+fill it from the kit. `kitRoot` resolves against the world directory when relative and must exist. Measuring
+uses the transformed geometry of each material part and preserves its weld boundaries. It needs no native image
+library. A missing or unreadable glb is an error entry, and so is a model top
 at or below 0, which the catalog loader would refuse. Those archetypes take a hand-set height. The good rows of
 the measure result pass straight into `heights`, since both carry `id` and `height`.
 

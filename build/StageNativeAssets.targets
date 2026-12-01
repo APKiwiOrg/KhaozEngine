@@ -1,0 +1,24 @@
+<Project>
+  <Target Name="StageNativeAssetsOnBuild" AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(KhaozNativeLibPath)' != ''" DependsOnTargets="StageNativeAssets" />
+
+  <Target Name="StageNativeAssets">
+    <PropertyGroup>
+      <_KhaozNativeRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_KhaozNativeRid>
+      <_KhaozNativeRid Condition="'$(_KhaozNativeRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_KhaozNativeRid>
+      <_KhaozNativeExtension Condition="'$(_KhaozNativeRid)' == 'win-x64'">.dll</_KhaozNativeExtension>
+      <_KhaozNativeExtension Condition="'$(_KhaozNativeRid)' == 'osx-arm64'">.dylib</_KhaozNativeExtension>
+      <_KhaozNativeExtension Condition="'$(_KhaozNativeRid)' == 'linux-x64' or '$(_KhaozNativeRid)' == 'linux-arm64'">.so</_KhaozNativeExtension>
+      <_KhaozNativePrefix Condition="'$(_KhaozNativeRid)' != 'win-x64'">lib</_KhaozNativePrefix>
+      <_KhaozNativeSource>$(KhaozNativeLibPath)/$(_KhaozNativePrefix)khaoz_native$(_KhaozNativeExtension)</_KhaozNativeSource>
+    </PropertyGroup>
+    <Error Condition="'$(_KhaozNativeExtension)' == ''" Text="No native assets for RID '$(_KhaozNativeRid)'." />
+    <Error Condition="!Exists('$(_KhaozNativeSource)')" Text="Missing native asset '$(_KhaozNativeSource)' for '$(_KhaozNativeRid)'." />
+    <Copy SourceFiles="$(_KhaozNativeSource)" DestinationFolder="$(TargetDir)">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+    <Copy SourceFiles="$(_KhaozNativeSource)" DestinationFolder="$(TargetDir)runtimes/$(_KhaozNativeRid)/native">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+</Project>

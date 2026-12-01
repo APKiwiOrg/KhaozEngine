@@ -2,12 +2,13 @@
 
 from pathlib import Path
 import struct
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from native_isa import audit_target_flags
-from native_runtime_floor import linux, macos
+from native_runtime_floor import linux, macos, tool
 
 CASES = {
     "linux-x64": (("-march=x86-64", "-msse2", "-mfpmath=sse", "-m64"),
@@ -24,6 +25,14 @@ def entry(source, options):
 
 
 class FloorAuditTests(unittest.TestCase):
+    def test_runtime_audit_refusal_includes_the_binary_tool_diagnostic(self):
+        diagnostic = "invalid ELF note alignment"
+        script = "import os, sys; print(os.environ['KE_FLOOR_FIXTURE_STDERR'], file=sys.stderr); sys.exit(1)"
+        with patch.dict("os.environ", {"KE_FLOOR_FIXTURE_STDERR": diagnostic}):
+            with self.assertRaises(ValueError) as refusal:
+                tool(sys.executable, "-c", script)
+        self.assertIn(diagnostic, str(refusal.exception))
+
     def test_audits_baseline_and_refuses_above_floor_flags_in_separate_targets(self):
         for rid, (baseline, rejected) in CASES.items():
             core = entry("src/abi/core.cpp", baseline)

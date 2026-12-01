@@ -1,5 +1,8 @@
 core core
-gpu gpu
-world physics
-shapes physics
+audio audio
 dynamics physics
+gpu gpu
+image image
+platform platform
+shapes physics
+world physics

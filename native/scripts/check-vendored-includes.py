@@ -20,6 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from compile_commands import compile_arguments, read_compile_commands
+from native_compile_sources import is_sdl_generated_source
 from native_isa import INDIRECT_OPTION_PREFIXES, audit_clang_pch, cmake_target_directory
 
 
@@ -62,6 +63,7 @@ TARGET_FEATURES = {
     "strict-align", "unaligned-access", "xsave", "xsavec", "xsaveopt", "xsaves",
 }
 FORWARDED_FLAGS = {
+    "-ffunction-sections", "-fdata-sections",
     "-nostdinc", "-nostdinc++", "-nostdlibinc", "-nobuiltininc", "-pthread",
     "-m32", "-m64", "-mx32", "-marm", "-mthumb", "-mbig-endian", "-mlittle-endian",
     "-msoft-float", "-mhard-float",
@@ -230,23 +232,24 @@ def vendor_pch_generation(entry):
 
 def first_party_entries(entries, build, vendor):
     commands = []
-    vendored_targets = set()
+    vendor_targets = set()
     first_party_targets = set()
     for entry in entries:
         directory = (build / entry["directory"]).resolve()
         source = (directory / entry["file"]).resolve()
         target = cmake_target_directory(entry)
-        commands.append((entry, directory, source, target))
+        vendor_source = source.is_relative_to(vendor) or is_sdl_generated_source(build, directory, source, entry)
+        commands.append((entry, directory, source, target, vendor_source))
         if target is None:
             continue
-        if source.is_relative_to(vendor):
-            vendored_targets.add(target)
+        if vendor_source:
+            vendor_targets.add(target)
         elif source.name != "cmake_pch.hxx.cxx" or source != (target / source.name).resolve():
             first_party_targets.add(target)
 
-    vendor_only = vendored_targets - first_party_targets
-    for entry, directory, source, target in commands:
-        if source.is_relative_to(vendor):
+    vendor_only = vendor_targets - first_party_targets
+    for entry, directory, source, target, vendor_source in commands:
+        if vendor_source:
             continue
         if target in vendor_only and source.name == "cmake_pch.hxx.cxx" and vendor_pch_generation(entry):
             continue

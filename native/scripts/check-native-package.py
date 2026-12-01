@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 from native_archive import canonical_entries
+from native_notices import NOTICE_FILE
 from native_source import source_identity
 from native_stage import LIBRARIES, read_inventory, sha256
 
@@ -51,6 +52,10 @@ def check(package, stage, version):
             raise ValueError("The nuspec or managed payload does not match KhaozEngine.Native")
         if any(name.endswith((".pdb", ".debug")) or ".dSYM/" in name for name in names):
             raise ValueError("Debug symbols belong in the stage artifact")
+        notices = [name for name in names if name.rsplit("/", 1)[-1] == NOTICE_FILE]
+        if (notices != [NOTICE_FILE] or archive.read(NOTICE_FILE) != (stage / NOTICE_FILE).read_bytes()
+                or "buildTransitive/KhaozEngine.Native.targets" not in names):
+            raise ValueError("The package does not carry the staged notices and publish target")
         print("### KhaozEngine.Native")
         print()
         print(f"- Compressed package: {package.stat().st_size:,} bytes")

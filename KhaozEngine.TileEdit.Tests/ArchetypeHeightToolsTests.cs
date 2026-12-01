@@ -61,11 +61,14 @@ public class ArchetypeHeightToolsTests
         }
         """;
 
-    [Fact]
-    public void MeasureReadsTheModelTopAsTheHeight()
+    [Theory]
+    [InlineData(2.75f, null)]
+    [InlineData(1.00004f, 1f)]
+    public void MeasureReadsTheModelTopAsTheHeight(float height, float? firstPartTop)
     {
         using var f = new Fixture(("props.json", Props));
-        WriteTriangleGlb(Path.Combine(f.Kit, "kit", "wall.glb"), minY: 0f, maxY: 2.75f);
+        WriteTriangleGlb(Path.Combine(f.Kit, "kit", "wall.glb"), minY: 0f, maxY: firstPartTop ?? height,
+            secondMaterialTop: firstPartTop.HasValue ? height : null);
         WriteTriangleGlb(Path.Combine(f.Kit, "kit", "pillar.glb"), minY: -0.2f, maxY: 3.1f);
 
         MeasureHeightsResult result = f.Tools.MeasureHeights(f.Kit);
@@ -73,7 +76,7 @@ public class ArchetypeHeightToolsTests
         Assert.Equal(f.Kit, result.KitRoot);
         Assert.Equal(new[] { "pillar", "pit", "rug", "tree", "wall" }, result.Archetypes.Select(a => a.Id));
         MeasuredArchetypeHeight wall = result.Archetypes.Single(a => a.Id == "wall");
-        Assert.Equal(2.75f, wall.Height);
+        Assert.Equal(height, wall.Height);
         Assert.Null(wall.Error);
         Assert.Equal("Wall", wall.CollisionKind);
         Assert.Null(wall.Recorded);
@@ -368,22 +371,34 @@ public class ArchetypeHeightToolsTests
         }
     }
 
-    /// <summary>Writes a one-triangle binary glTF whose vertices span y from <paramref name="minY"/> to
-    /// <paramref name="maxY"/>, positions only, which is all the loader needs to measure it.</summary>
-    static void WriteTriangleGlb(string path, float minY, float maxY)
+    /// <summary>Writes position-only GLB triangles, with a second material when a second top is supplied.</summary>
+    static void WriteTriangleGlb(string path, float minY, float maxY, float? secondMaterialTop = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         float[] positions = { 0f, minY, 0f, 1f, minY, 0f, 0f, maxY, 1f };
+        if (secondMaterialTop is float secondTop)
+            positions = [.. positions, 0f, minY, 0f, 1f, minY, 0f, 0f, secondTop, 1f];
         byte[] bin = new byte[positions.Length * sizeof(float)];
         for (int i = 0; i < positions.Length; i++)
             BitConverter.TryWriteBytes(bin.AsSpan(i * sizeof(float)), positions[i]);
 
         string F(float v) => v.ToString("R", CultureInfo.InvariantCulture);
+        string Accessor(int byteOffset, float top) =>
+            $"{{\"bufferView\":0,\"byteOffset\":{byteOffset},\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"," +
+            $"\"min\":[0,{F(minY)},0],\"max\":[1,{F(top)},1]}}";
+        string primitives = "{\"attributes\":{\"POSITION\":0}}";
+        string materials = "";
+        string accessors = Accessor(0, maxY);
+        if (secondMaterialTop is float otherTop)
+        {
+            materials = "\"materials\":[{},{}],";
+            primitives = "{\"attributes\":{\"POSITION\":0},\"material\":0},{\"attributes\":{\"POSITION\":1},\"material\":1}";
+            accessors += "," + Accessor(9 * sizeof(float), otherTop);
+        }
         string json = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"mesh\":0}]," +
-            "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}]," +
+            materials + $"\"meshes\":[{{\"primitives\":[{primitives}]}}]," +
             $"\"buffers\":[{{\"byteLength\":{bin.Length}}}],\"bufferViews\":[{{\"buffer\":0,\"byteLength\":{bin.Length}}}]," +
-            $"\"accessors\":[{{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"," +
-            $"\"min\":[0,{F(minY)},0],\"max\":[1,{F(maxY)},1]}}]}}";
+            $"\"accessors\":[{accessors}]}}";
         byte[] jsonBytes = Encoding.UTF8.GetBytes(json);
         int jsonLength = (jsonBytes.Length + 3) & ~3;
 

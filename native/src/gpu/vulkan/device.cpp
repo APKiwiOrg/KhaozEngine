@@ -15,6 +15,15 @@ using gpu::refuse;
 // Volk's bootstrap entry points are global while its instance and device tables are populated.
 std::mutex loader_setup;
 
+void require_loader_entry_point(bool available, khaoz_gpu_loader_entry_point entry, const char* diagnostic) {
+    if (available)
+        return;
+    khaoz_gpu_refusal details{};
+    details.reason = gpu::abi_u32(KHAOZ_GPU_REASON_LOADER_ENTRY_POINT);
+    details.invalid_value = gpu::abi_u32(entry);
+    throw gpu::refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, diagnostic};
+}
+
 bool has_extension(const std::vector<VkExtensionProperties>& extensions, const char* name) {
     return std::ranges::any_of(extensions,
                                [name](const auto& ext) { return std::strcmp(ext.extensionName, name) == 0; });
@@ -26,9 +35,10 @@ void device::open(const khaoz_gpu_device_desc& desc) {
     auto path = loader_environment();
     get_instance_proc_ = module_.open(path ? path->c_str() : nullptr);
     if (get_instance_proc_ == nullptr) {
-        refuse(KHAOZ_ERROR_UNSUPPORTED,
-               module_.loaded() ? KHAOZ_GPU_REASON_LOADER_ENTRY_POINT : KHAOZ_GPU_REASON_LOADER,
-               "The system GPU loader or its entry point is unavailable");
+        if (!module_.loaded())
+            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_LOADER, "The system GPU loader is unavailable");
+        require_loader_entry_point(false, KHAOZ_GPU_LOADER_ENTRY_POINT_GET_INSTANCE_PROC_ADDR,
+                                   "The Vulkan loader does not expose vkGetInstanceProcAddr");
     }
     validation_.sink = desc.validation_sink;
     validation_.context = desc.validation_context;
@@ -55,7 +65,8 @@ void device::open(const khaoz_gpu_device_desc& desc) {
 }
 
 void device::create_instance(uint32_t validation_mode) {
-    const bool enable_validation = validation_mode != gpu::abi_u32(KHAOZ_GPU_VALIDATION_OFF);
+    const bool probing = validation_mode == gpu::abi_u32(KHAOZ_GPU_VALIDATION_PROBE);
+    const bool enable_validation = !probing && validation_mode != gpu::abi_u32(KHAOZ_GPU_VALIDATION_OFF);
     if (vkEnumerateInstanceVersion == nullptr)
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT,
                "The Vulkan 1.0 loader has no version export");
@@ -68,17 +79,15 @@ void device::create_instance(uint32_t validation_mode) {
         details.invalid_value = loader_version;
         throw gpu::refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The reported loader version is below Vulkan 1.3"};
     }
-    const bool missing_create = vkCreateInstance == nullptr;
-    if (missing_create || vkEnumerateInstanceExtensionProperties == nullptr) {
-        khaoz_gpu_refusal details{};
-        details.reason = gpu::abi_u32(KHAOZ_GPU_REASON_LOADER_ENTRY_POINT);
-        details.invalid_value =
-            gpu::abi_u32(missing_create ? KHAOZ_GPU_LOADER_ENTRY_POINT_CREATE_INSTANCE
-                                        : KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_EXTENSIONS);
-        throw gpu::refusal_error{KHAOZ_ERROR_UNSUPPORTED, details,
-                                 missing_create
-                                     ? "The Vulkan loader does not expose vkCreateInstance"
-                                     : "The Vulkan loader does not expose vkEnumerateInstanceExtensionProperties"};
+    require_loader_entry_point(vkCreateInstance != nullptr, KHAOZ_GPU_LOADER_ENTRY_POINT_CREATE_INSTANCE,
+                               "The Vulkan loader does not expose vkCreateInstance");
+    require_loader_entry_point(vkEnumerateInstanceExtensionProperties != nullptr,
+                               KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_EXTENSIONS,
+                               "The Vulkan loader does not expose vkEnumerateInstanceExtensionProperties");
+    if (!probing) {
+        require_loader_entry_point(vkEnumerateInstanceLayerProperties != nullptr,
+                                   KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_LAYERS,
+                                   "The Vulkan loader does not expose vkEnumerateInstanceLayerProperties");
     }
 
     std::vector<VkExtensionProperties> available;
@@ -101,10 +110,8 @@ void device::create_instance(uint32_t validation_mode) {
     auto features = info<VkValidationFeaturesEXT>(VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT);
     if (enable_validation) {
         std::vector<VkLayerProperties> layers;
-        if (vkEnumerateInstanceLayerProperties != nullptr) {
-            check(enumerate(layers, vkEnumerateInstanceLayerProperties),
-                  {"vkEnumerateInstanceLayerProperties", "Could not enumerate validation layers"});
-        }
+        check(enumerate(layers, vkEnumerateInstanceLayerProperties),
+              {"vkEnumerateInstanceLayerProperties", "Could not enumerate validation layers"});
         const bool found = std::ranges::any_of(
             layers, [](const auto& layer) { return std::strcmp(layer.layerName, validation_layer) == 0; });
         if (!found || !has_extension(available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {

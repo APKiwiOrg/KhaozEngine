@@ -139,6 +139,7 @@ REQUIRED = {
             'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "stale")',
             'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-pipeline-export")',
             'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-driver-loader")',
+            'CandidateNativeAssetRefusalsCarryTheirIdentifiers(scenario: "missing-loader-bootstrap")',
         )
     },
     "managed-gpu-wait": {
@@ -183,6 +184,7 @@ REQUIRED = {
             'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-missing-create")',
             'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-missing-extensions")',
             'InstanceVersionRefusalsMatchControl(scenario: "version-globals-create-failure")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-omit-layers")',
             "IneligibleDevicesCarryTheCandidateDiagnostics",
             "FixtureReportsTheBelowThreeFragmentStorageLimit",
             "GenerateMipmapsRefusesPlainSampledImageWithoutLinearBlits",

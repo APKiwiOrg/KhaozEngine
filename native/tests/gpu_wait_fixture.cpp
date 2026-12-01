@@ -73,6 +73,7 @@ bool limit_instance_version{};
 bool report_supported_version{};
 bool omit_create_instance{};
 bool omit_instance_extensions{};
+bool omit_instance_layers{};
 bool fail_instance_creation{};
 bool observe_shader_modes{};
 bool hold_descriptor_allocation{};
@@ -833,6 +834,10 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         report_supported_version = true;
         omit_instance_extensions = true;
         break;
+    case gpu_fixture_command::omit_instance_layers:
+        report_supported_version = true;
+        omit_instance_layers = true;
+        break;
     case gpu_fixture_command::fail_next_instance_creation:
         report_supported_version = true;
         fail_instance_creation = true;
@@ -979,6 +984,8 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
         if (symbol == "vkCreateInstance" && std::exchange(omit_create_instance, false))
             return nullptr;
         if (symbol == "vkEnumerateInstanceExtensionProperties" && std::exchange(omit_instance_extensions, false))
+            return nullptr;
+        if (symbol == "vkEnumerateInstanceLayerProperties" && std::exchange(omit_instance_layers, false))
             return nullptr;
     }
     if (instance_proc == nullptr)

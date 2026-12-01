@@ -130,12 +130,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             uint apiVersion;
             VulkanGlobalEntryPoints globals;
+            delegate* unmanaged<uint*, LayerProperties*, Result> enumerateLayers;
             try
             {
                 apiVersion = VulkanInstanceVersion.Require(vk);
                 if (!VulkanGlobalEntryPoints.TryLoad(vk, out var loaded, out string? missing))
                     throw VulkanBackendProvider.ThisMachineCannot(missing);
                 globals = loaded;
+                enumerateLayers = VulkanGlobalEntryPoints.RequireLayerEnumerator(vk);
             }
             catch
             {
@@ -150,7 +152,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             string[] extensions = Available(wantedExtensions, EnumerateExtensionNames(globals), "instance extension");
             string[] layers = Available(VulkanInstanceLayout.InstanceLayers(validation),
-                EnumerateLayerNames(globals), "instance layer");
+                EnumerateLayerNames(enumerateLayers), "instance layer");
 
             if (VulkanValidation.WantsMessenger(validation) && Array.IndexOf(layers, VulkanValidation.LayerName) < 0)
             {
@@ -279,18 +281,18 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return names;
         }
 
-        static HashSet<string> EnumerateLayerNames(VulkanGlobalEntryPoints globals)
+        static HashSet<string> EnumerateLayerNames(delegate* unmanaged<uint*, LayerProperties*, Result> enumerate)
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
 
             uint count = 0;
-            Result counted = globals.EnumerateLayers(&count, null);
+            Result counted = enumerate(&count, null);
             if ((counted != Result.Success && counted != Result.Incomplete) || count == 0) return names;
 
             var properties = new LayerProperties[count];
             fixed (LayerProperties* handles = properties)
             {
-                Result filled = globals.EnumerateLayers(&count, handles);
+                Result filled = enumerate(&count, handles);
                 if (filled != Result.Success && filled != Result.Incomplete) return names;
 
                 for (uint i = 0; i < count; i++)

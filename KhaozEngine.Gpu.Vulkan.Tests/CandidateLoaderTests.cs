@@ -22,6 +22,7 @@ public sealed partial class CandidateTests
     [InlineData("stale")]
     [InlineData("missing-pipeline-export")]
     [InlineData("missing-driver-loader")]
+    [InlineData("missing-loader-bootstrap")]
     public async Task CandidateNativeAssetRefusalsCarryTheirIdentifiers(string scenario)
     {
         string rid = RuntimeInformation.RuntimeIdentifier;
@@ -41,7 +42,8 @@ public sealed partial class CandidateTests
                 "missing" => null,
                 "stale" => FixturePath("KE_GPU_STALE_NATIVE_LIBRARY"),
                 "missing-pipeline-export" => FixturePath("KE_GPU_PARTIAL_NATIVE_LIBRARY"),
-                "missing-driver-loader" => Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", native),
+                "missing-driver-loader" or "missing-loader-bootstrap"
+                    => Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", native),
                 _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
             };
             if (asset is not null)
@@ -86,7 +88,8 @@ public sealed partial class CandidateTests
         start.Environment.Remove("LD_LIBRARY_PATH");
         start.Environment.Remove("DYLD_LIBRARY_PATH");
         start.Environment.Remove("DYLD_FALLBACK_LIBRARY_PATH");
-        start.Environment["KHAOZ_NATIVE_VULKAN_LOADER"] = Path.Combine(probe.FullName, "missing-system-loader");
+        start.Environment["KHAOZ_NATIVE_VULKAN_LOADER"] = scenario == "missing-loader-bootstrap"
+            ? FixturePath("KE_GPU_PARTIAL_NATIVE_LIBRARY") : Path.Combine(probe.FullName, "missing-system-loader");
         start.ArgumentList.Add(Path.Combine(probe.FullName, typeof(CandidateTests).Assembly.GetName().Name + ".dll"));
         start.ArgumentList.Add(scenario);
         return start;
@@ -104,6 +107,11 @@ public sealed partial class CandidateTests
         if (args[0].StartsWith("version-", StringComparison.Ordinal))
             return VerifyInstanceVersion(args[0]);
         var provider = KhaozEngineVulkan.CreateCandidate();
+        if (args[0] == "missing-loader-bootstrap")
+        {
+            AssertMissingLoaderBootstrap(provider);
+            return 0;
+        }
         if (args[0] == "missing-driver-loader")
         {
             PointSilkAt(FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
@@ -145,6 +153,35 @@ public sealed partial class CandidateTests
         Assert.Equal(VulkanBackendCreationRefusal.LoaderUnavailable, loader.Reason);
         Assert.Equal(error.Probe, loader.Probe);
         return loader;
+    }
+
+    static void AssertMissingLoaderBootstrap(IGpuBackendProvider candidate)
+    {
+        PointSilkAt(FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
+        foreach (var provider in new[] { new VulkanBackendProvider(), candidate })
+        {
+            Assert.False(provider.IsSupported());
+            var diagnostic = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(provider);
+            var settings = diagnostic.ResolveHeadlessSettings(new(false, false));
+            AssertMissingLoaderCommand(Record.Exception(() =>
+            {
+                using var device = diagnostic.CreateHeadless(settings).Device;
+            }), "vkGetInstanceProcAddr");
+            AssertMissingLoaderCommand(Record.Exception(() =>
+            {
+                using var device = provider.CreateHeadless().Device;
+            }), "vkGetInstanceProcAddr");
+        }
+    }
+
+    static void AssertMissingLoaderCommand(Exception? refusal, string command)
+    {
+        var error = Assert.IsType<VulkanBackendCreationUnsupportedException>(refusal);
+        Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, error.Reason);
+        Assert.Equal("GpuBackendSelector.IsBackendSupported", error.Probe);
+        Assert.Equal($"the Vulkan loader does not expose {command}", error.MissingRequirement);
+        Assert.Null(error.LoaderExceptionType);
+        Assert.Null(error.DriverPackage);
     }
 
 }

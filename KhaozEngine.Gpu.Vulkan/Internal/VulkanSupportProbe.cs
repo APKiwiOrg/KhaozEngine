@@ -94,8 +94,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 return NoLoaderResolved + " (" + ex.GetType().Name + ": " + ex.Message + ")";
             }
 
-            if (!VulkanInstanceVersion.TryQuery(vk, out Result versionResult, out uint loaderVersion))
-                return VulkanInstanceVersion.MissingExport();
+            if (!VulkanInstanceVersion.TryQuery(vk, out Result versionResult, out uint loaderVersion, out string? missing))
+                return missing;
 
             if (versionResult != Result.Success)
                 return VulkanInstanceVersion.QueryFailed((int)versionResult);
@@ -107,7 +107,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             // already proves which side wins, and writing the min anyway is what keeps this line readable as the
             // decision it implements when somebody moves the floor.
             uint requestedVersion = Math.Min(loaderVersion, VulkanDeviceRequirements.MinimumApiVersion);
-            if (!VulkanGlobalEntryPoints.TryLoad(vk, out var globals, out string? missing))
+            if (!VulkanGlobalEntryPoints.TryLoad(vk, out var globals, out missing))
                 return missing;
 
             return MissingRequirementThroughInstance(vk, globals, requestedVersion);

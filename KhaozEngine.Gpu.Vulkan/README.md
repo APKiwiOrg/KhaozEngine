@@ -2048,10 +2048,15 @@ change the captured diagnostics.
 
 Both Vulkan providers report `MachineUnsupported` from parameterless `CreateHeadless()` when
 the loader is missing, the version query fails, or the loader cannot meet the Vulkan 1.3 floor.
-The refusal carries the probe's `MissingRequirement` and `Probe` so selection and fallback can
-handle it as a machine refusal. Frozen settings preserve a negative version-query result as
-`NativeCallFailed` with `Call`, `ResultCode` and `ResultToken`. A missing version export or a
-reported version below 1.3 gives `MachineUnsupported` on that path too.
+The refusal carries `MissingRequirement` and `Probe` for selection and fallback. Frozen settings
+preserve a negative version-query result as `NativeCallFailed` with `Call`, `ResultCode` and
+`ResultToken`. A missing version export or a reported version below 1.3 gives `MachineUnsupported`
+on that path too.
+
+Both creation paths report `MachineUnsupported` if the loader lacks `vkGetInstanceProcAddr`,
+or if the version check succeeds and the loader lacks `vkCreateInstance`,
+`vkEnumerateInstanceExtensionProperties` or `vkEnumerateInstanceLayerProperties`.
+`MissingRequirement` names the missing command. The support probes are independent of layer enumeration.
 
 | Exception and reason | What it refuses | Identifiers |
 |---|---|---|
@@ -2067,7 +2072,7 @@ reported version below 1.3 gives `MachineUnsupported` on that path too.
 | `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.PhysicalDevicesMissing` | Refuses a native Vulkan loader with no physical devices after the support probe. | `PhysicalDeviceCount` |
 | `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.EligibleDeviceMissing` | Refuses native Vulkan creation when every candidate is ineligible. | `CandidateCount`, `CandidateNames`, `CandidateRejections` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CocoaSurfaceUnsupported` | Refuses Cocoa presentation because the native Vulkan package does not carry the Metal translation layer. | `WindowKind`, `RequiredTranslationLayer`, `RequiredExtension` |
-| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.MachineUnsupported` | Refuses Vulkan creation when the machine probe or instance version check reports an unmet requirement. | `MissingRequirement`, `Probe`, `DriverPackage` |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.MachineUnsupported` | Refuses Vulkan creation if the machine probe, version check or required global command check fails. | `MissingRequirement` names the missing command when applicable, `Probe`, `DriverPackage` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.WindowKindUnsupported` | Refuses a window kind with no supported Vulkan surface extension. | `WindowKind` |
 | `VulkanDeviceMapException`, `VulkanDeviceMapRefusal.DeadWithoutLossRecord` | Refuses mapping a dead device whose token has no latched driver loss. | `LossReason` |
 | `VulkanDeviceMapException`, `VulkanDeviceMapRefusal.LossLatched` | Refuses mapping after a native device loss was latched. | `LossReason`, `LossSite`, `ResultCode` |

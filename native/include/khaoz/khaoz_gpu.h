@@ -142,7 +142,8 @@ enum khaoz_gpu_reason {
 enum khaoz_gpu_loader_entry_point {
     KHAOZ_GPU_LOADER_ENTRY_POINT_GET_INSTANCE_PROC_ADDR = 0,
     KHAOZ_GPU_LOADER_ENTRY_POINT_CREATE_INSTANCE = 1,
-    KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_EXTENSIONS = 2
+    KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_EXTENSIONS = 2,
+    KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_LAYERS = 3
 };
 
 enum khaoz_gpu_pipeline_limit {
@@ -208,7 +209,9 @@ enum khaoz_gpu_validation_mode {
     KHAOZ_GPU_VALIDATION_OFF = 0,
     KHAOZ_GPU_VALIDATION_ON = 1,
     KHAOZ_GPU_VALIDATION_STRICT = 2,
-    KHAOZ_GPU_VALIDATION_SYNC = 3
+    KHAOZ_GPU_VALIDATION_SYNC = 3,
+    /* Support-check creation skips validation and layer enumeration. */
+    KHAOZ_GPU_VALIDATION_PROBE = 4
 };
 
 enum khaoz_gpu_adapter_class {

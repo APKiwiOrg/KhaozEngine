@@ -5,20 +5,20 @@ namespace KhaozEngine.Gpu.Vulkan.Internal;
 
 internal sealed unsafe class VulkanGlobalEntryPoints
 {
+    internal const string BootstrapName = "vkGetInstanceProcAddr";
+    internal const string EnumerateLayersName = "vkEnumerateInstanceLayerProperties";
     internal const string CreateInstanceName = "vkCreateInstance";
     internal const string EnumerateExtensionsName = "vkEnumerateInstanceExtensionProperties";
 
     readonly Vk _vk;
     readonly delegate* unmanaged<InstanceCreateInfo*, AllocationCallbacks*, Instance*, Result> _create;
     readonly delegate* unmanaged<byte*, uint*, ExtensionProperties*, Result> _enumerateExtensions;
-    readonly delegate* unmanaged<uint*, LayerProperties*, Result> _enumerateLayers;
 
-    VulkanGlobalEntryPoints(Vk vk, nint create, nint extensions, nint layers)
+    VulkanGlobalEntryPoints(Vk vk, nint create, nint extensions)
     {
         _vk = vk;
         _create = (delegate* unmanaged<InstanceCreateInfo*, AllocationCallbacks*, Instance*, Result>)create;
         _enumerateExtensions = (delegate* unmanaged<byte*, uint*, ExtensionProperties*, Result>)extensions;
-        _enumerateLayers = (delegate* unmanaged<uint*, LayerProperties*, Result>)layers;
     }
 
     // Silk's generated global calls can try the device resolver before an instance or device exists.
@@ -37,7 +37,7 @@ internal sealed unsafe class VulkanGlobalEntryPoints
             return false;
         }
 
-        globals = new(vk, create, extensions, Resolve(vk, "vkEnumerateInstanceLayerProperties"));
+        globals = new(vk, create, extensions);
         return true;
     }
 
@@ -58,10 +58,11 @@ internal sealed unsafe class VulkanGlobalEntryPoints
     internal Result EnumerateExtensions(uint* count, ExtensionProperties* properties)
         => _enumerateExtensions(null, count, properties);
 
-    internal Result EnumerateLayers(uint* count, LayerProperties* properties)
+    internal static delegate* unmanaged<uint*, LayerProperties*, Result> RequireLayerEnumerator(Vk vk)
     {
-        if (_enumerateLayers != null) return _enumerateLayers(count, properties);
-        *count = 0;
-        return Result.Success;
+        var enumerate = (delegate* unmanaged<uint*, LayerProperties*, Result>)Resolve(vk, EnumerateLayersName);
+        if (enumerate == null)
+            throw VulkanBackendProvider.ThisMachineCannot(MissingEntryPoint(EnumerateLayersName));
+        return enumerate;
     }
 }

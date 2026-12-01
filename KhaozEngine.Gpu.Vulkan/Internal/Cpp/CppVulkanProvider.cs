@@ -11,13 +11,16 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider
 {
+    enum HeadlessPurpose { Selection, Diagnostics, SupportProbe }
+
     static readonly ILogger LogSink = Log.For<CppVulkanProvider>();
 
     public bool IsSupported()
     {
         try
         {
-            using var device = CreateHeadless().Device;
+            using var device = Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null,
+                VulkanValidationMode.Off, HeadlessPurpose.SupportProbe).Device;
             return true;
         }
         catch (Exception)
@@ -48,18 +51,18 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
             };
         if (frozen.Diagnostics.CompilerMetadata || frozen.Diagnostics.RuntimeInvocations)
             throw CppGpuCall.Unsupported("pipeline diagnostics");
-        return Open(frozen.Device, frozen.AdapterKey, frozen.Validation, selecting: false);
+        return Open(frozen.Device, frozen.AdapterKey, frozen.Validation, HeadlessPurpose.Diagnostics);
     }
 
     public GpuProviderDevice CreateHeadless()
     {
         var mode = VulkanValidation.FromEnvironment(out string? unrecognized);
         if (unrecognized is not null) LogSink.Warn(VulkanValidation.UnrecognizedWarning(unrecognized));
-        return Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null, mode, selecting: true);
+        return Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null, mode, HeadlessPurpose.Selection);
     }
 
     static GpuProviderDevice Open(VulkanDeviceRequest request, string? adapterKey, VulkanValidationMode mode,
-        bool selecting)
+        HeadlessPurpose purpose)
     {
         CppNativeExports.Require();
         var selection = new CppAdapterSelection(request, adapterKey);
@@ -72,7 +75,8 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
             {
                 size = (uint)sizeof(khaoz_gpu_device_desc),
                 version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
-                validation = (uint)mode,
+                validation = purpose == HeadlessPurpose.SupportProbe
+                    ? (uint)khaoz_gpu_validation_mode.KHAOZ_GPU_VALIDATION_PROBE : (uint)mode,
             };
             if (VulkanValidation.WantsMessenger(mode))
             {
@@ -82,7 +86,7 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
             selection.Attach(ref desc, context);
             khaoz_gpu_refusal refusal;
             int status = KhaozNative.khaoz_gpu_device_create(&desc, &handle, &refusal);
-            if (status != 0) RefuseCreation(status, in refusal, selection, selecting);
+            if (status != 0) RefuseCreation(status, in refusal, selection, selecting: purpose != HeadlessPurpose.Diagnostics);
             validation?.ThrowIfLatched(nameof(CreateHeadless));
             return new(new CppGpuDevice(handle, validation), new GpuThreadingCaps(true, false), null);
         }
@@ -103,24 +107,24 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
     {
         switch ((khaoz_gpu_reason)refusal.reason)
         {
-            case KHAOZ_GPU_REASON_LOADER_ENTRY_POINT
-                when refusal.invalid_value == (uint)KHAOZ_GPU_LOADER_ENTRY_POINT_CREATE_INSTANCE:
-                throw VulkanBackendProvider.ThisMachineCannot(
-                    VulkanGlobalEntryPoints.MissingEntryPoint(VulkanGlobalEntryPoints.CreateInstanceName));
-            case KHAOZ_GPU_REASON_LOADER_ENTRY_POINT
-                when refusal.invalid_value == (uint)KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_EXTENSIONS:
-                throw VulkanBackendProvider.ThisMachineCannot(
-                    VulkanGlobalEntryPoints.MissingEntryPoint(VulkanGlobalEntryPoints.EnumerateExtensionsName));
-            case KHAOZ_GPU_REASON_LOADER:
             case KHAOZ_GPU_REASON_LOADER_ENTRY_POINT:
+                string command = (khaoz_gpu_loader_entry_point)refusal.invalid_value switch
+                {
+                    KHAOZ_GPU_LOADER_ENTRY_POINT_GET_INSTANCE_PROC_ADDR => VulkanGlobalEntryPoints.BootstrapName,
+                    KHAOZ_GPU_LOADER_ENTRY_POINT_CREATE_INSTANCE => VulkanGlobalEntryPoints.CreateInstanceName,
+                    KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_EXTENSIONS => VulkanGlobalEntryPoints.EnumerateExtensionsName,
+                    KHAOZ_GPU_LOADER_ENTRY_POINT_ENUMERATE_INSTANCE_LAYERS => VulkanGlobalEntryPoints.EnumerateLayersName,
+                    _ => "a required Vulkan command",
+                };
+                throw VulkanBackendProvider.ThisMachineCannot(VulkanGlobalEntryPoints.MissingEntryPoint(command));
+            case KHAOZ_GPU_REASON_LOADER:
                 if (selecting)
                     throw VulkanBackendProvider.ThisMachineCannot(VulkanSupportProbe.NoLoaderResolved);
                 throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.LoaderUnavailable,
                     CppGpuCall.Message(nameof(CreateHeadless)))
                 {
                     Probe = "GpuBackendSelector.IsBackendSupported",
-                    LoaderExceptionType = refusal.reason == (uint)KHAOZ_GPU_REASON_LOADER
-                        ? typeof(FileNotFoundException) : typeof(EntryPointNotFoundException),
+                    LoaderExceptionType = typeof(FileNotFoundException),
                 };
             case KHAOZ_GPU_REASON_DRIVER when selecting
                 && Marshal.PtrToStringUTF8((nint)refusal.driver_call) == VulkanInstanceVersion.EntryPoint:

@@ -31687,10 +31687,16 @@ For both Vulkan providers, parameterless `CreateHeadless()` reports `MachineUnsu
 the loader cannot meet the Vulkan 1.3 floor. `CreateHeadless(settings)` reports a negative
 `vkEnumerateInstanceVersion` result as `NativeCallFailed` with `Call`, `ResultCode` and
 `ResultToken`. A missing version export or a reported version below 1.3 still gives
-`MachineUnsupported` with frozen settings.
+`MachineUnsupported` with frozen settings. A loader missing `vkGetInstanceProcAddr` gives
+`MachineUnsupported` on either path. A successful version check can also produce that refusal
+if the loader lacks `vkCreateInstance`, `vkEnumerateInstanceExtensionProperties` or
+`vkEnumerateInstanceLayerProperties`. `MissingRequirement` names the missing command.
 
-`VulkanBackendCreationRefusal` separates machine support, surface kind and native-loader failures. `LoaderUnavailable` retains the native cause. `VulkanInstanceRefusal` separates a null factory
-result from incompatible live and requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
+`VulkanBackendCreationRefusal` separates machine support, surface kind and native-loader failures.
+Both providers supply `LoaderExceptionType` and `Probe` for `LoaderUnavailable`. The stock provider
+also attaches the load exception as `InnerException`. Use the structured identifiers when handling
+the refusal. `VulkanInstanceRefusal` separates a null factory result from incompatible live and
+requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
 carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.
 The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures and
 `CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`

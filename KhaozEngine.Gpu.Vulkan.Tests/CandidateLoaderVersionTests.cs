@@ -25,6 +25,7 @@ public sealed partial class CandidateTests
     [InlineData("version-diagnostic-missing-create")]
     [InlineData("version-diagnostic-missing-extensions")]
     [InlineData("version-globals-create-failure")]
+    [InlineData("version-omit-layers")]
     public async Task InstanceVersionRefusalsMatchControl(string scenario)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
@@ -42,6 +43,12 @@ public sealed partial class CandidateTests
     {
         PointSilkAt(FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
         using var fixture = new CandidateFixture();
+        if (scenario == "version-omit-layers")
+        {
+            AssertMissingLayerCommand(fixture);
+            return 0;
+        }
+
         if (scenario == "version-globals-create-failure")
         {
             var stock = new VulkanBackendProvider();
@@ -105,6 +112,41 @@ public sealed partial class CandidateTests
             Assert.Null(actual.LoaderExceptionType);
         }
         return 0;
+    }
+
+    static void AssertMissingLayerCommand(CandidateFixture fixture)
+    {
+        const string omitted = "vkEnumerateInstanceLayerProperties";
+        var control = new VulkanBackendProvider();
+        var settings = control.ResolveHeadlessSettings(new(false, false));
+        fixture.Invoke(CandidateFixture.Command.OmitInstanceLayers);
+        fixture.Invoke(CandidateFixture.Command.FailNextInstanceCreation);
+        AssertMissingLoaderCommand(Record.Exception(() =>
+        {
+            using var device = control.CreateHeadless(settings).Device;
+        }), omitted);
+
+        fixture.Invoke(CandidateFixture.Command.OmitInstanceLayers);
+        Assert.Contains("vkCreateInstance returned VK_ERROR_INITIALIZATION_FAILED", VulkanSupportProbe.MissingRequirement());
+
+        var candidate = KhaozEngineVulkan.CreateCandidate();
+        fixture.Invoke(CandidateFixture.Command.OmitInstanceLayers);
+        Assert.True(candidate.IsSupported());
+
+        Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, "0");
+        fixture.Invoke(CandidateFixture.Command.OmitInstanceLayers);
+        AssertMissingLoaderCommand(Record.Exception(() =>
+        {
+            using var device = candidate.CreateHeadless().Device;
+        }), omitted);
+
+        var diagnostic = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(candidate);
+        var candidateSettings = diagnostic.ResolveHeadlessSettings(new(false, false));
+        fixture.Invoke(CandidateFixture.Command.OmitInstanceLayers);
+        AssertMissingLoaderCommand(Record.Exception(() =>
+        {
+            using var device = diagnostic.CreateHeadless(candidateSettings).Device;
+        }), omitted);
     }
 
     static void AssertVersionFallback(CandidateFixture fixture)

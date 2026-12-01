@@ -1308,7 +1308,7 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   The deliberate dump failure prints numbered `FOLIAGEDXBC` lines and `FOLIAGEDXBCSOURCE` hashes.
   Import contiguous lines with carriage returns removed and the terminal newline retained, then validate
   with the dump disarmed. Windows compares every frozen listing with FXC output for that GLSL baseline.
-  Ordinary opaque foliage uses the [bundled colour programs](SHADERS.md#foliage-colour).
+  Ordinary and prepared opaque foliage use the [bundled colour programs](SHADERS.md#foliage-colour).
   Existing temporal DXBC fixtures keep their empty stale-source allowance.
 - **Emitted MSL ends the fragment at a discard.** GLSL's `discard` terminates the invocation, but SPIRV-Cross
   emits a bare `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a

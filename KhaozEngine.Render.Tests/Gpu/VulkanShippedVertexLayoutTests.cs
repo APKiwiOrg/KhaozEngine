@@ -200,10 +200,7 @@ namespace KhaozEngine.Tests.Gpu
             CaptureTemporalPipelines(device, commands, KhaozEngine.Tests.Render3D.TemporalVisibilityLayoutTests.Layout(false, true));
             CapturePreparedFoliagePipelines(device);
 
-            string[] programs = ["PreparedFoliage", "PreparedFoliageMotion",
-                "PreparedFoliageDepth", "PreparedFoliageDepthCutout", "PreparedFoliagePoint",
-                "PreparedFoliageVisibility", "PreparedFoliageMotionVisibility",
-                "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion", "PreparedFoliageOpaqueVisibility", "PreparedFoliageOpaqueMotionVisibility"];
+            string[] programs = ["PreparedFoliageDepth", "PreparedFoliageDepthCutout", "PreparedFoliagePoint"];
             var catalog = ShippedShaderPrograms.GraphicsPrograms().ToDictionary(program => program.Name);
             var bounded = Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == "water.bounded");
             Assert.Equal(2, bounded.Description.ResourceLayouts.Length);
@@ -261,12 +258,12 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void CompletenessDistinguishesProgramsThatShareAVertexSource()
         {
-            var opaque = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "PreparedFoliageOpaque");
-            var cutout = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "PreparedFoliage");
+            var opaque = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "PreparedFoliageDepth");
+            var cutout = ShippedShaderPrograms.GraphicsPrograms().Single(program => program.Name == "PreparedFoliageDepthCutout");
             Assert.Equal(opaque.VertexGlsl, cutout.VertexGlsl);
             FakeGraphicsPipelineRequest[] captured = [new(opaque.VertexGlsl, opaque.FragmentGlsl, default)];
 
-            Assert.Equal(["PreparedFoliage"], MissingPrograms([opaque, cutout], captured));
+            Assert.Equal(["PreparedFoliageDepthCutout"], MissingPrograms([opaque, cutout], captured));
         }
 
         static string[] MissingPrograms(IEnumerable<ShippedGraphicsProgram> programs,

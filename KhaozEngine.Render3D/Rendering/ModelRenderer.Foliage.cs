@@ -132,11 +132,12 @@ internal sealed partial class ModelRenderer
     }
 
     IGpuPipeline BuildFoliageColourPipeline(IGpuResourceLayout materialLayout, string ordinaryId, string motionId,
-        Func<IGpuShaderSet> ordinary, Func<IGpuShaderSet> motion, ModelOutputRollback rollback)
+        Func<IGpuShaderSet> ordinary, Func<IGpuShaderSet> motion, ModelOutputRollback rollback, bool prepared = false)
     {
         IGpuResourceLayout foliage = EnsureFoliageLayout();
         IGpuResourceLayout[] layouts = _motion is { } temporal
             ? [materialLayout, foliage, temporal.FrameLayout] : [materialLayout, foliage];
+        if (prepared) layouts = [.. layouts, PreparedAnchorLayout];
         return ModelOutputShaders(_foliageOutputs).Select(_foliageOutputs, ordinaryId, motionId, ordinary, motion,
             shaders => ReadyModelPipeline(_gd.Factory, _foliageOutputs, shaders, layouts,
                 new(FoliageVertexLayouts.Create()), rollback), rollback.ReleaseDependency);
@@ -165,12 +166,18 @@ internal sealed partial class ModelRenderer
     Action<List<IDisposable>> CaptureFoliageRollback()
     {
         var (lit, opaque, opaqueMotion) = (_foliageShaders, _foliageOpaqueShaders, _foliageOpaqueMotionShaders);
+        var (prepared, preparedMotion) = (_preparedFoliageShaders, _preparedFoliageMotionShaders);
+        var (preparedOpaque, preparedOpaqueMotion) = (_preparedFoliageOpaqueShaders, _preparedFoliageOpaqueMotionShaders);
         var (layout, opaqueLayout, anchorLayout) = (_foliageLayout, _foliageOpaqueLayout, _preparedAnchorLayout);
         return detached =>
         {
             ResourceConstruction.RestoreShaderSelection(ref _foliageShaders, lit, detached);
             ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueShaders, opaque, detached);
             ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueMotionShaders, opaqueMotion, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _preparedFoliageShaders, prepared, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _preparedFoliageMotionShaders, preparedMotion, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _preparedFoliageOpaqueShaders, preparedOpaque, detached);
+            ResourceConstruction.RestoreShaderSelection(ref _preparedFoliageOpaqueMotionShaders, preparedOpaqueMotion, detached);
             if (layout is null && _foliageLayout is not null) detached.Add(_foliageLayout);
             if (opaqueLayout is null && _foliageOpaqueLayout is not null) detached.Add(_foliageOpaqueLayout);
             if (anchorLayout is null && _preparedAnchorLayout is not null) detached.Add(_preparedAnchorLayout);
@@ -223,7 +230,8 @@ internal sealed partial class ModelRenderer
     void ReleaseFoliageResources(ref ResourceRelease release)
     {
         release.FreeEach(_foliageOpaqueSet, _foliageSet, _foliageUbo, _foliageOpaqueLayout, _foliageLayout,
-            _preparedAnchorLayout, _foliageShaders, _foliageOpaqueShaders, _foliageOpaqueMotionShaders);
+            _preparedAnchorLayout, _foliageShaders, _foliageOpaqueShaders, _foliageOpaqueMotionShaders,
+            _preparedFoliageShaders, _preparedFoliageMotionShaders, _preparedFoliageOpaqueShaders, _preparedFoliageOpaqueMotionShaders);
     }
 
 }

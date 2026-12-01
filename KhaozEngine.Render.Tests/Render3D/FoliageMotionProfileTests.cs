@@ -97,11 +97,11 @@ public sealed class FoliageMotionProfileTests
     [Theory]
     [MemberData(nameof(FoliagePipelinePreparationTests.ColourRoutes), MemberType = typeof(FoliagePipelinePreparationTests))]
     public void EachColourProgramReadsTheTwoInstanceStreams(
-        bool motion, bool visibility, bool ambient, string variant, bool opaque)
+        bool motion, bool visibility, bool ambient, string variant, bool opaque, bool prepared)
     {
         var outputs = FoliagePipelinePreparationTests.ColourOutputs(motion, visibility, ambient);
         using var rig = new FoliagePipelinePreparationTests.ColourRig(outputs);
-        var request = Assert.IsType<FakePipeline>(rig.Draw(opaque).Pipeline).Request!.Value;
+        var request = Assert.IsType<FakePipeline>(rig.Draw(opaque, prepared: prepared).Pipeline).Request!.Value;
         var program = Assert.IsType<GpuShaderProgram>(request.Program);
         Assert.Equal(variant, program.Variant);
         var declared = new OceanSpirvMetadata(program.Vertex.Spirv.Span).VertexInputs();

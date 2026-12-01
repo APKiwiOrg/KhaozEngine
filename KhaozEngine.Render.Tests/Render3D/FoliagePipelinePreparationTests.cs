@@ -10,19 +10,22 @@ namespace KhaozEngine.Tests.Render3D;
 
 public sealed class FoliagePipelinePreparationTests
 {
-    public static TheoryData<bool, bool, bool, string, bool> ColourRoutes
+    public static TheoryData<bool, bool, bool, string, bool, bool> ColourRoutes
     {
         get
         {
-            var cases = new TheoryData<bool, bool, bool, string, bool>();
+            var cases = new TheoryData<bool, bool, bool, string, bool, bool>();
             foreach (var shape in CompiledModelOutputShadersTests.Shapes)
             {
                 var motion = (bool)shape[0];
                 var visibility = (int)shape[1];
                 var ambient = (int)shape[2];
                 var variant = (string)shape[3];
-                cases.Add(motion, visibility >= 0, ambient >= 0, variant, false);
-                cases.Add(motion, visibility >= 0, ambient >= 0, variant, true);
+                foreach (bool prepared in new[] { false, true })
+                {
+                    cases.Add(motion, visibility >= 0, ambient >= 0, variant, false, prepared);
+                    cases.Add(motion, visibility >= 0, ambient >= 0, variant, true, prepared);
+                }
             }
             return cases;
         }
@@ -30,24 +33,25 @@ public sealed class FoliagePipelinePreparationTests
 
     [Theory, MemberData(nameof(ColourRoutes))]
     public void ColourDrawsUseTheirReflectedLayoutsAfterReceiverReplacement(
-        bool motion, bool visibility, bool ambient, string variant, bool opaque)
+        bool motion, bool visibility, bool ambient, string variant, bool opaque, bool prepared)
     {
         var outputs = ColourOutputs(motion, visibility, ambient);
         using var rig = new ColourRig(outputs);
-        var before = rig.Draw(opaque);
+        var before = rig.Draw(opaque, prepared: prepared);
         using var atlas = rig.Device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             16, 16, GpuPixelFormat.R32Float, GpuTextureUsage.Sampled));
         rig.Model.BindPointShadowAtlas(atlas, [], static _ => { });
 
-        var draw = rig.Draw(opaque);
+        var draw = rig.Draw(opaque, prepared: prepared);
         var request = Assert.IsType<FakePipeline>(draw.Pipeline).Request!.Value;
         var program = Assert.IsType<GpuShaderProgram>(request.Program);
-        Assert.Equal($"foliage.{(opaque ? "opaque" : "lit")}{(motion ? "-motion" : "")}", program.Id);
+        Assert.Equal($"foliage.{(prepared ? "prepared-" : "")}{(opaque ? "opaque" : "lit")}{(motion ? "-motion" : "")}", program.Id);
         Assert.Equal(variant, program.Variant);
         Assert.Equal(outputs.Colour, request.Description.Outputs.Colour);
         var layouts = request.Description.ResourceLayouts;
         string[] expectedSlots = [opaque ? "Model.foliageOpaque" : "Model", "Foliage"];
         if (motion) expectedSlots = [.. expectedSlots, "Motion.frame"];
+        if (prepared) expectedSlots = [.. expectedSlots, "SceneAnchor"];
         Assert.Equal(Enumerable.Range(0, expectedSlots.Length).Select(slot => (uint)slot), draw.Sets.Keys.Order());
         Assert.Equal(expectedSlots.Length, layouts.Length);
         for (uint set = 0; set < layouts.Length; set++)
@@ -60,44 +64,75 @@ public sealed class FoliagePipelinePreparationTests
         var receiver = Assert.IsType<FakeResourceSet>(draw.Sets[0].Set);
         Assert.Same(atlas, receiver.Bound("PointShadowMap"));
         Assert.NotSame(before.Sets[0].Set, receiver);
+        if (prepared) Assert.Same(before.Sets[(uint)layouts.Length - 1].Set, draw.Sets[(uint)layouts.Length - 1].Set);
     }
 
-    [Fact]
-    public void RefusedOutputReplacementRollsBackNewRowsInAnExistingSelector()
+    [Theory]
+    [InlineData("")]
+    [InlineData("prepared-")]
+    public void RefusedOutputReplacementRollsBackNewRowsInAnExistingSelector(string prefix)
     {
         var visible = ColourOutputs(motion: false, visibility: true, ambient: false);
         var ambient = ColourOutputs(motion: false, visibility: true, ambient: true);
         using var rig = new ColourRig(visible);
         rig.Model.ReplaceAmbientOutput(ambient, enabled: true);
-        var live = rig.Draw(opaque: false);
-        var liveOpaque = rig.Draw(opaque: true);
+        bool prepared = prefix.Length != 0;
+        string opaqueId = $"foliage.{prefix}opaque";
+        string litKey = $"foliage.{prefix}lit/visibility3";
+        var live = rig.Draw(opaque: false, prepared: prepared);
+        var liveOpaque = rig.Draw(opaque: true, prepared: prepared);
         var refusal = new InvalidOperationException();
         rig.Factory.PipelineCreationFailure = description =>
-            description.ShaderSet is FakeShaderSet { Program: { Id: "foliage.opaque", Variant: "visibility3" } }
+            description.ShaderSet is FakeShaderSet { Program: { Variant: "visibility3" } program } && program.Id == opaqueId
                 ? refusal : null;
 
         Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() =>
             rig.Model.ReplaceAmbientOutput(visible, enabled: false)));
         var candidate = Assert.Single(rig.Factory.Pipelines,
-            pipeline => pipeline.Request?.ProgramId == "foliage.lit/visibility3");
+            pipeline => pipeline.Request?.ProgramId == litKey);
         Assert.True(candidate.Disposed);
         Assert.True(Assert.IsType<FakeShaderSet>(candidate.Request!.Value.Description.ShaderSet).Disposed);
         Assert.True(rig.Model.AmbientOutputActive);
-        Assert.Same(live.Pipeline, rig.Draw(opaque: false).Pipeline);
-        var retained = rig.Draw(opaque: true);
+        Assert.Same(live.Pipeline, rig.Draw(opaque: false, prepared: prepared).Pipeline);
+        var retained = rig.Draw(opaque: true, prepared: prepared);
         Assert.Same(liveOpaque.Pipeline, retained.Pipeline);
         Assert.Same(liveOpaque.Sets[0].Set, retained.Sets[0].Set);
         Assert.False(Assert.IsType<FakeResourceSet>(retained.Sets[0].Set).Disposed);
+        if (prepared) Assert.Same(liveOpaque.Sets[2].Set, retained.Sets[2].Set);
 
         rig.Factory.PipelineCreationFailure = null;
         rig.Model.ReplaceAmbientOutput(visible, enabled: false);
-        var visibleDraw = Assert.IsType<FakePipeline>(rig.Draw(opaque: false).Pipeline);
+        var visibleDraw = Assert.IsType<FakePipeline>(rig.Draw(opaque: false, prepared: prepared).Pipeline);
         var visibleShaders = Assert.IsType<FakeShaderSet>(visibleDraw.Request!.Value.Description.ShaderSet);
         Assert.False(visibleShaders.Disposed);
         rig.Model.ReplaceAmbientOutput(ambient, enabled: true);
         rig.Model.ReplaceAmbientOutput(visible, enabled: false);
         Assert.Same(visibleShaders,
-            Assert.IsType<FakePipeline>(rig.Draw(opaque: false).Pipeline).Request!.Value.Description.ShaderSet);
+            Assert.IsType<FakePipeline>(rig.Draw(opaque: false, prepared: prepared).Pipeline).Request!.Value.Description.ShaderSet);
+    }
+
+    [Fact]
+    public void RefusedPreparedDefaultLeavesTheLiveSiblingAndAnchorAvailableForRetry()
+    {
+        using var rig = new ColourRig(ModelTargets.Base);
+        var live = rig.Draw(opaque: false, prepared: true);
+        var refusal = new InvalidOperationException();
+        rig.Factory.PipelineReadinessFailure = description =>
+            description.ShaderSet is FakeShaderSet { Program: { Id: "foliage.prepared-opaque", Variant: "" } }
+                ? refusal : null;
+
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() => rig.Draw(opaque: true, prepared: true)));
+        var rejected = Assert.Single(rig.Factory.Pipelines,
+            pipeline => pipeline.Request?.ProgramId == "foliage.prepared-opaque");
+        Assert.True(rejected.Disposed);
+        Assert.True(Assert.IsType<FakeShaderSet>(rejected.Request!.Value.Description.ShaderSet).Disposed);
+        Assert.Same(live.Pipeline, rig.Draw(opaque: false, prepared: true).Pipeline);
+        Assert.False(Assert.IsType<FakeResourceSet>(live.Sets[2].Set).Disposed);
+
+        rig.Factory.PipelineReadinessFailure = null;
+        var drawn = rig.Draw(opaque: true, prepared: true);
+        Assert.True(Assert.IsType<FakePipeline>(drawn.Pipeline).DeviceReady);
+        Assert.Same(live.Sets[2].Set, drawn.Sets[2].Set);
     }
 
     [Fact]
@@ -173,6 +208,8 @@ public sealed class FoliagePipelinePreparationTests
     internal sealed class ColourRig : IDisposable
     {
         readonly IGpuBuffer _vertices, _indices;
+        IGpuBuffer? _anchorBuffer;
+        IGpuResourceSet? _anchor;
         bool _uploaded;
         internal FakeGpuDevice Device { get; } = new();
         internal FakeGpuResourceFactory Factory => (FakeGpuResourceFactory)Device.Factory;
@@ -187,7 +224,7 @@ public sealed class FoliagePipelinePreparationTests
             _indices = Factory.CreateBuffer(new(6, GpuBufferUsage.IndexBuffer));
         }
 
-        internal RecordingGpuCommandList.DrawBindings Draw(bool opaque, uint uniformSlot = 0)
+        internal RecordingGpuCommandList.DrawBindings Draw(bool opaque, uint uniformSlot = 0, bool prepared = false)
         {
             using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { CaptureBindings = true };
             if (!_uploaded)
@@ -195,14 +232,24 @@ public sealed class FoliagePipelinePreparationTests
                 Model.UploadFoliageUniforms(commands, [default]);
                 _uploaded = true;
             }
-            Model.DrawFoliageMesh(commands, _vertices, _indices, 3, GpuIndexFormat.UInt16, _vertices, 0, 1, uniformSlot,
-                materialSet: null, opaqueMaterial: opaque);
+            if (prepared)
+            {
+                _anchorBuffer ??= Factory.CreateBuffer(new(256, GpuBufferUsage.UniformBuffer));
+                _anchor ??= Model.CreatePreparedFoliageAnchorSet(_anchorBuffer);
+                Model.DrawPreparedFoliageMesh(commands, _vertices, _indices, 3, GpuIndexFormat.UInt16, _vertices, 0, 1,
+                    uniformSlot, material: null, _anchor, opaqueMaterial: opaque);
+            }
+            else
+                Model.DrawFoliageMesh(commands, _vertices, _indices, 3, GpuIndexFormat.UInt16, _vertices, 0, 1, uniformSlot,
+                    materialSet: null, opaqueMaterial: opaque);
             return Assert.Single(commands.Bindings);
         }
 
         public void Dispose()
         {
             Retired.Dispose();
+            _anchor?.Dispose();
+            _anchorBuffer?.Dispose();
             Model.Dispose();
             _indices.Dispose();
             _vertices.Dispose();

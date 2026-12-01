@@ -8,11 +8,6 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class ShaderSourceValidationTests
     {
         [Fact]
-        public void PreparedFoliage()
-            => ShaderValidation.ValidatePair(ShaderSources.PreparedFoliage(ShaderSources.FoliageVert, 2),
-                ShaderSources.ModelFrag, "PreparedFoliage");
-
-        [Fact]
         public void LegacyAtmosphereSolarClippingMirrorsCpuHorizonCosine()
         {
             Assert.Contains("float planetRatio = Atmo.Planet.x / cameraRadius;", ShaderSources.AtmosphereSkyConsumersGlsl);
@@ -58,11 +53,6 @@ namespace KhaozEngine.Tests.Gpu
         public void TemporalAccumulate()
             => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, ShaderSources.TemporalAccumulateFrag,
                 "TemporalAccumulate");
-
-        [Fact]
-        public void PreparedFoliageMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.PreparedFoliage(ShaderSources.FoliageMotionVert, 3),
-                ShaderSources.ModelMotionFrag, "PreparedFoliageMotion");
 
         [Fact]
         public void BrokenSourceThrows()

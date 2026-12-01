@@ -36,7 +36,7 @@ Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBun
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
 transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals,
-effects, lit ground and models, ordinary foliage colour, silhouettes and target outlines, shadow casters,
+effects, lit ground and models, foliage colour, silhouettes and target outlines, shadow casters,
 water surfaces and caustics.
 The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
 with the orientation and transparency settings.
@@ -64,7 +64,7 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The GLSL atmosphere helpers still serve prepared foliage and pulled coverage.
+The GLSL atmosphere helpers still serve pulled coverage.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -152,8 +152,12 @@ after a receiver replacement builds the subset from the new default generation b
 Both routes use the same foliage placement and analytic displacement. Set 1 binds the 288-byte foliage
 uniform block in a 512-byte dynamic slot. The vertex stage reads the model mesh and the 96-byte foliage
 instance stream. Motion adds the frame uniform at set 2 and evaluates displacement with both frames'
-inputs. All four programs use the [model framebuffer output variants](#model-framebuffer-outputs).
-Ordinary preparation and drawing create the required pipelines on first use. Changes to active
+inputs. The `foliage.prepared-lit` and `foliage.prepared-opaque` pairs append `SceneAnchor` at set 2
+or at set 3 when motion uses set 2. They keep transforms, focus and interactors anchor-local, use
+the absolute anchor for wind and shiver phase, and use the relative anchor for lighting and projection.
+The previous view-projection is already rebased to the current frame origin, so both projections use
+the same relative anchor. All eight programs use the [model framebuffer output variants](#model-framebuffer-outputs).
+Preparation and drawing create the required pipelines on first use. Changes to active
 opaque outputs rebuild the required pipelines before publishing the replacement.
 
 ### Lit ground
@@ -389,8 +393,8 @@ variant uses the decimal attachment slots, which gives each output a matching sh
 owners can load ordinary defaults at construction and defer motion sets until needed. It loads other keys
 from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
 [construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Both tile relief
-modes and ordinary foliage colour use this compiled selector. Each manifest lists the variants its programs use.
-Prepared foliage and pulled coverage still use `ModelVisibilityShaders`.
+modes and the ordinary and prepared foliage colour paths use this compiled selector. Each manifest lists the variants
+its programs use. Pulled coverage still uses `ModelVisibilityShaders`.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
@@ -423,6 +427,7 @@ because it requires no pipeline binding.
 | `khaoz.material` | Samples model maps and combines direct light, indirect diffuse and shadow visibility. |
 | `khaoz.motion` | Defines the motion frame block, previous-clip and bone transforms, and UV motion encoding. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
+| `khaoz.sceneanchor` | Defines the two-vector prepared anchor block and composes its relative translation into view-projection matrices. |
 | `khaoz.shadowcaster` | Shares caster vertex inputs, skinning and dissolve tests. |
 | `khaoz.shadowvisibility` | Shares cascade projection and PCF between lit models and the water column. Evaluates shadow visibility and shadowed atmosphere fog. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |

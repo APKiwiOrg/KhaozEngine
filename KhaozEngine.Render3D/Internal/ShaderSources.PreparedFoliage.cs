@@ -25,9 +25,5 @@ mat4 preparedViewProj(mat4 vp) {
         .Replace("interactor.xyz - RenderOrigin.xyz", "interactor.xyz")
         .Replace("dot(IModel3.xz,", "dot(IModel3.xz + AnchorAbsolute.xz,")
         .Replace("fadeViewProj * vec4(root,", "preparedViewProj(fadeViewProj) * vec4(root,")
-        .Replace(": ViewProj * world", ": preparedViewProj(ViewProj) * world")
-        .Replace("LightViewProj * world", "preparedViewProj(LightViewProj) * world")
-        .Replace("CurViewProj * world", "preparedViewProj(CurViewProj) * world")
-        .Replace("PrevViewProj * vec4(lastWorld,", "preparedViewProj(PrevViewProj) * vec4(lastWorld,")
-        .Replace("vWorldPos = world.xyz;", "vWorldPos = world.xyz + AnchorOffset.xyz;");
+        .Replace("LightViewProj * world", "preparedViewProj(LightViewProj) * world");
 }

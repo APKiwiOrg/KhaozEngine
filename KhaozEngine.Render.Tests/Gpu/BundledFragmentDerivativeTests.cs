@@ -25,7 +25,7 @@ public sealed class BundledFragmentDerivativeTests
 
     public static IEnumerable<object[]> FragmentKeys()
     {
-        foreach (string material in new[] { "lit", "opaque" })
+        foreach (string material in new[] { "lit", "opaque", "prepared-lit", "prepared-opaque" })
         {
             foreach (string variant in new[] { "", "visibility3", "ambient3", "visibility3-ambient4" })
                 yield return [$"foliage.{material}", variant];

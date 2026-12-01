@@ -51,19 +51,9 @@ namespace KhaozEngine.Tests.Gpu
         static readonly IReadOnlyDictionary<string, string> ProgramPipelines =
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["PreparedFoliage"] = "ModelRenderer prepared foliage",
-                ["PreparedFoliageOpaque"] = "ModelRenderer prepared foliage opaque",
-                ["PreparedFoliageOpaqueMotion"] = "ModelRenderer prepared foliage opaque motion",
-                ["PreparedFoliageMotion"] = "ModelRenderer prepared foliage motion",
                 ["PreparedFoliageDepth"] = "FoliageShadowRenderer prepared depth",
                 ["PreparedFoliageDepthCutout"] = "FoliageShadowRenderer prepared cutout depth",
                 ["PreparedFoliagePoint"] = "PointShadowRenderer prepared foliage",
-
-                // Visibility adds fragment outputs and preserves each program's resource layout.
-                ["PreparedFoliageVisibility"] = "ModelRenderer prepared foliage",
-                ["PreparedFoliageOpaqueVisibility"] = "ModelRenderer prepared foliage opaque",
-                ["PreparedFoliageOpaqueMotionVisibility"] = "ModelRenderer prepared foliage opaque motion",
-                ["PreparedFoliageMotionVisibility"] = "ModelRenderer prepared foliage motion",
 
                 ["FoliageDepth"] = "FoliageShadowRenderer depth",
                 ["FoliageDepthCutout"] = "FoliageShadowRenderer cutout depth",
@@ -136,21 +126,21 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory]
-        [MemberData(nameof(OpaquePrograms))]
-        public void OpaqueReceivers_AppendAtmosphereAfterTheirOwnSetZeroPrefix(string name, int prefix)
+        [MemberData(nameof(PreparedFoliageReceivers))]
+        public void OpaqueReceivers_AppendAtmosphereAfterTheirOwnSetZeroPrefix(string id, string variant, int prefix)
         {
-            ShippedGraphicsProgram program = GraphicsByName[name];
+            var program = Render3DShaderBundle.Get(id, variant);
             Declaration[] atmosphere =
             [
-                new(0, prefix, GpuResourceKind.UniformBuffer, "Atmosphere"),
-                new(0, prefix + 1, GpuResourceKind.TextureReadOnly, "AtmoSkyView"),
-                new(0, prefix + 2, GpuResourceKind.Sampler, "AtmoSkySampler"),
+                new(0, prefix, GpuResourceKind.UniformBuffer, "Atmo"),
+                new(0, prefix + 1, GpuResourceKind.TextureReadOnly, "SkyView"),
+                new(0, prefix + 2, GpuResourceKind.Sampler, "SkySampler"),
             ];
             if (prefix == 11)
                 atmosphere = [.. atmosphere, new(0, 14, GpuResourceKind.TextureReadOnly, "InteriorCut")];
             int waterBinding = prefix == 11 ? 15 : prefix + 3;
             atmosphere = [.. atmosphere,
-                new(0, waterBinding, GpuResourceKind.StructuredBufferReadOnly, "WaterVolumeBuffer"),
+                new(0, waterBinding, GpuResourceKind.StructuredBufferReadOnly, "WaterVolumes"),
                 new(0, waterBinding + 1, GpuResourceKind.TextureReadOnly, "CausticMap"),
                 new(0, waterBinding + 2, GpuResourceKind.Sampler, "CausticSampler")];
             // The rigid model layout ends with the material tail (#1776), after the water bindings.
@@ -161,8 +151,8 @@ namespace KhaozEngine.Tests.Gpu
                     new(0, 20, GpuResourceKind.TextureReadOnly, "EmissiveMap"),
                     new(0, 21, GpuResourceKind.Sampler, "EmissiveSamp"),
                     new(0, 22, GpuResourceKind.UniformBuffer, "MaterialParams")];
-            Assert.Equal(atmosphere, Parse(program.FragmentGlsl)
-                .Where(d => d.Set == 0 && d.Binding >= prefix).OrderBy(d => d.Binding).ToArray());
+            Assert.Equal(atmosphere, program.Bindings.Where(d => d.Set == 0 && d.Binding >= prefix)
+                .Select(d => new Declaration(d.Set, d.Binding, d.Kind, d.Name)).ToArray());
         }
 
         [Theory]
@@ -313,6 +303,22 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "foliage.opaque-motion", "visibility4", "ModelRenderer foliage opaque motion"),
             ("KhaozEngine.Render3D", "foliage.opaque-motion", "ambient4", "ModelRenderer foliage opaque motion"),
             ("KhaozEngine.Render3D", "foliage.opaque-motion", "visibility4-ambient5", "ModelRenderer foliage opaque motion"),
+            ("KhaozEngine.Render3D", "foliage.prepared-lit", "", "ModelRenderer prepared foliage"),
+            ("KhaozEngine.Render3D", "foliage.prepared-lit", "visibility3", "ModelRenderer prepared foliage"),
+            ("KhaozEngine.Render3D", "foliage.prepared-lit", "ambient3", "ModelRenderer prepared foliage"),
+            ("KhaozEngine.Render3D", "foliage.prepared-lit", "visibility3-ambient4", "ModelRenderer prepared foliage"),
+            ("KhaozEngine.Render3D", "foliage.prepared-lit-motion", "", "ModelRenderer prepared foliage motion"),
+            ("KhaozEngine.Render3D", "foliage.prepared-lit-motion", "visibility4", "ModelRenderer prepared foliage motion"),
+            ("KhaozEngine.Render3D", "foliage.prepared-lit-motion", "ambient4", "ModelRenderer prepared foliage motion"),
+            ("KhaozEngine.Render3D", "foliage.prepared-lit-motion", "visibility4-ambient5", "ModelRenderer prepared foliage motion"),
+            ("KhaozEngine.Render3D", "foliage.prepared-opaque", "", "ModelRenderer prepared foliage opaque"),
+            ("KhaozEngine.Render3D", "foliage.prepared-opaque", "visibility3", "ModelRenderer prepared foliage opaque"),
+            ("KhaozEngine.Render3D", "foliage.prepared-opaque", "ambient3", "ModelRenderer prepared foliage opaque"),
+            ("KhaozEngine.Render3D", "foliage.prepared-opaque", "visibility3-ambient4", "ModelRenderer prepared foliage opaque"),
+            ("KhaozEngine.Render3D", "foliage.prepared-opaque-motion", "", "ModelRenderer prepared foliage opaque motion"),
+            ("KhaozEngine.Render3D", "foliage.prepared-opaque-motion", "visibility4", "ModelRenderer prepared foliage opaque motion"),
+            ("KhaozEngine.Render3D", "foliage.prepared-opaque-motion", "ambient4", "ModelRenderer prepared foliage opaque motion"),
+            ("KhaozEngine.Render3D", "foliage.prepared-opaque-motion", "visibility4-ambient5", "ModelRenderer prepared foliage opaque motion"),
             ("KhaozEngine.Render3D", "ground.relief", "", "ModelRenderer tile ground relief"),
             ("KhaozEngine.Render3D", "ground.relief", "visibility3", "ModelRenderer tile ground relief"),
             ("KhaozEngine.Render3D", "ground.relief", "ambient3", "ModelRenderer tile ground relief"),
@@ -455,26 +461,15 @@ namespace KhaozEngine.Tests.Gpu
 
         public static TheoryData<string> GraphicsPrograms => Names(GraphicsByName.Keys);
 
-        public static TheoryData<string, int> OpaquePrograms
+        public static TheoryData<string, string, int> PreparedFoliageReceivers()
         {
-            get
+            var cases = new TheoryData<string, string, int>();
+            foreach (var (_, id, variant, _) in BundledProgramPipelines)
             {
-                var cases = new TheoryData<string, int>();
-                foreach (ShippedGraphicsProgram program in GraphicsByName.Values)
-                {
-                    string name = program.Name.EndsWith("Visibility", StringComparison.Ordinal)
-                        ? program.Name[..^"Visibility".Length] : program.Name;
-                    // Other programs do not export the opaque receiver's atmosphere layout.
-                    int prefix = name switch
-                    {
-                        "PreparedFoliage" or "PreparedFoliageMotion" => 11,
-                        "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion" => 7,
-                        _ => -1,
-                    };
-                    if (prefix >= 0) cases.Add(program.Name, prefix);
-                }
-                return cases;
+                if (id is "foliage.prepared-lit" or "foliage.prepared-lit-motion") cases.Add(id, variant, 11);
+                if (id is "foliage.prepared-opaque" or "foliage.prepared-opaque-motion") cases.Add(id, variant, 7);
             }
+            return cases;
         }
 
         static TheoryData<string> Names(IEnumerable<string> names)

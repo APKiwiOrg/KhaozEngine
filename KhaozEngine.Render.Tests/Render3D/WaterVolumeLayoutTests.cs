@@ -83,32 +83,6 @@ public sealed class WaterVolumeLayoutTests
         });
     }
 
-    [Fact]
-    public void EveryPreparedGlslVariantRetainsItsWaterReaderAfterOptimization()
-    {
-        ShippedGraphicsProgram[] programs = ShippedShaderPrograms.GraphicsPrograms()
-            .Where(p => p.WaterVolumeBinding.HasValue).ToArray();
-        string[] litPrograms =
-        [
-            "PreparedFoliage", "PreparedFoliageMotion", "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion"
-        ];
-        Assert.Equal(litPrograms.SelectMany(name => new[] { name, name + "Visibility" }).Order(StringComparer.Ordinal),
-            programs.Select(program => program.Name).Order(StringComparer.Ordinal));
-        foreach (ShippedGraphicsProgram program in programs)
-        {
-            CrossCompiledPair compiled = SpirvCrossCompile.GlslPairToHlsl(
-                program.VertexGlsl, program.FragmentGlsl, program.Name);
-            GpuResourceLayoutElement[] elements = compiled.Reflection.ResourceLayouts[0].Elements;
-            int binding = program.WaterVolumeBinding!.Value;
-            Assert.Equal(binding + 3 + MaterialTailAfter(binding), elements.Length);
-            Assert.Equal(GpuResourceKind.StructuredBufferReadOnly, elements[binding].Kind);
-            Assert.Equal(GpuResourceKind.TextureReadOnly, elements[binding + 1].Kind);
-            Assert.Equal(GpuResourceKind.Sampler, elements[binding + 2].Kind);
-            if (binding == 15) AssertWaterRegisters(compiled.FragmentSource, "t10", "t11", "s3");
-            else AssertWaterRegisters(compiled.FragmentSource, "t6", "t7", "s2");
-        }
-    }
-
     public static TheoryData<string, string> BundledWaterReaders
     {
         get
@@ -127,6 +101,7 @@ public sealed class WaterVolumeLayoutTests
     static readonly string[] ShippedWaterReaderIds =
     [
         "foliage.lit", "foliage.lit-motion", "foliage.opaque", "foliage.opaque-motion",
+        "foliage.prepared-lit", "foliage.prepared-lit-motion", "foliage.prepared-opaque", "foliage.prepared-opaque-motion",
         "ground.relief", "ground.relief-hex", "ground.relief-hex-motion", "ground.relief-motion",
         "ground.splat", "ground.splat-motion", "ground.tile", "ground.tile-motion",
         "model.cpu-skinned-dissolve-motion", "model.cpu-skinned-motion", "model.rigid", "model.rigid-dissolve",

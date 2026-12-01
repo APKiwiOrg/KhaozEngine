@@ -9,8 +9,8 @@ different toolchains in separate processes.
 
 `corpus.txt` covers the current GLSL shaders. Slang payloads use the
 [bundle hash tables](../shader-bundle-hashes) by assembly and family. Render3D's ground table covers
-splat, plain tile, relief and hex relief. Its foliage table covers ordinary and reduced opaque colour with
-and without motion. Its outline table covers silhouette hulls and rigid and skinned target outlines.
+splat, plain tile, relief and hex relief. Its foliage table covers ordinary and prepared colour, including reduced
+opaque variants and motion. Its outline table covers silhouette hulls and rigid and skinned target outlines.
 Its water table covers the surface and caustic draws. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes)
 describes the checks and update procedure.
 

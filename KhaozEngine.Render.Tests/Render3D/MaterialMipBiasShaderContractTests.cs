@@ -9,79 +9,13 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// EVERY MATERIAL PROGRAM TAKES THE TEMPORAL MIP BIAS (TEMPORAL-RESOLVE risk 4). A material
-    /// program is a shipped program whose fragment reads the shared frame block and declares a material map
-    /// (<c>Albedo</c> or <c>AlbedoArray</c>). Discovered from <see cref="ShippedShaderPrograms"/> rather than listed,
-    /// so a new material program, or a motion variant of one, is held to the rule the moment it ships.
-    /// </summary>
     public sealed class MaterialMipBiasShaderContractTests
     {
-        const string FrameBlockMarker = "vec4 PointPosRadius[16];";
-        static readonly Regex UnbiasedMapTap =
-            new(@"texture\(\s*sampler2D\(\s*(Albedo|NormalMap|RoughnessMap|EmissiveMap)\s*,", RegexOptions.CultureInvariant);
-        static readonly Regex Hoist = new(@"vec3\s+(dWx|dWy)\s*=\s*([^;]+);", RegexOptions.CultureInvariant);
-
-        static bool IsMaterialProgram(ShippedGraphicsProgram p) =>
-            p.FragmentGlsl.Contains(FrameBlockMarker, StringComparison.Ordinal)
-            && (p.FragmentGlsl.Contains("uniform texture2D Albedo;", StringComparison.Ordinal)
-                || p.FragmentGlsl.Contains("uniform texture2DArray AlbedoArray;", StringComparison.Ordinal));
-
-        static List<string> Problems(ShippedGraphicsProgram p)
-        {
-            var problems = new List<string>();
-            string frag = p.FragmentGlsl;
-            bool mapTaps = frag.Contains("uniform texture2D Albedo;", StringComparison.Ordinal);
-            // materialSample scales its own UV gradients. A textureGrad anywhere else is a ground tap, whose world-space
-            // derivatives are hoisted and scaled.
-            bool gradTaps = frag.Replace(ShaderSources.MaterialLodSampleGlsl, "", StringComparison.Ordinal)
-                .Contains("textureGrad(", StringComparison.Ordinal);
-            if (mapTaps)
-            {
-                if (!frag.Contains(ShaderSources.MaterialLodSampleGlsl, StringComparison.Ordinal))
-                    problems.Add($"{p.Name}: samples material maps without splicing MaterialLodSampleGlsl");
-                if (UnbiasedMapTap.IsMatch(frag))
-                    problems.Add($"{p.Name}: samples a material map with texture() instead of materialSample()");
-                if (!frag.Contains("materialSample(Albedo, Samp, vUv)", StringComparison.Ordinal))
-                    problems.Add($"{p.Name}: never samples Albedo through materialSample()");
-            }
-            if (gradTaps)
-            {
-                if (!frag.Contains(ShaderSources.MaterialLodGradGlsl, StringComparison.Ordinal))
-                    problems.Add($"{p.Name}: takes textureGrad taps without splicing MaterialLodGradGlsl");
-                MatchCollection hoists = Hoist.Matches(frag);
-                if (hoists.Count != 2)
-                    problems.Add($"{p.Name}: expected the hoisted derivatives dWx and dWy, found {hoists.Count}");
-                foreach (Match m in hoists)
-                    if (!m.Groups[2].Value.Contains("* materialGradScale()", StringComparison.Ordinal))
-                        problems.Add($"{p.Name}: {m.Groups[1].Value} is not scaled by materialGradScale()");
-            }
-            if (!mapTaps && !gradTaps)
-                problems.Add($"{p.Name}: declares a material map and samples it by neither path");
-            return problems;
-        }
-
-        [Fact]
-        public void TheGlslDiscoveryFindsThePreparedFoliageMaterial()
-        {
-            string[] names = ShippedShaderPrograms.GraphicsPrograms().Where(IsMaterialProgram)
-                .Select(p => p.Name).ToArray();
-            Assert.Contains("PreparedFoliage", names);
-        }
-
-        [Fact]
-        public void EveryMaterialProgramTakesTheBias()
-        {
-            List<string> problems = ShippedShaderPrograms.GraphicsPrograms().Where(IsMaterialProgram)
-                .SelectMany(Problems).ToList();
-            Assert.True(problems.Count == 0, string.Join("\n", problems));
-        }
-
         public static TheoryData<string, string> CompiledMaterialKeys()
         {
             var bundle = GpuShaderBundle.FromAssembly(typeof(Render3DShaderBundle).Assembly);
             var keys = new TheoryData<string, string>();
-            foreach (var program in bundle.Programs.Where(p => p.Id is "foliage.lit" or "foliage.lit-motion"
+            foreach (var program in bundle.Programs.Where(p => p.Id is "foliage.lit" or "foliage.lit-motion" or "foliage.prepared-lit" or "foliage.prepared-lit-motion"
                          || p.Id.StartsWith("model.", StringComparison.Ordinal)
                          || p.Id.StartsWith("ground.", StringComparison.Ordinal)))
                 keys.Add(program.Id, program.Variant);
@@ -92,7 +26,7 @@ namespace KhaozEngine.Tests.Render3D
         public void TheCompiledMaterialDiscoveryIncludesExactlyTheFullFoliageVariants()
         {
             var full = BundledFragmentDerivativeTests.FragmentKeys()
-                .Where(row => (string)row[0] is "foliage.lit" or "foliage.lit-motion")
+                .Where(row => (string)row[0] is "foliage.lit" or "foliage.lit-motion" or "foliage.prepared-lit" or "foliage.prepared-lit-motion")
                 .Select(row => ((string)row[0], (string)row[1]));
             var guarded = CompiledMaterialKeys()
                 .Where(row => ((string)row[0]).StartsWith("foliage.", StringComparison.Ordinal))
@@ -160,15 +94,6 @@ namespace KhaozEngine.Tests.Render3D
             if (Regex.IsMatch(hlsl, @"\b(?:Albedo|NormalMap|RoughnessMap|EmissiveMap|albedo|normal|roughness|emissive)\.Sample\w*\("))
                 problems.Add("a material map samples around the shared gradient path");
             return problems;
-        }
-
-        [Fact]
-        public void TheCheckRejectsAProgramThatSamplesAroundTheBias()
-        {
-            var unbiased = new ShippedGraphicsProgram("Unbiased", "", FrameBlockMarker
-                + "\nuniform texture2D Albedo;\nvoid main() { vec4 c = texture(sampler2D(Albedo, Samp), vUv); }");
-            Assert.True(IsMaterialProgram(unbiased));
-            Assert.NotEmpty(Problems(unbiased));
         }
 
         [Fact]

@@ -258,17 +258,13 @@ public sealed class NativeResourceUploadTests
     }
 
     [Theory]
-    [InlineData("colour")]
-    [InlineData("motion")]
     [InlineData("cascade")]
     [InlineData("cutout")]
     [InlineData("point")]
-    public void PreparedFoliage_ProductionShadersValidateWithoutADevice(string pass)
+    public void PreparedFoliage_LegacyCastersValidateWithoutADevice(string pass)
     {
         var pair = pass switch
         {
-            "colour" => (ShaderSources.PreparedFoliage(ShaderSources.FoliageVert, 2), ShaderSources.ModelFrag),
-            "motion" => (ShaderSources.PreparedFoliage(ShaderSources.FoliageMotionVert, 3), ShaderSources.ModelMotionFrag),
             "cascade" => (ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.ShadowDepthFrag),
             "cutout" => (ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.FoliageDepthCutoutFrag),
             _ => (ShaderSources.PreparedPointFoliageVert, ShaderSources.PointShadowRigidFrag)

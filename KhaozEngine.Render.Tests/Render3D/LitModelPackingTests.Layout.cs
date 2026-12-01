@@ -94,7 +94,8 @@ public sealed partial class LitModelPackingTests
     }
 
     public static IEnumerable<object[]> FoliageVertexKeys() => BundledFragmentDerivativeTests.FragmentKeys()
-        .Where(row => (string)row[0] is "foliage.lit" or "foliage.lit-motion" or "foliage.opaque" or "foliage.opaque-motion");
+        .Where(row => (string)row[0] is "foliage.lit" or "foliage.lit-motion" or "foliage.opaque" or "foliage.opaque-motion"
+            or "foliage.prepared-lit" or "foliage.prepared-lit-motion" or "foliage.prepared-opaque" or "foliage.prepared-opaque-motion");
 
     [Theory, MemberData(nameof(FoliageVertexKeys))]
     public void CompiledFoliageVertexBlocksMatchTheHostPacking(string id, string variant)
@@ -121,9 +122,14 @@ public sealed partial class LitModelPackingTests
             nameof(FoliageUniforms.PrevInteractor1), nameof(FoliageUniforms.PrevInteractor2), nameof(FoliageUniforms.PrevInteractor3));
         Assert.Equal(FoliageUniforms.SizeInBytes, (uint)Marshal.SizeOf<FoliageUniforms>());
 
-        if (!id.EndsWith("-motion", StringComparison.Ordinal))
+        bool hasMotion = id.EndsWith("-motion", StringComparison.Ordinal);
+        bool prepared = id.StartsWith("foliage.prepared-", StringComparison.Ordinal);
+        if (prepared)
+            vertex.AssertNamedBlock(hasMotion ? 3 : 2, 0, [("Relative", 0), ("Absolute", 16)]);
+
+        if (!hasMotion)
         {
-            vertex.AssertNoBinding(2, 0);
+            if (!prepared) vertex.AssertNoBinding(2, 0);
             return;
         }
 

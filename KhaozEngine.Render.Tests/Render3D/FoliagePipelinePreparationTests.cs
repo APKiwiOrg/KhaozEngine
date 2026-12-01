@@ -100,6 +100,68 @@ public sealed class FoliagePipelinePreparationTests
             Assert.IsType<FakePipeline>(rig.Draw(opaque: false).Pipeline).Request!.Value.Description.ShaderSet);
     }
 
+    [Fact]
+    public void RefusedUniformGrowthKeepsTheLiveSetAndRetiresTheRejectedBufferAfterAFailedDrain()
+    {
+        using var rig = new ColourRig(ModelTargets.Base);
+        var original = Assert.IsType<FakeResourceSet>(rig.Draw(opaque: false).Sets[1].Set);
+        var initialRange = Assert.IsType<GpuBufferRange>(original.Bound("Foliage"));
+        var live = Assert.IsType<FakeBuffer>(initialRange.Buffer);
+        var uniforms = new ModelRenderer.FoliageUniforms[checked((int)(live.SizeInBytes / initialRange.Size + 1))];
+        var refusal = new InvalidOperationException();
+        var drainFailure = new InvalidOperationException();
+        FakeBuffer? rejected = null;
+        rig.Factory.ResourceSetCreationFailure = set =>
+        {
+            if (!ReferenceEquals(set.Layout, original.Layout)) return null;
+            var range = Assert.IsType<GpuBufferRange>(Assert.Single(set.Resources));
+            rejected = Assert.IsType<FakeBuffer>(range.Buffer);
+            return refusal;
+        };
+        bool refusedDrain = false;
+        rig.Device.OnWaitForIdle = () =>
+        {
+            refusedDrain = true;
+            throw drainFailure;
+        };
+        using var commands = new NullGpuCommandList();
+        try
+        {
+            Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() =>
+                rig.Model.UploadFoliageUniforms(commands, uniforms)));
+            Assert.True(refusedDrain);
+            Assert.NotNull(rejected);
+            Assert.False(rejected.Disposed);
+            Assert.Same(original, rig.Draw(opaque: false).Sets[1].Set);
+            Assert.False(original.Disposed);
+            Assert.False(live.Disposed);
+        }
+        finally
+        {
+            rig.Device.OnWaitForIdle = null;
+            rig.Factory.ResourceSetCreationFailure = null;
+        }
+
+        rig.Retired.BeginFrame();
+        Assert.True(rejected.Disposed);
+        Assert.False(original.Disposed);
+        Assert.False(live.Disposed);
+
+        rig.Model.UploadFoliageUniforms(commands, uniforms);
+        var draw = rig.Draw(opaque: false, uniformSlot: (uint)uniforms.Length - 1);
+        var replacement = Assert.IsType<FakeResourceSet>(draw.Sets[1].Set);
+        var replacementRange = Assert.IsType<GpuBufferRange>(replacement.Bound("Foliage"));
+        Assert.NotSame(original, replacement);
+        Assert.NotSame(rejected, replacementRange.Buffer);
+        Assert.Equal((uint)(uniforms.Length - 1) * initialRange.Size, draw.Sets[1].DynamicOffset);
+        Assert.True(replacementRange.Buffer.SizeInBytes >= draw.Sets[1].DynamicOffset + replacementRange.Size);
+        rig.Retired.BeginFrame();
+        Assert.True(original.Disposed);
+        Assert.True(live.Disposed);
+        Assert.False(replacement.Disposed);
+        Assert.False(Assert.IsType<FakeBuffer>(replacementRange.Buffer).Disposed);
+    }
+
     internal static GpuOutputDescription ColourOutputs(bool motion, bool visibility, bool ambient)
     {
         var colors = (motion ? ModelTargets.Temporal : ModelTargets.Base).Colour.ToList();
@@ -125,7 +187,7 @@ public sealed class FoliagePipelinePreparationTests
             _indices = Factory.CreateBuffer(new(6, GpuBufferUsage.IndexBuffer));
         }
 
-        internal RecordingGpuCommandList.DrawBindings Draw(bool opaque)
+        internal RecordingGpuCommandList.DrawBindings Draw(bool opaque, uint uniformSlot = 0)
         {
             using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { CaptureBindings = true };
             if (!_uploaded)
@@ -133,7 +195,7 @@ public sealed class FoliagePipelinePreparationTests
                 Model.UploadFoliageUniforms(commands, [default]);
                 _uploaded = true;
             }
-            Model.DrawFoliageMesh(commands, _vertices, _indices, 3, GpuIndexFormat.UInt16, _vertices, 0, 1, 0,
+            Model.DrawFoliageMesh(commands, _vertices, _indices, 3, GpuIndexFormat.UInt16, _vertices, 0, 1, uniformSlot,
                 materialSet: null, opaqueMaterial: opaque);
             return Assert.Single(commands.Bindings);
         }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D;
@@ -115,9 +116,7 @@ public sealed class WaterVolumeLayoutTests
             var cases = new TheoryData<string, string>();
             foreach (var program in GpuShaderBundle.FromAssembly(typeof(ModelRenderer).Assembly).Programs)
             {
-                if (program.Id.StartsWith("model.", StringComparison.Ordinal)
-                    || program.Id.StartsWith("ground.", StringComparison.Ordinal)
-                    || program.Id.StartsWith("foliage.", StringComparison.Ordinal))
+                if (ExpectedWaterRegisters(program.Id).HasValue)
                     cases.Add(program.Id, program.Variant);
             }
             return cases;
@@ -128,12 +127,42 @@ public sealed class WaterVolumeLayoutTests
     public void EveryBundledLitVariantRetainsItsWaterReaderAfterOptimization(string id, string variant)
     {
         var program = Render3DShaderBundle.Get(id, variant);
-        if (id is "foliage.opaque" or "foliage.opaque-motion")
-            AssertWaterRegisters(program.Fragment.Hlsl, "t6", "t7", "s2");
-        else if (id.StartsWith("model.skinned", StringComparison.Ordinal) || id.StartsWith("ground.", StringComparison.Ordinal))
-            AssertWaterRegisters(program.Fragment.Hlsl, "t3", "t4", "s1");
-        else
-            AssertWaterRegisters(program.Fragment.Hlsl, "t10", "t11", "s3");
+        AssertBundledWaterRegisters(id, program.Fragment.Hlsl);
+    }
+
+    static (string Water, string Map, string Sampler)? ExpectedWaterRegisters(string id) => id switch
+    {
+        "foliage.opaque" or "foliage.opaque-motion" or "foliage.prepared-opaque" or "foliage.prepared-opaque-motion"
+            => ("t6", "t7", "s2"),
+        "foliage.lit" or "foliage.lit-motion" or "foliage.prepared-lit" or "foliage.prepared-lit-motion"
+            => ("t10", "t11", "s3"),
+        _ when id.StartsWith("model.skinned", StringComparison.Ordinal) || id.StartsWith("ground.", StringComparison.Ordinal)
+            => ("t3", "t4", "s1"),
+        _ when id.StartsWith("model.", StringComparison.Ordinal) => ("t10", "t11", "s3"),
+        _ => null,
+    };
+
+    static void AssertBundledWaterRegisters(string id, string fragment)
+    {
+        var (water, map, sampler) = ExpectedWaterRegisters(id)!.Value;
+        Assert.Matches(BundledWaterDeclaration(water), fragment);
+        AssertWaterRegisters(fragment, water, map, sampler);
+    }
+
+    static string BundledWaterDeclaration(string register)
+        => $@"(?m)^\s*ByteAddressBuffer\s+WaterVolumes(?:_\d+)?\s*:\s*register\({register}\);";
+
+    [Fact]
+    public void AReceiverWithTheWaterRegisterOccupiedByADifferentResourceIsRejected()
+    {
+        const string id = "foliage.lit";
+        string fragment = Render3DShaderBundle.Get(id).Fragment.Hlsl;
+        AssertBundledWaterRegisters(id, fragment);
+
+        string missing = Regex.Replace(fragment, BundledWaterDeclaration("t10"),
+            "ByteAddressBuffer Unrelated : register(t10);");
+        Assert.NotEqual(fragment, missing);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertBundledWaterRegisters(id, missing));
     }
 
     static void AssertWaterRegisters(string fragment, string water, string map, string sampler)

@@ -62,11 +62,11 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void TheDiscoveryFindsEveryMaterialFamily()
+        public void TheGlslDiscoveryFindsThePreparedFoliageMaterial()
         {
             string[] names = ShippedShaderPrograms.GraphicsPrograms().Where(IsMaterialProgram)
                 .Select(p => p.Name).ToArray();
-            Assert.Contains("Foliage", names);
+            Assert.Contains("PreparedFoliage", names);
         }
 
         [Fact]
@@ -81,10 +81,24 @@ namespace KhaozEngine.Tests.Render3D
         {
             var bundle = GpuShaderBundle.FromAssembly(typeof(Render3DShaderBundle).Assembly);
             var keys = new TheoryData<string, string>();
-            foreach (var program in bundle.Programs.Where(p => p.Id.StartsWith("model.", StringComparison.Ordinal)
+            foreach (var program in bundle.Programs.Where(p => p.Id is "foliage.lit" or "foliage.lit-motion"
+                         || p.Id.StartsWith("model.", StringComparison.Ordinal)
                          || p.Id.StartsWith("ground.", StringComparison.Ordinal)))
                 keys.Add(program.Id, program.Variant);
             return keys;
+        }
+
+        [Fact]
+        public void TheCompiledMaterialDiscoveryIncludesExactlyTheFullFoliageVariants()
+        {
+            var full = BundledFragmentDerivativeTests.FragmentKeys()
+                .Where(row => (string)row[0] is "foliage.lit" or "foliage.lit-motion")
+                .Select(row => ((string)row[0], (string)row[1]));
+            var guarded = CompiledMaterialKeys()
+                .Where(row => ((string)row[0]).StartsWith("foliage.", StringComparison.Ordinal))
+                .Select(row => ((string)row[0], (string)row[1]));
+
+            Assert.Equal(full.Order(), guarded.Order());
         }
 
         [Theory, MemberData(nameof(CompiledMaterialKeys))]

@@ -36,16 +36,17 @@ public sealed class TemporalVisibilityGatherArithmeticGpuTests(ITestOutputHelper
     {
         var program = TemporalVisibilityProbePrograms.Program("decision", variant);
         using var run = new TemporalVisibilityEquivalenceProbe(512, 256, compiledDecision: program);
-        var (decisions, changes, paths) = Compare(run, variant);
+        var (decisions, changes, paths) = Compare(run, variant, expectedDecisionVariant: variant);
         Assert.Equal((0L, 0L, 0L), (decisions, changes, paths));
     }
 
-    (long Decisions, long Changes, long Paths) Compare(TemporalVisibilityEquivalenceProbe run, string label)
+    (long Decisions, long Changes, long Paths) Compare(TemporalVisibilityEquivalenceProbe run, string label,
+        string? expectedDecisionVariant = null)
     {
         var inputs = new TemporalVisibilityEquivalenceInputs(2560, 1440, 2560UL * 7919 + 1440);
         using var textures = new TemporalVisibilityEquivalenceProbe.Textures(run.Device, inputs);
         var result = run.Run(textures, new Vector2(2560, 1440), new(-0.375f, -0.055555552f),
-            new(0.25f, -0.3888889f), 1);
+            new(0.25f, -0.3888889f), 1, expectedDecisionVariant: expectedDecisionVariant);
         long written = 0, fast = 0, decisions = 0, changes = 0, paths = 0;
         for (int i = 0; i < result.Centre.Length; i++)
         {

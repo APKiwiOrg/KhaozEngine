@@ -17,6 +17,7 @@ public enum ShaderBuildFailure
     StructuredStorageUnsupported,
     ResourcePlacementUnsupported,
     AmbiguousFragmentEntryPoint,
+    StrictDiagnostics,
 }
 
 /// <summary>A shader build refusal carrying its reason and the identifiers a person needs to fix it.</summary>

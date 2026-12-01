@@ -11,7 +11,7 @@ internal static class Program
 
     private static int Main(string[] args) => Run(args, Console.Out, Console.Error);
 
-    /// <summary>Exit 0 on success, 1 when slangc or spirv-val rejects a shader, 2 on any other refusal.</summary>
+    /// <summary>Exit 0 on success, 1 for compiler, validator or strict diagnostics failure, 2 on any other refusal.</summary>
     internal static int Run(string[] args, TextWriter output, TextWriter error, Func<string, string?>? environment = null)
     {
         var options = ParseOptions(args);
@@ -40,7 +40,7 @@ internal static class Program
         catch (ShaderBuildException refusal)
         {
             error.WriteLine($"error {refusal.Failure}: {refusal.Message}");
-            return refusal.Failure == ShaderBuildFailure.CompileFailed ? 1 : 2;
+            return refusal.Failure is ShaderBuildFailure.CompileFailed or ShaderBuildFailure.StrictDiagnostics ? 1 : 2;
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or InvalidOperationException or KeyNotFoundException)
         {

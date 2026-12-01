@@ -1,0 +1,110 @@
+<Project>
+  <UsingTask TaskName="ResolveRenderShaderFixturePaths" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Fixtures ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <StageRoot Required="true" />
+      <ProjectDirectory Required="true" />
+      <Staged ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+      <Stale ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="Microsoft.Build.Framework" />
+      <Using Namespace="Microsoft.Build.Utilities" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        string root = Path.GetFullPath(Path.Combine(ProjectDirectory, StageRoot));
+        string prefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var destinations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var exactDestinations = new HashSet<string>(StringComparer.Ordinal);
+        var staged = new List<ITaskItem>();
+        foreach (ITaskItem fixture in Fixtures)
+        {
+            string source = fixture.GetMetadata("FullPath");
+            string path = fixture.GetMetadata("FixturePath").Replace('\\', Path.DirectorySeparatorChar);
+            string destination = Path.GetFullPath(Path.Combine(prefix, path));
+            if (!destination.StartsWith(prefix, StringComparison.Ordinal) || destination.Length == prefix.Length
+                || destination.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal))
+            {
+                Log.LogError("Render shader fixture '{0}' has destination '{1}' outside staging files under '{2}'.",
+                    source, destination, prefix);
+                return false;
+            }
+            if (destinations.TryGetValue(destination, out string previous))
+            {
+                Log.LogError("Render shader fixtures '{0}' and '{1}' share staging destination '{2}'.",
+                    previous, source, destination);
+                return false;
+            }
+            destinations.Add(destination, source);
+            exactDestinations.Add(destination);
+            var item = new TaskItem(destination);
+            item.SetMetadata("FixtureSource", source);
+            item.SetMetadata("RewritePointShadowLighting", fixture.GetMetadata("RewritePointShadowLighting"));
+            staged.Add(item);
+        }
+
+        FileAttributes rootAttributes;
+        try { rootAttributes = File.GetAttributes(root.TrimEnd(Path.DirectorySeparatorChar)); }
+        catch (FileNotFoundException) { rootAttributes = 0; }
+        catch (DirectoryNotFoundException) { rootAttributes = 0; }
+        if (rootAttributes != 0 && ((rootAttributes & FileAttributes.Directory) == 0
+            || (rootAttributes & FileAttributes.ReparsePoint) != 0))
+        {
+            Log.LogError("Render shader staging root '{0}' must be a regular directory.", root);
+            return false;
+        }
+
+        var stale = new List<ITaskItem>();
+        var directories = new Stack<string>();
+        if (rootAttributes != 0)
+            directories.Push(root);
+        while (directories.Count > 0)
+        {
+            foreach (string entry in Directory.EnumerateFileSystemEntries(directories.Pop()))
+            {
+                FileAttributes attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    Log.LogError("Render shader staging path '{0}' is a link under '{1}'.", entry, root);
+                    return false;
+                }
+                if ((attributes & FileAttributes.Directory) != 0)
+                    directories.Push(entry);
+                else if (!exactDestinations.Contains(entry))
+                    stale.Add(new TaskItem(entry));
+            }
+        }
+        Staged = staged.ToArray();
+        Stale = stale.ToArray();
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="StageRenderShaderFixtures" BeforeTargets="_KhaozRecordShaderInputs"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ResolveRenderShaderFixturePaths Fixtures="@(RenderShaderFixture)" StageRoot="$(RenderShaderFixtureDirectory)"
+                                     ProjectDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="Staged" ItemName="_StagedRenderShaderFixture" />
+      <Output TaskParameter="Stale" ItemName="_StaleRenderShaderFixture" />
+    </ResolveRenderShaderFixturePaths>
+    <ItemGroup>
+      <_StagedPointShadowOracleLighting Include="@(_StagedRenderShaderFixture)"
+          Condition="'%(_StagedRenderShaderFixture.RewritePointShadowLighting)' == 'true'" />
+      <_RenderShaderFixtureCopy Include="@(_StagedRenderShaderFixture)" Exclude="@(_StagedPointShadowOracleLighting)" />
+      <KhaozShaderSource Remove="@(KhaozShaderSource)" />
+      <KhaozShaderSource Include="@(RenderShaderFixture);@(_StagedPointShadowOracleLighting)" />
+      <KhaozShaderManifestPart Remove="@(KhaozShaderManifestPart)" />
+      <FileWrites Include="@(_StagedRenderShaderFixture)" />
+    </ItemGroup>
+    <Delete Files="@(_StaleRenderShaderFixture)" />
+    <Copy SourceFiles="@(_RenderShaderFixtureCopy->'%(FixtureSource)')"
+          DestinationFiles="@(_RenderShaderFixtureCopy)" SkipUnchangedFiles="true" />
+    <StagePointShadowOracleLighting Source="%(_StagedPointShadowOracleLighting.FixtureSource)"
+                                   Destination="%(_StagedPointShadowOracleLighting.FullPath)"
+                                   Condition="'@(_StagedPointShadowOracleLighting)' != ''" />
+  </Target>
+</Project>

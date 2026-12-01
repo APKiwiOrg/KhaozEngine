@@ -57,25 +57,7 @@
     </RenderShaderFixture>
   </ItemGroup>
   <Import Project="Gpu/PointShadowOracle.targets" />
-  <Target Name="StageRenderShaderFixtures" BeforeTargets="_KhaozRecordShaderInputs"
-          Condition="'$(DesignTimeBuild)' != 'true'">
-    <ItemGroup>
-      <_StagedRenderShaderFixture Include="@(RenderShaderFixture->'$(RenderShaderFixtureDirectory)%(FixturePath)')" />
-      <_StagedPointShadowOracleLighting Include="@(_PointShadowOracleLighting->'$(RenderShaderFixtureDirectory)%(FixturePath)')" />
-      <_RenderShaderFixtureCopy Include="@(RenderShaderFixture)" Exclude="@(_PointShadowOracleLighting)" />
-      <_StaleRenderShaderFixture Include="$(RenderShaderFixtureDirectory)**/*" Exclude="@(_StagedRenderShaderFixture)" />
-      <KhaozShaderSource Remove="@(KhaozShaderSource)" />
-      <KhaozShaderSource Include="@(RenderShaderFixture);@(_StagedPointShadowOracleLighting)" />
-      <KhaozShaderManifestPart Remove="@(KhaozShaderManifestPart)" />
-      <FileWrites Include="@(_StagedRenderShaderFixture)" />
-    </ItemGroup>
-    <Delete Files="@(_StaleRenderShaderFixture)" />
-    <Copy SourceFiles="@(_RenderShaderFixtureCopy)"
-          DestinationFiles="@(_RenderShaderFixtureCopy->'$(RenderShaderFixtureDirectory)%(FixturePath)')"
-          SkipUnchangedFiles="true" />
-    <StagePointShadowOracleLighting Source="@(_PointShadowOracleLighting->'%(FullPath)')"
-                                   Destination="@(_StagedPointShadowOracleLighting->'%(FullPath)')" />
-  </Target>
+  <Import Project="Gpu/RenderShaderFixtures.targets" />
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
@@ -101,7 +83,7 @@
          exactness oracle for its cost changes, pinned by Render3D/TemporalDetailFrozenProgramsTests.cs. -->
     <None Update="Fixtures/taa-fine-frozen/*.glsl" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/taa-visibility-frozen/*.glsl" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Fixtures/taa-visibility-frozen/temporal-oracles.json.gz" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/taa-visibility-frozen/temporal-oracles.json.gz;Fixtures/taa-visibility-frozen/temporal-oracles.provenance.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Bundled libre font (Roboto, Apache-2.0) so the 2D golden has identical glyph input on every OS/runner,
          instead of a hard-coded macOS system-font path that doesn't exist on Windows/Linux CI. Loaded from the
          test output dir ("Assets/Roboto-Regular.ttf") by the Gpu/Render2D font tests. -->

@@ -25,6 +25,9 @@ Metal payloads and the original full precision on Vulkan and Direct3D 11. The Fi
 variant remains distinct. D and D-prime share the prepare and depth store. Their resolve and both
 accumulate roles keep separate precise and ordered lock helpers.
 
-The capture runs only when `KE_CAPTURE_TEMPORAL_ORACLES` names an output path and the Render test
-filter selects `TemporalFrozenOracleProgramTests`. The device tests compare the prebuilt payloads
-against the same-backend GLSL references and associate the submitted draw with its compiled role.
+The capture runs only when `KE_CAPTURE_TEMPORAL_ORACLES` names an output archive and the Render test
+filter selects `TemporalFrozenOracleProgramTests`. It writes a companion `temporal-oracles.provenance.json`
+when the archive is named `temporal-oracles.json.gz`. The record pins the compiler assemblies and native
+binaries used for capture, their options, the decompressed bundle bytes and the composed GLSL inputs.
+Tests check the pins, compare draws against the same-backend GLSL references and identify the pipeline
+submitted for each role.

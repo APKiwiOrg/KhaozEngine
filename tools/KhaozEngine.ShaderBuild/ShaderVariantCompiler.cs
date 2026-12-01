@@ -39,7 +39,7 @@ internal static class ShaderVariantCompiler
             {
                 var built = compile(program, variant, buffered);
                 if (strictDiagnostics && buffered.GetStringBuilder().Length != 0)
-                    throw new ShaderBuildException(ShaderBuildFailure.CompileFailed,
+                    throw new ShaderBuildException(ShaderBuildFailure.StrictDiagnostics,
                         $"Shader program '{program.Id}' variant '{variant.Name}' emitted compiler diagnostics.")
                     { ProgramId = program.Id, Variant = variant.Name };
                 results[index] = new VariantResult(built, buffered.ToString(), null);

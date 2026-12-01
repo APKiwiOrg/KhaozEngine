@@ -157,8 +157,8 @@ public sealed class TemporalVisibilityEquivalenceGpuTests(ITestOutputHelper outp
         using var textures = new TemporalVisibilityEquivalenceProbe.Textures(run.Device, inputs);
         var display = new Vector2(2560, 1440);
         var decision = binade
-            ? run.Run(textures, display, new(float.Epsilon, -0.2109375f), new(-0.25f, 0f), 11, binade: true)
-            : run.Run(textures, display, new(-0.375f, -0.055555552f), new(0.25f, -0.3888889f), 1);
+            ? run.Run(textures, display, new(float.Epsilon, -0.2109375f), new(-0.25f, 0f), 11, binade: true, expectedDecisionVariant: "")
+            : run.Run(textures, display, new(-0.375f, -0.055555552f), new(0.25f, -0.3888889f), 1, expectedDecisionVariant: "");
         AssertExactSlangDecision(run, decision, binade);
     }
 

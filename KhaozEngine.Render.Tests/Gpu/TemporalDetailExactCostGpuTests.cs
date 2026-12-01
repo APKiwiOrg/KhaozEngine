@@ -83,6 +83,8 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         comparison.AssertComplete();
         Assert.Empty(fixture.Rewrite!.FinePassedThrough);
         Assert.Equal(Enum.GetValues<TemporalDetailFrozenPrograms.Role>(), fixture.Rewrite.Replaced);
+        Assert.Empty(fixture.TranslatedRewrite!.FinePassedThrough);
+        Assert.Equal(Enum.GetValues<TemporalDetailFrozenPrograms.Role>(), fixture.TranslatedRewrite.Replaced);
         if (shadowed)
             Assert.Contains(TemporalVisibilityHistoryGpuTests.Read(device, shipped.Frame.Scene.ResolvedVisibilityTarget!),
                 value => value < byte.MaxValue);

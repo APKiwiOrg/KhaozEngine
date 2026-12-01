@@ -65,7 +65,7 @@ internal static class TemporalFrozenOraclePrograms
             _ => throw new ArgumentOutOfRangeException(nameof(role)),
         };
         string source = Fine.Program(role, precision);
-        string metal = TemporalVisibilityGatherPolicy.ForBackend(source, GpuBackendKind.MetalNative);
+        string metal = Fine.MetalProgram(role, source);
         return new Input("temporalFrozen.fine-" + pass, variant, source,
             ReferenceEquals(source, metal) ? null : metal);
     }
@@ -84,13 +84,20 @@ internal static class TemporalFrozenOraclePrograms
         precision == TemporalResolvePrecision.Half ? "half" : "full";
 
     internal static GpuShaderProgram DecisionProgram => Bundle.Value.Get(Decision);
+    internal static string CapturedCompiler => Bundle.Value.SlangVersion;
     internal static IEnumerable<(string Id, string Variant)> Roster =>
         Bundle.Value.Programs.Select(program => (program.Id, program.Variant));
 
     static GpuShaderBundle Load()
     {
-        using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "taa-visibility-frozen", Artifact));
+        using var file = File.OpenRead(TemporalFrozenOracleProvenance.FixturePath(Artifact));
         using var decompressed = new GZipStream(file, CompressionMode.Decompress);
-        return GpuShaderBundle.Load(decompressed, Artifact);
+        using var payload = new MemoryStream();
+        decompressed.CopyTo(payload);
+        var capture = TemporalFrozenOracleProvenance.Read();
+        if (TemporalFrozenOracleProvenance.Sha256(payload.GetBuffer().AsSpan(0, checked((int)payload.Length))) != capture.PayloadSha256)
+            throw new InvalidDataException($"The prebuilt temporal oracle payload in {Artifact} differs from its capture pin.");
+        payload.Position = 0;
+        return GpuShaderBundle.Load(payload, Artifact);
     }
 }

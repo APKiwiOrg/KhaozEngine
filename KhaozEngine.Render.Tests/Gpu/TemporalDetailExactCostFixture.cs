@@ -60,16 +60,16 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
         _shipped = new(() => new View(Device, null));
         _frozen = new(() =>
         {
-            Rewrite = new TemporalDetailFrozenRewrite(TemporalResolvePrecisionPolicy.For(Device));
+            Rewrite = new TemporalDetailFrozenRewrite(TemporalResolvePrecisionPolicy.For(Device), Device.Backend);
             return new View(Device, Rewrite.Rewrite, TemporalDetailStores.SeparateForTests);
         });
         _translated = new(() =>
         {
             var precision = TemporalResolvePrecisionPolicy.For(Device);
-            var rewrite = new TemporalDetailFrozenRewrite(precision);
+            TranslatedRewrite = new TemporalDetailFrozenRewrite(precision, Device.Backend);
             var device = TranslatedDraws.UseOn(Device, Enum.GetValues<TemporalDetailFrozenPrograms.Role>()
                 .Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)));
-            return new View(device, rewrite.Rewrite, TemporalDetailStores.SeparateForTests);
+            return new View(device, TranslatedRewrite.Rewrite, TemporalDetailStores.SeparateForTests);
         });
     }
 
@@ -81,12 +81,14 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
 
     /// <summary>The frozen view's rewrite, null until that view exists.</summary>
     internal TemporalDetailFrozenRewrite? Rewrite { get; private set; }
+    internal TemporalDetailFrozenRewrite? TranslatedRewrite { get; private set; }
 
     /// <summary>Start a row on both views at one frame index and jitter phase, with no history.</summary>
     internal void Reset(TemporalUpscale preset, bool shadowed, bool qualify = false)
     {
         View[] views = qualify ? [Shipped, Frozen, Translated] : [Shipped, Frozen];
         Rewrite!.BeginRow();
+        if (qualify) TranslatedRewrite!.BeginRow();
         long latest = views.Max(view => view.Frame.Scene.CurrentFrameView.FrameIndex);
         int phases = TemporalJitter.PhaseCount(TemporalSettings.DisplayOverInternal(preset));
         long first = latest + 2;

@@ -559,7 +559,9 @@ through a rename, so MSBuild never sees a half-written output. Design-time build
 
 Render tests stage their temporal probe manifest and entries with the other test shaders. The staging
 target copies the canonical fullscreen and temporal modules into the test build directory through
-explicit input paths. The production manifest is outside that input set.
+explicit input paths. It normalizes every destination before deleting or copying any file. A shared
+destination, a path outside the staging root or a link in the staging tree fails the build with the
+involved paths. The production manifest is outside that input set.
 
 When the target reruns, `$(IntermediateOutputPath)khaoz.shader-stages` holds the code, reflection and
 diagnostics from individual entry point and target compiles. The key includes the cache format, the shader tool
@@ -661,13 +663,14 @@ The expanded manifest's build cost is tracked in [#1980](https://github.com/APKi
 
 ### Failures
 
-The tool exits 1 when slangc or spirv-val rejects a shader and 2 on any other refusal, and either fails the
-build. slangc diagnostics use the `file(line,col): error` form, so MSBuild reports them as errors at the
-original source line in an entry file or an imported module.
+The tool exits 1 when slangc or spirv-val rejects a shader or strict diagnostics rejects a successful
+compile. Other refusals exit 2. slangc diagnostics use the `file(line,col): error` form, so MSBuild
+reports them as errors at the original source line in an entry file or an imported module.
 
 `KhaozShaderStrictDiagnostics=true` also makes compiler diagnostics fail the build before the tool
 publishes the bundle. Render tests set this property so warnings from a successful compile, including
-warnings on cached stages, fail with the original diagnostic and the affected program and variant.
+warnings on cached stages, report `StrictDiagnostics` with the original diagnostic, `ProgramId`
+and `Variant`.
 
 ### slangc: the pin, the override and the cache
 

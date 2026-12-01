@@ -92,12 +92,24 @@ public sealed class ShaderBundleCacheTests : IDisposable
         var manifest = Path.Combine(folder, "programs.json");
         var source = Path.Combine(folder, "precision.slang");
         var output = Path.Combine(_folder, "bundle.json");
+        File.WriteAllText(manifest, $$"""
+            {"programs":[{"id":"{{BundleBuildTests.FragmentTargetProgram}}","source":"precision.slang",
+              "vertex":"vertexMain","fragment":"fragmentMain",
+              "variants":[{"name":"warning","defines":{"SHARED_GAIN":"3.0"} }]}]}
+            """);
         var clean = BuildCached(manifest);
         File.AppendAllText(source, "\n#if UNDEFINED_DIAGNOSTIC_PROBE\n#endif\n");
         using var diagnostics = new StringWriter();
         Assert.Equal(0, RunBuild(manifest, Path.Combine(_folder, "warning-control.json"), diagnostics));
         Assert.NotEmpty(diagnostics.ToString());
 
+        var pins = SlangcPins.Load(PinsPath);
+        var compiler = SlangcResolver.ResolveToolchain(pins, slangcOverride: null, SlangcResolver.DefaultCacheRoot());
+        var refusal = Assert.Throws<ShaderBuildException>(() => ShaderBundleBuilder.BuildToFile(manifest, compiler,
+            pins.Version, Environment.GetEnvironmentVariable, TextWriter.Null, output, Cache, strictDiagnostics: true));
+        Assert.Equal(ShaderBuildFailure.StrictDiagnostics, refusal.Failure);
+        Assert.Equal(BundleBuildTests.FragmentTargetProgram, refusal.ProgramId);
+        Assert.Equal("warning", refusal.Variant);
         Assert.Equal(1, RunBuild(manifest, output, TextWriter.Null, strictDiagnostics: true));
         Assert.Equal(clean, File.ReadAllBytes(output));
     }

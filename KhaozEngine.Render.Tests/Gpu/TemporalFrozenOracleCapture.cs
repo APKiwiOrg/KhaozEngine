@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
@@ -14,17 +15,36 @@ internal static class TemporalFrozenOracleCapture
 {
     internal static void Write(string destination)
     {
-        byte[] vertex = SpirvFrontEnd.ToSpirv(TemporalVisibilityFrozenDClosure.FullscreenVertex, GpuShaderStages.Vertex);
-        var programs = TemporalFrozenOraclePrograms.Inputs().Select(input => Translate(vertex, input)).ToArray();
-        using var file = File.Create(destination);
-        using var compressed = new GZipStream(file, CompressionLevel.SmallestSize);
-        JsonSerializer.Serialize(compressed, new
+        string vertexSource = TemporalVisibilityFrozenDClosure.FullscreenVertex;
+        byte[] vertex = SpirvFrontEnd.ToSpirv(vertexSource, GpuShaderStages.Vertex);
+        var inputs = TemporalFrozenOraclePrograms.Inputs().ToArray();
+        var programs = inputs.Select(input => Translate(vertex, input)).ToArray();
+        var compiler = new TemporalFrozenOracleProvenance.CompilerIdentity(SpirvToolchainVersion.Identity,
+            RuntimeInformation.RuntimeIdentifier, NativeCompilerSha256("shaderc_shared"), NativeCompilerSha256("spirv-cross"),
+            SpirvFrontEndPin.Identity, MslCrossCompilePin.Identity, HlslCrossCompilePin.Identity);
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
             format = GpuShaderBundle.Format,
             version = GpuShaderBundle.FormatVersion,
-            slangc = "legacy shaderc and SPIRV-Cross",
+            slangc = compiler.Toolchain,
             programs,
         });
+        var provenance = new TemporalFrozenOracleProvenance(compiler, TemporalFrozenOracleProvenance.Sha256(payload),
+            TemporalFrozenOracleProvenance.Sha256(vertexSource),
+            inputs.Select(TemporalFrozenOracleProvenance.FragmentInput.From).ToArray());
+        using (var file = File.Create(destination))
+        using (var compressed = new GZipStream(file, CompressionLevel.SmallestSize))
+            compressed.Write(payload);
+        File.WriteAllText(Path.ChangeExtension(Path.ChangeExtension(destination, null), ".provenance.json"),
+            JsonSerializer.Serialize(provenance, new JsonSerializerOptions { WriteIndented = true }) + "\n");
+    }
+
+    static string NativeCompilerSha256(string library)
+    {
+        string file = OperatingSystem.IsWindows() ? library + ".dll"
+            : "lib" + library + (OperatingSystem.IsMacOS() ? ".dylib" : ".so");
+        string path = Path.Combine(AppContext.BaseDirectory, "runtimes", RuntimeInformation.RuntimeIdentifier, "native", file);
+        return TemporalFrozenOracleProvenance.Sha256(File.ReadAllBytes(path));
     }
 
     static object Translate(byte[] vertex, TemporalFrozenOraclePrograms.Input input)

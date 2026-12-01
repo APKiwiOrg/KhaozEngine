@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -36,6 +37,16 @@ internal static class TemporalDetailFrozenPrograms
         _ => throw new ArgumentOutOfRangeException(nameof(role)),
     };
 
+    internal static string MetalProgram(Role role, string fragment)
+    {
+        if (role is not (Role.Classify or Role.Resolve)) return fragment;
+        string gather = Read("current-gather");
+        int start = fragment.IndexOf(gather, StringComparison.Ordinal);
+        if (gather.Length == 0 || start < 0 || fragment.IndexOf(gather, start + gather.Length, StringComparison.Ordinal) >= 0)
+            throw new InvalidDataException("A frozen Fine fragment must contain exactly one current visibility gather block.");
+        return fragment[..start] + Read("current-load") + fragment[(start + gather.Length)..];
+    }
+
     /// <summary>The program production composes for <paramref name="role"/> today, which the frozen rewrite replaces.</summary>
     internal static string Shipped(Role role, TemporalResolvePrecision precision) => role switch
     {
@@ -58,7 +69,7 @@ internal static class TemporalDetailFrozenPrograms
 }
 
 /// <summary>A renderer rewrite that swaps in each frozen fine program, recording replacements and fine pass-throughs.</summary>
-internal sealed class TemporalDetailFrozenRewrite(TemporalResolvePrecision precision)
+internal sealed class TemporalDetailFrozenRewrite(TemporalResolvePrecision precision, GpuBackendKind backend)
 {
     // What a fine program is: it binds the fine store or its children, or writes the previous depth store.
     static readonly string[] FineMarks =
@@ -84,7 +95,8 @@ internal sealed class TemporalDetailFrozenRewrite(TemporalResolvePrecision preci
         {
             if (!string.Equals(source, TemporalDetailFrozenPrograms.Shipped(role, precision), StringComparison.Ordinal)) continue;
             _replaced.Add(role);
-            return TemporalDetailFrozenPrograms.Program(role, precision);
+            string frozen = TemporalDetailFrozenPrograms.Program(role, precision);
+            return backend == GpuBackendKind.MetalNative ? TemporalDetailFrozenPrograms.MetalProgram(role, frozen) : frozen;
         }
         string[] marks = FineMarks.Where(mark => source.Contains(mark, StringComparison.Ordinal)).ToArray();
         if (marks.Length > 0)

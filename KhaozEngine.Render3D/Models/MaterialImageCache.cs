@@ -66,26 +66,26 @@ namespace KhaozEngine.Render3D
             try
             {
                 created = _decode(identity, encoded);
-                return created;
             }
             catch (Exception ex)
             {
                 failure = ExceptionDispatchInfo.Capture(ex);
-                throw;
             }
-            finally
+
+            lock (_gate)
             {
-                lock (_gate)
+                _inFlight.Remove(identity);
+                if (created is not null)
                 {
-                    _inFlight.Remove(identity);
-                    if (created is not null)
-                    {
-                        _live[identity] = new WeakReference<MaterialImageSource>(created);
-                        if (_live.Count >= _sweepAt) Sweep();
-                    }
+                    _live[identity] = new WeakReference<MaterialImageSource>(created);
+                    if (_live.Count >= _sweepAt) Sweep();
                 }
-                owned!.Complete(created, failure);
             }
+            owned!.Complete(created, failure);
+
+            // A caller's exception filter runs before any finally here, so the entry is published before the throw.
+            failure?.Throw();
+            return created;
         }
 
         bool TryLive(string identity, out MaterialImageSource? source)
@@ -124,12 +124,17 @@ namespace KhaozEngine.Render3D
 
             internal MaterialImageSource? Wait()
             {
+                MaterialImageSource? source;
+                ExceptionDispatchInfo? failure;
                 lock (_gate)
                 {
                     while (!_done) Monitor.Wait(_gate);
-                    _failure?.Throw();
-                    return _source;
+                    source = _source;
+                    failure = _failure;
                 }
+
+                failure?.Throw();
+                return source;
             }
         }
     }

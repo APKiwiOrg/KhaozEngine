@@ -4461,8 +4461,11 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   tangent-space RGB). Upload them with `scene.LoadSurfaceMaps(maps)` → `SurfaceMaps`, or skip a step with the
   one-call overloads `scene.LoadMesh(mesh, maps)` / `scene.LoadSkinnedMesh(mesh, maps)` (both taking a
   `GltfMaterialMaps`), whose mesh owns its map references and releases them when it unloads. Path overloads read
-  embedded GLB images and external image files. A material with no textures, or a missing/undecodable image, yields an
-  all-absent bundle (`maps.IsEmpty`) and falls back to the renderer defaults, never a throw. The default
+  embedded GLB images and external image files. A material with no textures, or an image that is absent or holds
+  corrupt or unsupported data, yields an absent map and falls back to the renderer defaults (`maps.IsEmpty` when
+  every map is absent). An unavailable or incompatible native image library is not image data. The loader then
+  throws `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and its `BackendFailure` record, see
+  [visual image decoding](../KhaozEngine.Render2D/README.md#visual-image-decoding). The default
   explicit-`SurfaceMaps` path is unchanged, so this is purely a convenience on top.
   For a GLB snapshot, use `LoadSkinnedWithMaterial(glb, identity)` and
   [read the clips from the same bytes](#under-the-hood-the-pieces-characteravatar-composes).

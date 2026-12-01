@@ -30,14 +30,16 @@ public sealed class MaterialImageCacheTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_failed_decode_reaches_its_waiter_and_the_next_miss_decodes_again(bool backendUnavailable)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_failed_decode_reaches_its_waiter_and_the_next_miss_decodes_again(bool backendUnavailable,
+        bool ownerFilterReenters)
     {
         var failure = new NativeImageBackendFailure(NativeImageBackendStatus.AbiMismatch, "test-rid", 5, 4);
         using var decode = new GatedDecode(failFirst: true, backendUnavailable
-            ? new ImageDecodeException(ImageDecodeStatus.BackendUnavailable, "stale", failure) : null);
-        var cache = new MaterialImageCache(decode.Decode, _ => decode.Joined.Set());
+            ? new ImageDecodeException(ImageDecodeStatus.BackendUnavailable, "stale", failure) : null, ownerFilterReenters);
+        var cache = new MaterialImageCache(decode.Decode, decode.OnJoined);
 
         (Task<MaterialImageSource?> first, Task<MaterialImageSource?> second) = await decode.TwoMisses(cache);
 
@@ -54,24 +56,29 @@ public sealed class MaterialImageCacheTests
             Assert.Equal(failure, refusal.BackendFailure);
         }
 
-        Assert.Equal(1, decode.Calls);
+        Assert.False(decode.FilterJoinedThePendingDecode);
+        Assert.Equal(ownerFilterReenters ? 2 : 1, decode.Calls);
 
         MaterialImageSource? retried = cache.Resolve(Identity, decode.Png);
         Assert.NotNull(retried);
         Assert.Equal(2, decode.Calls);
+        if (ownerFilterReenters) Assert.Same(decode.FilterSource, retried);
         // The source that did decode is kept while it is referenced, so a later load decodes nothing.
         Assert.Same(retried, cache.Resolve(Identity, decode.Png));
         Assert.Equal(2, decode.Calls);
     }
 
     /// <summary>A decode seam whose first call parks until released, then fails or throws on request.</summary>
-    sealed class GatedDecode(bool failFirst, Exception? thrown = null) : IDisposable
+    sealed class GatedDecode(bool failFirst, Exception? thrown = null, bool ownerFilterReenters = false) : IDisposable
     {
+        [ThreadStatic] static bool _inFilter;
         readonly ManualResetEventSlim _entered = new();
         readonly ManualResetEventSlim _release = new();
         int _calls;
 
         internal ManualResetEventSlim Joined { get; } = new();
+        internal bool FilterJoinedThePendingDecode { get; private set; }
+        internal MaterialImageSource? FilterSource { get; private set; }
         internal byte[] Png { get; } = MaterialGlbFixture.UniquePng();
         internal int Calls => Volatile.Read(ref _calls);
 
@@ -84,10 +91,34 @@ public sealed class MaterialImageCacheTests
             return failFirst ? null : MaterialImageSource.TryCreate(identity, encoded);
         }
 
+        internal void OnJoined(string identity)
+        {
+            if (_inFilter) throw new JoinedFromFilter();
+            Joined.Set();
+        }
+
+        MaterialImageSource? OwnerMiss(MaterialImageCache cache)
+        {
+            try { return cache.Resolve(Identity, Png); }
+            catch (ImageDecodeException) when (ownerFilterReenters && Reenter(cache)) { throw; }
+        }
+
+        // An exception escaping a filter is swallowed by the runtime, so the join is reported through a flag.
+        bool Reenter(MaterialImageCache cache)
+        {
+            _inFilter = true;
+            try { FilterSource = cache.Resolve(Identity, Png); }
+            catch (JoinedFromFilter) { FilterJoinedThePendingDecode = true; }
+            finally { _inFilter = false; }
+            return false;
+        }
+
+        sealed class JoinedFromFilter : Exception;
+
         /// <summary>Two finished loads of one identity, the first released only once the second joined its decode.</summary>
         internal async Task<(Task<MaterialImageSource?> First, Task<MaterialImageSource?> Second)> TwoMisses(MaterialImageCache cache)
         {
-            Task<MaterialImageSource?> first = Task.Run(() => cache.Resolve(Identity, Png));
+            Task<MaterialImageSource?> first = Task.Run(() => OwnerMiss(cache));
             Task<MaterialImageSource?>? second = null;
             try
             {

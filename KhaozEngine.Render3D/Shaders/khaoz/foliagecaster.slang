@@ -37,9 +37,8 @@ public FoliageCascadeVaryings projectFoliageCaster(FoliageVertex input, FoliageF
 }
 
 #if defined(KHAOZ_CUTOUT)
-public float4 writeFoliageCutoutDepth(FoliageCascadeVaryings input, float alpha)
+public bool rejectsFoliageCutout(float cutoff, float alpha)
 {
-    if (input.cutoff > 0.0 && alpha < input.cutoff) discard;
-    return writeCascadeDepth(input.lightDepth);
+    return cutoff > 0.0 && alpha < cutoff;
 }
 #endif

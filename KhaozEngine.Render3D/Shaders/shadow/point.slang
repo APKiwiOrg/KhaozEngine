@@ -1,7 +1,20 @@
 import khaoz.interiorcut;
 import khaoz.litpacking;
-import khaoz.pointcaster;
 import khaoz.shadowcaster;
+
+struct PointFace
+{
+    float4x4 LightVp;
+    float4 LightPosRadius;
+    float4 Noise;
+    float4 Near;
+    float4 ExclusionMin;
+    float4 ExclusionMax;
+#if defined(KHAOZ_DISSOLVE) && !defined(KHAOZ_SKINNED)
+    float4 InteriorCutWindow;
+    float4 InteriorCutHeights;
+#endif
+};
 
 [[vk::binding(0, 0)]] ConstantBuffer<PointFace> U;
 
@@ -77,7 +90,12 @@ float4 fragmentMain(PointVaryings input) : SV_Target0
 #endif
 #endif
 
-    float distance = pointShadowDistance(input.worldPosition, U);
+    float toLight = length(input.worldPosition - U.LightPosRadius.xyz);
+    if (toLight < U.Near.x) discard;
+    if (all(input.worldPosition >= U.ExclusionMin.xyz) && all(input.worldPosition <= U.ExclusionMax.xyz))
+        discard;
+
+    float distance = saturate(toLight / max(U.LightPosRadius.w, 1e-4));
 #if defined(KHAOZ_INVERTED)
     // Keep TEXCOORD3 live ahead of any interior-cut input for FXC.
     return float4(distance, 0.0, 0.0, 1.0 + input.complement * 1e-30);

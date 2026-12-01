@@ -11,9 +11,9 @@ internal sealed partial class PointShadowRenderer
 
     internal void DrawPreparedFoliage(IGpuCommandList cl, IGpuBuffer vb, IGpuBuffer ib, int indices,
         GpuIndexFormat format, IGpuBuffer instances, uint start, uint count, IGpuResourceSet anchor,
-        IGpuResourceLayout anchorLayout)
+        FoliageShadowPreparation? preparation)
     {
-        PrepareFoliagePipeline(anchorLayout);
+        preparation?.Publish();
         cl.SetPipeline(_preparedFoliagePipeline!);
         cl.SetGraphicsResourceSet(1, anchor);
         cl.SetVertexBuffer(0, vb);
@@ -22,11 +22,14 @@ internal sealed partial class PointShadowRenderer
         cl.DrawIndexed((uint)indices, count, 0, 0, start);
     }
 
-    internal void PrepareFoliagePipeline(IGpuResourceLayout anchorLayout)
+    internal FoliageShadowPreparation? PrepareFoliagePipeline(IGpuResourceLayout anchorLayout) =>
+        _preparedFoliagePipeline is null ? CreateFoliagePreparation(anchorLayout) : null;
+
+    FoliageShadowPreparation CreateFoliagePreparation(IGpuResourceLayout anchorLayout)
     {
-        if (_preparedFoliagePipeline is null)
+        var construction = new ResourceConstruction(_gd.WaitForIdle, RollbackPreparedFoliageResource);
+        try
         {
-            using var construction = new ResourceConstruction(_gd.WaitForIdle, RollbackPreparedFoliageResource);
             var shaders = construction.Own(_gd.Factory.CreateShaders(Render3DShaderBundle.Get("foliage.prepared-point")));
             var pipeline = construction.Own(_gd.Factory.CreateGraphicsPipeline(new()
             {
@@ -39,9 +42,16 @@ internal sealed partial class PointShadowRenderer
                 VertexLayouts = new(FoliageVertexLayouts.Create()),
                 Outputs = new(GpuPixelFormat.D32FloatS8UInt, GpuPixelFormat.R32Float)
             }));
-            construction.Commit();
-            _preparedFoliageShaders = shaders;
-            _preparedFoliagePipeline = pipeline;
+            return new(construction, () =>
+            {
+                _preparedFoliageShaders = shaders;
+                _preparedFoliagePipeline = pipeline;
+            });
+        }
+        catch
+        {
+            construction.Dispose();
+            throw;
         }
     }
 

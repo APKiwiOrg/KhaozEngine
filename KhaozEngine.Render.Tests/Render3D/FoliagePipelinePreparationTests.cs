@@ -269,7 +269,7 @@ public sealed class FoliagePipelinePreparationTests
     {
         using var rig = new CascadeRig();
         using var commands = rig.RecordCommands();
-        rig.Prepare(commands, prepared);
+        using var preparation = rig.Prepare(commands, prepared);
 
         var owned = rig.Factory.Pipelines.Where(pipeline =>
             pipeline.Request?.Description is { } description
@@ -278,12 +278,16 @@ public sealed class FoliagePipelinePreparationTests
         string prefix = prepared ? "foliage.prepared-cascade" : "foliage.cascade";
         Assert.Equal(new[] { prefix, prefix + "-cutout" },
             owned.Select(pipeline => pipeline.Request!.Value.ProgramId).Order(StringComparer.Ordinal));
+        Assert.All(owned, pipeline => Assert.False(pipeline.DeviceReady));
+        Assert.NotEmpty(commands.Uploads);
 
-        rig.Prepare(commands, prepared);
-        rig.Draw(commands, prepared, cutout);
+        rig.Draw(commands, prepared, cutout, preparation);
+        using var repeated = rig.Prepare(commands, prepared);
+        Assert.Null(repeated);
         var draw = Assert.Single(commands.Bindings);
         AssertCaster(draw, id, layoutNames.Split(','));
         Assert.Contains(draw.Pipeline, owned);
+        Assert.True(Assert.IsType<FakePipeline>(draw.Pipeline).DeviceReady);
         Assert.Equal(FoliageShadowRenderer.CascadeSlotBytes, draw.Sets[0].DynamicOffset);
         Assert.Equal(ModelRenderer.FoliageUniforms.SlotBytes, draw.Sets[1].DynamicOffset);
         if (cutout) Assert.Same(rig.Material, draw.Sets[2].Set);
@@ -291,13 +295,35 @@ public sealed class FoliagePipelinePreparationTests
     }
 
     [Fact]
+    public void RefusedCascadeUploadReleasesItsUnpublishedPipelines()
+    {
+        using var rig = new CascadeRig();
+        var refusal = new InvalidOperationException();
+        using var commands = new NullGpuCommandList { BufferUpload = _ => throw refusal };
+
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() =>
+        {
+            using var preparation = rig.Prepare(commands, prepared: true);
+        }));
+        var candidates = rig.Factory.Pipelines.Where(pipeline =>
+            pipeline.Request?.ProgramId is "foliage.prepared-cascade" or "foliage.prepared-cascade-cutout").ToArray();
+        Assert.NotEmpty(candidates);
+        Assert.All(candidates, pipeline =>
+        {
+            Assert.False(pipeline.DeviceReady);
+            Assert.True(pipeline.Disposed);
+            Assert.True(Assert.IsType<FakeShaderSet>(pipeline.Request!.Value.Description.ShaderSet).Disposed);
+        });
+    }
+
+    [Fact]
     public void RefusedPreparedCascadeReplacementPreservesLiveDrawsAndRetiresCandidates()
     {
         using var rig = new CascadeRig();
         using var commands = rig.RecordCommands();
-        rig.Prepare(commands, prepared: true, ordinary: true);
-        rig.Draw(commands, prepared: true, cutout: false);
-        rig.Draw(commands, prepared: false, cutout: true);
+        using var livePreparation = rig.Prepare(commands, prepared: true, ordinary: true);
+        rig.Draw(commands, prepared: true, cutout: false, livePreparation);
+        rig.Draw(commands, prepared: false, cutout: true, livePreparation);
         var live = commands.Bindings.Select(draw => Assert.IsType<FakePipeline>(draw.Pipeline)).ToArray();
 
         using var replacement = rig.Factory.CreateResourceLayout(VulkanDescriptorLimitTests.ShippedLayouts["SceneAnchor"]);
@@ -310,7 +336,11 @@ public sealed class FoliagePipelinePreparationTests
         try
         {
             Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() =>
-                rig.Prepare(commands, prepared: true, anchor: replacement)));
+            {
+                using var preparation = rig.Prepare(commands, prepared: true, anchor: replacement);
+                Assert.NotNull(preparation);
+                preparation.Publish();
+            }));
         }
         finally
         {
@@ -345,22 +375,64 @@ public sealed class FoliagePipelinePreparationTests
         using var anchorBuffer = rig.Factory.CreateBuffer(new(256, GpuBufferUsage.UniformBuffer));
         using var anchor = rig.Model.CreatePreparedFoliageAnchorSet(anchorBuffer);
         var anchorLayout = rig.Model.PreparedAnchorLayout;
-        renderer.PrepareFoliagePipeline(anchorLayout);
+        using var preparation = renderer.PrepareFoliagePipeline(anchorLayout);
         var queued = Assert.Single(rig.Factory.Pipelines,
             pipeline => pipeline.Request?.Description.ResourceLayouts.Contains(anchorLayout) == true);
         Assert.Equal("foliage.prepared-point", queued.Request!.Value.ProgramId);
+        Assert.False(queued.DeviceReady);
 
-        renderer.PrepareFoliagePipeline(anchorLayout);
-        using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { CaptureBindings = true };
+        using var commands = new RecordingGpuCommandList(new NullGpuCommandList
+        {
+            PipelineBinding = pipeline =>
+            {
+                if (ReferenceEquals(pipeline, queued)) Assert.True(queued.DeviceReady);
+            }
+        }) { CaptureBindings = true };
+        renderer.BeginPass(commands, atlas);
+        renderer.ClearRow(commands, atlas, 0);
+        Assert.False(queued.DeviceReady);
         renderer.BeginFace(commands, atlas, 1, 1, 0, ShadowCastKind.Opaque);
         renderer.DrawPreparedFoliage(commands, vertices, indices, 3, GpuIndexFormat.UInt16, vertices, 0, 1,
-            anchor, anchorLayout);
+            anchor, preparation);
+        using var repeated = renderer.PrepareFoliagePipeline(anchorLayout);
+        Assert.Null(repeated);
 
         var draw = Assert.Single(commands.Bindings);
         AssertCaster(draw, "foliage.prepared-point", ["PointShadow", "SceneAnchor"]);
         Assert.Same(queued, draw.Pipeline);
+        Assert.True(queued.DeviceReady);
         Assert.Equal(PointShadowRenderer.FaceSlotBytes, draw.Sets[0].DynamicOffset);
         Assert.Same(anchor, draw.Sets[1].Set);
+    }
+
+    [Fact]
+    public void RefusedPointRowClearReleasesTheUnpublishedFoliagePipeline()
+    {
+        using var rig = new ColourRig(ModelTargets.Base);
+        using var palette = new SkinnedBonePalette(rig.Device);
+        using var renderer = new PointShadowRenderer(rig.Device, palette.Layout);
+        using var atlas = PointShadowAtlas.TryCreate(rig.Device, 16, 1)!;
+        var refusal = new InvalidOperationException();
+        using var commands = new NullGpuCommandList
+        {
+            PipelineBinding = pipeline =>
+            {
+                if (pipeline is FakePipeline { Request: { ProgramId: "shadow.point-clear" } })
+                    throw refusal;
+            }
+        };
+
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() =>
+        {
+            using var preparation = renderer.PrepareFoliagePipeline(rig.Model.PreparedAnchorLayout);
+            renderer.BeginPass(commands, atlas);
+            renderer.ClearRow(commands, atlas, 0);
+        }));
+        var candidate = Assert.Single(rig.Factory.Pipelines,
+            pipeline => pipeline.Request?.ProgramId == "foliage.prepared-point");
+        Assert.False(candidate.DeviceReady);
+        Assert.True(candidate.Disposed);
+        Assert.True(Assert.IsType<FakeShaderSet>(candidate.Request!.Value.Description.ShaderSet).Disposed);
     }
 
     [Fact]
@@ -380,7 +452,11 @@ public sealed class FoliagePipelinePreparationTests
             try
             {
                 Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() =>
-                    renderer.PrepareFoliagePipeline(rig.Model.PreparedAnchorLayout)));
+                {
+                    using var preparation = renderer.PrepareFoliagePipeline(rig.Model.PreparedAnchorLayout);
+                    Assert.NotNull(preparation);
+                    preparation.Publish();
+                }));
             }
             finally
             {
@@ -392,7 +468,9 @@ public sealed class FoliagePipelinePreparationTests
             Assert.False(rejected.Disposed);
             Assert.False(shaders.Disposed);
 
-            renderer.PrepareFoliagePipeline(rig.Model.PreparedAnchorLayout);
+            using var acceptedPreparation = renderer.PrepareFoliagePipeline(rig.Model.PreparedAnchorLayout);
+            Assert.NotNull(acceptedPreparation);
+            acceptedPreparation.Publish();
             var accepted = Assert.Single(rig.Factory.Pipelines,
                 pipeline => pipeline.Request?.ProgramId == "foliage.prepared-point" && pipeline.DeviceReady);
             Assert.NotSame(shaders, accepted.Request!.Value.Description.ShaderSet);
@@ -461,22 +539,25 @@ public sealed class FoliagePipelinePreparationTests
         }
 
         internal RecordingGpuCommandList RecordCommands() =>
-            new(new NullGpuCommandList()) { CaptureBindings = true };
+            new(new NullGpuCommandList
+            {
+                PipelineBinding = pipeline => Assert.True(Assert.IsType<FakePipeline>(pipeline).DeviceReady)
+            }) { CaptureBindings = true };
 
-        internal void Prepare(IGpuCommandList commands, bool prepared, bool ordinary = false,
+        internal FoliageShadowPreparation? Prepare(IGpuCommandList commands, bool prepared, bool ordinary = false,
             IGpuResourceLayout? anchor = null) =>
             _renderer.UploadCascades(commands, [Matrix4x4.Identity, Matrix4x4.Identity], Matrix4x4.Identity,
                 Vector3.Zero, ordinary || !prepared, prepared ? anchor ?? Model.PreparedAnchorLayout : null);
 
-        internal void Draw(IGpuCommandList commands, bool prepared, bool cutout)
+        internal void Draw(IGpuCommandList commands, bool prepared, bool cutout, FoliageShadowPreparation? preparation = null)
         {
             var material = cutout ? Material : null;
             if (prepared)
                 _renderer.DrawPrepared(commands, 1, _vertices, _indices, 3, GpuIndexFormat.UInt16, _vertices, 0, 1,
-                    Model.FoliageSet, 1, material, Anchor, Model.PreparedAnchorLayout);
+                    Model.FoliageSet, 1, material, Anchor, preparation);
             else
                 _renderer.Draw(commands, 1, _vertices, _indices, 3, GpuIndexFormat.UInt16, _vertices, 0, 1,
-                    Model.FoliageSet, 1, material);
+                    Model.FoliageSet, 1, material, preparation);
         }
 
         public void Dispose()

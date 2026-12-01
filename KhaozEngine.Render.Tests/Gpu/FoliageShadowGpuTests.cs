@@ -56,12 +56,20 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         Assert.False(scene.ShadowPassSkippedLastFrame);
     }
 
-    [GpuFact]
-    public void CameraWindFadeAlsoControlsTheDepthPass()
+    [GpuTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CameraWindFadeAlsoControlsTheDepthPass(bool prepared, bool cutout)
     {
         Scene3D scene = fixture.Scene;
-        using FoliageBatch batch = scene.CreateFoliageBatch(
-            [new(fixture.Shrub, Matrix4x4.Identity, .1f, Shrub, true)]);
+        var albedo = cutout ? scene.LoadTexture([255, 255, 255, 255], 1, 1) : default;
+        var mesh = cutout ? scene.LoadMesh(FoliageShadowGpuScene.ShrubMesh(),
+            new Scene3D.SurfaceMaps(albedo, alphaCutoff: .5f))
+            : fixture.Shrub;
+        using FoliageBatch? batch = prepared ? null
+            : scene.CreateFoliageBatch([new(mesh, Matrix4x4.Identity, .1f, Shrub, true)]);
+        var handle = prepared ? fixture.PublishFoliage(mesh, Matrix4x4.Identity, Anchor, Shrub) : default;
         var camera = new FlyCamera3D
         {
             Position = new Vector3(0f, 3f, 9f),
@@ -70,34 +78,46 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             AspectRatio = (float)FoliageShadowGpuScene.Width / FoliageShadowGpuScene.Height,
         };
         var faded = Wind with { WindFadeBladePixels = 200f };
-        byte[] moving = fixture.Capture(s =>
+        byte[] Capture(FoliageRenderSettings settings) => fixture.Capture(s =>
         {
             s.CameraOverride = camera;
-            s.DrawFoliage(batch, Vector3.Zero, Wind);
+            if (prepared) s.DrawPreparedFoliage(handle, -AnchorOffset, settings, Anchor);
+            else s.DrawFoliage(batch!, Vector3.Zero, settings);
         });
-        float[] movingDepth = scene.DebugReadShadowMap(out _, out _);
-        byte[] windFaded = fixture.Capture(s =>
+
+        try
         {
-            s.DrawFoliage(batch, Vector3.Zero, faded);
-            s.CameraOverride = camera;
-        });
-        float[] fadedDepth = scene.DebugReadShadowMap(out _, out _);
-        float pixelScale = ModelRenderer.FoliageUniforms.MetresPerPixel(
-            scene.CurrentFrameView.Projection, scene.CurrentFrameView.Height);
-        Assert.Equal(pixelScale, scene.FoliageUniformsForTests[0].WindFade.Y);
-        float cameraDepth = Vector4.Transform(new Vector4(Vector3.Zero, 1f), scene.CurrentFrameView.ViewProjection).W;
-        Assert.InRange(2f / (cameraDepth * pixelScale), 0f, faded.WindFadeBladePixels);
-        Assert.True(2f / pixelScale > 2f * faded.WindFadeBladePixels,
-            "Using orthographic light depth 1 would leave the wind fully active.");
-        byte[] calm = fixture.Capture(s =>
+            byte[] moving = Capture(Wind);
+            float[] movingDepth = scene.DebugReadShadowMap(out _, out _);
+            byte[] windFaded = Capture(faded);
+            float[] fadedDepth = scene.DebugReadShadowMap(out _, out _);
+            float pixelScale = ModelRenderer.FoliageUniforms.MetresPerPixel(
+                scene.CurrentFrameView.Projection, scene.CurrentFrameView.Height);
+            Assert.Equal(pixelScale, scene.FoliageUniformsForTests[0].WindFade.Y);
+            float cameraDepth = Vector4.Transform(new Vector4(Vector3.Zero, 1f), scene.CurrentFrameView.ViewProjection).W;
+            Assert.InRange(2f / (cameraDepth * pixelScale), 0f, faded.WindFadeBladePixels);
+            Assert.True(2f / pixelScale > 2f * faded.WindFadeBladePixels,
+                "Using orthographic light depth 1 would leave the wind fully active.");
+            byte[] calm = fixture.Capture(s =>
+            {
+                s.CameraOverride = camera;
+                s.Draw(mesh, Matrix4x4.Identity);
+            });
+            AssertDepthMatches(scene.DebugReadShadowMap(out _, out _), fadedDepth);
+            if (prepared) AssertPixelsMatch(calm, windFaded);
+            else Assert.Equal(calm, windFaded);
+            Assert.NotEqual(calm, moving);
+            Assert.NotEqual(movingDepth, fadedDepth);
+        }
+        finally
         {
-            s.CameraOverride = camera;
-            s.Draw(fixture.Shrub, Matrix4x4.Identity);
-        });
-        Assert.Equal(calm, windFaded);
-        AssertDepthMatches(scene.DebugReadShadowMap(out _, out _), fadedDepth);
-        Assert.NotEqual(calm, moving);
-        Assert.NotEqual(movingDepth, fadedDepth);
+            if (prepared) scene.ReleaseResource(handle);
+            if (cutout)
+            {
+                scene.UnloadMesh(mesh);
+                scene.UnloadTexture(albedo);
+            }
+        }
     }
 
     [GpuFact]

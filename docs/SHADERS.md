@@ -226,12 +226,14 @@ the camera projection for wind fade and the light projection for rasterization. 
 uniform blocks are at sets 0 and 1. The cutout programs sample material albedo at set 2 with implicit
 LOD before branching on the varying alpha cutoff. `foliage.prepared-cascade` and
 `foliage.prepared-cascade-cutout` also bind the scene anchor at set 3. The opaque prepared
-pipeline leaves set 2 empty so both prepared routes keep the same anchor slot.
+pipeline leaves set 2 empty so both prepared routes keep the same anchor slot. Cutout and prepared
+point rejection return from the fragment entry after discarding so Metal skips the depth write.
 
 `foliage.prepared-point` draws the anchored instances at their rest transforms. It shares the
 point caster's distance and clearance rules, with the dynamic face uniform at set 0 and the scene
 anchor at set 1. Ordinary foliage point shadows use `shadow.point`. All five foliage caster ids
-use the empty variant and load on demand during pass preparation. Pulled coverage uses GLSL.
+use the empty variant. Pass preparation queues the required pipelines before the cascade upload or
+point atlas clear and joins native compilation at the first foliage draw. Pulled coverage uses GLSL.
 
 ### Ocean FFT
 
@@ -439,7 +441,7 @@ because it requires no pipeline binding.
 | `khaoz.material` | Samples model maps and combines direct light, indirect diffuse and shadow visibility. |
 | `khaoz.motion` | Defines the motion frame block, previous-clip and bone transforms, and UV motion encoding. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
-| `khaoz.pointcaster` | Defines the point face uniform and applies the near radius, exclusion box and distance normalization. |
+| `khaoz.pointcaster` | Defines the prepared point face uniform, the exclusion-box test and distance normalization. |
 | `khaoz.sceneanchor` | Defines the two-vector prepared anchor block and composes its relative translation into view-projection matrices. |
 | `khaoz.shadowcaster` | Shares caster vertex inputs, skinning and dissolve tests. |
 | `khaoz.shadowvisibility` | Shares cascade projection and PCF between lit models and the water column. Evaluates shadow visibility and shadowed atmosphere fog. |

@@ -212,6 +212,14 @@ public sealed partial class LitModelPackingTests
             return block;
         }
 
+        internal void AssertFloat4Member(uint[] block, int member)
+        {
+            const uint typeFloat = 22, typeVector = 23;
+            uint[] vector = Assert.Single(Of(typeVector), words => words[0] == block[member + 1]);
+            Assert.Equal(4u, vector[2]);
+            Assert.Contains(Of(typeFloat), words => words[0] == vector[1] && words[1] == 32);
+        }
+
         internal void AssertWordStorage(int set, int binding)
         {
             const uint typeInt = 21;

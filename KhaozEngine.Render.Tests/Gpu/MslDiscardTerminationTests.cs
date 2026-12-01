@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
@@ -46,6 +47,32 @@ public sealed class MslDiscardTerminationTests
         Assert.True(total > 0);
         Assert.Equal(0, Count(msl[..entry], "discard_fragment();"));
         Assert.Equal(total, Count(msl, "{ discard_fragment(); return"));
+    }
+
+    [Theory]
+    [InlineData("foliage.cascade-cutout")]
+    [InlineData("foliage.prepared-cascade-cutout")]
+    [InlineData("foliage.prepared-point")]
+    public void BundledCasterDiscardsReturnFromTheFragmentEntry(string id)
+    {
+        var fragment = Render3DShaderBundle.Get(id).Fragment;
+        const string discard = "discard_fragment();";
+        int entry = fragment.Msl.IndexOf("[[fragment]]", StringComparison.Ordinal);
+        Assert.True(entry >= 0);
+        int body = fragment.Msl.IndexOf('{', entry);
+        Assert.True(body >= 0);
+        int end = fragment.Msl.IndexOf("\n}", body, StringComparison.Ordinal);
+        Assert.True(end > body);
+        Assert.Contains(fragment.EntryPoint + "(", fragment.Msl[entry..body], StringComparison.Ordinal);
+        string entryBody = fragment.Msl[body..end];
+        int discards = Count(fragment.Msl, discard);
+        Assert.True(discards > 0);
+        Assert.Equal(discards, Count(entryBody, discard));
+
+        // Slang materializes the neutral fragment result as a local before the return.
+        const string terminate = @"discard_fragment\(\);\s*\w+\s+(?<result>\w+)\s*=\s*"
+            + @"\{\s*float4\(0\.0f,\s*0\.0f,\s*0\.0f,\s*0\.0f\)\s*\};\s*return\s+\k<result>\s*;";
+        Assert.Equal(discards, Regex.Matches(entryBody, terminate).Count);
     }
 
     static int Count(string text, string value)

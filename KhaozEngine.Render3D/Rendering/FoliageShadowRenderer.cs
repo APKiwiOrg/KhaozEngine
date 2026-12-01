@@ -39,30 +39,40 @@ internal sealed partial class FoliageShadowRenderer : IDisposable
         construction.Commit();
     }
 
-    internal void UploadCascades(IGpuCommandList cl, ReadOnlySpan<Matrix4x4> lightViewProjections,
-        in Matrix4x4 cameraViewProjection, Vector3 renderOrigin, bool ordinary = true,
-        IGpuResourceLayout? preparedAnchorLayout = null)
+    internal FoliageShadowPreparation? UploadCascades(IGpuCommandList cl,
+        ReadOnlySpan<Matrix4x4> lightViewProjections, in Matrix4x4 cameraViewProjection, Vector3 renderOrigin,
+        bool ordinary = true, IGpuResourceLayout? preparedAnchorLayout = null)
     {
         if (lightViewProjections.Length > ShadowSettings.MaxCascades)
             throw new ArgumentOutOfRangeException(nameof(lightViewProjections));
-        PreparePipelines(ordinary, preparedAnchorLayout);
-        var origin = new Vector4(renderOrigin, 0f);
-        for (int i = 0; i < lightViewProjections.Length; i++)
+        var preparation = StageReplacements(ordinary, preparedAnchorLayout);
+        try
         {
-            Span<byte> slot = _image.AsSpan(i * (int)CascadeSlotBytes, (int)CascadeSlotBytes);
-            MemoryMarshal.Write(slot, in lightViewProjections[i]);
-            MemoryMarshal.Write(slot.Slice(64), in cameraViewProjection);
-            MemoryMarshal.Write(slot.Slice(128), in origin);
+            var origin = new Vector4(renderOrigin, 0f);
+            for (int i = 0; i < lightViewProjections.Length; i++)
+            {
+                Span<byte> slot = _image.AsSpan(i * (int)CascadeSlotBytes, (int)CascadeSlotBytes);
+                MemoryMarshal.Write(slot, in lightViewProjections[i]);
+                MemoryMarshal.Write(slot.Slice(64), in cameraViewProjection);
+                MemoryMarshal.Write(slot.Slice(128), in origin);
+            }
+            // Whole-buffer upload keeps the native D3D11 uniform path off partial-write staging.
+            cl.UpdateBuffer<byte>(_buffer, 0, _image);
+            return preparation;
         }
-        // Whole-buffer upload keeps the native D3D11 uniform path off partial-write staging.
-        cl.UpdateBuffer<byte>(_buffer, 0, _image);
+        catch
+        {
+            preparation?.Dispose();
+            throw;
+        }
     }
 
     internal void Draw(IGpuCommandList cl, int cascade, IGpuBuffer vb, IGpuBuffer ib, int indexCount,
         GpuIndexFormat indexFormat, IGpuBuffer instances, uint start, uint count,
-        IGpuResourceSet foliageSet, uint foliageSlot, IGpuResourceSet? cutoutMaterial)
+        IGpuResourceSet foliageSet, uint foliageSlot, IGpuResourceSet? cutoutMaterial,
+        FoliageShadowPreparation? preparation)
     {
-        PreparePipelines(ordinary: true, anchorLayout: null);
+        preparation?.Publish();
         cl.SetPipeline(cutoutMaterial is null ? _ordinary!.Opaque : _ordinary!.Cutout);
         _shadows.SetCascadeScissor(cl, cascade);
         cl.SetGraphicsResourceSet(0, _set, (uint)cascade * CascadeSlotBytes);
@@ -74,36 +84,50 @@ internal sealed partial class FoliageShadowRenderer : IDisposable
         cl.DrawIndexed((uint)indexCount, count, 0, 0, start);
     }
 
-    void PreparePipelines(bool ordinary, IGpuResourceLayout? anchorLayout)
+    FoliageShadowPreparation? StageReplacements(bool ordinary, IGpuResourceLayout? anchorLayout)
     {
         var outputs = _shadows.Outputs;
         bool replaceOrdinary = ordinary && !MatchesOutputs(_ordinary, outputs);
         bool replacePrepared = anchorLayout is not null
             && (!MatchesOutputs(_prepared, outputs) || !ReferenceEquals(_preparedAnchorLayout, anchorLayout));
-        if (!replaceOrdinary && !replacePrepared) return;
+        return replaceOrdinary || replacePrepared
+            ? CreatePreparation(outputs, replaceOrdinary, replacePrepared, anchorLayout) : null;
+    }
 
-        using var construction = new ResourceConstruction(_device.WaitForIdle, RollbackResource);
-        var emptyMaterial = _emptyMaterialLayout;
-        if (replacePrepared)
-            emptyMaterial ??= construction.Own(_device.Factory.CreateResourceLayout(new([])));
-
-        var ordinaryCandidate = replaceOrdinary
-            ? StagePipelines(construction, _ordinary, outputs, null, null) : null;
-        var preparedCandidate = replacePrepared
-            ? StagePipelines(construction, _prepared, outputs, anchorLayout, emptyMaterial) : null;
-        construction.Commit();
-
-        if (ordinaryCandidate is not null)
+    FoliageShadowPreparation CreatePreparation(GpuOutputDescription outputs, bool replaceOrdinary,
+        bool replacePrepared, IGpuResourceLayout? anchorLayout)
+    {
+        var construction = new ResourceConstruction(_device.WaitForIdle, RollbackResource);
+        try
         {
-            _retired.Retire(_ordinary?.Opaque, _ordinary?.Cutout, null);
-            _ordinary = ordinaryCandidate;
+            var emptyMaterial = _emptyMaterialLayout;
+            if (replacePrepared)
+                emptyMaterial ??= construction.Own(_device.Factory.CreateResourceLayout(new([])));
+
+            var ordinaryCandidate = replaceOrdinary
+                ? StagePipelines(construction, _ordinary, outputs, null, null) : null;
+            var preparedCandidate = replacePrepared
+                ? StagePipelines(construction, _prepared, outputs, anchorLayout, emptyMaterial) : null;
+            return new(construction, () =>
+            {
+                if (ordinaryCandidate is not null)
+                {
+                    _retired.Retire(_ordinary?.Opaque, _ordinary?.Cutout, null);
+                    _ordinary = ordinaryCandidate;
+                }
+                if (preparedCandidate is not null)
+                {
+                    _retired.Retire(_prepared?.Opaque, _prepared?.Cutout, null);
+                    _prepared = preparedCandidate;
+                    _preparedAnchorLayout = anchorLayout;
+                    _emptyMaterialLayout = emptyMaterial;
+                }
+            });
         }
-        if (preparedCandidate is not null)
+        catch
         {
-            _retired.Retire(_prepared?.Opaque, _prepared?.Cutout, null);
-            _prepared = preparedCandidate;
-            _preparedAnchorLayout = anchorLayout;
-            _emptyMaterialLayout = emptyMaterial;
+            construction.Dispose();
+            throw;
         }
     }
 

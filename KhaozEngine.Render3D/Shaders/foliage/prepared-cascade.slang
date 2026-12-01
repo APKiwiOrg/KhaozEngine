@@ -24,8 +24,11 @@ float4 fragmentMain(FoliageCascadeVaryings input) : SV_Target0
 #if defined(KHAOZ_CUTOUT)
     // Implicit LOD needs the quad before the varying cutoff can discard a lane.
     float alpha = Albedo.Sample(Samp, input.uv).a;
-    return writeFoliageCutoutDepth(input, alpha);
-#else
-    return writeCascadeDepth(input.lightDepth);
+    if (rejectsFoliageCutout(input.cutoff, alpha))
+    {
+        discard;
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
 #endif
+    return writeCascadeDepth(input.lightDepth);
 }

@@ -28,5 +28,16 @@ FoliagePointVaryings vertexMain(FoliageVertex input)
 [shader("fragment")]
 float4 fragmentMain(FoliagePointVaryings input) : SV_Target0
 {
-    return float4(pointShadowDistance(input.worldPosition, U), 0.0, 0.0, 1.0);
+    float toLight = length(input.worldPosition - U.LightPosRadius.xyz);
+    if (toLight < U.Near.x)
+    {
+        discard;
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+    if (pointShadowExcluded(input.worldPosition, U))
+    {
+        discard;
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+    return float4(pointShadowDistance(toLight, U.LightPosRadius.w), 0.0, 0.0, 1.0);
 }

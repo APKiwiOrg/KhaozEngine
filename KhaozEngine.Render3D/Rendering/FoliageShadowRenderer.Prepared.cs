@@ -6,9 +6,9 @@ internal sealed partial class FoliageShadowRenderer
 {
     internal void DrawPrepared(IGpuCommandList cl, int cascade, IGpuBuffer vb, IGpuBuffer ib, int indexCount,
         GpuIndexFormat format, IGpuBuffer instances, uint start, uint count, IGpuResourceSet foliageSet,
-        uint foliageSlot, IGpuResourceSet? cutout, IGpuResourceSet anchorSet, IGpuResourceLayout anchorLayout)
+        uint foliageSlot, IGpuResourceSet? cutout, IGpuResourceSet anchorSet, FoliageShadowPreparation? preparation)
     {
-        PreparePipelines(ordinary: false, anchorLayout);
+        preparation?.Publish();
         cl.SetPipeline(cutout is null ? _prepared!.Opaque : _prepared!.Cutout);
         _shadows.SetCascadeScissor(cl, cascade);
         cl.SetGraphicsResourceSet(0, _set, (uint)cascade * CascadeSlotBytes);

@@ -58,7 +58,11 @@ public sealed class MaterialParamsLayoutTests
     [Theory, MemberData(nameof(DeclaringPrograms))]
     public void A_material_program_declares_the_block_at_its_layouts_binding(string id, string variant, int set, int binding)
     {
-        var material = Assert.Single(Bundle.Get(id, variant).Bindings, entry => entry.Name == "MaterialParams");
+        var program = Bundle.Get(id, variant);
+        var material = Assert.Single(program.Bindings, entry => entry.Name == "MaterialParams");
         Assert.Equal((set, binding, GpuResourceKind.UniformBuffer), (material.Set, material.Binding, material.Kind));
+        var fragment = new LitModelPackingTests.SpirvPacking(program.Fragment.Spirv.Span);
+        var block = fragment.AssertNamedBlock(set, binding, [("MaterialEmissive", 0)]);
+        fragment.AssertFloat4Member(block, 0);
     }
 }

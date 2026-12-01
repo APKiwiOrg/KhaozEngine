@@ -748,7 +748,8 @@ jobs:
           tar -xf "$RUNNER_TEMP/gpu-artifacts/gpu-render.tar" -C "$render"
           project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
           dotnet msbuild "$project" -target:StageNativeAssets -property:TargetDir="$render/" \
-            -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$KHAOZ_GPU_STAGE/lib/linux-x64"
+            -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$KHAOZ_GPU_STAGE/lib/linux-x64" \
+            -property:StageImageCodecAbiFixture=false
       - name: 'Test: native GPU scene preflight'
         if: needs.scope.outputs.native == 'true'
         run: |
@@ -806,7 +807,8 @@ jobs:
           project=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
           sanitized="$PWD/native/out/build/$SANITIZER_PRESET"
           dotnet msbuild "$project" -target:StageNativeAssets -property:TargetDir="$render/" \
-            -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$sanitized"
+            -property:RuntimeIdentifier=linux-x64 -property:KhaozNativeLibPath="$sanitized" \
+            -property:StageImageCodecAbiFixture=false
           cmp "$sanitized/libkhaoz_native.so" "$render/runtimes/linux-x64/native/libkhaoz_native.so"
           asan="$("$CC" -print-file-name=libclang_rt.asan-x86_64.so)"
           test -f "$asan"

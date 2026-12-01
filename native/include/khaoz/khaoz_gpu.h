@@ -137,16 +137,27 @@ enum khaoz_gpu_reason {
     /* The device cannot execute this operation. No Vulkan result is attached. */
     KHAOZ_GPU_REASON_DEVICE_STATE = 88,
     KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT = 89,
-    /* shader_stage: supplied stage bits. */
+    /* shader_stage: supplied stage, expected_kind: required stage. */
     KHAOZ_GPU_REASON_SHADER_STAGE = 90,
     /* shader_stage: owning stage, invalid_value: payload kind. */
     KHAOZ_GPU_REASON_SHADER_PAYLOAD = 91,
     /* shader_stage: owning stage, invalid_value: entry name size in bytes. */
     KHAOZ_GPU_REASON_SHADER_ENTRY_POINT = 92,
-    /* expected_owner: logical set, binding: slot, shader_stage: visibility, actual_kind: resource kind. */
-    KHAOZ_GPU_REASON_SHADER_BINDING = 93,
+    /* Bindings carry expected_owner (set), binding (slot), shader_stage (visibility), and actual_kind. */
+    KHAOZ_GPU_REASON_SHADER_BINDING_KIND = 93,
     /* shader_stage: compute, binding: zero-based axis, invalid_value: requested dimension. */
-    KHAOZ_GPU_REASON_WORKGROUP_DIMENSION = 94
+    KHAOZ_GPU_REASON_WORKGROUP_DIMENSION = 94,
+    /* shader_stage: owning stage, invalid_value: precision flag. */
+    KHAOZ_GPU_REASON_SHADER_PRECISION = 95,
+    /* shader_stage: owning stage, invalid_value: source size in bytes. */
+    KHAOZ_GPU_REASON_MSL_SOURCE = 96,
+    /* shader_stage: owning stage, invalid_value: payload kind, expected_kind: required payload kind. */
+    KHAOZ_GPU_REASON_SHADER_PAYLOAD_MISMATCH = 97,
+    KHAOZ_GPU_REASON_SHADER_BINDING_VISIBILITY = 98,
+    KHAOZ_GPU_REASON_SHADER_BINDING_DUPLICATE = 99,
+    /* Metal binding refusals also carry expected_kind: supplied namespace, invalid_value: argument index. */
+    KHAOZ_GPU_REASON_METAL_BINDING_NAMESPACE = 100,
+    KHAOZ_GPU_REASON_METAL_BINDING_DUPLICATE = 101
 };
 
 enum khaoz_gpu_loader_entry_point {

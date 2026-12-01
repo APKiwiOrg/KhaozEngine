@@ -10,11 +10,12 @@ namespace {
 using namespace khaoz::gpu;
 
 [[noreturn]] void refuse_stage(khaoz_gpu_reason reason, const khaoz_gpu_shader_payload& shader, uint32_t value,
-                               const char* message) {
+                               const char* message, uint32_t expected = 0) {
     khaoz_gpu_refusal details{};
     details.reason = abi_u32(reason);
     details.shader_stage = shader.stage;
     details.invalid_value = value;
+    details.expected_kind = expected;
     throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, message};
 }
 
@@ -28,10 +29,10 @@ bool valid_text(const char* text, uint32_t bytes) {
 khaoz_gpu_shader_payload checked_stage(const khaoz_gpu_shader_payload* input, khaoz_gpu_shader_stage stage) {
     const auto& shader = descriptor(input);
     if (shader.stage != abi_u32(stage))
-        refuse_stage(KHAOZ_GPU_REASON_SHADER_STAGE, shader, shader.stage,
-                     "The program contains the wrong shader stage");
+        refuse_stage(KHAOZ_GPU_REASON_SHADER_STAGE, shader, 0, "The program contains the wrong shader stage",
+                     abi_u32(stage));
     if (shader.precise_math > 1)
-        refuse_stage(KHAOZ_GPU_REASON_INVALID_ARGUMENT, shader, shader.precise_math, "Invalid precise math flag");
+        refuse_stage(KHAOZ_GPU_REASON_SHADER_PRECISION, shader, shader.precise_math, "Invalid precise math flag");
     if (shader.entry_point_bytes > KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES ||
         !valid_text(shader.entry_point, shader.entry_point_bytes))
         refuse_stage(KHAOZ_GPU_REASON_SHADER_ENTRY_POINT, shader, shader.entry_point_bytes, "Invalid UTF-8 entry name");
@@ -45,7 +46,7 @@ khaoz_gpu_shader_payload checked_stage(const khaoz_gpu_shader_payload* input, kh
         break;
     case abi_u32(KHAOZ_GPU_SHADER_PAYLOAD_MSL):
         if (!valid_text(static_cast<const char*>(shader.bytes), shader.byte_count))
-            refuse_stage(KHAOZ_GPU_REASON_SHADER_PAYLOAD, shader, shader.kind, "MSL requires nonempty UTF-8 source");
+            refuse_stage(KHAOZ_GPU_REASON_MSL_SOURCE, shader, shader.byte_count, "MSL requires nonempty UTF-8 source");
         break;
     default:
         refuse_stage(KHAOZ_GPU_REASON_SHADER_PAYLOAD, shader, shader.kind, "Unknown shader payload kind");
@@ -65,29 +66,49 @@ uint32_t metal_namespace(uint32_t kind) {
     }
 }
 
-[[noreturn]] void refuse_binding(const khaoz_gpu_shader_binding_v2& binding, const char* message) {
+khaoz_gpu_refusal binding_refusal(khaoz_gpu_reason reason, const khaoz_gpu_shader_binding_v2& binding) {
     khaoz_gpu_refusal details{};
-    details.reason = abi_u32(KHAOZ_GPU_REASON_SHADER_BINDING);
+    details.reason = abi_u32(reason);
     details.expected_owner = binding.set;
     details.binding = binding.binding;
     details.shader_stage = binding.stages;
     details.actual_kind = binding.kind;
+    return details;
+}
+
+[[noreturn]] void refuse_binding(khaoz_gpu_reason reason, const khaoz_gpu_shader_binding_v2& binding,
+                                 const char* message) {
+    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, binding_refusal(reason, binding), message};
+}
+
+[[noreturn]] void refuse_metal_binding(khaoz_gpu_reason reason, const khaoz_gpu_shader_binding_v2& binding,
+                                       const char* message) {
+    auto details = binding_refusal(reason, binding);
+    details.expected_kind = binding.metal_namespace;
+    details.invalid_value = binding.metal_index;
     throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, message};
 }
 
 std::span<const khaoz_gpu_shader_binding_v2> checked_bindings(std::span<const khaoz_gpu_shader_binding_v2> bindings,
-                                                              uint32_t stages) {
+                                                              uint32_t stages, uint32_t payload_kind) {
     std::unordered_set<uint64_t> logical_slots;
     std::unordered_set<uint64_t> metal_slots;
     for (const auto& row : bindings) {
         const auto& binding = descriptor(&row);
-        if (binding.kind > abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER) || binding.stages == 0 ||
-            (binding.stages & ~stages) != 0 || binding.metal_namespace != metal_namespace(binding.kind))
-            refuse_binding(binding, "Invalid shader resource kind, visibility or Metal namespace");
+        if (binding.kind > abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER))
+            refuse_binding(KHAOZ_GPU_REASON_SHADER_BINDING_KIND, binding, "Unknown shader resource kind");
+        if (binding.stages == 0 || (binding.stages & ~stages) != 0)
+            refuse_binding(KHAOZ_GPU_REASON_SHADER_BINDING_VISIBILITY, binding, "Invalid shader resource visibility");
         if (!logical_slots.insert((uint64_t{binding.set} << 32u) | binding.binding).second)
-            refuse_binding(binding, "Duplicate logical set and binding");
-        if (!metal_slots.insert((uint64_t{binding.metal_namespace} << 32u) | binding.metal_index).second)
-            refuse_binding(binding, "Duplicate Metal argument index in a namespace");
+            refuse_binding(KHAOZ_GPU_REASON_SHADER_BINDING_DUPLICATE, binding, "Duplicate logical set and binding");
+        if (payload_kind == abi_u32(KHAOZ_GPU_SHADER_PAYLOAD_MSL)) {
+            if (binding.metal_namespace != metal_namespace(binding.kind))
+                refuse_metal_binding(KHAOZ_GPU_REASON_METAL_BINDING_NAMESPACE, binding,
+                                     "Metal argument namespace does not match the resource kind");
+            if (!metal_slots.insert((uint64_t{binding.metal_namespace} << 32u) | binding.metal_index).second)
+                refuse_metal_binding(KHAOZ_GPU_REASON_METAL_BINDING_DUPLICATE, binding,
+                                     "Duplicate Metal argument index in a namespace");
+        }
     }
     return bindings;
 }
@@ -128,7 +149,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_compute_program_create(khaoz_gpu_handle owner,
         const auto backend = backend_for(owner);
         const std::array stages{checked_stage(desc.shader, KHAOZ_GPU_SHADER_COMPUTE)};
         require_data(desc.bindings, desc.binding_count);
-        const auto bindings = checked_bindings({desc.bindings, desc.binding_count}, abi_u32(KHAOZ_GPU_SHADER_COMPUTE));
+        const auto bindings = checked_bindings({desc.bindings, desc.binding_count}, abi_u32(KHAOZ_GPU_SHADER_COMPUTE),
+                                               stages.front().kind);
         const auto workgroup = checked_workgroup(desc);
         result = backend->create_shader_program(owner, KHAOZ_GPU_KIND_COMPUTE_PROGRAM, {stages, bindings, workgroup});
     });
@@ -145,11 +167,12 @@ khaoz_status KHAOZ_CALL khaoz_gpu_graphics_program_create(khaoz_gpu_handle owner
         const std::array stages{checked_stage(desc.vertex, KHAOZ_GPU_SHADER_VERTEX),
                                 checked_stage(desc.fragment, KHAOZ_GPU_SHADER_FRAGMENT)};
         if (stages.front().kind != stages.back().kind)
-            refuse_stage(KHAOZ_GPU_REASON_SHADER_PAYLOAD, stages.back(), stages.back().kind,
-                         "A graphics program uses one shader payload kind");
+            refuse_stage(KHAOZ_GPU_REASON_SHADER_PAYLOAD_MISMATCH, stages.back(), stages.back().kind,
+                         "A graphics program uses one shader payload kind", stages.front().kind);
         require_data(desc.bindings, desc.binding_count);
         const auto bindings = checked_bindings({desc.bindings, desc.binding_count},
-                                               abi_u32(KHAOZ_GPU_SHADER_VERTEX) | abi_u32(KHAOZ_GPU_SHADER_FRAGMENT));
+                                               abi_u32(KHAOZ_GPU_SHADER_VERTEX) | abi_u32(KHAOZ_GPU_SHADER_FRAGMENT),
+                                               stages.front().kind);
         result = backend->create_shader_program(owner, KHAOZ_GPU_KIND_SHADER_PROGRAM, {stages, bindings, {}});
     });
 }

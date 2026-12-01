@@ -1968,8 +1968,11 @@ covers both Vulkan providers. See [the native package](../native/README.md#gpu-d
 for supported texture formats, validation and runtime requirements.
 
 Compiled compute requests reach the shared native shader contract for payload validation.
+Bindings use logical descriptor sets and slots. Distinct SPIR-V slots can share a reflected
+Metal index. Malformed requests report `ShaderValidationArgumentException` with the relevant
+[shader refusal identifiers](../KhaozEngine.Gpu/README.md#refusals).
 The candidate reports `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` for a well-formed
-request, with its program and variant identifiers. Compute capability remains disabled.
+request, with its program ID, variant and factory type. Compute capability remains disabled.
 
 A candidate write map waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.

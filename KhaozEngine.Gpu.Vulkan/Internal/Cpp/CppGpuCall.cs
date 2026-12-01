@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
@@ -18,6 +17,8 @@ internal static unsafe class CppGpuCall
     {
         if (status == (int)KHAOZ_OK) return;
         string message = Message(operation);
+        Exception? shaderFailure = NativeGpuShaderRefusal.Translate(in refusal, message, paramName);
+        if (shaderFailure is not null) throw shaderFailure;
         throw (khaoz_gpu_reason)refusal.reason switch
         {
             KHAOZ_GPU_REASON_OWNER => new GpuResourceOwnershipArgumentException(
@@ -61,9 +62,6 @@ internal static unsafe class CppGpuCall
                 ExistingMode = (GpuMapMode)refusal.existing_map_mode,
                 Command = operation,
             },
-            KHAOZ_GPU_REASON_FLOAT_CONTROLS => new GpuShaderPolicyUnsupportedException(
-                GpuShaderPolicyRefusal.FloatControlsUnavailable, (GpuShaderStages)refusal.shader_stage),
-            KHAOZ_GPU_REASON_SPIRV_LENGTH => SpirvValidation.InvalidLength((int)refusal.invalid_value),
             KHAOZ_GPU_REASON_VERTEX_SPEC_CONSTANT_UNSUPPORTED => new VulkanFeatureException(
                 VulkanFeatureRefusal.VertexInputSpecializationUnsupported, message)
             { FeatureName = "SPIR-V vertex input array specialization" },

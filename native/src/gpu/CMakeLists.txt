@@ -29,7 +29,7 @@ if(BUILD_TESTING)
         ShaderPayloadChecksSize ShaderPayloadChecksVersion ShaderBindingChecksSize ShaderBindingChecksVersion
         ComputeProgramRejectsTheWrongStage ComputeProgramIdentifiesTheZeroWorkgroupAxis
         ProgramRejectsTheWrongMetalNamespace ShaderPayloadRejectsAnOverlongEntryPoint
-        ComputeProgramRoutesTheTypedRequest GraphicsProgramRoutesTheTypedFragment)
+        OnlyMslRequiresUniqueMetalArgumentIndices ComputeProgramRoutesTheTypedRequest GraphicsProgramRoutesBothTypedStages)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuShaderContract "--test-case=${case}")
     endforeach()

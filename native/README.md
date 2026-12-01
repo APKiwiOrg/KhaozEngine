@@ -108,15 +108,17 @@ The typed compute and graphics program entries accept sized stage payloads and b
 A payload identifies its stage, SPIR-V or UTF-8 MSL kind, borrowed bytes, UTF-8 entry name
 of up to 255 bytes excluding the terminator, and a checked precision flag. SPIR-V encodes its requested float policy
 before crossing the ABI. The backend consumes or copies these spans before it returns.
-Compute also carries three positive workgroup dimensions.
+Compute also carries three positive workgroup dimensions whose product fits in `uint32_t`.
 
 A binding row carries the logical set and slot, resource kind, visibility and reflected Metal
 namespace and index. Sampled textures and storage textures use separate resource kinds.
 Layout elements carry dynamic-offset eligibility and resource-set bindings carry buffer byte
-windows. Shared validation checks record headers, payload shape, binding identities and
-workgroup dimensions before dispatching to the owning backend. The program handle is written
-on success. Vulkan currently refuses the new typed entries after validation and continues
-using its existing SPIR-V graphics entry.
+windows. Shared validation checks record headers before reading payload fields, then checks
+payload shape, unique logical slots, resource kinds, stage visibility and workgroup dimensions
+before dispatch. Only MSL payloads require a resource-kind-compatible Metal namespace and a
+unique index within that namespace. The refusal reason identifies the failed check, with field
+meanings documented in `khaoz_gpu.h`. The program handle is written on success. Vulkan currently
+refuses the new typed entries after validation and continues using its existing SPIR-V graphics entry.
 
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.

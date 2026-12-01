@@ -67,4 +67,39 @@ internal static unsafe class NativeGpuShader
             return (status, handle, refusal);
         }
     }
+
+    internal readonly ref struct StageCode(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> entry, bool preciseMath)
+    {
+        internal ReadOnlySpan<byte> Bytes { get; } = bytes;
+        internal ReadOnlySpan<byte> Entry { get; } = entry;
+        internal bool PreciseMath { get; } = preciseMath;
+    }
+
+    internal static (int Status, ulong Handle, khaoz_gpu_refusal Refusal) CreateGraphics(ulong device,
+        khaoz_gpu_shader_payload_kind kind, StageCode vertex, StageCode fragment,
+        ReadOnlySpan<khaoz_gpu_shader_binding_v2> bindings)
+    {
+        fixed (byte* vertexData = vertex.Bytes, vertexName = vertex.Entry,
+            fragmentData = fragment.Bytes, fragmentName = fragment.Entry)
+        fixed (khaoz_gpu_shader_binding_v2* rows = bindings)
+        {
+            var vertexPayload = Payload(KHAOZ_GPU_SHADER_VERTEX, kind, vertexData, (uint)vertex.Bytes.Length,
+                vertexName, (uint)vertex.Entry.Length, vertex.PreciseMath);
+            var fragmentPayload = Payload(KHAOZ_GPU_SHADER_FRAGMENT, kind, fragmentData, (uint)fragment.Bytes.Length,
+                fragmentName, (uint)fragment.Entry.Length, fragment.PreciseMath);
+            var description = new khaoz_gpu_graphics_program_desc
+            {
+                size = (uint)sizeof(khaoz_gpu_graphics_program_desc),
+                version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+                vertex = &vertexPayload,
+                fragment = &fragmentPayload,
+                bindings = rows,
+                binding_count = (uint)bindings.Length,
+            };
+            ulong handle = 0;
+            khaoz_gpu_refusal refusal;
+            int status = khaoz_gpu_graphics_program_create(device, &description, &handle, &refusal);
+            return (status, handle, refusal);
+        }
+    }
 }

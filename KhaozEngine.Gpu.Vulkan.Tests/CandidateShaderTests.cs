@@ -71,7 +71,12 @@ public sealed partial class CandidateTests
     public void RefusedCompiledComputeRequestRemainsObservable()
     {
         using var device = Open();
-        var program = new GpuComputeProgram("observed-compute", "default", LoadCompiledProgram().Fragment, [], 1, 1, 1);
+        GpuShaderBinding[] bindings =
+        [
+            new("first", 0, 0, GpuResourceKind.UniformBuffer, 3, 0),
+            new("second", 0, 1, GpuResourceKind.UniformBuffer, 3, 1),
+        ];
+        var program = new GpuComputeProgram("observed-compute", "default", LoadCompiledProgram().Fragment, bindings, 1, 1, 1);
         GpuShaderRequest request = ObserveShaderRequest(() =>
         {
             var error = Assert.Throws<GpuCompiledShaderUnsupportedException>(() => device.Factory.CreateComputeShader(program));
@@ -102,6 +107,44 @@ public sealed partial class CandidateTests
         Assert.Equal(ShaderValidationRefusal.SpirvLengthInvalid, error.Reason);
         Assert.Equal(length, error.ByteLength);
         Assert.Equal(sizeof(uint), error.WordBytes);
+        AssertValidated(device);
+    }
+
+    [NativeTheory]
+    [InlineData(8u, 0u, 2u, 1u, 0u)]
+    [InlineData(65536u, 65535u, 2u, 2u, 2u)]
+    public void CompiledComputeReportsInvalidWorkgroupAxis(uint x, uint y, uint z, uint axis, uint value)
+    {
+        using var device = Open();
+        var program = new GpuComputeProgram("invalid-workgroup", "", LoadCompiledProgram().Fragment, [], x, y, z);
+
+        var failure = Assert.Throws<ShaderValidationArgumentException>(() => device.Factory.CreateComputeShader(program));
+        Assert.Equal(ShaderValidationRefusal.WorkgroupDimensionInvalid, failure.Reason);
+        Assert.Equal("program", failure.ParamName);
+        Assert.Equal(GpuShaderStages.Compute, failure.Stage);
+        Assert.Equal(axis, failure.WorkgroupAxis);
+        Assert.Equal(value, failure.RejectedValue);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void CompiledComputeReportsDuplicateLogicalBinding()
+    {
+        using var device = Open();
+        GpuShaderBinding[] bindings =
+        [
+            new("first", 2, 4, GpuResourceKind.UniformBuffer, 3, 0),
+            new("second", 2, 4, GpuResourceKind.StructuredBufferReadWrite, 4, 1),
+        ];
+        var program = new GpuComputeProgram("invalid-binding", "", LoadCompiledProgram().Fragment, bindings, 1, 1, 1);
+
+        var failure = Assert.Throws<ShaderValidationArgumentException>(() => device.Factory.CreateComputeShader(program));
+        Assert.Equal(ShaderValidationRefusal.ShaderBindingSlotDuplicate, failure.Reason);
+        Assert.Equal("program", failure.ParamName);
+        Assert.Equal(GpuShaderStages.Compute, failure.Stage);
+        Assert.Equal(2u, failure.Set);
+        Assert.Equal(4u, failure.Binding);
+        Assert.Equal(GpuResourceKind.StructuredBufferReadWrite, failure.ResourceKind);
         AssertValidated(device);
     }
 

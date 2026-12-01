@@ -30,8 +30,9 @@ gpu.Abi.ComputeProgramRejectsTheWrongStage
 gpu.Abi.ComputeProgramIdentifiesTheZeroWorkgroupAxis
 gpu.Abi.ProgramRejectsTheWrongMetalNamespace
 gpu.Abi.ShaderPayloadRejectsAnOverlongEntryPoint
+gpu.Abi.OnlyMslRequiresUniqueMetalArgumentIndices
 gpu.Abi.ComputeProgramRoutesTheTypedRequest
-gpu.Abi.GraphicsProgramRoutesTheTypedFragment
+gpu.Abi.GraphicsProgramRoutesBothTypedStages
 gpu.Abi.RefusesCaseOnlyFilter
 gpu.Device.HeadlessDevice
 gpu.Device.BufferTransfer

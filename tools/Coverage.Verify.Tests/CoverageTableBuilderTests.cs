@@ -365,26 +365,35 @@ public sealed class CoverageTableBuilderTests
         Assert.True(CoverageSampleVerifier.Verify(overlapping, result.Table).Complete);
     }
 
-    [Fact]
-    public async Task Executable_build_and_verify_commands_publish_accepted_synthetic_evidence()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Executable_build_and_verify_publish_evidence_without_native_images(bool texturedHost, bool texturedSupport)
     {
-        using var files = new CoverageBuildFiles();
-        Assert.Equal(0, await Execute("build"));
+        string assembly = typeof(Program).Assembly.Location;
+        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(assembly)!, "*khaoz_native*", SearchOption.AllDirectories));
+        using var files = new CoverageBuildFiles(texturedHost: texturedHost, texturedSupport: texturedSupport);
+        await Execute("build");
         byte[] bytes = File.ReadAllBytes(files.TablePath);
         File.Delete(files.EvidencePath);
-        Assert.Equal(0, await Execute("verify-samples"));
+        await Execute("verify-samples");
         Assert.Equal(bytes, File.ReadAllBytes(files.TablePath));
-        async Task<int> Execute(string command)
+        async Task Execute(string command)
         {
-            var start = new ProcessStartInfo("dotnet") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
-            foreach (string argument in new[] { typeof(Program).Assembly.Location, command, "--manifest", files.ManifestPath, "--table", files.TablePath, "--evidence", files.EvidencePath }) start.ArgumentList.Add(argument);
+            var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+            { WorkingDirectory = files.Folder, RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
+            foreach (string argument in new[] { assembly, command, "--manifest", files.ManifestPath, "--table", files.TablePath, "--evidence", files.EvidencePath }) start.ArgumentList.Add(argument);
             start.Environment["KE_GPU_TESTS"] = "0";
+            start.Environment.Remove("KE_RUNTIME_IMAGE_CODEC");
+            start.Environment.Remove("LD_LIBRARY_PATH");
+            start.Environment.Remove("DYLD_LIBRARY_PATH");
+            start.Environment.Remove("DYLD_FALLBACK_LIBRARY_PATH");
             using var process = Process.Start(start)!;
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
-            await Task.WhenAll(stdout, stderr);
-            return process.ExitCode;
+            Assert.True(process.ExitCode == 0, $"{command} exited {process.ExitCode}. {await stdout}{await stderr}");
         }
     }
 

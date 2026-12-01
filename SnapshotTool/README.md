@@ -11,9 +11,9 @@ See [`../KhaozEngine.Snapshot/README.md`](../KhaozEngine.Snapshot/README.md) for
 ## Requirements
 
 - .NET 10.
-- A GPU device (the platform's own engine backend, Metal on this Mac). The captures run offscreen (no window)
-  but still need a real device, so
-  this runs on a dev box, not in headless CI.
+- Captures need an offscreen GPU device. The included shots create their geometry and colours in code.
+  For source-built captures that load textures, set `KE_RUNTIME_IMAGE_CODEC=managed` before starting the tool
+  when running without the native image library.
 
 ## Run
 
@@ -27,8 +27,8 @@ logs its path; a `done -> <dir> (N shots)` line ends the run. Writes `hello2d.pn
 
 ## Compare commands (`diff` / `score`)
 
-Two GPU-free subcommands built on `KhaozEngine.Imaging.GoldenGrid` compare renders from the command
-line without touching xUnit. Both exit `0` within tolerance, `1` over tolerance, `2` on a usage or IO
+Two subcommands compare PNGs through the BCL codec and `KhaozEngine.Imaging.GoldenGrid`. Both run
+without a GPU or native image library and exit `0` within tolerance, `1` over tolerance, `2` on a usage or IO
 error, and print the worst diff, the offender count, and the top 8 cells like a golden-test failure.
 
 ```bash

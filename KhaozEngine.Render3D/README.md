@@ -2117,8 +2117,8 @@ checks group counts and representative ownership. Complete digest authentication
 binding before application, including the configuration, refinement, arithmetic and state schema.
 
 `GltfLoader.LoadCoverageSource(glb, identity)` records the rigid importer's displayed, welded
-positions for every node occurrence. Rigid triangle-corner records are distinct from final refined
-host vertices and may outnumber them. Their snapshot is bounded by the supplied position count,
+positions for every node occurrence without decoding texture pixels. Rigid triangle-corner records
+are distinct from final refined host vertices and may outnumber them. Their snapshot is bounded by the supplied position count,
 while the 65536 output limits belong to fixed host refinement.
 `CoverageSupportSurface.Compile(source, inwardFaces,
 coverageLocal)` validates a single-valued convex support sheet with at most 1024 inward triangles

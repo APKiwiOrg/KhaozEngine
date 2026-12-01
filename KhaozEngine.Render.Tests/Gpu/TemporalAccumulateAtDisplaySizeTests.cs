@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -71,15 +72,16 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
+        // Display reconstruction is the only blend toward a weight-normalized, neighbourhood-clamped colour.
+        // Matching that emitted shape keeps helper names and kernel constants free to change.
+        static readonly Regex DisplayReconstruction = new(@"(?:mix|lerp)\(\w+, clamp\([\w.]+ / (?:float3\()?max\(");
+
         static void AssertSpecialization(GpuShaderProgram native, GpuShaderProgram upscale)
         {
-            foreach (string reconstruction in new[] { "temporalDisplayShare_", "temporalDisplayCurrent_" })
-            {
-                Assert.Contains(reconstruction, upscale.Fragment.Msl);
-                Assert.DoesNotContain(reconstruction, native.Fragment.Msl);
-                Assert.Contains(reconstruction, upscale.Fragment.Hlsl);
-                Assert.DoesNotContain(reconstruction, native.Fragment.Hlsl);
-            }
+            Assert.Matches(DisplayReconstruction, upscale.Fragment.Msl);
+            Assert.DoesNotMatch(DisplayReconstruction, native.Fragment.Msl);
+            Assert.Matches(DisplayReconstruction, upscale.Fragment.Hlsl);
+            Assert.DoesNotMatch(DisplayReconstruction, native.Fragment.Hlsl);
         }
 
         [Fact]

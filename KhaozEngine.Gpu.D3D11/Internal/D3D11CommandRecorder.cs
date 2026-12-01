@@ -43,9 +43,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// silently corrupts a frame over: a double <see cref="Begin"/>, an <see cref="End"/> with no recording open,
     /// a command recorded outside a Begin and End pair (see <see cref="RequireRecording"/>, which is the one
     /// place the two drivers would otherwise answer differently), a command on a disposed list, and submitting a
-    /// list that was never ended. Both drivers check dispatch group counts and refuse a nonzero dynamic
-    /// offset against a set with no dynamic uniform buffer, refused by the emitter at the bind call (see
-    /// <see cref="D3D11BindFlush.RequireOffsetCarried"/>). Both drivers also require a framebuffer at the draw
+    /// list that was never ended. Both drivers also require a framebuffer at the draw
     /// call, through <see cref="D3D11BindResolve.RequireDrawFramebuffer"/> before any bind flush or draw op.
     /// Draws and dispatches require their own recording's pipeline before reaching either emitter.
     /// </para>

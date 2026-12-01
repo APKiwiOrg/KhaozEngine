@@ -561,7 +561,8 @@ Render tests stage their temporal probe manifest and entries with the other test
 target copies the canonical fullscreen and temporal modules into the test build directory through
 explicit input paths. It normalizes every destination before deleting or copying any file. A shared
 destination, a path outside the staging root or a link in the staging tree fails the build with the
-involved paths. The production manifest is outside that input set.
+involved paths. The target escapes literal paths for MSBuild so copying, rewriting and deleting
+files use the same paths the target validated. The production manifest is outside that input set.
 
 When the target reruns, `$(IntermediateOutputPath)khaoz.shader-stages` holds the code, reflection and
 diagnostics from individual entry point and target compiles. The key includes the cache format, the shader tool

@@ -15,6 +15,17 @@
       <Using Namespace="Microsoft.Build.Framework" />
       <Using Namespace="Microsoft.Build.Utilities" />
       <Code Type="Fragment" Language="cs"><![CDATA[
+        // Use MSBuild's literal metadata API to escape a filesystem path before storing it as an item spec.
+        ITaskItem2 FileItem(string path)
+        {
+            const string literalPath = "LiteralPath";
+            ITaskItem2 item = new TaskItem(string.Empty);
+            item.SetMetadataValueLiteral(literalPath, path);
+            item.EvaluatedIncludeEscaped = item.GetMetadataValueEscaped(literalPath);
+            item.RemoveMetadata(literalPath);
+            return item;
+        }
+
         string root = Path.GetFullPath(Path.Combine(ProjectDirectory, StageRoot));
         string prefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
@@ -41,8 +52,8 @@
             }
             destinations.Add(destination, source);
             exactDestinations.Add(destination);
-            var item = new TaskItem(destination);
-            item.SetMetadata("FixtureSource", source);
+            var item = FileItem(destination);
+            item.SetMetadataValueLiteral("FixtureSource", source);
             item.SetMetadata("RewritePointShadowLighting", fixture.GetMetadata("RewritePointShadowLighting"));
             staged.Add(item);
         }
@@ -75,7 +86,7 @@
                 if ((attributes & FileAttributes.Directory) != 0)
                     directories.Push(entry);
                 else if (!exactDestinations.Contains(entry))
-                    stale.Add(new TaskItem(entry));
+                    stale.Add(FileItem(entry));
             }
         }
         Staged = staged.ToArray();

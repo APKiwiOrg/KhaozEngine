@@ -151,7 +151,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (7), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version, fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -400,6 +400,8 @@ with float simulation, the baseline instruction set for the RID and cross-platfo
 enabled. Physics entry points and workers use round-to-nearest and preserve subnormals.
 Calls restore the caller's FP controls before returning. The ABI exposes only engine records
 and opaque tokens.
+The build flag audit keeps Jolt settings out of shared sources and allows the JPEG thumbnail
+decoder's source-local rounding option.
 
 World creation accepts a scratch arena from 1 byte through 256 MiB. A size outside that range
 returns `KHAOZ_ERROR_INVALID_ARGUMENT`. Failure to allocate the initial arena returns

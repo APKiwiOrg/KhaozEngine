@@ -231,6 +231,7 @@ def vendor_pch_generation(entry):
 
 
 def first_party_entries(entries, build, vendor):
+    pch_source = "cmake_pch.hxx.cxx"
     commands = []
     vendor_targets = set()
     first_party_targets = set()
@@ -238,20 +239,22 @@ def first_party_entries(entries, build, vendor):
         directory = (build / entry["directory"]).resolve()
         source = (directory / entry["file"]).resolve()
         target = cmake_target_directory(entry)
-        vendor_source = source.is_relative_to(vendor) or is_sdl_generated_source(build, directory, source, entry)
+        vendor_source = source.is_relative_to(vendor) or (
+            source.name != pch_source and is_sdl_generated_source(build, directory, source, entry)
+        )
         commands.append((entry, directory, source, target, vendor_source))
         if target is None:
             continue
         if vendor_source:
             vendor_targets.add(target)
-        elif source.name != "cmake_pch.hxx.cxx" or source != (target / source.name).resolve():
+        elif source.name != pch_source or source != (target / pch_source).resolve():
             first_party_targets.add(target)
 
     vendor_only = vendor_targets - first_party_targets
     for entry, directory, source, target, vendor_source in commands:
         if vendor_source:
             continue
-        if target in vendor_only and source.name == "cmake_pch.hxx.cxx" and vendor_pch_generation(entry):
+        if target in vendor_only and source.name == pch_source and vendor_pch_generation(entry):
             continue
         yield entry, directory, source
 

@@ -85,6 +85,16 @@ class VendoredPrecompiledHeaders(unittest.TestCase):
         self.assertIn("unsupported compiler option: -Xclang", result.stderr)
         self.assertEqual(self.listed_sources(), {str(self.core), str(source)})
 
+    def test_sdl_generated_pch_requires_valid_forwarded_options(self):
+        sdl = self.build / "src" / "platform" / "sdl"
+        target = sdl / "CMakeFiles" / "SDL3-static.dir"
+        self.entries.extend((
+            self.compile(sdl / "generated.c", target / "generated.o"),
+            self.pch(target, extra=("-Xclang", "-target-feature", "-Xclang", "test")),
+        ))
+        result = self.run_guard("--list-first-party")
+        self.assertEqual(result.returncode, 1, result.stderr)
+
     def test_vendor_target_pch_with_wrong_output_is_refused(self):
         self.entries.append(self.pch(self.vendor_target, output=self.vendor_target / "other.pch"))
         for args in ((), ("--list-first-party",)):

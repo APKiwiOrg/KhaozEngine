@@ -4,7 +4,7 @@
 import argparse
 import re
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from compile_commands import compiler_options, read_compile_commands
 
@@ -16,6 +16,7 @@ PHYSICS_TEST_TARGETS = {
     "khaoz_native_physics_allocation_first_touch.dir",
 }
 SHARED_TARGETS = {"khaoz_native_objects.dir", "khaoz_native_tests.dir"}
+SHARED_FP_OPTIONS = ("-ffp-contract=", "-ffp-model=", "-frounding-math", "-mfpmath=", "/fp:", "-fp:")
 UNSAFE_FP_OPTIONS = {
     "-Ofast", "-ffast-math", "-funsafe-math-optimizations", "-fassociative-math",
     "-ffinite-math-only", "-fno-honor-infinities", "-fno-honor-nans", "-fno-signed-zeros",
@@ -93,6 +94,16 @@ def verify_vptr_scope(source, options, target, includes_jolt):
         raise ValueError(f"{source}: the Jolt vptr exception leaked into another target")
 
 
+def verify_shared_fp_scope(rid, source, target, options, definitions):
+    path = PurePosixPath(source.replace("\\", "/"))
+    allowed = ()
+    if target == "khaoz_native_objects.dir" and path.parts[-3:] == ("src", "image", "jpeg_thumbnail.cpp"):
+        allowed = ("/fp:strict", "-fp:strict") if rid == "win-x64" else ("-ffp-contract=off",)
+    if any(define.startswith("JPH_") for define in definitions) or any(
+            option.startswith(SHARED_FP_OPTIONS) and option not in allowed for option in options):
+        raise ValueError(f"{source}: physics options leaked into a shared translation unit")
+
+
 def audit_release_fp(rid, entries):
     counts = Counter()
     for entry in entries:
@@ -107,11 +118,8 @@ def audit_release_fp(rid, entries):
         includes_jolt = DETERMINISM in definitions
         verify_vptr_scope(source, options, name, includes_jolt)
         if name not in PHYSICS_TARGETS | PHYSICS_TEST_TARGETS:
-            if name in SHARED_TARGETS and (
-                    any(define.startswith("JPH_") for define in definitions) or any(
-                        option.startswith(("-ffp-contract=", "-ffp-model=", "-frounding-math",
-                                           "-mfpmath=", "/fp:", "-fp:")) for option in options)):
-                raise ValueError(f"{source}: physics options leaked into a shared translation unit")
+            if name in SHARED_TARGETS:
+                verify_shared_fp_scope(rid, source, name, options, definitions)
             continue
 
         if DETERMINISM not in definitions:

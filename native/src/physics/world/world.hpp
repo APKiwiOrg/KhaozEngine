@@ -45,7 +45,7 @@ class WorldLayers final : public JPH::BroadPhaseLayerInterface,
 
 class StepScratch final : public JPH::TempAllocator {
   public:
-    explicit StepScratch(uint32_t capacity) : arena_(capacity) {}
+    explicit StepScratch(uint32_t capacity);
     void* Allocate(JPH::uint size) override;
     void Free(void* address, JPH::uint size) override;
     bool exceeded() const noexcept { return exceeded_.load(std::memory_order_relaxed); }

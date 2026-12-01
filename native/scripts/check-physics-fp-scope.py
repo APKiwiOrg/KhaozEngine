@@ -4,8 +4,9 @@
 import argparse
 import json
 import re
-import shlex
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
+
+from compile_commands import compile_arguments, is_msvc_driver
 
 
 NATIVE = Path(__file__).resolve().parent.parent
@@ -34,30 +35,9 @@ FP_PRAGMA = re.compile(
 )
 
 
-def is_msvc(compiler):
-    return PureWindowsPath(compiler).stem.lower() in {"cl", "clang-cl"}
-
-
-def compile_arguments(entry):
-    if "arguments" in entry:
-        return entry["arguments"]
-
-    command = entry["command"]
-    windows = shlex.shlex(command, posix=True)
-    windows.whitespace_split = True
-    windows.commenters = ""
-    windows.quotes = '"'
-    # Preserve Windows path separators while joining quoted /FI paths to the option.
-    windows.escape = ""
-    compiler = next(windows, None)
-    if compiler and is_msvc(compiler):
-        return [compiler, *windows]
-    return shlex.split(command)
-
-
 def effective_fp_access(entry, header_enables_access, problems):
     compiler, *options = compile_arguments(entry)
-    msvc = is_msvc(compiler)
+    msvc = is_msvc_driver(compiler)
     enabled_by = None
     forced_environment = False
     directory = Path(entry["directory"])

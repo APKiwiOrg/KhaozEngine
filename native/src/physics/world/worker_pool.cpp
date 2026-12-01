@@ -4,6 +4,7 @@
 
 #include "abi/last_error.hpp"
 #include "fp_scope.hpp"
+#include "solver_allocator.hpp"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/JobSystemSingleThreaded.h>
@@ -19,7 +20,7 @@ namespace {
 class Registration {
   public:
     Registration() {
-        JPH::RegisterDefaultAllocator();
+        install_solver_allocator();
         JPH::Factory::sInstance = &factory_;
         try {
             JPH::RegisterTypes();
@@ -73,6 +74,8 @@ WorldRuntime& runtime() {
     static WorldRuntime runtime;
     return runtime;
 }
+
+StepScratch::StepScratch(uint32_t capacity) : arena_(make_step_arena(capacity)) {}
 
 void* StepScratch::Allocate(JPH::uint size) {
     if (arena_.CanAllocate(size))

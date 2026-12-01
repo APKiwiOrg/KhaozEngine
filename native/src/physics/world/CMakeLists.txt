@@ -1,6 +1,7 @@
 set(world_fp_boundaries world.cpp ordered_batch.cpp tick_publication.cpp worker_pool.cpp)
 target_sources(khaoz_native_physics_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/src/abi/world_abi.cpp"
+    solver_allocator.cpp
     ${world_fp_boundaries})
 
 if(MSVC)
@@ -14,8 +15,13 @@ set_property(SOURCE ${world_fp_boundaries} TARGET_DIRECTORY khaoz_native_physics
 
 if(BUILD_TESTING)
     set(world_tests "${PROJECT_SOURCE_DIR}/tests/test_physics_world.cpp")
-    target_sources(khaoz_native_tests PRIVATE "${world_tests}")
-    target_link_libraries(khaoz_native_tests PRIVATE Jolt Threads::Threads)
+    add_library(khaoz_native_physics_world_tests OBJECT "${world_tests}")
+    target_include_directories(khaoz_native_physics_world_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_physics_world_tests PRIVATE
+        Jolt khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+    target_compile_options(khaoz_native_physics_world_tests PRIVATE ${physics_precise_options} ${world_fp_options})
+    target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_physics_world_tests>)
     target_sources(khaoz_native_abi_layout_fixture PRIVATE "${PROJECT_SOURCE_DIR}/tests/world_layout_fixture.c")
     add_library(khaoz_native_world_partial_fixture SHARED "${PROJECT_SOURCE_DIR}/tests/world_partial_fixture.c")
     target_include_directories(khaoz_native_world_partial_fixture PRIVATE "${PROJECT_SOURCE_DIR}/include")
@@ -23,7 +29,16 @@ if(BUILD_TESTING)
     target_link_libraries(khaoz_native_world_partial_fixture PRIVATE khaoz_native_warnings)
     set_target_properties(khaoz_native_world_partial_fixture PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}" RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
-    set_property(SOURCE "${world_tests}" TARGET_DIRECTORY khaoz_native_tests
-        APPEND PROPERTY COMPILE_OPTIONS ${physics_precise_options} ${world_fp_options})
+    add_executable(khaoz_native_physics_allocation "${PROJECT_SOURCE_DIR}/tests/test_physics_allocation.cpp")
+    target_include_directories(khaoz_native_physics_allocation PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_physics_allocation PRIVATE
+        khaoz_native_objects khaoz_native_warnings Jolt Threads::Threads)
+    target_compile_options(khaoz_native_physics_allocation PRIVATE ${physics_precise_options})
+    add_test(NAME physics.ScratchAdmission COMMAND khaoz_native_physics_allocation scratch)
+    foreach(mode allocate reallocate aligned)
+        add_test(NAME "physics.AllocationFailure.${mode}" COMMAND "${CMAKE_COMMAND}"
+            "-DPROBE=$<TARGET_FILE:khaoz_native_physics_allocation>" "-DMODE=${mode}"
+            -P "${PROJECT_SOURCE_DIR}/tests/check_physics_allocation_failure.cmake")
+    endforeach()
     khaoz_add_doctest(physics.World 10 --case-sensitive=true --test-suite=physics_world)
 endif()

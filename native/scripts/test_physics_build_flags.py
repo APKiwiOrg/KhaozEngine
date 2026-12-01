@@ -24,6 +24,14 @@ def windows_entries(extra=()):
     ]
 
 
+def linux_entries(*extra):
+    return [
+        {"file": "native.cpp", "output": f"CMakeFiles/{target}.dir/native.cpp.o",
+         "arguments": ["clang++", f"-D{DETERMINISM}", *extra, "-c", "native.cpp"]}
+        for target in ("Jolt", "khaoz_native_physics_objects")
+    ]
+
+
 class ReleaseFloatingPointFlags(unittest.TestCase):
     def test_accepts_precise_and_strict_modes_and_excludes_fixture_from_jolt_define(self):
         AUDIT["audit_release_fp"]("win-x64", windows_entries(("/fp:strict",)))
@@ -39,6 +47,32 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
         for option in ("/fp:contract", "-fp:contract"):
             with self.subTest(option=option), self.assertRaises(ValueError):
                 AUDIT["audit_release_fp"]("win-x64", windows_entries((option,)))
+
+    def test_linux_clang_rejects_fast_fp_model_with_explicit_contraction_off(self):
+        AUDIT["audit_release_fp"]("linux-x64", linux_entries("-ffp-model=precise", "-ffp-contract=off"))
+        with self.assertRaises(ValueError):
+            AUDIT["audit_release_fp"]("linux-x64", linux_entries("-ffp-model=fast", "-ffp-contract=off"))
+
+    def test_linux_clang_model_change_resets_previous_contraction_setting(self):
+        AUDIT["audit_release_fp"]("linux-x64", linux_entries("-ffp-contract=off", "-ffp-model=strict"))
+        with self.assertRaises(ValueError):
+            AUDIT["audit_release_fp"]("linux-x64", linux_entries("-ffp-contract=off", "-ffp-model=precise"))
+
+    def test_linux_clang_rejects_fast_optimizations_outside_the_fp_model(self):
+        with self.assertRaises(ValueError):
+            AUDIT["audit_release_fp"](
+                "linux-x64", linux_entries("-ffp-model=precise", "-ffp-contract=off", "-funsafe-math-optimizations"),
+            )
+
+    def test_refuses_jolt_fp_options_on_shared_linux_test_sources(self):
+        entries = linux_entries("-ffp-contract=off")
+        entries.append({
+            "file": "doctest_main.cpp",
+            "output": "CMakeFiles/khaoz_native_tests.dir/doctest_main.cpp.o",
+            "arguments": ["clang++", "-mfpmath=sse", "-c", "doctest_main.cpp"],
+        })
+        with self.assertRaises(ValueError):
+            AUDIT["audit_release_fp"]("linux-x64", entries)
 
     def test_refuses_physics_options_on_the_shared_target(self):
         for option in ("/fp:precise", f"/D{DETERMINISM}"):

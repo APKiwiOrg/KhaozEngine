@@ -19,7 +19,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from compile_commands import read_compile_commands
+from compile_commands import compile_arguments, read_compile_commands
 from native_isa import INDIRECT_OPTION_PREFIXES, audit_clang_pch, cmake_target_directory
 
 
@@ -83,14 +83,8 @@ OUTPUT_JOINED = tuple(option + VALUE_OPTIONS[option] for option in sorted(OUTPUT
                       if VALUE_OPTIONS[option] is not None)
 
 
-def compile_arguments(entry):
-    return entry["arguments"] if "arguments" in entry else shlex.split(entry["command"])
-
-
 def preprocess_command(entry, output):
-    arguments = compile_arguments(entry)
-    if not arguments or not arguments[0]:
-        raise ValueError("missing compiler in compile command")
+    arguments = compile_arguments(entry, windows=False)
     # The driver expands bare response arguments before it consumes option values.
     for argument in arguments[1:]:
         if argument.startswith("@"):
@@ -133,7 +127,7 @@ def preprocess_command(entry, output):
 
 def own_options(entry):
     """The compile command's own options without its source, output and dependency options."""
-    arguments = compile_arguments(entry)
+    arguments = compile_arguments(entry, windows=False)
     options = []
     operands = iter(arguments[1:])
     for argument in operands:
@@ -161,7 +155,7 @@ def check_predefined_macros(entry, directory):
         empty = Path(scratch) / ("empty" + Path(entry["file"]).suffix)
         empty.write_bytes(b"")
         forwarded = preprocess_command(entry, Path(scratch) / "unused")[:-4]
-        own = predefined_macros([compile_arguments(entry)[0], *own_options(entry), str(empty)],
+        own = predefined_macros([compile_arguments(entry, windows=False)[0], *own_options(entry), str(empty)],
                                 directory, scratch, "own")
         kept = predefined_macros([*forwarded, str(empty)], directory, scratch, "forwarded")
     for line in sorted(own - kept):
@@ -224,7 +218,7 @@ def check_linemarkers(lines, directory, source, vendor):
 
 
 def vendor_pch_generation(entry):
-    options = iter(compile_arguments(entry)[1:])
+    options = iter(compile_arguments(entry, windows=False)[1:])
     emits_pch = False
     for option in options:
         if option == "-Xclang":

@@ -230,6 +230,14 @@ enabled. Physics entry points and workers use round-to-nearest and preserve subn
 Calls restore the caller's FP controls before returning. The ABI exposes only engine records
 and opaque tokens.
 
+World creation accepts a scratch arena from 1 byte through 256 MiB. A size outside that range
+returns `KHAOZ_ERROR_INVALID_ARGUMENT`. Failure to allocate the initial arena returns
+`KHAOZ_ERROR_OUT_OF_MEMORY` with a zero world token. Jolt's solver assumes allocations succeed.
+If a solver allocation, resize or aligned allocation fails, the engine writes
+`KhaozEngine physics: Jolt allocation failed` to standard error and terminates the process
+with a failure exit code. This applies on the simulation thread and workers, including when the
+solver needs temporary memory beyond the arena.
+
 Worlds own their static boxes and apply validated batches in order. A batch can reference a
 body created by an earlier operation in that batch. Failed preflight leaves the world and
 result buffer untouched. The preparing thread can inspect a pending tick before publishing.

@@ -9,6 +9,13 @@ from pathlib import Path
 from compile_commands import compiler_options, read_compile_commands
 
 PHYSICS_TARGETS = {"Jolt.dir", "khaoz_native_physics_objects.dir"}
+PHYSICS_TEST_TARGETS = {"khaoz_native_physics_world_tests.dir", "khaoz_native_physics_allocation.dir"}
+SHARED_TARGETS = {"khaoz_native_objects.dir", "khaoz_native_tests.dir"}
+UNSAFE_FP_OPTIONS = {
+    "-Ofast", "-ffast-math", "-funsafe-math-optimizations", "-fassociative-math",
+    "-ffinite-math-only", "-fno-honor-infinities", "-fno-honor-nans", "-fno-signed-zeros",
+    "-freciprocal-math", "-fapprox-func",
+}
 DETERMINISM = "JPH_CROSS_PLATFORM_DETERMINISTIC"
 HARDENING = "_LIBCPP_HARDENING_MODE"
 EXTENSIVE = "_LIBCPP_HARDENING_MODE_EXTENSIVE"
@@ -32,6 +39,20 @@ def preprocessor_defines(options):
     return definitions
 
 
+def precise_fp_without_contraction(options):
+    model = "precise"
+    contraction = None
+    for option in options:
+        if option in UNSAFE_FP_OPTIONS:
+            return False
+        if option.startswith("-ffp-model="):
+            model = option.split("=", 1)[1]
+            contraction = "off" if model == "strict" else None
+        elif option.startswith("-ffp-contract="):
+            contraction = option.split("=", 1)[1]
+    return model in {"precise", "strict"} and contraction == "off"
+
+
 def verify_release_options(rid, source, options, definitions):
     if rid == "win-x64":
         msvc = {option[1:].lower() for option in options if option.startswith(("/", "-"))}
@@ -40,11 +61,7 @@ def verify_release_options(rid, source, options, definitions):
         if "mt" not in msvc or {"md", "mdd", "mtd"} & msvc:
             raise ValueError(f"{source}: expected the static Release MSVC runtime")
     else:
-        if "-ffp-contract=off" not in options or any(
-            option in {"-ffast-math", "-Ofast"}
-            or (option.startswith("-ffp-contract=") and option != "-ffp-contract=off")
-            for option in options
-        ):
+        if not precise_fp_without_contraction(options):
             raise ValueError(f"{source}: expected precise FP with contraction off")
         if rid == "osx-arm64" and definitions.get(HARDENING) != EXTENSIVE:
             raise ValueError(f"{source}: expected extensive libc++ hardening")
@@ -64,11 +81,11 @@ def audit_release_fp(rid, entries):
         if target is None:
             raise ValueError(f"{source}: missing CMake target in compile output")
         name = target[1]
-        physics = name in PHYSICS_TARGETS or Path(source).name == "test_physics_world.cpp"
-        if not physics:
-            if name == "khaoz_native_objects.dir" and (
-                    DETERMINISM in definitions or any(
-                        option.startswith(("-ffp-contract=", "-frounding-math", "/fp:", "-fp:")) for option in options)):
+        if name not in PHYSICS_TARGETS | PHYSICS_TEST_TARGETS:
+            if name in SHARED_TARGETS and (
+                    any(define.startswith("JPH_") for define in definitions) or any(
+                        option.startswith(("-ffp-contract=", "-ffp-model=", "-frounding-math",
+                                           "-mfpmath=", "/fp:", "-fp:")) for option in options)):
                 raise ValueError(f"{source}: physics options leaked into a shared translation unit")
             continue
 

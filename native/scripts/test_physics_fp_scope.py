@@ -30,6 +30,7 @@ class PhysicsFpScopeTests(unittest.TestCase):
         self.guard = self.native / "scripts" / GUARD.name
         self.guard.parent.mkdir(parents=True)
         shutil.copyfile(GUARD, self.guard)
+        shutil.copyfile(GUARD.with_name("compile_commands.py"), self.guard.with_name("compile_commands.py"))
 
         self.write_source("src/physics/world/fp_scope.hpp", "\n")
         self.entries = {}
@@ -89,6 +90,10 @@ class PhysicsFpScopeTests(unittest.TestCase):
         self.entries[WORKER_POOL]["command"] += " -ffp-model=precise"
         self.assert_rejected(self.run_guard(), WORKER_POOL)
         self.entries[WORKER_POOL]["command"] += " -ffp-model=strict"
+        self.assert_passed(self.run_guard())
+
+    def test_posix_escaped_quote_does_not_use_windows_quoting(self):
+        self.entries[WORKER_POOL]["command"] += r' -I include\"local'
         self.assert_passed(self.run_guard())
 
     def test_arguments_take_precedence_without_flattening_operands(self):

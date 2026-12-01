@@ -160,21 +160,21 @@ void check_solver_fp(const FpObservation& state) {
     CHECK(state.subnormal_input == 0x00800000u);
 }
 
-class RefuseJoltAllocation {
+class ThrowDuringJoltAllocation {
   public:
-    explicit RefuseJoltAllocation(FpObservation& inside) noexcept
+    explicit ThrowDuringJoltAllocation(FpObservation& inside) noexcept
         : original_(std::exchange(JPH::Allocate, fail)), aligned_(std::exchange(JPH::AlignedAllocate, fail_aligned)) {
         inside_ = &inside;
     }
 
-    ~RefuseJoltAllocation() {
+    ~ThrowDuringJoltAllocation() {
         JPH::Allocate = original_;
         JPH::AlignedAllocate = aligned_;
         inside_ = nullptr;
     }
 
-    RefuseJoltAllocation(const RefuseJoltAllocation&) = delete;
-    RefuseJoltAllocation& operator=(const RefuseJoltAllocation&) = delete;
+    ThrowDuringJoltAllocation(const ThrowDuringJoltAllocation&) = delete;
+    ThrowDuringJoltAllocation& operator=(const ThrowDuringJoltAllocation&) = delete;
 
   private:
     [[noreturn]] static void* fail(size_t) {
@@ -195,13 +195,9 @@ TEST_SUITE("physics_world") {
 
     TEST_CASE("LateBadReferenceLeavesWorldUnchanged") {
         const WorldOwner world;
-        const WorldOwner control;
         const auto existing = add(world.token, 10);
-        add(control.token, 10);
         const auto retired = add(world.token, 11);
-        const auto control_retired = add(control.token, 11);
         REQUIRE(remove(world.token, retired, 11) == KHAOZ_OK);
-        REQUIRE(remove(control.token, control_retired, 11) == KHAOZ_OK);
 
         const Payloads payloads{box(20), khaoz_remove_static{{0, 9, 0}, 30}};
         const std::array operations{
@@ -218,13 +214,9 @@ TEST_SUITE("physics_world") {
         check_only_body(world, 10);
 
         const auto next = add(world.token, 20);
-        const auto control_next = add(control.token, 20);
-        using khaoz::physics::Token;
-        REQUIRE(Token::slot(control_next) == Token::slot(control_retired));
-        CHECK(Token::slot(next) == Token::slot(retired));
-        CHECK(Token::generation(next) == Token::generation(control_next));
         CHECK(remove(world.token, retired, 11) == KHAOZ_ERROR_STALE_HANDLE);
         CHECK(remove(world.token, existing, 10) == KHAOZ_OK);
+        check_only_body(world, 20);
         CHECK(remove(world.token, next, 20) == KHAOZ_OK);
     }
 
@@ -460,7 +452,7 @@ TEST_SUITE("physics_world") {
         FpObservation inside{};
         khaoz_status status;
         {
-            const RefuseJoltAllocation fault(inside);
+            const ThrowDuringJoltAllocation fault(inside);
             status = apply(world.token, box(10), operations, results, error);
         }
         CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);

@@ -8,6 +8,8 @@
 namespace khaoz::physics {
 namespace {
 
+constexpr uint32_t max_scratch_capacity = 256u * 1024u * 1024u;
+
 struct Registry {
     std::mutex mutex;
     uint32_t next_identity = 1;
@@ -67,7 +69,8 @@ khaoz_status World::construct(const khaoz_world_desc& desc, std::shared_ptr<Worl
     const FpScope fp;
     if (!finite(desc.gravity) || desc.body_capacity == 0 || desc.body_capacity > Token::slot_count ||
         desc.pair_capacity == 0 || desc.pair_capacity > Token::slot_count || desc.contact_capacity == 0 ||
-        desc.contact_capacity > Token::slot_count || desc.scratch_capacity == 0 || desc.worker_mode > KHAOZ_WORKER_POOL)
+        desc.contact_capacity > Token::slot_count || desc.scratch_capacity == 0 ||
+        desc.scratch_capacity > max_scratch_capacity || desc.worker_mode > KHAOZ_WORKER_POOL)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
     uint32_t identity;

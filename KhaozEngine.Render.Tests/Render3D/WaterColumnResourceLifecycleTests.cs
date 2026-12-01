@@ -145,6 +145,38 @@ public sealed partial class WaterColumnResourceLifecycleTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FailedStandaloneWaterConstructionReleasesRetiredNeutralColour(bool outerDrainSucceeds)
+    {
+        using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+        var uploadRefusal = new InvalidOperationException();
+        var drainRefusal = new InvalidOperationException();
+        FakeTexture? neutral = null;
+        device.OnTextureUpload = (texture, _) =>
+        {
+            if (texture.Format != GpuPixelFormat.R8G8B8A8UNorm) return;
+            neutral = device.PendingTextureSetup[^1];
+            device.BeforeWaitForIdle = () =>
+            {
+                if (outerDrainSucceeds) device.BeforeWaitForIdle = null;
+                throw drainRefusal;
+            };
+            throw uploadRefusal;
+        };
+
+        Assert.Same(uploadRefusal, Assert.Throws<InvalidOperationException>(() =>
+            new WaterRenderer(device, new(null, GpuPixelFormat.R8G8B8A8UNorm))));
+        Assert.True(Assert.IsType<FakeTexture>(neutral).Disposed);
+        Assert.All(device.Resources.Textures, texture => Assert.True(texture.Disposed));
+        if (outerDrainSucceeds)
+        {
+            Assert.Empty(device.PendingTextureSetup);
+            Assert.False(device.SetupReferencedDisposedTexture);
+        }
+    }
+
     [Fact]
     public void BathymetryReleaseFailureStillReleasesNeutralDepthAndCanRetry()
     {

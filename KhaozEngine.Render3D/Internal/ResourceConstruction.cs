@@ -10,6 +10,7 @@ internal delegate void ResourceRollback(IDisposable resource, bool canReleaseInl
 internal sealed class ResourceConstruction(Action? drain = null, ResourceRollback? releaseOnRollback = null) : IDisposable
 {
     readonly List<IDisposable> _owned = [];
+    GpuRetireQueue? _privateRetirement;
 
     internal ResourceRollback? RollbackRelease => releaseOnRollback;
 
@@ -19,27 +20,30 @@ internal sealed class ResourceConstruction(Action? drain = null, ResourceRollbac
         return resource;
     }
 
+    internal GpuRetireQueue OwnPrivateQueue(GpuRetireQueue retired) => _privateRetirement = retired;
+
     internal void Commit()
     {
         // Direct3D 11 defers native pipeline creation until the handle is first used.
         foreach (var resource in _owned)
             if (resource is IGpuPipeline pipeline) pipeline.EnsureDeviceReady();
         _owned.Clear();
+        _privateRetirement = null;
     }
 
     public void Dispose()
     {
-        if (_owned.Count == 0) return;
-
         // Vulkan records texture setup and device uploads before submission.
-        bool canReleaseInline = drain is null || TryRelease(drain);
-        if (!canReleaseInline && releaseOnRollback is null) return;
+        bool hasResources = _owned.Count > 0 || _privateRetirement is { PendingCount: > 0 };
+        bool canReleaseInline = !hasResources || drain is null || TryRelease(drain);
         for (int i = _owned.Count - 1; i >= 0; i--)
         {
             var resource = _owned[i];
             if (TryRelease(releaseOnRollback is { } release ? () => release(resource, canReleaseInline) : resource.Dispose))
                 _owned.RemoveAt(i);
         }
+        if (_privateRetirement is { } retired && TryRelease(retired.DisposeAfterConstructionFailure))
+            _privateRetirement = null;
     }
 
     internal static void RestoreShaderSelection(ref IGpuShaderSet? selected, IGpuShaderSet? retained,

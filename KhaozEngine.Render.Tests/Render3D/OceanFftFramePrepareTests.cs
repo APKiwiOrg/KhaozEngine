@@ -320,6 +320,48 @@ namespace KhaozEngine.Tests.Render3D
             Assert.False(device.SetupReferencedDisposedTexture);
         }
 
+        [Fact]
+        public void SceneDisposalReleasesWaterWithTheCompletedSceneDrain()
+        {
+            using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+            using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+            scene.Post.Bloom.Enabled = false;
+            scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
+            scene.Post.Water.SeaState.CascadeResolution = 32;
+            scene.Post.Water.SeaState.CascadeCount = 1;
+            scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0, 0, 10);
+            scene.Begin();
+            scene.DrawWater(new WaterPlane(1, 0, 1, .25f));
+            int width = scene.Post.RenderWidth, height = scene.Post.RenderHeight;
+            scene.PrepareFrame(width, height);
+            using var commands = new RecordingGpuCommandList(new NullGpuCommandList());
+            using var target = device.Factory.CreateFramebuffer(null, scene.ResolvedDepthTarget);
+            scene.RenderInternal(commands, width, height, target);
+
+            var oceanMap = Assert.Single(device.Resources.Textures, texture => texture.Usage.HasFlag(GpuTextureUsage.Storage));
+            var bathymetry = Assert.Single(device.Resources.Textures, texture => texture.Width == 8
+                && texture.Height == 8 && texture.Format == GpuPixelFormat.R16G16B16A16Float);
+            var waterDraw = Assert.Single(commands.IndexedDraws,
+                draw => draw.Pipeline is FakePipeline { Request.ProgramId: "water.surface" });
+            var vertices = Assert.IsType<FakeBuffer>(waterDraw.VertexBuffer);
+            var indices = Assert.IsType<FakeBuffer>(waterDraw.IndexBuffer);
+            var drainRefusal = new InvalidOperationException();
+            device.BeforeWaitForIdle = () =>
+            {
+                if (scene.DisposalSafeForDependants && !oceanMap.Disposed) throw drainRefusal;
+            };
+            Exception? failure;
+            try { failure = Record.Exception(scene.Dispose); }
+            finally { device.BeforeWaitForIdle = null; }
+
+            Assert.True(oceanMap.Disposed);
+            Assert.True(bathymetry.Disposed);
+            Assert.True(vertices.Disposed);
+            Assert.True(indices.Disposed);
+            Assert.Null(failure);
+            Assert.False(device.SetupReferencedDisposedTexture);
+        }
+
         static IDisposable[] LiveResources(OpenListTrackingGpuDevice device) =>
         [
             .. device.Resources.Buffers.Where(b => !b.Disposed),

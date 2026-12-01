@@ -242,7 +242,7 @@ public sealed class CompiledShaderFactoryConstructionTests
     [InlineData(true, true)]
     [InlineData(false, false)]
     [InlineData(false, true)]
-    public void ConstructionRollbackRequiresCompletedSetup(bool drainSucceeds, bool hasQueue)
+    public void ConstructionRollbackDefersFailedDrainsOnlyWithAQueue(bool drainSucceeds, bool hasQueue)
     {
         using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
         using var retired = GpuRetireQueue.Create(device, frameDelay: 1);
@@ -250,25 +250,29 @@ public sealed class CompiledShaderFactoryConstructionTests
             ConstructionRollback.ReleaseThrough(hasQueue ? retired : null));
         construction.Own(device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled)));
-        var texture = Assert.Single(device.PendingTextureSetup);
+        construction.Own(device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            1, 1, GpuPixelFormat.R32Float, GpuTextureUsage.Sampled)));
+        var textures = device.PendingTextureSetup.ToArray();
+        bool newerReleasedFirst = false;
+        textures[0].OnDispose = () => newerReleasedFirst = textures[1].Disposed;
         if (!drainSucceeds) device.BeforeWaitForIdle = () => throw new InvalidOperationException();
         try
         {
             construction.Dispose();
-            Assert.Equal(drainSucceeds, texture.Disposed);
+            Assert.All(textures, texture => Assert.Equal(drainSucceeds || !hasQueue, texture.Disposed));
         }
         finally { device.BeforeWaitForIdle = null; }
 
         if (hasQueue) retired.FlushAll();
-        else construction.Dispose();
-        Assert.True(texture.Disposed);
-        Assert.False(device.SetupReferencedDisposedTexture);
+        Assert.All(textures, texture => Assert.True(texture.Disposed));
+        Assert.True(newerReleasedFirst);
+        if (drainSucceeds || hasQueue) Assert.False(device.SetupReferencedDisposedTexture);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ModelConstructionFailurePreservesTexturesWhenSetupCannotDrain(bool hasSharedQueue)
+    public void ModelConstructionFailureDefersTexturesOnlyWithASharedQueue(bool hasSharedQueue)
     {
         using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
         using var retired = GpuRetireQueue.Create(device, frameDelay: 1);
@@ -286,11 +290,33 @@ public sealed class CompiledShaderFactoryConstructionTests
 
         var pending = device.PendingTextureSetup.ToArray();
         Assert.NotEmpty(pending);
-        Assert.All(pending, texture => Assert.False(texture.Disposed));
-        if (hasSharedQueue) retired.FlushAll();
-        else device.WaitForIdle();
-        Assert.All(pending, texture => Assert.Equal(hasSharedQueue, texture.Disposed));
-        Assert.False(device.SetupReferencedDisposedTexture);
+        Assert.All(pending, texture => Assert.Equal(!hasSharedQueue, texture.Disposed));
+        if (hasSharedQueue)
+        {
+            retired.FlushAll();
+            Assert.False(device.SetupReferencedDisposedTexture);
+        }
+        Assert.All(pending, texture => Assert.True(texture.Disposed));
+    }
+
+    [Fact]
+    public void FailedSceneConstructionReleasesModelRetiredAtTheRefusedDrain()
+    {
+        using var device = new OpenListTrackingGpuDevice { TrackTextureSetup = true };
+        var refusal = new InvalidOperationException();
+        var drainRefusal = new InvalidOperationException();
+        FakeTexture? modelWhite = null;
+        device.OnTextureUpload = (texture, data) =>
+        {
+            if (texture.Format == GpuPixelFormat.R8G8B8A8UNorm && data is [255, 255, 255, 255])
+                modelWhite = device.PendingTextureSetup[^1];
+        };
+        device.Resources.CompiledShaderCreationFailure = program => program.Id == "model.rigid" ? refusal : null;
+        device.BeforeWaitForIdle = () => throw drainRefusal;
+
+        Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() =>
+            new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm))));
+        Assert.True(Assert.IsType<FakeTexture>(modelWhite).Disposed);
     }
 
     sealed class CleanupClock(bool refuse) : IClock

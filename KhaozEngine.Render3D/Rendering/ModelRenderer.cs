@@ -373,8 +373,8 @@ namespace KhaozEngine.Render3D.Rendering
                 bool drained = _gd is null || ResourceConstruction.TryRelease(gd.WaitForIdle);
                 if (!_ownsRetired && (!drained || rollback.HasDeferredPipeline))
                     ResourceConstruction.TryRelease(() => retired.Retire(this));
-                else if (drained)
-                    ResourceConstruction.TryRelease(Dispose);
+                else
+                    ResourceConstruction.TryRelease(() => Dispose(constructionFailed: true));
                 throw;
             }
         }
@@ -586,10 +586,13 @@ namespace KhaozEngine.Render3D.Rendering
             GpuIndexFormat indexFormat, uint instanceStart, uint instanceCount) =>
             _shadowMap.DrawCasterRun(cl, vb, ib, indexCount, indexFormat, _instanceBuffer!, instanceStart, instanceCount);
 
-        public void Dispose()
+        public void Dispose() => Dispose(constructionFailed: false);
+
+        void Dispose(bool constructionFailed)
         {
             var release = new ResourceRelease();
-            if (_ownsRetired) release.TryFree(_retired);
+            if (_ownsRetired)
+                release.TryRun(constructionFailed ? _retired.DisposeAfterConstructionFailure : _retired.Dispose);
             ReleaseOpaquePipelines(ref release);
             release.TryFree(_shadowMap);
             release.FreeEach(_defaultSet, _layout, _white, _flatNormal, _defaultRough,

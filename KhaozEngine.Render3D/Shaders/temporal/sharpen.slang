@@ -14,15 +14,15 @@ static const float RCAS_NO_BOUND = 0.25;
 float luma2(float3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }
 
 [shader("fragment")]
-float4 fragmentMain(FullscreenVaryings input) : SV_Target0
+float4 fragmentMain([[vk::location(0)]] float2 uv : TEXCOORD0) : SV_Target0
 {
     float2 t = Sharpen.Params.xy;
-    float4 centre = Src.SampleLevel(Samp, input.uv, 0.0);
+    float4 centre = Src.SampleLevel(Samp, uv, 0.0);
     float3 e = centre.rgb;
-    float3 b = Src.SampleLevel(Samp, input.uv - float2(0.0, t.y), 0.0).rgb;
-    float3 d = Src.SampleLevel(Samp, input.uv - float2(t.x, 0.0), 0.0).rgb;
-    float3 f = Src.SampleLevel(Samp, input.uv + float2(t.x, 0.0), 0.0).rgb;
-    float3 h = Src.SampleLevel(Samp, input.uv + float2(0.0, t.y), 0.0).rgb;
+    float3 b = Src.SampleLevel(Samp, uv - float2(0.0, t.y), 0.0).rgb;
+    float3 d = Src.SampleLevel(Samp, uv - float2(t.x, 0.0), 0.0).rgb;
+    float3 f = Src.SampleLevel(Samp, uv + float2(t.x, 0.0), 0.0).rgb;
+    float3 h = Src.SampleLevel(Samp, uv + float2(0.0, t.y), 0.0).rgb;
 
     float bL = luma2(b), dL = luma2(d), eL = luma2(e), fL = luma2(f), hL = luma2(h);
     float nz = 0.25 * (bL + dL + fL + hL) - eL;

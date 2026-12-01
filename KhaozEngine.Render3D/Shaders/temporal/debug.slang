@@ -49,11 +49,11 @@ struct DebugParameters { float4 Mode; };
 [[vk::binding(0, 1)]] ConstantBuffer<DebugParameters> DebugView;
 
 [shader("fragment")]
-float4 fragmentMain(FullscreenVaryings input) : SV_Target0
+float4 fragmentMain([[vk::location(0)]] float2 uv : TEXCOORD0) : SV_Target0
 {
     TemporalHistoryInputs history = historyInputs();
     int2 size = temporalDisplaySize(history);
-    int2 p = clamp(int2(float2(input.uv.x, 1.0 - input.uv.y) * float2(size)), int2(0), size - int2(1));
+    int2 p = clamp(int2(float2(uv.x, 1.0 - uv.y) * float2(size)), int2(0), size - int2(1));
     TemporalPixel t = temporalResolvePixel(history, OpaqueColor, p);
     float l = dot(max(t.color, float3(0.0)), float3(0.2126, 0.7152, 0.0722));
     float3 context = float3(0.35 * l / (1.0 + l));

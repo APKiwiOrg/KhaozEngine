@@ -95,7 +95,15 @@ float lanczos2(float x)
     if (ax < 1.0e-5) return 1.0;
     if (ax >= 2.0) return 0.0;
     float px = 3.14159265 * ax;
-    return 2.0 * sin(px) * sin(0.5 * px) / (px * px);
+    __target_switch
+    {
+    case spirv:
+        // Squaring the rounded angle preserves the legacy Lanczos weight used by Vulkan history confidence.
+        precise float pxSquared = px * px;
+        return 2.0 * sin(px) * sin(0.5 * px) / pxSquared;
+    default:
+        return 2.0 * sin(px) * sin(0.5 * px) / (px * px);
+    }
 }
 
 bool isRidge(float centreLuma, float a, float b, float threshold)

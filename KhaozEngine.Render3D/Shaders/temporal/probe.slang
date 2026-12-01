@@ -46,11 +46,11 @@ TemporalHistoryInputs historyInputs()
 FullscreenVaryings vertexMain(uint vertexId : SV_VertexID) { return fullscreenTriangle(vertexId); }
 
 [shader("fragment")]
-float4 fragmentMain(FullscreenVaryings input) : SV_Target0
+float4 fragmentMain([[vk::location(0)]] float2 uv : TEXCOORD0) : SV_Target0
 {
     TemporalHistoryInputs history = historyInputs();
     int2 size = temporalDisplaySize(history);
-    float2 cell = floor(float2(input.uv.x, 1.0 - input.uv.y) * float2(32.0, 18.0));
+    float2 cell = floor(float2(uv.x, 1.0 - uv.y) * float2(32.0, 18.0));
     float3 hits = float3(0.0);
     for (int sy = 0; sy < 4; sy++)
     {
